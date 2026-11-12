@@ -85,7 +85,7 @@ struct PlayerTopBar: View {
 				.accessibilityLabel(viewModel.str("episodes", "Episodes"))
 			}
 
-			if !compact && !viewModel.isSyncPlayActive && viewModel.capabilities.speed {
+			if !compact && viewModel.canChangeSpeed {
 				speedMenu
 			}
 
@@ -292,7 +292,7 @@ struct PlayerTopBar: View {
 						}
 					}
 				}
-				if !viewModel.isSyncPlayActive && viewModel.capabilities.speed {
+				if viewModel.canChangeSpeed {
 					Menu {
 						speedMenuEntries
 					} label: {
