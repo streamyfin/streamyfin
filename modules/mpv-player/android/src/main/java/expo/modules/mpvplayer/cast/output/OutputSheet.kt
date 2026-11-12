@@ -186,9 +186,10 @@ private fun OutputList(rows: List<OutputRow>, strings: OutputPickerStrings, cont
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(bottom = 6.dp),
     )
+    // Keyed: a press stays with its receiver when discovery sorts another one before it.
     rows.forEach { row ->
-        // Keyed as siblings, a receiver by its id: one found above the pressed row would otherwise take its place, and the tap.
-        key(if (row is OutputRow.Device) row.id else row::class) {
+        // Keyed by what the row is: a receiver found above the pressed row would otherwise take its place, and the tap.
+        key(row.key) {
             when (row) {
                 is OutputRow.ThisDevice ->
                     SheetRow(
