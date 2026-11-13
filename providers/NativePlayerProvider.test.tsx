@@ -14,6 +14,10 @@ import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
+import {
+  localSubtitleIndex,
+  SUBTITLES_OFF,
+} from "@/utils/subtitles/subtitleIndex";
 import { NativePlayerProvider, useNativePlayer } from "./NativePlayerProvider";
 
 jest.mock(
@@ -135,6 +139,7 @@ const mockNegotiation = {
   count: 0,
   /** What each build was asked for, in order. */
   params: [] as Array<{
+    req: { subtitleIndex?: number };
     maxStreamingBitrate?: { value?: number };
     linkInUse?: boolean;
   }>,
@@ -175,7 +180,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     subtitleIndex: params.subtitleIndex,
   }),
   buildNativePlayerConfig: async (params: {
-    req: { itemId: string; bitrateValue?: number };
+    req: { itemId: string; bitrateValue?: number; subtitleIndex?: number };
     item?: object;
     maxStreamingBitrate?: { value?: number };
   }) => {
@@ -1602,6 +1607,76 @@ describe("the next episode's subtitle warm", () => {
     await settle();
 
     expect(warmUpcomingSubtitles).toHaveBeenCalledTimes(2);
+  });
+});
+
+// On TV, a subtitle downloaded from OpenSubtitles is saved for its item and
+// listed on the item page. Picked there, it came back as a sidecar index: the
+// server was asked for a subtitle stream it does not have, and the native
+// player never loaded the file.
+describe("a subtitle saved on the device", () => {
+  const FRENCH = `${CACHE}/streamyfin-subtitles/item-1_fr.srt`;
+  const downloadedSubtitles = jest.requireActual<
+    typeof import("@/utils/atoms/downloadedSubtitles")
+  >("@/utils/atoms/downloadedSubtitles");
+
+  const save = (name: string, filePath: string) =>
+    downloadedSubtitles.addDownloadedSubtitle({
+      id: name,
+      itemId: "item-1",
+      filePath,
+      name,
+      language: name,
+      format: "srt",
+      source: "opensubtitles",
+      downloadedAt: 1,
+    });
+
+  const playSaved = async (subtitleIndex: number) => {
+    await act(async () => {
+      await player.presentFromRequest({
+        itemId: "item-1",
+        offline: false,
+        subtitleIndex,
+      });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+    );
+    await settle();
+  };
+
+  const askedIndexes = () =>
+    mockNegotiation.params.map((params) => params.req.subtitleIndex);
+
+  beforeEach(() => {
+    downloadedSubtitles.removeAllSubtitlesForItem("item-1");
+  });
+
+  test("plays over a stream the server gives without subtitles", async () => {
+    save("French", FRENCH);
+    fakeFiles.add(FRENCH);
+    await mount();
+
+    await playSaved(localSubtitleIndex(0));
+
+    expect(askedIndexes()).toEqual([SUBTITLES_OFF]);
+    expect(nativePlayerMock.nativePlayerAddExternalSubtitle.mock.calls).toEqual(
+      [[FRENCH]],
+    );
+  });
+
+  test("is not asked of the server once its file is gone", async () => {
+    save("French", FRENCH);
+    await mount();
+
+    await playSaved(localSubtitleIndex(0));
+
+    expect(askedIndexes()).toEqual([SUBTITLES_OFF]);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
   });
 });
 
