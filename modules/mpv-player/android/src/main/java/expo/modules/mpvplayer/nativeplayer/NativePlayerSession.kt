@@ -184,6 +184,12 @@ class NativePlayerSession(
         viewModel.isTvChrome = isTv
 
         activity.runOnUiThread {
+            // Ended while this waited for the main thread (its activity was
+            // destroyed): an engine built now would never be released.
+            if (isDismissing) {
+                promise.reject("PRESENT_CANCELLED", "The player ended before it was presented", null)
+                return@runOnUiThread
+            }
             try {
                 // A remote Play can open the player over the app's sheet: the sheet goes first, as on iOS.
                 OutputPickerPresenter.dismissForPlayer()
