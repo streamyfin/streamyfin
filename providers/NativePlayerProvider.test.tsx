@@ -1632,12 +1632,13 @@ describe("a subtitle saved on the device", () => {
       downloadedAt: 1,
     });
 
-  const playSaved = async (subtitleIndex: number) => {
+  const playSaved = async (subtitleIndex: number, subtitlePath?: string) => {
     await act(async () => {
       await player.presentFromRequest({
         itemId: "item-1",
         offline: false,
         subtitleIndex,
+        subtitlePath,
       });
     });
     await settle();
@@ -1664,6 +1665,22 @@ describe("a subtitle saved on the device", () => {
     expect(askedIndexes()).toEqual([SUBTITLES_OFF]);
     expect(nativePlayerMock.nativePlayerAddExternalSubtitle.mock.calls).toEqual(
       [[FRENCH]],
+    );
+  });
+
+  // The item page hands the file it showed: a file gone since shifts the
+  // rows, and the position alone would point past the list.
+  test("plays the file the item page showed, not the row's position", async () => {
+    const ENGLISH = `${CACHE}/streamyfin-subtitles/item-1_en.srt`;
+    save("French", FRENCH);
+    save("English", ENGLISH);
+    fakeFiles.add(FRENCH, ENGLISH);
+    await mount();
+
+    await playSaved(localSubtitleIndex(2), ENGLISH);
+
+    expect(nativePlayerMock.nativePlayerAddExternalSubtitle.mock.calls).toEqual(
+      [[ENGLISH]],
     );
   });
 
