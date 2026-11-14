@@ -1,9 +1,10 @@
 """Cast sender for the Jellyfin receiver, without the app.
 
-Talks to the receiver (`F007D354`) over its command channel exactly as the app does, so the
-receiver and the server can be tested on their own, and every message is replayed against the
-shared vectors in e2e/fixtures/receiver-protocol. pychromecast is imported lazily: the pure
-parts (message building, names, bus parsing, waiting) work without it.
+Talks to the receiver, the official one (`F007D354`) unless `--app-id` names another, over its
+command channel exactly as the app does, so the receiver and the server can be tested on their
+own, and every message is replayed against the shared vectors in e2e/fixtures/receiver-protocol.
+pychromecast is imported lazily: the pure parts (message building, names, bus parsing, waiting)
+work without it.
 """
 
 from __future__ import annotations

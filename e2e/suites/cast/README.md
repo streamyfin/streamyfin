@@ -36,6 +36,9 @@ keeps playing a case the run has already measured. Every message carries a bitra
 uncapped 120 Mb/s the app sends when no cap is picked, so the receiver runs no bandwidth
 measurement of its own: a case that depends on the link, E10 say, plays under that cap.
 
+`--app-id` measures another Cast receiver app than the official `F007D354`, eight
+hexadecimal digits: the same cases run once with each give the comparison, case by case.
+
 ## Flows (tier 1)
 
 Maestro flows for simulators and emulators live in `flows/`. They need a build that embeds

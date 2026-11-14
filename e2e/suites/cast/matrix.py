@@ -263,6 +263,8 @@ class CastDriver:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from bench import sender
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True)
     parser.add_argument("--profile", default="test")
@@ -270,9 +272,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cases", help="Comma separated case ids, all by default")
     parser.add_argument("--watch", type=float, default=20.0)
     parser.add_argument("--keep", help="Copy the report to the keep directory under this subject")
+    parser.add_argument(
+        "--app-id",
+        type=sender.parse_app_id,
+        default=sender.RECEIVER_APP_ID,
+        help=f"Cast receiver app to measure, eight hexadecimal digits; {sender.RECEIVER_APP_ID}, the official one, by default",
+    )
     args = parser.parse_args(argv)
 
-    from bench import sender
     from bench.config import BenchConfigError, load_config
 
     try:
@@ -316,9 +323,9 @@ def _measure(args, config, server, target, account, cases: list[dict], tokens) -
         cast = sender.connect(target)
         # The receiver keeps the name of the first sender that reached it: a running one is
         # restarted so that the server session is the matrix's own.
-        report.add("receiver", restarted=cast.app_id == sender.RECEIVER_APP_ID)
-        sender.launch(cast, fresh=True)
-        controller = sender.attach(cast)
+        report.add("receiver", app_id=args.app_id, restarted=cast.app_id == args.app_id)
+        sender.launch(cast, args.app_id, fresh=True)
+        controller = sender.attach(cast, args.app_id)
         receiver_name = sender.receiver_name_for({"friendlyName": target.name, "deviceId": None})
         driver = CastDriver(client, session, cast, controller, receiver_name, server.url, args.watch)
         run(cases, target.kind, driver, rows)
@@ -341,7 +348,7 @@ def _measure(args, config, server, target, account, cases: list[dict], tokens) -
             handed = driver is not None and driver.handed
             if handed and not driver.idle:
                 # A stop not seen obeyed, or a run cut short: the receiver may play with the token.
-                tokens.put(args.server, args.profile, args.target, session)
+                tokens.put(args.server, args.profile, args.target, session, app_id=args.app_id)
                 print("matrix: the receiver was not seen idle; its token is kept for the sender's next command or stop", file=sys.stderr)
             else:
                 try:
@@ -351,13 +358,13 @@ def _measure(args, config, server, target, account, cases: list[dict], tokens) -
                             print("matrix: the receiver's stop report did not reach the server in time", file=sys.stderr)
                     except KeyboardInterrupt:
                         # Cut short before the sign-out: still valid on the server, kept for the next run to revoke.
-                        tokens.put(args.server, args.profile, args.target, session)
+                        tokens.put(args.server, args.profile, args.target, session, app_id=args.app_id)
                         raise
                     client.logout(session)
                 except Exception as error:  # noqa: BLE001 - a failed sign-out only leaves the token behind
                     # Kept for the next run to revoke: with the receiver if it holds the token, as an orphan if not.
                     if handed:
-                        tokens.put(args.server, args.profile, args.target, session)
+                        tokens.put(args.server, args.profile, args.target, session, app_id=args.app_id)
                     else:
                         tokens.orphan(args.server, args.profile, session)
                     print(f"matrix: sign-out failed, the token is kept for the next run to revoke ({error})", file=sys.stderr)
