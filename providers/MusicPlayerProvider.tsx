@@ -1419,8 +1419,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     async (
       queue: BaseItemDto[],
       startIndex: number,
-      startSeconds = 0,
-      handOff = false,
+      {
+        startSeconds = 0,
+        handOff = false,
+        openExpandedControls = true,
+      }: {
+        startSeconds?: number;
+        handOff?: boolean;
+        openExpandedControls?: boolean;
+      } = {},
     ) => {
       // Read before the pause: the account can switch while the phone stops.
       const generation = sessionGenerationRef.current;
@@ -1439,6 +1446,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         startIndex: part.startIndex,
         startPositionTicks: Math.round(startSeconds * 10000000),
         isStale,
+        openExpandedControls,
       });
       if (!started) {
         endOnReceiver(sent);
@@ -1506,7 +1514,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       return;
     }
     const index = state.queue.findIndex((t) => t.Id === state.currentTrack?.Id);
-    void castOnReceiver(state.queue, Math.max(index, 0), 0, true);
+    void castOnReceiver(state.queue, Math.max(index, 0), { handOff: true });
   }, [
     castReady,
     castOnReceiver,
@@ -1536,7 +1544,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           loadingTrackId: null,
         }));
       }
-      void castOnReceiver(queue, startIndex, startSeconds, handOff);
+      void castOnReceiver(queue, startIndex, { startSeconds, handOff });
     },
     [castOnReceiver],
   );
@@ -2635,7 +2643,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const resumeRemote = useCallback(async () => {
     if (stoppedOnReceiver && remoteQueue && remoteIndex !== undefined) {
       // As for a pick in the queue: the cast settles once the receiver loads.
-      void castOnReceiver(remoteQueue, remoteIndex, remoteResumeAt);
+      void castOnReceiver(remoteQueue, remoteIndex, {
+        startSeconds: remoteResumeAt,
+      });
       return;
     }
     await resumeOnReceiver();
@@ -2657,7 +2667,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     }
     if (!remoteQueue || remoteIndex === undefined) return;
     retriedStartId.current = failedStartId;
-    void castOnReceiver(remoteQueue, remoteIndex);
+    // No press behind it: the controls stay as the user left them.
+    void castOnReceiver(remoteQueue, remoteIndex, {
+      openExpandedControls: false,
+    });
   }, [failedStartId, remoteQueue, remoteIndex, castOnReceiver]);
   const togglePlayPauseRemote = useCallback(
     () => (remotePlaying ? pauseRemote() : resumeRemote()),
@@ -2703,7 +2716,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     (index: number) => {
       if (!remoteQueue || index === remoteIndex) return;
       if (index < 0 || index >= remoteQueue.length) return;
-      void castOnReceiver(remoteQueue, index);
+      // Picked in Now Playing, which drives the receiver already.
+      void castOnReceiver(remoteQueue, index, { openExpandedControls: false });
     },
     [remoteQueue, remoteIndex, castOnReceiver],
   );
