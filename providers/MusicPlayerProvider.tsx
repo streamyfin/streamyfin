@@ -41,6 +41,7 @@ import {
 } from "@/services/MusicNormalization";
 import { settingsAtom } from "@/utils/atoms/settings";
 import { queueWindow } from "@/utils/cast/jellyfinReceiver";
+import { isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { markExpectedError } from "@/utils/errors";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
@@ -1461,6 +1462,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       return;
     wasCastReady.current = true;
     if (!state.isPlaying || state.queue.length === 0) return;
+    // A Play pressed while connecting (a film, say) is for the receiver: the phone pauses for it, and the queue stays
+    // here rather than replace it there.
+    if (isPressForTargetHeld()) {
+      if (TrackPlayer) {
+        void TrackPlayer.pause();
+        setState((prev) => ({ ...prev, isPlaying: false }));
+      }
+      return;
+    }
     const index = state.queue.findIndex((t) => t.Id === state.currentTrack?.Id);
     void castOnReceiver(state.queue, Math.max(index, 0), 0, true);
   }, [
