@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import fnmatch
 import json
@@ -354,6 +355,14 @@ class BusCollectorTests(unittest.TestCase):
         self.assertFalse(summary["identifyAnswered"])
 
 
+class AppIdTests(unittest.TestCase):
+    def test_an_app_id_is_eight_hex_digits_in_upper_case(self):
+        self.assertEqual(sender.parse_app_id("f007d354"), "F007D354")
+        for bad in ("", "F007D35", "F007D3544", "G007D354", "F007 D354"):
+            with self.subTest(bad=bad), self.assertRaises(argparse.ArgumentTypeError):
+                sender.parse_app_id(bad)
+
+
 class LaunchTests(unittest.TestCase):
     def test_fresh_launch_restarts_a_running_receiver(self):
         # The receiver keeps the device name of the first message it got: a measure on a receiver
@@ -371,6 +380,21 @@ class LaunchTests(unittest.TestCase):
         sender.launch(other, fresh=True)
         self.assertEqual(other.events, ["start"])
         self.assertEqual(other.app_id, RECEIVER_APP_ID)
+
+    def test_launch_starts_the_app_it_is_given(self):
+        cast = FakeReceiver(app_id=RECEIVER_APP_ID)
+        sender.launch(cast, OTHER_APP_ID, fresh=True)
+        # The app asked for is not the one running: there is nothing of its own to quit first.
+        self.assertEqual(cast.events, ["start"])
+        self.assertEqual(cast.app_id, OTHER_APP_ID)
+
+    def test_a_launch_the_device_refuses_says_which_app(self):
+        cast = FakeReceiver(app_id=None)
+        cast.start_app = mock.Mock(side_effect=RuntimeError("Failed to execute start app"))
+        with self.assertRaises(sender.LaunchRefused) as refused:
+            sender.launch(cast, OTHER_APP_ID)
+        self.assertEqual(refused.exception.app_id, OTHER_APP_ID)
+        self.assertIn("Failed to execute start app", refused.exception.reason)
 
 
 class ReceiverTokensTests(unittest.TestCase):

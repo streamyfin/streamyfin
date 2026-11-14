@@ -29,6 +29,8 @@ except ImportError:  # Windows has no flock: there the token store goes unlocked
     fcntl = None
 
 RECEIVER_APP_ID = "F007D354"
+# What the Cast console hands out for an application: eight hexadecimal digits.
+APP_ID_PATTERN = re.compile(r"[0-9A-Fa-f]{8}")
 RECEIVER_NAMESPACE = "urn:x-cast:com.connectsdk"
 FALLBACK_NAME = "Chromecast"
 FALLBACK_ID_LENGTH = 8
@@ -541,13 +543,13 @@ def summarize_bus(bus: list[BusMessage], identified_at: int | None = None, final
     return summary
 
 
-def receiver_controller_class():
+def receiver_controller_class(app_id: str = RECEIVER_APP_ID):
     from pychromecast.controllers import BaseController
 
     class JellyfinReceiverController(BusCollector, BaseController):
         def __init__(self) -> None:
             BusCollector.__init__(self)
-            BaseController.__init__(self, RECEIVER_NAMESPACE, supporting_app_id=RECEIVER_APP_ID)
+            BaseController.__init__(self, RECEIVER_NAMESPACE, supporting_app_id=app_id)
 
         def receive_message(self, message, data: dict) -> bool:  # noqa: ARG002 - pychromecast callback shape
             self.collect(message.payload_utf8)
@@ -568,16 +570,35 @@ def connect(target, timeout: float = 10.0):
     return cast
 
 
-def launch(cast, timeout: float = 20.0, fresh: bool = False) -> None:
-    """Starts the receiver unless it runs. `fresh` quits a running one first: the receiver keeps the
-    device name of the first message it gets, so a receiver another sender started would be measured
-    under that sender's name."""
-    if fresh and cast.app_id == RECEIVER_APP_ID:
+class LaunchRefused(Exception):
+    """The device would not start the app: an id it does not know, or one it is not registered to
+    run yet."""
+
+    def __init__(self, app_id: str, reason: str):
+        super().__init__(f"the device refused to launch {app_id}: {reason}")
+        self.app_id = app_id
+        self.reason = reason
+
+
+def parse_app_id(value: str) -> str:
+    if not APP_ID_PATTERN.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a Cast app id, eight hexadecimal digits")
+    return value.upper()
+
+
+def launch(cast, app_id: str = RECEIVER_APP_ID, timeout: float = 20.0, fresh: bool = False) -> None:
+    """Starts the receiver app unless it runs. `fresh` quits a running one first: the receiver keeps
+    the device name of the first message it gets, so a receiver another sender started would be
+    measured under that sender's name."""
+    if fresh and cast.app_id == app_id:
         cast.quit_app(timeout=timeout)
-        _wait_until(lambda: cast.app_id != RECEIVER_APP_ID, timeout, f"receiver app {RECEIVER_APP_ID} to quit")
-    if cast.app_id != RECEIVER_APP_ID:
-        cast.start_app(RECEIVER_APP_ID, timeout=timeout)
-    _wait_until(lambda: cast.app_id == RECEIVER_APP_ID, timeout, f"receiver app {RECEIVER_APP_ID}")
+        _wait_until(lambda: cast.app_id != app_id, timeout, f"receiver app {app_id} to quit")
+    if cast.app_id != app_id:
+        try:
+            cast.start_app(app_id, timeout=timeout)
+        except Exception as error:  # noqa: BLE001 - pychromecast raises its own types, not imported here
+            raise LaunchRefused(app_id, str(error)) from error
+    _wait_until(lambda: cast.app_id == app_id, timeout, f"receiver app {app_id}")
 
 
 def _wait_until(condition: Callable[[], bool], timeout: float, what: str) -> None:
@@ -588,9 +609,9 @@ def _wait_until(condition: Callable[[], bool], timeout: float, what: str) -> Non
         time.sleep(0.5)
 
 
-def attach(cast, timeout: float = 10.0):
+def attach(cast, app_id: str = RECEIVER_APP_ID, timeout: float = 10.0):
     """Registers the receiver channel on a running app and waits until both channels are usable."""
-    controller = receiver_controller_class()()
+    controller = receiver_controller_class(app_id)()
     cast.register_handler(controller)
     cast.media_controller.block_until_active(timeout=timeout)
     return controller
