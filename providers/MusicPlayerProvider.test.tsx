@@ -51,6 +51,7 @@ const mockNative = {
   /** Run inside an add or a play, before it lands. */
   onAdd: undefined as (() => Promise<void>) | undefined,
   onPlay: undefined as (() => Promise<void>) | undefined,
+  onReset: undefined as (() => Promise<void>) | undefined,
   outOfBounds: () => new Error("The track index is out of bounds"),
   /**
    * Runs between the native side answering a queue read and the caller seeing
@@ -126,6 +127,9 @@ jest.mock(
       reset: async () => {
         mockNative.calls.push("reset");
         if (!mockNative.initialized) throw mockNative.notInitialized();
+        await mockNative.onReset?.();
+        // RNTP's reset stops what plays as it clears the queue.
+        mockNative.playing = false;
         mockNative.queue = [];
         mockNative.activeIndex = undefined;
       },
@@ -377,6 +381,7 @@ beforeEach(() => {
   mockNative.onPause = undefined;
   mockNative.onAdd = undefined;
   mockNative.onPlay = undefined;
+  mockNative.onReset = undefined;
   mockNative.afterQueueRead = undefined;
   mockNative.beforeProgress = undefined;
   mockNetwork.isConnected = true;
@@ -719,6 +724,28 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(mockNative.playing).toBe(false);
     expect(player.isPlaying).toBe(true);
     await receiverLoads("t0");
+  });
+
+  // Only paused, the phone's player stayed on the lock screen, the notification and the headset buttons, whose Play
+  // started the phone alongside the TV, and its session went on reporting under the receiver's.
+  test("lets go of the phone's player when the queue moves to the receiver", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    expect(nativeIds().length).toBeGreaterThan(0);
+
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+
+    expect(nativeIds()).toEqual([]);
+    expect(mockNative.calls).toContain("reset");
+    // The phone's own Now Playing details go with it: the badges would describe its last track.
+    expect(player.mediaSource).toBeNull();
+    // A repeat change during the cast goes to the receiver only: the phone has no track to report.
+    const before = reports(PROGRESS_URL).length;
+    await run((p) => p.setRepeatMode("all"));
+    await settle();
+    expect(reports(PROGRESS_URL)).toHaveLength(before);
   });
 
   // A Play pressed on a film while the receiver connects is for the receiver: the phone's music stops for it rather
@@ -1136,7 +1163,10 @@ describe("MusicPlayerProvider and a Cast session", () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
 
-    expect(mockNative.calls).toEqual(["setupPlayer", "reset"]);
+    // Reset behind the setup, never before it: the move to the receiver and the hand-back each let go of the queue.
+    expect(mockNative.calls[0]).toBe("setupPlayer");
+    expect(mockNative.calls.slice(1)).toContain("reset");
+    expect(new Set(mockNative.calls.slice(1))).toEqual(new Set(["reset"]));
     expect(logAndCaptureError).not.toHaveBeenCalled();
   });
 
@@ -1441,6 +1471,8 @@ describe("MusicPlayerProvider and a Cast session", () => {
 
     expect(playNows()).toHaveLength(1);
     expect(reports(STOPPED_URL)).toEqual([]);
+    // The phone lets go of its player only once the receiver took the queue: here it keeps it, to play it again.
+    expect(nativeIds()).toEqual(ALBUM.map((item) => item.Id));
   });
 
   test("the queue the phone plays ends its play session on the server when a session connects", async () => {
