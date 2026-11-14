@@ -226,7 +226,7 @@ def bench_run(server: FakeServer, receiver: FakeReceiver | None = None, clock: F
         stack.enter_context(mock.patch("bench.sender.time", NO_WAIT_TIME))
         if receiver is not None:
             stack.enter_context(mock.patch("bench.sender.connect", lambda target, timeout=10.0: receiver))
-            stack.enter_context(mock.patch("bench.sender.attach", lambda cast, timeout=10.0: receiver))
+            stack.enter_context(mock.patch("bench.sender.attach", lambda cast, app_id=RECEIVER_APP_ID, timeout=10.0: receiver))
         if clock is not None:
             stack.enter_context(mock.patch("bench.report.datetime", clock.datetime))
         run = Run(root=root, stdout=io.StringIO(), stderr=io.StringIO())

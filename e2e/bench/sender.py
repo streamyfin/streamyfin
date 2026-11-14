@@ -349,6 +349,9 @@ class ReceiverTokens:
     cap the session was started with. An uncapped session is kept with UNCAPPED_BITRATE, and an
     entry without a cap is one whose cap is unknown.
 
+    Each token also records the receiver app it was handed to, the official one for an entry
+    without: a device runs one app at a time, and only the app holding the token plays with it.
+
     The same file keeps the orphans, tokens no receiver holds whose sign-out failed: still valid,
     so kept until one goes through. Both live in one file, so a change to the two is one write: in
     two files, a run stopped between them left the same token held and orphaned, and the next run
@@ -427,7 +430,11 @@ class ReceiverTokens:
         entry = self._read()["held"].get(server, {}).get(profile, {}).get(target)
         return entry.get("maxBitrate") if entry else None
 
-    def put(self, server: str, profile: str, target: str, session, max_bitrate: int | None = None) -> None:
+    def held_app(self, server: str, profile: str, target: str) -> str | None:
+        entry = self._read()["held"].get(server, {}).get(profile, {}).get(target)
+        return entry.get("appId", RECEIVER_APP_ID) if entry else None
+
+    def put(self, server: str, profile: str, target: str, session, max_bitrate: int | None = None, *, app_id: str = RECEIVER_APP_ID) -> None:
         with self._locked():
             data = self._read()
             held = data["held"].setdefault(server, {}).setdefault(profile, {})
@@ -436,7 +443,7 @@ class ReceiverTokens:
                 # Still valid on the server: kept for a later sign-out rather than forgotten. Its
                 # session's cap stays behind, an orphan drives no receiver.
                 self._add_orphan(data, server, profile, {"token": replaced["token"], "userId": replaced["userId"]})
-            entry = {"token": session.token, "userId": session.user_id}
+            entry = {"token": session.token, "userId": session.user_id, "appId": app_id}
             if max_bitrate:
                 entry["maxBitrate"] = max_bitrate
             held[target] = entry
@@ -656,6 +663,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", default="test")
     parser.add_argument("--target", required=True, help="Cast target name from the bench configuration")
     parser.add_argument("--keep", help="Copy the report to the keep directory under this subject")
+    parser.add_argument(
+        "--app-id", type=parse_app_id, default=RECEIVER_APP_ID, help=f"Cast receiver app to drive, eight hexadecimal digits; {RECEIVER_APP_ID}, the official one, by default"
+    )
     sub = parser.add_subparsers(dest="action", required=True)
     play = sub.add_parser("play-now")
     play.add_argument("--item", required=True, help="Lab code or name prefix, or a channel name with --channel")
@@ -791,15 +801,26 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
         cast = connect(target)
         note("connected", target=target.name, app=cast.app_display_name)
         # Only a play starts the receiver: any other action would close what the TV shows for nothing.
+        refused = None
         if args.action == "play-now":
-            launch(cast)
-        if cast.app_id != RECEIVER_APP_ID:
+            try:
+                launch(cast, args.app_id)
+            except LaunchRefused as error:
+                refused = error
+                note("launch refused", app_id=error.app_id, reason=error.reason)
+        # A held token goes once the app it was handed to no longer runs, and only then: a command to
+        # one app must not revoke the token another app plays with.
+        held_app = tokens.held_app(*key)
+        if held is not None and held_app != cast.app_id:
+            revoke_held(f"receiver app {held_app} not running")
+        if refused is not None:
+            cast.disconnect(timeout=5)
+            return 1
+        if cast.app_id != args.app_id:
             note("receiver", running=False)
-            if held is not None:
-                revoke_held("receiver not running")
             cast.disconnect(timeout=5)
             return 0 if args.action in ("status", "stop") else 1
-        controller = attach(cast)
+        controller = attach(cast, args.app_id)
         before = refresh_status(cast)
         note("receiver", app_id=cast.app_id, state=before.player_state, answered=before.answered)
         if held is not None and should_sign_out(before):
@@ -896,7 +917,7 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
                 tokens.orphan(args.server, args.profile, own)
             if handed is not None:
                 if not should_sign_out(final):
-                    tokens.put(*key, handed, session_cap)
+                    tokens.put(*key, handed, session_cap, app_id=args.app_id)
                     if final is None or not final.answered:
                         state = "state unknown after sending"
                     else:
@@ -905,7 +926,7 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
                 else:
                     # On record before the wait, which a Ctrl-C can cut short, and until its sign-out: a token
                     # still valid on the server is revoked by the next run to this receiver.
-                    tokens.put(*key, handed, session_cap)
+                    tokens.put(*key, handed, session_cap, app_id=args.app_id)
                     if not wait_for_stop_report(client, handed.token, receiver_name, handed.user_id):
                         note("stop report", seen=False, after_seconds=STOP_REPORT_TIMEOUT_SECONDS)
                     if revoke(handed, f"receiver {final.player_state} after {args.action}"):
