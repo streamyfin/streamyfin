@@ -1511,7 +1511,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // connected before the session has started, and a send then had nothing to
   // go through while the phone had already stopped (iPhone simulator, 15/11).
   const castReady = castConnected && !!castClient;
-  const wasCastReady = useRef(castReady);
+  // A launch cancelled in the sheet still comes up, and the module ends it out
+  // of the target's sight: only a session the target holds takes the queue the
+  // phone plays, or the phone stopped for a cast that failed on the closed
+  // channel (15/11).
+  const moveReady = castReady && remoteTargetHeld;
+  const wasCastReady = useRef(moveReady);
   // Resumes on their way on the phone: the session can get its client while
   // one still fetches the track, and the move then waits for it as for a load.
   const phoneResumesRef = useRef(0);
@@ -1519,7 +1524,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // phone stops there, and pauses a phone it already started.
   const resumeSequenceRef = useRef(0);
   useEffect(() => {
-    if (!castReady) {
+    if (!moveReady) {
       wasCastReady.current = false;
       return;
     }
@@ -1557,7 +1562,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const index = state.queue.findIndex((t) => t.Id === state.currentTrack?.Id);
     void castOnReceiver(state.queue, Math.max(index, 0), { handOff: true });
   }, [
-    castReady,
+    moveReady,
     castOnReceiver,
     state.isLoading,
     state.isPlaying,
