@@ -306,6 +306,18 @@ enum FakeRemoteEngineTests {
 		)
 	}
 
+	// The receiver takes the load and buffers: the TV names the item, still loading, and a stop then stops it.
+	static func aBufferingTvNamesItsItemAndStops() {
+		let bench = Bench()
+		bench.started()
+		var results: [String] = []
+		bench.engine.load(server: loadServer, request: ReceiverPlayRequest(items: [ReceiverItem(id: "ep-2")])) { results.append(describe($0)) }
+		bench.engine.simulateBuffering()
+		let buffering = results == ["loaded"] && bench.engine.phase == .loading && bench.engine.currentItemId == "ep-2"
+		bench.engine.simulateStoppedFromReceiver()
+		check(buffering && bench.engine.phase == .stopped && bench.engine.stopRequested, "aBufferingTvNamesItsItemAndStops")
+	}
+
 	static func main() {
 		theFakePhaseFollowsItsList()
 		theFakeTellsItsStateButNotItsTicks()
@@ -321,6 +333,7 @@ enum FakeRemoteEngineTests {
 		theFakeEnginePlaysWhatItIsAskedToLoad()
 		theFakeEngineFailsOnDemand()
 		theFakeEngineSupersedesALoadWithTheNextOne()
+		aBufferingTvNamesItsItemAndStops()
 		print("PASS: fake remote engine (\(cases) cases)")
 	}
 }

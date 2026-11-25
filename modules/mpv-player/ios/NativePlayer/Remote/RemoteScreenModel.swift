@@ -63,13 +63,16 @@ struct RemoteScreenModel: Equatable {
 	}
 
 	/// `sawPlayback` for a new config of `itemId` while the TV is at `snapshot`: the item it holds already when JS
-	/// followed it onto the next of its list, since no phase change comes before that item's end; another item
-	/// waits for its playback. A `reduced` config carries no item id and is built from what the TV holds now.
+	/// followed it onto the next of its list, since no phase change comes before that item's end. That item loading
+	/// counts too, so a stop while it loads closes as one during playback; another item waits for the TV to name it.
+	/// A `reduced` config carries no item id and is built from what the TV holds now: its playback counts.
 	static func sawPlaybackOnUpdate(itemId: String?, snapshot: RemotePlaybackSnapshot, reduced: Bool = false) -> Bool {
-		(reduced || (itemId != nil && itemId == snapshot.itemId)) && sawPlayback(before: false, phase: snapshot.phase)
+		if reduced { return sawPlayback(before: false, phase: snapshot.phase) }
+		return itemId != nil && itemId == snapshot.itemId
+			&& (snapshot.phase == .loading || sawPlayback(before: false, phase: snapshot.phase))
 	}
 
-	/// `sawPlayback` as the session follows the TV, for the screen of `itemId`: only that item playing counts
+	/// `sawPlayback` as the session follows the TV, for the screen of `itemId`: only that item loading or playing counts
 	/// (`sawPlaybackOnUpdate`). The item the TV played before it, which its load replaces, neither ends nor stops it.
 	static func sawPlayback(before: Bool, itemId: String?, snapshot: RemotePlaybackSnapshot, reduced: Bool = false) -> Bool {
 		before || sawPlaybackOnUpdate(itemId: itemId, snapshot: snapshot, reduced: reduced)

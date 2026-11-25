@@ -833,7 +833,8 @@ class CastEngine(
             position = ReceiverProtocol.positionInItem(port.approximatePositionMs / 1000.0, data ?: ReceiverCustomData())
         }
         if (newPlaySession || status.playerState != playerState) {
-            log("status ${status.playerState} playSession=${data?.playSessionId} playMethod=${data?.playMethod} canClientSeek=${data?.canClientSeek}")
+            val reason = if (status.playerState == IDLE) " ${status.idleReason}" else ""
+            log("status ${status.playerState}$reason playSession=${data?.playSessionId} playMethod=${data?.playMethod} canClientSeek=${data?.canClientSeek}")
         }
         reportState(status.playerState, status.idleReason, data)
         // A load on its way carries the envelope of its own server: the reclaim waits for it to settle.

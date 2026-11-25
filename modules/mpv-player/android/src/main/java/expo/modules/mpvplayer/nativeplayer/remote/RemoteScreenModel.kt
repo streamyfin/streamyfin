@@ -65,14 +65,17 @@ data class RemoteScreenModel(
 
         /**
          * [sawPlayback] for a new config of [itemId] while the TV is at [snapshot]: the item it holds already when JS
-         * followed it onto the next of its list, since no phase change comes before that item's end; another item
-         * waits for its playback. A [reduced] config carries no item id and is built from what the TV holds now.
+         * followed it onto the next of its list, since no phase change comes before that item's end. That item loading
+         * counts too, so a stop while it loads closes as one during playback; another item waits for the TV to name it.
+         * A [reduced] config carries no item id and is built from what the TV holds now: its playback counts.
          */
         fun sawPlaybackOnUpdate(itemId: String?, snapshot: RemotePlaybackSnapshot, reduced: Boolean = false): Boolean =
-            (reduced || (itemId != null && itemId == snapshot.itemId)) && sawPlayback(false, snapshot.phase)
+            if (reduced) sawPlayback(false, snapshot.phase)
+            else itemId != null && itemId == snapshot.itemId &&
+                (snapshot.phase == RemotePhase.LOADING || sawPlayback(false, snapshot.phase))
 
         /**
-         * [sawPlayback] as the session follows the TV, for the screen of [itemId]: only that item playing counts
+         * [sawPlayback] as the session follows the TV, for the screen of [itemId]: only that item loading or playing counts
          * ([sawPlaybackOnUpdate]). The item the TV played before it, which its load replaces, neither ends nor stops it.
          */
         fun sawPlayback(before: Boolean, itemId: String?, snapshot: RemotePlaybackSnapshot, reduced: Boolean = false): Boolean =

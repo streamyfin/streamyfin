@@ -125,7 +125,8 @@ class RemoteScreenModelTest {
         assertTrue(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.PAUSED)))
         assertFalse(RemoteScreenModel.sawPlaybackOnUpdate("episode-2", tv(RemotePhase.PLAYING)))
         assertFalse(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.ENDED)))
-        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.LOADING)))
+        assertTrue(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.LOADING)))
+        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate("episode-2", tv(RemotePhase.LOADING)))
         assertFalse(RemoteScreenModel.sawPlaybackOnUpdate(null, tv(RemotePhase.PLAYING)))
     }
 
@@ -171,8 +172,8 @@ class RemoteScreenModelTest {
     private fun seen(itemId: String?, vararg statuses: RemotePlaybackSnapshot, reduced: Boolean = false): Boolean =
         statuses.fold(false) { before, status -> RemoteScreenModel.sawPlayback(before, itemId, status, reduced) }
 
-    // Only the screen's own item playing counts as it follows the TV, or anything with the reduced player; once seen
-    // it stays seen. The end of another item does not close the screen.
+    // Only the screen's own item loading or playing counts as it follows the TV, or anything playing with the reduced
+    // player; once seen it stays seen. The end of another item does not close the screen.
     @Test
     fun theScreenSeesOnlyItsOwnItemPlay() {
         assertTrue(seen("episode-1", tv(RemotePhase.PLAYING)))
@@ -205,6 +206,31 @@ class RemoteScreenModelTest {
 
         assertNull(model(next, sawPlayback = sawPlayback).closes)
         assertEquals(RemoteClose.REMOTE_STOPPED, model(stopped, sawPlayback = sawPlayback).closes)
+    }
+
+    // The same send, stopped from the TV while the new item loads, on a TV that played another or rested: the screen
+    // closes as a stop during playback does.
+    @Test
+    fun aStopWhileTheNewItemLoadsClosesThePlayer() {
+        val dropped = tv(RemotePhase.STOPPED).copy(stopRequested = true)
+        val next = tv(RemotePhase.LOADING).copy(itemId = "episode-2")
+        val overAnother = seen("episode-2", tv(RemotePhase.PLAYING), tv(RemotePhase.LOADING), dropped, next)
+        val overRest = seen("episode-2", tv(RemotePhase.NONE), next)
+        val stopped = next.copy(phase = RemotePhase.STOPPED, stopRequested = true)
+
+        assertEquals(RemoteClose.REMOTE_STOPPED, model(stopped, sawPlayback = overAnother).closes)
+        assertEquals(RemoteClose.REMOTE_STOPPED, model(stopped, sawPlayback = overRest).closes)
+    }
+
+    // Known limit: a send of the item the TV holds already, stopped or ended, loads under that item's id, so the
+    // screen counts it seen; when that send fails, the TV goes back to what it held and the screen closes.
+    @Test
+    fun knownLimitAFailedResendOfTheItemTheTvHoldsCloses() {
+        val stopped = tv(RemotePhase.STOPPED).copy(stopRequested = true)
+        val ended = tv(RemotePhase.ENDED)
+
+        assertEquals(RemoteClose.REMOTE_STOPPED, model(stopped, sawPlayback = seen("episode-1", stopped, tv(RemotePhase.LOADING), stopped)).closes)
+        assertEquals(RemoteClose.PLAYBACK_ENDED, model(ended, sawPlayback = seen("episode-1", ended, tv(RemotePhase.LOADING), ended)).closes)
     }
 
     @Test

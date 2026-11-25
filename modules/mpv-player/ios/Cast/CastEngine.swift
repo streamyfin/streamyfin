@@ -856,6 +856,7 @@ final class CastEngine: RemoteEngine {
       if finished, !(playerState == State.idle && idleReason == Reason.finished) { endWait(true) }
       let wasError = playerState == State.idle && idleReason == Reason.error
       if keepsStopped(port.status) { return holdStopped() }
+      if hasMedia { log("media dropped on \(port.status.map { "\($0.playerState) \($0.idleReason)" } ?? "no status")") }
       clearMedia(port.status?.playerState ?? State.idle)
       idleReason = port.status?.idleReason
       // The SDK drops the media from the status the receiver stops on: its error is said all the same.
@@ -1040,9 +1041,13 @@ final class CastEngine: RemoteEngine {
 
   private func keepsStopped(_ status: CastMediaSnapshot?) -> Bool {
     guard ours?.itemId != nil else { return false }
-    guard let status else { return keptStopped }
+    // A stop while our item buffers, no load on its way, drops the media with no reason, or the status (the bench,
+    // 25/11).
+    let buffering = playerState == State.buffering || playerState == State.loading
+    let held = keptStopped || (hasMedia && buffering && !awaitingReceiver())
+    guard let status else { return held }
     guard status.playerState == State.idle else { return false }
-    return status.idleReason == Reason.cancelled || (keptStopped && status.idleReason == Reason.none)
+    return status.idleReason == Reason.cancelled || (held && status.idleReason == Reason.none)
   }
 
   private func holdStopped() {
