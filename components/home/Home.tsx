@@ -478,7 +478,10 @@ const HomeMobile = () => {
   const markSectionLoaded = useCallback(
     (queryKey: (string | undefined | null)[]) => {
       const key = queryKey.join("-");
-      setLoadedSections((prev) => new Set(prev).add(key));
+      setLoadedSections((prev) => {
+        if (prev.has(key)) return prev;
+        return new Set(prev).add(key);
+      });
     },
     [],
   );
@@ -637,7 +640,10 @@ const HomeMobile = () => {
                 }
               : undefined;
             return (
-              <View key={index} className='flex flex-col space-y-4'>
+              <View
+                key={section.queryKey.join("-")}
+                className='flex flex-col space-y-4'
+              >
                 <InfiniteScrollingCollectionList
                   title={section.title}
                   queryKey={section.queryKey}
@@ -660,7 +666,10 @@ const HomeMobile = () => {
           }
           if (section.type === "MediaListSection") {
             return (
-              <View key={index} className='flex flex-col space-y-4'>
+              <View
+                key={section.queryKey.join("-")}
+                className='flex flex-col space-y-4'
+              >
                 <MediaListSection
                   queryKey={section.queryKey}
                   queryFn={section.queryFn}

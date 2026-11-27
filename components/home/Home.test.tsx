@@ -1,0 +1,334 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
+import { type ReactNode, useState } from "react";
+import { apiAtom } from "@/providers/JellyfinProvider";
+import { makeItems } from "@/test-utils/baseItems";
+import type { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv } from "@/test-utils/mmkv";
+import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import { storage } from "@/utils/mmkv";
+import { Home } from "./Home";
+
+jest.mock("@/modules", () => ({
+  HeroCarouselView: () => null,
+  isHeroCarouselAvailable: () => false,
+}));
+
+// Plain child of Home used only in the re-render guard test to count Home commits.
+let mockStreamystatsRenders = 0;
+jest.mock("@/components/home/StreamystatsRecommendations", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    StreamystatsRecommendations: () => {
+      mockStreamystatsRenders += 1;
+      return <View testID='streamystats-recommendations' />;
+    },
+  };
+});
+
+jest.mock(
+  "@/providers/JellyfinProvider",
+  () =>
+    jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
+);
+jest.mock(
+  "@/providers/DownloadProvider",
+  () => jest.requireActual("@/test-utils/appProviders").downloadModule,
+);
+jest.mock("@/providers/IntroSheetProvider", () => ({
+  useIntroSheet: () => ({ showIntro: () => {} }),
+}));
+jest.mock(
+  "@/hooks/useNetworkStatus",
+  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
+);
+jest.mock("@/hooks/useRefreshLibraryOnFocus", () => ({
+  useRefreshLibraryOnFocus: () => {},
+}));
+jest.mock("@/hooks/useRemapHiddenLibraries", () => ({
+  useRemapHiddenLibraries: () => {},
+}));
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
+);
+
+const mockRefreshPluginSettings = jest.fn(async () => {});
+let mockSettingsValue: Record<string, unknown> = {};
+const mockSettingsSubscribers = new Set<() => void>();
+
+const setMockSettings = (overrides: Record<string, unknown>) => {
+  const { defaultValues } = jest.requireActual("@/utils/atoms/settings");
+  mockSettingsValue = {
+    ...defaultValues,
+    showHeroCarousel: false,
+    ...overrides,
+  };
+  for (const notify of mockSettingsSubscribers) {
+    notify();
+  }
+};
+
+jest.mock("@/utils/atoms/settings", () => {
+  const { useEffect, useReducer } = jest.requireActual("react");
+  const { defaultValues, TVTypographyScale } = jest.requireActual(
+    "@/utils/atoms/settings",
+  );
+  mockSettingsValue = {
+    ...defaultValues,
+    showHeroCarousel: false,
+  };
+  return {
+    TVTypographyScale,
+    settingsAtom: jest.requireActual("jotai").atom(mockSettingsValue),
+    effectiveSettingsAtom: jest.requireActual("jotai").atom(mockSettingsValue),
+    useSettings: () => {
+      const [, forceUpdate] = useReducer((c: number) => c + 1, 0);
+      useEffect(() => {
+        mockSettingsSubscribers.add(forceUpdate);
+        return () => {
+          mockSubscribersCleanup(forceUpdate);
+        };
+      }, []);
+      return {
+        settings: mockSettingsValue,
+        updateSettings: () => {},
+        refreshStreamyfinPluginSettings: mockRefreshPluginSettings,
+        pluginSettings: undefined,
+      };
+    },
+  };
+});
+
+function mockSubscribersCleanup(notify: () => void) {
+  mockSettingsSubscribers.delete(notify);
+}
+
+const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+
+const flushQueryUpdates = () =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+const makeWrapper = (sharedClient?: QueryClient) => {
+  const Wrapper = ({ children }: { children: ReactNode }) => {
+    const [client] = useState(
+      () =>
+        sharedClient ??
+        new QueryClient({
+          defaultOptions: {
+            queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+          },
+        }),
+    );
+    return (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  };
+  return Wrapper;
+};
+
+const threeCustomSections: HomeLayout = {
+  sections: [
+    {
+      title: "Custom Movies",
+      orientation: "horizontal",
+      items: { includeItemTypes: ["Movie"], limit: 10 },
+    },
+    {
+      title: "Custom Series",
+      orientation: "horizontal",
+      items: { includeItemTypes: ["Series"], limit: 10 },
+    },
+    {
+      title: "Custom Collections",
+      orientation: "horizontal",
+      items: { includeItemTypes: ["BoxSet"], limit: 10 },
+    },
+  ],
+};
+
+const stubServer = ({
+  section2Items = makeItems(2, "CustomSection2", "Movie"),
+  onSection2Request,
+}: {
+  section2Items?: BaseItemDto[];
+  onSection2Request?: () => void;
+} = {}) => {
+  let currentSection2Items = section2Items;
+  api.mock.reset();
+  api.mock.onGet(/\/UserViews\?/).reply(200, {
+    Items: [{ Id: "movies", Name: "Movies", CollectionType: "movies" }],
+  });
+  api.mock
+    .onGet(/\/UserItems\/Resume/)
+    .reply(200, { Items: makeItems(2, "Resume", "Movie") });
+  api.mock
+    .onGet(/\/Shows\/NextUp/)
+    .reply(200, { Items: makeItems(2, "NextUp", "Episode") });
+  api.mock
+    .onGet(/\/Items\/Latest/)
+    .reply(200, makeItems(2, "LatestMovie", "Movie"));
+  api.mock
+    .onGet(/\/Items\/Suggestions/)
+    .reply(200, { Items: makeItems(2, "Suggested", "Movie") });
+  api.mock.onGet(/\/Items\?/).reply((config) => {
+    const params = new URL(config.url!).searchParams;
+    const itemType = params.get("includeItemTypes");
+    if (itemType === "Series") {
+      return [200, { Items: makeItems(2, "CustomSection1", "Movie") }];
+    }
+    if (itemType === "BoxSet") {
+      onSection2Request?.();
+      return [200, { Items: currentSection2Items }];
+    }
+    return [200, { Items: makeItems(2, "CustomSection0", "Movie") }];
+  });
+
+  return {
+    setSection2Items: (nextItems: BaseItemDto[]) => {
+      currentSection2Items = nextItems;
+    },
+  };
+};
+
+describe("Home (mobile)", () => {
+  beforeEach(() => {
+    clearMmkv();
+    // Skip the 1s intro-sheet timer so no real timer outlives a test.
+    storage.set("hasShownIntro", true);
+    mockRefreshPluginSettings.mockClear();
+    setMockSettings({ home: undefined });
+  });
+
+  afterEach(() => {
+    clearMmkv();
+  });
+
+  // Regression: when settings.home.sections arrived asynchronously after
+  // defaultSections had loaded, Home reused <View key={index}> containers and
+  // InfiniteScrollingCollectionList kept hasCalledOnLoaded=true, leaving
+  // priority 2 custom sections (index >= 2) permanently disabled.
+  it("unlocks and loads custom section index >= 2 when settings.home.sections arrives after defaultSections", async () => {
+    stubServer();
+    await render(<Home />, { wrapper: makeWrapper() });
+
+    await screen.findByText("Resume 0");
+    await screen.findByText("NextUp 0");
+    await screen.findByText("LatestMovie 0");
+
+    await act(async () => {
+      setMockSettings({ home: threeCustomSections });
+    });
+
+    expect(await screen.findByText("CustomSection0 0")).toBeTruthy();
+    expect(await screen.findByText("CustomSection1 0")).toBeTruthy();
+    expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
+    await flushQueryUpdates();
+  });
+
+  // Regression: pull-to-refresh clears loadedSections before invalidating
+  // queries. Without resetting hasCalledOnLoaded while isFetching is true,
+  // priority 1 sections never called markSectionLoaded again and index >= 2
+  // sections remained disabled.
+  it("re-unlocks and refetches section index >= 2 after pull-to-refresh", async () => {
+    let section2Requests = 0;
+    const server = stubServer({
+      onSection2Request: () => {
+        section2Requests += 1;
+      },
+    });
+    // Hold refreshStreamyfinPluginSettings pending across an act boundary so
+    // React commits setLoadedSections(new Set()) (disabling index >= 2)
+    // before invalidateCache() runs, matching real async network behavior.
+    let resolvePluginRefresh!: () => void;
+    mockRefreshPluginSettings.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePluginRefresh = resolve;
+        }),
+    );
+    setMockSettings({ home: threeCustomSections });
+
+    await render(<Home />, { wrapper: makeWrapper() });
+
+    await screen.findByText("CustomSection0 0");
+    await screen.findByText("CustomSection1 0");
+    await screen.findByText("CustomSection2 0");
+    await flushQueryUpdates();
+    expect(section2Requests).toBe(1);
+
+    server.setSection2Items(makeItems(2, "RefreshedSection2", "Movie"));
+
+    const [scrollView] = screen.container.queryAll(
+      (node) =>
+        node.type === "RCTScrollView" && Boolean(node.props.refreshControl),
+    );
+    expect(scrollView).toBeTruthy();
+
+    let refreshPromise!: Promise<void>;
+    await act(async () => {
+      refreshPromise = scrollView.props.refreshControl.props.onRefresh();
+    });
+
+    await act(async () => {
+      resolvePluginRefresh();
+      await refreshPromise;
+    });
+
+    await waitFor(() => expect(section2Requests).toBe(2));
+    expect(await screen.findByText("RefreshedSection2 0")).toBeTruthy();
+    await flushQueryUpdates();
+    expect(mockRefreshPluginSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-render Home when an already-loaded high-priority section refetches", async () => {
+    let section0Requests = 0;
+    stubServer();
+    api.mock.onGet(/\/Items\?/).reply((config) => {
+      const params = new URL(config.url!).searchParams;
+      const itemType = params.get("includeItemTypes");
+      if (itemType === "Series") {
+        return [200, { Items: makeItems(2, "CustomSection1", "Movie") }];
+      }
+      if (itemType === "BoxSet") {
+        return [200, { Items: makeItems(2, "CustomSection2", "Movie") }];
+      }
+      section0Requests += 1;
+      return [200, { Items: makeItems(2, "CustomSection0", "Movie") }];
+    });
+
+    setMockSettings({
+      home: threeCustomSections,
+      streamyStatsMovieRecommendations: true,
+    });
+    mockStreamystatsRenders = 0;
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      },
+    });
+
+    await render(<Home />, { wrapper: makeWrapper(client) });
+
+    await screen.findByText("CustomSection0 0");
+    await screen.findByText("CustomSection1 0");
+    await screen.findByText("CustomSection2 0");
+    await flushQueryUpdates();
+    expect(section0Requests).toBe(1);
+
+    const rendersBefore = mockStreamystatsRenders;
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["home", "custom", "0", "Custom Movies"],
+      });
+    });
+
+    await waitFor(() => expect(section0Requests).toBe(2));
+    await flushQueryUpdates();
+    expect(mockStreamystatsRenders).toBe(rendersBefore);
+  });
+});

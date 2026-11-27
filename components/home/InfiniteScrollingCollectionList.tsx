@@ -43,7 +43,9 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
   const hasCalledOnLoaded = useRef(false);
   const {
     data,
+    dataUpdatedAt,
     isLoading,
+    isFetching,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -68,13 +70,24 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     enabled,
   });
 
-  // Notify parent when data has loaded
+  const queryKeyString = JSON.stringify(queryKey);
+
+  // Reset loaded tracking when queryKey changes or a fetch updates data (even
+  // if isFetching flipped true -> false within a single React commit batch).
   useEffect(() => {
-    if (isSuccess && !hasCalledOnLoaded.current && onLoaded) {
+    hasCalledOnLoaded.current = false;
+  }, [queryKeyString, dataUpdatedAt]);
+
+  // Reset loaded tracking while fetching (e.g. pull-to-refresh / invalidation)
+  // and notify parent once data has loaded.
+  useEffect(() => {
+    if (isFetching) {
+      hasCalledOnLoaded.current = false;
+    } else if (isSuccess && !hasCalledOnLoaded.current && onLoaded) {
       hasCalledOnLoaded.current = true;
       onLoaded();
     }
-  }, [isSuccess, onLoaded]);
+  }, [queryKeyString, dataUpdatedAt, isFetching, isSuccess, onLoaded]);
 
   const { t } = useTranslation();
   const { settings } = useSettings();
