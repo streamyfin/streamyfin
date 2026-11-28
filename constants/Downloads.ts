@@ -45,3 +45,6 @@ export const DOWNLOAD_ETA_EMA_ALPHA = 0.2;
 // When raw ETA diverges from the smoothed EMA by more than this factor, snap to the current ETA
 // so the card never shows an ETA that contradicts its displayed speed.
 export const DOWNLOAD_ETA_EMA_RESET_RATIO = 2;
+// How many direct-or-transcode checks the download sheet sends at once: enough to finish a season
+// in seconds without queueing a burst of PlaybackInfo requests on the server.
+export const DOWNLOAD_DECISION_CONCURRENCY = 3;
