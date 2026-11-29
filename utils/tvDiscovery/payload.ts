@@ -77,7 +77,7 @@ function getTVDiscoveryImage(
   const url = getItemImageUrl(
     api,
     item,
-    useEpisodeImages ? "primary" : "seasonPoster",
+    item.Type === "Episode" && useEpisodeImages ? "primary" : "seasonPoster",
     {
       width: TV_DISCOVERY_POSTER_WIDTH,
       height: TV_DISCOVERY_POSTER_HEIGHT,
