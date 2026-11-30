@@ -35,6 +35,7 @@ import {
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
 import { generateFilename, getDownloadToastId, uriToFilePath } from "../utils";
+import { clearSpeedData } from "./useDownloadSpeedCalculator";
 
 /**
  * Starts that have not finished handing their download to native yet, by item id.
@@ -348,6 +349,7 @@ export function useDownloadOperations({
 
       removePendingDownload(id);
       removeProcess(id);
+      clearSpeedData(id);
 
       // The record knows which files the enqueue step wrote. A start cancelled before it saved
       // one is cleaned up here as well, not when it resumes: by then the same names may belong

@@ -3,6 +3,7 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
+import { DOWNLOAD_SPEED_MIN_ELAPSED_MS } from "@/constants/Downloads";
 import {
   DISK_AVAILABLE,
   DISK_TOTAL,
@@ -52,6 +53,13 @@ import {
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadOperations } from "./useDownloadOperations";
+import {
+  addSpeedDataPoint,
+  calculateSmoothedETA,
+  calculateSpeed,
+  getSpeedDataDebug,
+  resetAllSpeedData,
+} from "./useDownloadSpeedCalculator";
 
 const SUBTITLE = `${DOCUMENTS}/show_s01e01_subtitle_2.subrip`;
 const TRICKPLAY = `${DOCUMENTS}/show_s01e01_trickplay`;
@@ -127,6 +135,7 @@ const writeSidecars = () => {
 beforeEach(() => {
   clearMmkv();
   fakeFiles.clear();
+  resetAllSpeedData();
   jest.clearAllMocks();
   mockDownloader.enqueueDownload.mockResolvedValue(7);
   mockBuildDownloadActivityMetadata.mockResolvedValue(undefined);
@@ -165,6 +174,54 @@ describe("cancelDownload", () => {
     await act(() => operations.cancelDownload("item-1"));
 
     expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  // Cancelling left speed samples and the smoothed ETA cached for the item, so a
+  // restart either logged a spurious bytes-decreased warning or blended with the
+  // cancelled transfer.
+  it("clears cached speed samples and smoothed ETA for the cancelled item", async () => {
+    const MB = 1024 * 1024;
+    const totalBytes = 200 * MB;
+    const elapsedSec = DOWNLOAD_SPEED_MIN_ELAPSED_MS / 1000;
+    let now = 1_700_000_000_000;
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+
+    const { operations } = await renderOperations();
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+
+    const firstBytes = 10 * MB * elapsedSec;
+    addSpeedDataPoint("item-1", 0);
+    now += DOWNLOAD_SPEED_MIN_ELAPSED_MS;
+    addSpeedDataPoint("item-1", firstBytes);
+
+    expect(calculateSpeed("item-1")).toBeCloseTo(10 * MB, 2);
+    expect(calculateSmoothedETA("item-1", firstBytes, totalBytes)).toBeCloseTo(
+      (totalBytes - firstBytes) / (10 * MB),
+      2,
+    );
+
+    await act(() => operations.cancelDownload("item-1"));
+
+    expect(calculateSpeed("item-1")).toBeUndefined();
+    expect(getSpeedDataDebug("item-1")).toBeUndefined();
+
+    // A fresh transfer starting afterwards at 8 MB/s stays within the EMA reset
+    // ratio of the cancelled transfer, so any retained EMA would blend with the
+    // old estimate instead of matching the new transfer's raw ETA.
+    const nextBytes = 8 * MB * elapsedSec;
+    now += 500;
+    addSpeedDataPoint("item-1", 0);
+    now += DOWNLOAD_SPEED_MIN_ELAPSED_MS;
+    addSpeedDataPoint("item-1", nextBytes);
+
+    expect(calculateSpeed("item-1")).toBeCloseTo(8 * MB, 2);
+    expect(calculateSmoothedETA("item-1", nextBytes, totalBytes)).toBeCloseTo(
+      (totalBytes - nextBytes) / (8 * MB),
+      2,
+    );
+    expect(console.warn).not.toHaveBeenCalled();
   });
 
   // The card, and its cancel button, is on screen before the pending record is saved: staging
