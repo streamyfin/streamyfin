@@ -126,6 +126,27 @@ class ExoPlayerEngineSidecarTest {
         assertEquals(track["id"], engine.getCurrentSubtitleTrack())
     }
 
+    // The rebuilt player has no tracks until onTracksChanged; the lists from before the reload
+    // must hold until then. Robolectric never delivers media tracks, so the audio list is planted.
+    @Test
+    fun anEngineReloadKeepsTheTrackListsUntilTheNewPlayerReportsTracks() {
+        engine.load(config)
+        val uri = writeSrt()
+        engine.addSubtitleFile(uri, select = true)
+        awaitSidecar(uri)
+        val plantedAudio = listOf(mapOf<String, Any>("id" to 1, "title" to "Main", "lang" to "eng"))
+        ExoPlayerEngine::class.java.getDeclaredField("cachedAudioTracks")
+            .apply { isAccessible = true }
+            .set(engine, plantedAudio)
+        val subtitlesBefore = engine.getSubtitleTracks()
+
+        engine.reloadCurrentItem()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(plantedAudio, engine.getAudioTracks())
+        assertEquals(subtitlesBefore, engine.getSubtitleTracks())
+    }
+
     @Test
     fun aNewLoadClearsTheSidecar() {
         engine.load(config)

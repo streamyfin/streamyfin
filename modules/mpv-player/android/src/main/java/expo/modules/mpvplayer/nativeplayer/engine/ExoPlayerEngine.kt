@@ -1007,11 +1007,10 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         cachedSubtitleTracks = emptyList()
     }
 
+    // The rebuilt player has no tracks until onTracksChanged, which rebuilds the
+    // lists; until then the pre-reload lists stand, so only the selection is reapplied.
     private fun rebindSidecarTrackAfterReload() {
         val p = player ?: return
-        if (runtimeSidecarTracks.isNotEmpty()) {
-            rebuildTrackMaps(p.currentTracks)
-        }
         val active = activeSidecarTrack() ?: return
         val entry = subtitleTrackList.firstOrNull { it.sidecar?.url == active.url } ?: return
         selectSidecarTrack(p, entry.id, active)
