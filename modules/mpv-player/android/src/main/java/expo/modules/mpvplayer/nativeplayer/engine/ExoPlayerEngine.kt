@@ -48,6 +48,7 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
@@ -228,6 +229,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
     // through the engine's caption funnel without touching the media source.
     private val sidecarCallbackToken = Any()
     @Volatile private var sidecarLoadGeneration = 0L
+    // Bumped when a selection call arrives, before its post runs, so a sidecar
+    // still being read can tell a later pick from an earlier one.
+    private val subtitleSelectionGeneration = AtomicLong()
     private val runtimeSidecarTracks = mutableListOf<SidecarTrack>()
     private var activeSidecarUrl: String? = null
 
@@ -838,19 +842,24 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
     override fun getSubtitleTracks(): List<Map<String, Any>> = cachedSubtitleTracks
 
-    override fun setSubtitleTrack(trackId: Int) = post {
-        val p = player ?: return@post
-        val entry = subtitleTrackList.firstOrNull { it.id == trackId } ?: return@post
+    override fun setSubtitleTrack(trackId: Int) {
+        subtitleSelectionGeneration.incrementAndGet()
+        post { applySubtitleTrack(trackId) }
+    }
+
+    private fun applySubtitleTrack(trackId: Int) {
+        val p = player ?: return
+        val entry = subtitleTrackList.firstOrNull { it.id == trackId } ?: return
         val sidecar = entry.sidecar
         if (sidecar != null) {
             selectSidecarTrack(p, entry.id, sidecar)
-            return@post
+            return
         }
         // trackGroupIndex is from the last onTracksChanged snapshot; a
         // MediaItem rebuild can shift/shrink the groups array before the next
         // onTracksChanged refreshes it — guard rather than crash.
         val matchedGroup =
-            p.currentTracks.groups.getOrNull(entry.trackGroupIndex)?.mediaTrackGroup ?: return@post
+            p.currentTracks.groups.getOrNull(entry.trackGroupIndex)?.mediaTrackGroup ?: return
 
         deactivateSidecarTrack()
         val params = p.trackSelectionParameters.buildUpon()
@@ -861,14 +870,17 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         currentSubtitleId = trackId
     }
 
-    override fun disableSubtitles() = post {
-        deactivateSidecarTrack()
-        currentSubtitleId = 0
-        val p = player ?: return@post
-        val params = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .build()
-        p.trackSelectionParameters = params
+    override fun disableSubtitles() {
+        subtitleSelectionGeneration.incrementAndGet()
+        post {
+            deactivateSidecarTrack()
+            currentSubtitleId = 0
+            val p = player ?: return@post
+            val params = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            p.trackSelectionParameters = params
+        }
     }
 
     override fun getCurrentSubtitleTrack(): Int = currentSubtitleId
@@ -877,10 +889,11 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         val mime = mimeTypeForSubtitleUrl(url) ?: return
         val file = localFileForUrl(url) ?: return
         val generation = sidecarLoadGeneration
+        val selection = subtitleSelectionGeneration.get()
 
         if (Looper.myLooper() != Looper.getMainLooper()) {
             val track = readAndParseSidecar(file, mime) ?: return
-            postSidecarCallback { registerSidecarTrack(generation, url, track, select) }
+            postSidecarCallback { registerSidecarTrack(generation, selection, url, track, select) }
             return
         }
 
@@ -902,7 +915,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
             val track = readAndParseSidecar(file, mime) ?: return@execute
             val engine = engineRef.get() ?: return@execute
             engine.postSidecarCallback {
-                engine.registerSidecarTrack(generation, url, track, select)
+                engine.registerSidecarTrack(generation, selection, url, track, select)
             }
         }
     }
@@ -938,6 +951,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
     private fun registerSidecarTrack(
         generation: Long,
+        selection: Long,
         url: String,
         cueTrack: SidecarCueTrack,
         select: Boolean,
@@ -954,7 +968,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         }
 
         rebuildTrackMaps(p.currentTracks)
-        if (select || activeSidecarUrl == url) {
+        // A pick made while this file was being read wins over its select flag.
+        val stillWanted = select && selection == subtitleSelectionGeneration.get()
+        if (stillWanted || activeSidecarUrl == url) {
             val entry = subtitleTrackList.firstOrNull { it.sidecar?.url == url } ?: return
             selectSidecarTrack(p, entry.id, sidecar)
         }

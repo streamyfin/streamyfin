@@ -155,6 +155,48 @@ class ExoPlayerEngineSidecarTest {
         assertEquals(uri, tracks.single()["externalFilename"])
     }
 
+    @Test
+    fun turningSubtitlesOffWhileTheSidecarIsReadingKeepsThemOff() {
+        engine.load(config)
+        val uri = writeSrt()
+
+        engine.addSubtitleFile(uri, select = true)
+        engine.disableSubtitles()
+        awaitSidecar(uri)
+
+        assertTrue(engine.getSubtitleTracks().any { it["externalFilename"] == uri })
+        assertEquals(0, engine.getCurrentSubtitleTrack())
+    }
+
+    @Test
+    fun pickingAnotherTrackWhileTheSidecarIsReadingKeepsThatPick() {
+        engine.load(config)
+        val first = writeSrt("first.srt")
+        engine.addSubtitleFile(first, select = true)
+        awaitSidecar(first)
+        val firstId = engine.getSubtitleTracks().single { it["externalFilename"] == first }["id"] as Int
+        val second = writeSrt("second.srt")
+
+        engine.addSubtitleFile(second, select = true)
+        engine.setSubtitleTrack(firstId)
+        awaitSidecar(second)
+
+        assertEquals(firstId, engine.getCurrentSubtitleTrack())
+    }
+
+    @Test
+    fun aSidecarAddedAfterSubtitlesWereTurnedOffIsSelected() {
+        engine.load(config)
+        val uri = writeSrt()
+
+        engine.disableSubtitles()
+        engine.addSubtitleFile(uri, select = true)
+        awaitSidecar(uri)
+
+        val track = engine.getSubtitleTracks().single { it["externalFilename"] == uri }
+        assertEquals(track["id"], engine.getCurrentSubtitleTrack())
+    }
+
     // Pins the documented contract: JS attaches runtime sidecars only after onTracksReady, so a
     // call arriving before any item is loaded is dropped rather than queued onto the next load.
     @Test
