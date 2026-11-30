@@ -21,8 +21,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassSurface } from "@/components/common/GlassSurface";
-import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS } from "@/constants/Audiobooks";
 import useRouter from "@/hooks/useAppRouter";
 import {
@@ -34,10 +34,14 @@ import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { authorLine, chapterDisplayTitle } from "@/utils/audiobooks/books";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 const HORIZONTAL_MARGIN = Platform.OS === "android" ? 12 : 20;
 const BOTTOM_TAB_HEIGHT = Platform.OS === "android" ? 56 : 52;
 const BAR_HEIGHT = Platform.OS === "android" ? 58 : 50;
+
+// Layout points, shared by the box and the image request sized from it.
+const ARTWORK_SIZE = 32;
 
 // Gesture thresholds
 const VELOCITY_THRESHOLD = 1000;
@@ -80,15 +84,16 @@ export const MiniPlayerBar: React.FC = () => {
   // Gesture state
   const translateY = useSharedValue(0);
 
-  const imageUrl = useMemo(() => {
-    if (book) return audiobookCoverUrl(api, book, 120);
-    if (!api || !currentTrack) return null;
-    const albumId = currentTrack.AlbumId || currentTrack.ParentId;
-    if (albumId) {
-      return `${api.basePath}/Items/${albumId}/Images/Primary?maxHeight=100&maxWidth=100`;
-    }
-    return `${api.basePath}/Items/${currentTrack.Id}/Images/Primary?maxHeight=100&maxWidth=100`;
-  }, [api, currentTrack, book]);
+  const imageUrl = useMemo(
+    () =>
+      book
+        ? audiobookCoverUrl(api, book, 120)
+        : getItemImageUrl(api, currentTrack, "album", {
+            width: ARTWORK_SIZE,
+            height: ARTWORK_SIZE,
+          }),
+    [api, currentTrack, book],
+  );
 
   const _progressPercentage = useMemo(() => {
     if (!duration || duration === 0) return 0;
@@ -198,7 +203,7 @@ export const MiniPlayerBar: React.FC = () => {
         {/* Album art */}
         <View style={styles.albumArt}>
           {imageUrl ? (
-            <Image
+            <ArtworkImage
               source={{ uri: imageUrl }}
               style={styles.albumImage}
               contentFit='cover'
@@ -349,8 +354,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   albumArt: {
-    width: 32,
-    height: 32,
+    width: ARTWORK_SIZE,
+    height: ARTWORK_SIZE,
     borderRadius: 8,
     overflow: "hidden",
     backgroundColor: "#333",
