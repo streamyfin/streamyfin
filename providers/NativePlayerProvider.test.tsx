@@ -96,7 +96,7 @@ jest.mock("@/modules/mpv-player", () => {
     cancelNativePlayerSyncPlayCommands: done,
     nativePlayerAddExternalSubtitle: jest.fn(async () => undefined),
     nativePlayerDisableSubtitles: jest.fn(async () => undefined),
-    nativePlayerGetSubtitleTracks: async () => [],
+    nativePlayerGetSubtitleTracks: jest.fn(async () => []),
     nativePlayerPause: done,
     nativePlayerPlay: done,
     nativePlayerSeekTo: done,
@@ -410,6 +410,7 @@ const { File } = jest.requireActual("@/test-utils/fileSystem")
 const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   nativePlayerAddExternalSubtitle: jest.Mock;
   nativePlayerDisableSubtitles: jest.Mock;
+  nativePlayerGetSubtitleTracks: jest.Mock;
   updateNativePlayerTrackMenus: jest.Mock;
 };
 
@@ -551,6 +552,8 @@ beforeEach(() => {
   fakeFiles.clear();
   nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
   nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+  nativePlayerMock.nativePlayerGetSubtitleTracks.mockReset();
+  nativePlayerMock.nativePlayerGetSubtitleTracks.mockResolvedValue([]);
   nativePlayerMock.updateNativePlayerTrackMenus.mockClear();
   api.mock.reset();
   api.mock.onAny().reply(200, {});
@@ -1828,6 +1831,103 @@ describe("background sidecar delivery", () => {
     };
   };
 
+  const emitTracksReady = async () => {
+    await act(async () => {
+      mockNative.emit("onTracksReady", {});
+    });
+    await settle();
+  };
+
+  test("waits for onTracksReady before attaching a sidecar that lands early", async () => {
+    // Reproduces the fast-server race where fetchExternalSubtitle finishes
+    // before the native engine has loaded the stream and enumerated tracks.
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+
+    await mount();
+    await open("item-1");
+
+    const expectedFile = cachedSidecarUri(5, SIDECAR_URL);
+    expect(fakeFiles.remaining()).toContain(expectedFile);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+
+    await emitTracksReady();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(expectedFile);
+  });
+
+  test("attaches a sidecar once when it lands after onTracksReady and ignores a later onTracksReady", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = holdNextDownload();
+
+    await mount();
+    try {
+      await open("item-1");
+      await emitTracksReady();
+      expect(
+        nativePlayerMock.nativePlayerAddExternalSubtitle,
+      ).not.toHaveBeenCalled();
+    } finally {
+      download.succeed();
+    }
+    await settle();
+
+    const expectedFile = cachedSidecarUri(5, SIDECAR_URL);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(expectedFile);
+
+    // Once side-loaded, the native engine reports the track in its list so a
+    // subsequent onTracksReady selects it instead of adding it again.
+    nativePlayerMock.nativePlayerGetSubtitleTracks.mockResolvedValue([
+      { id: 1, external: true, externalFilename: expectedFile },
+    ]);
+    await emitTracksReady();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not attach a sidecar that landed early when the user switched subtitles off before onTracksReady", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+
+    await mount();
+    await open("item-1");
+
+    const expectedFile = cachedSidecarUri(5, SIDECAR_URL);
+    expect(fakeFiles.remaining()).toContain(expectedFile);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: -1,
+        positionSec: 0,
+      });
+    });
+    await settle();
+    await emitTracksReady();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+  });
+
   test("side-loads a sidecar whose fetch lands after the player is up", async () => {
     mockSeed.subtitleIndex = 5;
     mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
@@ -1845,6 +1945,7 @@ describe("background sidecar delivery", () => {
           url: mockNative.presented[mockNative.presented.length - 1],
         });
       });
+      await emitTracksReady();
       expect(download.spy).toHaveBeenCalledTimes(1);
       expect(
         nativePlayerMock.nativePlayerAddExternalSubtitle,
@@ -1895,6 +1996,7 @@ describe("background sidecar delivery", () => {
 
     await mount();
     await open("item-1");
+    await emitTracksReady();
 
     expect(download).toHaveBeenCalledTimes(2);
     expect(
@@ -1971,6 +2073,7 @@ describe("background sidecar delivery", () => {
     await mount();
     try {
       await open("item-1");
+      await emitTracksReady();
       // The fetch is still running; the user picks the sidecar's row.
       await act(async () => {
         mockNative.emit("onTrackSelectionRequested", {
@@ -2128,6 +2231,7 @@ describe("background sidecar delivery", () => {
 
     await mount();
     await open("item-1");
+    await emitTracksReady();
 
     expect(fakeFiles.downloads().map((d) => d.url)).toEqual([url5]);
     expect(

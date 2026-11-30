@@ -286,6 +286,12 @@ interface NativeSession extends NativePlayerSessionSeed {
    * at a time; a re-pick queues behind the one running.
    */
   subtitleDeliveryTail: Promise<void>;
+  /**
+   * True once onTracksReady has fired for this session. A sidecar fetch that
+   * finishes before then leaves attaching to onTracksReady, because the native
+   * engine drops addSubtitleFile calls that arrive before its load finishes.
+   */
+  subtitleTracksReady: boolean;
 }
 
 interface NativePlayerContextValue {
@@ -939,12 +945,12 @@ const NativePlayerProviderInner: React.FC<{
     (session: NativeSession, next: BaseItemDto): NativePlayerNextEpisode => {
       const currentSettings = settingsRef.current;
       const autoplayWanted = currentSettings?.autoPlayNextEpisode ?? false;
-      // The swap's inline prefetch (buildNativePlayerConfig) blocks the
-      // next-episode load for the whole subtitle budget on a slow path; warm
-      // the files now, while this episode still plays, so the swap finds them
-      // cached. Best effort and once per item.
+      // The swap attaches sidecars already in the cache at config time and
+      // fetches the rest after the player is up; warming now means the next
+      // episode's subtitle shows from its first frame instead of a few seconds
+      // in. Best effort and once per item.
       const api = apiRef.current;
-      // Only ExoPlayer prefetches its sidecars (buildNativePlayerConfig).
+      // Only the ExoPlayer engine uses this cache (mpv fetches its own sidecars).
       if (
         api &&
         !session.offline &&
@@ -1151,11 +1157,13 @@ const NativePlayerProviderInner: React.FC<{
   // MARK: - Background sidecar delivery
 
   /**
-   * Apply the outcome of one sidecar fetch. A landing is side-loaded and
-   * selected natively without reloading the stream (`onTracksReady` does not
-   * fire again for it); a miss turns the selection off so the row stays
-   * unchecked in the menu for a later re-pick. A selection the user already
-   * moved away from leaves the cached file in place and changes nothing.
+   * Apply the outcome of one sidecar fetch. A landing after tracks are ready
+   * is side-loaded and selected natively without reloading the stream
+   * (`onTracksReady` does not fire again for it); an earlier landing is left
+   * for `onTracksReady` because the engine drops adds before its load finishes.
+   * A miss turns the selection off so the row stays unchecked in the menu for a
+   * later re-pick. A selection the user already moved away from leaves the
+   * cached file in place and changes nothing.
    */
   const settleSubtitleDelivery = useCallback(
     async (
@@ -1171,6 +1179,9 @@ const NativePlayerProviderInner: React.FC<{
         return;
       }
       if (fileUrl) {
+        // The engine drops addSubtitleFile before its load enumerates tracks;
+        // DeliveryUrl already points at the cached file so onTracksReady attaches it.
+        if (!session.subtitleTracksReady) return;
         await nativePlayerAddExternalSubtitle(fileUrl);
         return;
       }
@@ -1390,6 +1401,7 @@ const NativePlayerProviderInner: React.FC<{
         autoSubtitleWasMuted: false,
         subtitleDeliveryInFlight: [],
         subtitleDeliveryTail: Promise.resolve(),
+        subtitleTracksReady: false,
       };
 
       if (
@@ -2488,6 +2500,7 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onTracksReady", () => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad) return;
+        session.subtitleTracksReady = true;
         // Re-apply the current selection on every fire — it fires again after
         // each external sub-add and the identity re-apply is idempotent.
         if (session.localSubtitle?.active) {
@@ -2495,11 +2508,30 @@ const NativePlayerProviderInner: React.FC<{
           // Jellyfin-index resolver knows nothing about.
           void applyLocalSubtitleSelection(session);
         } else {
-          // A sidecar the config could not deliver resolves to notFound here;
-          // once its fetch lands, addSubtitleFile side-loads and selects it
-          // natively without reloading the stream (`onTracksReady` does not
-          // fire again for it), and a miss turns the selection off in settle.
-          void applySubtitleSelection(session, session.currentSubtitleIndex);
+          // A sidecar still downloading resolves to notFound and is attached
+          // by its settle; one that landed before the tracks were ready is
+          // attached here.
+          void (async () => {
+            const index = session.currentSubtitleIndex;
+            const result = await applySubtitleSelection(session, index);
+            if (
+              result.kind !== "notFound" ||
+              sessionRef.current !== session ||
+              session.localSubtitle?.active ||
+              session.currentSubtitleIndex !== index
+            ) {
+              return;
+            }
+            const stream = session.stream.mediaSource.MediaStreams?.find(
+              (s) => s.Type === "Subtitle" && s.Index === index,
+            );
+            if (
+              stream?.DeliveryMethod === "External" &&
+              stream.DeliveryUrl?.startsWith("file://")
+            ) {
+              await nativePlayerAddExternalSubtitle(stream.DeliveryUrl);
+            }
+          })();
         }
         // Mirror of the JS player, which waits for tracksReady before letting
         // the automation act: a track picked before mpv has enumerated them
