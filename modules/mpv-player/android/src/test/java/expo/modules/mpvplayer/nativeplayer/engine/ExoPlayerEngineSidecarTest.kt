@@ -185,6 +185,23 @@ class ExoPlayerEngineSidecarTest {
     }
 
     @Test
+    fun reselectingARegisteredSidecarWhileAnotherIsReadingKeepsTheReselection() {
+        engine.load(config)
+        val registered = writeSrt("registered.srt")
+        engine.addSubtitleFile(registered, select = true)
+        awaitSidecar(registered)
+        val registeredId =
+            engine.getSubtitleTracks().single { it["externalFilename"] == registered }["id"] as Int
+        val reading = writeSrt("reading.srt")
+
+        engine.addSubtitleFile(reading, select = true)
+        engine.addSubtitleFile(registered, select = true)
+        awaitSidecar(reading)
+
+        assertEquals(registeredId, engine.getCurrentSubtitleTrack())
+    }
+
+    @Test
     fun aSidecarAddedAfterSubtitlesWereTurnedOffIsSelected() {
         engine.load(config)
         val uri = writeSrt()

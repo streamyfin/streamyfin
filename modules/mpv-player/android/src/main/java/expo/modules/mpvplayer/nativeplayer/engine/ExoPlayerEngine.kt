@@ -889,7 +889,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         val mime = mimeTypeForSubtitleUrl(url) ?: return
         val file = localFileForUrl(url) ?: return
         val generation = sidecarLoadGeneration
-        val selection = subtitleSelectionGeneration.get()
+        // A selecting add is itself a pick: it supersedes any sidecar still being read.
+        val selection =
+            if (select) subtitleSelectionGeneration.incrementAndGet() else subtitleSelectionGeneration.get()
 
         if (Looper.myLooper() != Looper.getMainLooper()) {
             val track = readAndParseSidecar(file, mime) ?: return
