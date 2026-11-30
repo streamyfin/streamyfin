@@ -36,3 +36,9 @@ export const DOWNLOAD_SPEED_MIN_ELAPSED_MS = 2_000;
 // How long a running download goes without progress before its card says so instead of keeping
 // the last speed on screen.
 export const DOWNLOAD_STALL_AFTER_MS = 15_000;
+// Sanity cap on calculated download speed (1 GB/s): a rate above this indicates a bogus spike
+// from a bad timestamp or byte jump and is discarded instead of shown.
+export const DOWNLOAD_SPEED_MAX_BYTES_PER_SECOND = 1024 * 1024 * 1024;
+// EMA smoothing weight (0-1) for download ETA estimates: lower values dampen jumpy remaining-time
+// readings between bursts at the cost of slower reaction to real speed changes.
+export const DOWNLOAD_ETA_EMA_ALPHA = 0.2;

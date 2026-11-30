@@ -1,4 +1,6 @@
 import {
+  DOWNLOAD_ETA_EMA_ALPHA,
+  DOWNLOAD_SPEED_MAX_BYTES_PER_SECOND,
   DOWNLOAD_SPEED_MIN_ELAPSED_MS,
   DOWNLOAD_SPEED_WINDOW_MS,
 } from "@/constants/Downloads";
@@ -7,9 +9,6 @@ interface SpeedDataPoint {
   timestamp: number;
   bytesDownloaded: number;
 }
-
-const MAX_REASONABLE_SPEED = 1024 * 1024 * 1024; // 1 GB/s sanity check
-const EMA_ALPHA = 0.2; // Smoothing factor for EMA (lower = smoother, 0-1 range)
 
 // Private state
 const dataPoints = new Map<string, SpeedDataPoint[]>();
@@ -122,7 +121,11 @@ export function calculateSpeed(processId: string): number | undefined {
   const speed = bytesDelta / timeDelta; // bytes per second
 
   // Sanity check: if speed is unrealistically high, something is wrong
-  if (!Number.isFinite(speed) || speed < 0 || speed > MAX_REASONABLE_SPEED) {
+  if (
+    !Number.isFinite(speed) ||
+    speed < 0 ||
+    speed > DOWNLOAD_SPEED_MAX_BYTES_PER_SECOND
+  ) {
     console.warn(`[SpeedCalc] Unrealistic speed for ${processId}: ${speed}`);
     return undefined;
   }
@@ -182,7 +185,9 @@ export function calculateSmoothedETA(
 
   // EMA formula: EMA(t) = α * current + (1 - α) * EMA(t-1)
   // Lower alpha = smoother but slower to respond
-  const smoothed = EMA_ALPHA * currentETA + (1 - EMA_ALPHA) * previousEma;
+  const smoothed =
+    DOWNLOAD_ETA_EMA_ALPHA * currentETA +
+    (1 - DOWNLOAD_ETA_EMA_ALPHA) * previousEma;
 
   emaETA.set(processId, smoothed);
   return smoothed;
