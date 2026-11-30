@@ -11,6 +11,7 @@ import {
   type RemoteTarget,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import { userAtom } from "@/providers/JellyfinProvider";
+import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import {
   type CastDoubleState,
   createCastDoubleState,
@@ -365,6 +366,8 @@ const startPlaying = async () => {
 
 beforeEach(() => {
   clearMmkv();
+  // Each test starts with a native player that was never set up.
+  resetTrackPlayerSetupForTests();
   mockLocalPaths.clear();
   mockHandlers.clear();
   mockHeldStreams.clear();
