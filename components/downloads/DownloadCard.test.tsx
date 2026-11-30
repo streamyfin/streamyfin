@@ -3,22 +3,15 @@ import { DOWNLOAD_STALL_AFTER_MS } from "@/constants/Downloads";
 import type { JobStatus } from "@/providers/Downloads/types";
 import { DownloadCard } from "./DownloadCard";
 
-jest.mock("sonner-native", () => ({ toast: { error: jest.fn() } }));
 jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({ cancelDownload: jest.fn() }),
 }));
-jest.mock("@/hooks/useAppRouter", () => ({
-  __esModule: true,
-  default: () => ({ push: jest.fn() }),
-}));
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
+);
 jest.mock("@/hooks/useNetworkAwareQueryClient", () => ({
   useNetworkAwareQueryClient: () => ({ invalidateQueries: jest.fn() }),
-}));
-jest.mock("@/utils/mmkv", () => ({
-  storage: { getString: () => undefined },
-}));
-jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 const job = (overrides: Partial<JobStatus> = {}) =>
@@ -41,6 +34,7 @@ describe("DownloadCard", () => {
   });
 
   afterEach(() => {
+    jest.clearAllTimers();
     jest.useRealTimers();
   });
 
