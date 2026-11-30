@@ -120,6 +120,10 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
     return null;
   }
 
+  const activeSpeed =
+    !isStalled && (process.speed ?? 0) > 0 ? process.speed : undefined;
+  const activeEta = !isStalled ? eta : null;
+
   return (
     <TouchableOpacity
       onPress={() => router.push(`/(auth)/items/page?id=${process.item.Id}`)}
@@ -207,14 +211,14 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
                   {t("home.downloads.stalled")}
                 </Text>
               )}
-              {!isStalled && (process.speed ?? 0) > 0 && (
+              {activeSpeed !== undefined && (
                 <Text className='text-xs text-purple-400'>
-                  {bytesToMB(process.speed ?? 0).toFixed(2)} MB/s
+                  {bytesToMB(activeSpeed).toFixed(2)} MB/s
                 </Text>
               )}
-              {!isStalled && eta && (
+              {activeEta && (
                 <Text className='text-xs text-green-400'>
-                  {t("home.downloads.eta", { eta: eta })}
+                  {t("home.downloads.eta", { eta: activeEta })}
                 </Text>
               )}
             </View>
