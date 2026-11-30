@@ -49,6 +49,7 @@ import {
   removePendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
+import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadOperations } from "./useDownloadOperations";
 
@@ -79,8 +80,15 @@ const url = "https://jellyfin.example/Items/item-1/Download";
 const maxBitrate = { key: "Max", value: undefined };
 
 const renderOperations = async () => {
-  const removeProcess = jest.fn();
-  const setProcesses = jest.fn();
+  let processes: JobStatus[] = [];
+  const removeProcess = jest.fn((id: string) => {
+    processes = processes.filter((p) => p.id !== id);
+  });
+  const setProcesses = jest.fn(
+    (updater: (prev: JobStatus[]) => JobStatus[]) => {
+      processes = updater(processes);
+    },
+  );
   const { result } = await renderHook(() =>
     useDownloadOperations({
       processes: [],
@@ -90,7 +98,12 @@ const renderOperations = async () => {
       authHeader: "token",
     }),
   );
-  return { operations: result.current, removeProcess, setProcesses };
+  return {
+    operations: result.current,
+    removeProcess,
+    setProcesses,
+    getProcesses: () => processes,
+  };
 };
 
 /** A step of the start that stays pending until the test lets it through. */
@@ -389,7 +402,7 @@ describe("startBackgroundDownload", () => {
   it("refuses a second start of an item that is still being prepared", async () => {
     const assets = hold<ReturnType<typeof writeSidecars>>();
     mockDownloadAdditionalAssets.mockReturnValueOnce(assets.promise);
-    const { operations, setProcesses } = await renderOperations();
+    const { operations, getProcesses } = await renderOperations();
 
     const first = operations.startBackgroundDownload(
       url,
@@ -411,7 +424,7 @@ describe("startBackgroundDownload", () => {
     await act(() => first);
 
     expect(mockDownloadAdditionalAssets).toHaveBeenCalledTimes(1);
-    expect(setProcesses).toHaveBeenCalledTimes(1);
+    expect(getProcesses()).toHaveLength(1);
     expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
   });
 
@@ -486,6 +499,92 @@ describe("startBackgroundDownload", () => {
 
     expect(mockDownloadAdditionalAssets).not.toHaveBeenCalled();
     expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  // A download queued behind an active one used to start as "downloading", so it looked stalled
+  // after waiting 15 seconds for the earlier transfer to finish.
+  it("keeps a natively queued download in the queued state without a startTime", async () => {
+    mockDownloader.enqueueDownload.mockResolvedValue(-1);
+    const { operations, getProcesses } = await renderOperations();
+
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+
+    expect(getProcesses()).toHaveLength(1);
+    expect(getProcesses()[0]).toMatchObject({
+      id: "item-1",
+      status: "queued",
+    });
+    expect(getProcesses()[0].startTime).toBeUndefined();
+    expect(getPendingDownload("item-1")?.status).toBe("queued");
+  });
+
+  it("transitions a download from queued to downloading once native starts it", async () => {
+    const enqueue = hold<number>();
+    mockDownloader.enqueueDownload.mockReturnValue(enqueue.promise);
+    const { operations, getProcesses } = await renderOperations();
+
+    const started = operations.startBackgroundDownload(
+      url,
+      item,
+      mediaSource,
+      maxBitrate,
+    );
+    await waitFor(() =>
+      expect(mockDownloader.enqueueDownload).toHaveBeenCalled(),
+    );
+    expect(getProcesses()).toHaveLength(1);
+    expect(getProcesses()[0]).toMatchObject({
+      id: "item-1",
+      status: "queued",
+    });
+    expect(getProcesses()[0].startTime).toBeUndefined();
+
+    enqueue.release(7);
+    await act(() => started);
+
+    expect(getProcesses()).toHaveLength(1);
+    expect(getProcesses()[0]).toMatchObject({
+      id: "item-1",
+      status: "downloading",
+      startTime: expect.any(Date),
+    });
+  });
+
+  it("keeps the startTime set by onDownloadStarted when it fires before enqueueDownload resolves", async () => {
+    const enqueue = hold<number>();
+    mockDownloader.enqueueDownload.mockReturnValue(enqueue.promise);
+    const { operations, setProcesses, getProcesses } = await renderOperations();
+
+    const started = operations.startBackgroundDownload(
+      url,
+      item,
+      mediaSource,
+      maxBitrate,
+    );
+    await waitFor(() =>
+      expect(mockDownloader.enqueueDownload).toHaveBeenCalled(),
+    );
+
+    const startedAt = new Date("2026-10-04T12:00:00.000Z");
+    setProcesses((prev) =>
+      prev.map((p) =>
+        p.id === "item-1"
+          ? { ...p, status: "downloading", startTime: startedAt }
+          : p,
+      ),
+    );
+
+    enqueue.release(7);
+    await act(() => started);
+
+    expect(getProcesses()).toHaveLength(1);
+    expect(getProcesses()[0]).toMatchObject({
+      id: "item-1",
+      status: "downloading",
+      startTime: startedAt,
+    });
   });
 });
 

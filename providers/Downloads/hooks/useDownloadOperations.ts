@@ -143,7 +143,7 @@ export function useDownloadOperations({
           itemId: item.Id,
           deviceId,
           progress: 0,
-          status: "downloading",
+          status: "queued",
           timestamp: new Date(),
           mediaSource: additionalAssets.updatedMediaSource,
           maxBitrate,
@@ -273,6 +273,17 @@ export function useDownloadOperations({
             status: "downloading",
             taskId,
           });
+          setProcesses((prev) =>
+            prev.map((p) =>
+              p.id === processId && p.status === "queued"
+                ? {
+                    ...p,
+                    status: "downloading",
+                    startTime: p.startTime ?? new Date(),
+                  }
+                : p,
+            ),
+          );
         }
 
         toast.success(
