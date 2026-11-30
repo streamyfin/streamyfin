@@ -5,12 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import React, { useCallback, useMemo } from "react";
 import { TouchableOpacity, View } from "react-native";
-import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { ArtworkImage } from "@/components/music/ArtworkImage";
 import useRouter from "@/hooks/useAppRouter";
 import { getLocalPath } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 interface Props {
   playlist: BaseItemDto;
@@ -25,7 +25,7 @@ export const MusicPlaylistCard: React.FC<Props> = ({ playlist }) => {
   const router = useRouter();
 
   const imageUrl = useMemo(
-    () => getPrimaryImageUrl({ api, item: playlist }),
+    () => getItemImageUrl(api, playlist, "primary", { width: IMAGE_SIZE }),
     [api, playlist],
   );
 
@@ -82,7 +82,7 @@ export const MusicPlaylistCard: React.FC<Props> = ({ playlist }) => {
         }}
       >
         {imageUrl ? (
-          <Image
+          <ArtworkImage
             source={{ uri: imageUrl }}
             style={{ width: "100%", height: "100%" }}
             contentFit='cover'
