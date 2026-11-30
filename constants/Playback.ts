@@ -109,18 +109,6 @@ export const NATIVE_PLAYER_CLOSE_WAIT_MS = 2_000;
 export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
 
 /**
- * Default budgets, in ms, of `prefetchExternalSubtitles`: the whole run and
- * the cap for one subtitle. A sidecar the engine fetches itself wedges the
- * whole pipeline on a slow path (ExoPlayer #8566), so the app fetches them;
- * these bound how long the warm may spend and stop one dead sidecar starving
- * the rest. Nothing on the playback critical path waits on these — the config
- * links cached sidecars synchronously and the rest fetch in the background
- * (SUBTITLE_BACKGROUND_*).
- */
-export const SUBTITLE_PREFETCH_BUDGET_MS = 6_000;
-export const SUBTITLE_PREFETCH_PER_SUBTITLE_MS = 3_000;
-
-/**
  * Where the subtitle prefetch keeps its files under Paths.cache (emptied for
  * every new player), and how long after a cancelled transfer its staging file
  * is swept once more.
@@ -129,11 +117,12 @@ export const SUBTITLE_PREFETCH_CACHE_DIR = "subtitles";
 export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
 
 /**
- * Budgets, in ms, of the background sidecar fetch that runs after the player
- * is already up. It delays nothing, so it can be generous: first-time
- * server-side subtitle extraction can take seconds, and a fetch that lands
- * late is side-loaded into the running session instead of delaying the start.
- * The per-subtitle cap still stops one dead sidecar starving the rest.
+ * Budgets, in ms, for background sidecar subtitle downloads. The total budget
+ * bounds the next-episode warm's run. The per-subtitle cap bounds each
+ * download in the warm and in the coordinator's post-start delivery, stopping
+ * one dead sidecar from starving the rest. Nothing on the path from play tap
+ * to first frame waits on either, so both can stay generous for first-time
+ * server-side subtitle extraction.
  */
 export const SUBTITLE_BACKGROUND_BUDGET_MS = 20_000;
 export const SUBTITLE_BACKGROUND_PER_SUBTITLE_MS = 10_000;

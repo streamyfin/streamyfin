@@ -4,6 +4,10 @@ import type {
   MediaSourceInfo,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
+import {
+  SUBTITLE_BACKGROUND_BUDGET_MS,
+  SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
+} from "@/constants/Playback";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 
 // The custom-header barrel touches MMKV and SecureStore; the shared double
@@ -253,6 +257,32 @@ describe("linkCachedSubtitleDeliveryUrls", () => {
     expect(streamsOf(mediaSource)[1]!.DeliveryUrl).toBe("file:///subs/x.srt");
     expect(remoteUrls).toEqual({});
   });
+
+  // A stream without an Index must not land under -1 (SUBTITLES_OFF), yet its
+  // remote URL must still be stripped so ExoPlayer never fetches it itself.
+  test.each([undefined, null])(
+    "skips an unindexed external stream (Index: %s) and strips its remote url",
+    (missingIndex) => {
+      const mediaSource = mediaSourceWith([
+        externalSub(),
+        externalSub({
+          Index: missingIndex as unknown as number,
+          DeliveryUrl: "/Videos/item-1/unindexed/0/Stream.srt",
+        }),
+      ]);
+
+      const remoteUrls = linkCachedSubtitleDeliveryUrls({
+        mediaSource,
+        item,
+        api,
+      });
+
+      const [indexed, unindexed] = streamsOf(mediaSource).slice(1);
+      expect(remoteUrls).toEqual({ 3: REMOTE_URL });
+      expect(indexed!.DeliveryUrl).toBeUndefined();
+      expect(unindexed!.DeliveryUrl).toBeUndefined();
+    },
+  );
 });
 
 // The background delivery into the running session, and the re-pick retry.
@@ -712,4 +742,57 @@ test("a time-out during the move never deletes the moved file", async () => {
   });
 
   expect(fakeFiles.remaining()).toContain(FINAL_URI);
+});
+
+test("defaults to the background per-subtitle and total budgets", async () => {
+  jest.useFakeTimers();
+  const signals: AbortSignal[] = [];
+  const hangUntilCancelled = (
+    _url: string,
+    _destination: unknown,
+    options?: { signal?: AbortSignal },
+  ) => {
+    if (options?.signal) signals.push(options.signal);
+    return new Promise<never>((_resolve, reject) => {
+      options?.signal?.addEventListener("abort", () =>
+        reject(new Error("cancelled")),
+      );
+    });
+  };
+  jest
+    .spyOn(File, "downloadFileAsync")
+    .mockImplementation(hangUntilCancelled as never);
+
+  const mediaSource = mediaSourceWith([
+    externalSub({ Index: 10, DeliveryUrl: "/Videos/item-1/10/0/Stream.srt" }),
+    externalSub({ Index: 11, DeliveryUrl: "/Videos/item-1/11/0/Stream.vtt" }),
+    externalSub({ Index: 12, DeliveryUrl: "/Videos/item-1/12/0/Stream.ass" }),
+  ]);
+
+  try {
+    const run = prefetchExternalSubtitles({ mediaSource, item, api });
+
+    await jest.advanceTimersByTimeAsync(
+      SUBTITLE_BACKGROUND_PER_SUBTITLE_MS - 1,
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(1);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(signals).toHaveLength(2);
+    expect(signals[1]!.aborted).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(
+      SUBTITLE_BACKGROUND_BUDGET_MS - SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
+    );
+    await run;
+
+    // Total budget is spent after two caps, so the third subtitle never starts.
+    expect(signals).toHaveLength(2);
+    expect(signals[1]!.aborted).toBe(true);
+  } finally {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
 });

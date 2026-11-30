@@ -1,9 +1,5 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import {
-  SUBTITLE_BACKGROUND_BUDGET_MS,
-  SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
-} from "@/constants/Playback";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import type { generateDeviceProfile } from "@/utils/profiles/native";
 import { prefetchExternalSubtitles } from "./externalSubtitles";
@@ -59,16 +55,11 @@ export const warmUpcomingSubtitles = async (params: {
       autoOpenLiveStream: false,
     });
     if (!res?.mediaSource) return false;
-    // Background of the playing episode, so the generous budget applies: a
-    // first-time extraction can take seconds, and the warm is the best chance
-    // to spend them before the swap needs the file.
     const outcome = await prefetchExternalSubtitles({
       mediaSource: res.mediaSource,
       item: params.item,
       api: params.api,
       preferredIndex: params.subtitleStreamIndex,
-      budgetMs: SUBTITLE_BACKGROUND_BUDGET_MS,
-      perSubtitleMs: SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
     });
     return outcome.keptRemote.length === 0 && outcome.leftOut.length === 0;
   } catch {

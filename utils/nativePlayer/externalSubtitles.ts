@@ -6,11 +6,10 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { Directory, File, Paths } from "expo-file-system";
 import {
+  SUBTITLE_BACKGROUND_BUDGET_MS,
   SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
-  SUBTITLE_PREFETCH_BUDGET_MS,
   SUBTITLE_PREFETCH_CACHE_DIR,
   SUBTITLE_PREFETCH_LATE_SWEEP_MS,
-  SUBTITLE_PREFETCH_PER_SUBTITLE_MS,
 } from "@/constants/Playback";
 import { safeNamePart } from "@/providers/Downloads/utils";
 import {
@@ -23,16 +22,15 @@ import { writeInfoLog } from "@/utils/log";
 // Sidecar subtitles are fetched onto disk and handed to the ExoPlayer engine
 // as local files: a sidecar it must fetch itself over a slow path wedges the
 // whole pipeline (observed as a minutes-long next-episode stall behind a
-// reverse proxy). Three entry points share one cache and one in-flight map:
-// `linkCachedSubtitleDeliveryUrls` runs synchronously at config time and never
-// downloads — cached sidecars are linked, the rest are stripped from the
-// config and returned as a plan the coordinator fetches in the background
-// once the player is up; `prefetchExternalSubtitles` downloads a whole media
-// source under a budget (the next-episode warm, the session's subtitle
-// first); `fetchExternalSubtitle` delivers one planned sidecar into the
-// running session. A subtitle that cannot be fetched is undelivered —
-// playback without it beats a stalled stream, and picking it retries from the
-// plan's remembered URL.
+// reverse proxy). Three entry points share one cache, and the two downloaders
+// share one in-flight map: `linkCachedSubtitleDeliveryUrls` runs synchronously
+// at config time without downloading — cached sidecars are linked, remote ones
+// are stripped, and indexed misses become the coordinator's background plan;
+// `prefetchExternalSubtitles` downloads a media source under the background
+// budget (the next-episode warm, the session's subtitle first);
+// `fetchExternalSubtitle` delivers one planned sidecar into the running
+// session. A subtitle that cannot be fetched is undelivered — playback without
+// it beats a stalled stream, and picking it retries from the plan's URL.
 
 // Attempt-unique staging name: an abandoned transfer keeps writing its
 // `.part` after the timeout, so a later attempt must not reuse — or be swept
@@ -195,9 +193,9 @@ export const prefetchExternalSubtitles = async (params: {
   }
 
   const deadline =
-    Date.now() + (params.budgetMs ?? SUBTITLE_PREFETCH_BUDGET_MS);
+    Date.now() + (params.budgetMs ?? SUBTITLE_BACKGROUND_BUDGET_MS);
   const perSubtitleMs =
-    params.perSubtitleMs ?? SUBTITLE_PREFETCH_PER_SUBTITLE_MS;
+    params.perSubtitleMs ?? SUBTITLE_BACKGROUND_PER_SUBTITLE_MS;
   const mediaSourceId = params.mediaSource.Id;
 
   for (const sub of ordered) {
@@ -385,6 +383,14 @@ export const linkCachedSubtitleDeliveryUrls = (params: {
     // Already local (a third-party path or a previous pass): keep as is.
     if (!url || url.startsWith("file://")) continue;
 
+    // A stream without an index cannot be keyed in the plan (falling back to
+    // -1 collides with SUBTITLES_OFF); still strip its remote URL so ExoPlayer
+    // never fetches it itself.
+    if (sub.Index == null) {
+      sub.DeliveryUrl = undefined;
+      continue;
+    }
+
     const destination = cacheDir
       ? new File(
           cacheDir,
@@ -401,7 +407,7 @@ export const linkCachedSubtitleDeliveryUrls = (params: {
       sub.DeliveryUrl = destination.uri;
     } else {
       sub.DeliveryUrl = undefined;
-      remoteUrls[sub.Index ?? -1] = url;
+      remoteUrls[sub.Index] = url;
     }
   }
   return remoteUrls;
