@@ -12,6 +12,7 @@ describe("useDownloadStalled", () => {
   });
 
   afterEach(() => {
+    jest.clearAllTimers();
     jest.useRealTimers();
   });
 
@@ -96,5 +97,29 @@ describe("useDownloadStalled", () => {
     await pass(DOWNLOAD_STALL_AFTER_MS * 2);
 
     expect(result.current).toBe(false);
+  });
+
+  // Restored jobs from reconciliation and fresh pre-start jobs carry only
+  // timestamp until native progress or start events arrive.
+  it("reports a restored download that only has timestamp", async () => {
+    const process = job({ timestamp: new Date() });
+    const { result } = await renderHook(() => useDownloadStalled(process));
+
+    await pass(DOWNLOAD_STALL_AFTER_MS - 1);
+    expect(result.current).toBe(false);
+
+    await pass(1);
+    expect(result.current).toBe(true);
+  });
+
+  it("reports an already-stalled download on initial render", async () => {
+    const process = job({
+      lastProgressUpdateTime: new Date(
+        Date.now() - DOWNLOAD_STALL_AFTER_MS - 1,
+      ),
+    });
+    const { result } = await renderHook(() => useDownloadStalled(process));
+
+    expect(result.current).toBe(true);
   });
 });

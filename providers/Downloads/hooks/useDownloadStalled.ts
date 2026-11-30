@@ -8,23 +8,43 @@ import type { JobStatus } from "@/providers/Downloads/types";
  * notice. Holding the update it fired for, and not a flag, clears the stall on the next event.
  */
 export function useDownloadStalled(process: JobStatus): boolean {
-  // Until the first byte, quiet is counted from the start: a transcode the server is still
-  // preparing sends nothing at all.
+  // Until the first byte, quiet is counted from startTime, or timestamp for
+  // restored and pre-start jobs: a preparing transcode sends nothing at all.
   const lastUpdate = (
-    process.lastProgressUpdateTime ?? process.startTime
+    process.lastProgressUpdateTime ??
+    process.startTime ??
+    process.timestamp
   )?.getTime();
   const isRunning = process.status === "downloading";
-  const [stalledUpdate, setStalledUpdate] = useState<number>();
+  const remaining =
+    lastUpdate !== undefined
+      ? lastUpdate + DOWNLOAD_STALL_AFTER_MS - Date.now()
+      : undefined;
+  // Report an already-elapsed stall on first render to avoid a one-frame flash
+  // of stale speed and skip scheduling a timer with a negative delay.
+  const isAlreadyStalled = remaining !== undefined && remaining <= 0;
+  const [stalledForTimestamp, setStalledForTimestamp] = useState<number>();
 
   useEffect(() => {
-    if (!isRunning || lastUpdate === undefined) return;
+    if (
+      !isRunning ||
+      lastUpdate === undefined ||
+      remaining === undefined ||
+      remaining <= 0
+    ) {
+      return;
+    }
 
     const timeout = setTimeout(
-      () => setStalledUpdate(lastUpdate),
-      lastUpdate + DOWNLOAD_STALL_AFTER_MS - Date.now(),
+      () => setStalledForTimestamp(lastUpdate),
+      remaining,
     );
     return () => clearTimeout(timeout);
-  }, [isRunning, lastUpdate]);
+  }, [isRunning, lastUpdate, isAlreadyStalled]);
 
-  return isRunning && lastUpdate !== undefined && stalledUpdate === lastUpdate;
+  return (
+    isRunning &&
+    lastUpdate !== undefined &&
+    (isAlreadyStalled || stalledForTimestamp === lastUpdate)
+  );
 }
