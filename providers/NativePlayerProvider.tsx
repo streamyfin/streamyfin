@@ -1924,8 +1924,15 @@ const NativePlayerProviderInner: React.FC<{
       session.currentSubtitleIndex = jellyfinIndex;
       const result = await applySubtitleSelection(session, jellyfinIndex);
       // The native round trip is not session-bound: a swap landing during it
-      // makes `session` the outgoing one.
-      if (sessionRef.current !== session) return;
+      // makes `session` the outgoing one, and a newer pick or a local sidecar
+      // makes this one stale.
+      if (
+        sessionRef.current !== session ||
+        session.currentSubtitleIndex !== jellyfinIndex ||
+        session.localSubtitle?.active
+      ) {
+        return;
+      }
       if (result.kind === "notFound" || result.kind === "burnedIn") {
         // A sidecar the config could not deliver has no track yet. One that
         // landed in the cache while another subtitle was selected is already

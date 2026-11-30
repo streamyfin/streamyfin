@@ -2221,6 +2221,45 @@ describe("background sidecar delivery", () => {
     expect(mockNative.loaded).toHaveLength(0);
   });
 
+  test("does not attach a cached sidecar when the user switched subtitles off during its lookup", async () => {
+    mockSeed.subtitleIndex = 6;
+    mockSeed.extraSubtitleIndices = [5];
+    mockSeed.subtitleDeliveryUrls = { 5: SIDECAR_FILE };
+    let releaseLookup: () => void = () => undefined;
+    const lookup = new Promise<[]>((resolve) => {
+      releaseLookup = () => resolve([]);
+    });
+
+    await mount();
+    await open("item-1");
+    nativePlayerMock.nativePlayerGetSubtitleTracks.mockImplementationOnce(
+      () => lookup,
+    );
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: 5,
+        positionSec: 0,
+      });
+    });
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: -1,
+        positionSec: 0,
+      });
+    });
+    await settle();
+    await act(async () => {
+      releaseLookup();
+    });
+    await settle();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalledWith(SIDECAR_FILE);
+  });
+
   test("fetches only the selected subtitle after start and downloads another when picked", async () => {
     const url2 = "https://jf.example/Subtitles/2/Stream.srt";
     const url5 = "https://jf.example/Subtitles/5/Stream.srt";
