@@ -1,5 +1,6 @@
 import {
   DOWNLOAD_ETA_EMA_ALPHA,
+  DOWNLOAD_ETA_EMA_RESET_RATIO,
   DOWNLOAD_SPEED_MAX_BYTES_PER_SECOND,
   DOWNLOAD_SPEED_MIN_ELAPSED_MS,
   DOWNLOAD_SPEED_WINDOW_MS,
@@ -177,8 +178,11 @@ export function calculateSmoothedETA(
 
   const previousEma = emaETA.get(processId);
 
-  if (previousEma === undefined) {
-    // First calculation, initialize with current ETA
+  if (
+    previousEma === undefined ||
+    previousEma > currentETA * DOWNLOAD_ETA_EMA_RESET_RATIO ||
+    currentETA > previousEma * DOWNLOAD_ETA_EMA_RESET_RATIO
+  ) {
     emaETA.set(processId, currentETA);
     return currentETA;
   }

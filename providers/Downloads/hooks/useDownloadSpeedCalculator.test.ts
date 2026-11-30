@@ -1,4 +1,6 @@
 import {
+  DOWNLOAD_ETA_EMA_ALPHA,
+  DOWNLOAD_ETA_EMA_RESET_RATIO,
   DOWNLOAD_SPEED_MIN_ELAPSED_MS,
   DOWNLOAD_SPEED_WINDOW_MS,
 } from "@/constants/Downloads";
@@ -10,6 +12,7 @@ import {
   resetAllSpeedData,
 } from "./useDownloadSpeedCalculator";
 
+const KB = 1024;
 const MB = 1024 * 1024;
 const ID = "item";
 
@@ -162,6 +165,115 @@ describe("download speed", () => {
     expect(calculateSmoothedETA(ID, nextBytes, totalBytes)).toBeCloseTo(
       (totalBytes - nextBytes) / (2 * MB),
       2,
+    );
+  });
+
+  it("keeps speed and smoothed ETA coherent across early lulls of an anchored bursty transfer", () => {
+    // First 8 KiB chunk anchors t=0; each 5 s cycle delivers a 10 MiB burst in 500 ms
+    // followed by 4.5 s of 10 KiB / 500 ms trickle (~2 MB/s average).
+    const totalBytes = 120 * MB;
+    let bytes = 8 * KB;
+    report(0, bytes);
+
+    const lullEndSpeeds: number[] = [];
+    const lullEndEtas: number[] = [];
+
+    for (let cycle = 0; cycle < 3; cycle++) {
+      bytes += 10 * MB;
+      report(500, bytes);
+      calculateSmoothedETA(ID, bytes, totalBytes);
+
+      let lastEta: number | undefined;
+      for (let i = 0; i < 9; i++) {
+        bytes += 10 * KB;
+        report(500, bytes);
+        lastEta = calculateSmoothedETA(ID, bytes, totalBytes);
+        if (cycle >= 1) {
+          expect(lastEta).toBeDefined();
+          expect(lastEta!).toBeLessThan(90);
+        }
+      }
+
+      lullEndSpeeds.push(calculateSpeed(ID)! / MB);
+      lullEndEtas.push(lastEta!);
+    }
+
+    // Lull-2 and lull-3 hold near the ~2 MB/s average and keep ETA well under 90 s.
+    expect(lullEndSpeeds[1]).toBeCloseTo(2, 1);
+    expect(lullEndSpeeds[2]).toBeCloseTo(2, 1);
+    expect(lullEndEtas[1]).toBeLessThan(90);
+    expect(lullEndEtas[2]).toBeLessThan(90);
+  });
+
+  it("snaps smoothed ETA when raw ETA shifts past the reset ratio", () => {
+    const totalBytes = 200 * MB;
+
+    // Slow -> fast recovery: seed EMA at a slow rate, then burst within the same window.
+    let bytes = 0;
+    report(0, bytes);
+    for (let i = 0; i < 3; i++) {
+      bytes += 0.1 * MB;
+      report(1000, bytes);
+    }
+    const slowEta = calculateSmoothedETA(ID, bytes, totalBytes)!;
+
+    bytes += 40 * MB;
+    report(1000, bytes);
+    const fastRawEta = calculateETA(ID, bytes, totalBytes)!;
+    expect(slowEta).toBeGreaterThan(fastRawEta * DOWNLOAD_ETA_EMA_RESET_RATIO);
+    expect(calculateSmoothedETA(ID, bytes, totalBytes)).toBeCloseTo(
+      fastRawEta,
+      5,
+    );
+
+    // Fast -> slow drop: seed EMA at a fast rate, then slide the window to a slow rate.
+    resetAllSpeedData();
+    const dropTotalBytes = 500 * MB;
+    bytes = 0;
+    report(0, bytes);
+    for (let i = 0; i < 15; i++) {
+      bytes += 10 * MB;
+      report(1000, bytes);
+    }
+    const fastEta = calculateSmoothedETA(ID, bytes, dropTotalBytes)!;
+
+    for (let i = 0; i < 15; i++) {
+      bytes += 0.5 * MB;
+      report(1000, bytes);
+    }
+    const slowRawEta = calculateETA(ID, bytes, dropTotalBytes)!;
+    expect(slowRawEta).toBeGreaterThan(fastEta * DOWNLOAD_ETA_EMA_RESET_RATIO);
+    expect(calculateSmoothedETA(ID, bytes, dropTotalBytes)).toBeCloseTo(
+      slowRawEta,
+      5,
+    );
+  });
+
+  it("applies EMA smoothing when raw ETA shifts stay within the reset ratio", () => {
+    const totalBytes = 200 * MB;
+
+    report(0, 0);
+    report(2000, 20 * MB);
+    const first = calculateSmoothedETA(ID, 20 * MB, totalBytes)!;
+
+    // Slight slowdown: stays within DOWNLOAD_ETA_EMA_RESET_RATIO, so EMA blends it.
+    report(2000, 30 * MB);
+    const secondRaw = calculateETA(ID, 30 * MB, totalBytes)!;
+    expect(secondRaw).toBeLessThanOrEqual(first * DOWNLOAD_ETA_EMA_RESET_RATIO);
+    const second = calculateSmoothedETA(ID, 30 * MB, totalBytes)!;
+    expect(second).toBeCloseTo(
+      DOWNLOAD_ETA_EMA_ALPHA * secondRaw + (1 - DOWNLOAD_ETA_EMA_ALPHA) * first,
+      5,
+    );
+
+    // Slight speedup: also stays within ratio and continues EMA smoothing.
+    report(1000, 45 * MB);
+    const thirdRaw = calculateETA(ID, 45 * MB, totalBytes)!;
+    expect(second).toBeLessThanOrEqual(thirdRaw * DOWNLOAD_ETA_EMA_RESET_RATIO);
+    const third = calculateSmoothedETA(ID, 45 * MB, totalBytes)!;
+    expect(third).toBeCloseTo(
+      DOWNLOAD_ETA_EMA_ALPHA * thirdRaw + (1 - DOWNLOAD_ETA_EMA_ALPHA) * second,
+      5,
     );
   });
 });

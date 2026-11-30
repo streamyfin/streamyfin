@@ -42,3 +42,6 @@ export const DOWNLOAD_SPEED_MAX_BYTES_PER_SECOND = 1024 * 1024 * 1024;
 // EMA smoothing weight (0-1) for download ETA estimates: lower values dampen jumpy remaining-time
 // readings between bursts at the cost of slower reaction to real speed changes.
 export const DOWNLOAD_ETA_EMA_ALPHA = 0.2;
+// When raw ETA diverges from the smoothed EMA by more than this factor, snap to the current ETA
+// so the card never shows an ETA that contradicts its displayed speed.
+export const DOWNLOAD_ETA_EMA_RESET_RATIO = 2;
