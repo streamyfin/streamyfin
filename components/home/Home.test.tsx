@@ -331,4 +331,51 @@ describe("Home (mobile)", () => {
     await flushQueryUpdates();
     expect(mockStreamystatsRenders).toBe(rendersBefore);
   });
+
+  // Regression: if Home mounts with stale cached data for a priority-1 section
+  // and its background refetch fails, TanStack Query preserves data while setting
+  // isSuccess=false / isRefetchError=true. Priority-2 sections must still unlock.
+  it("unlocks priority 2 sections when a priority 1 background refetch fails with stale cached data", async () => {
+    let section0Requests = 0;
+    let section2Requests = 0;
+    stubServer();
+    api.mock.onGet(/\/Items\?/).reply((config) => {
+      const params = new URL(config.url!).searchParams;
+      const itemType = params.get("includeItemTypes");
+      if (itemType === "Series") {
+        return [200, { Items: makeItems(2, "CustomSection1", "Movie") }];
+      }
+      if (itemType === "BoxSet") {
+        section2Requests += 1;
+        return [200, { Items: makeItems(2, "CustomSection2", "Movie") }];
+      }
+      section0Requests += 1;
+      return [500, { error: "Temporary server error" }];
+    });
+
+    setMockSettings({ home: threeCustomSections });
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      },
+    });
+    client.setQueryData(
+      ["home", "custom", "0", "Custom Movies"],
+      {
+        pages: [makeItems(2, "StaleSection0", "Movie")],
+        pageParams: [0],
+      },
+      { updatedAt: Date.now() - 120_000 },
+    );
+
+    await render(<Home />, { wrapper: makeWrapper(client) });
+
+    await screen.findByText("StaleSection0 0");
+    await screen.findByText("CustomSection1 0");
+    await waitFor(() => expect(section0Requests).toBe(1));
+    await waitFor(() => expect(section2Requests).toBe(1));
+    expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
+    await flushQueryUpdates();
+  });
 });

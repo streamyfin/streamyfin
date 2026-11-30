@@ -44,12 +44,15 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
   const {
     data,
     dataUpdatedAt,
+    errorUpdatedAt,
+    errorUpdateCount,
     isLoading,
     isFetching,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
     isSuccess,
+    isRefetchError,
   } = useInfiniteQuery({
     queryKey: queryKey,
     queryFn: ({ pageParam = 0, ...context }) =>
@@ -71,23 +74,33 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
   });
 
   const queryKeyString = JSON.stringify(queryKey);
+  const canNotifyLoaded = isSuccess || (isRefetchError && data !== undefined);
 
-  // Reset loaded tracking when queryKey changes or a fetch updates data (even
-  // if isFetching flipped true -> false within a single React commit batch).
+  // Reset loaded tracking when queryKey changes or a fetch updates data/error
+  // (even if isFetching flipped true -> false within a single React commit batch).
   useEffect(() => {
     hasCalledOnLoaded.current = false;
-  }, [queryKeyString, dataUpdatedAt]);
+  }, [queryKeyString, dataUpdatedAt, errorUpdatedAt, errorUpdateCount]);
 
   // Reset loaded tracking while fetching (e.g. pull-to-refresh / invalidation)
-  // and notify parent once data has loaded.
+  // and notify parent once data has settled (including failed refetches that
+  // retain cached data so downstream gated sections still unlock).
   useEffect(() => {
     if (isFetching) {
       hasCalledOnLoaded.current = false;
-    } else if (isSuccess && !hasCalledOnLoaded.current && onLoaded) {
+    } else if (canNotifyLoaded && !hasCalledOnLoaded.current && onLoaded) {
       hasCalledOnLoaded.current = true;
       onLoaded();
     }
-  }, [queryKeyString, dataUpdatedAt, isFetching, isSuccess, onLoaded]);
+  }, [
+    queryKeyString,
+    dataUpdatedAt,
+    errorUpdatedAt,
+    errorUpdateCount,
+    isFetching,
+    canNotifyLoaded,
+    onLoaded,
+  ]);
 
   const { t } = useTranslation();
   const { settings } = useSettings();

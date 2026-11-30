@@ -263,4 +263,119 @@ describe("InfiniteScrollingCollectionList", () => {
     await flushQueryUpdates();
     expect(onLoaded).toHaveBeenCalledTimes(2);
   });
+
+  // Regression: mounting with stale cached data starts a background refetch that
+  // suppresses the initial onLoaded call; if that refetch fails, TanStack Query
+  // keeps data defined with status="error" (isSuccess=false, isRefetchError=true),
+  // which previously left onLoaded uncalled and priority-2 sections gated.
+  it("calls onLoaded once settled when stale cached data is present and the background refetch fails", async () => {
+    const client = createClient();
+    client.setQueryData(
+      ["home", "stale"],
+      {
+        pages: [[makeItem("s1", "Stale Cached Movie")]],
+        pageParams: [0],
+      },
+      { updatedAt: Date.now() - 120_000 },
+    );
+
+    const onLoaded = jest.fn();
+    let rejectRefetch!: (error: Error) => void;
+    const queryFn = jest.fn(
+      () =>
+        new Promise<BaseItemDto[]>((_, reject) => {
+          rejectRefetch = reject;
+        }),
+    );
+
+    await renderWithClient(
+      client,
+      <InfiniteScrollingCollectionList
+        title='Continue Watching'
+        queryKey={["home", "stale"]}
+        queryFn={queryFn}
+        onLoaded={onLoaded}
+      />,
+    );
+
+    await screen.findByText("Stale Cached Movie");
+    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    await flushQueryUpdates();
+    // Suppressed while background refetch is in flight
+    expect(onLoaded).not.toHaveBeenCalled();
+
+    await act(async () => {
+      rejectRefetch(new Error("Network error"));
+    });
+
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Stale Cached Movie")).toBeTruthy();
+    await flushQueryUpdates();
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires onLoaded again when invalidateQueries refetches fail repeatedly with cached data", async () => {
+    const client = createClient();
+    const onLoaded = jest.fn();
+    let callCount = 0;
+
+    const queryFn = jest.fn(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return [makeItem("m1", "Initial Item")];
+      }
+      throw new Error(`Refetch failure ${callCount}`);
+    });
+
+    await renderWithClient(
+      client,
+      <InfiniteScrollingCollectionList
+        title='Continue Watching'
+        queryKey={["home", "resumeItems"]}
+        queryFn={queryFn}
+        onLoaded={onLoaded}
+      />,
+    );
+
+    await screen.findByText("Initial Item");
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["home", "resumeItems"] });
+    });
+
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(2));
+
+    // A second rejected refetch while data is still cached also notifies once settled
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["home", "resumeItems"] });
+    });
+
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(3));
+    await flushQueryUpdates();
+    expect(onLoaded).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not call onLoaded when an initial uncached fetch fails", async () => {
+    const client = createClient();
+    const onLoaded = jest.fn();
+    const queryFn = jest.fn(async () => {
+      throw new Error("Initial load failed");
+    });
+
+    await renderWithClient(
+      client,
+      <InfiniteScrollingCollectionList
+        title='Broken Section'
+        queryKey={["home", "uncached-error"]}
+        queryFn={queryFn}
+        onLoaded={onLoaded}
+      />,
+    );
+
+    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText("loading")).toBeNull());
+    await flushQueryUpdates();
+    expect(onLoaded).not.toHaveBeenCalled();
+  });
 });
