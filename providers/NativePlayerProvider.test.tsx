@@ -201,7 +201,12 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     return { subtitleIndex: params.subtitleIndex };
   },
   buildNativePlayerConfig: async (params: {
-    req: { itemId: string; bitrateValue?: number; audioIndex?: number };
+    req: {
+      itemId: string;
+      bitrateValue?: number;
+      audioIndex?: number;
+      mediaSourceId?: string;
+    };
     item?: object;
     maxStreamingBitrate?: { value?: number };
   }) => {
@@ -233,7 +238,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           url,
           sessionId: playSessionId,
           mediaSource: {
-            Id: `source-${req.itemId}`,
+            Id: req.mediaSourceId ?? `source-${req.itemId}`,
             ...(mockSeed.subtitleIndex !== -1 && {
               MediaStreams: [
                 mockSeed.subtitleIndex,
@@ -262,7 +267,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             }),
           },
         },
-        mediaSourceId: `source-${req.itemId}`,
+        mediaSourceId: req.mediaSourceId ?? `source-${req.itemId}`,
         bitrateValue: req.bitrateValue,
         audioIndex: mockNegotiation.audioIndex,
         // The cap a swap asked for; otherwise a fixed quality caps the
@@ -974,6 +979,47 @@ describe("audio tracks only mpv found", () => {
     expect(mockNative.audioSwitches[mockNative.audioSwitches.length - 1]).toBe(
       2,
     );
+  });
+
+  // A player-only index is a position in one file: another source of the
+  // item orders its tracks its own way.
+  test("leave a track only mpv found behind when the item plays from another source", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    const switches = mockNative.audioSwitches.length;
+
+    mockNative.audioTracks = [{ lang: "eng" }, { lang: "ger" }];
+    await act(async () => {
+      await player.presentFromRequest({
+        itemId: "item-1",
+        mediaSourceId: "source-b",
+        offline: false,
+      });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioSwitches.slice(switches)).toEqual([1]);
   });
 
   test("give way to a listed track picked while the replaced stream's stop report is pending", async () => {

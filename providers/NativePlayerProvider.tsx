@@ -1494,6 +1494,10 @@ const NativePlayerProviderInner: React.FC<{
       const carryPlayerAudio = () => {
         if (!options.replace || !previous) return;
         if (previous.item.Id !== session.item.Id) return;
+        // A player-only index is a position in one file.
+        if (previous.stream.mediaSource.Id !== session.stream.mediaSource.Id) {
+          return;
+        }
         if (session.stream.mediaSource.TranscodingUrl) return;
         if (options.audioOverride) return;
         const latest = previous.currentAudioIndex;
