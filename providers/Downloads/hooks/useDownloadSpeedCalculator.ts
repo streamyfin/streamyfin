@@ -57,7 +57,8 @@ export function addSpeedDataPoint(
         `[SpeedCalc] Bytes decreased for ${processId}: ${lastPoint.bytesDownloaded} -> ${bytesDownloaded}. Resetting.`,
       );
       // Reset the data for this process
-      dataPoints.set(processId, []);
+      points.length = 0;
+      emaETA.delete(processId);
     }
   }
 
@@ -69,8 +70,13 @@ export function addSpeedDataPoint(
 
   // Remove data points older than the window
   const cutoffTime = now - DOWNLOAD_SPEED_WINDOW_MS;
+  let evicted = false;
   while (points.length > 0 && points[0].timestamp < cutoffTime) {
     points.shift();
+    evicted = true;
+  }
+  if (evicted && points.length === 1) {
+    emaETA.delete(processId);
   }
 }
 

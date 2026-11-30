@@ -1,6 +1,11 @@
 import {
+  DOWNLOAD_SPEED_MIN_ELAPSED_MS,
+  DOWNLOAD_SPEED_WINDOW_MS,
+} from "@/constants/Downloads";
+import {
   addSpeedDataPoint,
   calculateETA,
+  calculateSmoothedETA,
   calculateSpeed,
   resetAllSpeedData,
 } from "./useDownloadSpeedCalculator";
@@ -103,5 +108,60 @@ describe("download speed", () => {
     report(500, 2 * MB);
 
     expect(calculateSpeed(ID)).toBeUndefined();
+  });
+
+  it("resets smoothed ETA after a stall longer than the speed window", () => {
+    // Blending 80% of a pre-stall EMA after a long gap keeps a stale ETA
+    // on screen instead of reflecting the rate when progress resumes.
+    const totalBytes = 200 * MB;
+    const elapsedSec = DOWNLOAD_SPEED_MIN_ELAPSED_MS / 1000;
+
+    // Fast transfer before the stall (10 MB/s) seeds the smoothed ETA.
+    let bytes = 0;
+    report(0, bytes);
+    bytes = 10 * MB * elapsedSec;
+    report(DOWNLOAD_SPEED_MIN_ELAPSED_MS, bytes);
+    expect(calculateSmoothedETA(ID, bytes, totalBytes)).toBeCloseTo(
+      (totalBytes - bytes) / (10 * MB),
+      2,
+    );
+
+    // Stall past the speed window, then resume at 1 MB/s.
+    bytes += MB;
+    report(DOWNLOAD_SPEED_WINDOW_MS + 1000, bytes);
+    expect(calculateSmoothedETA(ID, bytes, totalBytes)).toBeUndefined();
+
+    bytes += MB * elapsedSec;
+    report(DOWNLOAD_SPEED_MIN_ELAPSED_MS, bytes);
+
+    expect(calculateSmoothedETA(ID, bytes, totalBytes)).toBeCloseTo(
+      (totalBytes - bytes) / MB,
+      2,
+    );
+  });
+
+  it("keeps the reset sample when reported bytes decrease", () => {
+    // A retry restarts progress from 0. Dropping the triggering sample leaves
+    // the fresh window empty so the next event cannot produce a speed yet.
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    const totalBytes = 200 * MB;
+    const elapsedSec = DOWNLOAD_SPEED_MIN_ELAPSED_MS / 1000;
+    report(0, 0);
+    report(DOWNLOAD_SPEED_MIN_ELAPSED_MS, 20 * MB * elapsedSec);
+    expect(
+      calculateSmoothedETA(ID, 20 * MB * elapsedSec, totalBytes),
+    ).toBeDefined();
+
+    // Retry restarts from 0, then transfers at 2 MB/s.
+    report(500, 0);
+    const nextBytes = 2 * MB * elapsedSec;
+    report(DOWNLOAD_SPEED_MIN_ELAPSED_MS, nextBytes);
+
+    expect(calculateSpeed(ID)! / MB).toBeCloseTo(2, 2);
+    expect(calculateSmoothedETA(ID, nextBytes, totalBytes)).toBeCloseTo(
+      (totalBytes - nextBytes) / (2 * MB),
+      2,
+    );
   });
 });
