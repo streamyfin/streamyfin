@@ -24,7 +24,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
-const DEPENDENCY_MANIFESTS = ["package.json", "bun.lock"] as const;
+const DEPENDENCY_INPUTS = [
+  "package.json",
+  "bun.lock",
+  ":(glob)patches/**/*.patch",
+] as const;
 
 /**
  * What gets copied onto the base: the scenarios, the doubles they share, and
@@ -36,9 +40,9 @@ export const isScenarioFile = (file: string) =>
   file === "jest.perf.config.js";
 
 /**
- * Whether `package.json` or `bun.lock` differ between `baseRef` and `head`.
- * Compares the two commits directly (`baseRef..head`) because the working tree
- * switches straight between them.
+ * Whether dependency manifests or patch files differ between `baseRef` and
+ * `head`. Compares the two commits directly (`baseRef..head`) because the
+ * working tree switches straight between them.
  */
 export const hasDependencyChanges = (
   baseRef: string,
@@ -47,7 +51,7 @@ export const hasDependencyChanges = (
 ) =>
   execFileSync(
     "git",
-    ["diff", "--name-only", baseRef, head, "--", ...DEPENDENCY_MANIFESTS],
+    ["diff", "--name-only", baseRef, head, "--", ...DEPENDENCY_INPUTS],
     { cwd, encoding: "utf8" },
   ).trim() !== "";
 

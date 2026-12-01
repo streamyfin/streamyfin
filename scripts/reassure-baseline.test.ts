@@ -313,6 +313,8 @@ process.exit(failed ? 1 : 0);
     write(".gitignore", "node_modules\n.reassure\n");
     write("measure.js", measure);
     write("home.perf-test.ts", "// home scenario\n");
+    mkdirSync(join(repo, "patches"));
+    write("patches/example.patch", "base patch\n");
     git("add", ".");
     git("commit", "-q", "-m", "base");
     git("switch", "-q", "-c", "feature");
@@ -425,6 +427,22 @@ process.exit(failed ? 1 : 0);
     const baseSha = git("rev-parse", "main");
     write("bun.lock", '{"lockfileVersion":1}\n');
     git("commit", "-qam", "bump lockfile");
+    const headSha = git("rev-parse", "HEAD");
+
+    const { status, installs } = measureBase();
+
+    expect(status).toBe(0);
+    expect(installs).toEqual([
+      `${baseSha} install --frozen-lockfile`,
+      `${headSha} install --frozen-lockfile`,
+    ]);
+  });
+
+  it("reinstalls on base and restore when only a dependency patch differs", () => {
+    fakePerfInstall();
+    const baseSha = git("rev-parse", "main");
+    write("patches/example.patch", "feature patch\n");
+    git("commit", "-qam", "update patch");
     const headSha = git("rev-parse", "HEAD");
 
     const { status, installs } = measureBase();

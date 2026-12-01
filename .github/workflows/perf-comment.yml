@@ -134,6 +134,30 @@ jobs:
           mkdir -p rendered
           bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --run-url "$RUN_URL"
 
+      - name: 🏷️ Adopt legacy performance comment
+        if: steps.check.outputs.number
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          PR_NUMBER: ${{ steps.check.outputs.number }}
+        with:
+          script: |
+            const legacyMarker = "<!-- reassure-performance -->";
+            const stickyMarker = "<!-- Sticky Pull Request Commentreassure-performance -->";
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...repo,
+              issue_number: Number(process.env.PR_NUMBER),
+            });
+            const botComments = comments.filter((comment) => comment.user?.login === "github-actions[bot]");
+            if (botComments.some((comment) => comment.body?.includes(stickyMarker))) return;
+            const legacy = botComments.find((comment) => comment.body?.startsWith(`${legacyMarker}\n`));
+            if (!legacy) return;
+            await github.rest.issues.updateComment({
+              ...repo,
+              comment_id: legacy.id,
+              body: legacy.body.replace(legacyMarker, stickyMarker),
+            });
+
       - name: 💬 Comment on the PR
         if: steps.check.outputs.number
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5

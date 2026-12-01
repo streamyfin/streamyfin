@@ -26,6 +26,7 @@ on:
       - "scripts/reassure-*.ts"
       - "package.json"
       - "bun.lock"
+      - "patches/**/*.patch"
       - ".github/workflows/perf*.yml"
   workflow_dispatch:
     inputs:

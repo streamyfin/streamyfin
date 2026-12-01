@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { runInNewContext } from "node:vm";
 import ignore from "ignore";
 
 // The CI workflows name modules, paths and commands by hand, and nothing fails
@@ -410,12 +411,12 @@ describe.each([
   });
 });
 
-/** The script of the step named `name`, as bash is given it. */
-const runOf = (text: string, name: string) => {
+/** The script of the step named `name`, as bash (`run`) or github-script (`script`) is given it. */
+const runOf = (text: string, name: string, key: "run" | "script" = "run") => {
   const lines = text.split("\n");
   const step = lines.findIndex((line) => line.trim() === `- name: ${name}`);
   const run = lines.findIndex(
-    (line, i) => i > step && /^\s*run: \|$/.test(line),
+    (line, i) => i > step && line.trim() === `${key}: |`,
   );
   const indent = lines[run].search(/\S/);
   const body: string[] = [];
@@ -504,10 +505,15 @@ describe.each([
 describe("perf.yml", () => {
   const workflow = withoutComments(readWorkflow("perf.yml"));
 
-  test("triggers on local native modules and i18n initialization changes", () => {
+  test("triggers on native modules, i18n initialization, and dependency patches", () => {
     const paths = listUnder(readWorkflow("perf.yml"), "paths");
     expect(paths).toEqual(
-      expect.arrayContaining(["modules/**", "i18n*", "jest.perf.config.js"]),
+      expect.arrayContaining([
+        "modules/**",
+        "i18n*",
+        "jest.perf.config.js",
+        "patches/**/*.patch",
+      ]),
     );
   });
 
@@ -557,7 +563,71 @@ describe("perf-comment.yml contract", () => {
     );
   });
 
+  describe("adopting a legacy report", () => {
+    const legacy = {
+      id: 1,
+      user: { login: "github-actions[bot]" },
+      body: "<!-- reassure-performance -->\nOld report",
+    };
+    const current = {
+      ...legacy,
+      id: 2,
+      body: "New report\n<!-- Sticky Pull Request Commentreassure-performance -->",
+    };
+    const human = { ...legacy, id: 3, user: { login: "contributor" } };
+    const adopt = async (comments: (typeof legacy)[]) => {
+      const listComments = jest.fn();
+      const paginate = jest.fn().mockResolvedValue(comments);
+      const updateComment = jest.fn();
+      const script = runOf(
+        readWorkflow("perf-comment.yml"),
+        "🏷️ Adopt legacy performance comment",
+        "script",
+      );
+      await runInNewContext(`(async () => {\n${script}\n})()`, {
+        github: { paginate, rest: { issues: { listComments, updateComment } } },
+        context: { repo: { owner: "streamyfin", repo: "streamyfin" } },
+        process: { env: { PR_NUMBER: "42" } },
+      });
+      expect(paginate).toHaveBeenCalledWith(listComments, {
+        owner: "streamyfin",
+        repo: "streamyfin",
+        issue_number: 42,
+      });
+      return updateComment;
+    };
+
+    it("renames the marker on a legacy comment the bot owns", async () => {
+      const update = await adopt([human, legacy]);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith({
+        owner: "streamyfin",
+        repo: "streamyfin",
+        comment_id: legacy.id,
+        body: "<!-- Sticky Pull Request Commentreassure-performance -->\nOld report",
+      });
+    });
+
+    it("leaves a PR with no legacy comment alone", async () => {
+      expect(await adopt([human])).not.toHaveBeenCalled();
+    });
+
+    it("does not adopt once a sticky comment exists", async () => {
+      expect(await adopt([legacy, current])).not.toHaveBeenCalled();
+    });
+  });
+
   test("updates a single sticky PR comment in place with header reassure-performance", () => {
+    const source = readWorkflow("perf-comment.yml");
+    expect(source).toMatch(
+      /- name: 🏷️ Adopt legacy performance comment\n\s+if: steps\.check\.outputs\.number/,
+    );
+    expect(source.indexOf("- name: ✍️ Render the comment")).toBeLessThan(
+      source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
+    );
+    expect(
+      source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
+    ).toBeLessThan(source.indexOf("- name: 💬 Comment on the PR"));
     expect(workflow).toContain(
       "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
     );
