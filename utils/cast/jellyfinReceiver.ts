@@ -705,6 +705,7 @@ export const castToJellyfinReceiver = async (
     let abandoned = false;
     let stopWatchingErrors = () => {};
     let statusUpdates: { remove: () => void } | undefined;
+    let sessionEvents: { remove: () => void } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const settle = (finish: () => void) => {
@@ -712,6 +713,7 @@ export const castToJellyfinReceiver = async (
       settled = true;
       clearTimeout(timer);
       statusUpdates?.remove();
+      sessionEvents?.remove();
       stopWatchingErrors();
       if (supersedeCurrentCast === supersede) supersedeCurrentCast = null;
       finish();
@@ -732,7 +734,24 @@ export const castToJellyfinReceiver = async (
     statusUpdates = client.onMediaStatusUpdated((status) => {
       if (isThisLoad(status)) settle(() => resolve({ status: "loaded" }));
     });
-    timer = setTimeout(() => abandon("timed_out"), timeoutMs);
+    // This phone or Stop in the sheet ends the session the load went to: nothing is coming. Android reports an
+    // ended session without its id.
+    sessionEvents = onCastSessionEvent(({ event, sessionId }) => {
+      if (
+        event === "ended" &&
+        (sessionId === null || sessionId === client.sessionId)
+      ) {
+        abandon("superseded");
+      }
+    });
+    // A load that did not start in time may still start later, alongside whatever the caller goes on with: the
+    // receiver stops it. The timer goes with the settle, so this runs only on a load still waiting.
+    timer = setTimeout(() => {
+      abandon("timed_out");
+      void Promise.resolve()
+        .then(() => client.stop())
+        .catch(() => {});
+    }, timeoutMs);
 
     // Opening the channel can outlast the load: timed out by then, or followed
     // by a newer cast even once settled, it sends nothing.
