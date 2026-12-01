@@ -32,7 +32,7 @@ jest.mock("@expo/ui/swift-ui", () => {
   };
 });
 jest.mock("@expo/ui/swift-ui/modifiers", () => ({
-  disabled: jest.fn(),
+  disabled: (value: boolean) => ({ disabled: value }),
   menuOrder: (order: string) => ({ menuOrder: order }),
   accessibilityLabel: (label: string) => ({ accessibilityLabel: label }),
   accessibilityValue: (value: string) => ({ accessibilityValue: value }),
@@ -137,6 +137,59 @@ describe("PlatformDropdown on iOS", () => {
           { accessibilityLabel: "Salon" },
           { accessibilityValue: "First" },
         ],
+      }),
+    );
+  });
+
+  // pointerEvents='none' on the wrapper stops the touch, but SwiftUI still drew
+  // the menu enabled. The modifier is what dims it, so it must reach the Menu.
+  test("a disabled dropdown carries SwiftUI's disabled modifier", async () => {
+    await render(
+      <PlatformDropdown groups={groups} trigger={<Text>Pick</Text>} disabled />,
+    );
+
+    expect(mockMenu).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modifiers: [{ menuOrder: "fixed" }, { disabled: true }],
+      }),
+    );
+  });
+
+  test("the disabled modifier follows the accessibility ones", async () => {
+    await render(
+      <PlatformDropdown
+        groups={groups}
+        trigger={<Text>Pick</Text>}
+        accessibilityLabel='Salon'
+        accessibilityValue='First'
+        disabled
+      />,
+    );
+
+    expect(mockMenu).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modifiers: [
+          { menuOrder: "fixed" },
+          { accessibilityLabel: "Salon" },
+          { accessibilityValue: "First" },
+          { disabled: true },
+        ],
+      }),
+    );
+  });
+
+  test("an enabled dropdown carries no disabled modifier", async () => {
+    await render(
+      <PlatformDropdown
+        groups={groups}
+        trigger={<Text>Pick</Text>}
+        disabled={false}
+      />,
+    );
+
+    expect(mockMenu).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modifiers: [{ menuOrder: "fixed" }],
       }),
     );
   });

@@ -259,6 +259,17 @@ const PlatformDropdownComponent = ({
   }, [isVisible, controlledOpen, controlledOnOpenChange]);
 
   if (Platform.OS === "ios" && !Platform.isTV) {
+    const menuModifiers = [
+      ...(accessibilityLabel !== undefined
+        ? [
+            menuAccessibilityLabel(accessibilityLabel),
+            menuAccessibilityValue(accessibilityValue ?? ""),
+          ]
+        : []),
+      // pointerEvents='none' on the wrapper stops the touch, but SwiftUI still
+      // shows the menu as enabled; the modifier dims it.
+      ...(isDisabled ? [disabled(true)] : []),
+    ];
     // @expo/ui's <Host> can't size to content, so an in-flow invisible copy of
     // the trigger sizes the wrapper while the Host overlays the real Menu.
     return (
@@ -276,14 +287,7 @@ const PlatformDropdownComponent = ({
         >
           <FixedOrderMenu
             label={nativeLabel ?? trigger}
-            modifiers={
-              accessibilityLabel === undefined
-                ? undefined
-                : [
-                    menuAccessibilityLabel(accessibilityLabel),
-                    menuAccessibilityValue(accessibilityValue ?? ""),
-                  ]
-            }
+            modifiers={menuModifiers.length > 0 ? menuModifiers : undefined}
           >
             {groups.flatMap((group, groupIndex) => {
               // Check if this group has radio options
