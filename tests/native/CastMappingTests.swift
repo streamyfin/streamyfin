@@ -49,6 +49,18 @@ enum CastMappingTests {
         precondition(CastMapping.receiverAppId(for: .beta, infoPlist: [:]) == nil)
         precondition(CastMapping.receiverAppId(for: .stable, infoPlist: ["StreamyfinCastStableAppId": ""]) == nil)
 
+        let suite = "CastMappingTests.\(ProcessInfo.processInfo.processIdentifier)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        precondition(CastMapping.storeReceiverChannel("stable", in: defaults, infoPlist: plist) == .stable)
+        precondition(defaults.string(forKey: "StreamyfinCastReceiverChannel") == "stable")
+        // clearingTheChoiceFollowsTheBuildDefaultAgain: nothing stays stored.
+        precondition(CastMapping.storeReceiverChannel(nil, in: defaults, infoPlist: plist) == .beta)
+        precondition(defaults.object(forKey: "StreamyfinCastReceiverChannel") == nil)
+        // An unknown name is no choice.
+        precondition(CastMapping.storeReceiverChannel("canary", in: defaults, infoPlist: plist) == .beta)
+        precondition(defaults.object(forKey: "StreamyfinCastReceiverChannel") == nil)
+
         // Tapping the playing media in the Cast dialog opens the SDK's expanded controls, as it did
         // with react-native-google-cast; false would only post a notification nothing observes.
         precondition(CastMapping.useDefaultExpandedMediaControls == true)

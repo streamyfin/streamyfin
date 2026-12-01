@@ -35,6 +35,15 @@ public class CastModule: Module {
     return record
   }
 
+  /// What the next launch uses, and the build's default followed while nothing is chosen (Cast.types.ts).
+  private static func receiverChannelState(_ stored: String?) -> [String: String] {
+    let infoPlist = Bundle.main.infoDictionary ?? [:]
+    return [
+      "channel": CastMapping.receiverChannel(stored: stored, infoPlist: infoPlist).rawValue,
+      "defaultChannel": CastMapping.receiverChannel(stored: nil, infoPlist: infoPlist).rawValue,
+    ]
+  }
+
   private func cached<T>(_ read: () -> T) -> T {
     cacheLock.lock()
     defer { cacheLock.unlock() }
@@ -82,6 +91,17 @@ public class CastModule: Module {
 
     // False when the build names no receiver for the channel in force: the context was never created.
     Function("isAvailable") { GCKCastContext.isSharedInstanceInitialized() }
+
+    Function("getReceiverChannel") { () -> [String: String] in
+      Self.receiverChannelState(UserDefaults.standard.string(forKey: CastMapping.storedChannelKey))
+    }
+
+    // The SDK is left alone: its context is set up once per launch, so the choice applies at the next one.
+    AsyncFunction("setReceiverChannel") { (channel: String?) -> [String: String] in
+      let infoPlist = Bundle.main.infoDictionary ?? [:]
+      let stored = CastMapping.storeReceiverChannel(channel, in: UserDefaults.standard, infoPlist: infoPlist)
+      return Self.receiverChannelState(stored.rawValue)
+    }
 
     Function("getCastState") { () -> String? in
       if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
@@ -502,6 +522,8 @@ public class CastModule: Module {
     )
 
     Function("isAvailable") { false }
+    Function("getReceiverChannel") { () -> [String: String]? in nil }
+    AsyncFunction("setReceiverChannel") { (_: String?) -> [String: String]? in nil }
     Function("getCastState") { () -> String? in nil }
     Function("getPlayServicesState") { () -> String? in nil }
     Function("getDevices") { [[String: Any]]() }

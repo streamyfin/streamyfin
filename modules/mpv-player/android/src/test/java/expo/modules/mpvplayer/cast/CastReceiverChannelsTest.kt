@@ -25,6 +25,8 @@ import org.robolectric.RuntimeEnvironment
 class CastReceiverChannelsTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val prefs: SharedPreferences = context.getSharedPreferences("streamyfin_cast", Context.MODE_PRIVATE)
+    // The ids handed to the SDK, one per call of `apply`.
+    private val applied = mutableListOf<String>()
 
     @Before
     fun clearTheStoredChoice() {
@@ -77,6 +79,39 @@ class CastReceiverChannelsTest {
         assertFalse(CastSupport.isAvailable(isTelevision = false, playServices = ConnectionResult.SUCCESS, appId = ""))
         assertTrue(CastSupport.isAvailable(isTelevision = false, playServices = ConnectionResult.SUCCESS, appId = STABLE_ID))
         assertFalse(CastSupport.isAvailable(isTelevision = true, playServices = ConnectionResult.SUCCESS, appId = STABLE_ID))
+    }
+
+    @Test fun storingAnotherChannelAppliesItsId() {
+        assertEquals(BETA, CastReceiverChannels.store(prefs, "beta", "stable", STABLE_ID, BETA_ID) { applied += it })
+        assertEquals(listOf(BETA_ID), applied)
+        assertEquals("beta", prefs.getString("receiver_channel", null))
+    }
+
+    // The start-up copy runs on every launch: the same channel must not end a cast in progress.
+    @Test fun storingTheSameChannelLeavesTheSdkAlone() {
+        prefs.edit().putString("receiver_channel", "beta").commit()
+        CastReceiverChannels.store(prefs, "beta", "stable", STABLE_ID, BETA_ID) { applied += it }
+        prefs.edit().clear().commit()
+        CastReceiverChannels.store(prefs, null, "beta", STABLE_ID, BETA_ID) { applied += it }
+        assertTrue(applied.isEmpty())
+    }
+
+    @Test fun clearingTheChoiceFollowsTheBuildDefaultAgain() {
+        prefs.edit().putString("receiver_channel", "beta").commit()
+        assertEquals(STABLE, CastReceiverChannels.store(prefs, null, "stable", STABLE_ID, BETA_ID) { applied += it })
+        assertFalse(prefs.contains("receiver_channel"))
+        assertEquals(listOf(STABLE_ID), applied)
+    }
+
+    @Test fun anUnknownNameClearsTheChoice() {
+        assertEquals(STABLE, CastReceiverChannels.store(prefs, "canary", "stable", STABLE_ID, BETA_ID) { applied += it })
+        assertFalse(prefs.contains("receiver_channel"))
+    }
+
+    // Two channels on one receiver, as before the switch: changing channel changes nothing on the TV.
+    @Test fun twoChannelsOnTheSameIdNeverTouchTheSdk() {
+        CastReceiverChannels.store(prefs, "beta", "stable", STABLE_ID, STABLE_ID) { applied += it }
+        assertTrue(applied.isEmpty())
     }
 
     private companion object {

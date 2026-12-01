@@ -106,4 +106,16 @@ enum CastMapping {
     guard let id = infoPlist[key] as? String, !id.isEmpty else { return nil }
     return id
   }
+
+  /// Keeps the user's choice for the next launch, or removes it for nil or an unknown name so the build's
+  /// default applies again. Returns the channel the next launch reads.
+  @discardableResult
+  static func storeReceiverChannel(_ name: String?, in defaults: UserDefaults, infoPlist: [String: Any]) -> CastReceiverChannel {
+    if let name, let channel = CastReceiverChannel(rawValue: name) {
+      defaults.set(channel.rawValue, forKey: storedChannelKey)
+    } else {
+      defaults.removeObject(forKey: storedChannelKey)
+    }
+    return receiverChannel(stored: defaults.string(forKey: storedChannelKey), infoPlist: infoPlist)
+  }
 }

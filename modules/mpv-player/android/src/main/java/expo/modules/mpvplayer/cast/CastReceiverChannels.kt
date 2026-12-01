@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.cast
 
 import android.content.Context
+import android.content.SharedPreferences
 import expo.modules.mpvplayer.R
 
 /** The receiver a build launches: the stable one, or the beta one that gets every change first. */
@@ -31,7 +32,7 @@ object CastReceiverChannels {
         }
 
     fun current(context: Context): CastReceiverChannel =
-        channel(storedChannel(context), context.getString(R.string.streamyfin_cast_default_channel))
+        channel(storedChannel(prefs(context)), context.getString(R.string.streamyfin_cast_default_channel))
 
     /** "" when the build names no receiver for the channel in force: the SDK then neither discovers nor launches. */
     fun currentAppId(context: Context): String =
@@ -41,12 +42,44 @@ object CastReceiverChannels {
             context.getString(R.string.streamyfin_cast_beta_app_id),
         )
 
+    /** Stores the choice, or removes it for null or an unknown name; calls `apply` only when the id in force changed. */
+    fun store(context: Context, name: String?, apply: (appId: String) -> Unit): CastReceiverChannel =
+        store(
+            prefs(context),
+            name,
+            context.getString(R.string.streamyfin_cast_default_channel),
+            context.getString(R.string.streamyfin_cast_stable_app_id),
+            context.getString(R.string.streamyfin_cast_beta_app_id),
+            apply,
+        )
+
+    // The id in force is the one the stored copy names: every change since launch went through here and was applied.
+    // An unchanged id leaves the SDK alone, which would otherwise end the cast in progress.
+    internal fun store(
+        prefs: SharedPreferences,
+        name: String?,
+        default: String?,
+        stableAppId: String,
+        betaAppId: String,
+        apply: (String) -> Unit,
+    ): CastReceiverChannel {
+        val before = appId(channel(storedChannel(prefs), default), stableAppId, betaAppId)
+        val chosen = parse(name)
+        prefs.edit().apply { if (chosen != null) putString(STORED_CHANNEL, chosen.key) else remove(STORED_CHANNEL) }.apply()
+        val channel = chosen ?: channel(null, default)
+        val after = appId(channel, stableAppId, betaAppId)
+        if (after != before) apply(after)
+        return channel
+    }
+
     private fun parse(name: String?): CastReceiverChannel? = CastReceiverChannel.entries.firstOrNull { it.key == name }
 
+    private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     // getString() throws on a value of another type: a damaged copy reads as no choice.
-    private fun storedChannel(context: Context): String? =
+    private fun storedChannel(prefs: SharedPreferences): String? =
         try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(STORED_CHANNEL, null)
+            prefs.getString(STORED_CHANNEL, null)
         } catch (e: ClassCastException) {
             null
         }
