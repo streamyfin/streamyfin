@@ -2,7 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
-import { Platform, useWindowDimensions } from "react-native";
+import { Dimensions, Platform } from "react-native";
 import { SEERR_DETAIL_POSTER_WIDTH } from "@/constants/Seerr";
 import { TV_DETAIL_POSTER_WIDTH_RATIO } from "@/constants/TVDetailLayout";
 import useRouter from "@/hooks/useAppRouter";
@@ -32,39 +32,34 @@ export const useSeerrSeriesRequest = (
   const { isConnected } = useNetworkStatus();
   const router = useRouter();
   const segments = useSegments();
-  const { width: windowWidth } = useWindowDimensions();
   const from = seerrTabGroupOrHome(segments as string[]);
-  // The poster this passes the Seerr page is drawn in its header, w-28 on a
-  // phone and the detail layout's share of the window on a TV.
-  const posterWidth = Platform.isTV
-    ? Math.round(windowWidth * TV_DETAIL_POSTER_WIDTH_RATIO)
-    : SEERR_DETAIL_POSTER_WIDTH;
 
   return useMemo(() => {
     if (!seerrApi || isOffline || !isConnected) return undefined;
     if (!canRequestTv(seerrUser?.permissions ?? 0)) return undefined;
 
-    const params = seerrSeriesPageParams({
+    const baseParams = seerrSeriesPageParams({
       item,
-      posterSrc:
-        getItemImageUrl(api, item, "poster", { width: posterWidth }) ?? "",
+      posterSrc: "",
     });
-    if (!params) return undefined;
+    if (!baseParams) return undefined;
 
-    return () =>
+    return () => {
+      // The poster this passes the Seerr page is drawn in its header, w-28 on a
+      // phone and the detail layout's share of the window on a TV.
+      let posterWidth = SEERR_DETAIL_POSTER_WIDTH;
+      if (Platform.isTV) {
+        // biome-ignore lint/plugin/no-dimensions-window-in-ui: read current window width when this event handler runs
+        const windowWidth = Dimensions.get("window").width;
+        posterWidth = Math.round(windowWidth * TV_DETAIL_POSTER_WIDTH_RATIO);
+      }
+      const posterSrc =
+        getItemImageUrl(api, item, "poster", { width: posterWidth }) ?? "";
+
       router.push({
         pathname: `/(auth)/(tabs)/${from}/seerr/page`,
-        params: { ...params },
+        params: { ...baseParams, posterSrc },
       });
-  }, [
-    seerrApi,
-    seerrUser,
-    isOffline,
-    isConnected,
-    item,
-    api,
-    router,
-    from,
-    posterWidth,
-  ]);
+    };
+  }, [seerrApi, seerrUser, isOffline, isConnected, item, api, router, from]);
 };

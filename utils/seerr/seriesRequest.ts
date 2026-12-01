@@ -17,7 +17,7 @@ export type SeerrDetailRouteParams = {
 } & Partial<MovieResult | TvResult | MovieDetails | TvDetails>;
 
 /** What the Seerr detail page reads from its route params. */
-export interface SeerrSeriesPageParams {
+export type SeerrSeriesPageParams = {
   id: string;
   mediaType: MediaType;
   mediaTitle: string;
@@ -25,7 +25,7 @@ export interface SeerrSeriesPageParams {
   posterSrc: string;
   /** Opens the season picker on arrival; this entry point means "request". */
   autoRequest: "true";
-}
+};
 
 /**
  * The Seerr page params for a library series, or undefined when Seerr has no
