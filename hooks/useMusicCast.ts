@@ -108,6 +108,9 @@ export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
           RECEIVER_LOAD_TIMEOUT_MS,
           isStale,
         );
+        // The wait for the receiver's load outlives the screen that started
+        // it: neither the expanded controls nor an error alert may follow.
+        if (isStale?.()) return false;
 
         const notStarted = castNotStartedMessage(t, outcome);
         if (notStarted) {
@@ -122,11 +125,13 @@ export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
       } catch (error) {
         logAndCaptureError("Casting music queue failed", error);
         // The caller starts a cast and moves on, so nothing else would tell
-        // the user the queue never reached the TV.
-        Alert.alert(
-          t("player.client_error"),
-          t("player.chromecast_playback_failed"),
-        );
+        // the user the queue never reached the TV. A stale one left already.
+        if (!isStale?.()) {
+          Alert.alert(
+            t("player.client_error"),
+            t("player.chromecast_playback_failed"),
+          );
+        }
         return false;
       }
     },
