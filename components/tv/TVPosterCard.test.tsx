@@ -161,7 +161,7 @@ test("showProgress={false} hides the progress bar", async () => {
     />,
   );
   expect(bars(shown.root!)).not.toHaveLength(0);
-  shown.unmount();
+  await shown.unmount();
 
   const hidden = await render(
     <TVPosterCard
