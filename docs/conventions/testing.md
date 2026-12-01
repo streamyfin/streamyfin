@@ -317,5 +317,6 @@ Unit tests prove the code in isolation; the end-to-end bench under `e2e/` proves
 system against the real test server and real playback targets. Three tiers: unit tests of
 the bench itself and the shared receiver protocol vectors (`bun run test:unit` and
 `bun run e2e:bench:test`), Maestro flows on emulators and simulators (`bun run e2e:smoke`),
-and real devices driven from a developer machine. `e2e/README.md` has the commands, the private
-configuration rules and where the evidence goes.
+and real devices driven from a developer machine. In Maestro flows, always add a `testID`
+to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
+for the full selector rules, commands, private configuration rules, and evidence paths.

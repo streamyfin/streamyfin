@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { forwardRef, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Platform,
   Pressable,
   useWindowDimensions,
   View,
@@ -373,9 +374,12 @@ const RequestModal = forwardRef<
     const requestLabel = isSeries ? seriesLabel : t("seerr.request_button");
     const requestDisabled = isSeries && seriesBlocked;
 
+    // iOS groups the sheet by default, hiding its controls from the accessibility tree.
+    // https://reactnative.dev/docs/accessibility#accessible
     return (
       <BottomSheetModal
         ref={ref}
+        accessible={Platform.OS === "ios" && !Platform.isTV ? false : undefined}
         enableDynamicSizing
         enableDismissOnClose
         onDismiss={handleDismiss}
