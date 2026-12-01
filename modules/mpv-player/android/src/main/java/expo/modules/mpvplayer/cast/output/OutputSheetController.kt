@@ -130,6 +130,8 @@ class OutputSheetController(
                     return
                 }
                 // Playback comes back to this phone: the target stops (music comes back with its queue in B4).
+                requestedId = null
+                panelOn = null
                 if (hub.snapshot.phase != TargetPhase.NONE) hub.disconnect(stopPlayback = true)
                 onOutput?.invoke(OutputSheetOutput.DISMISS)
             }
@@ -197,6 +199,7 @@ class OutputSheetController(
      */
     fun stop() {
         requestedId = null
+        panelOn = null
         hub.disconnect(stopPlayback = true)
         onOutput?.invoke(OutputSheetOutput.DISMISS)
     }

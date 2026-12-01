@@ -477,6 +477,40 @@ class OutputSheetControllerTest {
         assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
     }
 
+    // Tapping this device while connecting drops the awaited receiver so a closing hand-off does not follow it.
+    @Test
+    fun thisDeviceWhileConnectingClearsAwaitedReceiver() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        sheet.environment = sheet.environment.copy(handOff = true)
+        sheet.tap(row(sheet, bedroom))
+        val awaited = sheet.awaitedReceiver
+
+        sheet.tap(rows(sheet).first())
+
+        assertEquals(bedroom.id, awaited)
+        assertEquals(null, sheet.awaitedReceiver)
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
+    }
+
+    @Test
+    fun stopClearsAwaitedReceiver() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        port.emit("started", livingRoom)
+        sheet.change()
+        sheet.tap(row(sheet, bedroom))
+        val awaited = sheet.awaitedReceiver
+
+        sheet.stop()
+
+        assertEquals(bedroom.id, awaited)
+        assertEquals(null, sheet.awaitedReceiver)
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
+    }
+
     @Test
     fun closingTheSheetStopsDiscovery() {
         val port = port()

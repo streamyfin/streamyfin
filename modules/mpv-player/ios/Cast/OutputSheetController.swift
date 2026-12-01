@@ -103,6 +103,8 @@ final class OutputSheetController: RemoteTargetListener {
         return
       }
       // Playback comes back to this phone: the target stops (music comes back with its queue in B4).
+      requestedId = nil
+      panelOn = nil
       if hub.snapshot.phase != .none { hub.disconnect(stopPlayback: true) }
       onOutput?(.dismiss)
     case .airPlay:
@@ -170,6 +172,7 @@ final class OutputSheetController: RemoteTargetListener {
   /// sheet, as the Cast SDK's dialog does.
   func stop() {
     requestedId = nil
+    panelOn = nil
     hub.disconnect(stopPlayback: true)
     onOutput?(.dismiss)
   }

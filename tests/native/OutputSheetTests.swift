@@ -728,6 +728,36 @@ enum OutputSheetTests {
       check("inThePlayerThisDeviceStillStopsTheReceiver", port.disconnects == [true] && outputs == [.dismiss])
     }
 
+    // Tapping this device while connecting drops the awaited receiver so a closing hand-off does not follow it.
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      sheet.environment.handOff = true
+      sheet.tap(deviceRow(sheet, bedroom))
+      let awaited = sheet.awaitedReceiver
+      if let first = rows(sheet.state).first { sheet.tap(first) }
+      check(
+        "thisDeviceWhileConnectingClearsAwaitedReceiver",
+        awaited == bedroom.id && sheet.awaitedReceiver == nil && port.disconnects == [true] && outputs == [.dismiss]
+      )
+    }
+
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      port.emit("started", livingRoom)
+      sheet.change()
+      sheet.tap(deviceRow(sheet, bedroom))
+      let awaited = sheet.awaitedReceiver
+      sheet.stop()
+      check(
+        "stopClearsAwaitedReceiver",
+        awaited == bedroom.id && sheet.awaitedReceiver == nil && port.disconnects == [true] && outputs == [.dismiss]
+      )
+    }
+
     do {
       let port = port()
       let clock = Clock()
