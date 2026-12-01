@@ -49,12 +49,14 @@ jest.mock("@/hooks/useSeerr", () => ({
   }),
 }));
 // The offer rule is covered in its own specs; here the page simply offers.
+let mockOffer = {
+  hasAdvancedRequestPermission: false,
+  requestMore: true,
+  offersRequest: true,
+  isSettingsLoading: false,
+};
 jest.mock("@/hooks/useSeerrRequestOffer", () => ({
-  useSeerrRequestOffer: () => ({
-    hasAdvancedRequestPermission: false,
-    requestMore: true,
-    offersRequest: true,
-  }),
+  useSeerrRequestOffer: () => mockOffer,
 }));
 
 // Everything around what is under test: the page chrome, the season table,
@@ -62,10 +64,19 @@ jest.mock("@/hooks/useSeerrRequestOffer", () => ({
 jest.mock("@/components/ParallaxPage", () => ({
   ParallaxScrollView: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock("@/components/seerr/RequestModal", () => ({
-  __esModule: true,
-  default: () => null,
-}));
+const mockPresentRequestModal = jest.fn();
+jest.mock("@/components/seerr/RequestModal", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return {
+    __esModule: true,
+    default: React.forwardRef((_props: unknown, ref: React.Ref<unknown>) => {
+      React.useImperativeHandle(ref, () => ({
+        present: mockPresentRequestModal,
+      }));
+      return null;
+    }),
+  };
+});
 jest.mock("@/components/series/SeerrSeasons", () => ({
   __esModule: true,
   default: () => null,
@@ -111,15 +122,23 @@ const renderPage = async () => {
       queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
     },
   });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <Page />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  return { tree, view: await render(tree()) };
 };
 
 beforeEach(() => {
   mockSegments = ["(auth)", "(tabs)", "(more)"];
+  mockOffer = {
+    hasAdvancedRequestPermission: false,
+    requestMore: true,
+    offersRequest: true,
+    isSettingsLoading: false,
+  };
+  mockPresentRequestModal.mockReset();
   mockSeerrApi.tvDetails.mockResolvedValue(DETAILS);
   mockSeerrApi.tvRatings.mockResolvedValue({});
 });
@@ -145,5 +164,26 @@ describe("Seerr page on a lightweight Request-more arrival", () => {
       pathname: "/(auth)/(tabs)/(more)/series/[id]",
       params: { id: "jf-1" },
     });
+  });
+
+  // The provisional offer reads the specials off until /settings/public
+  // answers; settling on it would latch a false and never open the picker.
+  test("holds the auto request while the public settings answer is still out", async () => {
+    mockOffer = {
+      ...mockOffer,
+      offersRequest: false,
+      isSettingsLoading: true,
+    };
+    const { tree, view } = await renderPage();
+    await screen.findByText("Follows four boys in a small Colorado town.");
+    expect(mockPresentRequestModal).not.toHaveBeenCalled();
+
+    mockOffer = {
+      ...mockOffer,
+      offersRequest: true,
+      isSettingsLoading: false,
+    };
+    await view.rerender(tree());
+    expect(mockPresentRequestModal).toHaveBeenCalledTimes(1);
   });
 });

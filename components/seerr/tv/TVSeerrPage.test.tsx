@@ -8,6 +8,7 @@ import { appRouter } from "@/test-utils/stubModules";
 import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
 import { MediaType, type TvDetails } from "@/utils/seerr/types";
+import { store } from "@/utils/store";
 import { TVSeerrPage } from "./TVSeerrPage";
 
 // react-test-renderer has no native view behind TVFocusGuideView: its
@@ -21,13 +22,14 @@ Object.defineProperty(RN, "TVFocusGuideView", {
 
 let mockFocused = true;
 let mockSegments = ["(auth)", "(tabs)", "(tv-favorites)"];
-const mockParams = {
+const DEFAULT_PARAMS = {
   id: "2190",
   mediaType: MediaType.TV,
   mediaTitle: "South Park",
   releaseYear: "1997",
   posterSrc: "",
 };
+let mockParams: Record<string, string> = { ...DEFAULT_PARAMS };
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
@@ -54,12 +56,14 @@ jest.mock("@/hooks/useSeerr", () => ({
     getYear: jest.requireActual("@/utils/seerr/media").yearOf,
   }),
 }));
+let mockOffer = {
+  hasAdvancedRequestPermission: false,
+  requestMore: true,
+  offersRequest: true,
+  isSettingsLoading: false,
+};
 jest.mock("@/hooks/useSeerrRequestOffer", () => ({
-  useSeerrRequestOffer: () => ({
-    hasAdvancedRequestPermission: false,
-    requestMore: true,
-    offersRequest: true,
-  }),
+  useSeerrRequestOffer: () => mockOffer,
 }));
 jest.mock(
   "@/constants/TVTypography",
@@ -166,13 +170,23 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockFocused = true;
   mockSegments = ["(auth)", "(tabs)", "(tv-favorites)"];
+  mockParams = { ...DEFAULT_PARAMS };
   mockButtonMounts = 0;
+  mockOffer = {
+    hasAdvancedRequestPermission: false,
+    requestMore: true,
+    offersRequest: true,
+    isSettingsLoading: false,
+  };
   mockSeerrApi.tvDetails.mockResolvedValue(DETAILS);
 });
 
 afterEach(() => {
   jest.clearAllTimers();
   jest.useRealTimers();
+  // The season picker lives on the global store: no modal state outlives a
+  // test, passed or failed.
+  store.set(tvSeasonSelectModalAtom, null);
 });
 
 describe("TVSeerrPage action row focus restoration", () => {
@@ -306,5 +320,32 @@ describe("TVSeerrPage routing", () => {
     expect(appRouter.push).toHaveBeenCalledWith(
       "/(auth)/(tabs)/(tv-favorites)/seerr/person/123",
     );
+  });
+});
+
+describe("TVSeerrPage auto request", () => {
+  // The provisional offer reads the specials off until /settings/public
+  // answers; settling on it would latch a false and the picker never opens.
+  // The season picker is the global modal atom — the same store the app's
+  // provider holds.
+  test("holds the season picker while the public settings answer is still out", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    mockParams = { ...DEFAULT_PARAMS, autoRequest: "true" };
+    mockOffer = {
+      ...mockOffer,
+      offersRequest: false,
+      isSettingsLoading: true,
+    };
+    const { tree, view } = await renderPage(store);
+    await flush();
+    expect(store.get(tvSeasonSelectModalAtom)).toBeNull();
+
+    mockOffer = {
+      ...mockOffer,
+      offersRequest: true,
+      isSettingsLoading: false,
+    };
+    await view.rerender(tree());
+    expect(store.get(tvSeasonSelectModalAtom)).not.toBeNull();
   });
 });

@@ -139,8 +139,12 @@ const MobilePage: React.FC = () => {
   const releaseYear = getYear(details) || yearParam;
 
   // Request, or Seerr's Request more on a series it knows with seasons left.
-  const { hasAdvancedRequestPermission, requestMore, offersRequest } =
-    useSeerrRequestOffer(details, mediaType);
+  const {
+    hasAdvancedRequestPermission,
+    requestMore,
+    offersRequest,
+    isSettingsLoading,
+  } = useSeerrRequestOffer(details, mediaType);
 
   const canManageRequests = useMemo(() => {
     if (!seerrUser) return false;
@@ -270,7 +274,8 @@ const MobilePage: React.FC = () => {
     enabled: autoRequest === "true" && mediaType === MediaType.TV,
     isFocused,
     isFetchedAfterMount,
-    isFetching,
+    // offersRequest reads the specials off until the public settings answer.
+    isFetching: isFetching || isSettingsLoading,
     isError,
     offersRequest,
     refetch,

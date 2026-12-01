@@ -243,8 +243,12 @@ export const TVSeerrPage: React.FC = () => {
   const releaseYear = getYear(details) || yearParam;
 
   // Request, or Seerr's Request more, by the phone's own rule.
-  const { hasAdvancedRequestPermission, requestMore, offersRequest } =
-    useSeerrRequestOffer(details, mediaType);
+  const {
+    hasAdvancedRequestPermission,
+    requestMore,
+    offersRequest,
+    isSettingsLoading,
+  } = useSeerrRequestOffer(details, mediaType);
 
   const canManageRequests = useMemo(() => {
     if (!seerrUser) return false;
@@ -400,7 +404,8 @@ export const TVSeerrPage: React.FC = () => {
     enabled: autoRequest === "true" && mediaType === MediaType.TV,
     isFocused,
     isFetchedAfterMount,
-    isFetching,
+    // offersRequest reads the specials off until the public settings answer.
+    isFetching: isFetching || isSettingsLoading,
     isError,
     offersRequest,
     refetch,
