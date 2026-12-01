@@ -1708,6 +1708,60 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(reports(STOPPED_URL)[0].PlaySessionId).toBeUndefined();
   });
 
+  // A downloaded track the phone kept for a film the receiver connected for: a track tapped next goes to the receiver,
+  // and the phone's session, which has no play session id, ends with it rather than stay listed on the server.
+  test("a track cast over a downloaded track ends the downloaded track's phone session", async () => {
+    mockLocalPaths.set("t0", "file:///music/t0.flac");
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    const release = holdForTarget();
+    try {
+      await connectCast();
+      await settle();
+    } finally {
+      release();
+    }
+
+    await run((p) => p.playTrack(ALBUM[1], ALBUM));
+    await settle();
+    await receiverLoads("t1");
+
+    expect(reports(STOPPED_URL)).toEqual([
+      expect.objectContaining({ ItemId: "t0" }),
+    ]);
+  });
+
+  // The receiver drops while the phone lets go of its player for it, and a track is tapped then: the phone starts
+  // it, and the end of that letting go must not clear the newer start's spinner.
+  test("a hand-off that ends after a newer phone start leaves its spinner", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    const letGo: Array<() => void> = [];
+    mockNative.onReset = () =>
+      new Promise<void>((resolve) => {
+        letGo.push(resolve);
+      });
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+    await settle();
+    await disconnectCast();
+    await settle();
+    mockNative.onReset = undefined;
+    holdStreams("t2");
+    await run((p) => p.playTrack(ALBUM[2], ALBUM));
+    expect(player.loadingTrackId).toBe("t2");
+
+    await act(async () => {
+      for (const resolve of letGo) resolve();
+    });
+    await settle();
+
+    expect(player.isLoading).toBe(true);
+    expect(player.loadingTrackId).toBe("t2");
+    await releaseStreams();
+  });
+
   // A track picked while the session has no client yet: the phone's session is reported stopped, then the cast
   // pauses the phone, and that pause was reported for the stopped track.
   test("a track picked before the session's client is ready reports no pause after its stop", async () => {
@@ -1893,6 +1947,21 @@ describe("MusicPlayerProvider and a Cast session", () => {
       await receiverStatus("t1", "playing", 40, "ps-2");
     },
   );
+
+  // Play on the music player after the receiver stopped sends the queue again: the user drives the receiver from
+  // that player already, as for a pick in the queue, so its expanded controls stay closed.
+  test("play after the receiver stopped opens no expanded controls", async () => {
+    await castAlbum();
+    await receiverStatus("t1", "playing", 40);
+    await receiverIdle("t1", "cancelled");
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.togglePlayPause());
+    await receiverStatus("t1", "buffering", 40, "ps-2");
+
+    expect(playNows()).toHaveLength(2);
+    expect(mockCast.dialogs).toHaveLength(opened);
+  });
 
   // The receiver sends a status again on a change of volume, say: the place
   // it stopped on stays where it was.

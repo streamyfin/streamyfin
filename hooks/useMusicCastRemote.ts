@@ -302,7 +302,11 @@ export const useMusicCastRemote = ({
   const stoppedSince = useRef<{ id: number; at: number } | null>(null);
   if (!current || !stopped) stoppedSince.current = null;
   else if (stoppedSince.current?.id !== current.id) {
-    stoppedSince.current = { id: current.id, at: statusAt };
+    // A wait that ran out stopped at its first idle report, not at one sent again since.
+    stoppedSince.current = {
+      id: current.id,
+      at: goingOnSince.current?.at ?? statusAt,
+    };
   }
   const stoppedAt = stoppedSince.current?.at ?? statusAt;
   if (current && view && stopped) {
@@ -337,7 +341,23 @@ export const useMusicCastRemote = ({
     first?.id === current.id &&
     stoppedAt - first.at <= MUSIC_CAST_START_FAILURE_WINDOW_MS;
 
-  if (connected && reported && view) lastView.current = view;
+  // Between two tracks, play goes on from the one the receiver fetches: the next, or the same one on repeat.
+  let handOff = view;
+  if (view && !gone && goingOn && idleReason === CastIdleReason.FINISHED) {
+    const next =
+      repeatMode === "one"
+        ? view.queueIndex
+        : (view.queueIndex + 1) % view.queue.length;
+    const nextTrack = view.queue[next];
+    handOff = {
+      ...view,
+      queueIndex: next,
+      currentTrack: nextTrack,
+      progress: 0,
+      duration: (nextTrack.RunTimeTicks ?? 0) / TICKS_PER_SECOND,
+    };
+  }
+  if (connected && reported && handOff) lastView.current = handOff;
 
   // As on Spotify: when the session ends, the queue comes back to the phone,
   // paused where the receiver was.
@@ -476,10 +496,12 @@ export const useMusicCastRemote = ({
     [transport, client, session, cannotSeekInStream, staleOnSwitch],
   );
   // The receiver never goes back to the start of the track it plays: its PreviousTrack goes to the one before, or
-  // nowhere from the first. Past a few seconds in, Previous seeks to the start, as on the phone.
+  // nowhere from the first. Past a few seconds in, Previous seeks to the start, as on the phone. While the receiver
+  // moves to another track, Previous sends nothing, a Seek included.
   const previous = useCallback(
     () =>
-      shownProgress.current > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS
+      shownProgress.current > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS &&
+      !goingOnRef.current
         ? seek(0)
         : transport("previous", () =>
             session && !goingOnRef.current

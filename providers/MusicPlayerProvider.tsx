@@ -1477,13 +1477,16 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         endOnReceiver(sent);
         return;
       }
-      if (handOff) endPhoneSessionForReceiver();
+      // A session the tap left open (a downloaded track's, which has no play session id to stop) ends here too.
+      if (handOff || phoneSessionOpenRef.current) endPhoneSessionForReceiver();
       if (isStale()) return;
       // Taken by the receiver, the phone lets go rather than stay paused: a paused player stays on the lock screen,
       // the notification and the headset buttons, whose Play started the phone alongside the receiver. Until then it
       // is what plays if the receiver turns the queue down. A start of the phone's still on its way plays nothing.
-      startSequenceRef.current += 1;
+      const sequence = ++startSequenceRef.current;
       await releasePhonePlayer();
+      // A start of the phone's since (the receiver dropped, then a tap): the spinner and the stream are that one's.
+      if (startSequenceRef.current !== sequence) return;
       setState((prev) => ({
         ...prev,
         isPlaying: false,
@@ -2691,8 +2694,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const resumeRemote = useCallback(async () => {
     if (stoppedOnReceiver && remoteQueue && remoteIndex !== undefined) {
       // As for a pick in the queue: the cast settles once the receiver loads.
+      // Pressed on the player that drives the receiver: its expanded controls stay closed.
       void castOnReceiver(remoteQueue, remoteIndex, {
         startSeconds: remoteResumeAt,
+        openExpandedControls: false,
       });
       return;
     }

@@ -162,13 +162,21 @@ const mountRecording = async () => {
   return { ...hook, seen };
 };
 
-/** Renders after the receiver first reported, where the phone had neither the receiver's place nor its queue back. */
+/** Renders after the receiver's track first showed, where the phone had neither the receiver's place nor its queue back. */
 const gapsBeforeHandBack = (
   seen: { track: string | null; handedBack: boolean }[],
-) =>
-  seen
-    .slice(seen.findIndex((render) => render.track !== null))
+  track = "b",
+) => {
+  const shown = seen.findIndex(
+    (render) => render.track === track && !render.handedBack,
+  );
+  // Never shown before the hand-back: there is no place the test could have seen kept.
+  if (shown < 0)
+    throw new Error(`no render showed ${track} before the hand-back`);
+  return seen
+    .slice(shown)
     .filter((render) => render.track === null && !render.handedBack);
+};
 
 // A render without the receiver's place showed the queue the phone had before the cast: the mini player's artwork
 // flipped to it and back within a frame, and Android's expo-image kept the old one (16/11).
@@ -483,9 +491,53 @@ describe("an idle receiver going on with the queue", () => {
     await receiverStatus("b", "ps-1", "playing", 148);
     await receiverStatus("b", "ps-1", "idle", 0, "finished");
     const before = mockCast.sent.length;
+    // Previous past a few seconds seeks natively, which the receiver's messages do not record.
+    const { seek } = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    ).CastNative as { seek: jest.Mock };
+    seek.mockClear();
 
     await act(async () => {
       await result.current.next();
+      await result.current.previous();
+    });
+
+    expect(mockCast.sent.slice(before)).toEqual([]);
+    expect(seek).not.toHaveBeenCalled();
+  });
+
+  // A transcoded track reports its place from where its stream started: its idle status between two tracks still
+  // reads past the restart threshold, and a Seek then would reach the receiver while it loads the next one.
+  test("sends no Seek for Previous while the receiver moves on from a transcoded track", async () => {
+    const result = await castAlbumAt(1);
+    const transcoded = (playerState: string, idleReason?: string) =>
+      act(async () => {
+        const status = {
+          playerState,
+          idleReason,
+          currentItemId: 1,
+          streamPosition: 0,
+          playbackRate: 1,
+          volume: 1,
+          isMuted: false,
+          mediaInfo: {
+            customData: {
+              itemId: "b",
+              playSessionId: "ps-1",
+              canClientSeek: false,
+              startPositionTicks: 600_000_000,
+            },
+          },
+          customData: null,
+        } as never;
+        mockCast.mediaStatus = status;
+        emitCastEvent(mockCast, "onMediaStatusChanged", { status });
+      });
+    await transcoded("playing");
+    await transcoded("idle", "finished");
+    const before = mockCast.sent.length;
+
+    await act(async () => {
       await result.current.previous();
     });
 
@@ -506,6 +558,47 @@ describe("an idle receiver going on with the queue", () => {
     expect(result.current.stopped).toBe(true);
     expect(result.current.view?.isPlaying).toBe(false);
     expect(result.current.view?.progress).toBe(0);
+  });
+
+  // A Change to another TV between two tracks: the queue goes on there from the track the receiver was fetching,
+  // not again from the one it finished.
+  test("a session ended between two tracks hands back the next one", async () => {
+    const { result, rerender } = await mountRemote();
+    await settle();
+    await act(async () => {
+      result.current.begin(ALBUM, 1);
+    });
+    await receiverStatus("b", "ps-1", "playing", 148);
+    await receiverStatus("b", "ps-1", "idle", 0, "finished");
+    await act(async () => {
+      rerender({ ...props, connected: false });
+    });
+
+    const view = (props.onHandBack as jest.Mock).mock
+      .calls[0]?.[0] as MusicCastRemoteView;
+    expect(view.queueIndex).toBe(2);
+    expect(view.progress).toBe(0);
+  });
+
+  // The place a stop resumes from is the first idle report's: one sent again later (a volume change) is not.
+  test("a wait that runs out resumes from the first idle report", async () => {
+    jest.useFakeTimers();
+    const result = await castAlbumAt(1);
+    await receiverStatus("b", "ps-1", "playing", 30);
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+    });
+    await receiverStatus("b", "ps-1", "idle", 0, "interrupted");
+    await act(async () => {
+      jest.advanceTimersByTime(RECEIVER_NEXT_ITEM_WAIT_MS - 1_000);
+    });
+    await receiverStatus("b", "ps-1", "idle", 0, "interrupted");
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+    });
+
+    expect(result.current.stopped).toBe(true);
+    expect(result.current.view?.progress).toBeCloseTo(31, 0);
   });
 
   test("a status sent again while it waits does not extend the wait", async () => {
