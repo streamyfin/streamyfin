@@ -154,9 +154,9 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
       return
     }
     finish()
-    // Taken down with the screen that presented it, the sheet has no dismissal left to wait for: `next` goes now.
+    // Taken down with the screen that presented it, the sheet has no dismissal left to wait for: `next` goes on the next turn.
     guard hosting.presentingViewController != nil || hosting.isBeingPresented else {
-      next?()
+      if let next { DispatchQueue.main.async(execute: next) }
       return
     }
     hosting.dismiss(animated: true, completion: next)
@@ -207,7 +207,9 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
     stopHandOffWatch()
     let watch = HandOffWatch(deviceId: deviceId) { [weak self] connected in
       self?.stopHandOffWatch()
-      if connected { handOff() }
+      // Posted: the SDK runs its session listeners one after the other, the module's own caching the session
+      // JS reads when it sends the item.
+      if connected { DispatchQueue.main.async(execute: handOff) }
     }
     watch.remove = RemoteTargetHub.shared.addListener(watch)
     handOffWatch = watch
