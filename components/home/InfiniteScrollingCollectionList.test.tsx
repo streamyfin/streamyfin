@@ -356,7 +356,9 @@ describe("InfiniteScrollingCollectionList", () => {
     expect(onLoaded).toHaveBeenCalledTimes(3);
   });
 
-  it("does not call onLoaded when an initial uncached fetch fails", async () => {
+  // A failed section still counts as loaded: onLoaded fires once the query
+  // settles so Home's priority gating cannot deadlock on a broken section.
+  it("calls onLoaded once settled when an initial uncached fetch fails", async () => {
     const client = createClient();
     const onLoaded = jest.fn();
     const queryFn = jest.fn(async () => {
@@ -375,7 +377,8 @@ describe("InfiniteScrollingCollectionList", () => {
 
     await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByText("loading")).toBeNull());
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(1));
     await flushQueryUpdates();
-    expect(onLoaded).not.toHaveBeenCalled();
+    expect(onLoaded).toHaveBeenCalledTimes(1);
   });
 });

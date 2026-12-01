@@ -358,4 +358,30 @@ describe("Home (mobile)", () => {
     expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
     await flushQueryUpdates();
   });
+
+  // Regression: an uncached priority-1 initial fetch that fails must still
+  // count as settled, otherwise priority-2 sections stay disabled forever.
+  it("unlocks priority 2 sections when an uncached priority 1 initial fetch fails", async () => {
+    let section0Requests = 0;
+    let section2Requests = 0;
+    stubServer({
+      onSection0Request: () => {
+        section0Requests += 1;
+        return [500, { error: "Temporary server error" }];
+      },
+      onSection2Request: () => {
+        section2Requests += 1;
+      },
+    });
+
+    setMockSettings({ home: threeCustomSections });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    await screen.findByText("CustomSection1 0");
+    await waitFor(() => expect(section0Requests).toBe(1));
+    await waitFor(() => expect(section2Requests).toBe(1));
+    expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
+    await flushQueryUpdates();
+  });
 });

@@ -53,7 +53,7 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     hasNextPage,
     fetchNextPage,
     isSuccess,
-    isRefetchError,
+    isError,
   } = useInfiniteQuery({
     queryKey: queryKey,
     queryFn: ({ pageParam = 0, ...context }) =>
@@ -76,12 +76,12 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
 
   const loadGeneration = `${hashKey(queryKey)}:${dataUpdatedAt}:${errorUpdatedAt}:${errorUpdateCount}`;
   const lastGeneration = useRef(loadGeneration);
-  const canNotifyLoaded = isSuccess || (isRefetchError && data !== undefined);
+  const isSettled = isSuccess || isError;
 
   // Reset loaded tracking when queryKey/fetch generation changes or while
   // fetching (e.g. pull-to-refresh / invalidation), and notify parent once
-  // data has settled (including failed refetches that retain cached data so
-  // downstream gated sections still unlock).
+  // the query settles (success or error) so downstream gated sections still
+  // unlock even if a high-priority section fails.
   useEffect(() => {
     if (lastGeneration.current !== loadGeneration) {
       lastGeneration.current = loadGeneration;
@@ -90,11 +90,11 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
 
     if (isFetching) {
       hasCalledOnLoaded.current = false;
-    } else if (canNotifyLoaded && !hasCalledOnLoaded.current && onLoaded) {
+    } else if (isSettled && !hasCalledOnLoaded.current && onLoaded) {
       hasCalledOnLoaded.current = true;
       onLoaded();
     }
-  }, [loadGeneration, isFetching, canNotifyLoaded, onLoaded]);
+  }, [loadGeneration, isFetching, isSettled, onLoaded]);
 
   const { t } = useTranslation();
   const { settings } = useSettings();
