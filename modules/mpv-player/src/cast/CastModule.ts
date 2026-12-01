@@ -37,7 +37,12 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
     namespace: string,
   ): Promise<{ namespace: string; connected: boolean }>;
   removeChannel(namespace: string): Promise<void>;
-  sendMessage(namespace: string, message: string): Promise<void>;
+  /** `sessionId`: the session meant, refused once another is current; null for the current one. */
+  sendMessage(
+    namespace: string,
+    message: string,
+    sessionId: string | null,
+  ): Promise<void>;
   /** Transport calls name the session they were meant for; another current session ignores them. */
   getMediaStatus(sessionId?: string): Promise<CastMediaStatus | null>;
   /** Asks the receiver for its status and answers with it, or with the one held after `timeoutMs`. */

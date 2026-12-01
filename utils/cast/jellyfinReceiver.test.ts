@@ -627,6 +627,34 @@ describe("castToJellyfinReceiver", () => {
     expect(lastChannel()?.sent ?? []).toEqual([]);
   });
 
+  // The JS check passed, then another session became current before the native main queue ran
+  // the send: the native side refuses it, and the load goes nowhere rather than fail.
+  test("a load the native side refuses for another session sends nothing and is superseded", async () => {
+    const client = makeClient();
+    const native = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    ).CastNative;
+    const send = native.sendMessage.getMockImplementation();
+    native.sendMessage.mockImplementationOnce(
+      async (namespace: string, message: string, sessionId?: string) => {
+        setCastSession(mockCast, "session-2");
+        return send(namespace, message, sessionId);
+      },
+    );
+
+    const before = mockCast.sent.length;
+
+    const outcome = castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [movie] },
+      1_000,
+    );
+
+    expect(await outcome).toEqual({ status: "superseded" });
+    expect(mockCast.sent.slice(before)).toEqual([]);
+  });
+
   describe("a load settled while the channel opens", () => {
     const playNowIds = () =>
       mockCast.channels

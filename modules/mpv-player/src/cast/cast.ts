@@ -229,10 +229,11 @@ export const addCastChannel = async (
   return {
     namespace,
     connected: info.connected,
-    sendMessage: (message) =>
+    sendMessage: (message, sessionId) =>
       module.sendMessage(
         namespace,
         typeof message === "string" ? message : JSON.stringify(message),
+        sessionId ?? null,
       ),
     remove: async () => {
       subscription.remove();

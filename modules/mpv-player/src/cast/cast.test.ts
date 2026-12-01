@@ -143,6 +143,24 @@ test("sendMessage stringifies an object once and sends a string as is", async ()
   await channel.remove();
 });
 
+// The native side sends only on the session a message names: the current one may have changed between the JS
+// check and the main-queue run, and a load meant for one TV must not reach the next.
+test("sendMessage names the session it is meant for to the native send", async () => {
+  const native = jest.requireMock(
+    "@/modules/mpv-player/src/cast/CastModule",
+  ).CastNative;
+  const channel = await addCastChannel(NAMESPACE, () => {});
+
+  await channel.sendMessage("named", "session-1");
+  await channel.sendMessage("unnamed");
+
+  expect(native.sendMessage.mock.calls).toEqual([
+    [NAMESPACE, "named", "session-1"],
+    [NAMESPACE, "unnamed", null],
+  ]);
+  await channel.remove();
+});
+
 // The receiver reports on events only: a status asked of it now says where it is, within the wait given.
 test("castClientFor asks its own session's receiver for a fresh status", async () => {
   const native = jest.requireMock(

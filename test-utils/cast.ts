@@ -13,6 +13,7 @@
  *   }));
  */
 import {
+  CAST_OTHER_SESSION_ERROR_CODE,
   type CastDevice,
   type CastMediaStatus,
   type CastNativeEvents,
@@ -320,11 +321,19 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     if (channel) channel.removed = true;
     current.removed.push(namespace);
   }),
-  sendMessage: jest.fn(async (namespace: string, message: string) => {
-    const current = state();
-    current.sent.push({ namespace, message });
-    openChannel(current, namespace)?.sent.push(message);
-  }),
+  // The native side refuses, sending nothing, a message named for a session that is no longer current.
+  sendMessage: jest.fn(
+    async (namespace: string, message: string, sessionId?: string | null) => {
+      const current = state();
+      if (sessionId && current.session?.id !== sessionId) {
+        throw Object.assign(new Error("Cast send named another session"), {
+          code: CAST_OTHER_SESSION_ERROR_CODE,
+        });
+      }
+      current.sent.push({ namespace, message });
+      openChannel(current, namespace)?.sent.push(message);
+    },
+  ),
   // The native side acts only on the session a transport call names, and adds the SDK's estimate to every record.
   getMediaStatus: jest.fn(async (sessionId?: string) =>
     sessionId && state().session?.id !== sessionId

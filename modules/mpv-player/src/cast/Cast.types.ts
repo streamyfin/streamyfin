@@ -131,11 +131,19 @@ export interface CastMediaStatus {
 
 export type ReceiverMessage = Record<string, unknown> | string;
 
+/** The code a send named for a session that is no longer current is refused with, natively. */
+export const CAST_OTHER_SESSION_ERROR_CODE = "ERR_CAST_OTHER_SESSION";
+
 export interface CastChannel {
   namespace: string;
   /** Whether the receiver had the namespace open when the channel was added. */
   connected: boolean;
-  sendMessage(message: ReceiverMessage): Promise<void>;
+  /**
+   * `sessionId`: the Cast session the message is meant for. The native side refuses it, sending
+   * nothing, once another session is current (`CAST_OTHER_SESSION_ERROR_CODE`); left out, it goes
+   * to the current one.
+   */
+  sendMessage(message: ReceiverMessage, sessionId?: string): Promise<void>;
   remove(): Promise<void>;
 }
 

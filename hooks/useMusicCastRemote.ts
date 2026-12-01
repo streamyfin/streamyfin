@@ -393,9 +393,11 @@ export const useMusicCastRemote = ({
     setSent((value) => (value?.id === id ? value.previous : value));
   }, []);
 
+  // Commands name the session of the client they drive: the native send refuses another one.
+  const castSessionId = client?.sessionId;
   const session = useMemo<JellyfinCastSession | null>(
-    () => (api && userId ? { api, userId, receiverName } : null),
-    [api, userId, receiverName],
+    () => (api && userId ? { api, userId, receiverName, castSessionId } : null),
+    [api, userId, receiverName, castSessionId],
   );
 
   // The controls act on the queue only once the receiver plays it: before,

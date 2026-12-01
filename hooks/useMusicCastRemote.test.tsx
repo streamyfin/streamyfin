@@ -461,6 +461,23 @@ describe("an idle receiver going on with the queue", () => {
     expect(result.current.view?.isPlaying).toBe(true);
   });
 
+  // The native side refuses a send named for another session: a command meant for one TV never reaches the next.
+  test("a command names the Cast session the remote drives", async () => {
+    const result = await castAlbumAt(1);
+    await receiverStatus("b", "ps-1", "playing", 30);
+    const { sendMessage } = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    ).CastNative as { sendMessage: jest.Mock };
+    sendMessage.mockClear();
+
+    await act(async () => {
+      await result.current.next();
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0][2]).toBe(mockCast.session?.id);
+  });
+
   test("sends neither Next nor Previous while the receiver moves on", async () => {
     const result = await castAlbumAt(1);
     await receiverStatus("b", "ps-1", "playing", 148);

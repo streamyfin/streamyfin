@@ -8,6 +8,7 @@ import {
 } from "@/constants/Cast";
 import {
   addCastChannel,
+  CAST_OTHER_SESSION_ERROR_CODE,
   type CastChannel,
   type CastClient,
   CastMediaPlayerState,
@@ -80,6 +81,11 @@ export interface JellyfinCastSession {
    * follow a cast carry the cap it was started with.
    */
   maxBitrate?: number;
+  /**
+   * The Cast session the commands are meant for: the native send refuses them once another
+   * session is current, so a load started on one TV never reaches the next.
+   */
+  castSessionId?: string;
 }
 
 export interface JellyfinCastPlayRequest {
@@ -301,15 +307,26 @@ export const sendJellyfinCastCommand = async (
   // and it re-reads the server info on every message, so they all carry it.
   // It also keeps the last cap it was given until its app closes, so every
   // message states one: left out, the cap of an earlier cast would stay.
-  await target.sendMessage({
-    command,
-    serverAddress: session.api.basePath,
-    accessToken: session.api.accessToken,
-    userId: session.userId,
-    ...(session.receiverName ? { receiverName: session.receiverName } : {}),
-    maxBitrate: session.maxBitrate || RECEIVER_UNCAPPED_BITRATE,
-    options: receiverOptions(command, options),
-  });
+  try {
+    await target.sendMessage(
+      {
+        command,
+        serverAddress: session.api.basePath,
+        accessToken: session.api.accessToken,
+        userId: session.userId,
+        ...(session.receiverName ? { receiverName: session.receiverName } : {}),
+        maxBitrate: session.maxBitrate || RECEIVER_UNCAPPED_BITRATE,
+        options: receiverOptions(command, options),
+      },
+      session.castSessionId,
+    );
+  } catch (error) {
+    // Another session became current after the checks above: nothing went out, as for a stale caller.
+    if ((error as { code?: unknown })?.code === CAST_OTHER_SESSION_ERROR_CODE) {
+      return false;
+    }
+    throw error;
+  }
   return true;
 };
 
@@ -675,6 +692,7 @@ export const castToJellyfinReceiver = async (
   if (cast !== castCount || movedOn()) return { status: "superseded" };
   const loadSession: JellyfinCastSession = {
     ...ready,
+    castSessionId: client.sessionId,
     maxBitrate: Math.min(
       ready.maxBitrate ?? RECEIVER_UNCAPPED_BITRATE,
       RECEIVER_UNCAPPED_BITRATE,
