@@ -115,16 +115,12 @@ const stubServer = () => {
   });
 };
 
-/**
- * Scrolls to the bottom of what is loaded, which asks for the next page. The
- * event goes to the toolbar's title, which stays mounted while the posters
- * scrolled past are not, and reaches the grid's scroll view from there.
- */
+/** Scrolls to the bottom of what is loaded, which asks for the next page. */
 let scrolledTo = 0;
-const scrollToEnd = async () => {
+const scrollToEnd = async (grid: Parameters<typeof fireEvent.scroll>[0]) => {
   // Further each time: the grid only looks for its end when the offset moves.
   scrolledTo += 100_000;
-  await fireEvent.scroll(screen.getByText("Movies"), {
+  await fireEvent.scroll(grid, {
     nativeEvent: {
       layoutMeasurement: { height: 1080, width: 1920 },
       contentOffset: { y: scrolledTo, x: 0 },
@@ -159,12 +155,17 @@ describe("TV library grid", () => {
       },
       scenario: async () => {
         await screen.findByText("Movie 0");
+        const [grid] = screen.container.queryAll(
+          (node) => node.type === "RCTScrollView",
+        );
+        if (!grid)
+          throw new Error("Expected a scroll view for the TV library grid");
         const before = requestedPages();
         // A virtualized grid can ask for several pages on one scroll, a
         // ScrollView asks for one: scroll until all ten are in either way.
         await waitFor(
           async () => {
-            await scrollToEnd();
+            await scrollToEnd(grid);
             expect(requestedPages() - before).toBe(PAGES - 1);
           },
           { timeout: 10_000 },
@@ -173,6 +174,6 @@ describe("TV library grid", () => {
         await act(async () => {});
       },
     });
-    // Twelve runs (2 warmup + 10 measured) of ten pages each.
+    // Allow time for ten pages across all warmup and measured runs.
   }, 120_000);
 });
