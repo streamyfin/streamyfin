@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
+  hashKey,
   type QueryFunction,
   type QueryKey,
   useInfiniteQuery,
@@ -73,34 +74,27 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     enabled,
   });
 
-  const queryKeyString = JSON.stringify(queryKey);
+  const loadGeneration = `${hashKey(queryKey)}:${dataUpdatedAt}:${errorUpdatedAt}:${errorUpdateCount}`;
+  const lastGeneration = useRef(loadGeneration);
   const canNotifyLoaded = isSuccess || (isRefetchError && data !== undefined);
 
-  // Reset loaded tracking when queryKey changes or a fetch updates data/error
-  // (even if isFetching flipped true -> false within a single React commit batch).
+  // Reset loaded tracking when queryKey/fetch generation changes or while
+  // fetching (e.g. pull-to-refresh / invalidation), and notify parent once
+  // data has settled (including failed refetches that retain cached data so
+  // downstream gated sections still unlock).
   useEffect(() => {
-    hasCalledOnLoaded.current = false;
-  }, [queryKeyString, dataUpdatedAt, errorUpdatedAt, errorUpdateCount]);
+    if (lastGeneration.current !== loadGeneration) {
+      lastGeneration.current = loadGeneration;
+      hasCalledOnLoaded.current = false;
+    }
 
-  // Reset loaded tracking while fetching (e.g. pull-to-refresh / invalidation)
-  // and notify parent once data has settled (including failed refetches that
-  // retain cached data so downstream gated sections still unlock).
-  useEffect(() => {
     if (isFetching) {
       hasCalledOnLoaded.current = false;
     } else if (canNotifyLoaded && !hasCalledOnLoaded.current && onLoaded) {
       hasCalledOnLoaded.current = true;
       onLoaded();
     }
-  }, [
-    queryKeyString,
-    dataUpdatedAt,
-    errorUpdatedAt,
-    errorUpdateCount,
-    isFetching,
-    canNotifyLoaded,
-    onLoaded,
-  ]);
+  }, [loadGeneration, isFetching, canNotifyLoaded, onLoaded]);
 
   const { t } = useTranslation();
   const { settings } = useSettings();

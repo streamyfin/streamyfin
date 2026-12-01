@@ -76,6 +76,9 @@ type MediaListSectionType = {
 
 type Section = InfiniteScrollingCollectionListSection | MediaListSectionType;
 
+const sectionKey = (queryKey: (string | undefined | null)[]) =>
+  queryKey.join("-");
+
 const HomeMobile = () => {
   const router = useRouter();
   const { t } = useTranslation();
@@ -468,7 +471,7 @@ const HomeMobile = () => {
   const highPrioritySectionKeys = useMemo(() => {
     return sections
       .filter((s) => s.priority === 1)
-      .map((s) => s.queryKey.join("-"));
+      .map((s) => sectionKey(s.queryKey));
   }, [sections]);
 
   const allHighPriorityLoaded = useMemo(() => {
@@ -477,7 +480,7 @@ const HomeMobile = () => {
 
   const markSectionLoaded = useCallback(
     (queryKey: (string | undefined | null)[]) => {
-      const key = queryKey.join("-");
+      const key = sectionKey(queryKey);
       setLoadedSections((prev) => {
         if (prev.has(key)) return prev;
         return new Set(prev).add(key);
@@ -641,7 +644,7 @@ const HomeMobile = () => {
               : undefined;
             return (
               <View
-                key={section.queryKey.join("-")}
+                key={sectionKey(section.queryKey)}
                 className='flex flex-col space-y-4'
               >
                 <InfiniteScrollingCollectionList
@@ -667,7 +670,7 @@ const HomeMobile = () => {
           if (section.type === "MediaListSection") {
             return (
               <View
-                key={section.queryKey.join("-")}
+                key={sectionKey(section.queryKey)}
                 className='flex flex-col space-y-4'
               >
                 <MediaListSection

@@ -2,11 +2,12 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import type { Home as HomeLayout } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
 import { Home } from "./Home";
@@ -89,7 +90,7 @@ jest.mock("@/utils/atoms/settings", () => {
       useEffect(() => {
         mockSettingsSubscribers.add(forceUpdate);
         return () => {
-          mockSubscribersCleanup(forceUpdate);
+          mockSettingsSubscribers.delete(forceUpdate);
         };
       }, []);
       return {
@@ -102,30 +103,22 @@ jest.mock("@/utils/atoms/settings", () => {
   };
 });
 
-function mockSubscribersCleanup(notify: () => void) {
-  mockSettingsSubscribers.delete(notify);
-}
-
 const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
 
 const flushQueryUpdates = () =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
-const makeWrapper = (sharedClient?: QueryClient) => {
-  const Wrapper = ({ children }: { children: ReactNode }) => {
-    const [client] = useState(
-      () =>
-        sharedClient ??
-        new QueryClient({
-          defaultOptions: {
-            queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-          },
-        }),
-    );
-    return (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    );
-  };
+const createClient = () =>
+  new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+
+const makeWrapper = (client: QueryClient) => {
+  const Wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
   return Wrapper;
 };
 
@@ -152,9 +145,11 @@ const threeCustomSections: HomeLayout = {
 const stubServer = ({
   section2Items = makeItems(2, "CustomSection2", "Movie"),
   onSection2Request,
+  onSection0Request,
 }: {
   section2Items?: BaseItemDto[];
   onSection2Request?: () => void;
+  onSection0Request?: () => [number, unknown] | undefined;
 } = {}) => {
   let currentSection2Items = section2Items;
   api.mock.reset();
@@ -183,7 +178,12 @@ const stubServer = ({
       onSection2Request?.();
       return [200, { Items: currentSection2Items }];
     }
-    return [200, { Items: makeItems(2, "CustomSection0", "Movie") }];
+    return (
+      onSection0Request?.() ?? [
+        200,
+        { Items: makeItems(2, "CustomSection0", "Movie") },
+      ]
+    );
   });
 
   return {
@@ -198,7 +198,7 @@ describe("Home (mobile)", () => {
     clearMmkv();
     // Skip the 1s intro-sheet timer so no real timer outlives a test.
     storage.set("hasShownIntro", true);
-    mockRefreshPluginSettings.mockClear();
+    mockRefreshPluginSettings.mockImplementation(async () => {});
     setMockSettings({ home: undefined });
   });
 
@@ -212,7 +212,7 @@ describe("Home (mobile)", () => {
   // priority 2 custom sections (index >= 2) permanently disabled.
   it("unlocks and loads custom section index >= 2 when settings.home.sections arrives after defaultSections", async () => {
     stubServer();
-    await render(<Home />, { wrapper: makeWrapper() });
+    await render(<Home />, { wrapper: QueryWrapper });
 
     await screen.findByText("Resume 0");
     await screen.findByText("NextUp 0");
@@ -243,7 +243,7 @@ describe("Home (mobile)", () => {
     // React commits setLoadedSections(new Set()) (disabling index >= 2)
     // before invalidateCache() runs, matching real async network behavior.
     let resolvePluginRefresh!: () => void;
-    mockRefreshPluginSettings.mockImplementation(
+    mockRefreshPluginSettings.mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
           resolvePluginRefresh = resolve;
@@ -251,7 +251,7 @@ describe("Home (mobile)", () => {
     );
     setMockSettings({ home: threeCustomSections });
 
-    await render(<Home />, { wrapper: makeWrapper() });
+    await render(<Home />, { wrapper: QueryWrapper });
 
     await screen.findByText("CustomSection0 0");
     await screen.findByText("CustomSection1 0");
@@ -285,18 +285,11 @@ describe("Home (mobile)", () => {
 
   it("does not re-render Home when an already-loaded high-priority section refetches", async () => {
     let section0Requests = 0;
-    stubServer();
-    api.mock.onGet(/\/Items\?/).reply((config) => {
-      const params = new URL(config.url!).searchParams;
-      const itemType = params.get("includeItemTypes");
-      if (itemType === "Series") {
-        return [200, { Items: makeItems(2, "CustomSection1", "Movie") }];
-      }
-      if (itemType === "BoxSet") {
-        return [200, { Items: makeItems(2, "CustomSection2", "Movie") }];
-      }
-      section0Requests += 1;
-      return [200, { Items: makeItems(2, "CustomSection0", "Movie") }];
+    stubServer({
+      onSection0Request: () => {
+        section0Requests += 1;
+        return undefined;
+      },
     });
 
     setMockSettings({
@@ -305,11 +298,7 @@ describe("Home (mobile)", () => {
     });
     mockStreamystatsRenders = 0;
 
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-      },
-    });
+    const client = createClient();
 
     await render(<Home />, { wrapper: makeWrapper(client) });
 
@@ -338,28 +327,19 @@ describe("Home (mobile)", () => {
   it("unlocks priority 2 sections when a priority 1 background refetch fails with stale cached data", async () => {
     let section0Requests = 0;
     let section2Requests = 0;
-    stubServer();
-    api.mock.onGet(/\/Items\?/).reply((config) => {
-      const params = new URL(config.url!).searchParams;
-      const itemType = params.get("includeItemTypes");
-      if (itemType === "Series") {
-        return [200, { Items: makeItems(2, "CustomSection1", "Movie") }];
-      }
-      if (itemType === "BoxSet") {
+    stubServer({
+      onSection0Request: () => {
+        section0Requests += 1;
+        return [500, { error: "Temporary server error" }];
+      },
+      onSection2Request: () => {
         section2Requests += 1;
-        return [200, { Items: makeItems(2, "CustomSection2", "Movie") }];
-      }
-      section0Requests += 1;
-      return [500, { error: "Temporary server error" }];
+      },
     });
 
     setMockSettings({ home: threeCustomSections });
 
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-      },
-    });
+    const client = createClient();
     client.setQueryData(
       ["home", "custom", "0", "Custom Movies"],
       {
