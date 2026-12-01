@@ -103,6 +103,14 @@ export const PlayButton: React.FC<Props> = ({
     choosePlay();
   }, []);
 
+  const playHere = useCallback(
+    (request: PlayRequest) => {
+      dropReceiverPress();
+      return playMedia(request, { item });
+    },
+    [dropReceiverPress, playMedia, item],
+  );
+
   const playRequestFor = useCallback(
     (positionTicks: number): PlayRequest => ({
       itemId: item.Id!,
@@ -118,37 +126,43 @@ export const PlayButton: React.FC<Props> = ({
 
   const playOnTarget = useCallback(
     async (positionTicks: number, remote: RemoteTarget, choice: number) => {
-      if (!api || !user?.Id || !item?.Id) {
-        Alert.alert(t("player.client_error"), t("player.missing_parameters"));
-        return;
-      }
-      // Another account or a later play choice by then gets nothing sent, and once settled neither the receiver's
-      // refusal nor the remote opens over it.
-      const isStale = () => {
-        const now = store.get(userAtom);
-        return (
-          !isLatestPlayChoice(choice) ||
-          now?.Id !== user.Id ||
-          now?.ServerId !== user.ServerId
+      if (sending.current) return;
+      sending.current = true;
+      try {
+        if (!api || !user?.Id || !item?.Id) {
+          Alert.alert(t("player.client_error"), t("player.missing_parameters"));
+          return;
+        }
+        // Another account or a later play choice by then gets nothing sent, and once settled neither the receiver's
+        // refusal nor the remote opens over it.
+        const isStale = () => {
+          const now = store.get(userAtom);
+          return (
+            !isLatestPlayChoice(choice) ||
+            now?.Id !== user.Id ||
+            now?.ServerId !== user.ServerId
+          );
+        };
+        const result = await sendToReceiver(
+          { api, userId: user.Id, store, t },
+          {
+            item,
+            positionTicks,
+            mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
+            audioIndex: selectedOptions.audioIndex,
+            subtitleIndex: selectedOptions.subtitleIndex,
+          },
+          remote,
+          isStale,
         );
-      };
-      const result = await sendToReceiver(
-        { api, userId: user.Id, store, t },
-        {
-          item,
-          positionTicks,
-          mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
-          audioIndex: selectedOptions.audioIndex,
-          subtitleIndex: selectedOptions.subtitleIndex,
-        },
-        remote,
-        isStale,
-      );
-      if (isStale()) return;
-      if (result.status === "notStarted" || result.status === "failed") {
-        Alert.alert(t("player.client_error"), result.message);
-      } else if (result.status === "loaded") {
-        showExpandedControls();
+        if (isStale()) return;
+        if (result.status === "notStarted" || result.status === "failed") {
+          Alert.alert(t("player.client_error"), result.message);
+        } else if (result.status === "loaded") {
+          showExpandedControls();
+        }
+      } finally {
+        sending.current = false;
       }
     },
     [api, user, store, item, selectedOptions, t],
@@ -167,12 +181,7 @@ export const PlayButton: React.FC<Props> = ({
       if (destination.where === "target" && target.target) {
         // Before the choice is counted: a press dropped here must not make the send on its way stale.
         if (sending.current || pendingWait.current) return;
-        sending.current = true;
-        try {
-          await playOnTarget(positionTicks, target.target, choosePlay());
-        } finally {
-          sending.current = false;
-        }
+        await playOnTarget(positionTicks, target.target, choosePlay());
         return;
       }
       if (destination.where === "waitForTarget") {
@@ -199,13 +208,8 @@ export const PlayButton: React.FC<Props> = ({
             return;
           }
           if (settled !== "timeout" && settled.state === "connected") {
-            if (settled.target && !sending.current) {
-              sending.current = true;
-              try {
-                await playOnTarget(positionTicks, settled.target, choice);
-              } finally {
-                sending.current = false;
-              }
+            if (settled.target) {
+              await playOnTarget(positionTicks, settled.target, choice);
             }
           } else if (settled === "timeout" || settled.error) {
             // Nothing plays: the connection the press waited for did not come.
@@ -217,8 +221,7 @@ export const PlayButton: React.FC<Props> = ({
           release();
         }
       }
-      dropReceiverPress();
-      await playMedia(playRequestFor(positionTicks), { item });
+      await playHere(playRequestFor(positionTicks));
     },
     [
       item,
@@ -226,9 +229,8 @@ export const PlayButton: React.FC<Props> = ({
       isOffline,
       user,
       store,
-      dropReceiverPress,
+      playHere,
       playOnTarget,
-      playMedia,
       playRequestFor,
       t,
     ],
@@ -238,6 +240,13 @@ export const PlayButton: React.FC<Props> = ({
     async (positionTicks: number, longPress = false) => {
       if (!item) return;
 
+      const playDownload = () =>
+        playHere({
+          itemId: item.Id!,
+          offline: true,
+          playbackPositionTicks: positionTicks,
+        });
+
       // Check if item is downloaded
       const downloadedItem = item.Id
         ? getDownloadedItemById(item.Id)
@@ -245,15 +254,7 @@ export const PlayButton: React.FC<Props> = ({
 
       // If already in offline mode, play downloaded file directly
       if (isOffline && downloadedItem) {
-        dropReceiverPress();
-        await playMedia(
-          {
-            itemId: item.Id!,
-            offline: true,
-            playbackPositionTicks: positionTicks,
-          },
-          { item },
-        );
+        await playDownload();
         return;
       }
 
@@ -280,15 +281,7 @@ export const PlayButton: React.FC<Props> = ({
                 <Button
                   onPress={() => {
                     hideModal();
-                    dropReceiverPress();
-                    void playMedia(
-                      {
-                        itemId: item.Id!,
-                        offline: true,
-                        playbackPositionTicks: positionTicks,
-                      },
-                      { item },
-                    );
+                    void playDownload();
                   }}
                   color='purple'
                 >
@@ -317,15 +310,7 @@ export const PlayButton: React.FC<Props> = ({
               {
                 text: t("player.downloaded_file_yes"),
                 onPress: () => {
-                  dropReceiverPress();
-                  void playMedia(
-                    {
-                      itemId: item.Id!,
-                      offline: true,
-                      playbackPositionTicks: positionTicks,
-                    },
-                    { item },
-                  );
+                  void playDownload();
                 },
                 isPreferred: true,
               },
@@ -352,9 +337,8 @@ export const PlayButton: React.FC<Props> = ({
       item,
       target,
       isOffline,
-      dropReceiverPress,
+      playHere,
       handleNormalPlayFlow,
-      playMedia,
       t,
       showModal,
       hideModal,

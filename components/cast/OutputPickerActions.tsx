@@ -95,13 +95,10 @@ const continueReceiverHere = async (
   // The status held is the receiver's last report, which falls behind while it plays on: it is asked where it is.
   const status = await client
     .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
-    .then(
-      (answer) => answer,
-      (error) => {
-        logAndCaptureError("The receiver's status could not be read", error);
-        return "failed" as const;
-      },
-    );
+    .catch((error) => {
+      logAndCaptureError("The receiver's status could not be read", error);
+      return "failed" as const;
+    });
   if (outdated()) return;
   // Not answered (a failed request, a timeout, one outlived by a resume): where it is is unknown, so it plays on.
   if (status === "failed" || status?.fresh === false) return staysThere();
