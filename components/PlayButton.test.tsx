@@ -49,9 +49,7 @@ jest.mock("@expo/vector-icons", () => {
   return { Feather: Glyph, Ionicons: Glyph };
 });
 jest.mock("@/modules/mpv-player/src/cast", () => {
-  const { View } = jest.requireActual("react-native");
   return {
-    CastButton: () => <View testID='native-cast-button' />,
     PlayServicesState: { SUCCESS: "success" },
     playServicesState: () => "success",
     showExpandedControls: jest.fn(),
