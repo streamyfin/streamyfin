@@ -50,6 +50,22 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
   };
   const chromecast = t("home.settings.remote_quality.chromecast");
   const sameAsChromecast = t("home.settings.remote_quality.same_as_chromecast");
+  const castLabel = labelOf(castKey);
+  const updateQuality = (build: (current: typeof quality) => typeof quality) =>
+    updateSettings({
+      remotePlaybackQuality: build(latest()),
+    });
+  const bitrateOptions = (
+    selectedKey: string | undefined,
+    onSelect: (key: string) => void,
+  ) =>
+    PLAYBACK_BITRATES.map((bitrate) => ({
+      type: "radio" as const,
+      label: bitrateLabel(t, bitrate),
+      value: bitrate.key,
+      selected: bitrate.key === selectedKey,
+      onPress: () => onSelect(bitrate.key),
+    }));
 
   return (
     <DisabledSetting disabled={locked}>
@@ -77,42 +93,32 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
           <PlatformDropdown
             title={chromecast}
             disabled={locked}
-            trigger={<Trigger label={labelOf(castKey)} />}
+            trigger={<Trigger label={castLabel} />}
             accessibilityLabel={chromecast}
-            accessibilityValue={labelOf(castKey)}
+            accessibilityValue={castLabel}
             groups={[
               {
-                options: PLAYBACK_BITRATES.map((bitrate) => ({
-                  type: "radio" as const,
-                  label: bitrateLabel(t, bitrate),
-                  value: bitrate.key,
-                  selected: bitrate.key === castKey,
-                  onPress: () =>
-                    updateSettings({
-                      remotePlaybackQuality: setKindQuality(
-                        latest(),
-                        "cast",
-                        bitrate.key,
-                      ),
-                    }),
-                })),
+                options: bitrateOptions(castKey, (key) =>
+                  updateQuality((current) =>
+                    setKindQuality(current, "cast", key),
+                  ),
+                ),
               },
             ]}
           />
         </ListItem>
         {quality.known.map((known) => {
           const own = quality.byTarget[known.id];
+          const targetLabel = own ? labelOf(own) : sameAsChromecast;
           return (
             <ListItem key={known.id} title={known.name} disabled={locked}>
               <PlatformDropdown
                 title={known.name}
                 disabled={locked}
-                trigger={
-                  <Trigger label={own ? labelOf(own) : sameAsChromecast} />
-                }
+                trigger={<Trigger label={targetLabel} />}
                 // Several receivers can share a quality: the control names its receiver too.
                 accessibilityLabel={known.name}
-                accessibilityValue={own ? labelOf(own) : sameAsChromecast}
+                accessibilityValue={targetLabel}
                 groups={[
                   {
                     options: [
@@ -122,28 +128,15 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
                         value: "",
                         selected: own === undefined,
                         onPress: () =>
-                          updateSettings({
-                            remotePlaybackQuality: setTargetQuality(
-                              latest(),
-                              known.id,
-                              undefined,
-                            ),
-                          }),
+                          updateQuality((current) =>
+                            setTargetQuality(current, known.id, undefined),
+                          ),
                       },
-                      ...PLAYBACK_BITRATES.map((bitrate) => ({
-                        type: "radio" as const,
-                        label: bitrateLabel(t, bitrate),
-                        value: bitrate.key,
-                        selected: bitrate.key === own,
-                        onPress: () =>
-                          updateSettings({
-                            remotePlaybackQuality: setTargetQuality(
-                              latest(),
-                              known.id,
-                              bitrate.key,
-                            ),
-                          }),
-                      })),
+                      ...bitrateOptions(own, (key) =>
+                        updateQuality((current) =>
+                          setTargetQuality(current, known.id, key),
+                        ),
+                      ),
                     ],
                   },
                   {
@@ -152,12 +145,9 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
                         type: "action" as const,
                         label: t("home.settings.remote_quality.forget"),
                         onPress: () =>
-                          updateSettings({
-                            remotePlaybackQuality: forgetTarget(
-                              latest(),
-                              known.id,
-                            ),
-                          }),
+                          updateQuality((current) =>
+                            forgetTarget(current, known.id),
+                          ),
                       },
                     ],
                   },

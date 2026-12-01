@@ -35,7 +35,7 @@ import {
   NO_REMOTE_QUALITY,
   type RemotePlaybackQuality,
 } from "@/utils/cast/remoteQuality";
-import { isExpectedError } from "@/utils/errors";
+import { isExpectedError, isPlainObject } from "@/utils/errors";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import {
   coerceStillWatchingPreset,
@@ -163,9 +163,6 @@ export type HomeSectionNextUpResolver = {
 
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * The plugin may send object-typed settings as plain primitives.
