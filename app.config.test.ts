@@ -119,16 +119,21 @@ test.each([
 );
 
 // The Cast SDK is configured by the native module itself; the plugin only
-// writes what the module reads at launch (the receiver id, the Bonjour
-// services), and TV builds carry no Cast at all.
-test("registers the Cast plugin with the Jellyfin receiver on phone builds only", () => {
+// writes what the module reads at launch (both receiver ids, the default
+// channel, the Bonjour services), and TV builds carry no Cast at all. Both
+// channels name Jellyfin's receiver until ours are registered.
+test("registers the Cast plugin with both channels on phone builds only", () => {
   const phone = resolvedPlugins(false).find(
     (plugin) => Array.isArray(plugin) && plugin[0] === "./plugins/withCast.ts",
   );
 
   expect(phone).toEqual([
     "./plugins/withCast.ts",
-    { receiverAppId: "F007D354" },
+    {
+      stableAppId: "F007D354",
+      betaAppId: "F007D354",
+      defaultChannel: "stable",
+    },
   ]);
   expect(resolvedPlugins(false).flat()).not.toContain(
     "react-native-google-cast",
