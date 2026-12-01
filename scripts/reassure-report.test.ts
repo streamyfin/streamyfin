@@ -252,7 +252,9 @@ describe("buildReport", () => {
     "https://github.com/streamyfin/streamyfin/actions/runs/(123)",
   ])("rejects an unsafe run URL %s", (runUrl) => {
     expect(() => buildReport(output({}), { runUrl })).toThrow(
-      /https:\/\/github\.com\//,
+      new Error(
+        "--run-url must be an https://github.com/ URL without whitespace or brackets",
+      ),
     );
   });
 
