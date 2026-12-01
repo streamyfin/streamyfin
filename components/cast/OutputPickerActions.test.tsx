@@ -24,9 +24,6 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
-jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
 jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return {
@@ -34,10 +31,6 @@ jest.mock("@/utils/atoms/api", () => {
     userAtom: atom({ Id: "user-1" }),
   };
 });
-jest.mock("@/utils/log", () => ({
-  logAndCaptureError: jest.fn(),
-  writeErrorLog: jest.fn(),
-}));
 // The user's own settings, and the effective ones with the admin's locks: two values, so a test can tell them apart.
 jest.mock("@/utils/atoms/settings", () => {
   const { atom } = jest.requireActual("jotai");
@@ -72,6 +65,10 @@ beforeEach(() => {
   jest.mocked(logAndCaptureError).mockClear();
   jest.mocked(writeErrorLog).mockClear();
   getDefaultStore().set(userAtom, { Id: "user-1" } as never);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 const episode = { Id: "item-1", Type: "Episode", MediaType: "Video" };
@@ -338,7 +335,7 @@ test("a lookup failing for a tap gone stale says nothing", async () => {
   await continueHereFromTheSheet();
 
   expect(Alert.alert).not.toHaveBeenCalled();
-  expect(logAndCaptureError).not.toHaveBeenCalled();
+  expect(jest.mocked(logAndCaptureError)).not.toHaveBeenCalled();
   expect(mockCast.disconnectCalls).toEqual([]);
 });
 
@@ -366,7 +363,7 @@ test("a tap without a session is written to the log", async () => {
 
   await continueHereFromTheSheet();
 
-  expect(writeErrorLog).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(1);
   expect(mockCast.disconnectCalls).toEqual([]);
   expect(mockPlayMedia).not.toHaveBeenCalled();
 });
@@ -386,7 +383,7 @@ test("an item this server does not know only stops the receiver", async () => {
 
   expect(mockCast.disconnectCalls).toEqual([true]);
   expect(mockPlayMedia).not.toHaveBeenCalled();
-  expect(logAndCaptureError).not.toHaveBeenCalled();
+  expect(jest.mocked(logAndCaptureError)).not.toHaveBeenCalled();
 });
 
 // A lookup that fails otherwise (a timeout, a server error) is reported, and the receiver, not stopped yet, plays on.
@@ -405,7 +402,7 @@ test("an item lookup that fails is reported and leaves the receiver playing", as
 
   expect(mockCast.disconnectCalls).toEqual([]);
   expect(mockPlayMedia).not.toHaveBeenCalled();
-  expect(logAndCaptureError).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(logAndCaptureError)).toHaveBeenCalledTimes(1);
   expect(Alert.alert).toHaveBeenCalledWith(
     "cast.output.continue_here",
     "cast.output.continue_here_failed",

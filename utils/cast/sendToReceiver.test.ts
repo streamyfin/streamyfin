@@ -41,11 +41,6 @@ jest.mock("@/utils/cast/jellyfinReceiver", () => ({
 jest.mock("@/utils/cast/watchLoadedCast", () => ({
   watchLoadedCast: jest.fn(),
 }));
-jest.mock("@/utils/log", () => ({
-  logAndCaptureError: jest.fn(),
-  writeErrorLog: jest.fn(),
-  writeToLog: jest.fn(),
-}));
 // The server's speed test: what Auto measures on the link.
 const mockDetectBitrate = jest.fn(async () => 12_000_000);
 jest.mock("@/utils/jellyfin/bitrateTest", () => ({

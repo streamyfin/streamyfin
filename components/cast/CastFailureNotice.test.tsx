@@ -27,17 +27,10 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
-jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
 jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return { userAtom: atom({ Id: "user-1" }) };
 });
-jest.mock("@/utils/log", () => ({
-  logAndCaptureError: jest.fn(),
-  writeErrorLog: jest.fn(),
-}));
 jest.mock("@/utils/atoms/settings", () => {
   const { atom } = jest.requireActual("jotai");
   return { effectiveSettingsAtom: atom({}) };
@@ -148,7 +141,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => stopWatching());
+afterEach(() => {
+  stopWatching();
+  jest.restoreAllMocks();
+});
 
 const originalAppState = Object.getOwnPropertyDescriptor(
   AppState,
@@ -183,7 +179,7 @@ test("a video the receiver fails on says so and offers to play it here", async (
     "common.ok",
     "player.play_here",
   ]);
-  expect(writeErrorLog).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(1);
 });
 
 // The receiver never played it: here it starts where it was sent from, at this device's default quality.
@@ -218,7 +214,7 @@ test("a play here that fails is reported", async () => {
 
   await act(async () => alertButtons()[1].onPress?.());
 
-  expect(logAndCaptureError).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(logAndCaptureError)).toHaveBeenCalledTimes(1);
 });
 
 // The alert stays up while something else happens: a Play command from another Jellyfin client, another account,

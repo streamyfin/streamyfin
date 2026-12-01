@@ -347,7 +347,7 @@ describe("e2e-tier1-android.yml", () => {
     test.each([
       [
         "the library",
-        "components/Chromecast.tsx",
+        "components/cast/OutputButton.tsx",
         'import { CastButton } from "react-native-google-cast";',
       ],
       [
@@ -362,8 +362,8 @@ describe("e2e-tier1-android.yml", () => {
       ],
       [
         "the module's cast API",
-        "components/Chromecast.tsx",
-        'import { CastButton } from "@/modules/mpv-player/src/cast";',
+        "components/cast/OutputButton.tsx",
+        'import { presentOutputPicker } from "@/modules/mpv-player/src/cast";',
       ],
       [
         "the module's cast API from inside the module",

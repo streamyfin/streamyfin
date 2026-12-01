@@ -18,9 +18,6 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
-jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
 jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return {
@@ -28,7 +25,6 @@ jest.mock("@/utils/atoms/api", () => {
     userAtom: atom({ Id: "user-1" }),
   };
 });
-jest.mock("@/utils/log", () => ({ logAndCaptureError: jest.fn() }));
 let mockSyncPlayEnabled = false;
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ enabled: mockSyncPlayEnabled }),
