@@ -616,6 +616,30 @@ test("a sign-out while waiting plays nothing on the receiver", async () => {
   expect(castToJellyfinReceiver).not.toHaveBeenCalled();
 });
 
+// Two servers can hold a user of the same Id: a press on one must not alert
+// or cast on the other, or the failure of a connection the next account never
+// asked for lands on its screen.
+test("a server switch while waiting suppresses the failure alert", async () => {
+  getDefaultStore().set(
+    userAtom as never,
+    { Id: "user-1", ServerId: "server-1" } as never,
+  );
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await act(async () =>
+    getDefaultStore().set(
+      userAtom as never,
+      { Id: "user-1", ServerId: "server-2" } as never,
+    ),
+  );
+  await act(async () =>
+    emitTarget({ ...mockNoTarget, error: "lost", failedTarget: mockSalon }),
+  );
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(castToJellyfinReceiver).not.toHaveBeenCalled();
+});
+
 // The label stays the button's; its value says where a press plays.
 test("a target names itself to screen readers", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);

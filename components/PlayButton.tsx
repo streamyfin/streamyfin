@@ -191,6 +191,7 @@ export const PlayButton: React.FC<Props> = ({
         const wait = new AbortController();
         pendingWait.current = wait;
         const pressedBy = user?.Id;
+        const pressedServer = user?.ServerId;
         // Held until its send went out: the connection would otherwise move the phone's music to the receiver.
         const release = holdForTarget();
         try {
@@ -198,11 +199,13 @@ export const PlayButton: React.FC<Props> = ({
             signal: wait.signal,
           });
           if (pendingWait.current === wait) pendingWait.current = null;
-          // Gone with its button, another account since the press, or a later choice on another page: the
-          // receiver would get an item no one asked for any more.
+          // Gone with its button, another account or server since the press, or a later choice on
+          // another page: the receiver would get an item no one asked for any more.
+          const now = store.get(userAtom);
           if (
             settled === "aborted" ||
-            store.get(userAtom)?.Id !== pressedBy ||
+            now?.Id !== pressedBy ||
+            now?.ServerId !== pressedServer ||
             !isLatestPlayChoice(choice)
           ) {
             return;
