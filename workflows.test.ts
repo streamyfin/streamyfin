@@ -46,6 +46,22 @@ const listUnder = (text: string, key: string) => {
   return items;
 };
 
+/**
+ * The `runs-on:` value of a top-level job, read inside that job only: from
+ * its `  <job>:` line to the next job.
+ */
+const runnerOf = (workflow: string, job: string) => {
+  const lines = workflow.split("\n");
+  const start = lines.findIndex((line) => line.trimEnd() === `  ${job}:`);
+  if (start < 0) return undefined;
+  for (const line of lines.slice(start + 1)) {
+    if (/^ {2}[\w-]+:\s*$/.test(line)) break;
+    const runner = line.match(/^ {4}runs-on:\s*(.+?)\s*$/);
+    if (runner) return runner[1];
+  }
+  return undefined;
+};
+
 describe("native-tests.yml", () => {
   // Gradle runs the tasks the command names and no others, so a module left
   // out passes CI whatever a pull request breaks in it. The first version ran
@@ -76,17 +92,24 @@ describe("native-tests.yml", () => {
   });
 
   // The standalone Swift checks (scripts/ios/test-*.sh) need swiftc, so only
-  // a macOS runner can run them: the one the iOS builds use, read from
-  // build-apps.yml so a runner bump there fails here until the checks follow.
-  // The runner script picks up every check, a new one included.
+  // a macOS runner can run them: the one every build-ios-* job in
+  // build-apps.yml uses, so a runner bump there fails here until the checks
+  // follow. The runner script picks up every check, a new one included.
   test("runs every standalone Swift check on the iOS build runner", () => {
     const workflow = withoutComments(readWorkflow("native-tests.yml"));
-    const [buildRunner] =
-      withoutComments(readWorkflow("build-apps.yml")).match(
-        /runs-on: (?!ubuntu-)\S+/,
-      ) ?? [];
-    expect(buildRunner).toBeDefined();
-    expect(workflow).toContain(buildRunner);
+    const builds = withoutComments(readWorkflow("build-apps.yml"));
+    const iosBuildRunners = [
+      ...new Set(
+        [...builds.matchAll(/^ {2}(build-ios-[\w-]+):\s*$/gm)].map((match) =>
+          runnerOf(builds, match[1]),
+        ),
+      ),
+    ];
+    // One runner for every iOS and tvOS build; more than one means they
+    // drifted apart.
+    expect(iosBuildRunners).toHaveLength(1);
+    expect(iosBuildRunners[0]).toBeDefined();
+    expect(runnerOf(workflow, "ios-checks")).toBe(iosBuildRunners[0]);
     expect(workflow).toContain("bash scripts/ios/run-native-checks.sh");
   });
 
