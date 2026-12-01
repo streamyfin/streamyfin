@@ -395,7 +395,8 @@ process.exit(failed ? 1 : 0);
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
   });
 
-  it("skips all installs when node_modules already exists and manifests match", () => {
+  it("installs on the base even when local perf binaries are present", () => {
+    const baseSha = git("rev-parse", "main");
     fakePerfInstall();
     write("home.perf-test.ts", "// updated home scenario\n");
     git("commit", "-qam", "update scenario");
@@ -403,24 +404,9 @@ process.exit(failed ? 1 : 0);
     const { status, installs } = measureBase();
 
     expect(status).toBe(0);
-    expect(installs).toEqual([]);
+    expect(installs).toEqual([`${baseSha} install --frozen-lockfile`]);
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
   });
-
-  it.each(["reassure", "jest"])(
-    "installs when the local %s binary is missing",
-    (binary) => {
-      const baseSha = git("rev-parse", "main");
-      fakePerfInstall();
-      rmSync(join(repo, "node_modules", ".bin", binary));
-
-      const { status, installs } = measureBase();
-
-      expect(status).toBe(0);
-      expect(installs).toEqual([`${baseSha} install --frozen-lockfile`]);
-      expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
-    },
-  );
 
   it("reinstalls on base and restore when bun.lock differs", () => {
     fakePerfInstall();

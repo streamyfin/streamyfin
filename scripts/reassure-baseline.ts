@@ -198,8 +198,7 @@ const measureBase = (baseRef: string) => {
   const { copy, remove } = changedScenarioFiles(base, head);
   const fromBranch = copy.length + remove.length > 0;
   const dependenciesChanged = hasDependencyChanges(base, head);
-  let baseInstallRan = false;
-  let baseInstallClean = true;
+  let baseInstallSucceeded = false;
   const restoreBase = () => {
     git("reset", "--hard");
     if (copy.length > 0) git("clean", "-fdq", "--", ...copy);
@@ -210,17 +209,11 @@ const measureBase = (baseRef: string) => {
 
   try {
     git("switch", "--detach", base);
-    // Not guarded: a base that cannot install cannot be measured. Skip when
-    // the perf binaries are already present and both commits share the same
-    // manifests.
-    if (dependenciesChanged || !hasPerfDependencies()) {
-      baseInstallRan = true;
-      baseInstallClean = false;
-      if (!run("bun", ["install", "--frozen-lockfile"])) {
-        throw new Error(`bun install failed on ${baseRef}`);
-      }
-      baseInstallClean = true;
+    // A local install may be left over from a different commit.
+    if (!run("bun", ["install", "--frozen-lockfile"])) {
+      throw new Error(`bun install failed on ${baseRef}`);
     }
+    baseInstallSucceeded = true;
     if (fromBranch) {
       if (copy.length > 0) git("checkout", head, "--", ...copy);
       if (remove.length > 0) {
@@ -252,11 +245,10 @@ const measureBase = (baseRef: string) => {
       ...(origin === head ? [head] : []),
     );
     // Not thrown: that would hide the error this `finally` is cleaning up after.
-    // The PR is measured next without a reinstall, so reinstall whenever the
-    // base installed different manifests, its install did not finish cleanly,
-    // or a perf binary is missing.
+    // Reuse only a verified base install with the same dependency inputs.
     if (
-      (baseInstallRan && (dependenciesChanged || !baseInstallClean)) ||
+      !baseInstallSucceeded ||
+      dependenciesChanged ||
       !hasPerfDependencies()
     ) {
       if (!run("bun", ["install", "--frozen-lockfile"])) {
