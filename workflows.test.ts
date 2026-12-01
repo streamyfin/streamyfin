@@ -76,11 +76,17 @@ describe("native-tests.yml", () => {
   });
 
   // The standalone Swift checks (scripts/ios/test-*.sh) need swiftc, so only
-  // a macOS runner can run them; the runner script picks up every check, a new
-  // one included.
-  test("runs every standalone Swift check on macOS", () => {
+  // a macOS runner can run them: the one the iOS builds use, read from
+  // build-apps.yml so a runner bump there fails here until the checks follow.
+  // The runner script picks up every check, a new one included.
+  test("runs every standalone Swift check on the iOS build runner", () => {
     const workflow = withoutComments(readWorkflow("native-tests.yml"));
-    expect(workflow).toMatch(/runs-on: macos-/);
+    const [buildRunner] =
+      withoutComments(readWorkflow("build-apps.yml")).match(
+        /runs-on: (?!ubuntu-)\S+/,
+      ) ?? [];
+    expect(buildRunner).toBeDefined();
+    expect(workflow).toContain(buildRunner);
     expect(workflow).toContain("bash scripts/ios/run-native-checks.sh");
   });
 
