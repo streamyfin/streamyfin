@@ -7,7 +7,12 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { OutputButton } from "@/components/cast/OutputButton";
 import {
@@ -33,8 +38,6 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 const ARTWORK_SIZE = 120;
-
-// Cast is off on TV.
 
 export default function PlaylistDetailScreen() {
   const { playlistId } = useLocalSearchParams<{ playlistId: string }>();
@@ -108,7 +111,7 @@ export default function PlaylistDetailScreen() {
       headerShadowVisible: false,
       headerRight: () => (
         <HeaderButtonGroup>
-          <OutputButton />
+          {!Platform.isTV && <OutputButton />}
           <HeaderButton onPress={() => setPlaylistOptionsOpen(true)}>
             <HeaderIcon name='more' />
           </HeaderButton>

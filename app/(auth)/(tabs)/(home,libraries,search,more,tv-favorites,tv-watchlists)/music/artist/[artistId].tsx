@@ -30,8 +30,6 @@ import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { squareArtworkSide } from "@/utils/artworkSize";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
-// Cast is off on TV.
-
 export default function ArtistDetailScreen() {
   const { artistId } = useLocalSearchParams<{ artistId: string }>();
   const [api] = useAtom(apiAtom);
