@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import type React from "react";
 import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import {
   MediaStatus,
   MediaType,
@@ -52,15 +51,10 @@ const UNREQUESTED = {
   mediaInfo: { id: 44, status: MediaStatus.AVAILABLE, requests: [] },
 } as unknown as TvDetails;
 
-let queryClient: QueryClient;
 let mockOnOpen: jest.Mock;
 let mockRefetch: jest.Mock;
 let resolveSettings: (settings: Partial<PublicSettings>) => void;
 let rejectSettings: (error: unknown) => void;
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-);
 
 /** The offer plus the auto-request wiring the seerr pages give it. */
 const renderOffer = (details: TvDetails) =>
@@ -79,16 +73,10 @@ const renderOffer = (details: TvDetails) =>
       });
       return offer;
     },
-    { wrapper, initialProps: { focused: true } },
+    { wrapper: QueryWrapper, initialProps: { focused: true } },
   );
 
 beforeEach(() => {
-  queryClient = new QueryClient({
-    // No garbage collection timer nor retry: either keeps Jest from exiting.
-    defaultOptions: {
-      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-    },
-  });
   mockOnOpen = jest.fn();
   mockRefetch = jest.fn();
   mockSeerrApi = {

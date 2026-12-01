@@ -1,6 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { tvSeriesSeasonModalAtom } from "@/utils/atoms/tvSeriesSeasonModal";
 import { TVSeriesPage } from "./TVSeriesPage";
 
@@ -90,20 +90,14 @@ const SERIES = {
   Name: "Show",
 } as never;
 
-const renderPage = async (store: ReturnType<typeof createStore>) => {
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-    },
-  });
-  return render(
-    <QueryClientProvider client={client}>
+const renderPage = async (store: ReturnType<typeof createStore>) =>
+  render(
+    <QueryWrapper>
       <JotaiProvider store={store}>
         <TVSeriesPage item={SERIES} allEpisodes={[]} />
       </JotaiProvider>
-    </QueryClientProvider>,
+    </QueryWrapper>,
   );
-};
 
 beforeEach(() => {
   mockRequestMore = undefined;

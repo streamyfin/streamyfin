@@ -1,8 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type React from "react";
 import "@/augmentations";
 import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/seerr/page";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { appRouter } from "@/test-utils/stubModules";
 import { MediaType, type TvDetails } from "@/utils/seerr/types";
 
@@ -117,15 +117,10 @@ const DETAILS = {
 } as unknown as TvDetails;
 
 const renderPage = async () => {
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-    },
-  });
   const tree = () => (
-    <QueryClientProvider client={client}>
+    <QueryWrapper>
       <Page />
-    </QueryClientProvider>
+    </QueryWrapper>
   );
   return { tree, view: await render(tree()) };
 };

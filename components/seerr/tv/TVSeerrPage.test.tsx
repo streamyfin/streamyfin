@@ -1,8 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type React from "react";
 import { pendingIdleCallbacks } from "@/test-utils/idleCallback";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
@@ -131,17 +131,12 @@ const MODAL = {
 };
 
 const renderPage = async (store: ReturnType<typeof createStore>) => {
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-    },
-  });
   const tree = () => (
-    <QueryClientProvider client={client}>
+    <QueryWrapper>
       <JotaiProvider store={store}>
         <TVSeerrPage />
       </JotaiProvider>
-    </QueryClientProvider>
+    </QueryWrapper>
   );
   return { tree, view: await render(tree()) };
 };
