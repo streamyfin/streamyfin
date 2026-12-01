@@ -80,7 +80,8 @@ public class CastModule: Module {
       DispatchQueue.main.async { self.ensureListening() }
     }
 
-    Function("isAvailable") { true }
+    // False when the build names no receiver for the channel in force: the context was never created.
+    Function("isAvailable") { GCKCastContext.isSharedInstanceInitialized() }
 
     Function("getCastState") { () -> String? in
       if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
@@ -137,6 +138,7 @@ public class CastModule: Module {
 
     AsyncFunction("showExpandedControls") { () -> Bool in
       self.ensureListening()
+      guard GCKCastContext.isSharedInstanceInitialized() else { return false }
       OutputPickerPresenter.shared.openRemote {
         GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls()
       }
@@ -246,7 +248,8 @@ public class CastModule: Module {
   // Main thread only: the SDK expects it, and the caches are written here alone.
   private func ensureListening() {
     CastContextBootstrap.initializeIfNeeded()
-    guard listener == nil else { return }
+    // Reached from OnStartObserving without isAvailable(): a build without a receiver has no context.
+    guard GCKCastContext.isSharedInstanceInitialized(), listener == nil else { return }
     let context = GCKCastContext.sharedInstance()
     // Before the module's own listener and before a present session is announced: whatever JS
     // sends on hearing of a session finds the hub attached to it.
@@ -274,6 +277,7 @@ public class CastModule: Module {
 
   private func currentSession() -> GCKCastSession? {
     ensureListening()
+    guard GCKCastContext.isSharedInstanceInitialized() else { return nil }
     return GCKCastContext.sharedInstance().sessionManager.currentCastSession
   }
 
@@ -415,6 +419,7 @@ private class CastListener: NSObject, GCKSessionManagerListener, GCKRemoteMediaC
   }
 
   @objc func castStateDidChange() {
+    guard GCKCastContext.isSharedInstanceInitialized() else { return }
     module?.updateState(Int(GCKCastContext.sharedInstance().castState.rawValue))
   }
 

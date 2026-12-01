@@ -76,7 +76,7 @@ enum GoogleCastChannelBinding {
   private static var listener: SessionListener?
 
   static func install(hub: ReceiverChannelHub = .shared) {
-    guard listener == nil else { return }
+    guard listener == nil, GCKCastContext.isSharedInstanceInitialized() else { return }
     let listener = SessionListener(hub: hub)
     self.listener = listener
     let manager = GCKCastContext.sharedInstance().sessionManager

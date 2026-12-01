@@ -26,9 +26,28 @@ enum CastMappingTests {
         precondition(described?.hasPrefix("com.google.GCKError 2") == true, "\(String(describing: described))")
         precondition(described?.contains("Network error") == true)
 
-        precondition(CastMapping.receiverAppId(fromInfoPlist: [:]) == "F007D354")
-        precondition(CastMapping.receiverAppId(fromInfoPlist: ["StreamyfinCastReceiverAppId": "ABCD1234"]) == "ABCD1234")
-        precondition(CastMapping.receiverAppId(fromInfoPlist: ["StreamyfinCastReceiverAppId": ""]) == "F007D354")
+        let STABLE_ID = String(repeating: "A", count: 8)
+        let BETA_ID = String(repeating: "B", count: 8)
+        let plist: [String: Any] = [
+            "StreamyfinCastStableAppId": STABLE_ID, "StreamyfinCastBetaAppId": BETA_ID,
+            "StreamyfinCastDefaultChannel": "beta",
+        ]
+        // followsTheBuildDefaultWhileNothingIsStored
+        precondition(CastMapping.receiverChannel(stored: nil, infoPlist: plist) == .beta)
+        // aStoredChoiceOutlivesANewDefault
+        precondition(CastMapping.receiverChannel(stored: "stable", infoPlist: plist) == .stable)
+        // unknownStoredChannelFallsBackToTheBuildDefault
+        for stored in ["canary", "", "Beta"] {
+            precondition(CastMapping.receiverChannel(stored: stored, infoPlist: plist) == .beta, stored)
+        }
+        // A build that wrote no default, or an unknown one, is on stable.
+        precondition(CastMapping.receiverChannel(stored: nil, infoPlist: [:]) == .stable)
+        precondition(CastMapping.receiverChannel(stored: nil, infoPlist: ["StreamyfinCastDefaultChannel": "canary"]) == .stable)
+        precondition(CastMapping.receiverAppId(for: .stable, infoPlist: plist) == STABLE_ID)
+        precondition(CastMapping.receiverAppId(for: .beta, infoPlist: plist) == BETA_ID)
+        // No fallback to another receiver: without its key a channel has no id, and Cast is unavailable.
+        precondition(CastMapping.receiverAppId(for: .beta, infoPlist: [:]) == nil)
+        precondition(CastMapping.receiverAppId(for: .stable, infoPlist: ["StreamyfinCastStableAppId": ""]) == nil)
 
         // Tapping the playing media in the Cast dialog opens the SDK's expanded controls, as it did
         // with react-native-google-cast; false would only post a notification nothing observes.

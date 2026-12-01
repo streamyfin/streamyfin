@@ -114,6 +114,8 @@ final class NativePlayerSession {
 				anchor: anchor, playingHere: viewModel.metadata?.title,
 				onHandOff: { [weak viewModel] in viewModel?.requestCastHandOff() }
 			) {
+				// No context in a build without a receiver; the sheet then lists no Cast device to pick.
+				guard GCKCastContext.isSharedInstanceInitialized() else { return }
 				GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls()
 			}
 		}
