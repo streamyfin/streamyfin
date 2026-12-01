@@ -52,6 +52,16 @@ export function getDownloadedEpisodesBySeasonId(
     .sort(sortByEpisodeOrder);
 }
 
+/** Unique season numbers of already-ordered episodes, earliest first. */
+const seasonNumbersOf = (episodes: BaseItemDto[]): number[] =>
+  [
+    ...new Set(
+      episodes
+        .map((ep) => ep.ParentIndexNumber)
+        .filter((n): n is number => n != null),
+    ),
+  ].sort((a, b) => a - b);
+
 /**
  * Get unique season numbers from downloaded episodes for a series.
  */
@@ -59,14 +69,9 @@ export function getDownloadedSeasonNumbers(
   downloadedItems: DownloadedItem[] | undefined,
   seriesId: string,
 ): number[] {
-  const episodes = getDownloadedEpisodesForSeries(downloadedItems, seriesId);
-  return [
-    ...new Set(
-      episodes
-        .map((ep) => ep.ParentIndexNumber)
-        .filter((n): n is number => n != null),
-    ),
-  ].sort((a, b) => a - b);
+  return seasonNumbersOf(
+    getDownloadedEpisodesForSeries(downloadedItems, seriesId),
+  );
 }
 
 /**
@@ -78,7 +83,9 @@ export function buildOfflineSeasons(
   seriesId: string,
 ): BaseItemDto[] {
   const episodes = getDownloadedEpisodesForSeries(downloadedItems, seriesId);
-  const seasonNumbers = getDownloadedSeasonNumbers(downloadedItems, seriesId);
+  // The episodes filtered and ordered once serve both passes: asking for the
+  // season numbers separately did the whole walk a second time.
+  const seasonNumbers = seasonNumbersOf(episodes);
 
   return seasonNumbers.map((seasonNum) => {
     const firstEpisode = episodes.find(
