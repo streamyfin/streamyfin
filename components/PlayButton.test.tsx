@@ -676,6 +676,68 @@ test("the load to the receiver goes stale with the account that pressed", async 
   expect(isStale?.()).toBe(true);
 });
 
+// Signing out or switching accounts (including to another server with the same user Id)
+// while sendToReceiver is pending suppresses both the remote and failure alerts.
+test.each([
+  ["signed out", "loaded", null, { status: "loaded" }],
+  [
+    "signed out",
+    "failed",
+    null,
+    { status: "failed", error: "playback_failed" },
+  ],
+  [
+    "switched user",
+    "loaded",
+    { Id: "user-2", ServerId: "server-1" },
+    { status: "loaded" },
+  ],
+  [
+    "switched user",
+    "failed",
+    { Id: "user-2", ServerId: "server-1" },
+    { status: "failed", error: "playback_failed" },
+  ],
+  [
+    "switched server",
+    "loaded",
+    { Id: "user-1", ServerId: "server-2" },
+    { status: "loaded" },
+  ],
+  [
+    "switched server",
+    "failed",
+    { Id: "user-1", ServerId: "server-2" },
+    { status: "failed", error: "playback_failed" },
+  ],
+])(
+  "when %s while the send is pending (%s), neither remote nor alert opens",
+  async (_label, _status, nextUser, outcome) => {
+    getDefaultStore().set(
+      userAtom as never,
+      { Id: "user-1", ServerId: "server-1" } as never,
+    );
+    let resolveCast: (result: unknown) => void = () => {};
+    (castToJellyfinReceiver as jest.Mock).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveCast = resolve)),
+    );
+    await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+    await press();
+
+    const isStale = (castToJellyfinReceiver as jest.Mock).mock.calls[0][4] as
+      | (() => boolean)
+      | undefined;
+    await act(async () =>
+      getDefaultStore().set(userAtom as never, nextUser as never),
+    );
+    expect(isStale?.()).toBe(true);
+
+    await act(async () => resolveCast(outcome));
+    expect(showExpandedControls).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  },
+);
+
 // The send follows the current Cast session: a switch while the load reads the receiver would hand the item to
 // the next receiver, at the quality and under the name of this one, and its client would never hear it start.
 test("the load to the receiver goes stale with the Cast session it was made for", async () => {

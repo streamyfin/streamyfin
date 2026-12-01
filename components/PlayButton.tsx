@@ -122,6 +122,16 @@ export const PlayButton: React.FC<Props> = ({
         Alert.alert(t("player.client_error"), t("player.missing_parameters"));
         return;
       }
+      // Another account or a later play choice by then gets nothing sent, and once settled neither the receiver's
+      // refusal nor the remote opens over it.
+      const isStale = () => {
+        const now = store.get(userAtom);
+        return (
+          !isLatestPlayChoice(choice) ||
+          now?.Id !== user.Id ||
+          now?.ServerId !== user.ServerId
+        );
+      };
       const result = await sendToReceiver(
         { api, userId: user.Id, store, t },
         {
@@ -132,13 +142,9 @@ export const PlayButton: React.FC<Props> = ({
           subtitleIndex: selectedOptions.subtitleIndex,
         },
         remote,
-        // Another account or a later play choice by then gets nothing sent.
-        () =>
-          store.get(userAtom)?.Id !== user.Id || !isLatestPlayChoice(choice),
+        isStale,
       );
-      // A later choice by then (a Play here, a Continue here) presents its own player: neither the receiver's
-      // refusal nor the remote goes over it.
-      if (!isLatestPlayChoice(choice)) return;
+      if (isStale()) return;
       if (result.status === "notStarted" || result.status === "failed") {
         Alert.alert(t("player.client_error"), result.message);
       } else if (result.status === "loaded") {
