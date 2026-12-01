@@ -73,9 +73,10 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
         }
         className='mb-4'
       >
-        <ListItem title={chromecast}>
+        <ListItem title={chromecast} disabled={locked}>
           <PlatformDropdown
             title={chromecast}
+            disabled={locked}
             trigger={<Trigger label={labelOf(castKey)} />}
             accessibilityLabel={chromecast}
             accessibilityValue={labelOf(castKey)}
@@ -102,9 +103,10 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
         {quality.known.map((known) => {
           const own = quality.byTarget[known.id];
           return (
-            <ListItem key={known.id} title={known.name}>
+            <ListItem key={known.id} title={known.name} disabled={locked}>
               <PlatformDropdown
                 title={known.name}
+                disabled={locked}
                 trigger={
                   <Trigger label={own ? labelOf(own) : sameAsChromecast} />
                 }

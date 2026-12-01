@@ -164,6 +164,9 @@ export type HomeSectionNextUpResolver = {
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /**
  * The plugin may send object-typed settings as plain primitives.
  * Resolve to the proper option object from the available choices.
@@ -183,14 +186,15 @@ const normalizePluginValue = (
     return coerceStillWatchingPreset(value) ?? value;
   }
 
-  // Not type-checked on the server: a locked quality missing a part reads it as empty, as the default has it, or
-  // the receiver's quality read and the settings page throw on it.
-  if (
-    settingsKey === "remotePlaybackQuality" &&
-    typeof value === "object" &&
-    value !== null
-  ) {
-    return { ...NO_REMOTE_QUALITY, ...value };
+  // Not type-checked on the server: a locked quality missing a part or carrying
+  // null/wrong-typed subfields reads them as empty, or the receiver's quality
+  // read and the settings page throw on it.
+  if (settingsKey === "remotePlaybackQuality" && isPlainObject(value)) {
+    return {
+      byKind: isPlainObject(value.byKind) ? value.byKind : {},
+      byTarget: isPlainObject(value.byTarget) ? value.byTarget : {},
+      known: Array.isArray(value.known) ? value.known : [],
+    };
   }
 
   if (typeof value !== "object" || value === null) {

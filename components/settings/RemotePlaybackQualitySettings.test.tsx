@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import * as ListItemModule from "@/components/list/ListItem";
 import { settingsAtom } from "@/utils/atoms/settings";
 import {
   forgetTarget,
@@ -29,7 +30,6 @@ jest.mock("react-i18next", () => ({
     i18n: { language: "en" },
   }),
 }));
-jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
 jest.mock("@/utils/atoms/settings", () => {
   const { atom, useAtomValue } = jest.requireActual("jotai");
   const settingsAtom = atom(null);
@@ -57,12 +57,14 @@ jest.mock("@/components/PlatformDropdown", () => {
       title,
       trigger,
       groups,
+      disabled,
       accessibilityLabel,
       accessibilityValue,
     }: {
       title: string;
       trigger: React.ReactNode;
       groups: { options: Option[] }[];
+      disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityValue?: string;
     }) => {
@@ -73,6 +75,7 @@ jest.mock("@/components/PlatformDropdown", () => {
           <View
             accessibilityLabel={accessibilityLabel}
             accessibilityValue={{ text: accessibilityValue }}
+            accessibilityState={{ disabled: disabled === true }}
           >
             {trigger}
           </View>
@@ -129,6 +132,35 @@ test("a remote quality the admin locked takes no change here", async () => {
     ),
   );
   expect(mockUpdateSettings).not.toHaveBeenCalled();
+});
+
+test("when locked, ListItem and PlatformDropdown receive disabled={true}", async () => {
+  mockPluginSettings = {
+    remotePlaybackQuality: {
+      locked: true,
+      value: { ...mockQuality, byKind: { cast: "1 Mb/s" } },
+    },
+  };
+  const listItemSpy = jest.spyOn(ListItemModule, "ListItem");
+  try {
+    await render(<RemotePlaybackQualitySettings />);
+    expect(
+      screen.getByLabelText("home.settings.remote_quality.chromecast").props
+        .accessibilityState,
+    ).toEqual({ disabled: true });
+    expect(screen.getByLabelText("Salon").props.accessibilityState).toEqual({
+      disabled: true,
+    });
+    expect(screen.getByLabelText("Bedroom").props.accessibilityState).toEqual({
+      disabled: true,
+    });
+    expect(listItemSpy.mock.calls.length).toBe(3);
+    for (const [props] of listItemSpy.mock.calls) {
+      expect(props.disabled).toBe(true);
+    }
+  } finally {
+    listItemSpy.mockRestore();
+  }
 });
 
 // Several receivers can share a quality: each control names its receiver, not only what it is set to.

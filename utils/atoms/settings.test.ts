@@ -929,4 +929,45 @@ describe("a remote quality the admin locked", () => {
       bitrateRequestFor({ kind: "cast", id: "device-a" } as never, quality),
     ).not.toThrow();
   });
+
+  // C#/.NET serializes unset plugin subfields as explicit null, which spread
+  // overwrote over NO_REMOTE_QUALITY's {} and [] defaults and crashed readers.
+  test.each([
+    [
+      "some subfields",
+      { byKind: { cast: "4 Mb/s" }, byTarget: null, known: null },
+      { byKind: { cast: "4 Mb/s" }, byTarget: {}, known: [] },
+    ],
+    [
+      "all subfields",
+      { byKind: null, byTarget: null, known: null },
+      { byKind: {}, byTarget: {}, known: [] },
+    ],
+    [
+      "wrong-typed subfields",
+      { byKind: ["cast"], byTarget: "4 Mb/s", known: { cast: "4 Mb/s" } },
+      { byKind: {}, byTarget: {}, known: [] },
+    ],
+  ])(
+    "normalizes explicit null on %s to empty defaults",
+    (_label, value, expected) => {
+      store.set(settingsAtom, { ...defaultValues });
+      store.set(pluginSettingsAtom, {
+        remotePlaybackQuality: {
+          locked: true,
+          value,
+        },
+      } as never);
+
+      const quality = store.get(effectiveSettingsAtom).remotePlaybackQuality;
+
+      expect(quality).toEqual(expected);
+      const { bitrateRequestFor } = jest.requireActual(
+        "@/utils/cast/remoteQuality",
+      ) as typeof import("@/utils/cast/remoteQuality");
+      expect(() =>
+        bitrateRequestFor({ kind: "cast", id: "device-a" } as never, quality),
+      ).not.toThrow();
+    },
+  );
 });
