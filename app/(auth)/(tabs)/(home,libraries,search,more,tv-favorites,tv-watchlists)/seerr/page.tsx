@@ -312,6 +312,7 @@ const MobilePage: React.FC = () => {
   // Set once the library has the title. Read here rather than in the press
   // handler below, which would lose the check the button was drawn behind.
   const jellyfinMediaId = details?.mediaInfo?.jellyfinMediaId;
+  const backdropPath = result.backdropPath || details?.backdropPath;
 
   return (
     <View
@@ -326,7 +327,7 @@ const MobilePage: React.FC = () => {
         headerHeight={300}
         headerImage={
           <View>
-            {result.backdropPath || details?.backdropPath ? (
+            {backdropPath ? (
               <Image
                 cachePolicy={"memory-disk"}
                 transition={BACKGROUND_IMAGE_TRANSITION}
@@ -335,10 +336,7 @@ const MobilePage: React.FC = () => {
                   height: "100%",
                 }}
                 source={{
-                  uri: seerrApi?.imageProxy(
-                    (result.backdropPath || details?.backdropPath)!,
-                    SEERR_BACKDROP_SIZE,
-                  ),
+                  uri: seerrApi?.imageProxy(backdropPath, SEERR_BACKDROP_SIZE),
                 }}
               />
             ) : (
