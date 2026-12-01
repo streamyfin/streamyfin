@@ -186,7 +186,9 @@ const normalizePluginValue = (
   // Not type-checked on the server: a locked quality missing a part or carrying
   // null/wrong-typed subfields reads them as empty, or the receiver's quality
   // read and the settings page throw on it.
-  if (settingsKey === "remotePlaybackQuality" && isPlainObject(value)) {
+  if (settingsKey === "remotePlaybackQuality") {
+    if (value === null || value === undefined) return value;
+    if (!isPlainObject(value)) return undefined;
     return {
       byKind: isPlainObject(value.byKind) ? value.byKind : {},
       byTarget: isPlainObject(value.byTarget) ? value.byTarget : {},
@@ -1006,6 +1008,24 @@ const migratePluginSettings = (
       };
     } else {
       delete migrated.stillWatchingPreset;
+    }
+  }
+  // normalizePluginValue drops a non-object quality, but only for the keys it
+  // sees: the lockable wrapper arrives whole, so the same junk inside one is
+  // handled here. Locked, the admin's choice is replaced by no quality rather
+  // than throwing on the settings page; unlocked, the user's own receiver
+  // settings are better than the junk, so the key is left out entirely.
+  const remoteQuality = migrated.remotePlaybackQuality as
+    | Lockable<unknown>
+    | undefined;
+  if (remoteQuality && !isPlainObject(remoteQuality.value)) {
+    if (remoteQuality.locked) {
+      migrated.remotePlaybackQuality = {
+        ...remoteQuality,
+        value: NO_REMOTE_QUALITY,
+      };
+    } else {
+      delete migrated.remotePlaybackQuality;
     }
   }
   const legacy = migrated.showTVHeroCarousel;

@@ -971,3 +971,72 @@ describe("a remote quality the admin locked", () => {
     },
   );
 });
+
+describe("a remote quality that is not an object at all", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+
+  // The plugin's JSON is not type-checked: an array, a bare string, or null
+  // under a locked quality threw on the settings page and the receiver's
+  // bitrate read. Locked, it is replaced by no quality at all.
+  test.each([
+    ["an array", []],
+    ["a string", "4 Mb/s"],
+    ["null", null],
+  ])(
+    "locked %s coerces to no quality instead of throwing",
+    async (_l, junk) => {
+      const migrated = await fetchPluginSettings({
+        getStreamyfinPluginSettings: async () =>
+          ({ remotePlaybackQuality: { locked: true, value: junk } }) as never,
+      });
+
+      const { NO_REMOTE_QUALITY, bitrateRequestFor } = jest.requireActual(
+        "@/utils/cast/remoteQuality",
+      ) as typeof import("@/utils/cast/remoteQuality");
+      expect(migrated?.remotePlaybackQuality).toEqual({
+        locked: true,
+        value: NO_REMOTE_QUALITY,
+      });
+
+      store.set(settingsAtom, { ...defaultValues });
+      store.set(pluginSettingsAtom, migrated as never);
+
+      const quality = store.get(effectiveSettingsAtom).remotePlaybackQuality;
+      expect(quality).toEqual(NO_REMOTE_QUALITY);
+      expect(() =>
+        bitrateRequestFor({ kind: "cast", id: "device-a" } as never, quality),
+      ).not.toThrow();
+    },
+  );
+
+  // Unlocked junk is no choice of the admin's at all: dropping the key keeps
+  // the receiver qualities the user chose, which the junk would overwrite.
+  test.each([
+    ["an array", []],
+    ["a string", "4 Mb/s"],
+    ["null", null],
+  ])("unlocked %s leaves the user's own receivers alone", async (_l, junk) => {
+    const userQuality = {
+      byKind: {},
+      byTarget: { "device-a": "8 Mb/s" },
+      known: [{ id: "device-a", name: "Living room", kind: "cast" as const }],
+    };
+    const migrated = await fetchPluginSettings({
+      getStreamyfinPluginSettings: async () =>
+        ({ remotePlaybackQuality: { locked: false, value: junk } }) as never,
+    });
+
+    expect(migrated && "remotePlaybackQuality" in migrated).toBe(false);
+
+    store.set(settingsAtom, {
+      ...defaultValues,
+      remotePlaybackQuality: userQuality,
+    });
+    store.set(pluginSettingsAtom, migrated as never);
+
+    expect(store.get(effectiveSettingsAtom).remotePlaybackQuality).toEqual(
+      userQuality,
+    );
+  });
+});
