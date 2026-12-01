@@ -357,7 +357,7 @@ export const useMusicCastRemote = ({
       duration: (nextTrack.RunTimeTicks ?? 0) / TICKS_PER_SECOND,
     };
   }
-  if (connected && reported && handOff) lastView.current = handOff;
+  if (connected && (reported || gone) && handOff) lastView.current = handOff;
 
   // As on Spotify: when the session ends, the queue comes back to the phone,
   // paused where the receiver was.

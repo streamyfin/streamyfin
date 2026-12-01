@@ -1453,6 +1453,41 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(player.progress).toBeCloseTo(30, 0);
   });
 
+  // A Play pressed on a film while switching receivers leaves the carried
+  // queue uncast and must not call TrackPlayer.pause() when nothing plays on
+  // the phone (TrackPlayer may be uninitialized and pause would reject).
+  describe("holding for another Play on a carried queue", () => {
+    let pauseSpy: jest.SpyInstance | undefined;
+
+    afterEach(() => {
+      pauseSpy?.mockRestore();
+      pauseSpy = undefined;
+    });
+
+    test("does not call TrackPlayer.pause or cast when holding for a target on a carried queue", async () => {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+
+      const tp = jest.requireMock("react-native-track-player").default;
+      pauseSpy = jest
+        .spyOn(tp, "pause")
+        .mockRejectedValue(mockNative.notInitialized());
+
+      let release: (() => void) | undefined;
+      try {
+        await switchCast(async () => {
+          release = holdForTarget();
+        });
+
+        expect(pauseSpy).not.toHaveBeenCalled();
+        expect(playNows()).toHaveLength(1);
+      } finally {
+        release?.();
+      }
+    });
+  });
+
   test("a session that ended with no receiver asked for sends nothing to the next one connected", async () => {
     await castAlbum();
     await targetConnected();

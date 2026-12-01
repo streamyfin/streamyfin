@@ -1548,8 +1548,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     // A Play pressed while connecting (a film, say) is for the receiver: the phone pauses for it, and the queue stays
     // here rather than replace it there.
     if (isPressForTargetHeld()) {
-      if (TrackPlayer) {
-        void TrackPlayer.pause();
+      if (playingHere && TrackPlayer) {
+        void TrackPlayer.pause().catch(() => {});
         setState((prev) => ({ ...prev, isPlaying: false }));
       }
       return;

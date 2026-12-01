@@ -412,6 +412,40 @@ test("shows where the receiver stopped once it plays nothing", async () => {
   expect(view.progress).toBeCloseTo(30, 0);
 });
 
+// Stopped with a null status after playing: the hand-back when the session
+// ends carries the paused state and computed resumeAt, not the pre-stop
+// playing snapshot.
+test("hands back paused at resumeAt after the receiver emits a null status", async () => {
+  jest.useFakeTimers();
+  try {
+    const { result, rerender } = await mountRemote();
+    await settle();
+
+    await act(async () => {
+      result.current.begin(ALBUM, 0);
+    });
+    await receiverStatus("b", "ps-1", "playing", 30);
+    await act(async () => {
+      jest.advanceTimersByTime(5_400);
+    });
+    await rawStatus(null);
+
+    expect(result.current.view?.isPlaying).toBe(false);
+    expect(result.current.view?.progress).toBeCloseTo(35.4, 1);
+
+    await act(async () => {
+      rerender({ ...props, connected: false });
+    });
+    const view = (props.onHandBack as jest.Mock).mock
+      .calls[0]?.[0] as MusicCastRemoteView;
+    expect(view.currentTrack.Id).toBe("b");
+    expect(view.isPlaying).toBe(false);
+    expect(view.progress).toBeCloseTo(35.4, 1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 // What a Google TV Streamer did on 2026-11-03 after a Stop from its remote:
 // the sender keeps the last track's status, idle. Its media session is over,
 // so a play there does nothing.
