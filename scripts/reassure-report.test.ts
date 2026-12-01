@@ -1,11 +1,24 @@
-import { buildReport, type ReassureOutput } from "./reassure-report";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  buildReport,
+  type ComparedEntry,
+  HIGH_VARIANCE_CV,
+  MAX_COMMENT_LENGTH,
+  MAX_ENTRIES_PER_SECTION,
+  MAX_SCENARIO_NAME_LENGTH,
+  parseReassureOutput,
+  type ReassureOutput,
+} from "./reassure-report";
 
 const entry = (
   name: string,
   baseline: number,
   current: number,
   overrides: Record<string, unknown> = {},
-) => ({
+): ComparedEntry => ({
   name,
   baseline: { meanDuration: baseline, meanCount: 7 },
   current: { meanDuration: current, meanCount: 7 },
@@ -13,7 +26,7 @@ const entry = (
   relativeDurationDiff: (current - baseline) / baseline,
   isDurationDiffSignificant: true,
   countDiff: 0,
-  ...overrides,
+  ...(overrides as Partial<ComparedEntry>),
 });
 
 const output = (overrides: Partial<ReassureOutput>): ReassureOutput => ({
@@ -25,6 +38,8 @@ const output = (overrides: Partial<ReassureOutput>): ReassureOutput => ({
   ...overrides,
 });
 
+const hash = (prefix: string) => `${prefix}${"a".repeat(40 - prefix.length)}`;
+
 describe("buildReport", () => {
   it("does not flag a sub millisecond wobble on a small scenario", () => {
     // Reassure shows this as +12.8% 🔴.
@@ -32,7 +47,7 @@ describe("buildReport", () => {
       output({ significant: [entry("TVUserCard", 2.6, 2.95)] }),
     );
     expect(report).not.toContain("🔴 ");
-    expect(report).toContain("No regressions");
+    expect(report).toContain("✅ No regressions");
   });
 
   it("does not flag a few percent on a large noisy scenario", () => {
@@ -40,18 +55,18 @@ describe("buildReport", () => {
     const report = buildReport(
       output({ significant: [entry("Video Player Controls", 101, 106.4)] }),
     );
-    expect(report).toContain("No regressions");
+    expect(report).toContain("✅ No regressions");
   });
 
   it("flags a regression past both floors", () => {
     const report = buildReport(
       output({ significant: [entry("LibraryPage", 100, 130)] }),
     );
-    expect(report).toContain("1 regression");
+    expect(report).toContain("🔴 1 regression");
     expect(report).toContain("LibraryPage");
   });
 
-  it("flags more renders and credits fewer", () => {
+  it("flags more renders and credits fewer in the same verdict", () => {
     const report = buildReport(
       output({
         countChanged: [
@@ -60,7 +75,7 @@ describe("buildReport", () => {
         ],
       }),
     );
-    expect(report).toContain("1 regression");
+    expect(report).toContain("🔴 1 regression · 🟢 1 improvement");
     expect(report).toContain("Fewer renders");
   });
 
@@ -70,8 +85,20 @@ describe("buildReport", () => {
         significant: [entry("CardGrid", 170, 42), entry("CardRow", 7.6, 6.9)],
       }),
     );
+    expect(report).toContain("✅ No regressions · 🟢 1 improvement");
     expect(report).toContain("CardGrid");
     expect(report).not.toContain("CardRow");
+  });
+
+  it("summarizes regressions and improvements in one heading", () => {
+    const report = buildReport(
+      output({
+        significant: [entry("Faster", 100, 50), entry("Slower", 100, 150)],
+      }),
+    );
+    expect(report).toContain(
+      "### 🐢 Performance: 🔴 1 regression · 🟢 1 improvement",
+    );
   });
 
   it("never prints a render issue", () => {
@@ -107,28 +134,314 @@ describe("buildReport", () => {
     expect(report.indexOf("Large")).toBeLessThan(report.indexOf("Small"));
   });
 
-  it("folds improvements away and leaves regressions open", () => {
+  it("shows improvements directly open instead of folded away", () => {
     const report = buildReport(
       output({
         significant: [entry("Faster", 100, 50), entry("Slower", 100, 150)],
       }),
     );
-    const details = report.indexOf("<details>");
-    expect(report).toContain("<summary>1 improvement</summary>");
-    expect(report.indexOf("Slower")).toBeLessThan(details);
-    expect(report.indexOf("Faster")).toBeGreaterThan(details);
+    expect(report).not.toContain("<details>");
+    expect(report).not.toContain("<summary>");
+    expect(report.indexOf("Slower")).toBeLessThan(report.indexOf("Faster"));
+    expect(report).toContain("#### Duration improvements");
+  });
+
+  it("shows fewer renders directly open instead of folded away", () => {
+    const report = buildReport(
+      output({ countChanged: [entry("Shrank", 5, 5, { countDiff: -2 })] }),
+    );
+    expect(report).not.toContain("<details>");
+    expect(report).toContain("#### Fewer renders");
+    expect(report).toContain("| Shrank | 7 | 7 | -2 |");
   });
 
   it("names the commits by short hash", () => {
     const report = buildReport(
       output({
         metadata: {
-          baseline: { branch: "HEAD", commitHash: "504d3965aaaa" },
-          current: { branch: "HEAD", commitHash: "468d3317bbbb" },
+          baseline: { branch: "HEAD", commitHash: hash("504d3965") },
+          current: { branch: "HEAD", commitHash: hash("468d3317") },
         },
       }),
     );
     expect(report).toContain("`504d396` → `468d331`");
     expect(report).not.toContain("HEAD");
+  });
+
+  it("flags a duration row whose Reassure stability is high", () => {
+    const report = buildReport(
+      output({
+        significant: [
+          entry("Noisy", 100, 130, {
+            stability: { current: HIGH_VARIANCE_CV + 0.01 },
+          }),
+        ],
+      }),
+    );
+    expect(report).toContain("| Noisy ⚠️ |");
+    expect(report).toContain("run-to-run duration spread");
+  });
+
+  it("falls back to standard deviation over mean duration for variance", () => {
+    const report = buildReport(
+      output({
+        significant: [
+          entry("Noisy", 100, 130, {
+            baseline: {
+              meanDuration: 100,
+              meanCount: 7,
+              stdevDuration: 20,
+            },
+          }),
+        ],
+      }),
+    );
+    expect(report).toContain("| Noisy ⚠️ |");
+  });
+
+  it("flags high variance on an added scenario's duration row", () => {
+    const report = buildReport(
+      output({
+        added: [
+          {
+            name: "Added noisy",
+            current: { meanDuration: 20, meanCount: 7 },
+            stability: { current: HIGH_VARIANCE_CV + 0.01 },
+          },
+        ],
+      }),
+    );
+    expect(report).toContain("| Added noisy ⚠️ | 20.0 |");
+  });
+
+  it("does not flag duration variance at or below the threshold", () => {
+    const report = buildReport(
+      output({
+        significant: [
+          entry("Steady", 100, 130, {
+            stability: {
+              baseline: HIGH_VARIANCE_CV,
+              current: HIGH_VARIANCE_CV - 0.01,
+            },
+          }),
+        ],
+      }),
+    );
+    expect(report).toContain("| Steady |");
+    expect(report).not.toContain("⚠️");
+  });
+
+  it("appends a validated run URL at the bottom", () => {
+    const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
+    const report = buildReport(output({}), { runUrl });
+    expect(
+      report
+        .trimEnd()
+        .endsWith(`[Full report in the job summary](<${runUrl}>)`),
+    ).toBe(true);
+  });
+
+  it.each([
+    "",
+    "http://github.com/streamyfin/streamyfin/actions/runs/123",
+    "https://example.com/streamyfin/streamyfin/actions/runs/123",
+    "https://github.com/",
+    "https://github.com/streamyfin/streamyfin/actions/runs/123 injected",
+    "https://github.com/streamyfin/streamyfin/actions/runs/123\ninjected",
+    "https://github.com/streamyfin/streamyfin/actions/runs/[123]",
+    "https://github.com/streamyfin/streamyfin/actions/runs/(123)",
+  ])("rejects an unsafe run URL %s", (runUrl) => {
+    expect(() => buildReport(output({}), { runUrl })).toThrow(
+      /https:\/\/github\.com\//,
+    );
+  });
+
+  it("caps the comment below GitHub's limit and says rows were omitted", () => {
+    const many = Array.from({ length: MAX_ENTRIES_PER_SECTION }, (_, index) =>
+      entry(`Scenario ${index}`, 100, 130, { countDiff: 1 }),
+    );
+    const report = buildReport(
+      output({ significant: many, countChanged: many }),
+    );
+    expect(report.length).toBeLessThanOrEqual(MAX_COMMENT_LENGTH);
+    expect(report).toContain("omitted to stay under the comment size limit");
+  });
+});
+
+describe("parseReassureOutput", () => {
+  it("rejects a non object payload", () => {
+    expect(() => parseReassureOutput(null)).toThrow(/root is not an object/);
+    expect(() => parseReassureOutput([])).toThrow(/root is not an object/);
+  });
+
+  it("rejects a payload whose sections are malformed", () => {
+    expect(() =>
+      parseReassureOutput({ significant: {}, meaningless: [] }),
+    ).toThrow(/significant is not a list/);
+  });
+
+  it("rejects an entry with malformed measurements", () => {
+    expect(() =>
+      parseReassureOutput(
+        output({
+          significant: [
+            {
+              ...entry("Broken", 100, 130),
+              baseline: { meanDuration: Number.NaN, meanCount: 7 },
+            },
+          ],
+        }),
+      ),
+    ).toThrow(/baseline\.meanDuration is not a finite number/);
+  });
+
+  it("caps entries past the section cap", () => {
+    const significant = Array.from(
+      { length: MAX_ENTRIES_PER_SECTION + 1 },
+      (_, index) => entry(`Scenario ${index}`, 100, 130),
+    );
+    const parsed = parseReassureOutput(output({ significant }));
+    expect(parsed.significant).toHaveLength(MAX_ENTRIES_PER_SECTION);
+    expect(parsed.significant.at(-1)?.name).toBe(
+      `Scenario ${MAX_ENTRIES_PER_SECTION - 1}`,
+    );
+  });
+
+  it("rejects a commit hash that is not hex of a commit length", () => {
+    expect(() =>
+      parseReassureOutput(
+        output({
+          metadata: { current: { commitHash: "not-a-commit-hash" } },
+        }),
+      ),
+    ).toThrow(/commitHash/);
+    expect(() =>
+      parseReassureOutput(
+        output({
+          metadata: { current: { commitHash: "a".repeat(41) } },
+        }),
+      ),
+    ).toThrow(/commitHash/);
+  });
+
+  it("accepts a valid commit hash and normalizes it to lowercase", () => {
+    const parsed = parseReassureOutput(
+      output({
+        metadata: {
+          current: { commitHash: hash("468D3317").toUpperCase() },
+        },
+      }),
+    );
+    expect(parsed.metadata?.current?.commitHash).toBe(hash("468d3317"));
+  });
+
+  it("sanitizes scenario names before they reach markdown", () => {
+    const name =
+      "pipe|tick` [link](https://evil.example) ![img](https://evil.example) <details> @mention\nnext\u0007";
+    const report = buildReport(
+      output({ significant: [entry(name, 100, 130)] }),
+    );
+    expect(report).toContain("pipe\\|tick\\`");
+    expect(report).toContain("\\[link\\](https://evil.example)");
+    expect(report).toContain("!\\[img\\](https://evil.example)");
+    expect(report).toContain("\\<details\\>");
+    expect(report).toContain("@\u200bmention");
+    expect(report).toContain("next");
+    expect(report).not.toContain("![img](https://evil.example)");
+    expect(report).not.toContain("[link](https://evil.example)");
+    expect(report).not.toContain("\nnext");
+    expect(report).not.toContain("\u0007");
+  });
+
+  it("caps long scenario names", () => {
+    const parsed = parseReassureOutput(
+      output({ significant: [entry("x".repeat(300), 100, 130)] }),
+    );
+    const name = parsed.significant[0]?.name ?? "";
+    expect([...name]).toHaveLength(MAX_SCENARIO_NAME_LENGTH);
+    expect(name.endsWith("…")).toBe(true);
+  });
+
+  it("drops fields the comment does not use", () => {
+    const parsed = parseReassureOutput({
+      ...output({}),
+      significant: [
+        {
+          ...entry("Card", 100, 130),
+          current: {
+            meanDuration: 130,
+            meanCount: 7,
+            issues: { initialUpdateCount: 1, redundantUpdates: [2] },
+          },
+          unexpected: "attacker controlled",
+        },
+      ],
+    });
+    expect(parsed.significant[0]).not.toHaveProperty("unexpected");
+    expect(parsed.significant[0]?.current).not.toHaveProperty("issues");
+  });
+});
+
+describe("CLI", () => {
+  const script = join(__dirname, "reassure-report.ts");
+  const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
+
+  const writeInput = (directory: string) => {
+    const input = join(directory, "output.json");
+    writeFileSync(
+      input,
+      JSON.stringify(output({ significant: [entry("LibraryPage", 100, 130)] })),
+    );
+    return input;
+  };
+
+  it("renders the input JSON, creates the output directory, and appends the run URL", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-report-"));
+    const input = writeInput(directory);
+    const markdown = join(directory, "nested", "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--run-url", runUrl],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    const rendered = readFileSync(markdown, "utf8");
+    expect(rendered).toContain("🔴 1 regression");
+    expect(
+      rendered
+        .trimEnd()
+        .endsWith(`[Full report in the job summary](<${runUrl}>)`),
+    ).toBe(true);
+  });
+
+  it("uses .reassure/output.json and .reassure/comment.md by default", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-defaults-"));
+    mkdirSync(join(directory, ".reassure"));
+    writeFileSync(
+      join(directory, ".reassure", "output.json"),
+      JSON.stringify(output({ significant: [entry("LibraryPage", 100, 130)] })),
+    );
+    const result = spawnSync("bun", [script], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(
+      readFileSync(join(directory, ".reassure", "comment.md"), "utf8"),
+    ).toContain("LibraryPage");
+  });
+
+  it("rejects an invalid run URL instead of writing a comment", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-bad-url-"));
+    const input = writeInput(directory);
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--run-url", "http://github.com/insecure"],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("https://github.com/");
   });
 });

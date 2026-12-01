@@ -22,10 +22,34 @@
  * Usage: bun scripts/reassure-baseline.ts [baseRef]
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
-/** What gets copied onto the base: the scenarios and the doubles they share. */
+const DEPENDENCY_MANIFESTS = ["package.json", "bun.lock"] as const;
+
+/**
+ * What gets copied onto the base: the scenarios, the doubles they share, and
+ * the performance Jest configuration that wires them together.
+ */
 export const isScenarioFile = (file: string) =>
-  /\.perf-test\.[jt]sx?$/.test(file) || file.startsWith("test-utils/");
+  /\.perf-test\.[jt]sx?$/.test(file) ||
+  file.startsWith("test-utils/") ||
+  file === "jest.perf.config.js";
+
+/**
+ * Whether `package.json` or `bun.lock` differ between `baseRef` and `head`.
+ * Compares the two commits directly (`baseRef..head`) because the working tree
+ * switches straight between them.
+ */
+export const hasDependencyChanges = (
+  baseRef: string,
+  head: string,
+  cwd?: string,
+) =>
+  execFileSync(
+    "git",
+    ["diff", "--name-only", baseRef, head, "--", ...DEPENDENCY_MANIFESTS],
+    { cwd, encoding: "utf8" },
+  ).trim() !== "";
 
 /** Where a branch name may live, nearest to the PR's real target first. */
 export const baseRefCandidates = (name: string, remotes: string[]) => [
@@ -164,6 +188,9 @@ const measureBase = (baseRef: string) => {
   const head = git("rev-parse", "HEAD");
   const { copy, remove } = changedScenarioFiles(baseRef, head);
   const fromBranch = copy.length + remove.length > 0;
+  const dependenciesChanged = hasDependencyChanges(baseRef, head);
+  let baseInstallRan = false;
+  let baseInstallClean = true;
   const restoreBase = () => {
     git("reset", "--hard");
     if (copy.length > 0) git("clean", "-fdq", "--", ...copy);
@@ -174,9 +201,15 @@ const measureBase = (baseRef: string) => {
 
   try {
     git("switch", "--detach", baseRef);
-    // Not guarded: a base that cannot install cannot be measured.
-    if (!run("bun", ["install", "--frozen-lockfile"])) {
-      throw new Error(`bun install failed on ${baseRef}`);
+    // Not guarded: a base that cannot install cannot be measured. Skip when
+    // node_modules is already present and both commits share the same manifests.
+    if (dependenciesChanged || !existsSync("node_modules")) {
+      baseInstallRan = true;
+      baseInstallClean = false;
+      if (!run("bun", ["install", "--frozen-lockfile"])) {
+        throw new Error(`bun install failed on ${baseRef}`);
+      }
+      baseInstallClean = true;
     }
     if (fromBranch) {
       if (copy.length > 0) git("checkout", head, "--", ...copy);
@@ -209,10 +242,19 @@ const measureBase = (baseRef: string) => {
       ...(origin === head ? [head] : []),
     );
     // Not thrown: that would hide the error this `finally` is cleaning up after.
-    // The PR is measured next without a reinstall, so a failure must be seen.
-    if (!run("bun", ["install", "--frozen-lockfile"])) {
-      console.error("::error::bun install failed while restoring this branch.");
-      process.exitCode = 1;
+    // The PR is measured next without a reinstall, so reinstall whenever the
+    // base installed different manifests, its install did not finish cleanly,
+    // or node_modules is missing.
+    if (
+      (baseInstallRan && (dependenciesChanged || !baseInstallClean)) ||
+      !existsSync("node_modules")
+    ) {
+      if (!run("bun", ["install", "--frozen-lockfile"])) {
+        console.error(
+          "::error::bun install failed while restoring this branch.",
+        );
+        process.exitCode = 1;
+      }
     }
   }
 };
