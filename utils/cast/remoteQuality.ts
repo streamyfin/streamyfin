@@ -42,7 +42,7 @@ export const NO_REMOTE_QUALITY: RemotePlaybackQuality = Object.freeze({
  * server measures. Max is the receiver's own ceiling, and a key no longer offered is the default.
  */
 export const bitrateRequestFor = (
-  target: RemoteTarget,
+  target: Pick<RemoteTarget, "id" | "kind">,
   quality: RemotePlaybackQuality | undefined,
 ): BitrateRequest => {
   const key = quality?.byTarget[target.id] ?? quality?.byKind[target.kind];

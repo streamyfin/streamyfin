@@ -56,6 +56,8 @@ let stopCurrent: (() => void) | null = null;
 export const watchLoadedCast = (
   client: Pick<CastClient, "sessionId" | "onMediaStatusUpdated">,
   load: LoadedCast,
+  /** The status read when the watch starts: a load the receiver already failed on sends no later status. */
+  held?: CastMediaStatus | null,
 ): (() => void) => {
   stopCurrent?.();
   // Where the receiver last played the load: none until it played or paused, buffering says nothing of it.
@@ -76,7 +78,7 @@ export const watchLoadedCast = (
       : data.itemId === load.item.Id;
   };
 
-  statusUpdates = client.onMediaStatusUpdated((status) => {
+  const onStatus = (status: CastMediaStatus | null) => {
     if (!status) return stop();
     const idle = status.playerState === CastMediaPlayerState.IDLE;
     // The iOS SDK drops the media from an idle status: one without media is this load's own end, while a status
@@ -103,7 +105,8 @@ export const watchLoadedCast = (
       userId: load.userId,
     };
     for (const listener of listeners) listener(failure);
-  });
+  };
+  statusUpdates = client.onMediaStatusUpdated(onStatus);
   // Android reports an ended session without its id.
   sessionEvents = onCastSessionEvent(({ event, sessionId }) => {
     if (
@@ -114,5 +117,6 @@ export const watchLoadedCast = (
     }
   });
   stopCurrent = stop;
+  if (held) onStatus(held);
   return stop;
 };

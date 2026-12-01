@@ -14,10 +14,14 @@ let mockHeldStatus: unknown = null;
 let mockReadHeldStatus: () => Promise<unknown> = async () => mockHeldStatus;
 
 jest.mock("@/modules/mpv-player/src/cast", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/cast/Cast.types"),
   castClientFor: (session: { id: string }) => ({
     id: `client-of-${session.id}`,
+    sessionId: session.id,
     getMediaStatus: () => mockReadHeldStatus(),
+    onMediaStatusUpdated: () => ({ remove: () => {} }),
   }),
+  onCastSessionEvent: () => ({ remove: () => {} }),
   currentCastSession: () => {
     if (mockSessionError) throw mockSessionError;
     return mockSession;
@@ -132,6 +136,23 @@ test("uses the receiver's quality", async () => {
 
   expect(await sentBitrate()).toBe(4_000_000);
   expect(mockDetectBitrate).not.toHaveBeenCalled();
+});
+
+// A resume prompt opened on Living room and confirmed after the session moved to Bedroom: the press still names
+// Living room, the load goes to Bedroom, which plays at its own quality.
+test("uses the quality of the receiver the session is on, not the one the press named", async () => {
+  mockSession = {
+    id: "session-2",
+    device: { deviceId: "device-b", modelName: null },
+  } as never;
+  withQuality(
+    { cast: "4 Mb/s" },
+    { "device-a": "8 Mb/s", "device-b": "2 Mb/s" },
+  );
+
+  await sendToReceiver(deps, play, livingRoom, () => false);
+
+  expect(await sentBitrate()).toBe(2_000_000);
 });
 
 // Rule of 30/10: Auto is the cast's default. The receiver knows no Auto: it is handed what the link measured.
@@ -435,6 +456,27 @@ test("follows a load by its item when the status held is another one's", async (
   await followed();
 
   expect(watch.mock.calls[0][1].playSessionId).toBeNull();
+});
+
+// The receiver failed between its load answer and the follow: the status read at the follow already says so, and
+// no later status comes to tell the watch.
+test("reports a load the receiver already failed on when the follow starts", async () => {
+  const actual = jest.requireActual("@/utils/cast/watchLoadedCast");
+  watch.mockImplementation(actual.watchLoadedCast);
+  const failed = jest.fn();
+  const listening = actual.onCastPlaybackFailed(failed);
+  mockHeldStatus = {
+    playerState: "idle",
+    idleReason: "error",
+    mediaInfo: { customData: { itemId: "item-1", playSessionId: "play-1" } },
+  };
+
+  await sendToReceiver(deps, play, livingRoom, () => false);
+  await followed();
+  listening.remove();
+
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(failed.mock.calls[0][0]).toMatchObject({ item, userId: "user-1" });
 });
 
 // A play chosen while the status is read is the user's next one: the receiver's failure gives way to it.

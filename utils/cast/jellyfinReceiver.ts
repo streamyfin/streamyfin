@@ -788,7 +788,8 @@ export const castToJellyfinReceiver = async (
       .then((sent) => {
         sentOut = sent;
         if (!sent) settle(() => resolve({ status: "superseded" }));
-        else if (timedOut) stopLateLoad();
+        // A newer cast by then takes the TV over: the Stop would end that one.
+        else if (timedOut && cast === castCount) stopLateLoad();
       })
       .catch((error) => settle(() => reject(error)));
   });

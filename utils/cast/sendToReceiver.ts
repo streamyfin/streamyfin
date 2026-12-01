@@ -71,24 +71,27 @@ const followLoad = async (
     // What the receiver plays, which its statuses name: a guide program goes as its channel.
     const sent = toReceiverRequest(request);
     const loaded = sent.items[0];
-    const held = parseReceiverCustomData(
-      (await client.getMediaStatus().catch(() => null))?.mediaInfo?.customData,
-    );
+    const status = await client.getMediaStatus().catch(() => null);
+    const held = parseReceiverCustomData(status?.mediaInfo?.customData);
     if (follow !== follows) return;
-    watchLoadedCast(client, {
-      item: loaded,
-      sent: {
-        itemId: loaded.Id ?? "",
-        mediaSourceId: sent.mediaSourceId,
-        audioIndex: sent.audioStreamIndex,
-        subtitleIndex: sent.subtitleStreamIndex,
-        playbackPositionTicks: sent.startPositionTicks,
+    watchLoadedCast(
+      client,
+      {
+        item: loaded,
+        sent: {
+          itemId: loaded.Id ?? "",
+          mediaSourceId: sent.mediaSourceId,
+          audioIndex: sent.audioStreamIndex,
+          subtitleIndex: sent.subtitleStreamIndex,
+          playbackPositionTicks: sent.startPositionTicks,
+        },
+        receiverName,
+        playSessionId: held.itemId === loaded.Id ? held.playSessionId : null,
+        choice,
+        userId,
       },
-      receiverName,
-      playSessionId: held.itemId === loaded.Id ? held.playSessionId : null,
-      choice,
-      userId,
-    });
+      status,
+    );
   } catch (error) {
     writeErrorLog("The loaded cast could not be followed", error);
   }
@@ -120,7 +123,12 @@ export const sendToReceiver = async (
     const settings = deps.store.get(effectiveSettingsAtom);
     const quality = liveTvBitrateRequest(
       play.item,
-      bitrateRequestFor(remote, settings?.remotePlaybackQuality),
+      // The session's own receiver: a press can hold an older render's target (a resume prompt left open while
+      // another receiver took the session over).
+      bitrateRequestFor(
+        { kind: remote.kind, id: session.device?.deviceId ?? remote.id },
+        settings?.remotePlaybackQuality,
+      ),
     );
     const request: JellyfinCastPlayRequest = {
       items: [play.item],

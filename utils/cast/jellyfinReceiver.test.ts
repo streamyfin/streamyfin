@@ -814,6 +814,40 @@ describe("castToJellyfinReceiver", () => {
       expect(client.stop).toHaveBeenCalledTimes(1);
     });
 
+    // A newer cast to the same TV by the time the late send is out: the Stop would end that one, which the receiver
+    // plays or is about to.
+    test("leaves a newer cast alone when a timed out send goes out late", async () => {
+      const client = makeClient();
+      const send = jest.mocked(CastNative!.sendMessage);
+      const realSend = send.getMockImplementation();
+      let releaseSend = () => {};
+      const sendHeld = new Promise<void>((resolve) => {
+        releaseSend = resolve;
+      });
+      send.mockImplementationOnce(async (...args) => {
+        await sendHeld;
+        return realSend?.(...args);
+      });
+      const outcome = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        20,
+      );
+      expect(await outcome).toEqual({ status: "timed_out" });
+      void castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [{ Id: "item-2", Type: "Movie" }] },
+        1_000,
+      );
+
+      releaseSend();
+      await sent();
+
+      expect(client.stop).not.toHaveBeenCalled();
+    });
+
     // The load watches the session it started on: another TV picked while
     // the channel opened must not get the item.
     test("sends nothing to the receiver the session switched to", async () => {

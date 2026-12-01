@@ -231,6 +231,26 @@ test("a load that lands after a later choice opens no remote", async () => {
   expect(showExpandedControls).not.toHaveBeenCalled();
 });
 
+// A Play here chosen after the PlayNow went out: the receiver's refusal comes later, over the player started here.
+test.each([
+  ["refuses", { status: "failed", error: "playback_failed" }],
+  ["does not answer", { status: "timed_out" }],
+])(
+  "a load the receiver %s after a later choice says nothing",
+  async (_label, outcome) => {
+    (castToJellyfinReceiver as jest.Mock).mockImplementationOnce(async () => {
+      choosePlay();
+      return outcome;
+    });
+    await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+    );
+    expect(castToJellyfinReceiver).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).not.toHaveBeenCalled();
+  },
+);
+
 /** The receiver's status for an item it loaded, as the Jellyfin receiver names it in its custom data. */
 const receiverPlays = (itemId: string, playerState = "playing") => ({
   playerState,

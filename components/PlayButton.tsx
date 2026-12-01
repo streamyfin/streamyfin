@@ -136,13 +136,12 @@ export const PlayButton: React.FC<Props> = ({
         () =>
           store.get(userAtom)?.Id !== user.Id || !isLatestPlayChoice(choice),
       );
+      // A later choice by then (a Play here, a Continue here) presents its own player: neither the receiver's
+      // refusal nor the remote goes over it.
+      if (!isLatestPlayChoice(choice)) return;
       if (result.status === "notStarted" || result.status === "failed") {
         Alert.alert(t("player.client_error"), result.message);
-      } else if (
-        result.status === "loaded" &&
-        // A later choice by then (a Continue here) presents its own player: the remote would open over it.
-        isLatestPlayChoice(choice)
-      ) {
+      } else if (result.status === "loaded") {
         showExpandedControls();
       }
     },
