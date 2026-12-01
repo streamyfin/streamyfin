@@ -1,5 +1,20 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import type {
+  MovieDetails,
+  MovieResult,
+  TvDetails,
+  TvResult,
+} from "@/utils/seerr/types";
 import { MediaType } from "@/utils/seerr/types";
+
+export type SeerrDetailRouteParams = {
+  mediaTitle: string;
+  releaseYear: number;
+  canRequest: string;
+  posterSrc: string;
+  mediaType: MediaType;
+  autoRequest?: string;
+} & Partial<MovieResult | TvResult | MovieDetails | TvDetails>;
 
 /** What the Seerr detail page reads from its route params. */
 export interface SeerrSeriesPageParams {

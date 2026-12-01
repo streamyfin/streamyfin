@@ -53,6 +53,7 @@ import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
+import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
 import type {
   MediaRequest,
   MediaRequestBody,
@@ -189,14 +190,7 @@ export const TVSeerrPage: React.FC = () => {
     mediaType,
     autoRequest,
     ...result
-  } = params as unknown as {
-    mediaTitle: string;
-    releaseYear: number;
-    canRequest: string;
-    posterSrc: string;
-    mediaType: MediaType;
-    autoRequest?: string;
-  } & Partial<MovieResult | TvResult | MovieDetails | TvDetails>;
+  } = params as unknown as SeerrDetailRouteParams;
 
   const {
     seerrApi,
