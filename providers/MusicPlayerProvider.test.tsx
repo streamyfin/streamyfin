@@ -2058,6 +2058,84 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()).toHaveLength(1);
   });
 
+  // The receiver ignores seek and PreviousTrack on a queue it stopped: previous
+  // sends the queue again, as play does. Past the restart threshold that is
+  // the same track from its top.
+  test("previous casts the track again from its top when the stopped receiver was past three seconds", async () => {
+    await castAlbum();
+    await receiverStatus("t1", "playing", 40);
+    await receiverIdle("t1", "cancelled");
+    castNative().seek.mockClear();
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.previous());
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(1);
+    expect(startSeconds(1)).toBe(0);
+    expect(castNative().seek).not.toHaveBeenCalled();
+    expect(mockCast.dialogs).toHaveLength(opened);
+    await receiverStatus("t1", "playing", 0, "ps-2");
+  });
+
+  // Inside the threshold previous means the track before, here the first one
+  // of the album.
+  test("previous casts the track before when the stopped receiver was within three seconds", async () => {
+    await castAlbum();
+    await receiverStatus("t1", "playing", 2);
+    await receiverIdle("t1", "cancelled");
+    castNative().seek.mockClear();
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.previous());
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(0);
+    expect(startSeconds(1)).toBe(0);
+    expect(castNative().seek).not.toHaveBeenCalled();
+    expect(mockCast.dialogs).toHaveLength(opened);
+    await receiverStatus("t0", "playing", 0, "ps-2");
+  });
+
+  /** A stopped receiver on the album's first track, within the restart threshold. */
+  const stoppedOnFirstTrack = async () => {
+    mockCast.castState = "connected";
+    setCastSession(mockCast, "session-1");
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await receiverStatus("t0", "playing", 2);
+    await receiverIdle("t0", "cancelled");
+  };
+
+  // No track before the first and no wrap without repeat all: nothing plays.
+  test("previous on the stopped first track with repeat off sends nothing", async () => {
+    await stoppedOnFirstTrack();
+    const sent = mockCast.sent.length;
+
+    await run((p) => p.previous());
+
+    expect(mockCast.sent.length).toBe(sent);
+    expect(playNows()).toHaveLength(1);
+    expect(receiverCommands().map((message) => message.command)).not.toContain(
+      "PreviousTrack",
+    );
+  });
+
+  // With repeat all the first track's previous is the queue's last, as on the phone.
+  test("previous on the stopped first track with repeat all wraps to the last track", async () => {
+    storage.set("music_player_repeat_mode", "all");
+    await stoppedOnFirstTrack();
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.previous());
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(4);
+    expect(startSeconds(1)).toBe(0);
+    expect(mockCast.dialogs).toHaveLength(opened);
+    await receiverStatus("t4", "playing", 0, "ps-2");
+  });
+
   /** A queue the phone took back at 30 s on its third track, played to a connected session from there. */
   const castFromPosition = async () => {
     await castAlbum();

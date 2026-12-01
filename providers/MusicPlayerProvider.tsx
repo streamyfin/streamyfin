@@ -2676,7 +2676,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     pause: pauseRemote,
     resume: resumeOnReceiver,
     next: nextRemote,
-    previous: previousRemote,
+    previous: previousOnReceiver,
     seek: seekRemote,
     stop: stopOnReceiver,
     setRepeat: setRepeatOnReceiver,
@@ -2702,6 +2702,36 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     remoteResumeAt,
     castOnReceiver,
     resumeOnReceiver,
+  ]);
+  // A receiver that stopped the queue ignores seek and PreviousTrack: send the
+  // queue again from the start of this track past the restart threshold, or
+  // from the previous track (wrapping on repeat all).
+  const previousRemote = useCallback(async () => {
+    if (stoppedOnReceiver && remoteQueue && remoteIndex !== undefined) {
+      let targetIndex: number | undefined;
+      if (remoteResumeAt > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS) {
+        targetIndex = remoteIndex;
+      } else if (remoteIndex > 0) {
+        targetIndex = remoteIndex - 1;
+      } else if (state.repeatMode === "all" && remoteQueue.length > 0) {
+        targetIndex = remoteQueue.length - 1;
+      }
+      if (targetIndex !== undefined) {
+        void castOnReceiver(remoteQueue, targetIndex, {
+          openExpandedControls: false,
+        });
+      }
+      return;
+    }
+    await previousOnReceiver();
+  }, [
+    stoppedOnReceiver,
+    remoteQueue,
+    remoteIndex,
+    remoteResumeAt,
+    state.repeatMode,
+    castOnReceiver,
+    previousOnReceiver,
   ]);
   // The receiver failed to start the track at its position: the queue goes
   // again from the top of that track, once, as that send starts at 0.
