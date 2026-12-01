@@ -188,7 +188,7 @@ class NativePlayerSession(
                 newEngine.delegate = viewModel
                 viewModel.engine = newEngine
                 viewModel.applyCapabilities(pictureInPictureSupported = isPiPSupported(), allowCast = config.ui.allowCast)
-                followCastIfAllowed(activity, config)
+                followCastIfAllowed(activity)
                 // The menus follow the engine built here: a later load never swaps it.
                 viewModel.isMpvEngine = NativeEngineKind.of(config.engine) == NativeEngineKind.MPV
                 this.engine = newEngine
@@ -246,7 +246,7 @@ class NativePlayerSession(
                     val configToLoad = pendingConfig ?: config
                     pendingConfig = null
                     viewModel.apply(configToLoad)
-                    followCastIfAllowed(activity, configToLoad)
+                    followCastIfAllowed(activity)
                     startStream(configToLoad)
                 }
 
@@ -720,7 +720,7 @@ class NativePlayerSession(
                 playbackStarted = false
                 viewModel.prepareForReload()
                 viewModel.apply(config)
-                followCastIfAllowed(activity, config)
+                followCastIfAllowed(activity)
                 startStream(config)
             }
         }
@@ -940,24 +940,18 @@ class NativePlayerSession(
     }
 
     // A config that allows Cast needs the button's sheet, once: a player presented with a downloaded file, then given
-    // a stream in place, had none.
-    private fun followCastIfAllowed(activity: Activity?, config: PlayerPresentConfigRecord) {
+    // a stream in place, had none. The Cast button's glyph follows the receiver, and its sheet hands the video off:
+    // the sheet closes, then the view model pauses here and asks JS to send the item. Remote opens the receiver's
+    // controls over the player, as the app's sheet does.
+    private fun followCastIfAllowed(activity: Activity?) {
         if (activity == null || !viewModel.capabilities.cast || viewModel.onOutputSheetRequested != null) return
-        followCastFrom(activity, config.ui.outputPickerStrings)
-    }
-
-    // The Cast button's glyph follows the receiver, and its sheet hands the video off: the sheet closes, then the view
-    // model pauses here and asks JS to send the item. Remote opens the receiver's controls over the player, as the
-    // app's sheet does.
-    private fun followCastFrom(activity: Activity, strings: Map<String, String>) {
         viewModel.followCast()
         viewModel.onOutputSheetRequested = { anchor ->
-            OutputPickerPresenter.strings = OutputPickerStrings(strings)
+            OutputPickerPresenter.strings = OutputPickerStrings(viewModel.uiOptions.outputPickerStrings)
             OutputPickerPresenter.present(
                 activity,
                 anchor,
                 playingHere = viewModel.metadata?.title,
-                handOff = true,
                 onHandOff = { viewModel.requestCastHandOff() },
             ) {
                 activity.startActivity(

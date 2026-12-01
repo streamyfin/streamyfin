@@ -26,7 +26,7 @@ class NativePlayerSessionTeardownSheetTest {
         // The activity present() would hold, without composing a player Robolectric cannot draw.
         NativePlayerSession::class.java.getDeclaredField("hostActivity")
             .apply { isAccessible = true }.set(session, activity)
-        OutputPickerPresenter.present(activity, anchor = null, playingHere = "Film", handOff = true, onHandOff = {}) {}
+        OutputPickerPresenter.present(activity, anchor = null, playingHere = "Film", onHandOff = {}) {}
         assertTrue(OutputPickerPresenter.isPresented)
 
         // Read before the main looper runs: the sheet left open would compose then, which Robolectric cannot.

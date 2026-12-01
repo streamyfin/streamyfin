@@ -36,18 +36,19 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
 
   /// True once presented, or already there; false with no view controller to present from.
   /// `anchorView` is the button's own view, which the popover follows when the window turns or resizes;
-  /// `anchor`, its frame in window points as JS measures it, is the fallback without it. `handOff` is the player's:
+  /// `anchor`, its frame in window points as JS measures it, is the fallback without it. `onHandOff` is the player's:
   /// a receiver connected from the sheet, or its panel's "Play on", closes the sheet and then calls `onHandOff`.
   /// Elsewhere, this device chosen while the receiver plays closes the sheet and then calls `onPlayHere`.
   @discardableResult
   func present(
-    anchor: CGRect?, anchorView: UIView? = nil, playingHere: String?, handOff: Bool = false,
+    anchor: CGRect?, anchorView: UIView? = nil, playingHere: String?,
     onHandOff: (() -> Void)? = nil, onPlayHere: (() -> Void)? = nil, onRemote: @escaping () -> Void
   ) -> Bool {
     // A new sheet takes over a hand-off the last one left waiting.
     stopHandOffWatch()
     // Taken down with the screen that presented it, the sheet heard no dismissal: it is gone all the same.
     if let hosting, hosting.presentingViewController == nil, !hosting.isBeingPresented { finish() }
+    let handOff = onHandOff != nil
     if let controller {
       self.onRemote = onRemote
       self.onHandOff = onHandOff

@@ -111,7 +111,7 @@ final class NativePlayerSession {
 			let presenter = OutputPickerPresenter.shared
 			presenter.strings = OutputPickerStrings(viewModel.outputPickerStrings)
 			presenter.present(
-				anchor: anchor, playingHere: viewModel.metadata?.title, handOff: true,
+				anchor: anchor, playingHere: viewModel.metadata?.title,
 				onHandOff: { [weak viewModel] in viewModel?.requestCastHandOff() }
 			) {
 				GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls()

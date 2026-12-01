@@ -105,7 +105,6 @@ class OutputPickerPresenterTest {
             screen.get(),
             anchor = null,
             playingHere = null,
-            handOff = true,
             onHandOff = { presentedAtTheHandOff = OutputPickerPresenter.isPresented },
         ) {}
         val handOff = OutputPickerPresenter.presentedController?.environment?.handOff
@@ -141,7 +140,7 @@ class OutputPickerPresenterTest {
         RemoteTargetHub.shared.install(port)
         OutputPickerPresenter.checkPlayServices = { ConnectionResult.SUCCESS }
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null, handOff = true, onHandOff = handOffs) {}
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null, onHandOff = handOffs) {}
         val sheet = OutputPickerPresenter.presentedController!!
         sheet.tap((sheet.state as OutputSheetState.List).rows.filterIsInstance<OutputRow.Device>().first { it.id == livingRoom.id })
     }

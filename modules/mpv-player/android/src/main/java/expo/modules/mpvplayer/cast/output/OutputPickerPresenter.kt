@@ -139,7 +139,7 @@ object OutputPickerPresenter {
     internal var resolvePlayServices = defaultResolvePlayServices
 
     /**
-     * False on a TV, which has no sheet; true once presented, or already there. [handOff] is the player's: a receiver
+     * False on a TV, which has no sheet; true once presented, or already there. [onHandOff] is the player's: a receiver
      * connected from the sheet, or its panel's "Play on", closes the sheet and then calls [onHandOff]. Elsewhere, this
      * device chosen while the receiver plays closes the sheet and then calls [onPlayHere].
      */
@@ -149,7 +149,6 @@ object OutputPickerPresenter {
         anchor: Rect?,
         playingHere: String?,
         anchorView: View? = null,
-        handOff: Boolean = false,
         onHandOff: (() -> Unit)? = null,
         onPlayHere: (() -> Unit)? = null,
         onRemote: () -> Unit,
@@ -157,6 +156,7 @@ object OutputPickerPresenter {
         if (DeviceKind.isTelevision(activity)) return false
         // A new sheet takes over a hand-off the last one left waiting.
         stopHandOffWatch()
+        val handOff = onHandOff != null
         this.onRemote = onRemote
         this.onHandOff = onHandOff
         this.onPlayHere = onPlayHere
