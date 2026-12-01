@@ -55,6 +55,7 @@ jobs:
               - 'utils/nativePlayer/buildNativePlayerConfig.ts'
               - 'app/(auth)/now-playing.tsx'
               - 'components/settings/RemotePlaybackQualitySettings.tsx'
+              - 'components/settings/CastReceiverSettings.tsx'
               # The screens the flows find by their test ids.
               - 'components/login/Login.tsx'
               - 'components/IntroSheet.tsx'

@@ -795,6 +795,12 @@ describe("the stop playback confirmation", () => {
   });
 });
 
+describe("the Cast receiver channel", () => {
+  test("is no choice until the user makes one: the build decides", () => {
+    expect(defaultValues.castReceiverChannel).toBeNull();
+  });
+});
+
 describe("the default quality", () => {
   const store = getDefaultStore();
   const effectiveQuality = () =>
