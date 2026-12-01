@@ -8,6 +8,7 @@ type Props = {
   isFetching: boolean;
   isError: boolean;
   offersRequest: boolean;
+  onOpen?: jest.Mock;
 };
 
 const fresh: Props = {
@@ -22,13 +23,16 @@ const fresh: Props = {
 let mockOnOpen: jest.Mock;
 let mockRefetch: jest.Mock;
 /** Promises the hook is still waiting on, oldest first, with their releases. */
-let pendingRefetches: Array<() => void>;
+let pendingRefetches: Array<{
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}>;
 
 const renderAutoRequest = (props: Props) => {
   mockRefetch.mockImplementation(
     () =>
-      new Promise<void>((resolve) => {
-        pendingRefetches.push(resolve);
+      new Promise<void>((resolve, reject) => {
+        pendingRefetches.push({ resolve: () => resolve(), reject });
       }),
   );
   return renderHook(
@@ -36,7 +40,7 @@ const renderAutoRequest = (props: Props) => {
       useSeerrAutoRequest({
         ...p,
         refetch: mockRefetch,
-        onOpen: mockOnOpen,
+        onOpen: p.onOpen ?? mockOnOpen,
       }),
     { initialProps: props },
   );
@@ -125,7 +129,7 @@ describe("useSeerrAutoRequest", () => {
 
     // The retry answers: the details arrive fresh and the picker opens.
     await rerender({ ...fresh, isError: true });
-    pendingRefetches.shift()?.();
+    pendingRefetches.shift()?.resolve();
     await rerender({ ...fresh });
     await flush();
     expect(mockOnOpen).toHaveBeenCalledTimes(1);
@@ -159,7 +163,7 @@ describe("useSeerrAutoRequest", () => {
     expect(mockRefetch).toHaveBeenCalledTimes(1);
     expect(mockOnOpen).not.toHaveBeenCalled();
 
-    pendingRefetches.shift()?.();
+    pendingRefetches.shift()?.resolve();
     await flush();
     expect(mockOnOpen).toHaveBeenCalledTimes(1);
   });
@@ -176,7 +180,7 @@ describe("useSeerrAutoRequest", () => {
     // Under a pushed screen before the answer lands: that answer is the
     // past, and settling on it would open the picker over the wrong page.
     await rerender({ ...fresh, isFocused: false });
-    pendingRefetches.shift()?.();
+    pendingRefetches.shift()?.resolve();
     await flush();
     expect(mockOnOpen).not.toHaveBeenCalled();
 
@@ -186,8 +190,66 @@ describe("useSeerrAutoRequest", () => {
     expect(mockRefetch).toHaveBeenCalledTimes(2);
     expect(mockOnOpen).not.toHaveBeenCalled();
 
-    pendingRefetches.shift()?.();
+    pendingRefetches.shift()?.resolve();
     await flush();
     expect(mockOnOpen).toHaveBeenCalledTimes(1);
+  });
+
+  // Dismissing the season sheet without submitting rerenders the page with a
+  // fresh `request` closure; the open must stay settled, or the sheet would
+  // come straight back.
+  test("a new onOpen identity after settling does not open again", async () => {
+    const { rerender } = await renderAutoRequest({
+      ...fresh,
+      isFetchedAfterMount: false,
+      isFetching: true,
+    });
+    await rerender({ ...fresh });
+    expect(mockOnOpen).toHaveBeenCalledTimes(1);
+
+    const replacementOnOpen = jest.fn();
+    await rerender({ ...fresh, onOpen: replacementOnOpen });
+    await flush();
+
+    expect(replacementOnOpen).not.toHaveBeenCalled();
+    expect(mockOnOpen).toHaveBeenCalledTimes(1);
+  });
+
+  test("a rejecting focus refetch escapes nothing, does not open, and stays retryable", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { rerender } = await renderAutoRequest({
+        ...fresh,
+        isFocused: false,
+      });
+      await rerender({ ...fresh, isFocused: true });
+      await flush();
+      expect(mockRefetch).toHaveBeenCalledTimes(1);
+
+      // The query reports the failure through isError; the rejection itself
+      // must not escape as an unhandled rejection.
+      await rerender({ ...fresh, isFocused: true, isError: true });
+      pendingRefetches.shift()?.reject(new Error("503"));
+      await flush();
+      await flush();
+
+      expect(unhandled).toEqual([]);
+      expect(mockOnOpen).not.toHaveBeenCalled();
+
+      // Not settled: the next focus regain asks again, and that answer opens.
+      await rerender({ ...fresh, isFocused: false, isError: true });
+      await rerender({ ...fresh, isFocused: true, isError: true });
+      await flush();
+      expect(mockRefetch).toHaveBeenCalledTimes(2);
+
+      await rerender({ ...fresh });
+      pendingRefetches.shift()?.resolve();
+      await flush();
+      expect(mockOnOpen).toHaveBeenCalledTimes(1);
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+    }
   });
 });

@@ -79,12 +79,16 @@ export const useSeerrAutoRequest = ({
       const generation = ++refetchGenerationRef.current;
       awaitingRefetchRef.current = true;
       setAwaitingFocusRefetch(true);
-      void Promise.resolve(refetch()).finally(() => {
-        if (refetchGenerationRef.current === generation) {
-          awaitingRefetchRef.current = false;
-          setAwaitingFocusRefetch(false);
-        }
-      });
+      void Promise.resolve(refetch())
+        // The query already surfaces the failure through isError; an
+        // unhandled rejection here would re-report it as a stackless crash.
+        .catch(() => {})
+        .finally(() => {
+          if (refetchGenerationRef.current === generation) {
+            awaitingRefetchRef.current = false;
+            setAwaitingFocusRefetch(false);
+          }
+        });
     }
   }, [enabled, isFocused, refetch]);
 
