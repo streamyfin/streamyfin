@@ -1582,6 +1582,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       handOff = false,
     ) => {
       wasCastReady.current = true;
+      // The move is spent here, so the queue a switch carried is too: kept, a later suspend and resume would send it.
+      switchCarryRef.current = null;
       if (phoneStartRef.current === startSequenceRef.current) {
         startSequenceRef.current += 1;
         setState((prev) => ({

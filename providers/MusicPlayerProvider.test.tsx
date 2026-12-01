@@ -599,18 +599,18 @@ const LIVING_ROOM: RemoteTarget = {
  * iOS suspends the session when the app goes to the background, as seen on an
  * iPhone: the state reads not connected, the target reconnects.
  */
-const suspendCast = () =>
+const suspendCast = (sessionId = "session-1", target = LIVING_ROOM) =>
   act(async () => {
     setCastSession(mockCast, null);
     emitCastEvent(mockCast, "onSessionEvent", {
       event: "suspended",
-      sessionId: "session-1",
+      sessionId,
       error: null,
     });
     emitRemoteTarget(mockCast, {
       ...NO_REMOTE_TARGET,
       state: "connecting",
-      target: LIVING_ROOM,
+      target,
       reconnecting: true,
     });
     mockCast.castState = "notConnected";
@@ -658,17 +658,21 @@ const suspendCastStateFirst = async () => {
 };
 
 /** The SDK resumes the suspended session once the app is back. */
-const resumeCast = () =>
+const resumeCast = (sessionId = "session-1", target = LIVING_ROOM) =>
   act(async () => {
-    setCastSession(mockCast, "session-1");
+    setCastSession(
+      mockCast,
+      sessionId,
+      target === BEDROOM ? BEDROOM_DEVICE : undefined,
+    );
     emitRemoteTarget(mockCast, {
       ...NO_REMOTE_TARGET,
       state: "connected",
-      target: LIVING_ROOM,
+      target,
     });
     emitCastEvent(mockCast, "onSessionEvent", {
       event: "resumed",
-      sessionId: "session-1",
+      sessionId,
       error: null,
     });
     mockCast.castState = "connected";
@@ -705,7 +709,7 @@ const BEDROOM_DEVICE = {
  * (bench, 15/11): the session on the TV left ends (status 2155), the target
  * goes on to the next TV, whose session starts with no media.
  */
-const switchCast = async () => {
+const switchCast = async (whileConnecting?: () => Promise<void>) => {
   await act(async () => {
     emitRemoteTarget(mockCast, {
       ...NO_REMOTE_TARGET,
@@ -729,6 +733,7 @@ const switchCast = async () => {
     });
   });
   await settle();
+  await whileConnecting?.();
   await act(async () => {
     mockCast.mediaStatus = null;
     setCastSession(mockCast, "session-2", BEDROOM_DEVICE);
@@ -1407,6 +1412,32 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(nativeIds()).toEqual([]);
     await receiverLoads("t2");
     expect(player.currentTrack?.Id).toBe("t2");
+  });
+
+  // A tap on the next TV is the pick that counts: the queue the switch carried must not come back over it when
+  // the session is suspended and resumed later.
+  test("a tap on the next receiver drops the queue a switch carried there", async () => {
+    await castAlbum();
+    await targetConnected();
+    await receiverStatus("t2", "playing", 30);
+
+    // A track tapped while the next TV connects still loads on the phone when it is ready: the move waits.
+    await switchCast(async () => {
+      holdStreams("t1");
+      await run((p) => p.playQueue(ALBUM, 1));
+    });
+    await run((p) => p.playQueue(ALBUM, 3));
+    await receiverLoads("t3");
+    await releaseStreams();
+    const sentBefore = playNows().length;
+
+    await suspendCast("session-2", BEDROOM);
+    await settle();
+    await resumeCast("session-2", BEDROOM);
+    await settle();
+
+    expect(playNows().slice(sentBefore)).toEqual([]);
+    expect(playNows()[sentBefore - 1].options.startIndex).toBe(3);
   });
 
   test("a switch while the receiver is paused leaves the queue on the phone, paused", async () => {
