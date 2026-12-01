@@ -46,20 +46,32 @@ const check = (name: string, condition: unknown) => {
   checks.push({ name, passed: !!condition });
 };
 
-async function attempt<T>(name: string, work: () => Promise<T>) {
+type AttemptResult<T> =
+  | { passed: true; value: T }
+  | { passed: false; detail: string };
+
+async function runAttempt<T>(
+  work: () => Promise<T>,
+): Promise<AttemptResult<T>> {
   try {
-    const result = await work();
-    checks.push({ name, passed: true });
-    return result;
+    return { passed: true, value: await work() };
   } catch (error) {
-    checks.push({
-      name,
+    return {
       passed: false,
       detail:
         error instanceof FixtureError ? error.message : "Operation failed",
-    });
-    return undefined;
+    };
   }
+}
+
+async function attempt<T>(name: string, work: () => Promise<T>) {
+  const outcome = await runAttempt(work);
+  if (outcome.passed) {
+    checks.push({ name, passed: true });
+    return outcome.value;
+  }
+  checks.push({ name, passed: false, detail: outcome.detail });
+  return undefined;
 }
 
 function loopback(raw: string): string {
@@ -232,16 +244,28 @@ async function run() {
   );
 
   const detailsById = new Map<string, TvDetails>();
-  for (const show of shows) {
-    const details = await attempt(
-      `${show.name}: fetch Seerr TV details`,
-      async () => {
+  const detailResults = await Promise.all(
+    shows.map(async (show) => ({
+      show,
+      outcome: await runAttempt(async () => {
         if (!cookie) throw new FixtureError("Seerr login did not succeed");
         const response = await request(seerr, `/api/v1/tv/${show.id}`, {
           headers: { Cookie: cookie },
         });
         return (await response.json()) as TvDetails;
-      },
+      }),
+    })),
+  );
+  for (const { show, outcome } of detailResults) {
+    const details = outcome.passed ? outcome.value : undefined;
+    checks.push(
+      outcome.passed
+        ? { name: `${show.name}: fetch Seerr TV details`, passed: true }
+        : {
+            name: `${show.name}: fetch Seerr TV details`,
+            passed: false,
+            detail: outcome.detail,
+          },
     );
     if (details) detailsById.set(show.id, details);
     check(
