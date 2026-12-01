@@ -64,21 +64,28 @@ export function JellyfinCastStopReporter() {
     }
   }, [mediaStatus]);
 
-  // At most one report runs at a time; the connection-loss path waits long
-  // enough for the cast or the account to change underneath it.
-  const pendingReport = useRef<{
-    controller: AbortController;
-    deviceId?: string;
-  } | null>(null);
+  // One report per TV at most: the connection-loss path waits long enough
+  // for the cast or the account to change underneath it, and a switch keeps
+  // the check of the TV left running while the next one plays.
+  const pendingReports = useRef(
+    new Set<{ controller: AbortController; deviceId?: string }>(),
+  );
 
-  const cancelPendingReport = useCallback(() => {
-    pendingReport.current?.controller.abort();
-    pendingReport.current = null;
+  // Cancels the checks of this TV, all of them when it is unknown: a check
+  // whose TV is unknown could be this one's.
+  const cancelPendingReport = useCallback((deviceId?: string) => {
+    for (const pending of pendingReports.current) {
+      if (deviceId && pending.deviceId && pending.deviceId !== deviceId) {
+        continue;
+      }
+      pending.controller.abort();
+      pendingReports.current.delete(pending);
+    }
   }, []);
 
   // A pending report belongs to the server and account it started with.
   useEffect(
-    () => cancelPendingReport,
+    () => () => cancelPendingReport(),
     [api?.basePath, api?.accessToken, user?.Id, cancelPendingReport],
   );
 
@@ -89,18 +96,15 @@ export function JellyfinCastStopReporter() {
       // the end of the one left, whose check goes on: the session names its
       // TV only once it has started.
       if (event === "started" || event === "resumed") {
-        const deviceId = currentCastSession()?.device?.deviceId;
-        const pendingId = pendingReport.current?.deviceId;
-        if (!deviceId || !pendingId || deviceId === pendingId) {
-          cancelPendingReport();
-        }
+        cancelPendingReport(currentCastSession()?.device?.deviceId);
         return;
       }
       if (event !== "ended") return;
 
       const last = lastCast.current;
       lastCast.current = {};
-      cancelPendingReport();
+      // Only this TV's: the check of a TV left before it goes on.
+      cancelPendingReport(last.deviceId);
 
       if (!api?.accessToken || !user?.Id || !last.deviceName || !last.itemId) {
         return;
@@ -108,7 +112,7 @@ export function JellyfinCastStopReporter() {
 
       const controller = new AbortController();
       const pending = { controller, deviceId: last.deviceId };
-      pendingReport.current = pending;
+      pendingReports.current.add(pending);
 
       reportOrphanedReceiverStop({
         api,
@@ -137,9 +141,7 @@ export function JellyfinCastStopReporter() {
           );
         })
         .finally(() => {
-          if (pendingReport.current === pending) {
-            pendingReport.current = null;
-          }
+          pendingReports.current.delete(pending);
           // After the report, which may be what writes the receiver's last position.
           void refreshProgressRef.current().catch((refreshError) => {
             logAndCaptureError(

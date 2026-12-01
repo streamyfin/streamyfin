@@ -241,3 +241,29 @@ test("a session starting on the same TV drops the check left over", async () => 
 
   expect(pendingSignal(0).aborted).toBe(true);
 });
+
+// The next TV can end before the check of the TV left is done (a switch abandoned, a TV that drops at once): its end
+// is not the TV left's, whose check goes on.
+test("the end of the next TV keeps the check of the TV left", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Cast session status code 2155");
+  });
+  await act(async () => {
+    mockCast.mediaStatus = null;
+    setCastSession(mockCast, "session-2", SECOND_TV);
+    emitCastSessionEvent(mockCast, "starting");
+  });
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "started");
+  });
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+  expect(pendingSignal(0).aborted).toBe(false);
+});
