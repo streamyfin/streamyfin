@@ -186,14 +186,17 @@ public class CastModule: Module {
       self.jsChannels.removeValue(forKey: namespace)?.subscription.remove()
     }.runOnQueue(.main)
 
-    AsyncFunction("sendMessage") { (namespace: String, message: String, promise: Promise) in
+    // The session JS meant the message for: the current one may have changed between the JS check
+    // and this main-queue run, and the hub then sends nothing.
+    AsyncFunction("sendMessage") { (namespace: String, message: String, sessionId: String?, promise: Promise) in
       guard self.jsChannels[namespace] != nil else {
         promise.reject("ERR_CAST_NO_CHANNEL", "No channel open for \(namespace)")
         return
       }
-      self.hub.send(namespace: namespace, text: message) { error in
+      self.hub.send(namespace: namespace, text: message, sessionId: sessionId) { error in
         if let error {
-          promise.reject("ERR_CAST_SEND", error)
+          let code = error == ReceiverChannelHub.otherSessionError ? "ERR_CAST_OTHER_SESSION" : "ERR_CAST_SEND"
+          promise.reject(code, error)
         } else {
           promise.resolve(nil)
         }

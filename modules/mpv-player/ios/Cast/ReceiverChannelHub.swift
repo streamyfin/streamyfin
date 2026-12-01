@@ -46,6 +46,7 @@ final class ReceiverSubscription {
 final class ReceiverChannelHub {
   static let shared = ReceiverChannelHub()
   static let noSessionError = "No Cast session to send on"
+  static let otherSessionError = "The Cast session the send was meant for is no longer current"
 
   /// Sees every message sent, before it goes; the debug probe arms on the first PlayNow.
   var sendObserver: ((_ namespace: String, _ text: String) -> Void)?
@@ -103,9 +104,16 @@ final class ReceiverChannelHub {
     }
   }
 
-  func send(namespace: String, text: String, completion: @escaping (String?) -> Void) {
+  /// `sessionId`: the session the send was meant for, refused with nothing sent once another one is
+  /// current; nil for a caller that follows the session itself (the engine).
+  func send(namespace: String, text: String, sessionId: String? = nil, completion: @escaping (String?) -> Void) {
     guard let port, port.isConnected else {
       completion(Self.noSessionError)
+      return
+    }
+    if let sessionId, sessionId != port.sessionId {
+      log?("send refused: meant for session=\(sessionId), current session=\(port.sessionId ?? "nil")")
+      completion(Self.otherSessionError)
       return
     }
     sendObserver?(namespace, text)
