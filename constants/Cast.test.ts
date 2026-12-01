@@ -38,7 +38,7 @@ describe("native mirrors of constants/Cast.ts", () => {
     expect(
       declared(
         `${IOS}/CastEngineConstants.swift`,
-        /loadTimeoutMs: Double = ([\d_]+)/,
+        /loadTimeoutMs: Double = ([\d_.]+)/,
       ),
     ).toBe(RECEIVER_LOAD_TIMEOUT_MS);
   });
@@ -62,7 +62,7 @@ describe("native mirrors of constants/Cast.ts", () => {
       ),
       declared(
         `${IOS}/CastEngineConstants.swift`,
-        /nextItemWaitMs: Double = ([\d_]+)/,
+        /nextItemWaitMs: Double = ([\d_.]+)/,
       ),
     ]).toEqual([RECEIVER_NEXT_ITEM_WAIT_MS, RECEIVER_NEXT_ITEM_WAIT_MS]);
   });
@@ -77,7 +77,7 @@ describe("native mirrors of constants/Cast.ts", () => {
     ).toBe(
       declared(
         `${IOS}/CastEngineConstants.swift`,
-        /progressIntervalMs: Double = ([\d_]+)/,
+        /progressIntervalMs: Double = ([\d_.]+)/,
       ),
     );
   });

@@ -515,6 +515,25 @@ class MatrixMainTests(unittest.TestCase):
         self.assertNotIn("NowPlayingItem", server.sessions[0])
         self.assertEqual(server.live, [])
 
+    def test_a_stop_report_wait_cut_short_keeps_the_token(self):
+        # A Ctrl-C during the wait for the receiver's stop report skipped both the sign-out and the record:
+        # the token stayed valid on the server with nothing left to revoke it.
+        from bench import sender
+
+        server = FakeServer()
+        driver = FakeDriver()
+        with (
+            bench_run(server, FakeReceiver()) as result,
+            mock.patch.object(matrix, "CastDriver", lambda *_args, **_kwargs: driver),
+            mock.patch.object(sender, "wait_for_stop_report", side_effect=KeyboardInterrupt),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                matrix.main(["--server", "beta13", "--target", "Living room", "--cases", "V01"])
+            path = result.root / "receiver-tokens.local.json"
+            stored = json.loads(path.read_text()) if path.exists() else {}
+        self.assertEqual(server.live, ["tok1"])
+        self.assertEqual(stored.get("held", {}).get("beta13", {}).get("test", {}).get("Living room", {}).get("token"), "tok1")
+
     def test_a_receiver_still_playing_at_the_end_keeps_the_token(self):
         # The receiver plays with the run's token: signing it out cut the stream and its reports.
         server = FakeServer()

@@ -657,6 +657,29 @@ class SenderMainTests(unittest.TestCase):
         self.assertEqual([session.get("NowPlayingItem") for session in server.sessions], [None])
         self.assertEqual(server.live, [])
 
+    def test_a_stop_wait_cut_short_keeps_a_fresh_token_on_record(self):
+        # A fresh play-now the receiver ends at once (a load it refuses): its token was never stored, and a
+        # Ctrl-C during the wait for the stop report left it alive on the server with no record of it.
+        class EndsAtOnce(FakeReceiver):
+            def send(self, message: dict) -> None:
+                super().send(message)
+                if message["command"] == "PlayNow":
+                    self.status = FakeStatus()
+
+        server = FakeServer(items={"V01": V01})
+        receiver = EndsAtOnce()
+        with (
+            bench_run(server, receiver) as run,
+            mock.patch("bench.sender.wait_for_playing", side_effect=sender.LoadFailed(BusMessage(type="playbackerror", message="NotAllowed"))),
+            mock.patch("bench.sender.wait_for_stop_report", side_effect=KeyboardInterrupt),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                sender_main("play-now", "--item", "V01", "--watch", "0")
+            path = run.root / "receiver-tokens.local.json"
+            stored = json.loads(path.read_text()) if path.exists() else {}
+        self.assertIn("tok1", server.live)
+        self.assertEqual(stored.get("held", {}).get("beta13", {}).get("test", {}).get("Living room", {}).get("token"), "tok1")
+
     def test_a_stop_report_that_never_comes_still_signs_out(self):
         # A receiver closed under the run never reports: the token goes all the same, after the wait.
         server = ReadHookServer(items={"V01": V01})

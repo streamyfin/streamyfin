@@ -882,13 +882,13 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
                         state = f"still {final.player_state}"
                     note("token kept", reason=f"receiver {state}; the next command to {target.name} reuses it, stop revokes it")
                 else:
+                    # On record before the wait, which a Ctrl-C can cut short, and until its sign-out: a token
+                    # still valid on the server is revoked by the next run to this receiver.
+                    tokens.put(*key, handed, session_cap)
                     if not wait_for_stop_report(client, handed.token, receiver_name, handed.user_id):
                         note("stop report", seen=False, after_seconds=STOP_REPORT_TIMEOUT_SECONDS)
                     if revoke(handed, f"receiver {final.player_state} after {args.action}"):
                         tokens.drop(*key)
-                    else:
-                        # Still valid on the server: the next run to this receiver revokes it.
-                        tokens.put(*key, handed, session_cap)
         finally:
             paths = report.save()
             if args.keep:
