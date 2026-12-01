@@ -5,7 +5,8 @@ import { measureRenders } from "reassure";
 import WatchlistsPage from "@/app/(auth)/(tabs)/(more)/watchlists/index";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { pullToRefresh } from "@/test-utils/lists";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock("@/utils/atoms/settings", () =>
   jest
@@ -40,8 +41,11 @@ describe("Watchlists Performance", () => {
   });
 
   test("the watchlists page loads its lists, then pulls to refresh", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<WatchlistsPage />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         await screen.findByText("Watchlist 1");
         await pullToRefresh();

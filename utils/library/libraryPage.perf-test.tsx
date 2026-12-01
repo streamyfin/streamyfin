@@ -3,7 +3,8 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // Baseline for the TV library grid (.scratchpad tv-performance ticket 01), on
@@ -22,10 +23,6 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ libraryId: mockLibraryId }),
   useSegments: () => ["(auth)", "(tabs)", "(libraries)"],
 }));
-jest.mock("@/hooks/useAppRouter", () => () => ({
-  push: () => {},
-  replace: () => {},
-}));
 jest.mock(
   "@/hooks/useTVItemActionModal",
   () =>
@@ -43,30 +40,18 @@ jest.mock("@/hooks/useLibraryPlayQueue", () => ({
     isStarting: false,
   }),
 }));
-// The phone grid; the TV branch draws its own.
-jest.mock("@/components/cards/useCardGrid", () => ({
-  useCardGrid: () => ({
-    data: [],
-    renderItem: () => null,
-    keyExtractor: () => "",
-    rowGap: 0,
-    actionSheet: null,
-  }),
-}));
+jest.mock(
+  "@/providers/GlobalModalProvider",
+  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
+);
 // Reached through the TV component barrel; nothing here downloads or plays.
-jest.mock("@/providers/DownloadProvider", () => ({
-  useDownload: () => ({}),
-}));
+jest.mock(
+  "@/providers/DownloadProvider",
+  () => jest.requireActual("@/test-utils/appProviders").downloadModule,
+);
 jest.mock("@/hooks/useMarkAsPlayed", () => ({
   useMarkAsPlayed: () => () => {},
 }));
-jest.mock("@/components/common/TouchableItemRouter", () => ({
-  getItemNavigation: () => "/items/page",
-}));
-jest.mock(
-  "@/components/common/ServerImage",
-  () => jest.requireActual("@/test-utils/serverImage").serverImageModule,
-);
 
 const PAGE_SIZE = 36;
 const PAGES = 10;
@@ -157,14 +142,21 @@ const requestedPages = () =>
 beforeEach(() => {
   // perfSetup fakes the timers; the pages here load on real ones, and the
   // scenario waits for them.
+  jest.clearAllTimers();
   jest.useRealTimers();
   stubServer();
 });
 
 describe("TV library grid", () => {
   test("loads ten pages", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<Page />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: () => {
+        scrolledTo = 0;
+        resetPerfRunState({ api });
+      },
       scenario: async () => {
         await screen.findByText("Movie 0");
         const before = requestedPages();
@@ -181,6 +173,6 @@ describe("TV library grid", () => {
         await act(async () => {});
       },
     });
-    // Eleven runs of ten pages each.
+    // Twelve runs (2 warmup + 10 measured) of ten pages each.
   }, 120_000);
 });

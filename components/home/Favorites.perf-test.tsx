@@ -5,7 +5,8 @@ import FavoritesPage from "@/app/(auth)/(tabs)/(more)/favorites/index";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock("@/hooks/useRevalidatePlaybackProgressCache", () => ({
   useInvalidatePlaybackProgressCache: () => async () => {},
@@ -41,8 +42,11 @@ describe("Favorites Performance", () => {
   });
 
   test("the favorites page loads a row for every kind of item", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<FavoritesPage />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         await screen.findAllByText("Favorite Movie 0");
         await act(async () => {
