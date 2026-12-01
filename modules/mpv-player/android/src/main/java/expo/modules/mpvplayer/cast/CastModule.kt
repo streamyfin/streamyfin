@@ -317,7 +317,10 @@ class CastModule : Module() {
         // The session JS meant the message for: the current one may have changed between the JS check
         // and this main-queue run, and the hub then sends nothing.
         AsyncFunction("sendMessage") { namespace: String, message: String, sessionId: String?, promise: Promise ->
-            ensureContext()
+            if (ensureContext() == null) {
+                promise.reject("ERR_CAST_NO_SESSION", ReceiverChannelHub.NO_SESSION_ERROR, null)
+                return@AsyncFunction
+            }
             hub.send(namespace, message, sessionId) { error ->
                 when (error) {
                     null -> promise.resolve(null)
