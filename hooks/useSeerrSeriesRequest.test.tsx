@@ -27,10 +27,9 @@ jest.mock("@/providers/OfflineModeProvider", () => ({
 jest.mock("@/hooks/useNetworkStatus", () => ({
   useNetworkStatus: () => ({ isConnected: mockConnected }),
 }));
-jest.mock("@/providers/JellyfinProvider", () => {
-  const { atom } = jest.requireActual("jotai");
-  return { apiAtom: atom(null) };
-});
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/jellyfinProvider").makeJellyfinAtomsModule(),
+);
 
 const series: BaseItemDto = {
   Id: "series-1",

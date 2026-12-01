@@ -16,10 +16,9 @@ jest.mock(
   "@/hooks/useAppRouter",
   () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
 );
-jest.mock("@/providers/JellyfinProvider", () => {
-  const { atom } = jest.requireActual("jotai");
-  return { apiAtom: atom(null), userAtom: atom(null) };
-});
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/jellyfinProvider").makeJellyfinAtomsModule(),
+);
 jest.mock("@/providers/OfflineModeProvider", () => ({
   useOfflineMode: () => false,
 }));
