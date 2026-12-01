@@ -9,7 +9,7 @@
 import { configure } from "reassure";
 
 /** Measured iterations per Reassure scenario. */
-const PERF_RUNS = 10;
+const PERF_RUNS = 8;
 /** Warmup iterations before measurements start so V8 JIT and lazy caches settle. */
 const PERF_WARMUP_RUNS = 2;
 

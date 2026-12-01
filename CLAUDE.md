@@ -161,6 +161,8 @@ bun run test:unit            # Jest, the whole suite
 bun run test:coverage        # Jest plus a coverage report in coverage/
 bun run perf                 # Reassure performance scenarios (*.perf-test.tsx)
 bun run perf:baseline        # Reassure baseline to compare `bun run perf` against
+bun run perf:baseline:branch # Baseline from the PR's base branch (or a ref you name)
+bun run perf:stability       # Reassure self-comparison, the run-to-run noise check
 bun run test                 # The full gate: typecheck, unit, e2e bench, lint, format, i18n, doctor
 
 # iOS specific
