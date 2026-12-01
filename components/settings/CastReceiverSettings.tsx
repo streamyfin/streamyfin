@@ -13,7 +13,13 @@ import { effectiveReceiverChannel } from "@/utils/cast/receiverChannel";
 import { ListGroup } from "../list/ListGroup";
 import { ListItem } from "../list/ListItem";
 
-const CHANNELS: readonly CastReceiverChannel[] = ["stable", "beta"];
+// Each channel and the label it is offered under. The plugin's settings manifest reads this record too, so the
+// admin's list holds the same channels as this one.
+const CHANNEL_LABEL_KEYS: Record<CastReceiverChannel, string> = {
+  stable: "home.settings.cast_receiver.stable",
+  beta: "home.settings.cast_receiver.beta",
+};
+const CHANNELS = Object.keys(CHANNEL_LABEL_KEYS) as CastReceiverChannel[];
 
 const Trigger: React.FC<{ label: string }> = ({ label }) => (
   <View className='flex flex-row items-center justify-between pl-3 py-1.5 '>
@@ -48,9 +54,7 @@ export const CastReceiverSettings: React.FC = () => {
   const locked = pluginSettings?.castReceiverChannel?.locked === true;
   const version = t("home.settings.cast_receiver.version");
   const labelOf = (option: CastReceiverChannel) =>
-    option === "stable"
-      ? t("home.settings.cast_receiver.stable")
-      : t("home.settings.cast_receiver.beta");
+    t(CHANNEL_LABEL_KEYS[option]);
 
   return (
     <DisabledSetting disabled={locked}>
