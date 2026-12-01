@@ -10,7 +10,6 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { resolveItemImage } from "../../../utils/jellyfin/image/resolveItemImage";
 import { titleOf, yearOf } from "../../../utils/seerr/media";
 import {
-  SEERR_TAB_GROUPS,
   seerrTabGroup,
   seerrTabGroupOrHome,
 } from "../../../utils/seerr/navigation";
@@ -127,9 +126,16 @@ async function seerrUrl(): Promise<string> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const port = /^SYNCPLAY_SEERR_PORT=(.*)$/m.exec(env)?.[1].trim() || "15055";
+  const explicit = process.env.SYNCPLAY_SEERR_PORT?.trim();
+  const saved = /^SYNCPLAY_SEERR_PORT=(.*)$/m.exec(env)?.[1].trim();
+  if (explicit && saved && explicit !== saved) {
+    throw new FixtureError(
+      `SYNCPLAY_SEERR_PORT=${explicit} conflicts with ${saved} in fixture .env`,
+    );
+  }
+  const port = explicit || saved || "15055";
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
-    throw new FixtureError("Invalid SYNCPLAY_SEERR_PORT in fixture .env");
+    throw new FixtureError("Invalid SYNCPLAY_SEERR_PORT");
   }
   return loopback(`http://127.0.0.1:${port}`);
 }
@@ -252,7 +258,18 @@ async function run() {
         const response = await request(seerr, `/api/v1/tv/${show.id}`, {
           headers: { Cookie: cookie },
         });
-        return (await response.json()) as TvDetails;
+        const details = (await response.json()) as TvDetails;
+        if (String(details.id) !== show.id) {
+          throw new FixtureError(
+            `Seerr returned TMDB id ${details.id} for requested show ${show.id}`,
+          );
+        }
+        if (!Array.isArray(details.seasons)) {
+          throw new FixtureError(
+            `Seerr returned no seasons list for ${show.id}`,
+          );
+        }
+        return details;
       }),
     })),
   );
@@ -316,9 +333,14 @@ async function run() {
   );
   check(
     "Seerr navigation accepts supported tab groups and falls back from TV settings",
-    SEERR_TAB_GROUPS.every(
-      (group) => seerrTabGroup(["(auth)", "(tabs)", group]) === group,
-    ) &&
+    [
+      "(home)",
+      "(libraries)",
+      "(search)",
+      "(more)",
+      "(tv-favorites)",
+      "(tv-watchlists)",
+    ].every((group) => seerrTabGroup(["(auth)", "(tabs)", group]) === group) &&
       seerrTabGroup(["(auth)", "(tabs)", "(tv-settings)"]) === undefined &&
       seerrTabGroupOrHome(["(auth)", "(tabs)", "(tv-settings)"]) === "(home)",
   );
