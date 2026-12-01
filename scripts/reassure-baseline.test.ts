@@ -258,6 +258,11 @@ describe("measuring the base", () => {
     }).trim();
   const write = (file: string, content: string) =>
     writeFileSync(join(repo, file), content);
+  const fakePerfInstall = () => {
+    mkdirSync(join(repo, "node_modules", ".bin"), { recursive: true });
+    write("node_modules/.bin/reassure", "");
+    write("node_modules/.bin/jest", "");
+  };
 
   // A stand-in for `reassure --baseline`: like Reassure it writes the result
   // file before running anything, and it fails a scenario that needs code the
@@ -289,7 +294,8 @@ process.exit(failed ? 1 : 0);
         '  if [ -n "$FAIL_INSTALL_ON" ] && [ "$(git rev-parse HEAD)" = "$FAIL_INSTALL_ON" ]; then',
         "    exit 1",
         "  fi",
-        "  mkdir -p node_modules",
+        "  mkdir -p node_modules/.bin",
+        "  touch node_modules/.bin/reassure node_modules/.bin/jest",
         "  exit 0",
         "fi",
         'exec "$REAL_BUN" "$@"',
@@ -388,7 +394,7 @@ process.exit(failed ? 1 : 0);
   });
 
   it("skips all installs when node_modules already exists and manifests match", () => {
-    mkdirSync(join(repo, "node_modules"));
+    fakePerfInstall();
     write("home.perf-test.ts", "// updated home scenario\n");
     git("commit", "-qam", "update scenario");
 
@@ -399,8 +405,23 @@ process.exit(failed ? 1 : 0);
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
   });
 
+  it.each(["reassure", "jest"])(
+    "installs when the local %s binary is missing",
+    (binary) => {
+      const baseSha = git("rev-parse", "main");
+      fakePerfInstall();
+      rmSync(join(repo, "node_modules", ".bin", binary));
+
+      const { status, installs } = measureBase();
+
+      expect(status).toBe(0);
+      expect(installs).toEqual([`${baseSha} install --frozen-lockfile`]);
+      expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
+    },
+  );
+
   it("reinstalls on base and restore when bun.lock differs", () => {
-    mkdirSync(join(repo, "node_modules"));
+    fakePerfInstall();
     const baseSha = git("rev-parse", "main");
     write("bun.lock", '{"lockfileVersion":1}\n');
     git("commit", "-qam", "bump lockfile");
@@ -416,7 +437,7 @@ process.exit(failed ? 1 : 0);
   });
 
   it("reinstalls on base and restore when package.json differs", () => {
-    mkdirSync(join(repo, "node_modules"));
+    fakePerfInstall();
     const baseSha = git("rev-parse", "main");
     write(
       "package.json",

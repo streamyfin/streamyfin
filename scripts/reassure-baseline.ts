@@ -180,15 +180,20 @@ const run = (command: string, args: string[]) => {
   return status === 0;
 };
 
+const hasPerfDependencies = () =>
+  existsSync("node_modules/.bin/reassure") &&
+  existsSync("node_modules/.bin/jest");
+
 const measureBase = (baseRef: string) => {
   if (hasTrackedChanges()) {
     throw new Error("Commit or stash your changes before measuring the base.");
   }
+  const base = git("rev-parse", "--verify", `${baseRef}^{commit}`);
   const origin = currentCheckout();
   const head = git("rev-parse", "HEAD");
-  const { copy, remove } = changedScenarioFiles(baseRef, head);
+  const { copy, remove } = changedScenarioFiles(base, head);
   const fromBranch = copy.length + remove.length > 0;
-  const dependenciesChanged = hasDependencyChanges(baseRef, head);
+  const dependenciesChanged = hasDependencyChanges(base, head);
   let baseInstallRan = false;
   let baseInstallClean = true;
   const restoreBase = () => {
@@ -200,10 +205,11 @@ const measureBase = (baseRef: string) => {
   process.on("SIGINT", ignoreInterrupt);
 
   try {
-    git("switch", "--detach", baseRef);
+    git("switch", "--detach", base);
     // Not guarded: a base that cannot install cannot be measured. Skip when
-    // node_modules is already present and both commits share the same manifests.
-    if (dependenciesChanged || !existsSync("node_modules")) {
+    // the perf binaries are already present and both commits share the same
+    // manifests.
+    if (dependenciesChanged || !hasPerfDependencies()) {
       baseInstallRan = true;
       baseInstallClean = false;
       if (!run("bun", ["install", "--frozen-lockfile"])) {
@@ -244,10 +250,10 @@ const measureBase = (baseRef: string) => {
     // Not thrown: that would hide the error this `finally` is cleaning up after.
     // The PR is measured next without a reinstall, so reinstall whenever the
     // base installed different manifests, its install did not finish cleanly,
-    // or node_modules is missing.
+    // or a perf binary is missing.
     if (
       (baseInstallRan && (dependenciesChanged || !baseInstallClean)) ||
-      !existsSync("node_modules")
+      !hasPerfDependencies()
     ) {
       if (!run("bun", ["install", "--frozen-lockfile"])) {
         console.error(
