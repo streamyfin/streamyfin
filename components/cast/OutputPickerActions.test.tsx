@@ -47,7 +47,7 @@ let mockSyncPlayEnabled = false;
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ enabled: mockSyncPlayEnabled }),
 }));
-const mockPlayMedia = jest.fn(async (..._args: unknown[]) => undefined);
+const mockPlayMedia = jest.fn(async (..._args: unknown[]) => true);
 jest.mock("@/hooks/usePlayMedia", () => ({
   usePlayMedia: () => mockPlayMedia,
 }));
@@ -132,6 +132,7 @@ test("continue here stops the receiver, then plays here where it was", async () 
   const stopsBeforePlay: number[] = [];
   mockPlayMedia.mockImplementationOnce(async () => {
     stopsBeforePlay.push(mockCast.disconnectCalls.length);
+    return true;
   });
 
   await continueHereFromTheSheet();
@@ -195,6 +196,103 @@ test("continue here goes on from where the receiver is when it stops", async () 
     expect.objectContaining({ playbackPositionTicks: 1_804_000_000 }),
     expect.anything(),
   );
+});
+
+// The receiver stops right before the video goes on here: a play that then fails here (a native player still
+// presented over the app) leaves nothing playing anywhere, and the user is told.
+describe("a play here that does not start after the stop", () => {
+  beforeEach(() => {
+    mockCast.mediaStatus = receiverPlaying({
+      itemId: "item-1",
+      canClientSeek: true,
+    });
+    mockGetUserItemData.mockResolvedValue(episode);
+  });
+
+  test("says the video could not go on here", async () => {
+    mockPlayMedia.mockResolvedValueOnce(false);
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_stopped",
+    );
+  });
+
+  test("says nothing when it plays", async () => {
+    await continueHereFromTheSheet();
+
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+});
+
+// The receiver moved on while its item was looked up: the item looked up is no longer what it plays.
+describe("a receiver that changed during the lookup", () => {
+  beforeEach(() => {
+    mockCast.freshMediaStatus = receiverPlaying({
+      itemId: "item-1",
+      canClientSeek: true,
+    });
+  });
+
+  test("to another item does not play the old one here", async () => {
+    mockGetUserItemData.mockImplementation(async () => {
+      mockCast.mediaStatus = receiverPlaying({
+        itemId: "item-2",
+        canClientSeek: true,
+      });
+      return episode;
+    });
+
+    await continueHereFromTheSheet();
+
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  test("to its end only stops", async () => {
+    mockGetUserItemData.mockImplementation(async () => {
+      mockCast.mediaStatus = {
+        ...receiverPlaying({ itemId: "item-1", canClientSeek: true }),
+        playerState: "idle",
+        idleReason: "finished",
+      };
+      return episode;
+    });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
+  // No status held any more, the session reconnecting: as when it is asked first, nothing says what it plays.
+  test("to no status while reconnecting plays on there", async () => {
+    mockGetUserItemData.mockImplementation(async () => {
+      mockCast.mediaStatus = null;
+      mockCast.remoteTarget = {
+        ...castDoubleTarget("connecting"),
+        reconnecting: true,
+      };
+      return episode;
+    });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
 });
 
 // A lookup that hangs (a dead link) gives up: the receiver plays on, the user is told, and the next tap runs.

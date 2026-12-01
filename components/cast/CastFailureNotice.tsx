@@ -32,14 +32,12 @@ export function CastFailureNotice() {
   }, [playMedia, syncPlay.enabled, t]);
 
   useEffect(() => {
+    // Played here or elsewhere since, or another account: the receiver's failure is old news.
+    const outdated = (failure: CastPlaybackFailure) =>
+      !isLatestPlayChoice(failure.choice) ||
+      store.get(userAtom)?.Id !== failure.userId;
     const tell = (failure: CastPlaybackFailure) => {
-      // Played here or elsewhere since, or another account: the receiver's failure is old news.
-      if (
-        !isLatestPlayChoice(failure.choice) ||
-        store.get(userAtom)?.Id !== failure.userId
-      ) {
-        return;
-      }
+      if (outdated(failure)) return;
       const { t, inGroup } = latest.current;
       const canPlayHere = !inGroup && failure.item.MediaType !== "Audio";
       const failed = t("cast.output.receiver_failed", {
@@ -52,6 +50,8 @@ export function CastFailureNotice() {
         buttons.push({
           text: t("player.play_here"),
           onPress: () => {
+            // The alert stays up meanwhile: weighed again, and a group joined since only plays the group's video.
+            if (outdated(failure) || latest.current.inGroup) return;
             latest.current
               .playMedia(
                 {

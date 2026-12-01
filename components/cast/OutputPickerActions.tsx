@@ -34,6 +34,8 @@ interface ContinueHere {
   inGroup: () => boolean;
   /** Tells the user the video could not go on here and plays on where it is. */
   staysThere: () => void;
+  /** Tells the user the video stopped there and could not go on here either. */
+  stoppedThere: () => void;
 }
 
 /** Rejects once `ms` pass without an answer: a hung request neither holds the tap nor stops the receiver much later. */
@@ -54,10 +56,18 @@ const within = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
  * A later play choice, another receiver or another account by then: nothing is stopped or played.
  */
 const continueReceiverHere = async (
-  { store, playMedia, inGroup, staysThere }: ContinueHere,
+  { store, playMedia, inGroup, staysThere, stoppedThere }: ContinueHere,
   choice: number,
 ) => {
   const stopReceiver = () => disconnectRemoteTarget({ stopPlayback: true });
+  // No status at all: a receiver whose media just ended answers with none, its session still connected, and the
+  // tap only stops it. A suspended or reconnecting one says nothing of what it plays, so it plays on.
+  const answeredNone = () => {
+    const target = remoteTarget();
+    return target.state === "connected" && !target.reconnecting
+      ? stopReceiver()
+      : staysThere();
+  };
   // A member plays the group's video: the tap only stops the receiver, which needs nothing read first.
   if (inGroup()) return stopReceiver();
   const session = currentCastSession();
@@ -95,14 +105,7 @@ const continueReceiverHere = async (
   if (outdated()) return;
   // Not answered (a failed request, a timeout, one outlived by a resume): where it is is unknown, so it plays on.
   if (status === "failed" || status?.fresh === false) return staysThere();
-  if (!status) {
-    // No status at all: a receiver whose media just ended answers with none, its session still connected, and the
-    // tap only stops it. A suspended or reconnecting one says nothing of what it plays, so it plays on.
-    const target = remoteTarget();
-    return target.state === "connected" && !target.reconnecting
-      ? stopReceiver()
-      : staysThere();
-  }
+  if (!status) return answeredNone();
   const request = playRequestFromReceiver(status);
   // Nothing of ours to go on with any more (stopped meanwhile, another sender's media): the tap only stops it.
   if (!request) return stopReceiver();
@@ -117,15 +120,20 @@ const continueReceiverHere = async (
     throw error;
   });
   // The receiver played on during the lookup: the estimate from the answer just had says where it is now.
-  const latest = await client.getMediaStatus().catch(() => null);
+  const latest = await client.getMediaStatus().catch(() => "failed" as const);
   if (outdated()) return;
   if (inGroup() || !item || item.MediaType === "Audio") return stopReceiver();
-  const now = playRequestFromReceiver(latest);
-  const from = now?.itemId === request.itemId ? now : request;
+  // A read that failed says nothing new: it goes on from the answer. No status held is read as when it is asked
+  // first. Media gone by then (ended, stopped) only stops it, and another item is not the one looked up: that one
+  // plays on there.
+  if (latest === null) return answeredNone();
+  const from = latest === "failed" ? request : playRequestFromReceiver(latest);
+  if (!from) return stopReceiver();
+  if (from.itemId !== request.itemId) return staysThere();
   await stopReceiver();
   // The stop takes a moment: a later choice, another account or a group joined by then gets nothing played here.
   if (tapGoneStale() || inGroup()) return;
-  await playMedia(
+  const plays = await playMedia(
     {
       ...from,
       bitrateValue: store.get(effectiveSettingsAtom).defaultBitrate?.value,
@@ -133,6 +141,8 @@ const continueReceiverHere = async (
     },
     { item, itemIsComplete: true },
   );
+  // Nothing plays here after all (a native player still presented): the receiver is stopped, so the user is told.
+  if (!plays) stoppedThere();
 };
 
 /**
@@ -180,6 +190,11 @@ export function OutputPickerActions() {
             Alert.alert(
               latest.current.t("cast.output.continue_here"),
               latest.current.t("cast.output.continue_here_failed"),
+            ),
+          stoppedThere: () =>
+            Alert.alert(
+              latest.current.t("cast.output.continue_here"),
+              latest.current.t("cast.output.continue_here_stopped"),
             ),
         },
         choosePlay(),

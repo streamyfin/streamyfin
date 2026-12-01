@@ -14,6 +14,7 @@ let mockSyncPlayEnabled = false;
 const mockSyncPlayItems = jest.fn();
 const mockSyncPlaylistItem = jest.fn();
 let mockSyncPlaylist: { ItemId: string; PlaylistItemId: string }[] = [];
+let mockNativePlayerPresented = false;
 
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({
@@ -29,7 +30,7 @@ jest.mock("@/hooks/useAppRouter", () => ({
   default: () => ({ push: mockPush }),
 }));
 jest.mock("@/modules/mpv-player", () => ({
-  isNativePlayerPresented: () => false,
+  isNativePlayerPresented: () => mockNativePlayerPresented,
 }));
 jest.mock("@/providers/NativePlayerProvider", () => ({
   useNativePlayer: () => ({ presentFromRequest: mockPresentFromRequest }),
@@ -44,14 +45,17 @@ jest.mock("@/utils/stillWatching", () => ({
   resetStillWatchingSession: () => mockResetStillWatchingSession(),
 }));
 
+/** Plays `item` and answers what the play resolved to. */
 const play = async (item: BaseItemDto, bitrateValue?: BitrateRequest) => {
   const { result } = await renderHook(() => usePlayMedia());
+  let played: unknown;
   await act(async () => {
-    await result.current(
+    played = await result.current(
       { itemId: item.Id!, offline: false, bitrateValue },
       { item },
     );
   });
+  return played;
 };
 
 describe("usePlayMedia", () => {
@@ -66,6 +70,7 @@ describe("usePlayMedia", () => {
     mockSyncPlayItems.mockReset().mockResolvedValue(undefined);
     mockSyncPlaylistItem.mockReset().mockResolvedValue(undefined);
     mockSyncPlaylist = [];
+    mockNativePlayerPresented = false;
     alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   });
 
@@ -80,6 +85,50 @@ describe("usePlayMedia", () => {
     await play({ Id: "movie-1", Type: "Movie" });
 
     expect(isLatestPlayChoice(before)).toBe(false);
+  });
+
+  // Continue here stops the receiver before it plays here: it tells the user when nothing played after all.
+  test.each([
+    ["opens the JS route", () => {}, true],
+    [
+      "presents the native player",
+      () => {
+        mockNativeChromeActive = true;
+        mockPresentFromRequest.mockResolvedValue(true);
+      },
+      true,
+    ],
+    [
+      "starts the group's queue",
+      () => {
+        mockSyncPlayEnabled = true;
+      },
+      true,
+    ],
+    [
+      "is dropped under a native player still presented",
+      () => {
+        mockNativeChromeActive = true;
+        mockNativePlayerPresented = true;
+      },
+      false,
+    ],
+    [
+      "the group refuses",
+      () => {
+        mockSyncPlayEnabled = true;
+        mockSyncPlayItems.mockRejectedValue(new Error("offline"));
+      },
+      false,
+    ],
+  ])("a play that %s says whether it plays", async (_label, given, plays) => {
+    given();
+
+    expect(await play({ Id: "movie-1", Type: "Movie" })).toBe(plays);
+  });
+
+  test("a play of an item with nothing to play says it does not play", async () => {
+    expect(await play({ Id: "book-1", Type: "Book" })).toBe(false);
   });
 
   test("opens the player for a movie", async () => {
@@ -177,6 +226,7 @@ describe("usePlayMedia", () => {
       .mockResolvedValueOnce(true);
     const channel = { Id: "channel-1", Type: "TvChannel" } as BaseItemDto;
     const { result } = await renderHook(() => usePlayMedia());
+    let firstPlays: unknown;
 
     await act(async () => {
       const first = result.current(
@@ -188,11 +238,13 @@ describe("usePlayMedia", () => {
         { item: channel },
       );
       settleFirst(false);
-      await first;
+      firstPlays = await first;
     });
 
     expect(mockPresentFromRequest).toHaveBeenCalledTimes(2);
     expect(mockPush).not.toHaveBeenCalled();
+    // The newer play owns the player: the first did not fail, nobody is to be told it did not play.
+    expect(firstPlays).toBe(true);
   });
 
   // The provider drops a request whose isCurrent() turns false while it
@@ -207,7 +259,7 @@ describe("usePlayMedia", () => {
         }),
     );
     const { result, unmount } = await renderHook(() => usePlayMedia());
-    let playing: Promise<void> = Promise.resolve();
+    let playing: Promise<boolean> = Promise.resolve(true);
     await act(async () => {
       playing = result.current({ itemId: item.Id!, offline: false }, { item });
     });

@@ -221,6 +221,38 @@ test("a play here that fails is reported", async () => {
   expect(logAndCaptureError).toHaveBeenCalledTimes(1);
 });
 
+// The alert stays up while something else happens: a Play command from another Jellyfin client, another account,
+// a SyncPlay group joined. Its Play here would then replace what plays (the group's queue for every member).
+test.each([
+  ["a later play was chosen", () => choosePlay()],
+  [
+    "another account signed in",
+    () => getDefaultStore().set(userAtom, { Id: "user-2" } as never),
+  ],
+])(
+  "play here plays nothing once %s with the alert up",
+  async (_label, change) => {
+    await render(<CastFailureNotice />);
+    await receiverFailsOn();
+    change();
+
+    await act(async () => alertButtons()[1].onPress?.());
+
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  },
+);
+
+test("play here plays nothing once a SyncPlay group was joined with the alert up", async () => {
+  const screen = await render(<CastFailureNotice />);
+  await receiverFailsOn();
+  mockSyncPlayEnabled = true;
+  await screen.rerender(<CastFailureNotice />);
+
+  await act(async () => alertButtons()[1].onPress?.());
+
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
 // Played here or elsewhere since the load: the receiver's failure is old news, and its alert would cover the player.
 test("says nothing once a later play was chosen", async () => {
   await render(<CastFailureNotice />);
