@@ -1077,6 +1077,8 @@ class NativePlayerSession(
         val activity = hostActivity
         val teardownAction = {
             viewModel.willTeardown()
+            // As in dismiss(): the sheet the player opened goes with it.
+            OutputPickerPresenter.dismissPlayerSheet()
             backCallback?.remove()
             backCallback = null
             overlayContainer?.let { container ->
