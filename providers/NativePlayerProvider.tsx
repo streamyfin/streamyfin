@@ -2881,8 +2881,12 @@ const NativePlayerProviderInner: React.FC<{
             });
             switch (step.kind) {
               case "dismiss":
-                void dismissNativePlayer();
-                void showExpandedControls();
+                // Wait for the dismissal animation before presenting the Cast controls (iOS drops a presentation over a dismissing VC).
+                void dismissNativePlayer()
+                  .catch(() => {})
+                  .then(() => {
+                    void showExpandedControls();
+                  });
                 return;
               case "notice":
                 void nativePlayerShowNotice(step.message);
