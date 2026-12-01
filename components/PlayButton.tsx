@@ -1,18 +1,9 @@
-import { useActionSheet } from "@expo/react-native-action-sheet";
 import { Feather, Ionicons } from "@expo/vector-icons";
-import { BottomSheetView } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useAtom, useAtomValue } from "jotai";
 import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, TouchableOpacity, View } from "react-native";
-import CastContext, {
-  CastButton,
-  PlayServicesState,
-  useCastDevice,
-  useMediaStatus,
-  useRemoteMediaClient,
-} from "react-native-google-cast";
 import Animated, {
   Easing,
   interpolate,
@@ -23,10 +14,25 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { RECEIVER_LOAD_TIMEOUT_MS } from "@/constants/Cast";
+import { SheetScrollView } from "@/components/common/SheetContent";
+import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
+import {
+  RECEIVER_LOAD_TIMEOUT_MS,
+  RECEIVER_UNCAPPED_BITRATE,
+} from "@/constants/Cast";
+import { useActionSheet } from "@/hooks/useActionSheet";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
+import {
+  PlayServicesState,
+  playServicesState,
+  showExpandedControls,
+  showPlayServicesErrorDialog,
+  useCastClient,
+  useCastDevice,
+  useCastMediaStatus,
+} from "@/modules/mpv-player/src/cast";
 import { getDownloadedItemById } from "@/providers/Downloads/database";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -34,12 +40,16 @@ import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
 import { useSettings } from "@/utils/atoms/settings";
+import { liveTvBitrateRequest, toBitrateRequest } from "@/utils/bitrate";
 import {
   castToJellyfinReceiver,
   currentReceiverName,
   receiverNameFor,
 } from "@/utils/cast/jellyfinReceiver";
 import { castNotStartedMessage } from "@/utils/cast/receiverLoadErrorMessage";
+import { autoBitrateOn } from "@/utils/cast/remoteQuality";
+import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
+import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
@@ -64,9 +74,9 @@ export const PlayButton: React.FC<Props> = ({
 }: Props) => {
   const isOffline = useOfflineMode();
   const { showActionSheetWithOptions } = useActionSheet();
-  const client = useRemoteMediaClient();
+  const client = useCastClient();
   const castDevice = useCastDevice();
-  const mediaStatus = useMediaStatus();
+  const mediaStatus = useCastMediaStatus();
   const { t } = useTranslation();
   const { showModal, hideModal } = useGlobalModal();
 
@@ -92,12 +102,13 @@ export const PlayButton: React.FC<Props> = ({
     async (positionTicks: number) => {
       if (!item) return;
 
+      const bitrateValue = toBitrateRequest(selectedOptions.bitrate);
       const playRequest: PlayRequest = {
         itemId: item.Id!,
         audioIndex: selectedOptions.audioIndex,
         subtitleIndex: selectedOptions.subtitleIndex,
         mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
-        bitrateValue: selectedOptions.bitrate?.value,
+        bitrateValue,
         offline: isOffline,
         playbackPositionTicks: positionTicks,
       };
@@ -122,9 +133,9 @@ export const PlayButton: React.FC<Props> = ({
 
           switch (selectedIndex) {
             case 0:
-              await CastContext.getPlayServicesState().then(async (state) => {
+              await Promise.resolve(playServicesState()).then(async (state) => {
                 if (state && state !== PlayServicesState.SUCCESS) {
-                  CastContext.showPlayServicesErrorDialog(state);
+                  showPlayServicesErrorDialog(state);
                 } else {
                   // Validate required parameters before casting
                   if (!api) {
@@ -162,16 +173,36 @@ export const PlayButton: React.FC<Props> = ({
                   // built here any more -- the receiver handles all of it.
                   if (!client) return;
                   try {
+                    const userId = user.Id;
+                    const quality = liveTvBitrateRequest(item, bitrateValue);
+                    // Handed over unbuilt: the cast takes its turn now, and a
+                    // cast picked while Auto measures replaces this one.
+                    const session = (async () => ({
+                      api,
+                      userId,
+                      receiverName:
+                        (await currentReceiverName()) ??
+                        receiverNameFor(castDevice),
+                      // The receiver negotiates the stream itself and knows
+                      // no Auto: it is handed the bitrate measured here, and
+                      // its own ceiling for no cap, since a cast that names
+                      // none leaves it on the cap of the one before.
+                      maxBitrate:
+                        (await resolveMaxStreamingBitrate(
+                          api,
+                          quality,
+                          autoBitrateOptions(settings),
+                        ).then((bitrate) =>
+                          // The link measured is the phone's: a Chromecast
+                          // stick freezes on what it would let the server copy.
+                          quality === AUTO_BITRATE_VALUE
+                            ? autoBitrateOn(bitrate, castDevice?.modelName)
+                            : bitrate,
+                        )) ?? RECEIVER_UNCAPPED_BITRATE,
+                    }))();
                     const outcome = await castToJellyfinReceiver(
                       client,
-                      {
-                        api,
-                        userId: user.Id,
-                        receiverName:
-                          (await currentReceiverName()) ??
-                          receiverNameFor(castDevice),
-                        maxBitrate: selectedOptions.bitrate?.value,
-                      },
+                      session,
                       {
                         items: [item],
                         startPositionTicks: positionTicks,
@@ -192,7 +223,7 @@ export const PlayButton: React.FC<Props> = ({
                       // state is already set when reopening current media, so skip it here.
                       !isOpeningCurrentlyPlayingMedia
                     ) {
-                      CastContext.showExpandedControls();
+                      showExpandedControls();
                     }
                   } catch (e) {
                     logAndCaptureError("Chromecast playback failed", e);
@@ -224,6 +255,7 @@ export const PlayButton: React.FC<Props> = ({
       selectedOptions,
       playMedia,
       isOffline,
+      settings,
       t,
     ],
   );
@@ -255,54 +287,46 @@ export const PlayButton: React.FC<Props> = ({
         if (Platform.OS === "android") {
           // Show bottom sheet for Android
           showModal(
-            <BottomSheetView>
-              <View className='px-4 mt-4 mb-12'>
-                <View className='pb-6'>
-                  <Text className='text-2xl font-bold mb-2'>
-                    {t("player.downloaded_file_title")}
-                  </Text>
-                  <Text className='opacity-70 text-base'>
-                    {t("player.downloaded_file_message")}
-                  </Text>
-                </View>
-                <View className='space-y-3'>
-                  <Button
-                    onPress={() => {
-                      hideModal();
-                      void playMedia(
-                        {
-                          itemId: item.Id!,
-                          offline: true,
-                          playbackPositionTicks: positionTicks,
-                        },
-                        { item },
-                      );
-                    }}
-                    color='purple'
-                  >
-                    {Platform.OS === "android"
-                      ? "Play downloaded file"
-                      : t("player.downloaded_file_yes")}
-                  </Button>
-                  <Button
-                    onPress={() => {
-                      hideModal();
-                      handleNormalPlayFlow(positionTicks);
-                    }}
-                    color='white'
-                    variant='border'
-                  >
-                    {Platform.OS === "android"
-                      ? "Stream file"
-                      : t("player.downloaded_file_no")}
-                  </Button>
-                </View>
+            // Scrolls, so a short window still reaches the second button.
+            <SheetScrollView>
+              <View className='pb-6'>
+                <Text className='text-2xl font-bold mb-2'>
+                  {t("player.downloaded_file_title")}
+                </Text>
+                <Text className='opacity-70 text-base'>
+                  {t("player.downloaded_file_message")}
+                </Text>
               </View>
-            </BottomSheetView>,
-            {
-              snapPoints: ["35%"],
-              enablePanDownToClose: true,
-            },
+              <View className='space-y-3'>
+                <Button
+                  onPress={() => {
+                    hideModal();
+                    void playMedia(
+                      {
+                        itemId: item.Id!,
+                        offline: true,
+                        playbackPositionTicks: positionTicks,
+                      },
+                      { item },
+                    );
+                  }}
+                  color='purple'
+                >
+                  {t("player.play_downloaded_file")}
+                </Button>
+                <Button
+                  onPress={() => {
+                    hideModal();
+                    handleNormalPlayFlow(positionTicks);
+                  }}
+                  color='white'
+                  variant='border'
+                >
+                  {t("player.stream_file")}
+                </Button>
+              </View>
+            </SheetScrollView>,
+            { enablePanDownToClose: true },
           );
         } else {
           // Show alert for iOS
@@ -517,9 +541,8 @@ export const PlayButton: React.FC<Props> = ({
             <Ionicons name='play-circle' size={24} />
           </Animated.Text>
           {client && (
-            <Animated.Text style={animatedTextStyle}>
+            <Animated.Text testID='play-button-cast' style={animatedTextStyle}>
               <Feather name='cast' size={22} />
-              <CastButton tintColor='transparent' />
             </Animated.Text>
           )}
           {/* In a group this button plays for everyone in it. Downloads

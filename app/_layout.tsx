@@ -20,6 +20,7 @@ import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
+import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { enableTVMenuKeyInterception } from "@/hooks/useTVBackHandler";
 import i18n from "@/i18n";
 import { DownloadProvider } from "@/providers/DownloadProvider";
@@ -73,7 +74,6 @@ if (Platform.isTV) {
   LogBox.ignoreLogs(["HoverGestureHandler is not supported on tvOS"]);
 }
 
-import * as Sentry from "@sentry/react-native";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
 import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
@@ -85,6 +85,7 @@ import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import {
   applySentryConsent,
   initializeSentryIfConsented,
+  wrapRootIfSentryEnabled,
 } from "@/utils/sentry";
 import { store as jotaiStore, store } from "@/utils/store";
 import "react-native-reanimated";
@@ -223,6 +224,8 @@ function RootLayout() {
       <JotaiProvider store={jotaiStore}>
         <ActionSheetProvider>
           <I18nextProvider i18n={i18n}>
+            {/* Here and not beside it: ActionSheetProvider takes one child. */}
+            <ActionSheetInsets />
             <Layout />
           </I18nextProvider>
         </ActionSheetProvider>
@@ -231,8 +234,9 @@ function RootLayout() {
   );
 }
 
-// Sentry.wrap is inert while the SDK is not initialized (crash reporting off).
-export default Sentry.wrap(RootLayout);
+// The profiler only mounts where a Sentry client can exist — an ordinary dev
+// build never initializes one, and wrap would only warn about it there.
+export default wrapRootIfSentryEnabled(RootLayout);
 
 // Render-phase crashes anywhere in the tree get a retry screen instead of a
 // blank app, and the error reaches Sentry with its component stack.

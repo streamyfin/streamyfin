@@ -27,14 +27,10 @@ jest.mock("@/providers/JellyfinProvider", () => ({
   ...jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
   cacheVersionAtom: jest.requireActual("jotai").atom(0),
 }));
-jest.mock("@/hooks/useNetworkStatus", () => ({
-  useNetworkStatus: () => ({
-    isConnected: true,
-    serverConnected: true,
-    loading: false,
-    retryCheck: () => {},
-  }),
-}));
+jest.mock(
+  "@/hooks/useNetworkStatus",
+  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
+);
 jest.mock("@/components/common/TouchableItemRouter", () => ({
   getItemNavigation: () => "/items/page",
 }));
@@ -78,7 +74,11 @@ const items = (prefix: string, type: "Movie" | "Episode"): BaseItemDto[] =>
     Name: `${prefix} ${index}`,
     Type: type,
     SeriesName: type === "Episode" ? `${prefix} series ${index}` : undefined,
-    ImageTags: { Primary: `tag-${prefix}-${index}` },
+    // Web: 3 (a wide card of a movie falls to its Backdrop without a Thumb)
+    ImageTags: {
+      Primary: `tag-${prefix}-${index}`,
+      Thumb: `tag-own-thumb-${prefix}-${index}`,
+    },
     BackdropImageTags: [`backdrop-${prefix}-${index}`],
     UserData: { Key: "", PlayedPercentage: 40 },
   }));

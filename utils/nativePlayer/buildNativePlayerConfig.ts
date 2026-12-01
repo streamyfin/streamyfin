@@ -8,7 +8,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { OrientationLock as OrientationLockType } from "expo-screen-orientation";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
-import { BITRATES } from "@/components/BitrateSelector";
+import type { Bitrate } from "@/constants/Playback";
 import type {
   NativePlayerConfig,
   NativePlayerStrings,
@@ -24,12 +24,22 @@ import type { DownloadedItem } from "@/providers/Downloads/types";
 import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
+  type BitrateRequest,
+  liveTvBitrateRequest,
+  PLAYBACK_BITRATES,
+  toBitrateRequest,
+  toNativeQualityIndex,
+  withDefaultBitrate,
+} from "@/utils/bitrate";
+import {
   getJellyfinHeaders,
   getJellyfinHeadersForUrl,
   hasHeaders,
 } from "@/utils/customHeaders";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import {
   getPlayMethod,
@@ -58,7 +68,7 @@ import {
 } from "@/utils/subtitles/trackMenu";
 import { ticksToSeconds } from "@/utils/time";
 import { getTrickplayInfo, trickplaySheetUrl } from "@/utils/trickplay";
-import { prefetchExternalSubtitles } from "./externalSubtitles";
+import { linkCachedSubtitleDeliveryUrls } from "./externalSubtitles";
 import type { PlayRequest } from "./playRequest";
 import { resolveTrackIndexes } from "./resolveTrackIndexes";
 
@@ -79,11 +89,29 @@ export interface NativePlayerSessionSeed {
   downloadedItem: DownloadedItem | null;
   stream: NativePlayerStreamSeed;
   mediaSourceId?: string;
-  bitrateValue?: number;
+  /**
+   * Kept as Auto, which the next item measures again once the detection is
+   * old enough.
+   */
+  bitrateValue: BitrateRequest;
+  /**
+   * The cap the stream was asked at, Auto's measure included; none for Max
+   * or offline. A re-negotiation of the same item at the same quality reuses
+   * it.
+   */
+  maxStreamingBitrate?: number;
   audioIndex?: number;
   subtitleIndex: number;
   startTicks: number;
   playMethod: PlayMethod;
+  /**
+   * ExoPlayer sidecars the config could not deliver, stream index → remote
+   * URL (empty for mpv and offline). The coordinator fetches them after the
+   * player is up and side-loads each into the running session; a retry after
+   * a miss needs the URL, which the config has stripped from the stream by
+   * then.
+   */
+  subtitleDelivery: { remoteUrls: Record<number, string> };
 }
 
 /** Localized labels for the native UI, built once per present. */
@@ -297,8 +325,10 @@ export const buildTrackMenus = (options: {
   offLabel: string;
   /** Localized tag for the original-language audio track. */
   originalLabel: string;
-  /** Current max streaming bitrate (undefined = Max). */
-  bitrateValue?: number;
+  /** The localized name of a quality (`bitrateLabel`). */
+  qualityLabel: (bitrate: Bitrate) => string;
+  /** The quality the stream plays at, marked in the quality menu. */
+  bitrateValue: BitrateRequest;
   /** Client-side downloaded sidecar subtitle, listed after the server tracks. */
   localSubtitle?: { label: string; selected: boolean };
 }): NativePlayerTrackMenus => {
@@ -347,12 +377,15 @@ export const buildTrackMenus = (options: {
   // always re-negotiates the stream, so every entry is requiresReload.
   const qualityItems: NativePlayerTrackMenuItem[] = options.offline
     ? []
-    : BITRATES.map((bitrate) => ({
-        label: bitrate.key,
-        jellyfinIndex: bitrate.value ?? -1,
-        selected: (bitrate.value ?? -1) === (options.bitrateValue ?? -1),
-        requiresReload: true,
-      }));
+    : PLAYBACK_BITRATES.map((bitrate) => {
+        const index = toNativeQualityIndex(toBitrateRequest(bitrate));
+        return {
+          label: options.qualityLabel(bitrate),
+          jellyfinIndex: index,
+          selected: index === toNativeQualityIndex(options.bitrateValue),
+          requiresReload: true,
+        };
+      });
 
   return { subtitles: subtitleItems, audio: audioItems, quality: qualityItems };
 };
@@ -370,7 +403,10 @@ const buildMetadata = (item: BaseItemDto, api: Api | null) => {
     subtitle = String(item.ProductionYear);
   }
 
-  const artworkUri = getPrimaryImageUrl({ api, item, quality: 90, width: 500 });
+  const artworkUri = getItemImageUrl(api, item, "primary", {
+    width: 500,
+    pixels: true,
+  });
 
   return {
     itemId: item.Id ?? undefined,
@@ -402,8 +438,21 @@ export async function buildNativePlayerConfig(params: {
    * track labels are finished in JS, the native chrome never composes them.
    */
   originalLabel: string;
+  /** The name of a quality, finished in JS for the same reason. */
+  qualityLabel: (bitrate: Bitrate) => string;
   /** Skip the item refetch when the caller already has it (episode switch). */
   item?: BaseItemDto;
+  /**
+   * The cap of a re-negotiation of the same item at the same quality (a
+   * track change): the stream it replaces was asked at it, and measuring Auto
+   * again while that stream still downloads would measure what it leaves.
+   */
+  maxStreamingBitrate?: { value: number | undefined };
+  /**
+   * Another stream still plays over the link, a swap's outgoing one: Auto
+   * keeps the measure before rather than measure what that stream leaves.
+   */
+  linkInUse?: boolean;
 }): Promise<{
   config: NativePlayerConfig;
   seed: NativePlayerSessionSeed;
@@ -445,7 +494,13 @@ export async function buildNativePlayerConfig(params: {
       mediaSourceId: req.mediaSourceId,
     },
   });
-  const bitrateValue = req.bitrateValue ?? BITRATES[0].value;
+  // A request that names no quality (a Play command from another client, a
+  // Top Shelf tile, a SyncPlay group) plays at the default one, but for Live
+  // TV, which plays uncapped.
+  const bitrateValue = withDefaultBitrate(
+    liveTvBitrateRequest(item, req.bitrateValue),
+    settings.defaultBitrate,
+  );
   // The decoding engine — device profile and config must agree on it (see
   // getActivePlayerType).
   const engine = getActivePlayerType(settings);
@@ -453,6 +508,10 @@ export async function buildNativePlayerConfig(params: {
   // 2. Stream (offline: local file; online: PlaybackInfo negotiation with the
   // mpv device profile — the native player renders through the MPV engine)
   let stream: NativePlayerStreamSeed;
+  // ExoPlayer sidecars the config could not deliver from the cache, index →
+  // remote URL. Empty for mpv, which fetches its own sidecars, and offline.
+  let subtitleRemoteUrls: Record<number, string> = {};
+  let maxStreamingBitrate: number | undefined;
   if (offline && downloadedItem) {
     stream = {
       url: downloadedItem.videoFilePath,
@@ -461,13 +520,21 @@ export async function buildNativePlayerConfig(params: {
     };
   } else {
     if (!api || !userId) return null;
+    maxStreamingBitrate = params.maxStreamingBitrate
+      ? params.maxStreamingBitrate.value
+      : await resolveMaxStreamingBitrate(
+          api,
+          bitrateValue,
+          autoBitrateOptions(settings),
+          { linkInUse: params.linkInUse === true },
+        );
     const res = await getStreamUrl({
       api,
       item,
       startTimeTicks: startTicks,
       userId,
       audioStreamIndex: audioIndex,
-      maxStreamingBitrate: bitrateValue,
+      maxStreamingBitrate,
       mediaSourceId: req.mediaSourceId,
       subtitleStreamIndex: subtitleIndex,
       deviceProfile: generateDeviceProfile({
@@ -483,25 +550,28 @@ export async function buildNativePlayerConfig(params: {
       requiredHttpHeaders: res.requiredHttpHeaders,
     };
 
-    // ExoPlayer only: prefetch the sidecar subtitles onto disk and point their
-    // DeliveryUrl at the local files before the config is built. A sidecar
-    // Exo fetches itself over a slow path wedges its pipeline, observed as a
-    // minutes-long next-episode stall behind a reverse proxy. mpv opens each
-    // sidecar on a thread of its own with its core unlocked (sub-add), so a
-    // slow one delays only that track: it keeps fetching them itself and
-    // starts without this wait. Budgeted, the session's subtitle first.
+    // ExoPlayer only: a sidecar it fetches itself over a slow path wedges its
+    // pipeline, observed as a minutes-long next-episode stall behind a reverse
+    // proxy. Link the sidecars already in the cache (the next-episode warm's
+    // carry) synchronously, strip every remote URL so none can reach the
+    // engine, and hand the rest to the coordinator as a background plan — it
+    // fetches after the player is up and side-loads each into the running
+    // session. This used to run the whole prefetch inline, which put up to the
+    // entire budget between the play tap and the player appearing. mpv opens
+    // each sidecar on a thread of its own with its core unlocked (sub-add), so
+    // a slow one delays only that track: it keeps fetching them itself and
+    // needs none of this.
     if (engine === "exoplayer") {
       try {
-        await prefetchExternalSubtitles({
+        subtitleRemoteUrls = linkCachedSubtitleDeliveryUrls({
           mediaSource: res.mediaSource,
           item,
           api,
-          preferredIndex: subtitleIndex,
         });
       } catch (error) {
         // Subtitles are optional: an unexpected failure here plays the stream
-        // with whatever URLs the sidecars have, rather than not at all.
-        logAndCaptureError("NativePlayer subtitle prefetch failed", error, {
+        // without sidecars, rather than not at all.
+        logAndCaptureError("NativePlayer subtitle linking failed", error, {
           itemId: item.Id,
         });
       }
@@ -591,6 +661,12 @@ export async function buildNativePlayerConfig(params: {
     // Same source of truth as the device profile above: the engine the
     // chrome must decode with. Ignored by iOS's mpv-only chrome.
     engine,
+    // MPV-only, like cacheConfig, and Android-only, like the setting: the
+    // driver mpv renders through there.
+    voDriver:
+      Platform.OS === "android" && engine === "mpv"
+        ? settings.mpvVoDriver
+        : undefined,
     metadata: buildMetadata(item, api),
     // Episode-list and next-episode thumbnails are fetched natively, so they
     // need the headers as well. Offline URLs are local and match nothing.
@@ -619,6 +695,7 @@ export async function buildNativePlayerConfig(params: {
       downloadedItem,
       offLabel: strings.off ?? "None",
       originalLabel: params.originalLabel,
+      qualityLabel: params.qualityLabel,
       bitrateValue,
     }),
     subtitleStyle: {
@@ -653,6 +730,12 @@ export async function buildNativePlayerConfig(params: {
       showVolumeSlider: !Platform.isTV && !settings.hideVolumeSlider,
       showBrightnessSlider: !Platform.isTV && !settings.hideBrightnessSlider,
       // Touch gestures — no equivalent on the Siri remote.
+      horizontalSwipeSeekEnabled:
+        !Platform.isTV && settings.enableHorizontalSwipeSkip !== false,
+      brightnessSwipeEnabled:
+        !Platform.isTV && settings.enableLeftSideBrightnessSwipe !== false,
+      volumeSwipeEnabled:
+        !Platform.isTV && settings.enableRightSideVolumeSwipe !== false,
       holdToSpeedEnabled: !Platform.isTV && settings.enableHoldToSpeed,
       holdToSpeedRate: settings.holdToSpeedRate,
       pinchToZoomEnabled: !Platform.isTV && settings.enablePinchToZoom,
@@ -684,10 +767,12 @@ export async function buildNativePlayerConfig(params: {
       stream,
       mediaSourceId: req.mediaSourceId ?? mediaSource.Id ?? undefined,
       bitrateValue,
+      maxStreamingBitrate,
       audioIndex,
       subtitleIndex,
       startTicks,
       playMethod,
+      subtitleDelivery: { remoteUrls: subtitleRemoteUrls },
     },
   };
 }

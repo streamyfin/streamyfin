@@ -1,3 +1,5 @@
+import { MAX_BITRATE_KEY } from "@/constants/Bitrate";
+
 /**
  * Heartbeat cadence, in ms, for the periodic playback progress report. The
  * players tick once a second, but the server only needs the position often
@@ -48,6 +50,37 @@ export const NEXT_EPISODE_COUNTDOWN_MS = 10_000;
 export const PLAYBACK_REPORT_TIMEOUT_MS = 15_000;
 
 /**
+ * How many times a Live TV stream's close goes out, and the wait before the
+ * first retry, in ms, doubled before each later one. Jellyfin shares a
+ * channel's stream between sessions and counts one reference per negotiation;
+ * every close it handles takes one off. So a close is only sent again when no
+ * answer came back, when it most likely never reached the server: one the
+ * server answered, even with an error, took a reference off already.
+ */
+export const LIVE_STREAM_CLOSE_ATTEMPTS = 3;
+export const LIVE_STREAM_CLOSE_RETRY_DELAY_MS = 2_000;
+
+export type Bitrate = {
+  key: string;
+  value: number | undefined;
+};
+
+/**
+ * The streaming caps, highest first: what a download is made at, and what
+ * the pickers of this device offer after Auto (`PLAYBACK_BITRATES`). Max caps
+ * nothing.
+ */
+export const BITRATES: Bitrate[] = [
+  { key: MAX_BITRATE_KEY, value: undefined },
+  { key: "8 Mb/s", value: 8_000_000 },
+  { key: "4 Mb/s", value: 4_000_000 },
+  { key: "2 Mb/s", value: 2_000_000 },
+  { key: "1 Mb/s", value: 1_000_000 },
+  { key: "500 Kb/s", value: 500_000 },
+  { key: "250 Kb/s", value: 250_000 },
+];
+
+/**
  * How long, in ms, a volume step a server sent keeps being the starting point
  * of the next one. A step sets the system volume asynchronously: a second one
  * that read the volume meanwhile would find the old value and add nothing.
@@ -76,24 +109,23 @@ export const NATIVE_PLAYER_CLOSE_WAIT_MS = 2_000;
 export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
 
 /**
- * How long the native player may spend fetching an item's sidecar subtitles
- * onto disk before starting playback, in ms, and the cap for one subtitle.
- * A subtitle the engine fetches itself wedges the whole pipeline on a slow
- * path (ExoPlayer #8566), so the player prefetches them; these bound how long
- * that may delay the start and stop one dead sidecar starving the rest. The
- * session's subtitle keeps its remote URL when it misses the budget; any other
- * one is left out until picked, which renegotiates the stream.
- */
-export const SUBTITLE_PREFETCH_BUDGET_MS = 6_000;
-export const SUBTITLE_PREFETCH_PER_SUBTITLE_MS = 3_000;
-
-/**
  * Where the subtitle prefetch keeps its files under Paths.cache (emptied for
  * every new player), and how long after a cancelled transfer its staging file
  * is swept once more.
  */
 export const SUBTITLE_PREFETCH_CACHE_DIR = "subtitles";
 export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
+
+/**
+ * Budgets, in ms, for background sidecar subtitle downloads. The total budget
+ * bounds the next-episode warm's run. The per-subtitle cap bounds each
+ * download in the warm and in the coordinator's post-start delivery, stopping
+ * one dead sidecar from starving the rest. Nothing on the path from play tap
+ * to first frame waits on either, so both can stay generous for first-time
+ * server-side subtitle extraction.
+ */
+export const SUBTITLE_BACKGROUND_BUDGET_MS = 20_000;
+export const SUBTITLE_BACKGROUND_PER_SUBTITLE_MS = 10_000;
 
 /**
  * The query families that show watch progress, refetched after the server's

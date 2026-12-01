@@ -5,50 +5,11 @@ import CoreMedia
 import MediaPlayer
 import UIKit
 
-/// Delegate mirroring `MPVLayerRendererDelegate` granularity so the two hosts
-/// (`MpvPlayerView` for the RN-embedded player, `NativePlayerViewController`
-/// for the presented native player) can map callbacks 1:1 onto their own
-/// event surfaces without any payload translation. All callbacks arrive on
-/// the main thread.
-protocol MPVPlayerEngineDelegate: AnyObject {
-	func engine(_ engine: MPVPlayerEngine, didLoad config: VideoLoadConfig)
-	func engine(_ engine: MPVPlayerEngine, didUpdateProgress position: Double, duration: Double, cacheSeconds: Double)
-	func engine(_ engine: MPVPlayerEngine, didChangePause isPaused: Bool)
-	func engine(_ engine: MPVPlayerEngine, didChangeLoading isLoading: Bool)
-	func engine(_ engine: MPVPlayerEngine, didBecomeReadyToSeek ready: Bool)
-	func engine(_ engine: MPVPlayerEngine, didBecomeTracksReady ready: Bool)
-	func engine(_ engine: MPVPlayerEngine, didChangePictureInPicture isActive: Bool)
-	func engine(_ engine: MPVPlayerEngine, didFailWithError message: String)
-	func engine(_ engine: MPVPlayerEngine, didDetectHDRMode mode: HDRMode, fps: Double)
-	func engineDidReachEnd(_ engine: MPVPlayerEngine)
-	/// Seeks the engine receives from the system — lock screen, Control
-	/// Center, PiP. A host that keeps its own position bookkeeping performs
-	/// the seek itself so it is treated like every other seek; the engine only
-	/// forwards the request.
-	func engine(_ engine: MPVPlayerEngine, requestsSeekTo position: Double)
-	func engine(_ engine: MPVPlayerEngine, requestsSeekBy offset: Double)
-	func engine(_ engine: MPVPlayerEngine, requestsPlaying playing: Bool)
-}
-
-/// Hosts without position bookkeeping of their own let the engine seek.
-extension MPVPlayerEngineDelegate {
-	func engine(_ engine: MPVPlayerEngine, requestsPlaying playing: Bool) {
-		if playing { engine.play() } else { engine.pause() }
-	}
-	func engine(_ engine: MPVPlayerEngine, requestsSeekTo position: Double) {
-		engine.seekTo(position: position)
-	}
-
-	func engine(_ engine: MPVPlayerEngine, requestsSeekBy offset: Double) {
-		engine.seekBy(offset: offset)
-	}
-}
-
 /// Non-UI playback engine: owns the display layer, the libmpv renderer, PiP,
 /// Now Playing and the audio session. Hosts are responsible only for putting
 /// `displayLayer` into a layer tree and keeping its frame updated.
-final class MPVPlayerEngine: NSObject {
-	weak var delegate: MPVPlayerEngineDelegate?
+final class MPVPlayerEngine: NSObject, PlayerEngine {
+	weak var delegate: PlayerEngineDelegate?
 
 	/// Hosts add this to their layer tree and update its frame on layout.
 	let displayLayer = AVSampleBufferDisplayLayer()
@@ -68,6 +29,19 @@ final class MPVPlayerEngine: NSObject {
 	private(set) var intendedPlayState: Bool = false
 	private var _isZoomedToFill: Bool = false
 	private var isShutDown = false
+	/// Off for a view that only shows a clip (the subtitle preview): it takes
+	/// no audio session, so the user's music keeps playing, and offers no lock
+	/// screen controls and no automatic picture in picture. The presented
+	/// player keeps it on.
+	var backgroundPlayback = true {
+		didSet {
+			guard backgroundPlayback != oldValue else { return }
+			applyBackgroundPlayback()
+		}
+	}
+	/// Set once this engine took the shared audio session or the remote
+	/// commands: an engine that never did leaves them alone when it closes.
+	private var tookMediaSession = false
 	// Outside the iOS block below: the PiP delegate that sets these compiles
 	// on tvOS too, where it is never called.
 	/// True while the delegate hears that PiP stopped, when the user asked to
@@ -159,7 +133,24 @@ final class MPVPlayerEngine: NSObject {
 	/// would take the session back with no player left to give it up.
 	private func activateAudioSession(completion: (() -> Void)? = nil) {
 		guard !isShutDown else { return }
+		guard backgroundPlayback else {
+			completion?()
+			return
+		}
+		tookMediaSession = true
 		audioSession.activate(completion: completion)
+	}
+
+	private func applyBackgroundPlayback() {
+		setPictureInPictureAutoStartEnabled(backgroundPlayback)
+		if backgroundPlayback {
+			guard currentURL != nil else { return }
+			if intendedPlayState { activateAudioSession() }
+			setupRemoteCommands()
+			syncNowPlaying(isPlaying: intendedPlayState)
+		} else if tookMediaSession {
+			clearNowPlayingInfo()
+		}
 	}
 
 	@objc private func handleAudioSessionInterruption(_ notification: Notification) {
@@ -193,6 +184,8 @@ final class MPVPlayerEngine: NSObject {
 	}
 
 	private func setupRemoteCommands() {
+		guard backgroundPlayback else { return }
+		tookMediaSession = true
 		nowPlayingManager.setupRemoteCommands(
 			playHandler: { [weak self] in self?.requestPlaying(true) },
 			pauseHandler: { [weak self] in self?.requestPlaying(false) },
@@ -209,6 +202,7 @@ final class MPVPlayerEngine: NSObject {
 	// MARK: - Now Playing Info
 
 	func setNowPlayingMetadata(_ metadata: [String: String], artworkHeaders: [String: String]? = nil) {
+		guard backgroundPlayback else { return }
 		print("[MPV] setNowPlayingMetadata: \(metadata["title"] ?? "nil")")
 		nowPlayingManager.setMetadata(
 			title: metadata["title"],
@@ -226,6 +220,7 @@ final class MPVPlayerEngine: NSObject {
 
 	/// Single location for Now Playing updates
 	private func syncNowPlaying(isPlaying: Bool) {
+		guard backgroundPlayback else { return }
 		print("[MPV] syncNowPlaying: pos=\(Int(cachedPosition))s, dur=\(Int(cachedDuration))s, playing=\(isPlaying)")
 		nowPlayingManager.updatePlayback(position: cachedPosition, duration: cachedDuration, isPlaying: isPlaying)
 	}
@@ -247,7 +242,7 @@ final class MPVPlayerEngine: NSObject {
 		#if os(iOS)
 		hasRenderedFirstFrame = false
 		#endif
-		setPictureInPictureAutoStartEnabled(true)
+		setPictureInPictureAutoStartEnabled(backgroundPlayback)
 
 		let preset = PlayerPreset(
 			id: .sdrRec709,
@@ -385,8 +380,10 @@ final class MPVPlayerEngine: NSObject {
 		pipController = nil
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
-		clearNowPlayingInfo()
-		audioSession.tearDown()
+		if tookMediaSession {
+			clearNowPlayingInfo()
+			audioSession.tearDown()
+		}
 		NotificationCenter.default.removeObserver(self)
 	}
 
@@ -463,6 +460,12 @@ final class MPVPlayerEngine: NSObject {
 
 	func getDuration() -> Double {
 		return cachedDuration
+	}
+
+	/// The skip buttons of the lock screen and Control Center: the player's own
+	/// skip times rather than a fixed 15 seconds.
+	func setSkipIntervals(forward: Double, backward: Double) {
+		nowPlayingManager.setSkipIntervals(forward: forward, backward: backward)
 	}
 
 	// MARK: - Picture in Picture

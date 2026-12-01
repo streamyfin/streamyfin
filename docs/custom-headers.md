@@ -68,6 +68,7 @@ them.
 | Images | `<Image>` from `components/common/ServerImage` (it carries expo-image's statics, so it is the only import a screen needs) and `getItemImage`, whose source wins when it already resolved them |
 | Image prefetch | `prefetchServerImage` |
 | Video playback | `MpvVideoSource.headers` in `direct-player` |
+| Auto quality speed tests | `detectBitrate` (`utils/jellyfin/bitrateTest.ts`), which times the body with `expo/fetch` |
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)` |
 | Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
@@ -108,3 +109,7 @@ them.
   waiting in the native queue is cancelled and re-queued with its headers. A
   transfer that native already restarted keeps the request URLSession stored
   for it, so it is unaffected.
+- **The system browser sends none.** *Log in with SSO / Passkey* opens
+  Jellyfin Web in it, so behind a gateway that needs headers Quick Connect
+  starts but the page answers `403`. Log in with a password there, or enter the
+  Quick Connect code on a device that is already signed in.

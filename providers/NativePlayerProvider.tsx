@@ -6,7 +6,6 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import {
   getLibraryApi,
-  getMediaInfoApi,
   getSessionApi,
   getShowApi,
 } from "@jellyfin/sdk/lib/utils/api";
@@ -30,10 +29,17 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import {
+  ADAPTIVE_CACHE_TARGET_SECONDS,
+  ADAPTIVE_STALL_CHECK_MS,
+  AUTO_BITRATE_VALUE,
+  AUTO_STREAM_CACHED_TO_END_SLACK_SECONDS,
+} from "@/constants/Bitrate";
+import {
   NATIVE_PLAYER_CLOSE_POLL_MS,
   NATIVE_PLAYER_CLOSE_WAIT_MS,
   NEXT_EPISODE_COUNTDOWN_MS,
   PROGRESS_REPORT_INTERVAL,
+  SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
 } from "@/constants/Playback";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useOrientation } from "@/hooks/useOrientation";
@@ -87,12 +93,18 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
+  type AdaptiveAction,
+  AdaptiveAuto,
+  streamBitrateOf,
+} from "@/utils/adaptiveAuto";
+import {
   getActivePlayerType,
   isNativeChromeActive,
   isNativePlayerSupported,
   isNativePlayerSupportedAndroidTV,
   isNativePlayerSupportedTV,
   type SegmentSkipMode,
+  type Settings,
   useSettings,
 } from "@/utils/atoms/settings";
 import {
@@ -102,10 +114,18 @@ import {
   resolveAutoSubtitleAction,
 } from "@/utils/autoSubtitleOnMute";
 import {
+  type BitrateRequest,
+  bitrateLabel,
+  fromNativeQualityIndex,
+} from "@/utils/bitrate";
+import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
+import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
+import {
   getAdjacentStartTicks,
   getDefaultPlaySettings,
 } from "@/utils/jellyfin/getDefaultPlaySettings";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { subtitleSearchErrorMessage } from "@/utils/jellyfin/subtitleSearchAccess";
 import {
@@ -126,7 +146,10 @@ import {
   buildTrackMenus,
   type NativePlayerSessionSeed,
 } from "@/utils/nativePlayer/buildNativePlayerConfig";
-import { clearSubtitlePrefetchCache } from "@/utils/nativePlayer/externalSubtitles";
+import {
+  clearSubtitlePrefetchCache,
+  fetchExternalSubtitle,
+} from "@/utils/nativePlayer/externalSubtitles";
 import { parseRemotePlayCommand } from "@/utils/nativePlayer/parseRemotePlayCommand";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
 import {
@@ -179,6 +202,10 @@ const NEXT_EPISODE_COUNTDOWN_SECONDS = NEXT_EPISODE_COUNTDOWN_MS / 1000;
 interface NativeSession extends NativePlayerSessionSeed {
   isReady: boolean;
   isBuffering: boolean;
+  /** Auto adapting the stream it asked for; none for a quality the user picked. */
+  adaptive?: AdaptiveAuto;
+  /** Looks at a stall while it lasts: the player sends nothing meanwhile. */
+  stallWatch?: ReturnType<typeof setInterval>;
   syncPlaylistItemId?: string;
   currentAudioIndex: number | undefined;
   currentSubtitleIndex: number;
@@ -187,6 +214,8 @@ interface NativeSession extends NativePlayerSessionSeed {
   hasPlaybackStarted: boolean;
   /** Dedupe key of the last "stopped" report (sessionId || itemId). */
   reportedStopKey: string | null;
+  /** Set once releaseLiveStream has given this session's reference back. */
+  liveStreamReleased: boolean;
   /**
    * True from session creation until the new stream's onLoad arrives. The
    * engine is swapped in place, so events from the OUTGOING stream can still
@@ -199,6 +228,11 @@ interface NativeSession extends NativePlayerSessionSeed {
    * (resolveTeardownReport).
    */
   awaitingLoad: boolean;
+  /**
+   * The player's cache holds the stream to its end, or the stream ended: it
+   * downloads nothing more, and a swap over it leaves Auto the link.
+   */
+  cachedToEnd: boolean;
   /**
    * Set on the edge where the present/load promise resolved with sessionRef
    * still pointing here: the start report goes out on that edge, and only a
@@ -238,6 +272,26 @@ interface NativeSession extends NativePlayerSessionSeed {
   autoSubtitle: AutoSubtitleState;
   /** Mute value the policy last acted on; mirror of the JS hook's wasMutedRef. */
   autoSubtitleWasMuted: boolean;
+  /**
+   * Sidecar fetches in flight for this session, by Jellyfin stream index:
+   * the background delivery of the config's undelivered externals, plus any
+   * re-pick retries. While an index is here its selection stays instead of
+   * snapping off, and a second delivery request for it dedupes away.
+   */
+  subtitleDeliveryInFlight: number[];
+  /**
+   * Tail of this session's sidecar fetch queue. Jellyfin's first-time
+   * extraction races with itself under concurrent requests and can serve a
+   * corrupted file, so the background loop and a re-pick share one download
+   * at a time; a re-pick queues behind the one running.
+   */
+  subtitleDeliveryTail: Promise<void>;
+  /**
+   * True once onTracksReady has fired for this session. A sidecar fetch that
+   * finishes before then leaves attaching to onTracksReady, because the native
+   * engine drops addSubtitleFile calls that arrive before its load finishes.
+   */
+  subtitleTracksReady: boolean;
 }
 
 interface NativePlayerContextValue {
@@ -248,9 +302,9 @@ interface NativePlayerContextValue {
    * back to the JS route. Resolves true when the request was taken,
    * including when the player was closed while it was in flight: there is
    * nothing to fall back to for an item the user just closed. A request
-   * superseded by a newer one before it took the player resolves false; one
-   * superseded after its load was issued resolves true, since the newer
-   * request owns the player.
+   * overtaken by a newer one (or a Stop) resolves true as well, before or
+   * after it took the player: the newer one owns playback, and a fallback to
+   * the JS route would play under it.
    */
   presentFromRequest: (
     req: PlayRequest,
@@ -347,6 +401,42 @@ const waitForClosingNativePlayer = async () => {
       setTimeout(resolve, NATIVE_PLAYER_CLOSE_POLL_MS),
     );
   }
+};
+
+/**
+ * Auto adapting a stream it asked for, the one carried over a swap of the
+ * same item or a new one, told the stream starts. None for a quality the
+ * user picked, offline, in a SyncPlay group, whose members a swap would
+ * hold, or with the setting off.
+ */
+const adaptiveAutoFor = (
+  seed: NativePlayerSessionSeed,
+  settings: Settings,
+  carried: AdaptiveAuto | undefined,
+  syncPlay: boolean,
+): AdaptiveAuto | undefined => {
+  if (
+    seed.offline ||
+    syncPlay ||
+    seed.bitrateValue !== AUTO_BITRATE_VALUE ||
+    settings.autoBitrateAdapt === false
+  ) {
+    return undefined;
+  }
+  const adaptive =
+    carried ??
+    new AdaptiveAuto({
+      ceiling: seed.maxStreamingBitrate,
+      ratio: autoBitrateOptions(settings).ratio,
+    });
+  adaptive.startStream({
+    now: Date.now(),
+    cap: seed.maxStreamingBitrate,
+    streamBitrate: streamBitrateOf(seed.playMethod, seed.stream.mediaSource),
+    mediaBitrate: seed.stream.mediaSource.Bitrate ?? undefined,
+    cacheTarget: settings.mpvCacheSeconds ?? ADAPTIVE_CACHE_TARGET_SECONDS,
+  });
+  return adaptive;
 };
 
 export const NativePlayerProvider: React.FC<{
@@ -456,6 +546,14 @@ const NativePlayerProviderInner: React.FC<{
   }, [syncIds, syncPlay.resolveVideos]);
 
   const sessionRef = useRef<NativeSession | null>(null);
+  // A measure can end after the provider is gone, its session still in the ref.
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   const reportQueue = useRef(new NativePlaybackReportQueue()).current;
   // Monotonic id per beginSession call: the config build awaits a PlaybackInfo
   // round trip, so overlapping play requests (double-fired next-episode, WS
@@ -706,13 +804,22 @@ const NativePlayerProviderInner: React.FC<{
   );
 
   const releaseLiveStream = useCallback(
-    (session: Pick<NativeSession, "stream" | "offline">) => {
+    (
+      session: Pick<NativeSession, "stream" | "offline"> & {
+        liveStreamReleased?: boolean;
+      },
+    ) => {
       const liveStreamId = session.stream.mediaSource?.LiveStreamId;
       const currentApi = apiRef.current;
       if (!liveStreamId || !currentApi || session.offline) return;
-      getMediaInfoApi(currentApi)
-        .closeLiveStream({ liveStreamId })
-        .catch(() => {});
+      // Once per negotiation: a swap, its failure path and the teardown can
+      // all reach here for the same session, and the server counts one
+      // reference per negotiation on a stream it shares between sessions.
+      // A close that got no answer is retried inside closeLiveStream; one the
+      // server answered is never sent again, even when it failed.
+      if (session.liveStreamReleased) return;
+      session.liveStreamReleased = true;
+      closeLiveStream(currentApi, liveStreamId).catch(() => {});
     },
     [],
   );
@@ -735,8 +842,10 @@ const NativePlayerProviderInner: React.FC<{
         MediaSourceId: session.mediaSourceId,
         PositionTicks: positionTicks ?? msToTicks(session.positionMs),
         PlaySessionId: session.stream.sessionId || undefined,
-        // Required to release the server-side live stream's tuner slot.
-        LiveStreamId: session.stream.mediaSource?.LiveStreamId ?? undefined,
+        // No LiveStreamId: releaseLiveStream gives the session's reference
+        // back after every stop report. Named here, the stream is released
+        // a second time, and a channel's stream is shared, so that cuts it
+        // from under another device on the channel, or a swap's new stream.
       };
       const playstate = getSessionApi(currentApi);
       try {
@@ -836,12 +945,12 @@ const NativePlayerProviderInner: React.FC<{
     (session: NativeSession, next: BaseItemDto): NativePlayerNextEpisode => {
       const currentSettings = settingsRef.current;
       const autoplayWanted = currentSettings?.autoPlayNextEpisode ?? false;
-      // The swap's inline prefetch (buildNativePlayerConfig) blocks the
-      // next-episode load for the whole subtitle budget on a slow path; warm
-      // the files now, while this episode still plays, so the swap finds them
-      // cached. Best effort and once per item.
+      // The swap attaches sidecars already in the cache at config time and
+      // fetches the rest after the player is up; warming now means the next
+      // episode's subtitle shows from its first frame instead of a few seconds
+      // in. Best effort and once per item.
       const api = apiRef.current;
-      // Only ExoPlayer prefetches its sidecars (buildNativePlayerConfig).
+      // Only the ExoPlayer engine uses this cache (mpv fetches its own sidecars).
       if (
         api &&
         !session.offline &&
@@ -870,7 +979,7 @@ const NativePlayerProviderInner: React.FC<{
           mediaSourceId: nextSettings.mediaSource?.Id,
           audioStreamIndex: nextSettings.audioIndex,
           subtitleStreamIndex: nextSettings.subtitleIndex,
-          maxStreamingBitrate: session.bitrateValue,
+          maxStreamingBitrate: session.maxStreamingBitrate,
           deviceProfile: generateDeviceProfile({
             player: getActivePlayerType(currentSettings),
             audioMode: currentSettings?.audioTranscodeMode,
@@ -911,11 +1020,9 @@ const NativePlayerProviderInner: React.FC<{
         title: next.Name ?? "",
         subtitle: [next.SeriesName, epNumber].filter(Boolean).join(" · "),
         imageUrl:
-          getPrimaryImageUrl({
-            api: apiRef.current,
-            item: next,
-            quality: 80,
+          getItemImageUrl(apiRef.current, next, "primary", {
             width: 300,
+            pixels: true,
           }) ?? undefined,
         countdownSeconds: autoplayAllowed ? NEXT_EPISODE_COUNTDOWN_SECONDS : 0,
         // Autoplay would have run but the session is long enough to ask:
@@ -960,11 +1067,9 @@ const NativePlayerProviderInner: React.FC<{
             title: ep.Name ?? "",
             indexNumber: ep.IndexNumber ?? undefined,
             imageUrl:
-              getPrimaryImageUrl({
-                api: apiRef.current,
-                item: ep,
-                quality: 80,
+              getItemImageUrl(apiRef.current, ep, "primary", {
                 width: 300,
+                pixels: true,
               }) ?? undefined,
             progressPercent: ep.UserData?.PlayedPercentage ?? 0,
             isCurrent: ep.Id === item.Id,
@@ -1000,6 +1105,178 @@ const NativePlayerProviderInner: React.FC<{
     syncPlay.enabled,
   ]);
 
+  // MARK: - Track selection
+
+  const applySubtitleSelection = useCallback(
+    async (session: NativeSession, jellyfinIndex: number) => {
+      const subtitleStreams = session.stream.mediaSource.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      );
+      return applyMpvSubtitleSelection(nativePlayerSubtitleFacade, {
+        subtitleStreams,
+        jellyfinSubtitleIndex: jellyfinIndex,
+        getExpectedExternalUrl: (s) =>
+          getExternalSubtitleUrl(s, {
+            offline: session.offline,
+            basePath: apiRef.current?.basePath,
+          }),
+      });
+    },
+    [],
+  );
+
+  const pushTrackMenus = useCallback(
+    (session: NativeSession) => {
+      void updateNativePlayerTrackMenus(
+        buildTrackMenus({
+          mediaSource: session.stream.mediaSource,
+          audioIndex: session.currentAudioIndex,
+          // While the local sidecar is active no server stream (nor "Off")
+          // may show a checkmark — a sidecar index matches no server row.
+          subtitleIndex: session.localSubtitle?.active
+            ? localSubtitleIndex(0)
+            : session.currentSubtitleIndex,
+          offline: session.offline,
+          downloadedItem: session.downloadedItem,
+          offLabel: buildNativePlayerStrings(t).off ?? "None",
+          originalLabel: t("common.original_audio"),
+          qualityLabel: (bitrate) => bitrateLabel(t, bitrate),
+          bitrateValue: session.bitrateValue,
+          localSubtitle: session.localSubtitle
+            ? {
+                label: session.localSubtitle.label,
+                selected: session.localSubtitle.active,
+              }
+            : undefined,
+        }),
+      );
+    },
+    [t],
+  );
+
+  // MARK: - Background sidecar delivery
+
+  /**
+   * Apply the outcome of one sidecar fetch. A landing after tracks are ready
+   * is side-loaded and selected natively without reloading the stream
+   * (`onTracksReady` does not fire again for it); an earlier landing is left
+   * for `onTracksReady` because the engine drops adds before its load finishes.
+   * A miss turns the selection off so the row stays unchecked in the menu for a
+   * later re-pick. A selection the user already moved away from leaves the
+   * cached file in place and changes nothing.
+   */
+  const settleSubtitleDelivery = useCallback(
+    async (
+      session: NativeSession,
+      jellyfinIndex: number,
+      fileUrl: string | null,
+    ) => {
+      if (sessionRef.current !== session) return;
+      if (
+        session.localSubtitle?.active ||
+        session.currentSubtitleIndex !== jellyfinIndex
+      ) {
+        return;
+      }
+      if (fileUrl) {
+        // The engine drops addSubtitleFile before its load enumerates tracks;
+        // DeliveryUrl already points at the cached file so onTracksReady attaches it.
+        if (!session.subtitleTracksReady) return;
+        await nativePlayerAddExternalSubtitle(fileUrl);
+        return;
+      }
+      const target = session.stream.mediaSource.MediaStreams?.find(
+        (s) => s.Index === jellyfinIndex,
+      );
+      if (target?.DeliveryMethod === "External" && !target.DeliveryUrl) {
+        session.currentSubtitleIndex = SUBTITLES_OFF;
+        await applySubtitleSelection(session, SUBTITLES_OFF);
+        pushTrackMenus(session);
+      }
+    },
+    [applySubtitleSelection, pushTrackMenus],
+  );
+
+  /**
+   * Fetch one delivery-plan sidecar and settle it. Deduplicates against an
+   * identical fetch (initial delivery vs re-pick) via the in-flight list, and
+   * serializes behind any other fetch of this session so first-time server
+   * extraction never races with itself. When `retry` is set (the session's own
+   * subtitle), a first failure retries once while that index stays selected.
+   */
+  const deliverOneSubtitle = useCallback(
+    async (
+      session: NativeSession,
+      jellyfinIndex: number,
+      remoteUrl: string,
+      options?: { retry?: boolean },
+    ) => {
+      if (session.subtitleDeliveryInFlight.includes(jellyfinIndex)) return;
+      const sub = session.stream.mediaSource.MediaStreams?.find(
+        (s) => s.Type === "Subtitle" && s.Index === jellyfinIndex,
+      );
+      const api = apiRef.current;
+      if (!sub || !api) return;
+      session.subtitleDeliveryInFlight.push(jellyfinIndex);
+      const attempts = options?.retry ? 2 : 1;
+      const run = session.subtitleDeliveryTail.then(async () => {
+        let fileUrl: string | null = null;
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          // A close or swap while this fetch waited its turn abandons it: the
+          // session it was picked for is gone, so the download would buy
+          // nothing.
+          if (sessionRef.current !== session) return;
+          if (
+            attempt > 0 &&
+            (session.localSubtitle?.active ||
+              session.currentSubtitleIndex !== jellyfinIndex)
+          ) {
+            return;
+          }
+          fileUrl = await fetchExternalSubtitle({
+            sub,
+            item: session.item,
+            api,
+            mediaSourceId: session.stream.mediaSource.Id,
+            url: remoteUrl,
+            timeoutMs: SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
+          });
+          if (fileUrl) break;
+        }
+        if (sessionRef.current !== session) return;
+        await settleSubtitleDelivery(session, jellyfinIndex, fileUrl);
+      });
+      // A failed fetch must not wedge the queue for the rest of the session.
+      session.subtitleDeliveryTail = run.catch(() => undefined);
+      try {
+        await run;
+      } finally {
+        session.subtitleDeliveryInFlight =
+          session.subtitleDeliveryInFlight.filter(
+            (index) => index !== jellyfinIndex,
+          );
+      }
+    },
+    [settleSubtitleDelivery],
+  );
+
+  /**
+   * Fetch only the session's current subtitle after the player is up, with one
+   * retry for slow first-time server extraction. Other plan entries stay in
+   * `subtitleDelivery.remoteUrls` until the user picks them, avoiding extra
+   * server extractions while the video fills its first buffer.
+   */
+  const deliverPendingSubtitles = useCallback(
+    async (session: NativeSession) => {
+      if (sessionRef.current !== session) return;
+      const index = session.currentSubtitleIndex;
+      const remoteUrl = session.subtitleDelivery?.remoteUrls?.[index];
+      if (!remoteUrl) return;
+      await deliverOneSubtitle(session, index, remoteUrl, { retry: true });
+    },
+    [deliverOneSubtitle],
+  );
+
   // MARK: - Present / load
 
   const beginSession = useCallback(
@@ -1011,6 +1288,12 @@ const NativePlayerProviderInner: React.FC<{
         /** The session a swap is for, when the caller holds it. */
         over?: NativeSession;
         isCurrent?: () => boolean;
+        /** The cap of a same-item, same-quality swap, see the builder. */
+        maxStreamingBitrate?: { value: number | undefined };
+        /** Auto adapting the stream this swap replaces. */
+        adaptive?: AdaptiveAuto;
+        /** Asked by Auto, not by the user: not worth holding a SyncPlay group. */
+        byAuto?: boolean;
       },
     ): Promise<boolean> => {
       const currentSettings = settingsRef.current;
@@ -1042,18 +1325,43 @@ const NativePlayerProviderInner: React.FC<{
         getDownloadedItemById: downloadUtils.getDownloadedItemById,
         strings: buildNativePlayerStrings(t),
         originalLabel: t("common.original_audio"),
+        qualityLabel: (bitrate) => bitrateLabel(t, bitrate),
         item: options.item,
+        maxStreamingBitrate: options.maxStreamingBitrate,
+        // The stream on screen goes on downloading while this one is asked,
+        // unless its cache already holds it to the end.
+        linkInUse:
+          !!requestedOver &&
+          !requestedOver.offline &&
+          !requestedOver.cachedToEnd,
       }).catch((error) => {
         logAndCaptureError("NativePlayer config build failed", error, {
           offline: req.offline,
         });
         return null;
       });
-      if (!built) return false;
+      // A newer play took over while this one's stream failed: not a
+      // decline, or its caller would open the JS player under that one.
+      if (!built) {
+        return (
+          token !== playRequestTokenRef.current ||
+          options.isCurrent?.() === false
+        );
+      }
       if (options.isCurrent?.() === false) {
-        // The build may have opened a live stream nothing will play.
+        // The build may have opened a live stream nothing will play. Not a
+        // decline either: the caller moved on.
         releaseLiveStream(built.seed);
-        return false;
+        return true;
+      }
+      if (options.byAuto && syncRef.current.enabled) {
+        // The player joined a SyncPlay group while Auto's stream was being
+        // negotiated: loading it would hold every member. Dropped here, with
+        // the stream on screen and its server session untouched. Auto no
+        // longer waits for it: out of the group, it looks at the stream again.
+        releaseLiveStream(built.seed);
+        options.adaptive?.swapFailed(Date.now());
+        return true;
       }
       if (syncRef.current.enabled && !req.offline) {
         built.config.syncPlay = nativeSyncStateRef.current || undefined;
@@ -1079,7 +1387,9 @@ const NativePlayerProviderInner: React.FC<{
         isPlaying: false,
         hasPlaybackStarted: false,
         reportedStopKey: null,
+        liveStreamReleased: false,
         awaitingLoad: true,
+        cachedToEnd: false,
         committed: false,
         lastProgressReportAt: 0,
         subtitleSearchResults: null,
@@ -1089,6 +1399,9 @@ const NativePlayerProviderInner: React.FC<{
         isMuted: false,
         autoSubtitle: INITIAL_AUTO_SUBTITLE_STATE,
         autoSubtitleWasMuted: false,
+        subtitleDeliveryInFlight: [],
+        subtitleDeliveryTail: Promise.resolve(),
+        subtitleTracksReady: false,
       };
 
       if (
@@ -1097,10 +1410,17 @@ const NativePlayerProviderInner: React.FC<{
       ) {
         // A newer play request started while this stream was negotiating —
         // abandon before touching sessionRef or the native player, and close
-        // the live stream this build just opened on the server.
+        // the live stream this build just opened on the server. Not a
+        // decline: the newer request plays.
         releaseLiveStream(session);
-        return false;
+        return true;
       }
+      session.adaptive = adaptiveAutoFor(
+        built.seed,
+        currentSettings,
+        options.adaptive,
+        syncRef.current.enabled,
+      );
 
       const previous = sessionRef.current;
 
@@ -1178,7 +1498,7 @@ const NativePlayerProviderInner: React.FC<{
             options.isCurrent?.() === false
           ) {
             releaseLiveStream(session);
-            return false;
+            return true;
           }
           // A dismiss landed during the round trip (teardownSession clears
           // sessionRef at once): there is no `previous` to swap out, and a
@@ -1209,7 +1529,7 @@ const NativePlayerProviderInner: React.FC<{
             options.isCurrent?.() === false
           ) {
             releaseLiveStream(session);
-            return false;
+            return true;
           }
           // Lock orientation BEFORE presenting: expo-screen-orientation owns
           // the window orientation mask, and presenting a landscape-only VC
@@ -1292,6 +1612,16 @@ const NativePlayerProviderInner: React.FC<{
       reportPlaybackStart(session);
       void pushSegments(session);
       void pushEpisodeList(session);
+      // If the session's selected subtitle was not cached at config time, fetch
+      // it here after the player is up so playback never blocks on extraction;
+      // mpv sessions carry no plan.
+      if (
+        !session.offline &&
+        apiRef.current &&
+        built.seed.subtitleDelivery?.remoteUrls?.[session.currentSubtitleIndex]
+      ) {
+        void deliverPendingSubtitles(session);
+      }
       // A stream swap of the same episode reloads native, which drops the
       // next-episode payload, and nextItem does not change to push it again.
       const next = nextItemRef.current;
@@ -1316,6 +1646,7 @@ const NativePlayerProviderInner: React.FC<{
       pushEpisodeList,
       buildNextEpisodePayload,
       syncBufferingReporter,
+      deliverPendingSubtitles,
     ],
   );
 
@@ -1353,8 +1684,10 @@ const NativePlayerProviderInner: React.FC<{
         audioIndex?: number;
         subtitleIndex?: number;
         positionTicks?: number;
-        /** New max bitrate; null = "Max" (no cap). Omit to keep the current. */
-        bitrateValue?: number | null;
+        /** New quality. Omit to keep the current. */
+        bitrateValue?: BitrateRequest;
+        /** The cap Auto stepped to, keeping Auto. */
+        cap?: { value: number | undefined };
       },
     ): Promise<boolean> => {
       const req: PlayRequest = {
@@ -1362,10 +1695,7 @@ const NativePlayerProviderInner: React.FC<{
         audioIndex: overrides.audioIndex ?? session.currentAudioIndex,
         subtitleIndex: overrides.subtitleIndex ?? session.currentSubtitleIndex,
         mediaSourceId: session.mediaSourceId,
-        bitrateValue:
-          overrides.bitrateValue === undefined
-            ? session.bitrateValue
-            : (overrides.bitrateValue ?? undefined),
+        bitrateValue: overrides.bitrateValue ?? session.bitrateValue,
         offline: session.offline,
         playbackPositionTicks:
           overrides.positionTicks ?? msToTicks(session.positionMs),
@@ -1374,6 +1704,15 @@ const NativePlayerProviderInner: React.FC<{
         item: session.item,
         replace: true,
         over: session,
+        // The same quality: the cap the stream plays at, or the one Auto
+        // stepped to, not a new measure.
+        ...(overrides.bitrateValue === undefined && {
+          maxStreamingBitrate: overrides.cap ?? {
+            value: session.maxStreamingBitrate,
+          },
+          adaptive: session.adaptive,
+        }),
+        byAuto: overrides.cap !== undefined,
       });
     },
     [beginSession],
@@ -1472,54 +1811,6 @@ const NativePlayerProviderInner: React.FC<{
       revalidateProgressCache,
       unlockOrientation,
     ],
-  );
-
-  // MARK: - Track selection
-
-  const applySubtitleSelection = useCallback(
-    async (session: NativeSession, jellyfinIndex: number) => {
-      const subtitleStreams = session.stream.mediaSource.MediaStreams?.filter(
-        (s) => s.Type === "Subtitle",
-      );
-      return applyMpvSubtitleSelection(nativePlayerSubtitleFacade, {
-        subtitleStreams,
-        jellyfinSubtitleIndex: jellyfinIndex,
-        getExpectedExternalUrl: (s) =>
-          getExternalSubtitleUrl(s, {
-            offline: session.offline,
-            basePath: apiRef.current?.basePath,
-          }),
-      });
-    },
-    [],
-  );
-
-  const pushTrackMenus = useCallback(
-    (session: NativeSession) => {
-      void updateNativePlayerTrackMenus(
-        buildTrackMenus({
-          mediaSource: session.stream.mediaSource,
-          audioIndex: session.currentAudioIndex,
-          // While the local sidecar is active no server stream (nor "Off")
-          // may show a checkmark — a sidecar index matches no server row.
-          subtitleIndex: session.localSubtitle?.active
-            ? localSubtitleIndex(0)
-            : session.currentSubtitleIndex,
-          offline: session.offline,
-          downloadedItem: session.downloadedItem,
-          offLabel: buildNativePlayerStrings(t).off ?? "None",
-          originalLabel: t("common.original_audio"),
-          bitrateValue: session.bitrateValue,
-          localSubtitle: session.localSubtitle
-            ? {
-                label: session.localSubtitle.label,
-                selected: session.localSubtitle.active,
-              }
-            : undefined,
-        }),
-      );
-    },
-    [t],
   );
 
   /** Select the client-side downloaded sidecar on the mpv handle by filename. */
@@ -1633,12 +1924,56 @@ const NativePlayerProviderInner: React.FC<{
       session.currentSubtitleIndex = jellyfinIndex;
       const result = await applySubtitleSelection(session, jellyfinIndex);
       // The native round trip is not session-bound: a swap landing during it
-      // makes `session` the outgoing one.
-      if (sessionRef.current !== session) return;
+      // makes `session` the outgoing one, and a newer pick or a local sidecar
+      // makes this one stale.
+      if (
+        sessionRef.current !== session ||
+        session.currentSubtitleIndex !== jellyfinIndex ||
+        session.localSubtitle?.active
+      ) {
+        return;
+      }
       if (result.kind === "notFound" || result.kind === "burnedIn") {
-        // A sidecar the prefetch left out has no track yet: renegotiating
-        // prefetches it again, first and with a fresh budget, and keeps its
-        // remote URL if the budget runs out, so the pick is never lost.
+        // A sidecar the config could not deliver has no track yet. One that
+        // landed in the cache while another subtitle was selected is already
+        // on disk but was never side-loaded: attach it, no reload needed. If
+        // its remote URL is known (the delivery plan) or a fetch is already
+        // running, keep the pick and let the delivery land — a reload would
+        // re-buffer the stream for a file the background fetch is already
+        // bringing. Otherwise fall back to renegotiating, which negotiates a
+        // fresh delivery plan for it.
+        if (
+          result.kind === "notFound" &&
+          !session.offline &&
+          target?.DeliveryMethod === "External"
+        ) {
+          if (target.DeliveryUrl?.startsWith("file://")) {
+            try {
+              await nativePlayerAddExternalSubtitle(target.DeliveryUrl);
+              if (sessionRef.current !== session) return;
+              pushTrackMenus(session);
+              return;
+            } catch {
+              // The cached file went away under us: treat the sidecar as
+              // undelivered and let the retry below fetch it again.
+              target.DeliveryUrl = undefined;
+            }
+          }
+          if (!target.DeliveryUrl) {
+            const remoteUrl =
+              session.subtitleDelivery?.remoteUrls?.[jellyfinIndex];
+            if (
+              remoteUrl ||
+              session.subtitleDeliveryInFlight.includes(jellyfinIndex)
+            ) {
+              if (remoteUrl) {
+                void deliverOneSubtitle(session, jellyfinIndex, remoteUrl);
+              }
+              pushTrackMenus(session);
+              return;
+            }
+          }
+        }
         await replaceStream(session, {
           subtitleIndex: jellyfinIndex,
           positionTicks: msToTicks(positionSec * 1000),
@@ -1652,6 +1987,7 @@ const NativePlayerProviderInner: React.FC<{
       applyLocalSubtitleSelection,
       replaceStream,
       pushTrackMenus,
+      deliverOneSubtitle,
     ],
   );
 
@@ -1955,6 +2291,92 @@ const NativePlayerProviderInner: React.FC<{
   // MARK: - Native event listeners
 
   useEffect(() => {
+    /**
+     * Does what Auto asked of the session still on screen: a stream at
+     * another cap, or a measure whose bitrate goes back to it.
+     */
+    const adapt = (session: NativeSession, action: AdaptiveAction | null) => {
+      const api = apiRef.current;
+      if (!action || !api || sessionRef.current !== session) return;
+      // In a SyncPlay group a swap holds every member: a stream that joined
+      // one stops adapting, whatever it was about to do.
+      if (syncRef.current.enabled) {
+        session.adaptive = undefined;
+        return;
+      }
+      const options = autoBitrateOptions(settingsRef.current);
+      if (action.kind === "probe") {
+        // The controller rides a same-quality swap: a measure that ends after
+        // one is the new stream's to take, which may have joined it.
+        const settle = (bitrate: number | undefined) => {
+          if (!aliveRef.current || sessionRef.current !== session) return;
+          adapt(
+            session,
+            session.adaptive?.probeResult(Date.now(), bitrate) ?? null,
+          );
+        };
+        detectBitrate(api, true, options).then(settle, () => settle(undefined));
+        return;
+      }
+      if (action.kind === "stepDown") {
+        writeToLog("INFO", "Auto quality stepped down", {
+          from: session.maxStreamingBitrate,
+          to: action.cap,
+          linkCarried: action.throughput,
+        });
+      } else {
+        writeToLog("INFO", "Auto quality stepped up", {
+          from: session.maxStreamingBitrate,
+          to: action.cap,
+          measured: action.measured,
+        });
+      }
+      const controller = session.adaptive;
+      void replaceStream(session, { cap: { value: action.cap } }).then(
+        (replaced) => {
+          // The stream asked for could not start: the one playing plays on.
+          if (!replaced) {
+            session.adaptive?.swapFailed(Date.now());
+            return;
+          }
+          // A swap that was dropped resolves as one that happened: only the
+          // stream now on screen, the one Auto asked for, says it did.
+          const playing = sessionRef.current;
+          if (
+            action.kind !== "stepDown" ||
+            !controller ||
+            !playing ||
+            playing === session ||
+            playing.adaptive !== controller
+          ) {
+            return;
+          }
+          // The next playback on this network starts at the cap this one
+          // stepped to: its share of what the link carried, never under the
+          // lowest cap. A link that carried nothing reads as 0, which the
+          // server takes for no cap at all.
+          keepPlaybackRate(api, action.cap / options.ratio);
+        },
+      );
+    };
+
+    /** A stall sends no event while it lasts: Auto looks at it meanwhile. */
+    const watchStall = (session: NativeSession) => {
+      if (session.stallWatch) return;
+      session.stallWatch = setInterval(() => {
+        if (
+          sessionRef.current !== session ||
+          !session.isBuffering ||
+          !session.adaptive
+        ) {
+          clearInterval(session.stallWatch);
+          session.stallWatch = undefined;
+          return;
+        }
+        adapt(session, session.adaptive.check(Date.now()));
+      }, ADAPTIVE_STALL_CHECK_MS);
+    };
+
     const subscriptions = [
       addNativePlayerListener("onSyncPlayAction", (payload) => {
         const session = sessionRef.current;
@@ -2004,6 +2426,12 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onProgress", (payload) => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad) return;
+        // A seek's own tick carries its target, not what the cache holds.
+        if (!payload.trackingOnly && payload.duration > 0) {
+          session.cachedToEnd =
+            payload.position + payload.cacheSeconds >=
+            payload.duration - AUTO_STREAM_CACHED_TO_END_SLACK_SECONDS;
+        }
         const due = applyProgressTick(
           session,
           payload,
@@ -2015,6 +2443,23 @@ const NativePlayerProviderInner: React.FC<{
           syncRef.current.notifyProgress();
         }
         if (info) void reportNativeProgress(session, info).catch(() => {});
+        const { adaptive } = session;
+        if (adaptive) {
+          const now = Date.now();
+          if (payload.trackingOnly || payload.didSeek) {
+            adaptive.seeked(now);
+          } else {
+            adapt(
+              session,
+              adaptive.tick({
+                now,
+                position: payload.position,
+                duration: payload.duration,
+                cacheSeconds: payload.cacheSeconds,
+              }),
+            );
+          }
+        }
       }),
 
       addNativePlayerListener("onPlaybackStateChange", (payload) => {
@@ -2027,6 +2472,18 @@ const NativePlayerProviderInner: React.FC<{
           session.isBuffering = payload.isLoading;
           if (syncRef.current.enabled)
             syncBufferingReporter.update(payload.isLoading, session.isReady);
+        }
+        if (session.adaptive) {
+          const playing =
+            payload.isPlaying ??
+            (payload.isPaused === undefined
+              ? session.isPlaying
+              : !payload.isPaused);
+          adapt(
+            session,
+            session.adaptive.state(Date.now(), playing, session.isBuffering),
+          );
+          if (playing && session.isBuffering) watchStall(session);
         }
         if (payload.isReadyToSeek === true) {
           if (syncRef.current.enabled) syncRef.current.notifyReady();
@@ -2050,6 +2507,7 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onTracksReady", () => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad) return;
+        session.subtitleTracksReady = true;
         // Re-apply the current selection on every fire — it fires again after
         // each external sub-add and the identity re-apply is idempotent.
         if (session.localSubtitle?.active) {
@@ -2057,9 +2515,30 @@ const NativePlayerProviderInner: React.FC<{
           // Jellyfin-index resolver knows nothing about.
           void applyLocalSubtitleSelection(session);
         } else {
-          // The session's subtitle is the prefetch's preferred one, never left
-          // without a URL, so it always resolves to a track here.
-          void applySubtitleSelection(session, session.currentSubtitleIndex);
+          // A sidecar still downloading resolves to notFound and is attached
+          // by its settle; one that landed before the tracks were ready is
+          // attached here.
+          void (async () => {
+            const index = session.currentSubtitleIndex;
+            const result = await applySubtitleSelection(session, index);
+            if (
+              result.kind !== "notFound" ||
+              sessionRef.current !== session ||
+              session.localSubtitle?.active ||
+              session.currentSubtitleIndex !== index
+            ) {
+              return;
+            }
+            const stream = session.stream.mediaSource.MediaStreams?.find(
+              (s) => s.Type === "Subtitle" && s.Index === index,
+            );
+            if (
+              stream?.DeliveryMethod === "External" &&
+              stream.DeliveryUrl?.startsWith("file://")
+            ) {
+              await nativePlayerAddExternalSubtitle(stream.DeliveryUrl);
+            }
+          })();
         }
         // Mirror of the JS player, which waits for tracksReady before letting
         // the automation act: a track picked before mpv has enumerated them
@@ -2234,13 +2713,20 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onQualitySelected", (payload) => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad || session.offline) return;
-        // -1 is the "Max" entry → no bitrate cap (undefined in the request).
-        const requested =
-          payload.bitrateValue === -1 ? null : payload.bitrateValue;
-        if ((requested ?? null) === (session.bitrateValue ?? null)) return;
+        // "Auto" stays Auto, measured by the re-negotiation.
+        const requested = fromNativeQualityIndex(payload.bitrateValue);
+        if (requested === session.bitrateValue) return;
+        // The user's pick goes first: this stream stops adapting while it is
+        // asked for, and adapts again only if it could not start.
+        const { adaptive } = session;
+        session.adaptive = undefined;
         void replaceStream(session, {
           bitrateValue: requested,
           positionTicks: msToTicks(payload.positionSec * 1000),
+        }).then((replaced) => {
+          if (replaced || sessionRef.current !== session) return;
+          session.adaptive = adaptive;
+          adaptive?.swapFailed(Date.now());
         });
       }),
 
@@ -2307,6 +2793,7 @@ const NativePlayerProviderInner: React.FC<{
         // not arrived (resolveTeardownReport).
         if (!session || session.awaitingLoad) return;
         session.positionMs = payload.positionSec * 1000;
+        session.cachedToEnd = true;
         if (
           syncRef.current.enabled &&
           session.isReady &&
@@ -2328,9 +2815,26 @@ const NativePlayerProviderInner: React.FC<{
       }),
     ];
 
+    // Listeners replaced while a stall lasts: the cleanup stopped looking at
+    // it, these listeners look on, from the session's own state.
+    const current = sessionRef.current;
+    if (
+      current?.adaptive &&
+      !current.awaitingLoad &&
+      current.isBuffering &&
+      current.isPlaying
+    ) {
+      watchStall(current);
+    }
+
     return () => {
       for (const subscription of subscriptions) {
         subscription?.remove();
+      }
+      const session = sessionRef.current;
+      if (session?.stallWatch) {
+        clearInterval(session.stallWatch);
+        session.stallWatch = undefined;
       }
     };
   }, [

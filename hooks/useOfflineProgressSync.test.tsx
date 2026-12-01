@@ -10,11 +10,6 @@ import {
 import { useOfflineProgressSync } from "./useOfflineProgressSync";
 import type { PlaybackSyncResult } from "./useTwoWaySync";
 
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
-
 let mockServerConnected: boolean | null = false;
 let mockReachable = true;
 let mockUserId: string | undefined = "alice";
@@ -60,10 +55,6 @@ jest.mock("./useTwoWaySync", () => ({
 }));
 jest.mock("@/hooks/useNetworkAwareQueryClient", () => ({
   useNetworkAwareQueryClient: () => ({ invalidateQueries: mockInvalidate }),
-}));
-jest.mock("@/utils/log", () => ({
-  writeToLog: jest.fn(),
-  logAndCaptureError: jest.fn(),
 }));
 // The atoms stand in as tags; useAtomValue answers by tag.
 jest.mock("@/utils/atoms/api", () => ({ apiAtom: "api", userAtom: "user" }));
