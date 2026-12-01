@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import { useIsFocused, useLocalSearchParams } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import React, {
   useCallback,
@@ -14,6 +14,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import {
   Animated,
+  Platform,
   Pressable,
   ScrollView,
   TVFocusGuideView,
@@ -42,6 +43,7 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import { BACKGROUND_IMAGE_TRANSITION } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
 import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
@@ -49,6 +51,7 @@ import { useTVSeasonSelectModal } from "@/hooks/useTVSeasonSelectModal";
 import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
+import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type {
   MediaRequest,
@@ -176,6 +179,8 @@ export const TVSeerrPage: React.FC = () => {
   const params = useLocalSearchParams();
   const { t } = useTranslation();
   const router = useRouter();
+  const segments = useSegments();
+  const from = seerrTabGroupOrHome(segments as string[]);
 
   const {
     mediaTitle: titleParam,
@@ -215,7 +220,6 @@ export const TVSeerrPage: React.FC = () => {
 
   const {
     data: details,
-    dataUpdatedAt,
     isError,
     isFetching,
     isFetchedAfterMount,
@@ -391,63 +395,17 @@ export const TVSeerrPage: React.FC = () => {
     ],
   );
 
-  // "Request more" from a library series means the request itself, not the
-  // page: open the same season sheet the request button opens, once details
-  // arrive. isFetchedAfterMount because the cache can hold details that
-  // predate Seerr's latest state; the sheet keeps the snapshot it opened
-  // with, so it must never open on stale ones.
-  const autoRequestedRef = useRef(false);
-  // The page stays mounted under a pushed screen, so a cast tap plus a slow
-  // refetch would open the sheet over the person page; the focus gate
-  // defers it until this screen is visible again. The sheet also keeps the
-  // snapshot it opens with, so on focus regain the details are refetched and
-  // the sheet may only open on data fetched since this page became visible.
   const isFocused = useIsFocused();
-  const focusRegainedAtRef = useRef(Date.now());
-  const wasUnfocusedRef = useRef(false);
-  useEffect(() => {
-    if (!isFocused) {
-      wasUnfocusedRef.current = true;
-      return;
-    }
-    focusRegainedAtRef.current = Date.now();
-    if (
-      wasUnfocusedRef.current &&
-      autoRequest === "true" &&
-      !autoRequestedRef.current
-    ) {
-      wasUnfocusedRef.current = false;
-      refetch();
-    }
-  }, [isFocused, autoRequest, refetch]);
-  useEffect(() => {
-    if (
-      autoRequestedRef.current ||
-      autoRequest !== "true" ||
-      !isFocused ||
-      dataUpdatedAt <= focusRegainedAtRef.current ||
-      // Only series ever carry the flag; on a movie the fallback would send
-      // the request outright for someone without advanced permission.
-      mediaType !== MediaType.TV ||
-      // isFetchedAfterMount also flips on a failed refetch, where details
-      // stay whatever the cache held.
-      !isFetchedAfterMount ||
-      isError ||
-      !offersRequest
-    )
-      return;
-    autoRequestedRef.current = true;
-    handleOpenSeasonSelectModal();
-  }, [
-    autoRequest,
+  useSeerrAutoRequest({
+    enabled: autoRequest === "true" && mediaType === MediaType.TV,
     isFocused,
-    dataUpdatedAt,
     isFetchedAfterMount,
+    isFetching,
     isError,
     offersRequest,
-    mediaType,
-    handleOpenSeasonSelectModal,
-  ]);
+    refetch,
+    onOpen: handleOpenSeasonSelectModal,
+  });
 
   // Android TV restores focus to nothing when a modal route closes. The row
   // remounts once the modal is gone — hasTVPreferredFocus is only reliably
@@ -463,13 +421,18 @@ export const TVSeerrPage: React.FC = () => {
   const modalWasOpenRef = useRef(false);
   const [focusEpoch, setFocusEpoch] = useState(0);
   useEffect(() => {
+    if (Platform.OS !== "android") return;
     if (modalOpen) {
       modalWasOpenRef.current = true;
       return;
     }
     if (!modalWasOpenRef.current || !isFocused) return;
-    modalWasOpenRef.current = false;
-    const task = requestIdleCallback(() => setFocusEpoch((epoch) => epoch + 1));
+    // Not before the idle task runs: a blur in between cancels it, and the
+    // focus that comes back must schedule one again.
+    const task = requestIdleCallback(() => {
+      modalWasOpenRef.current = false;
+      setFocusEpoch((epoch) => epoch + 1);
+    });
     return () => cancelIdleCallback(task);
   }, [isFocused, modalOpen]);
 
@@ -479,17 +442,17 @@ export const TVSeerrPage: React.FC = () => {
     router.push({
       pathname:
         mediaType === MediaType.MOVIE
-          ? "/(auth)/(tabs)/(search)/items/page"
-          : "/(auth)/(tabs)/(search)/series/[id]",
+          ? `/(auth)/(tabs)/${from}/items/page`
+          : `/(auth)/(tabs)/${from}/series/[id]`,
       params: { id: jellyfinMediaId },
     });
-  }, [details, mediaType, router]);
+  }, [details, mediaType, router, from]);
 
   const handleCastPress = useCallback(
     (personId: number) => {
-      router.push(`/(auth)/seerr/person/${personId}` as any);
+      router.push(`/(auth)/(tabs)/${from}/seerr/person/${personId}` as any);
     },
-    [router],
+    [router, from],
   );
 
   const hasJellyfinMedia = !!details?.mediaInfo?.jellyfinMediaId;

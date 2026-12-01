@@ -463,6 +463,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
             <View
               style={{
                 flexDirection: "row",
+                flexWrap: "wrap",
                 gap: scaleSize(16),
                 marginTop: scaleSize(32),
               }}
@@ -532,10 +533,12 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                     style={{ marginRight: scaleSize(10) }}
                   />
                   <Text
+                    numberOfLines={1}
                     style={{
                       fontSize: typography.callout,
                       fontWeight: "bold",
                       color: "#000000",
+                      maxWidth: ACTION_LABEL_MAX_WIDTH,
                     }}
                   >
                     {t("player.shuffle")}
@@ -556,10 +559,12 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                     style={{ marginRight: scaleSize(10) }}
                   />
                   <Text
+                    numberOfLines={1}
                     style={{
                       fontSize: typography.callout,
                       fontWeight: "bold",
                       color: "#000000",
+                      maxWidth: ACTION_LABEL_MAX_WIDTH,
                     }}
                   >
                     {t("seerr.request_more")}

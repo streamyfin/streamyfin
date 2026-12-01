@@ -122,8 +122,11 @@ jest.mock("../PlatformDropdown", () => ({
   PlatformDropdown: ({ trigger }: { trigger: React.ReactNode }) => trigger,
 }));
 let mockRequestMore: (() => void) | undefined;
+const mockUseSeerrSeriesRequest = jest.fn(
+  (_item: unknown): (() => void) | undefined => mockRequestMore,
+);
 jest.mock("@/hooks/useSeerrSeriesRequest", () => ({
-  useSeerrSeriesRequest: () => mockRequestMore,
+  useSeerrSeriesRequest: (item: unknown) => mockUseSeerrSeriesRequest(item),
 }));
 
 const SERIES: BaseItemDto = { Id: "series-1", Type: "Series", Name: "Show" };
@@ -177,6 +180,19 @@ describe("SeasonPicker Request more", () => {
     fireEvent.press(button);
 
     expect(mockRequestMore).toHaveBeenCalledTimes(1);
+    // The hook is given the series itself: the Seerr page it opens is keyed
+    // on the series' own TMDB id and poster.
+    expect(mockUseSeerrSeriesRequest).toHaveBeenCalledWith(SERIES);
+  });
+
+  test("renders no action while the hook offers none", async () => {
+    mockDownloads = [episode(1, "Pilot")];
+    const store = createStore();
+
+    await renderPicker(store);
+    await waitFor(() => expect(screen.getByText("Pilot")).toBeTruthy());
+
+    expect(screen.queryByLabelText("seerr.request_more")).toBeNull();
   });
 });
 

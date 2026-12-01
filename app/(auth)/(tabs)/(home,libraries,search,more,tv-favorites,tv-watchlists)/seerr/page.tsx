@@ -8,7 +8,12 @@ import {
 } from "@gorhom/bottom-sheet";
 import type { BottomSheetModalMethods } from "@gorhom/bottom-sheet/lib/typescript/types";
 import { useQuery } from "@tanstack/react-query";
-import { useIsFocused, useLocalSearchParams, useNavigation } from "expo-router";
+import {
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  useSegments,
+} from "expo-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,9 +45,11 @@ import {
 import useRouter from "@/hooks/useAppRouter";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
 import { writeErrorLog } from "@/utils/log";
 import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
+import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type {
   MediaRequest,
@@ -85,6 +92,8 @@ const MobilePage: React.FC = () => {
   } & Partial<MovieResult | TvResult | MovieDetails | TvDetails>;
 
   const navigation = useNavigation();
+  const segments = useSegments();
+  const from = seerrTabGroupOrHome(segments as string[]);
   const {
     seerrApi,
     seerrUser,
@@ -103,7 +112,6 @@ const MobilePage: React.FC = () => {
 
   const {
     data: details,
-    dataUpdatedAt,
     isError,
     isFetching,
     isFetchedAfterMount,
@@ -255,63 +263,19 @@ const MobilePage: React.FC = () => {
     setRequestBody,
   ]);
 
-  // "Request more" from a library series means the request itself, not the
-  // page: present the same season picker the Request button opens, once the
-  // details fetch that fills its tvdbId has landed. isFetchedAfterMount
-  // because the cache can hold details that predate Seerr's latest state;
-  // opening the picker on them would strand it on an unrequestable series.
-  const autoRequestedRef = useRef(false);
-  // The page stays mounted under a pushed screen, so a cast tap plus a slow
-  // refetch would present the picker over the person page; the focus gate
-  // defers it until this screen is visible again. The picker also keeps the
-  // snapshot it opens with, so on focus regain the details are refetched and
-  // the picker may only open on data fetched since this page became visible.
+  // Covered by components/seerr/SeerrPage.test.tsx and
+  // hooks/useSeerrAutoRequest.test.tsx.
   const isFocused = useIsFocused();
-  const focusRegainedAtRef = useRef(Date.now());
-  const wasUnfocusedRef = useRef(false);
-  useEffect(() => {
-    if (!isFocused) {
-      wasUnfocusedRef.current = true;
-      return;
-    }
-    focusRegainedAtRef.current = Date.now();
-    if (
-      wasUnfocusedRef.current &&
-      autoRequest === "true" &&
-      !autoRequestedRef.current
-    ) {
-      wasUnfocusedRef.current = false;
-      refetch();
-    }
-  }, [isFocused, autoRequest, refetch]);
-  useEffect(() => {
-    if (
-      autoRequestedRef.current ||
-      autoRequest !== "true" ||
-      !isFocused ||
-      dataUpdatedAt <= focusRegainedAtRef.current ||
-      // Only series ever carry the flag; on a movie it would send the
-      // request outright for someone without advanced permission.
-      mediaType !== MediaType.TV ||
-      // isFetchedAfterMount also flips on a failed refetch, where details
-      // stay whatever the cache held.
-      !isFetchedAfterMount ||
-      isError ||
-      !offersRequest
-    )
-      return;
-    autoRequestedRef.current = true;
-    request();
-  }, [
-    autoRequest,
+  useSeerrAutoRequest({
+    enabled: autoRequest === "true" && mediaType === MediaType.TV,
     isFocused,
-    dataUpdatedAt,
-    mediaType,
     isFetchedAfterMount,
+    isFetching,
     isError,
     offersRequest,
-    request,
-  ]);
+    refetch,
+    onOpen: request,
+  });
 
   const isAnime = useMemo(
     () =>
@@ -406,11 +370,12 @@ const MobilePage: React.FC = () => {
                 <View className='flex flex-col w-56'>
                   <SeerrRatings
                     result={
-                      result as
+                      details ??
+                      ({ ...result, mediaType } as
                         | MovieResult
                         | TvResult
                         | MovieDetails
-                        | TvDetails
+                        | TvDetails)
                     }
                   />
                   <Text selectable className='font-bold text-2xl mb-1'>
@@ -456,8 +421,8 @@ const MobilePage: React.FC = () => {
                           router.push({
                             pathname:
                               mediaType === MediaType.MOVIE
-                                ? "/(auth)/(tabs)/(search)/items/page"
-                                : "/(auth)/(tabs)/(search)/series/[id]",
+                                ? `/(auth)/(tabs)/${from}/items/page`
+                                : `/(auth)/(tabs)/${from}/series/[id]`,
                             params: { id: jellyfinMediaId },
                           });
                         }}
@@ -584,7 +549,10 @@ const MobilePage: React.FC = () => {
                   </View>
                 </View>
               )}
-              <OverviewText text={result.overview} className='mt-4' />
+              <OverviewText
+                text={details?.overview || result.overview}
+                className='mt-4'
+              />
             </View>
 
             {mediaType === MediaType.TV && (
