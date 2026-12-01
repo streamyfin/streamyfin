@@ -12,7 +12,7 @@ import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
-import { hasPermission, Permission } from "@/utils/seerr/permissions";
+import { canRequestTv } from "@/utils/seerr/requests";
 import { seerrSeriesPageParams } from "@/utils/seerr/seriesRequest";
 
 /**
@@ -42,14 +42,7 @@ export const useSeerrSeriesRequest = (
 
   return useMemo(() => {
     if (!seerrApi || isOffline || !isConnected) return undefined;
-    if (
-      !hasPermission(
-        [Permission.REQUEST, Permission.REQUEST_TV],
-        seerrUser?.permissions ?? 0,
-        { type: "or" },
-      )
-    )
-      return undefined;
+    if (!canRequestTv(seerrUser?.permissions ?? 0)) return undefined;
 
     const params = seerrSeriesPageParams({
       item,
