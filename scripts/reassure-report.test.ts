@@ -122,7 +122,9 @@ describe("buildReport", () => {
     const report = buildReport(
       output({ significant: [entry("LibraryPage", 100, 130)] }),
     );
-    expect(report).toContain("| LibraryPage | 100.0 | 130.0 | +30.0 | +30% |");
+    expect(report).toContain(
+      "| ` LibraryPage ` | 100.0 | 130.0 | +30.0 | +30% |",
+    );
   });
 
   it("lists the largest change first", () => {
@@ -148,11 +150,36 @@ describe("buildReport", () => {
 
   it("shows fewer renders directly open instead of folded away", () => {
     const report = buildReport(
-      output({ countChanged: [entry("Shrank", 5, 5, { countDiff: -2 })] }),
+      output({
+        countChanged: [
+          entry("Shrank", 5, 5, {
+            current: { meanDuration: 5, meanCount: 5 },
+            countDiff: -2,
+          }),
+        ],
+      }),
     );
     expect(report).not.toContain("<details>");
     expect(report).toContain("#### Fewer renders");
-    expect(report).toContain("| Shrank | 7 | 7 | -2 |");
+    expect(report).toContain("| ` Shrank ` | 7 | 5 | -2 |");
+  });
+
+  it("reads a zero baseline without producing an infinite ratio", () => {
+    const zero = entry("Zero baseline", 0, 2, {
+      current: { meanDuration: 2, meanCount: 5 },
+      relativeDurationDiff: null,
+      countDiff: -2,
+    });
+    const report = buildReport(
+      output({
+        significant: [zero, entry("Unrelated regression", 100, 130)],
+        countChanged: [zero],
+      }),
+    );
+    expect(report).toContain("🔴 1 regression · 🟢 1 improvement");
+    expect(report).toContain("| ` Zero baseline ` | 7 | 5 | -2 |");
+    expect(report).toContain("Unrelated regression");
+    expect(report).not.toContain("Infinity");
   });
 
   it("names the commits by short hash", () => {
@@ -178,7 +205,7 @@ describe("buildReport", () => {
         ],
       }),
     );
-    expect(report).toContain("| Noisy ⚠️ |");
+    expect(report).toContain("| ` Noisy ` ⚠️ |");
     expect(report).toContain("run-to-run duration spread");
   });
 
@@ -196,7 +223,7 @@ describe("buildReport", () => {
         ],
       }),
     );
-    expect(report).toContain("| Noisy ⚠️ |");
+    expect(report).toContain("| ` Noisy ` ⚠️ |");
   });
 
   it("flags high variance on an added scenario's duration row", () => {
@@ -211,7 +238,7 @@ describe("buildReport", () => {
         ],
       }),
     );
-    expect(report).toContain("| Added noisy ⚠️ | 20.0 |");
+    expect(report).toContain("| ` Added noisy ` ⚠️ | 20.0 |");
   });
 
   it("does not flag duration variance at or below the threshold", () => {
@@ -227,7 +254,7 @@ describe("buildReport", () => {
         ],
       }),
     );
-    expect(report).toContain("| Steady |");
+    expect(report).toContain("| ` Steady ` |");
     expect(report).not.toContain("⚠️");
   });
 
@@ -297,16 +324,28 @@ describe("parseReassureOutput", () => {
     ).toThrow(/baseline\.meanDuration is not a finite number/);
   });
 
-  it("caps entries past the section cap", () => {
-    const significant = Array.from(
-      { length: MAX_ENTRIES_PER_SECTION + 1 },
-      (_, index) => entry(`Scenario ${index}`, 100, 130),
+  it("rejects a section that is past the entry limit", () => {
+    const significant = [
+      ...Array.from({ length: MAX_ENTRIES_PER_SECTION }, (_, index) =>
+        entry(`Scenario ${index}`, 100, 100),
+      ),
+      entry("Late regression", 100, 130),
+    ];
+    expect(() => buildReport(output({ significant }))).toThrow(
+      `significant exceeds the ${MAX_ENTRIES_PER_SECTION}-entry limit`,
     );
-    const parsed = parseReassureOutput(output({ significant }));
-    expect(parsed.significant).toHaveLength(MAX_ENTRIES_PER_SECTION);
-    expect(parsed.significant.at(-1)?.name).toBe(
-      `Scenario ${MAX_ENTRIES_PER_SECTION - 1}`,
-    );
+  });
+
+  it("rejects a null duration ratio on a non-zero baseline", () => {
+    expect(() =>
+      parseReassureOutput(
+        output({
+          meaningless: [
+            entry("Broken", 100, 100, { relativeDurationDiff: null }),
+          ],
+        }),
+      ),
+    ).toThrow(/meaningless\[0\]\.relativeDurationDiff is not a finite number/);
   });
 
   it("rejects a commit hash that is not hex of a commit length", () => {
@@ -339,18 +378,13 @@ describe("parseReassureOutput", () => {
 
   it("sanitizes scenario names before they reach markdown", () => {
     const name =
-      "pipe|tick` [link](https://evil.example) ![img](https://evil.example) <details> @mention\nnext\u0007";
+      "pipe|tick` https://example.com [link](https://example.com) ![img](https://example.com) <details> @mention\nnext\u0007";
     const report = buildReport(
       output({ significant: [entry(name, 100, 130)] }),
     );
-    expect(report).toContain("pipe\\|tick\\`");
-    expect(report).toContain("\\[link\\](https://evil.example)");
-    expect(report).toContain("!\\[img\\](https://evil.example)");
-    expect(report).toContain("\\<details\\>");
-    expect(report).toContain("@\u200bmention");
-    expect(report).toContain("next");
-    expect(report).not.toContain("![img](https://evil.example)");
-    expect(report).not.toContain("[link](https://evil.example)");
+    expect(report).toContain(
+      "| `` pipe\\|tick` https://example.com [link](https://example.com) ![img](https://example.com) <details> @\u200bmention next `` |",
+    );
     expect(report).not.toContain("\nnext");
     expect(report).not.toContain("\u0007");
   });

@@ -28,7 +28,7 @@ export const HIGH_VARIANCE_CV = 0.15;
 export const MAX_COMMENT_LENGTH = 65_000;
 /** A longer scenario name crowds its whole row out of the comment. */
 export const MAX_SCENARIO_NAME_LENGTH = 120;
-/** Only this many entries of one section are read; the rest cannot fit a PR comment. */
+/** A section longer than this is rejected outright; silently trimming it could hide real rows. */
 export const MAX_ENTRIES_PER_SECTION = 1000;
 /** Actions workflow URLs are short; a longer one only fills the comment. */
 export const MAX_RUN_URL_LENGTH = 500;
@@ -50,7 +50,7 @@ export interface ComparedEntry {
   current: Run;
   stability?: EntryStability;
   durationDiff: number;
-  relativeDurationDiff: number;
+  relativeDurationDiff: number | null;
   isDurationDiffSignificant: boolean;
   countDiff: number;
 }
@@ -181,16 +181,20 @@ const parseComparedEntry = (value: unknown, where: string): ComparedEntry => {
     return fail(where, "has no boolean isDurationDiffSignificant");
   }
   const stability = parseStability(value.stability, `${where}.stability`);
+  const baseline = parseRun(value.baseline, `${where}.baseline`);
   return {
     name: parseName(value.name, `${where}.name`),
-    baseline: parseRun(value.baseline, `${where}.baseline`),
+    baseline,
     current: parseRun(value.current, `${where}.current`),
     ...(stability ? { stability } : {}),
     durationDiff: finiteNumber(value.durationDiff, `${where}.durationDiff`),
-    relativeDurationDiff: finiteNumber(
-      value.relativeDurationDiff,
-      `${where}.relativeDurationDiff`,
-    ),
+    relativeDurationDiff:
+      baseline.meanDuration === 0 && value.relativeDurationDiff === null
+        ? null
+        : finiteNumber(
+            value.relativeDurationDiff,
+            `${where}.relativeDurationDiff`,
+          ),
     isDurationDiffSignificant: value.isDurationDiffSignificant,
     countDiff: finiteNumber(value.countDiff, `${where}.countDiff`),
   };
@@ -222,9 +226,10 @@ const parseEntries = <T>(
   parseEntry: (value: unknown, where: string) => T,
 ) => {
   if (!Array.isArray(value)) return fail(key, "is not a list");
-  return value
-    .slice(0, MAX_ENTRIES_PER_SECTION)
-    .map((entry, index) => parseEntry(entry, `${key}[${index}]`));
+  if (value.length > MAX_ENTRIES_PER_SECTION) {
+    return fail(key, `exceeds the ${MAX_ENTRIES_PER_SECTION}-entry limit`);
+  }
+  return value.map((entry, index) => parseEntry(entry, `${key}[${index}]`));
 };
 
 const COMMIT_HASH = /^[0-9a-f]{7,40}$/i;
@@ -250,8 +255,8 @@ const parseMetadataRun = (value: unknown, where: string) => {
 /**
  * Copies untrusted Reassure comparison JSON into the fields the comment uses,
  * or throws when it does not have the shape Reassure 1.6.1 writes. Scenario
- * names are flattened, capped and mention-defused here; markdown escaping
- * happens at the table boundary in `cell`.
+ * names are flattened, capped and mention-defused here; `cell` renders each
+ * one as a code span at the table boundary.
  */
 export const parseReassureOutput = (value: unknown): ReassureOutput => {
   if (!isPlainObject(value)) return fail("root", "is not an object");
@@ -294,7 +299,10 @@ export const parseReassureOutput = (value: unknown): ReassureOutput => {
   };
 };
 
-const isRealDurationChange = (entry: ComparedEntry) =>
+type DurationChange = ComparedEntry & { relativeDurationDiff: number };
+
+const isRealDurationChange = (entry: ComparedEntry): entry is DurationChange =>
+  entry.relativeDurationDiff !== null &&
   entry.isDurationDiffSignificant &&
   Math.abs(entry.durationDiff) >= MIN_DURATION_DIFF_MS &&
   Math.abs(entry.relativeDurationDiff) >= MIN_RELATIVE_DURATION_DIFF;
@@ -303,12 +311,17 @@ const fixed = (value: number) => value.toFixed(1);
 const signed = (value: string, raw: number) => `${raw > 0 ? "+" : ""}${value}`;
 const percent = (ratio: number) => signed(`${Math.round(ratio * 100)}%`, ratio);
 
-const escapeTableText = (text: string) =>
-  text.replace(/[\\`|[\]<>]/g, (character) => `\\${character}`);
+const cell = (name: string) => {
+  const text = sanitizeScenarioName(name).replaceAll("|", "\\|");
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run) => run.length),
+  );
+  const fence = "`".repeat(longestRun + 1);
+  return `${fence} ${text} ${fence}`;
+};
 
-const cell = (name: string) => escapeTableText(sanitizeScenarioName(name));
-
-const byRelativeChange = (a: ComparedEntry, b: ComparedEntry) =>
+const byRelativeChange = (a: DurationChange, b: DurationChange) =>
   Math.abs(b.relativeDurationDiff) - Math.abs(a.relativeDurationDiff);
 const byCountChange = (a: ComparedEntry, b: ComparedEntry) =>
   Math.abs(b.countDiff) - Math.abs(a.countDiff);
@@ -355,7 +368,7 @@ const isHighVariance = (entry: TimedEntry) =>
     spreadFrom(entry.stability?.current, entry.current),
   ].some((spread) => spread !== undefined && spread > HIGH_VARIANCE_CV);
 
-const durationRow = (entry: ComparedEntry) =>
+const durationRow = (entry: DurationChange) =>
   `| ${cell(entry.name)}${isHighVariance(entry) ? " ⚠️" : ""} | ${fixed(
     entry.baseline.meanDuration,
   )} | ${fixed(entry.current.meanDuration)} | ${signed(
