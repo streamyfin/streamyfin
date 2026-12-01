@@ -498,23 +498,17 @@ export const useMusicCastRemote = ({
   // The receiver never goes back to the start of the track it plays: its PreviousTrack goes to the one before, or
   // nowhere from the first. Past a few seconds in, Previous seeks to the start, as on the phone. While the receiver
   // moves to another track, Previous sends nothing, a Seek included.
-  const previous = useCallback(
-    () =>
-      shownProgress.current > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS &&
-      !goingOnRef.current
-        ? seek(0)
-        : transport("previous", () =>
-            session && !goingOnRef.current
-              ? sendJellyfinCastCommand(
-                  "PreviousTrack",
-                  session,
-                  {},
-                  staleOnSwitch(),
-                )
-              : undefined,
-          ),
-    [seek, transport, session, staleOnSwitch],
-  );
+  const previous = useCallback(async () => {
+    if (goingOnRef.current) return undefined;
+    if (shownProgress.current > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS) {
+      return seek(0);
+    }
+    return transport("previous", () =>
+      session
+        ? sendJellyfinCastCommand("PreviousTrack", session, {}, staleOnSwitch())
+        : undefined,
+    );
+  }, [seek, transport, session, staleOnSwitch]);
   /** Resolves to whether the receiver was told: the player shows the mode only then. */
   const setRepeat = useCallback(
     async (mode: MusicRepeatMode): Promise<boolean> =>

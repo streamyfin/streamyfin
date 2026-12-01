@@ -1343,21 +1343,21 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // (cast-switch-ends-the-old-session): the queue the TV left was playing goes on on the next, from where it was, once
   // that session is ready. Taken at the hand back while the target still holds a Cast receiver, and dropped once it
   // holds none, so a later connection sends nothing on its own. A paused queue stays on the phone, as on a connection.
-  const remoteTargetRef = useRef<ReturnType<typeof useRemoteTarget> | null>(
-    null,
-  );
   const switchCarryRef = useRef<{
     generation: number;
     view: MusicCastRemoteView;
   } | null>(null);
+  const remoteTarget = useRemoteTarget();
+  const remoteTargetHeld =
+    remoteTarget.state !== "none" && remoteTarget.target?.kind === "cast";
+  useEffect(() => {
+    if (!remoteTargetHeld) switchCarryRef.current = null;
+  }, [remoteTargetHeld]);
 
   const handBackFromReceiver = useCallback(
     (view: MusicCastRemoteView) => {
-      const target = remoteTargetRef.current;
       switchCarryRef.current =
-        view.isPlaying &&
-        target?.state !== "none" &&
-        target?.target?.kind === "cast"
+        view.isPlaying && remoteTargetHeld
           ? { generation: sessionGenerationRef.current, view }
           : null;
       void releasePhonePlayer();
@@ -1378,7 +1378,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         isTranscoding: false,
       }));
     },
-    [releasePhonePlayer],
+    [releasePhonePlayer, remoteTargetHeld],
   );
   // The receiver plays on through a drop of the phone's own network: only the
   // end of the Cast session hands the queue back. iOS suspends the session
@@ -1387,13 +1387,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The state and the target come as separate events, the state first on an
   // iPhone: a Cast target still connected holds the session until the target
   // says what became of it.
-  const remoteTarget = useRemoteTarget();
-  remoteTargetRef.current = remoteTarget;
-  const remoteTargetHeld =
-    remoteTarget.state !== "none" && remoteTarget.target?.kind === "cast";
-  useEffect(() => {
-    if (!remoteTargetHeld) switchCarryRef.current = null;
-  }, [remoteTargetHeld]);
   const sessionHeld =
     castState === CastState.CONNECTED ||
     (remoteTarget.state === "connected" &&
