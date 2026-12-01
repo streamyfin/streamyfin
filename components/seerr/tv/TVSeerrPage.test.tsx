@@ -283,7 +283,7 @@ describe("TVSeerrPage action row focus restoration", () => {
     await openAndCloseSeasonModal(store);
     expect(pendingIdleCallbacks()).toBe(1);
     await act(async () => {
-      view.unmount();
+      await view.unmount();
     });
     expect(pendingIdleCallbacks()).toBe(0);
   });
@@ -296,7 +296,7 @@ describe("TVSeerrPage routing", () => {
     await renderPage(store);
     await flush();
 
-    fireEvent.press(screen.getByText("common.play"));
+    await fireEvent.press(screen.getByText("common.play"));
 
     expect(appRouter.push).toHaveBeenCalledWith({
       pathname: "/(auth)/(tabs)/(tv-favorites)/series/[id]",
@@ -310,7 +310,7 @@ describe("TVSeerrPage routing", () => {
     await renderPage(store);
     await flush();
 
-    fireEvent.press(await screen.findByText("Ada Actor"));
+    await fireEvent.press(await screen.findByText("Ada Actor"));
 
     expect(appRouter.push).toHaveBeenCalledWith(
       "/(auth)/(tabs)/(tv-favorites)/seerr/person/123",

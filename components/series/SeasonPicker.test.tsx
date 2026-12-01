@@ -177,7 +177,7 @@ describe("SeasonPicker Request more", () => {
     await waitFor(() => expect(screen.getByText("Pilot")).toBeTruthy());
 
     const button = screen.getByLabelText("seerr.request_more");
-    fireEvent.press(button);
+    await fireEvent.press(button);
 
     expect(mockRequestMore).toHaveBeenCalledTimes(1);
     // The hook is given the series itself: the Seerr page it opens is keyed

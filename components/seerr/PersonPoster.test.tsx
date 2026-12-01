@@ -25,7 +25,7 @@ describe("PersonPoster", () => {
   test("renders inside (more) and navigates within it", async () => {
     await render(<PersonPoster id='42' name='Ada Actor' />);
 
-    fireEvent.press(screen.getByText("Ada Actor"));
+    await fireEvent.press(screen.getByText("Ada Actor"));
 
     expect(appRouter.push).toHaveBeenCalledWith(
       "/(auth)/(tabs)/(more)/seerr/person/42",

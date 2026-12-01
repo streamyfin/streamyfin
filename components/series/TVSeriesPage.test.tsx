@@ -109,7 +109,7 @@ describe("TVSeriesPage Request more", () => {
     const store = createStore();
 
     await renderPage(store);
-    fireEvent.press(await screen.findByText("seerr.request_more"));
+    await fireEvent.press(await screen.findByText("seerr.request_more"));
 
     expect(mockRequestMore).toHaveBeenCalledTimes(1);
   });
@@ -135,7 +135,7 @@ describe("TVSeriesPage Request more", () => {
     });
 
     await renderPage(store);
-    fireEvent.press(await screen.findByText("seerr.request_more"));
+    await fireEvent.press(await screen.findByText("seerr.request_more"));
 
     expect(mockRequestMore).not.toHaveBeenCalled();
   });

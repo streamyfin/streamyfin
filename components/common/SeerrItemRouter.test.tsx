@@ -40,7 +40,7 @@ describe("TouchableSeerrRouter", () => {
   test("renders inside (more) and navigates within it", async () => {
     await renderRouter();
 
-    fireEvent.press(screen.getByText("Card"));
+    await fireEvent.press(screen.getByText("Card"));
 
     expect(appRouter.push).toHaveBeenCalledWith({
       pathname: "/(auth)/(tabs)/(more)/seerr/page",

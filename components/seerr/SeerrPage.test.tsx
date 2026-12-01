@@ -153,7 +153,7 @@ describe("Seerr page on a lightweight Request-more arrival", () => {
   test("plays within the tab group the page was opened from", async () => {
     await renderPage();
 
-    fireEvent.press(await screen.findByText("common.play"));
+    await fireEvent.press(await screen.findByText("common.play"));
 
     expect(appRouter.push).toHaveBeenCalledWith({
       pathname: "/(auth)/(tabs)/(more)/series/[id]",
