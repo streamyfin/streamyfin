@@ -3,6 +3,7 @@ import {
   RECEIVER_UNCAPPED_BITRATE,
 } from "@/constants/Cast";
 import type { CastSessionEvent } from "@/modules/mpv-player/src/cast";
+import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import {
   castDoubleDevice,
   createCastDoubleState,
@@ -763,6 +764,54 @@ describe("castToJellyfinReceiver", () => {
       await sent();
 
       expect(playNowIds()).toEqual([]);
+    });
+
+    // Nothing went out, so what the receiver plays is still the earlier cast: a Stop would end it.
+    test("leaves the receiver alone for a cast that timed out unsent", async () => {
+      const client = makeClient();
+      const release = holdChannelOpen();
+      const outcome = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        20,
+      );
+      expect(await outcome).toEqual({ status: "timed_out" });
+
+      release();
+      await sent();
+
+      expect(playNowIds()).toEqual([]);
+      expect(client.stop).not.toHaveBeenCalled();
+    });
+
+    // Past the checks, the send cannot be called back: the item it starts late is stopped once it is out.
+    test("stops a cast that went out after it timed out", async () => {
+      const client = makeClient();
+      const send = jest.mocked(CastNative!.sendMessage);
+      const realSend = send.getMockImplementation();
+      let releaseSend = () => {};
+      const sendHeld = new Promise<void>((resolve) => {
+        releaseSend = resolve;
+      });
+      send.mockImplementationOnce(async (...args) => {
+        await sendHeld;
+        return realSend?.(...args);
+      });
+      const outcome = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        20,
+      );
+      expect(await outcome).toEqual({ status: "timed_out" });
+      expect(client.stop).not.toHaveBeenCalled();
+
+      releaseSend();
+      await sent();
+
+      expect(playNowIds()).toEqual(["item-1"]);
+      expect(client.stop).toHaveBeenCalledTimes(1);
     });
 
     // The load watches the session it started on: another TV picked while

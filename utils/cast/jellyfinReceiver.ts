@@ -721,6 +721,13 @@ export const castToJellyfinReceiver = async (
     // failed first, it still sends, unless a newer cast started since: the
     // cast was asked for.
     let abandoned = false;
+    // A Stop is only for a PlayNow that went out: before that the receiver still plays the earlier cast.
+    let timedOut = false;
+    let sentOut = false;
+    const stopLateLoad = () =>
+      void Promise.resolve()
+        .then(() => client.stop())
+        .catch(() => {});
     let stopWatchingErrors = () => {};
     let statusUpdates: { remove: () => void } | undefined;
     let sessionEvents: { remove: () => void } | undefined;
@@ -763,12 +770,12 @@ export const castToJellyfinReceiver = async (
       }
     });
     // A load that did not start in time may still start later, alongside whatever the caller goes on with: the
-    // receiver stops it. The timer goes with the settle, so this runs only on a load still waiting.
+    // receiver stops it, now if it was sent, or once the send in flight is out. The timer goes with the settle, so
+    // this runs only on a load still waiting.
     timer = setTimeout(() => {
+      timedOut = true;
       abandon("timed_out");
-      void Promise.resolve()
-        .then(() => client.stop())
-        .catch(() => {});
+      if (sentOut) stopLateLoad();
     }, timeoutMs);
 
     // Opening the channel can outlast the load: timed out by then, or followed
@@ -779,7 +786,9 @@ export const castToJellyfinReceiver = async (
       () => abandoned || cast !== castCount || movedOn(),
     )
       .then((sent) => {
+        sentOut = sent;
         if (!sent) settle(() => resolve({ status: "superseded" }));
+        else if (timedOut) stopLateLoad();
       })
       .catch((error) => settle(() => reject(error)));
   });
