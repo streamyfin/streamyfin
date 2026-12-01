@@ -875,3 +875,58 @@ describe("the default quality", () => {
     expect(effectiveQuality()).toEqual({ key: "Max", value: undefined });
   });
 });
+
+describe("a setting the admin locked meanwhile", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+
+  // A sheet left open keeps the options of the render that built it: a lock
+  // that came since must still stop the write, or the choice resurfaces once
+  // the admin unlocks it.
+  test("is not stored by an update from an earlier render", async () => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, { ...defaultValues, forwardSkipTime: 30 });
+    const { result } = await renderHook(() => useSettings());
+    const updateFromThatRender = result.current.updateSettings;
+
+    await act(async () => {
+      store.set(pluginSettingsAtom, {
+        forwardSkipTime: { locked: true, value: 20 },
+      } as never);
+    });
+    await act(async () => updateFromThatRender({ forwardSkipTime: 45 }));
+
+    expect(store.get(settingsAtom)?.forwardSkipTime).toBe(30);
+  });
+});
+
+describe("a remote quality the admin locked", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+
+  // The plugin's settings are not type-checked: a locked value missing a part
+  // made the receiver's quality read and the settings page throw.
+  test("reads a missing part as empty", () => {
+    store.set(settingsAtom, { ...defaultValues });
+    store.set(pluginSettingsAtom, {
+      remotePlaybackQuality: {
+        locked: true,
+        value: { byKind: { cast: "4 Mb/s" } },
+      },
+    } as never);
+
+    const quality = store.get(effectiveSettingsAtom).remotePlaybackQuality;
+
+    expect(quality).toEqual({
+      byKind: { cast: "4 Mb/s" },
+      byTarget: {},
+      known: [],
+    });
+    const { bitrateRequestFor } = jest.requireActual(
+      "@/utils/cast/remoteQuality",
+    ) as typeof import("@/utils/cast/remoteQuality");
+    expect(() =>
+      bitrateRequestFor({ kind: "cast", id: "device-a" } as never, quality),
+    ).not.toThrow();
+  });
+});

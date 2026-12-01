@@ -183,6 +183,16 @@ const normalizePluginValue = (
     return coerceStillWatchingPreset(value) ?? value;
   }
 
+  // Not type-checked on the server: a locked quality missing a part reads it as empty, as the default has it, or
+  // the receiver's quality read and the settings page throw on it.
+  if (
+    settingsKey === "remotePlaybackQuality" &&
+    typeof value === "object" &&
+    value !== null
+  ) {
+    return { ...NO_REMOTE_QUALITY, ...value };
+  }
+
   if (typeof value !== "object" || value === null) {
     const defaultVal = defaultValues[settingsKey];
     if (
@@ -1185,9 +1195,11 @@ export const useSettings = () => {
     // isn't disabled in the UI must not persist a value the admin pinned.
     // The read memo already overrides locked keys, but without this guard the
     // write would silently land in user storage and resurface once unlocked.
+    // Read at the write: a sheet left open calls the update of an older render.
+    const locks = jotaiStore.get(pluginSettingsAtom);
     const sanitizedUpdate = Object.fromEntries(
       Object.entries(update).filter(
-        ([key]) => pluginSettings?.[key as keyof Settings]?.locked !== true,
+        ([key]) => locks?.[key as keyof Settings]?.locked !== true,
       ),
     ) as Partial<Settings>;
 
