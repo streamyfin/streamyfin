@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
+import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { episodeRowState } from "@/components/series/episodeRowState";
 import { seasonIndexAtom } from "@/components/series/SeasonPicker";
 import { TVEpisodeList } from "@/components/series/TVEpisodeList";
@@ -552,18 +553,14 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                   disabled={isSeasonModalVisible}
                   variant='primary'
                 >
-                  <Ionicons
-                    name='download-outline'
-                    size={scaleSize(28)}
-                    color='#000000'
-                    style={{ marginRight: scaleSize(10) }}
-                  />
+                  <SeerrRequestIcon size={scaleSize(28)} color='#000000' />
                   <Text
                     numberOfLines={1}
                     style={{
                       fontSize: typography.callout,
                       fontWeight: "bold",
                       color: "#000000",
+                      marginLeft: scaleSize(10),
                       maxWidth: ACTION_LABEL_MAX_WIDTH,
                     }}
                   >
