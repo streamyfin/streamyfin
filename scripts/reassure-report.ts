@@ -464,17 +464,21 @@ const validateRunUrl = (runUrl: string) => {
   return runUrl;
 };
 
+const validateOptions = (options: ReportOptions) => ({
+  headSha:
+    options.headSha === undefined
+      ? undefined
+      : validateHeadSha(options.headSha),
+  runUrl:
+    options.runUrl === undefined ? undefined : validateRunUrl(options.runUrl),
+});
+
 export const buildReport = (
   untrustedOutput: unknown,
   options: ReportOptions = {},
 ): string => {
   const output = parseReassureOutput(untrustedOutput);
-  const headSha =
-    options.headSha === undefined
-      ? undefined
-      : validateHeadSha(options.headSha);
-  const runUrl =
-    options.runUrl === undefined ? undefined : validateRunUrl(options.runUrl);
+  const { headSha, runUrl } = validateOptions(options);
 
   const real = output.significant.filter(isRealDurationChange);
   const regressions = real
@@ -493,12 +497,10 @@ export const buildReport = (
     ...output.significant.filter(
       (entry) =>
         !isRealDurationChange(entry) &&
-        entry.relativeDurationDiff !== null &&
         Math.abs(entry.durationDiff) >= MIN_DURATION_DIFF_MS,
     ),
     ...output.meaningless.filter(
       (entry) =>
-        entry.relativeDurationDiff !== null &&
         Math.abs(entry.durationDiff) >= MIN_NOTABLE_UNCONFIRMED_DIFF_MS,
     ),
   ]
@@ -567,18 +569,19 @@ export const buildReport = (
     quiet,
     "scenario",
   )} within noise.`;
-  const comparison =
-    headSha === undefined
-      ? `${sha(output.metadata?.baseline)} → ${sha(output.metadata?.current)}`
-      : output.metadata?.current?.commitHash &&
-          output.metadata.current.commitHash !== headSha
-        ? `${sha(output.metadata?.baseline)} → ${sha({ commitHash: headSha })} (merge ${sha(output.metadata.current)})`
-        : `${sha(output.metadata?.baseline)} → ${sha({ commitHash: headSha })}`;
+  const targetCommit =
+    headSha === undefined ? output.metadata?.current : { commitHash: headSha };
+  const mergeSuffix =
+    headSha !== undefined &&
+    output.metadata?.current?.commitHash &&
+    output.metadata.current.commitHash !== headSha
+      ? ` (merge ${sha(output.metadata.current)})`
+      : "";
+  const comparison = `${sha(output.metadata?.baseline)} → ${sha(targetCommit)}${mergeSuffix}`;
 
+  const notableRows = notable.slice(0, MAX_NOTABLE_ROWS).map(durationRow);
   const renderNotable = (rowCap: number) => {
-    const rows = notable
-      .slice(0, Math.min(rowCap, MAX_NOTABLE_ROWS))
-      .map(durationRow);
+    const rows = notableRows.slice(0, rowCap);
     if (rows.length === 0) return [];
     return [
       "<details>",
@@ -611,41 +614,32 @@ export const buildReport = (
     "",
     ...(runUrl ? [`[Full report in the job summary](<${runUrl}>)`, ""] : []),
   ];
-  const lengthFor = (rowCap: number) => {
-    const parts = partsFor(rowCap);
-    return (
-      parts.reduce((length, part) => length + part.length, 0) + parts.length - 1
-    );
-  };
+  const lengthOf = (parts: string[]) =>
+    parts.reduce((length, part) => length + part.length, 0) + parts.length - 1;
 
   // Every section is sorted by importance, so one shared cap keeps the most
   // useful rows of each kind. Omitting the last row of a section also removes
-  // its omission note, so the length is not monotonic in the cap: check the
-  // caps instead of binary searching them, then join only the winning report.
+  // its omission note, so the length is not monotonic in the cap: scan down
+  // from the largest cap instead of binary searching, and join the first fit.
   const mostRows = sections.reduce(
     (most, section) => Math.max(most, section.rows.length),
-    Math.min(notable.length, MAX_NOTABLE_ROWS),
+    notableRows.length,
   );
-  let rowCap = 0;
-  for (let candidate = 1; candidate <= mostRows; candidate += 1) {
-    if (lengthFor(candidate) <= MAX_COMMENT_LENGTH) rowCap = candidate;
+  for (let candidate = mostRows; candidate >= 1; candidate -= 1) {
+    const parts = partsFor(candidate);
+    if (lengthOf(parts) <= MAX_COMMENT_LENGTH) return parts.join("\n");
   }
-  return partsFor(rowCap).join("\n");
+  return partsFor(0).join("\n");
 };
 
-export const buildFailureReport = (
-  options: { headSha?: string; runUrl?: string } = {},
-): string => {
-  const headSha =
-    options.headSha === undefined
-      ? undefined
-      : validateHeadSha(options.headSha);
-  const runUrl =
-    options.runUrl === undefined ? undefined : validateRunUrl(options.runUrl);
+export const buildFailureReport = (options: ReportOptions = {}): string => {
+  const { headSha, runUrl } = validateOptions(options);
   return [
     "### 🐢 Performance: ❌ Run failed",
     "",
-    ...(headSha === undefined ? [] : [`Commit \`${headSha.slice(0, 7)}\``, ""]),
+    ...(headSha === undefined
+      ? []
+      : [`Commit ${sha({ commitHash: headSha })}`, ""]),
     "The performance workflow failed before producing a comparison report.",
     "",
     ...(runUrl === undefined ? [] : [`[View failed run](<${runUrl}>)`, ""]),
@@ -696,8 +690,8 @@ const parseCliArguments = (args: string[]): CliArguments => {
       ? (positional[0] ?? ".reassure/comment.md")
       : (positional[1] ?? ".reassure/comment.md"),
     failed,
-    ...(headSha === undefined ? {} : { headSha }),
-    ...(runUrl === undefined ? {} : { runUrl }),
+    headSha,
+    runUrl,
   };
 };
 
@@ -706,10 +700,7 @@ if (require.main === module) {
     const { input, output, failed, headSha, runUrl } = parseCliArguments(
       process.argv.slice(2),
     );
-    const options = {
-      ...(headSha === undefined ? {} : { headSha }),
-      ...(runUrl === undefined ? {} : { runUrl }),
-    };
+    const options = { headSha, runUrl };
     const report = failed
       ? buildFailureReport(options)
       : buildReport(JSON.parse(readFileSync(input, "utf8")), options);

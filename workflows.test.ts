@@ -574,20 +574,14 @@ describe("perf-comment.yml contract", () => {
     expect(workflow).toContain(
       "github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')",
     );
-    for (const name of [
-      "📥 Download results",
-      "📂 Unpack results",
-      "🔎 Check results",
-    ]) {
+    for (const name of ["📥 Download results", "📂 Unpack results"]) {
       expect(workflow).toMatch(
         new RegExp(
           `- name: ${name}\\n(?:\\s+(?:id|if):[^\\n]+\\n)*\\s+if: github\\.event\\.workflow_run\\.conclusion == 'success'`,
         ),
       );
     }
-    expect(workflow).toMatch(
-      /- name: 🔎 Resolve PR for failed run\n\s+id: check_failed\n\s+if: github\.event\.workflow_run\.conclusion == 'failure'/,
-    );
+    expect(workflow).toMatch(/- name: 🔎 Check results\n\s+id: check\n/);
   });
 
   test("sparse-checkouts only scripts/reassure-report.ts from the default branch into trusted", () => {
@@ -618,7 +612,7 @@ describe("perf-comment.yml contract", () => {
   describe("resolving the PR of a failed run", () => {
     const script = runOf(
       readWorkflow("perf-comment.yml"),
-      "🔎 Resolve PR for failed run",
+      "🔎 Check results",
       "script",
     );
     const headSha = "0123456789abcdef0123456789abcdef01234567";
@@ -644,6 +638,7 @@ describe("perf-comment.yml contract", () => {
           repo: { owner: "streamyfin", repo: "streamyfin" },
           payload: {
             workflow_run: {
+              conclusion: "failure",
               pull_requests: pullRequests,
               head_repository: { owner: { login: "fork-owner" } },
               head_branch: "feature",
@@ -755,7 +750,7 @@ describe("perf-comment.yml contract", () => {
   test("updates a single sticky PR comment in place with header reassure-performance", () => {
     const source = readWorkflow("perf-comment.yml");
     expect(source).toMatch(
-      /- name: 🏷️ Adopt legacy performance comment\n\s+if: steps\.check\.outputs\.number \|\| steps\.check_failed\.outputs\.number/,
+      /- name: 🏷️ Adopt legacy performance comment\n\s+if: steps\.check\.outputs\.number/,
     );
     expect(source.indexOf("- name: ✍️ Render the comment")).toBeLessThan(
       source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
@@ -767,7 +762,7 @@ describe("perf-comment.yml contract", () => {
       "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
     );
     expect(workflow).toMatch(
-      /number:\s*\$\{\{\s*steps\.check\.outputs\.number \|\| steps\.check_failed\.outputs\.number\s*\}\}/,
+      /number:\s*\$\{\{\s*steps\.check\.outputs\.number\s*\}\}/,
     );
     expect(workflow).toContain("header: reassure-performance");
     expect(workflow).toContain("path: rendered/comment.md");
