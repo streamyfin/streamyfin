@@ -46,11 +46,16 @@ const run = ({
   stub("uname", `echo ${os}`);
   stub(
     "xcrun",
-    `if [[ "$*" == *"--find metal"* ]]; then echo /Xcode/usr/bin/metal; exit 0; fi
-if [[ "$*" == *"metal"* ]]; then
-  if [ -e "${marker}" ]; then echo "Apple metal version 1"; exit 0; fi
-  echo "error: cannot execute tool 'metal' due to missing Metal Toolchain" >&2; exit 1
+    `case "$*" in
+  *"--find metal"*) echo /Xcode/usr/bin/metal; exit 0 ;;
+  *metal*) ;;
+  *) exit 1 ;;
+esac
+if [ -e "${marker}" ]; then
+  echo "Apple metal version 1"
+  exit 0
 fi
+echo "error: cannot execute tool 'metal' due to missing Metal Toolchain" >&2
 exit 1`,
   );
   stub("xcodebuild", downloadInstalls ? `touch "${marker}"` : "exit 0");
