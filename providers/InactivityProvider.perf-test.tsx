@@ -13,9 +13,11 @@ import { settingsAtom } from "@/utils/atoms/settings";
 
 jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai") as typeof import("jotai");
+  const logout = async () => {};
+  const jellyfin = { logout };
   return {
     userAtom: atom<{ Id: string } | null>({ Id: "user-1" }),
-    useJellyfin: () => ({ logout: async () => {} }),
+    useJellyfin: () => jellyfin,
   };
 });
 // The provider reads the timeout through useSettings and whether the local

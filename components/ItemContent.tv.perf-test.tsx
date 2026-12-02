@@ -216,6 +216,7 @@ const focusables = () =>
 // event, and only that press opens the modal. showOptions writes to the
 // imperative store, not the mounted one.
 const openOptionModal = async (text: string) => {
+  tvStore.set(tvOptionModalAtom, null);
   for (const label of screen.getAllByText(text)) {
     try {
       await fireEvent.press(label);

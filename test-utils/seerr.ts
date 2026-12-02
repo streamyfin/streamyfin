@@ -1,4 +1,4 @@
-import type { AxiosAdapter } from "axios";
+import { type AxiosAdapter, AxiosError } from "axios";
 import { SeerrApi } from "@/hooks/useSeerr";
 import {
   isMovieOrTvResult,
@@ -52,13 +52,28 @@ export const makeSeerrApi = (reply: SeerrReply): SeerrApi => {
       url: config.url,
       params: config.params,
     });
-    return {
+    const status = answered ? (answered.status ?? 200) : 404;
+    const response = {
       data: answered?.data ?? {},
-      status: answered?.status ?? 404,
+      status,
       statusText: answered ? "OK" : "Not Found",
       headers: {},
       config,
     };
+    const validateStatus =
+      config.validateStatus ?? ((code: number) => code >= 200 && code < 300);
+    if (!validateStatus(status)) {
+      throw new AxiosError(
+        `Request failed with status code ${status}`,
+        status >= 400 && status < 500
+          ? AxiosError.ERR_BAD_REQUEST
+          : AxiosError.ERR_BAD_RESPONSE,
+        config,
+        undefined,
+        response,
+      );
+    }
+    return response;
   };
   api.axios.defaults.adapter = adapter;
   return api;
