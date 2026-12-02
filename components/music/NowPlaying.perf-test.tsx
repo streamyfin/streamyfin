@@ -12,7 +12,6 @@ import { makeItems } from "@/test-utils/baseItems";
 import { createCastDoubleState } from "@/test-utils/cast";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
-import { resetTrackPlayerPosition } from "@/test-utils/trackPlayer";
 import { storage } from "@/utils/mmkv";
 
 jest.mock(
@@ -106,7 +105,6 @@ const Screen = () => (
 
 const seedQueue = () => {
   resetPerfRunState();
-  resetTrackPlayerPosition();
   storage.set("music_player_queue_owner", ":user-1");
   storage.set("music_player_queue", JSON.stringify(queue));
   storage.set("music_player_queue_index", "0");

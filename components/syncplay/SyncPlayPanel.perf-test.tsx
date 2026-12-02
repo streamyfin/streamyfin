@@ -1,10 +1,7 @@
 import { act, screen } from "@testing-library/react-native";
-import { createStore } from "jotai";
 import { measureRenders } from "reassure";
 import { SyncPlayPanel } from "@/components/syncplay/SyncPlayPanel";
-import { apiAtom } from "@/providers/JellyfinProvider";
 import { SyncPlayProvider, useSyncPlay } from "@/providers/SyncPlayProvider";
-import type { makeApi } from "@/test-utils/jellyfinApi";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import type { SyncPlayGroup } from "@/utils/syncplay/types";
@@ -12,16 +9,17 @@ import type { SyncPlayGroup } from "@/utils/syncplay/types";
 // The socket is the boundary; the handlers the provider subscribes are
 // captured so the scenario can deliver the frames the server would.
 const mockWsHandlers = new Map<string, Set<(data: unknown) => void>>();
+const mockWsContext = {
+  isConnected: true,
+  subscribe: (type: string, handler: (data: unknown) => void) => {
+    const handlers = mockWsHandlers.get(type) ?? new Set();
+    handlers.add(handler);
+    mockWsHandlers.set(type, handlers);
+    return () => handlers.delete(handler);
+  },
+};
 jest.mock("@/providers/WebSocketProvider", () => ({
-  useWebSocketContext: () => ({
-    isConnected: true,
-    subscribe: (type: string, handler: (data: unknown) => void) => {
-      const handlers = mockWsHandlers.get(type) ?? new Set();
-      handlers.add(handler);
-      mockWsHandlers.set(type, handlers);
-      return () => handlers.delete(handler);
-    },
-  }),
+  useWebSocketContext: () => mockWsContext,
 }));
 jest.mock("@/utils/syncplay/availability", () => ({
   isSyncPlayAvailable: () => true,
@@ -107,9 +105,6 @@ describe("SyncPlayPanel Performance", () => {
         wrapper: Wrapper,
         beforeEach: () => {
           mockWsHandlers.clear();
-          (
-            createStore().get(apiAtom) as ReturnType<typeof makeApi>
-          ).mock.resetHistory();
           resetPerfRunState();
         },
         scenario: async () => {

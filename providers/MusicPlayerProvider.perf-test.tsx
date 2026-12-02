@@ -5,7 +5,6 @@ import { MusicPlayerProvider } from "@/providers/MusicPlayerProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
-import { resetTrackPlayerPosition } from "@/test-utils/trackPlayer";
 import { storage } from "@/utils/mmkv";
 
 jest.mock(
@@ -46,14 +45,8 @@ const MusicTree = () => (
   </MusicPlayerProvider>
 );
 
-const resetWithoutQueue = () => {
-  resetPerfRunState();
-  resetTrackPlayerPosition();
-};
-
 const resetWithSeededQueue = () => {
   resetPerfRunState();
-  resetTrackPlayerPosition();
   storage.set("music_player_queue_owner", ":user-1");
   storage.set("music_player_queue", JSON.stringify(sampleTracks));
   storage.set("music_player_queue_index", "0");
@@ -78,7 +71,7 @@ describe("MusicPlayerProvider Performance", () => {
 
     await measureRenders(<MusicTree />, {
       wrapper: Wrapper,
-      beforeEach: resetWithoutQueue,
+      beforeEach: resetPerfRunState,
       scenario: idle,
     });
   });

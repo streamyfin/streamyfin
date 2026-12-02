@@ -45,13 +45,9 @@ export const createPerfWrapper = (seedStore?: (store: PerfStore) => void) => {
       activeStore = nextStore;
       return nextStore;
     });
-    const queryClient = usePerfQueryClient();
-
     return (
       <JotaiProvider store={store}>
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
+        <QueryWrapper>{children}</QueryWrapper>
       </JotaiProvider>
     );
   };

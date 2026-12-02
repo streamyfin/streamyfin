@@ -23,11 +23,13 @@ export const audioStorageModule = {
   },
 };
 
+const stableWebSocketContext = {
+  subscribe: () => () => {},
+};
+
 /** `@/providers/WebSocketProvider` double with a no-op subscription handle. */
 export const webSocketContextModule = {
-  useWebSocketContext: () => ({
-    subscribe: () => () => {},
-  }),
+  useWebSocketContext: () => stableWebSocketContext,
 };
 
 /** `@/utils/jellyfin/audio/getAudioStreamUrl` double returning a fixed direct stream URL. */

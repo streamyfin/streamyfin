@@ -1,5 +1,4 @@
 import { getDefaultStore } from "jotai";
-import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 
 type MockedApi = {
@@ -7,11 +6,6 @@ type MockedApi = {
     resetHistory: () => void;
   };
 };
-
-export interface ResetPerfRunOptions {
-  /** Explicit mocked Jellyfin API instance to reset instead of reading `apiAtom`. */
-  api?: ReturnType<typeof makeApi>;
-}
 
 const getDefaultMockedApi = (): MockedApi | null | undefined => {
   const { apiAtom } = require("@/providers/JellyfinProvider") as {
@@ -32,11 +26,10 @@ const getDefaultMockedApi = (): MockedApi | null | undefined => {
  * - Clears any pending fake timers left behind by an earlier run.
  * - Triggers garbage collection when Node runs with `--expose-gc`.
  */
-export const resetPerfRunState = (options?: ResetPerfRunOptions) => {
+export const resetPerfRunState = () => {
   clearMmkv();
 
-  const api = options?.api ?? getDefaultMockedApi();
-  api?.mock?.resetHistory();
+  getDefaultMockedApi()?.mock?.resetHistory();
 
   jest.clearAllTimers();
   globalThis.gc?.();

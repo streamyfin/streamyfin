@@ -151,7 +151,7 @@ describe("TV library grid", () => {
       wrapper: Wrapper,
       beforeEach: () => {
         scrolledTo = 0;
-        resetPerfRunState({ api });
+        resetPerfRunState();
       },
       scenario: async () => {
         await screen.findByText("Movie 0");
