@@ -21,8 +21,7 @@ const SEERR = "https://seerr.example.com";
 const IMAGES = 500;
 const HEADERS = 8;
 
-const imageUrl = (index: number) =>
-  `${SERVER}/Items/item-${index}/Images/Primary?tag=tag-${index}`;
+const imageUrl = (index: number) => `${SERVER}/media/${index}`;
 
 const seedHeaders = () => {
   updateServerCustomHeaders(
