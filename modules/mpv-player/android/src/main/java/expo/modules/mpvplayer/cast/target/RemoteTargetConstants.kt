@@ -8,6 +8,9 @@ object RemoteTargetConstants {
     // How long a fake receiver takes to report back the volume it was set to, as a real one does.
     const val FAKE_VOLUME_ECHO_MS = 100L
 
+    // MediaRouter ends an active scan 30 s after it was asked for: asked again before then, it goes on while the sheet
+    // looks for receivers.
+    const val ACTIVE_SCAN_RENEW_MS = 20_000L
     // The sheet says no receiver was found after this long without one.
     const val OUTPUT_SEARCH_TIMEOUT_MS = 10_000L
     // A released slider keeps the level it sent this long at most, waiting for the receiver's echo.

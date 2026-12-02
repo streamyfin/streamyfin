@@ -31,6 +31,8 @@ internal class GoogleCastTargetPort(
     private val unselectRoute: () -> Unit,
     private val watchSessions: (((String, TargetDevice?, String?, Int?) -> Unit)?) -> Unit,
     private val watchRoutes: ((() -> Unit)?) -> Unit,
+    /** Asks MediaRouter again for the active scan of the routes watched: it stops one 30 s after it was asked for. */
+    private val renewActiveScan: () -> Unit,
     /** The main loop, for what has to wait until the SDK has finished the callback it is in. */
     private val schedule: (Long, () -> Unit) -> (() -> Unit),
     /** The current session's receiver volume and mute, null without a session. */
@@ -43,6 +45,7 @@ internal class GoogleCastTargetPort(
 ) : TargetPort {
     private var events: TargetPortEvents? = null
     private var discovering = false
+    private var cancelScanRenewal: (() -> Unit)? = null
     // The receiver a switch is taking the session from, until the SDK reports that session's end, and the
     // one asked back meanwhile. Its route is selected on the main loop turn after that end: the SDK's
     // cleanup of an ended session selects the default route when that session's route is selected at that
@@ -100,13 +103,25 @@ internal class GoogleCastTargetPort(
         if (discovering) return
         discovering = true
         watchRoutes { events?.devicesChanged(devices()) }
+        renewActiveScanLater()
         events?.devicesChanged(devices())
     }
 
     override fun stopDiscovery() {
         if (!discovering) return
         discovering = false
+        cancelScanRenewal?.invoke()
+        cancelScanRenewal = null
         watchRoutes(null)
+    }
+
+    // Past MediaRouter's 30 s of active scan, Google Play services let the receivers it found go stale: selected, a
+    // TV was dropped from its routes at once, and a sheet left open 100 s stayed Connecting (bench, 02/12).
+    private fun renewActiveScanLater() {
+        cancelScanRenewal = schedule(RemoteTargetConstants.ACTIVE_SCAN_RENEW_MS) {
+            renewActiveScan()
+            renewActiveScanLater()
+        }
     }
 
     override fun connect(device: TargetDevice) {
@@ -232,6 +247,7 @@ internal class GoogleCastTargetPort(
             val sessions = cast.sessionManager
             var sessionListener: SessionManagerListener<CastSession>? = null
             var routerCallback: MediaRouter.Callback? = null
+            val discoveryFlags = MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY or MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN
             var volumeRelay: ((Double, Boolean) -> Unit)? = null
             // The session's own setters are not used: after CastSession.setVolume or setMute the session no longer
             // follows the receiver, a level or a mute set elsewhere never reaches it (bench, 04/11). The level goes
@@ -315,13 +331,16 @@ internal class GoogleCastTargetPort(
                             override fun onRouteChanged(router: MediaRouter, route: MediaRouter.RouteInfo) = onChange()
                         }
                         // Active scan finds the receivers a passive one misses; the library needed a mounted button for this.
-                        router.addCallback(
-                            selector,
-                            callback,
-                            MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY or MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN,
-                        )
+                        router.addCallback(selector, callback, discoveryFlags)
                         routerCallback = callback
                     }
+                },
+                renewActiveScan = {
+                    val callback = routerCallback
+                    val selector = cast.mergedSelector
+                    // The same callback again: MediaRouter restarts its active scan for it and the discovery goes on,
+                    // routes and all (addCallback, androidx mediarouter 1.8).
+                    if (callback != null && selector != null) router.addCallback(selector, callback, discoveryFlags)
                 },
                 schedule = mainLooperSchedule(),
                 sessionVolume = { sessions.currentCastSession?.let(::levelOf) },
