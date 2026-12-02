@@ -285,8 +285,8 @@ const flushQueries = async () => {
 
 // A track's DisplayTitle is also drawn in the technical details; the option
 // carries the dropdown double's testID.
-const pressOption = (label: string) => {
-  fireEvent.press(screen.getByTestId(`dropdown-option-${label}`));
+const pressOption = async (label: string) => {
+  await fireEvent.press(screen.getByTestId(`dropdown-option-${label}`));
 };
 
 beforeEach(() => {
@@ -310,16 +310,16 @@ describe("ItemContent (mobile) Performance", () => {
           // Switch the media version: the version item's own UserData is
           // fetched and the technical details redraw for the new source.
           await act(async () => {
-            fireEvent.press(screen.getByText("Director's Cut"));
+            await fireEvent.press(screen.getByText("Director's Cut"));
           });
           await flushQueries();
 
           // Audio and subtitle picks re-render the rows and the details.
           await act(async () => {
-            pressOption("German AAC directors");
+            await pressOption("German AAC directors");
           });
           await act(async () => {
-            pressOption("English SDH directors");
+            await pressOption("English SDH directors");
           });
           await flushQueries();
         },

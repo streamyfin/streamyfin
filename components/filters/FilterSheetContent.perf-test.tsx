@@ -34,14 +34,14 @@ describe("Filter Sheet Performance", () => {
           for (const char of "Genre 149") {
             typed += char;
             await act(async () => {
-              fireEvent.changeText(input, typed);
+              await fireEvent.changeText(input, typed);
             });
           }
 
           // "Genre 149" matches eleven rows ("Genre 149", "Genre 1490"–"1499").
           for (const label of ["Genre 149", "Genre 1490", "Genre 1495"]) {
             await act(async () => {
-              fireEvent.press(screen.getByText(label));
+              await fireEvent.press(screen.getByText(label));
             });
           }
         },

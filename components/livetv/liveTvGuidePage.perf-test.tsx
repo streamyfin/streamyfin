@@ -111,7 +111,7 @@ describe("Live TV Guide (mobile)", () => {
         // titles on all twenty rows.
         for (const x of [250, 500, 750, 1000]) {
           await act(async () => {
-            fireEvent.scroll(horizontalGuide(), {
+            await fireEvent.scroll(horizontalGuide(), {
               nativeEvent: {
                 contentOffset: { x, y: 0 },
                 contentSize: { width: 6000, height: 1400 },
@@ -123,7 +123,7 @@ describe("Live TV Guide (mobile)", () => {
 
         // Next page of channels: a fresh query swaps all rows.
         await act(async () => {
-          fireEvent.press(screen.getByText("Next"));
+          await fireEvent.press(screen.getByText("Next"));
         });
         await screen.findByText("Program Channel 20 0");
       },

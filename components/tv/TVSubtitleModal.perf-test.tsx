@@ -74,25 +74,25 @@ describe("TVSubtitleModal Performance", () => {
 
         // The download tab fires the eng search as it opens.
         await act(async () => {
-          fireEvent.press(screen.getByText("Download"));
+          await fireEvent.press(screen.getByText("Download"));
         });
         await screen.findByText("Subs eng 0");
         await flushTimers();
 
         // Another language re-searches with it.
         await act(async () => {
-          fireEvent.press(screen.getByText("Spanish"));
+          await fireEvent.press(screen.getByText("Spanish"));
         });
         await screen.findByText("Subs spa 0");
         await flushTimers();
 
         // Back to the track list; picking a track applies it and closes.
         await act(async () => {
-          fireEvent.press(screen.getByText("Tracks"));
+          await fireEvent.press(screen.getByText("Tracks"));
         });
         await flushTimers(150);
         await act(async () => {
-          fireEvent.press(screen.getByText("Spanish SRT"));
+          await fireEvent.press(screen.getByText("Spanish SRT"));
         });
       },
     });

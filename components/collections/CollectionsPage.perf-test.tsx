@@ -102,18 +102,18 @@ describe("CollectionsPage Performance", () => {
           // Filter by a genre: the sheet the button opens picks the value,
           // the atom write re-queries the grid.
           await act(async () => {
-            fireEvent.press(screen.getByText("Genres"));
+            await fireEvent.press(screen.getByText("Genres"));
           });
           await flushQueries();
           await act(async () => {
-            fireEvent.press(screen.getByText("Action"));
+            await fireEvent.press(screen.getByText("Action"));
           });
           // The pick re-keys the grid's query; let the page leave its loader.
           await flushQueries();
 
           // A different sort takes the same path.
           await act(async () => {
-            fireEvent.press(screen.getByText("Sort by"));
+            await fireEvent.press(screen.getByText("Sort by"));
           });
           await flushQueries();
         },

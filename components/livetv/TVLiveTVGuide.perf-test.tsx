@@ -79,7 +79,7 @@ describe("Live TV Guide (TV)", () => {
 
         // Next page of channels: the slice and the rows all change.
         await act(async () => {
-          fireEvent.press(screen.getByText("Next"));
+          await fireEvent.press(screen.getByText("Next"));
         });
         await screen.findByText("Program Channel 20 0");
       },

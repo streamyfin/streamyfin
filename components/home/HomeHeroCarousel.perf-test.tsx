@@ -180,7 +180,7 @@ describe("HomeHeroCarousel Performance", () => {
         // Parent re-renders: entries and the built slides are memoized.
         for (let i = 0; i < 3; i++) {
           await act(async () => {
-            fireEvent.press(screen.getByTestId("parent-rerender"));
+            await fireEvent.press(screen.getByTestId("parent-rerender"));
           });
         }
 

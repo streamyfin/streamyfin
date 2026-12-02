@@ -237,31 +237,31 @@ describe("TVSearchPage Performance", () => {
         // Refine the query: every keystroke redraws the sections.
         const field = screen.getByPlaceholderText("Search...");
         await act(async () => {
-          fireEvent.changeText(field, "Movie");
+          await fireEvent.changeText(field, "Movie");
         });
         await screen.findByText("Movie 0");
         await act(async () => {
-          fireEvent.changeText(field, "Movie 1");
+          await fireEvent.changeText(field, "Movie 1");
         });
 
         // Sort and order buttons cycle the ordering the row renders.
         await act(async () => {
-          fireEvent.press(screen.getByText("Name"));
+          await fireEvent.press(screen.getByText("Name"));
         });
         await screen.findByText("Date Added");
         await act(async () => {
-          fireEvent.press(screen.getByText("Ascending"));
+          await fireEvent.press(screen.getByText("Ascending"));
         });
         await screen.findByText("Descending");
 
         // The Discover tab mounts the Seerr rows; Library brings them down.
         await act(async () => {
-          fireEvent.press(screen.getByText("Discover"));
+          await fireEvent.press(screen.getByText("Discover"));
         });
         await screen.findByText("Found Movie 0");
         await flushQueries();
         await act(async () => {
-          fireEvent.press(screen.getByText("Library"));
+          await fireEvent.press(screen.getByText("Library"));
         });
         await screen.findByText("Movie 1");
       },

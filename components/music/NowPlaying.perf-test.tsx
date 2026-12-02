@@ -154,14 +154,14 @@ describe("Now Playing Performance", () => {
         // The queue view lays out the list behind the player, windowed by
         // the FlashList.
         await act(async () => {
-          fireEvent.press(screen.getByText(`Queue (${TRACK_COUNT})`));
+          await fireEvent.press(screen.getByText(`Queue (${TRACK_COUNT})`));
         });
         await screen.findByText("Track 10");
 
         // A press on a row jumps to that track: the row's title is inside
         // its touchable, and the press finds it.
         await act(async () => {
-          fireEvent.press(screen.getByText("Track 5"));
+          await fireEvent.press(screen.getByText("Track 5"));
         });
         await flush(100);
       },

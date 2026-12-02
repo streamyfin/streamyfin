@@ -7,6 +7,13 @@ import { resetPerfRunState } from "@/test-utils/perfRun";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
 
+jest.mock("react-native-reanimated", () => ({
+  ...jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+  // Native animated props update outside React. The shared double schedules
+  // a React render for those writes so unit tests can inspect the host props.
+  useAnimatedProps: (update: () => object) => update(),
+}));
+
 jest.mock("@/components/video-player/controls/contexts/VideoContext", () => ({
   useVideoContext: () => ({ subtitleTracks: [], audioTracks: [] }),
 }));
@@ -145,7 +152,7 @@ describe("TV Video Player Controls Performance", () => {
       scenario: async () => {
         await screen.findByText("Test Movie");
 
-        // A minute of playback progress, a tick a second.
+        // Thirty seconds of playback progress, a tick a second.
         for (let second = 1; second <= 30; second++) {
           await act(async () => {
             progress.value = second * 1000;

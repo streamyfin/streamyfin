@@ -215,10 +215,10 @@ const focusables = () =>
 // which carry the same words; only the copy inside a pressable takes the
 // event, and only that press opens the modal. showOptions writes to the
 // imperative store, not the mounted one.
-const openOptionModal = (text: string) => {
+const openOptionModal = async (text: string) => {
   for (const label of screen.getAllByText(text)) {
     try {
-      fireEvent.press(label);
+      await fireEvent.press(label);
     } catch {
       continue;
     }
@@ -257,7 +257,7 @@ describe("ItemContentTV Performance", () => {
           // Open the version selector: the modal state lands on the store,
           // and applying its onSelect is what the modal route would do back.
           await act(async () => {
-            openOptionModal("Video");
+            await openOptionModal("Video");
           });
           let modal = tvStore.get(tvOptionModalAtom);
           if (!modal) throw new Error("video options did not open");
@@ -270,7 +270,7 @@ describe("ItemContentTV Performance", () => {
 
           // Switch the audio track through the same path.
           await act(async () => {
-            openOptionModal("Audio");
+            await openOptionModal("Audio");
           });
           modal = tvStore.get(tvOptionModalAtom);
           if (!modal) throw new Error("audio options did not open");

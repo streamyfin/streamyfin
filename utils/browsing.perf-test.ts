@@ -45,7 +45,8 @@ const upcoming = Array.from({ length: UPCOMING }, (_, i) => ({
   SeasonId: `season-${i % 30}`,
   SeriesPrimaryImageTag: `stag-${i % 30}`,
   ParentPrimaryImageTag: `ptag-${i % 30}`,
-  PremiereDate: `2026-10-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`,
+  // Dense air days expose the cost of copying the group on every insert.
+  PremiereDate: i % 2 === 0 ? "2026-10-01T00:00:00Z" : "2026-10-02T00:00:00Z",
 }));
 const appQueue = Array.from({ length: QUEUE }, (_, i) => ({
   Id: `track-${i}`,
@@ -71,20 +72,43 @@ const film: BaseItemDto = {
   },
 };
 
-test("search sorting and name ranking", async () => {
+test("sorting a large library search by date and name", async () => {
+  expect(sortLibraryResults(searchItems, "DateCreated", "desc")?.[0]?.Id).toBe(
+    "item-11",
+  );
+  expect(sortLibraryResults(searchItems, "Name", "asc")?.[0]?.Id).toBe(
+    "item-0",
+  );
+
   await measureFunction(
     () => {
       for (let i = 0; i < 5; i++) {
         sortLibraryResults(searchItems, "DateCreated", "desc");
         sortLibraryResults(searchItems, "Name", "asc");
-        rankByName(people, "actor person 7");
       }
     },
     { beforeEach: () => globalThis.gc?.() },
   );
 });
 
+test("ranking a large people search by name", async () => {
+  const query = "actor person 78";
+  expect(rankByName(people, query)[0]?.Id).toBe("person-78");
+
+  await measureFunction(
+    () => {
+      for (let i = 0; i < 5; i++) rankByName(people, query);
+    },
+    { beforeEach: () => globalThis.gc?.() },
+  );
+});
+
 test("upcoming episodes grouped by air day", async () => {
+  expect(groupByAirDay(upcoming).map(({ items }) => items.length)).toEqual([
+    UPCOMING / 2,
+    UPCOMING / 2,
+  ]);
+
   await measureFunction(
     () => {
       for (let i = 0; i < 4; i++) groupByAirDay(upcoming);
@@ -97,6 +121,8 @@ test("incremental native queue insertion", async () => {
   // The background load asks once per track as the native queue fills, a
   // growing native queue beside the whole app queue.
   const loaded = appQueue.slice(0, QUEUE / 2).map(({ Id }) => ({ id: Id }));
+  expect(nativeInsertIndexFor(appQueue, 0, loaded)).toBe(1);
+  expect(nativeInsertIndexFor(appQueue, QUEUE - 2, loaded)).toBeUndefined();
   await measureFunction(
     () => {
       for (let pass = 0; pass < 3; pass++) {
@@ -115,6 +141,8 @@ test("trickplay tiles across a scrub of the whole film", async () => {
   // the thumb passes, every second of a two-hour film.
   const tiles = 720;
   const tilesPerSheet = 10 * 10;
+  expect(getTrickplayInfo(film)?.totalImageSheets).toBe(8);
+  expect(generateTrickplayUrl(film, 7, api)).toContain("/7.jpg");
   await measureFunction(
     () => {
       for (let scrub = 0; scrub < 4; scrub++) {
@@ -137,15 +165,20 @@ test("the TV discovery payload of a home session", async () => {
     { title: "Next Up", items: upcoming.slice(0, 30) },
     { title: "Recently Added", items: searchItems.slice(30, 60) },
   ];
+  const options = {
+    api,
+    sections,
+    imageShape: "landscape" as const,
+    useEpisodeImages: true,
+  };
+  expect(buildTVDiscoveryPayload(options)?.sections[0]?.items[0]?.id).toBe(
+    "item-0",
+  );
+
   await measureFunction(
     () => {
       for (let i = 0; i < 25; i++) {
-        buildTVDiscoveryPayload({
-          api,
-          sections,
-          imageShape: "landscape",
-          useEpisodeImages: true,
-        });
+        buildTVDiscoveryPayload(options);
       }
     },
     { beforeEach: () => globalThis.gc?.() },
