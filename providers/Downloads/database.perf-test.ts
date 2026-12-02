@@ -128,10 +128,11 @@ test("cold-loading the downloads database", async () => {
   // the iOS path rebasing of every stored location.
   let database: typeof import("./database");
   let storage: typeof import("@/utils/mmkv").storage;
+  let loaded: ReturnType<typeof database.getDownloadsDatabase>;
 
   await measureFunction(
     () => {
-      database.getDownloadsDatabase();
+      loaded = database.getDownloadsDatabase();
     },
     {
       beforeEach: () => {
@@ -141,12 +142,24 @@ test("cold-loading the downloads database", async () => {
         storage = require("@/utils/mmkv").storage;
         storage.set("downloads.v2.json", blob);
       },
+      afterEach: () => {
+        expect(Object.keys(loaded.movies)).toHaveLength(MOVIES);
+        expect(Object.keys(loaded.series)).toHaveLength(SERIES);
+      },
     },
   );
 });
 
 test("offline season and episode lookups", async () => {
   const items = allEpisodes();
+  const seriesId = "series-0";
+  expect(buildOfflineSeasons(items, seriesId)).toHaveLength(SEASONS);
+  expect(getDownloadedEpisodesForSeason(items, seriesId, 1)).toHaveLength(
+    EPISODES,
+  );
+  expect(getDownloadedEpisodesForSeries(items, seriesId)).toHaveLength(
+    SEASONS * EPISODES,
+  );
 
   await measureFunction(
     () => {

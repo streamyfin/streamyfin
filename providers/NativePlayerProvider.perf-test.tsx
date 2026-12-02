@@ -168,9 +168,12 @@ jest.mock(
   "@/hooks/useNetworkStatus",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
 );
+const mockSaveLocalPlaybackProgress = jest.fn();
+
 jest.mock("@/hooks/usePlaybackManager", () => {
   const playback = {
-    saveLocalPlaybackProgress: () => undefined,
+    saveLocalPlaybackProgress: (info: unknown) =>
+      mockSaveLocalPlaybackProgress(info),
     reportRemotePlaybackProgress: async () => undefined,
     nextItem: null,
     previousItem: null,
@@ -295,6 +298,7 @@ describe("NativePlayerProvider Performance", () => {
         beforeEach: () => {
           mockNative.session = null;
           mockNative.listeners.clear();
+          mockSaveLocalPlaybackProgress.mockClear();
           resetPerfRunState();
         },
         scenario: async () => {
@@ -310,15 +314,30 @@ describe("NativePlayerProvider Performance", () => {
             mockNative.emit("onLoad", {
               url: mockNative.session!.url,
               isPlaying: true,
-            } as never);
+            });
+            mockNative.emit("onProgress", {
+              position: 1,
+              duration: 7_200,
+              progress: 1 / 7_200,
+              cacheSeconds: 30,
+              didSeek: true,
+            });
           });
-          for (let i = 0; i < PROGRESS_TICKS; i++) {
+          // A rejected load leaves the progress listener gated.
+          expect(mockSaveLocalPlaybackProgress).toHaveBeenCalledWith(
+            expect.objectContaining({
+              ItemId: "item-1",
+              PositionTicks: 10_000_000,
+            }),
+          );
+          for (let i = 2; i <= PROGRESS_TICKS; i++) {
             await act(async () => {
               mockNative.emit("onProgress", {
                 position: i,
                 duration: 7_200,
+                progress: i / 7_200,
                 cacheSeconds: 30,
-              } as never);
+              });
             });
           }
           for (let i = 0; i < STATE_CHANGES; i++) {
