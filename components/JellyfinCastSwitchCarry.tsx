@@ -38,7 +38,9 @@ interface PlayingVideo {
  * end with no Cast TV asked for carries nothing to a later connection. Renders nothing.
  */
 export function JellyfinCastSwitchCarry() {
-  const api = useAtomValue(apiAtom);
+  // Read from the store when used: the app rebuilds its api for the same account when the server address changes
+  // (another Wi-Fi network), which must not drop a carry on its way. A change of account or server still does.
+  const hasApi = !!useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const userId = user?.Id;
   const serverId = user?.ServerId;
@@ -78,7 +80,7 @@ export function JellyfinCastSwitchCarry() {
   }, [mediaStatus]);
 
   useEffect(() => {
-    if (!api || !userId) return;
+    if (!hasApi || !userId) return;
     let wait: AbortController | null = null;
     // The play choice as the session began to end: a Play pressed from then on wins over the video carried.
     let choiceAtEnding: number | null = null;
@@ -101,7 +103,7 @@ export function JellyfinCastSwitchCarry() {
         );
       };
       const item = await getUserItemData({
-        api,
+        api: store.get(apiAtom),
         itemId: video.request.itemId,
         userId,
       }).catch((error) => {
@@ -138,6 +140,8 @@ export function JellyfinCastSwitchCarry() {
         ) {
           return;
         }
+        const api = store.get(apiAtom);
+        if (!api) return;
         // Where the TV left was at its end: the wait for the next TV is not played time.
         const elapsed = video.playing ? endedAt - video.readAt : 0;
         // Alerts are for a press: a carry that does not start leaves the next TV as it was.
@@ -191,7 +195,7 @@ export function JellyfinCastSwitchCarry() {
       subscription.remove();
       wait?.abort();
     };
-  }, [api, userId, serverId, store]);
+  }, [hasApi, userId, serverId, store]);
 
   return null;
 }

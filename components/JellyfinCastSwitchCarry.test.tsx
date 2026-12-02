@@ -14,7 +14,7 @@ import {
   emitRemoteTarget,
   setCastSession,
 } from "@/test-utils/cast";
-import type { makeApi } from "@/test-utils/jellyfinApi";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { JellyfinCastSwitchCarry } from "./JellyfinCastSwitchCarry";
 
@@ -120,7 +120,7 @@ const change = async ({
     emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
   });
   now += 3_000;
-  whileConnecting();
+  await act(async () => whileConnecting());
   await act(async () => {
     emitRemoteTarget(mockCast, castDoubleTarget("connected", to));
   });
@@ -216,6 +216,22 @@ test("a stop asked from this phone carries nothing to a later connection", async
   });
 
   expect(mockSend).not.toHaveBeenCalled();
+});
+
+// The app rebuilds its api for the same account when the server address changes, on another Wi-Fi network: the carry
+// waiting for the next TV goes on, and sends through the api of the moment.
+test("an api rebuilt for the same account keeps the carry on its way", async () => {
+  const rebuilt = makeApi();
+  await start();
+  try {
+    await change({
+      whileConnecting: () => getDefaultStore().set(apiAtom, rebuilt),
+    });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect((mockSend.mock.calls[0][0] as { api: unknown }).api).toBe(rebuilt);
+  } finally {
+    await act(async () => getDefaultStore().set(apiAtom, api));
+  }
 });
 
 // The session's end and the target's change come as separate events: the target can still read the TV left when
