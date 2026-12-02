@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Input } from "@/components/common/Input";
@@ -89,34 +89,28 @@ export const FilterSheetContent = <T,>({
 
   // O(1) for primitives and shared references; the deep scan only runs for
   // object items the caller did not share a reference with.
-  const isSelected = useCallback(
-    (item: T) =>
-      selectedSet.has(item) ||
-      (item !== null &&
-        typeof item === "object" &&
-        values.some((v) => isEqual(v, item))),
-    [selectedSet, values],
-  );
+  const isSelected = (item: T) =>
+    selectedSet.has(item) ||
+    (item !== null &&
+      typeof item === "object" &&
+      values.some((v) => isEqual(v, item)));
 
-  const select = useCallback(
-    (item: T) => {
-      const selected = isSelected(item);
-      if (multiple) {
-        const next = selected
-          ? values.filter((v) => !sameEntry(v, item))
-          : values.concat(item);
-        setValues(next);
-        set(next);
-      } else {
-        if (!selected) {
-          setValues([item]);
-          set([item]);
-        }
-        setTimeout(() => onClose(), FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS);
+  const select = (item: T) => {
+    const selected = isSelected(item);
+    if (multiple) {
+      const next = selected
+        ? values.filter((v) => !sameEntry(v, item))
+        : values.concat(item);
+      setValues(next);
+      set(next);
+    } else {
+      if (!selected) {
+        setValues([item]);
+        set([item]);
       }
-    },
-    [isSelected, multiple, values, set, onClose],
-  );
+      setTimeout(() => onClose(), FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS);
+    }
+  };
 
   const header = useMemo(
     () => (
