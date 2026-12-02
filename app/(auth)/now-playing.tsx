@@ -28,6 +28,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
+import { MacAirPlayButton } from "@/components/music/MacAirPlayButton";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
 import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
@@ -631,10 +632,11 @@ const PlayerView: React.FC<PlayerViewProps> = ({
         </View>
       )}
 
-      {/* Where the music plays: this phone, a Cast receiver, or AirPlay on iOS, all in the output sheet. */}
+      {/* Where the music plays: this phone, a Cast receiver, or AirPlay on iOS, all in the output sheet; on the Mac, AirPlay alone. */}
       {!isTv && (
         <View style={{ alignItems: "center", marginBottom: 16 }}>
           <OutputButton variant='inline' idleTint='#666' />
+          <MacAirPlayButton />
         </View>
       )}
     </ScrollView>
