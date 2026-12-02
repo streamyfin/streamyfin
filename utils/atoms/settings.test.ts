@@ -949,10 +949,15 @@ describe("a remote quality the admin locked", () => {
       { byKind: ["cast"], byTarget: "4 Mb/s", known: { cast: "4 Mb/s" } },
       { byKind: {}, byTarget: {}, known: [] },
     ],
-    // The settings page reads every entry's id: one null hid the whole section.
+    // The settings page reads every entry's id and shows its name: one null, or
+    // a name React cannot render, hid the whole section.
     [
       "entries of known",
-      { byKind: {}, byTarget: {}, known: [null, "tv", { name: "x" }, TV] },
+      {
+        byKind: {},
+        byTarget: {},
+        known: [null, "tv", { name: "x" }, { id: "b", name: { x: 1 } }, TV],
+      },
       { byKind: {}, byTarget: {}, known: [TV] },
     ],
   ])(

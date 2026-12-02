@@ -192,10 +192,13 @@ const normalizePluginValue = (
     return {
       byKind: isPlainObject(value.byKind) ? value.byKind : {},
       byTarget: isPlainObject(value.byTarget) ? value.byTarget : {},
-      // Every reader takes an entry's id.
+      // Every reader takes an entry's id, and the settings page shows its name.
       known: Array.isArray(value.known)
         ? value.known.filter(
-            (entry) => isPlainObject(entry) && typeof entry.id === "string",
+            (entry) =>
+              isPlainObject(entry) &&
+              typeof entry.id === "string" &&
+              typeof entry.name === "string",
           )
         : [],
     };
