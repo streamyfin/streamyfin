@@ -28,10 +28,11 @@ export interface EndedReceiverSession {
   userId: string;
   deviceName: string;
   /**
-   * True when the session ended with no error, which the Cast module reports
-   * only when casting was stopped: the receiver app is closed, so there is
-   * nothing to wait for. False on a connection loss, where the TV may still be
-   * playing.
+   * True when the receiver app is known to be closed, so there is nothing to
+   * wait for: the session ended with no error, which the Cast module reports
+   * only when casting was stopped, or a switch to another TV ended it, which
+   * stops the TV left though that end comes with an error. False on a
+   * connection loss, where the TV may still be playing.
    */
   receiverClosed: boolean;
   /**

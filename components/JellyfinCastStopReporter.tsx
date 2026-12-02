@@ -21,6 +21,8 @@ interface LastCast {
   deviceName?: string;
   itemId?: string;
   playSessionId?: string;
+  // The session lost its TV: a stop asked since may never have reached it.
+  lost?: boolean;
 }
 
 /**
@@ -97,7 +99,12 @@ export function JellyfinCastStopReporter() {
       // the end of the one left, whose check goes on: the session names its
       // TV only once it has started.
       if (event === "started" || event === "resumed") {
+        lastCast.current.lost = false;
         cancelPendingReport(currentCastSession()?.device?.deviceId);
+        return;
+      }
+      if (event === "suspended" || event === "resuming") {
+        lastCast.current.lost = true;
         return;
       }
       if (event !== "ended") return;
@@ -115,9 +122,10 @@ export function JellyfinCastStopReporter() {
       // comes with an error (2155 on Android): once the target is another TV,
       // the TV left is closed. Its report then needs no wait, nor the timers
       // Android holds while a screen covers the app, as the Cast controls a
-      // Play opens do.
+      // Play opens do. A lost session's TV may play on: it keeps the check.
       const target = remoteTarget();
       const leftForAnother =
+        !last.lost &&
         !!last.deviceId &&
         (target.state === "connecting" || target.state === "connected") &&
         target.target?.kind === "cast" &&

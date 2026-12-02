@@ -226,25 +226,35 @@ test("a session starting on another TV keeps the check of the TV left", async ()
 // A switch stops the receiver app of the TV it leaves, so that TV never reports its own stop, yet the end comes
 // with an error (2155 on Android). Checked as a TV that may play on, the report waited 3 s and 15 s more on
 // timers Android holds while another screen covers the app: the Play of the resume opens the Cast controls, and
-// the TV left stayed playing on the dashboard until the app came back (bench, 02/12).
+// the TV left stayed playing on the dashboard until the app came back (bench, 02/12). A lost session's TV may
+// play on, the stop never reached it: that one keeps the check.
 test.each([
   [
     "once the target is the next TV",
     castDoubleTarget("connecting", SECOND_TV),
+    false,
     true,
   ],
   [
     "not while the target still reads the TV left",
     castDoubleTarget("connected"),
     false,
+    false,
+  ],
+  [
+    "not for a lost session",
+    castDoubleTarget("connecting", SECOND_TV),
+    true,
+    false,
   ],
 ])(
   "the end of a TV left with an error reports at once %s",
-  async (_name, target, closed) => {
+  async (_name, target, lost, closed) => {
     await render(<JellyfinCastStopReporter />);
     await act(async () => {});
 
     await act(async () => {
+      if (lost) emitCastSessionEvent(mockCast, "suspended");
       mockCast.remoteTarget = target;
       emitCastSessionEvent(mockCast, "ended", "Cast session status code 2155");
     });
