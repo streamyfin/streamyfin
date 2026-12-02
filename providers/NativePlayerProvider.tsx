@@ -2880,14 +2880,18 @@ const NativePlayerProviderInner: React.FC<{
               movedOn: current !== session || session.isPlaying,
             });
             switch (step.kind) {
-              case "dismiss":
+              case "dismiss": {
                 // Wait for the dismissal animation before presenting the Cast controls (iOS drops a presentation over a dismissing VC).
+                const token = playRequestTokenRef.current;
                 void dismissNativePlayer()
                   .catch(() => {})
                   .then(() => {
+                    // A play asked for during the animation owns the screen.
+                    if (token !== playRequestTokenRef.current) return;
                     void showExpandedControls();
                   });
                 return;
+              }
               case "notice":
                 void nativePlayerShowNotice(step.message);
                 if (step.resume) void nativePlayerPlay();

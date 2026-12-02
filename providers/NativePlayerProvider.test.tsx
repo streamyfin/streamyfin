@@ -2392,6 +2392,40 @@ describe("Cast hand-off", () => {
     expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
 
+  // A play from another Jellyfin client landing during the dismissal: the Cast
+  // controls would open over the new playback.
+  test("leaves the expanded controls closed when a play starts while the player closes", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockNative.holdDismiss = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+    expect(mockNative.pendingDismisses).toHaveLength(1);
+
+    holdNegotiations();
+    const next = await start(() => play("item-2"));
+    await act(async () => {
+      for (const release of mockNative.pendingDismisses.splice(0)) release();
+    });
+    await settle();
+    expect(mockCast.dialogs).toEqual([]);
+
+    await releaseNegotiations();
+    await act(async () => {
+      await next.done;
+    });
+    expect(mockCast.dialogs).toEqual([]);
+    expect(mockNative.session).not.toBeNull();
+  });
+
   test("shows expanded controls without an unhandled rejection if dismissNativePlayer rejects", async () => {
     mockCast.remoteTarget = castDoubleTarget("connected");
 
