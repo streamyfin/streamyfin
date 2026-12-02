@@ -21,20 +21,33 @@ const item = (index: number): BaseItemDto => ({
   Id: `item-${index}`,
   Type: index % 3 === 0 ? "Movie" : "Episode",
   ImageTags: { Primary: `tag-${index}` },
-  ImageBlurHashes: { Primary: { [`tag-${index}`]: `blur-${index}` } },
+  BackdropImageTags: [`backdrop-${index}`],
+  ImageBlurHashes: {
+    Primary: { [`tag-${index}`]: `blur-${index}` },
+    Backdrop: { [`backdrop-${index}`]: `backdrop-blur-${index}` },
+  },
 });
 
 test("resolving the artwork URL of a screenful of cards", async () => {
   const api = makeApi();
   const items = Array.from({ length: ITEMS }, (_, index) => item(index));
+  const sample = item(0);
+
+  // Backdrop falls back to Primary when the fixture lacks a backdrop tag.
+  expect(
+    getItemImage({ item: sample, api, kind: "primary", width: 400 }),
+  ).toMatchObject({ uri: expect.any(String), blurhash: "blur-0" });
+  expect(
+    getItemImage({ item: sample, api, kind: "backdrop", width: 800 }),
+  ).toMatchObject({ uri: expect.any(String), blurhash: "backdrop-blur-0" });
 
   await measureFunction(
     () => {
       for (const item of items) {
-        getItemImage({ item, api, variant: "Primary", width: 400 });
+        getItemImage({ item, api, kind: "primary", width: 400 });
       }
       for (const item of items) {
-        getItemImage({ item, api, variant: "Backdrop", width: 800 });
+        getItemImage({ item, api, kind: "backdrop", width: 800 });
       }
     },
     // measureRenders collects garbage after each run and measureFunction does

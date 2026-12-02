@@ -216,9 +216,6 @@ jest.mock("@/utils/jellyfin/getDefaultPlaySettings", () => ({
   }),
   getAdjacentStartTicks: () => undefined,
 }));
-jest.mock("@/utils/jellyfin/image/getPrimaryImageUrl", () => ({
-  getPrimaryImageUrl: () => null,
-}));
 jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   detectBitrate: () => undefined,
   keepPlaybackRate: () => undefined,

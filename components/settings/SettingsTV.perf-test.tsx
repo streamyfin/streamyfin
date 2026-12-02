@@ -42,12 +42,6 @@ jest.mock(
 jest.mock("@/utils/topshelf/cache", () => ({
   clearTopShelfCacheSafely: jest.fn(),
 }));
-// The glass poster sits under rows that carry it; a settings row has none.
-jest.mock("@/modules/glass-poster", () => ({
-  GlassPosterView: () => null,
-  isGlassEffectAvailable: () => false,
-}));
-
 const openOptionModal = async (label: string) => {
   await act(async () => {
     for (const node of screen.getAllByText(label)) {

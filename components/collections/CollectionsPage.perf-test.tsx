@@ -21,12 +21,6 @@ jest.mock(
     jest.requireActual("@/test-utils/tvItemActionModal")
       .tvItemActionModalModule,
 );
-// The glass poster is a native view; the card still presses and names.
-jest.mock("@/modules/glass-poster", () => ({
-  GlassPosterView: () => null,
-  isGlassEffectAvailable: () => false,
-}));
-
 const TOTAL = 60;
 const PAGE_SIZE = 18;
 
