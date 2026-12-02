@@ -903,6 +903,7 @@ describe("a setting the admin locked meanwhile", () => {
 describe("a remote quality the admin locked", () => {
   const store = getDefaultStore();
   afterEach(() => store.set(pluginSettingsAtom, undefined));
+  const TV = { id: "device-a", name: "Living room", kind: "cast" };
 
   // The plugin's settings are not type-checked: a locked value missing a part
   // made the receiver's quality read and the settings page throw.
@@ -947,6 +948,12 @@ describe("a remote quality the admin locked", () => {
       "wrong-typed subfields",
       { byKind: ["cast"], byTarget: "4 Mb/s", known: { cast: "4 Mb/s" } },
       { byKind: {}, byTarget: {}, known: [] },
+    ],
+    // The settings page reads every entry's id: one null hid the whole section.
+    [
+      "entries of known",
+      { byKind: {}, byTarget: {}, known: [null, "tv", { name: "x" }, TV] },
+      { byKind: {}, byTarget: {}, known: [TV] },
     ],
   ])(
     "normalizes explicit null on %s to empty defaults",

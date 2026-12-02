@@ -192,7 +192,12 @@ const normalizePluginValue = (
     return {
       byKind: isPlainObject(value.byKind) ? value.byKind : {},
       byTarget: isPlainObject(value.byTarget) ? value.byTarget : {},
-      known: Array.isArray(value.known) ? value.known : [],
+      // Every reader takes an entry's id.
+      known: Array.isArray(value.known)
+        ? value.known.filter(
+            (entry) => isPlainObject(entry) && typeof entry.id === "string",
+          )
+        : [],
     };
   }
 
