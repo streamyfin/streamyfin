@@ -120,7 +120,8 @@ internal class GoogleCastTargetPort(
     private fun renewActiveScanLater() {
         cancelScanRenewal = schedule(RemoteTargetConstants.ACTIVE_SCAN_RENEW_MS) {
             renewActiveScan()
-            renewActiveScanLater()
+            // A stop reached from the renewal: nothing would cancel the next one.
+            if (discovering) renewActiveScanLater()
         }
     }
 
