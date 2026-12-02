@@ -70,13 +70,17 @@ jest.mock("./RoundButton", () => {
 // The library's modal never reports being dismissed; keep its props so a spec
 // can close it the way a swipe or the backdrop does.
 let mockSheetProps: { onDismiss?: () => void } = {};
+// Every sheet on screen, in mounting order, for specs that open more than one.
+let mockSheetPropsByMount: { onDismiss?: () => void }[] = [];
 jest.mock("@gorhom/bottom-sheet", () => {
   const actual = jest.requireActual("@/test-utils/bottomSheetModule");
-  const { forwardRef, createElement } = jest.requireActual("react");
+  const { forwardRef, createElement, useState } = jest.requireActual("react");
   return {
     ...actual,
     BottomSheetModal: forwardRef(
       (props: { onDismiss?: () => void }, ref: unknown) => {
+        const [mount] = useState(() => mockSheetPropsByMount.length);
+        mockSheetPropsByMount[mount] = props;
         mockSheetProps = props;
         return createElement(actual.BottomSheetModal, { ...props, ref });
       },
@@ -210,6 +214,7 @@ beforeEach(() => {
   mockProcesses = [];
   mockIconMounts = {};
   mockIconsShown = {};
+  mockSheetPropsByMount = [];
 });
 
 afterEach(() => {
@@ -1033,6 +1038,18 @@ describe("DownloadItems, sending one episode of a season", () => {
   });
 });
 
+/**
+ * A check the server never answers, settled by its abort as the real request
+ * is. One that ignored it would hold a slot of the app-wide limiter for the
+ * rest of the file, and a later spec's check would never start.
+ */
+const pendingUntilAborted = (signal?: AbortSignal) =>
+  new Promise<never>((_resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+  });
+
 describe("direct or transcode", () => {
   test("shows the decision for a single item before downloading", async () => {
     jest.mocked(getDownloadDecision).mockResolvedValue({
@@ -1084,7 +1101,9 @@ describe("direct or transcode", () => {
   });
 
   test("lets the user download while checks are still running", async () => {
-    jest.mocked(getDownloadDecision).mockReturnValue(new Promise(() => {}));
+    jest
+      .mocked(getDownloadDecision)
+      .mockImplementation((_request, signal) => pendingUntilAborted(signal));
     jest.mocked(getDownloadStreamUrl).mockResolvedValue({
       url: "http://server/download",
       sessionId: null,
@@ -1115,7 +1134,7 @@ describe("direct or transcode", () => {
       .mocked(getDownloadDecision)
       .mockImplementation((_request, querySignal) => {
         signal = querySignal;
-        return new Promise(() => {});
+        return pendingUntilAborted(querySignal);
       });
     await render(<DownloadSingleItem item={MOVIE} />);
     await openSheet();
@@ -1129,5 +1148,69 @@ describe("direct or transcode", () => {
     });
 
     expect(signal?.aborted).toBe(true);
+  });
+
+  describe("with two sheets open", () => {
+    // Each check's signal, by the item it asks about.
+    let signals: Record<string, (AbortSignal | undefined)[]>;
+
+    beforeEach(() => {
+      signals = {};
+      jest
+        .mocked(getDownloadDecision)
+        .mockImplementation((request, querySignal) => {
+          const id = request.item?.Id ?? "";
+          signals[id] = [...(signals[id] ?? []), querySignal];
+          return pendingUntilAborted(querySignal);
+        });
+    });
+
+    /** Opens every sheet on screen and lets their checks start. */
+    const openBothSheets = async () => {
+      for (const button of screen.getAllByText("open-download-sheet")) {
+        await fireEvent.press(button);
+      }
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync();
+      });
+    };
+
+    // CodeRabbit on #2568: closing one sheet cancelled every check, the other
+    // sheet's included, and its preview stayed on "checking" while open.
+    test("closing one leaves the other's checks running", async () => {
+      const other: BaseItemDto = { ...MOVIE, Id: "movie-2", Name: "Other" };
+      await render(
+        <>
+          <DownloadSingleItem item={MOVIE} />
+          <DownloadSingleItem item={other} />
+        </>,
+      );
+      await openBothSheets();
+
+      await act(async () => {
+        mockSheetPropsByMount[0].onDismiss?.();
+      });
+
+      expect(signals["movie-1"].map((s) => s?.aborted)).toEqual([true]);
+      expect(signals["movie-2"].map((s) => s?.aborted)).toEqual([false]);
+    });
+
+    test("closing one keeps a check the other still shows", async () => {
+      await render(
+        <>
+          <DownloadSingleItem item={MOVIE} />
+          <DownloadSingleItem item={MOVIE} />
+        </>,
+      );
+      await openBothSheets();
+      // Same item and choices: both sheets show the one request.
+      expect(signals["movie-1"]).toHaveLength(1);
+
+      await act(async () => {
+        mockSheetPropsByMount[0].onDismiss?.();
+      });
+
+      expect(signals["movie-1"][0]?.aborted).toBe(false);
+    });
   });
 });

@@ -9,7 +9,6 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQueryClient } from "@tanstack/react-query";
 import { type Href } from "expo-router";
 import { t } from "i18next";
 import { useAtom } from "jotai";
@@ -22,10 +21,7 @@ import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
-import {
-  DOWNLOAD_DECISION_QUERY_KEY,
-  useDownloadDecisions,
-} from "@/hooks/useDownloadDecisions";
+import { useDownloadDecisions } from "@/hooks/useDownloadDecisions";
 import { useDownload } from "@/providers/DownloadProvider";
 import {
   buildDownloadRequest,
@@ -153,7 +149,6 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   // The direct-or-transcode checks run only while the sheet is open.
   const [sheetOpen, setSheetOpen] = useState(false);
-  const queryClient = useQueryClient();
 
   const handlePresentModalPress = useCallback(() => {
     setSheetOpen(true);
@@ -249,10 +244,10 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const decisions = useDownloadDecisions(decisionRequests, sheetOpen);
 
   // Swipe, backdrop or Download: whatever closed it, nothing more is asked.
+  // Disabling the checks cancels this sheet's, not another open sheet's.
   const handleSheetDismiss = useCallback(() => {
     setSheetOpen(false);
-    queryClient.cancelQueries({ queryKey: [DOWNLOAD_DECISION_QUERY_KEY] });
-  }, [queryClient]);
+  }, []);
 
   const allItemsDownloaded = useMemo(() => {
     if (items.length === 0) return false;

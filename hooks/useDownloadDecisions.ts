@@ -1,6 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { useQueries } from "@tanstack/react-query";
+import {
+  type QueryKey,
+  useQueries,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { isAxiosError } from "axios";
+import { useEffect, useRef } from "react";
 import {
   DOWNLOAD_DECISION_CONCURRENCY,
   DOWNLOAD_DECISION_STALE_MS,
@@ -33,6 +38,19 @@ export interface DownloadDecisions {
   failed: number;
 }
 
+/** The cache key of one item's check, per the choices that change the answer. */
+export const downloadDecisionQueryKey = (
+  request: DownloadRequestParams,
+): QueryKey => [
+  DOWNLOAD_DECISION_QUERY_KEY,
+  request.item?.Id,
+  request.mediaSourceId,
+  request.audioStreamIndex,
+  request.subtitleStreamIndex,
+  request.maxStreamingBitrate,
+  request.audioMode,
+];
+
 // One for the app: two open sheets still share the server's patience.
 const limit = createLimiter(DOWNLOAD_DECISION_CONCURRENCY);
 
@@ -45,17 +63,10 @@ export function useDownloadDecisions(
   requests: DownloadRequestParams[],
   enabled: boolean,
 ): DownloadDecisions {
+  const queryClient = useQueryClient();
   const results = useQueries({
     queries: requests.map((request) => ({
-      queryKey: [
-        DOWNLOAD_DECISION_QUERY_KEY,
-        request.item?.Id,
-        request.mediaSourceId,
-        request.audioStreamIndex,
-        request.subtitleStreamIndex,
-        request.maxStreamingBitrate,
-        request.audioMode,
-      ],
+      queryKey: downloadDecisionQueryKey(request),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         limit(() => getDownloadDecision(request, signal), signal).catch(
           (error: unknown) => {
@@ -76,6 +87,24 @@ export function useDownloadDecisions(
       staleTime: DOWNLOAD_DECISION_STALE_MS,
     })),
   });
+
+  // The keys asked for while enabled, still known once disabling empties them.
+  const askedKeys = useRef<QueryKey[]>([]);
+  if (enabled) askedKeys.current = requests.map(downloadDecisionQueryKey);
+
+  // Disabled, stop this caller's checks only, and of those only the ones no
+  // other enabled caller (a second open sheet) still shows. Declared after
+  // useQueries so its effect has already detached this caller's observers.
+  useEffect(() => {
+    if (enabled) return;
+    const keys = askedKeys.current;
+    askedKeys.current = [];
+    for (const queryKey of keys) {
+      const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+      if (!query || query.isActive()) continue;
+      queryClient.cancelQueries({ queryKey, exact: true });
+    }
+  }, [enabled, queryClient]);
 
   const items: ItemDecision[] = results.map((result, index) => ({
     item: requests[index].item ?? {},
