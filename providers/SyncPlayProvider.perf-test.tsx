@@ -43,6 +43,11 @@ const CONSUMERS = 15;
 const UNRELATED = 10;
 const GROUP_UPDATES = 20;
 const COMMANDS = 10;
+const CLOCK_EPOCH = Date.parse("2026-06-01T00:00:00Z");
+const QUEUE_ITEM = {
+  ItemId: "item-0",
+  PlaylistItemId: "playlist-0",
+};
 
 const GROUP: SyncPlayGroup = {
   GroupId: "group-1",
@@ -97,6 +102,7 @@ describe("SyncPlayProvider Performance", () => {
         beforeEach: () => {
           mockWsHandlers.clear();
           resetPerfRunState();
+          jest.setSystemTime(CLOCK_EPOCH);
         },
         scenario: async () => {
           await screen.findByText("Sub 0: none -");
@@ -109,6 +115,39 @@ describe("SyncPlayProvider Performance", () => {
             Data: GROUP,
           });
           await screen.findByText("Sub 0: Movie Night Idle");
+          const playerState = {
+            itemId: QUEUE_ITEM.ItemId as string | null,
+            positionTicks: 0,
+            isPlaying: true,
+            isReady: true,
+            isBuffering: false,
+          };
+          syncPlay.registerPlayer({
+            getState: () => playerState,
+            pause: () => {
+              playerState.isPlaying = false;
+            },
+            resume: () => {
+              playerState.isPlaying = true;
+            },
+            seek: (positionTicks) => {
+              playerState.positionTicks = positionTicks;
+            },
+            stop: () => {
+              playerState.itemId = null;
+              playerState.isPlaying = false;
+            },
+          });
+          await emit("SyncPlayGroupUpdate", {
+            Type: "PlayQueue",
+            GroupId: GROUP.GroupId,
+            Data: {
+              LastUpdate: new Date(Date.now()).toISOString(),
+              Playlist: [QUEUE_ITEM],
+              PlayingItemIndex: 0,
+              IsPlaying: true,
+            },
+          });
           // Live group churn: member and state updates land one by one.
           for (let i = 0; i < GROUP_UPDATES; i++) {
             await emit("SyncPlayGroupUpdate", {
@@ -123,21 +162,26 @@ describe("SyncPlayProvider Performance", () => {
           }
           // Playback commands: scheduled against the clock, a burst replaces
           // the pending one before a Stop ends the session.
+          const emittedAt = new Date(Date.now()).toISOString();
+          const timersBeforeCommands = jest.getTimerCount();
           for (let i = 0; i < COMMANDS; i++) {
             await emit("SyncPlayCommand", {
               GroupId: GROUP.GroupId,
+              PlaylistItemId: QUEUE_ITEM.PlaylistItemId,
               Command: i % 2 ? "Pause" : "Unpause",
-              When: "2030-01-01T00:00:00Z",
-              EmittedAt: "2026-06-01T00:00:00Z",
+              When: new Date(Date.now() + 5_000 + i * 100).toISOString(),
+              EmittedAt: emittedAt,
               PositionTicks: i * 10_000_000,
             });
+            expect(jest.getTimerCount()).toBe(timersBeforeCommands + 1);
           }
           await emit("SyncPlayCommand", {
             GroupId: GROUP.GroupId,
             Command: "Stop",
-            When: "2030-01-01T00:00:00Z",
-            EmittedAt: "2026-06-01T00:00:00Z",
+            When: new Date(Date.now() + 5_000 + COMMANDS * 100).toISOString(),
+            EmittedAt: emittedAt,
           });
+          expect(jest.getTimerCount()).toBe(timersBeforeCommands + 1);
         },
       },
     );

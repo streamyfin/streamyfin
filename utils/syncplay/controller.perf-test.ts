@@ -1,4 +1,5 @@
 import { measureAsyncFunction } from "reassure";
+import { SYNCPLAY_CLOCK_FAST_INTERVAL_MS } from "@/constants/SyncPlay";
 import { SyncPlayController } from "./controller";
 import type {
   SyncPlayGroup,
@@ -127,10 +128,7 @@ test("syncplay session: join, clock sync, command burst, drift ticks", async () 
         });
         await settle();
         for (let ping = 0; ping < 3; ping++) {
-          controller.handleGroupUpdate({
-            GroupId: group.GroupId,
-            Type: "PingUpdate",
-          });
+          await jest.advanceTimersByTimeAsync(SYNCPLAY_CLOCK_FAST_INTERVAL_MS);
           await settle();
         }
 
@@ -161,6 +159,7 @@ test("syncplay session: join, clock sync, command burst, drift ticks", async () 
           Command: "Unpause",
         });
         await jest.advanceTimersByTimeAsync(0);
+        const seeksAfterUnpause = seeks;
         // Past the post-command grace and, per tick, the correction
         // cooldown; the decoder keeps lagging the group's clock, so every
         // tick reaches the seek.
@@ -170,7 +169,8 @@ test("syncplay session: join, clock sync, command burst, drift ticks", async () 
           controller.notifyProgress();
           jest.setSystemTime(Date.now() + 6_000);
         }
-        if (seeks === 0) throw new Error("drift never corrected");
+        if (seeks - seeksAfterUnpause < DRIFT_TICKS)
+          throw new Error("drift never corrected");
 
         await controller.leaveGroup();
         controller.dispose();

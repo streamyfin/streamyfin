@@ -153,6 +153,7 @@ describe("SyncPlayPanel Performance", () => {
           for (let i = 0; i < 8; i++) {
             await emit("SyncPlayCommand", {
               GroupId: GROUP.GroupId,
+              PlaylistItemId: QUEUE[0].PlaylistItemId,
               Command: i % 2 ? "Pause" : "Unpause",
               When: "2030-01-01T00:00:00Z",
               EmittedAt: "2026-06-01T00:00:00Z",
