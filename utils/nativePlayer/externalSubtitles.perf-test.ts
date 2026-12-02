@@ -84,7 +84,13 @@ test("external subtitle prefetch over cached and fresh files", async () => {
         if (outcome.onDisk.length === 0) throw new Error("nothing prefetched");
       }
     },
-    { beforeEach: () => globalThis.gc?.() },
+    {
+      beforeEach: () => {
+        clearSubtitlePrefetchCache();
+        fakeFiles.clear();
+        globalThis.gc?.();
+      },
+    },
   );
 });
 
