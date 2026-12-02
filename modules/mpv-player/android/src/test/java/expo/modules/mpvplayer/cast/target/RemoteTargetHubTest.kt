@@ -568,6 +568,39 @@ class RemoteTargetHubTest {
         assertEquals(RemoteTarget.cast(bedroom), hub.snapshot.failedTarget)
     }
 
+    // A session the SDK already holds ends in its own time, or not at all: the hub says no TV only once that end came.
+    @Test
+    fun aGiveUpThePortDoesNotEndAtOnceFollowsThePort() {
+        val port = FakeTargetPort(known = listOf(livingRoom))
+        val (scheduler, hub) = bounded(port)
+
+        hub.connect(livingRoom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS)
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(TargetPhase.CONNECTING, hub.snapshot.phase)
+        assertNull(hub.snapshot.error)
+        port.emit("ended", livingRoom)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+    }
+
+    // Each request gets the whole bound: a TV asked while another still connects is not cut short by the first's.
+    @Test
+    fun aRequestWhileAnotherConnectsRestartsTheBound() {
+        val port = FakeTargetPort(known = listOf(livingRoom, bedroom), endsOnDisconnect = true)
+        val (scheduler, hub) = bounded(port)
+
+        hub.connect(livingRoom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS - 5_000)
+        hub.connect(bedroom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS - 1)
+        assertTrue(port.disconnects.isEmpty())
+        scheduler.advance(1)
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+    }
+
     @Test
     fun aSlowConnectionThatComesInTimeIsLeftAlone() {
         val port = FakeTargetPort(known = listOf(livingRoom), endsOnDisconnect = true)

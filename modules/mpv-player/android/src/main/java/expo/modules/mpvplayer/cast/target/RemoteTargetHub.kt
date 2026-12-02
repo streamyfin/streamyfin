@@ -83,6 +83,9 @@ class RemoteTargetHub {
         if (held && !machine.isSwitching) return true
         // Announced before the port is asked: its first event can come back inside connect.
         if (machine.connectRequested(device)) publish()
+        // Each request gets the whole bound: one made while another receiver still connects restarts it.
+        boundFor = null
+        boundConnection(machine.snapshot)
         // While another device is connected, the port ends that session before this one starts: the
         // Android SDK does it on route selection, the iOS port asks for it.
         port.connect(device)
@@ -185,7 +188,11 @@ class RemoteTargetHub {
         } finally {
             givingUp = false
         }
-        machine.sessionEvent("startFailed", TargetDevice(target.id, target.name), CONNECT_TIMED_OUT)
+        // A session the SDK already held ends in its own time, or not at all: only an end the port gave at once makes
+        // this a failure, otherwise the state follows the port's events.
+        if (machine.snapshot.phase == TargetPhase.NONE) {
+            machine.sessionEvent("startFailed", TargetDevice(target.id, target.name), CONNECT_TIMED_OUT)
+        }
         publish()
     }
 

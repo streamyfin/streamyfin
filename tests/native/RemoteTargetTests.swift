@@ -129,6 +129,42 @@ enum RemoteTargetTests {
       )
     }
 
+    // A session the SDK already holds ends in its own time, or not at all: the hub says no TV only once that end came.
+    do {
+      let port = FakeTargetPort(known: [livingRoom])
+      let hub = RemoteTargetHub()
+      hub.install(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      _ = hub.connect(deviceId: livingRoom.id)
+      clock.advance(bound)
+      let state = hub.snapshot
+      port.emit("ended", livingRoom)
+      check(
+        "aGiveUpThePortDoesNotEndAtOnceFollowsThePort",
+        port.disconnects == [true] && state.phase == .connecting && state.error == nil && hub.snapshot.phase == .none
+      )
+    }
+
+    // Each request gets the whole bound: a TV asked while another still connects is not cut short by the first's.
+    do {
+      let port = FakeTargetPort(known: [livingRoom, bedroom], endsOnDisconnect: true)
+      let hub = RemoteTargetHub()
+      hub.install(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      _ = hub.connect(deviceId: livingRoom.id)
+      clock.advance(bound - 5_000)
+      _ = hub.connect(deviceId: bedroom.id)
+      clock.advance(bound - 1)
+      let before = port.disconnects
+      clock.advance(1)
+      check(
+        "aRequestWhileAnotherConnectsRestartsTheBound",
+        before.isEmpty && port.disconnects == [true] && hub.snapshot.phase == .none
+      )
+    }
+
     do {
       let port = FakeTargetPort(known: [livingRoom], endsOnDisconnect: true)
       let hub = RemoteTargetHub()
