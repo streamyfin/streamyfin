@@ -570,6 +570,26 @@ describe("perf-comment.yml contract", () => {
     );
   });
 
+  test("runs on success and failure, reading artifacts only after a success", () => {
+    expect(workflow).toContain(
+      "github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')",
+    );
+    for (const name of [
+      "📥 Download results",
+      "📂 Unpack results",
+      "🔎 Check results",
+    ]) {
+      expect(workflow).toMatch(
+        new RegExp(
+          `- name: ${name}\\n(?:\\s+(?:id|if):[^\\n]+\\n)*\\s+if: github\\.event\\.workflow_run\\.conclusion == 'success'`,
+        ),
+      );
+    }
+    expect(workflow).toMatch(
+      /- name: 🔎 Resolve PR for failed run\n\s+id: check_failed\n\s+if: github\.event\.workflow_run\.conclusion == 'failure'/,
+    );
+  });
+
   test("sparse-checkouts only scripts/reassure-report.ts from the default branch into trusted", () => {
     expect(workflow).toMatch(
       /ref:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/,
@@ -580,10 +600,96 @@ describe("perf-comment.yml contract", () => {
     expect(workflow).toContain("persist-credentials: false");
   });
 
-  test("renders from runner temp output.json with the workflow run URL", () => {
+  test("renders success and failure comments with the head SHA and workflow run URL", () => {
     expect(workflow).toContain(
-      'bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --run-url "$RUN_URL"',
+      `HEAD_SHA: \${{ github.event.workflow_run.head_sha }}`,
     );
+    expect(workflow).toContain(
+      `CONCLUSION: \${{ github.event.workflow_run.conclusion }}`,
+    );
+    expect(workflow).toContain(
+      'bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"',
+    );
+    expect(workflow).toContain(
+      'bun trusted/scripts/reassure-report.ts --failed rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"',
+    );
+  });
+
+  describe("resolving the PR of a failed run", () => {
+    const script = runOf(
+      readWorkflow("perf-comment.yml"),
+      "🔎 Resolve PR for failed run",
+      "script",
+    );
+    const headSha = "0123456789abcdef0123456789abcdef01234567";
+
+    const resolve = async ({
+      pullRequests = [],
+      listed = [],
+      measuredSha = headSha,
+    }: {
+      pullRequests?: { number: number }[];
+      listed?: { number: number }[];
+      measuredSha?: string;
+    }) => {
+      const list = jest.fn().mockResolvedValue({ data: listed });
+      const get = jest.fn().mockResolvedValue({
+        data: { head: { sha: measuredSha } },
+      });
+      const setOutput = jest.fn();
+      const notice = jest.fn();
+      await runInNewContext(`(async () => {\n${script}\n})()`, {
+        github: { rest: { pulls: { list, get } } },
+        context: {
+          repo: { owner: "streamyfin", repo: "streamyfin" },
+          payload: {
+            workflow_run: {
+              pull_requests: pullRequests,
+              head_repository: { owner: { login: "fork-owner" } },
+              head_branch: "feature",
+              head_sha: headSha,
+            },
+          },
+        },
+        core: { setOutput, notice },
+      });
+      return { list, get, setOutput, notice };
+    };
+
+    it("uses the pull request number the workflow run carries", async () => {
+      const { list, get, setOutput } = await resolve({
+        pullRequests: [{ number: 42 }],
+      });
+      expect(list).not.toHaveBeenCalled();
+      expect(get).toHaveBeenCalledWith({
+        owner: "streamyfin",
+        repo: "streamyfin",
+        pull_number: 42,
+      });
+      expect(setOutput).toHaveBeenCalledWith("number", 42);
+    });
+
+    it("finds a fork pull request by its head owner and branch", async () => {
+      const { list, setOutput } = await resolve({ listed: [{ number: 43 }] });
+      expect(list).toHaveBeenCalledWith({
+        owner: "streamyfin",
+        repo: "streamyfin",
+        state: "open",
+        head: "fork-owner:feature",
+      });
+      expect(setOutput).toHaveBeenCalledWith("number", 43);
+    });
+
+    it("does not comment when the pull request head has moved on", async () => {
+      const { setOutput, notice } = await resolve({
+        pullRequests: [{ number: 42 }],
+        measuredSha: "abcdef0123456789abcdef0123456789abcdef01",
+      });
+      expect(setOutput).not.toHaveBeenCalled();
+      expect(notice).toHaveBeenCalledWith(
+        "PR #42 is no longer at the commit this run measured.",
+      );
+    });
   });
 
   test("exits cleanly with a notice when the PR head commit has moved on", () => {
@@ -649,7 +755,7 @@ describe("perf-comment.yml contract", () => {
   test("updates a single sticky PR comment in place with header reassure-performance", () => {
     const source = readWorkflow("perf-comment.yml");
     expect(source).toMatch(
-      /- name: 🏷️ Adopt legacy performance comment\n\s+if: steps\.check\.outputs\.number/,
+      /- name: 🏷️ Adopt legacy performance comment\n\s+if: steps\.check\.outputs\.number \|\| steps\.check_failed\.outputs\.number/,
     );
     expect(source.indexOf("- name: ✍️ Render the comment")).toBeLessThan(
       source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
@@ -661,7 +767,7 @@ describe("perf-comment.yml contract", () => {
       "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
     );
     expect(workflow).toMatch(
-      /number:\s*\$\{\{\s*steps\.check\.outputs\.number\s*\}\}/,
+      /number:\s*\$\{\{\s*steps\.check\.outputs\.number \|\| steps\.check_failed\.outputs\.number\s*\}\}/,
     );
     expect(workflow).toContain("header: reassure-performance");
     expect(workflow).toContain("path: rendered/comment.md");
