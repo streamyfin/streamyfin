@@ -5,6 +5,7 @@ import {
   type CastDoubleState,
   createCastDoubleState,
   emitCastEvent,
+  emitCastSessionEvent,
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -444,6 +445,31 @@ test("hands back paused at resumeAt after the receiver emits a null status", asy
   } finally {
     jest.useRealTimers();
   }
+});
+
+// "Change" to another TV ends this session before the state says so: the
+// status the client drops with it is not the receiver stopping, and the
+// queue still playing must reach the hand back to go on on the next TV.
+test("hands back a playing queue when the session ends before the state", async () => {
+  const { result, rerender } = await mountRemote();
+  await settle();
+
+  await act(async () => {
+    result.current.begin(ALBUM, 0);
+  });
+  await receiverStatus("b", "ps-1", "playing", 30);
+  await act(async () => {
+    setCastSession(mockCast, null);
+    emitCastSessionEvent(mockCast, "ended");
+  });
+  await act(async () => {
+    rerender({ ...props, connected: false });
+  });
+
+  const view = (props.onHandBack as jest.Mock).mock
+    .calls[0]?.[0] as MusicCastRemoteView;
+  expect(view.currentTrack.Id).toBe("b");
+  expect(view.isPlaying).toBe(true);
 });
 
 // What a Google TV Streamer did on 2026-11-03 after a Stop from its remote:
