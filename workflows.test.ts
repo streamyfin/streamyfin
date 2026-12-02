@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { runInNewContext } from "node:vm";
 import ignore from "ignore";
 
 // The CI workflows name modules, paths and commands by hand, and nothing fails
@@ -418,31 +419,33 @@ describe("e2e-tier1-android.yml", () => {
   });
 });
 
-describe.each(["native-tests.yml", "e2e-tier1-android.yml"])(
-  "%s checkouts",
-  (name) => {
-    // Every job installs and builds the pull request's own code after its
-    // checkout, which would otherwise leave a usable token in .git/config, as
-    // build-apps.yml already avoids.
-    const checkouts = withoutComments(readWorkflow(name))
-      .split(/\n(?=[ \t]*- (?:name|uses): )/)
-      .filter((step) => /uses: actions\/checkout@/.test(step));
+describe.each([
+  "native-tests.yml",
+  "e2e-tier1-android.yml",
+  "perf.yml",
+  "perf-comment.yml",
+])("%s checkouts", (name) => {
+  // Every job installs and builds the pull request's own code after its
+  // checkout, which would otherwise leave a usable token in .git/config, as
+  // build-apps.yml already avoids.
+  const checkouts = withoutComments(readWorkflow(name))
+    .split(/\n(?=[ \t]*- (?:name|uses): )/)
+    .filter((step) => /uses: actions\/checkout@/.test(step));
 
-    test("none keeps the token after the checkout", () => {
-      expect(checkouts).not.toEqual([]);
-      expect(
-        checkouts.filter((step) => !/persist-credentials: false\b/.test(step)),
-      ).toEqual([]);
-    });
-  },
-);
+  test("none keeps the token after the checkout", () => {
+    expect(checkouts).not.toEqual([]);
+    expect(
+      checkouts.filter((step) => !/persist-credentials: false\b/.test(step)),
+    ).toEqual([]);
+  });
+});
 
-/** The script of the step named `name`, as bash is given it. */
-const runOf = (text: string, name: string) => {
+/** The script of the step named `name`, as bash (`run`) or github-script (`script`) is given it. */
+const runOf = (text: string, name: string, key: "run" | "script" = "run") => {
   const lines = text.split("\n");
   const step = lines.findIndex((line) => line.trim() === `- name: ${name}`);
   const run = lines.findIndex(
-    (line, i) => i > step && /^\s*run: \|$/.test(line),
+    (line, i) => i > step && line.trim() === `${key}: |`,
   );
   const indent = lines[run].search(/\S/);
   const body: string[] = [];
@@ -463,7 +466,7 @@ describe.each([
     "📂 Unpack the report",
     ["pr-number", "report.json"],
   ],
-  ["perf-comment.yml", "📂 Unpack results", ["comment.md", "pr-number"]],
+  ["perf-comment.yml", "📂 Unpack results", ["output.json", "pr-number"]],
 ])("%s", (name, step, files) => {
   const script = runOf(readWorkflow(name), step);
 
@@ -526,6 +529,143 @@ describe.each([
       expect(asked).toBe("");
     },
   );
+});
+
+describe("perf.yml", () => {
+  const workflow = withoutComments(readWorkflow("perf.yml"));
+
+  test("triggers on native modules, i18n initialization, and dependency patches", () => {
+    const paths = listUnder(readWorkflow("perf.yml"), "paths");
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "modules/**",
+        "i18n*",
+        "jest.perf.config.js",
+        "patches/**/*.patch",
+      ]),
+    );
+  });
+
+  test("supports manual check_stability dispatch running perf:stability", () => {
+    expect(workflow).toMatch(
+      /workflow_dispatch:\s*\n\s+inputs:\s*\n\s+check_stability:[\s\S]*?type:\s*boolean[\s\S]*?default:\s*false/,
+    );
+    expect(workflow).toContain("bun run perf:stability");
+  });
+
+  test("uploads raw output.json and pr-number instead of pre-rendered markdown", () => {
+    expect(workflow).toContain(".reassure/output.json");
+    expect(workflow).toContain(".reassure/pr-number");
+    expect(workflow).not.toContain(".reassure/comment.md");
+    expect(workflow).not.toContain("scripts/reassure-report.ts");
+  });
+});
+
+describe("perf-comment.yml contract", () => {
+  const workflow = withoutComments(readWorkflow("perf-comment.yml"));
+
+  test("serializes runs per PR branch with a max concurrency queue", () => {
+    expect(workflow).toMatch(
+      /concurrency:\s*\n\s+group:\s*perf-comment-\$\{\{\s*github\.event\.workflow_run\.head_repository\.full_name\s*\}\}-\$\{\{\s*github\.event\.workflow_run\.head_branch\s*\}\}\s*\n\s+cancel-in-progress:\s*false\s*\n\s+queue:\s*max/,
+    );
+  });
+
+  test("sparse-checkouts only scripts/reassure-report.ts from the default branch into trusted", () => {
+    expect(workflow).toMatch(
+      /ref:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/,
+    );
+    expect(workflow).toContain("path: trusted");
+    expect(workflow).toContain("sparse-checkout: scripts/reassure-report.ts");
+    expect(workflow).toContain("sparse-checkout-cone-mode: false");
+    expect(workflow).toContain("persist-credentials: false");
+  });
+
+  test("renders from runner temp output.json with the workflow run URL", () => {
+    expect(workflow).toContain(
+      'bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --run-url "$RUN_URL"',
+    );
+  });
+
+  test("exits cleanly with a notice when the PR head commit has moved on", () => {
+    expect(workflow).toMatch(
+      /if\s*\(pr\.head\.sha\s*!==\s*context\.payload\.workflow_run\.head_sha\)\s*\{\s*\n\s*core\.notice\(/,
+    );
+  });
+
+  describe("adopting a legacy report", () => {
+    const legacy = {
+      id: 1,
+      user: { login: "github-actions[bot]" },
+      body: "<!-- reassure-performance -->\nOld report",
+    };
+    const current = {
+      ...legacy,
+      id: 2,
+      body: "New report\n<!-- Sticky Pull Request Commentreassure-performance -->",
+    };
+    const human = { ...legacy, id: 3, user: { login: "contributor" } };
+    const adopt = async (comments: (typeof legacy)[]) => {
+      const listComments = jest.fn();
+      const paginate = jest.fn().mockResolvedValue(comments);
+      const updateComment = jest.fn();
+      const script = runOf(
+        readWorkflow("perf-comment.yml"),
+        "🏷️ Adopt legacy performance comment",
+        "script",
+      );
+      await runInNewContext(`(async () => {\n${script}\n})()`, {
+        github: { paginate, rest: { issues: { listComments, updateComment } } },
+        context: { repo: { owner: "streamyfin", repo: "streamyfin" } },
+        process: { env: { PR_NUMBER: "42" } },
+      });
+      expect(paginate).toHaveBeenCalledWith(listComments, {
+        owner: "streamyfin",
+        repo: "streamyfin",
+        issue_number: 42,
+      });
+      return updateComment;
+    };
+
+    it("renames the marker on a legacy comment the bot owns", async () => {
+      const update = await adopt([human, legacy]);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith({
+        owner: "streamyfin",
+        repo: "streamyfin",
+        comment_id: legacy.id,
+        body: "<!-- Sticky Pull Request Commentreassure-performance -->\nOld report",
+      });
+    });
+
+    it("leaves a PR with no legacy comment alone", async () => {
+      expect(await adopt([human])).not.toHaveBeenCalled();
+    });
+
+    it("does not adopt once a sticky comment exists", async () => {
+      expect(await adopt([legacy, current])).not.toHaveBeenCalled();
+    });
+  });
+
+  test("updates a single sticky PR comment in place with header reassure-performance", () => {
+    const source = readWorkflow("perf-comment.yml");
+    expect(source).toMatch(
+      /- name: 🏷️ Adopt legacy performance comment\n\s+if: steps\.check\.outputs\.number/,
+    );
+    expect(source.indexOf("- name: ✍️ Render the comment")).toBeLessThan(
+      source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
+    );
+    expect(
+      source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
+    ).toBeLessThan(source.indexOf("- name: 💬 Comment on the PR"));
+    expect(workflow).toContain(
+      "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
+    );
+    expect(workflow).toMatch(
+      /number:\s*\$\{\{\s*steps\.check\.outputs\.number\s*\}\}/,
+    );
+    expect(workflow).toContain("header: reassure-performance");
+    expect(workflow).toContain("path: rendered/comment.md");
+  });
 });
 
 describe("linting.yml", () => {
