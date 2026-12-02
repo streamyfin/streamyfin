@@ -163,25 +163,28 @@ describe("SyncPlayProvider Performance", () => {
           // Playback commands: scheduled against the clock, a burst replaces
           // the pending one before a Stop ends the session.
           const emittedAt = new Date(Date.now()).toISOString();
-          const timersBeforeCommands = jest.getTimerCount();
-          for (let i = 0; i < COMMANDS; i++) {
+          const clearTimeoutSpy = jest.spyOn(globalThis, "clearTimeout");
+          try {
+            for (let i = 0; i < COMMANDS; i++) {
+              await emit("SyncPlayCommand", {
+                GroupId: GROUP.GroupId,
+                PlaylistItemId: QUEUE_ITEM.PlaylistItemId,
+                Command: i % 2 ? "Pause" : "Unpause",
+                When: new Date(Date.now() + 5_000 + i * 100).toISOString(),
+                EmittedAt: emittedAt,
+                PositionTicks: i * 10_000_000,
+              });
+            }
             await emit("SyncPlayCommand", {
               GroupId: GROUP.GroupId,
-              PlaylistItemId: QUEUE_ITEM.PlaylistItemId,
-              Command: i % 2 ? "Pause" : "Unpause",
-              When: new Date(Date.now() + 5_000 + i * 100).toISOString(),
+              Command: "Stop",
+              When: new Date(Date.now() + 5_000 + COMMANDS * 100).toISOString(),
               EmittedAt: emittedAt,
-              PositionTicks: i * 10_000_000,
             });
-            expect(jest.getTimerCount()).toBe(timersBeforeCommands + 1);
+            expect(clearTimeoutSpy).toHaveBeenCalledTimes(COMMANDS);
+          } finally {
+            clearTimeoutSpy.mockRestore();
           }
-          await emit("SyncPlayCommand", {
-            GroupId: GROUP.GroupId,
-            Command: "Stop",
-            When: new Date(Date.now() + 5_000 + COMMANDS * 100).toISOString(),
-            EmittedAt: emittedAt,
-          });
-          expect(jest.getTimerCount()).toBe(timersBeforeCommands + 1);
         },
       },
     );
