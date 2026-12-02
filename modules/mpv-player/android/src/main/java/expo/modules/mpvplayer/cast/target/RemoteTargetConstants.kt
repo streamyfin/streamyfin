@@ -11,6 +11,9 @@ object RemoteTargetConstants {
     // MediaRouter ends an active scan 30 s after it was asked for: asked again before then, it goes on while the sheet
     // looks for receivers.
     const val ACTIVE_SCAN_RENEW_MS = 20_000L
+    // How long a connection may go without an answer before the hub gives it up. Connections took 2.5 to 3.2 s on the
+    // bench (02/12); past the 20 s the iOS port may wait for a receiver to show again, and a Play's own wait.
+    const val CONNECT_TIMEOUT_MS = 30_000L
     // The sheet says no receiver was found after this long without one.
     const val OUTPUT_SEARCH_TIMEOUT_MS = 10_000L
     // A released slider keeps the level it sent this long at most, waiting for the receiver's echo.

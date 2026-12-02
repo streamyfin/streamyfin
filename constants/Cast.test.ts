@@ -82,6 +82,21 @@ describe("native mirrors of constants/Cast.ts", () => {
     );
   });
 
+  // A connection with no answer is given up after the same wait on both.
+  test("both target hubs bound a connection alike", () => {
+    expect(
+      declared(
+        `${ANDROID}/target/RemoteTargetConstants.kt`,
+        / CONNECT_TIMEOUT_MS = ([\d_]+)L/,
+      ),
+    ).toBe(
+      declared(
+        `${IOS}/RemoteTargetConstants.swift`,
+        /connectTimeoutMs = ([\d_.]+)/,
+      ),
+    );
+  });
+
   test("both receiver readers send RECEIVER_UNCAPPED_BITRATE", () => {
     expect([
       declared(
