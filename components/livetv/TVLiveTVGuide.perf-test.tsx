@@ -17,6 +17,7 @@ const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
 
 const CHANNELS_PER_PAGE = 20;
 const PAGE_COUNT = 2;
+const FIXED_NOW = new Date("2026-01-15T12:00:00.000Z");
 
 const channels = (): BaseItemDto[] =>
   Array.from({ length: CHANNELS_PER_PAGE * PAGE_COUNT }, (_, index) => ({
@@ -56,6 +57,7 @@ const stubServer = () => {
 };
 
 beforeEach(() => {
+  jest.setSystemTime(FIXED_NOW);
   stubServer();
 });
 
@@ -65,7 +67,10 @@ describe("Live TV Guide (TV)", () => {
 
     await measureRenders(<TVLiveTVGuide />, {
       wrapper: Wrapper,
-      beforeEach: resetPerfRunState,
+      beforeEach: () => {
+        resetPerfRunState();
+        jest.setSystemTime(FIXED_NOW);
+      },
       scenario: async () => {
         await screen.findByText("Program Channel 0 0");
         await screen.findByText("Program Channel 19 0");

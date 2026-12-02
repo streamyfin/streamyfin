@@ -26,6 +26,7 @@ const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
 
 const CHANNELS_PER_PAGE = 20;
 const PAGE_COUNT = 2;
+const FIXED_NOW = new Date("2026-01-15T12:00:00.000Z");
 
 const channels = (page: number): BaseItemDto[] =>
   Array.from({ length: CHANNELS_PER_PAGE }, (_, index) => ({
@@ -92,6 +93,7 @@ const horizontalGuide = () => {
 };
 
 beforeEach(() => {
+  jest.setSystemTime(FIXED_NOW);
   stubServer();
 });
 
@@ -101,7 +103,10 @@ describe("Live TV Guide (mobile)", () => {
 
     await measureRenders(<LiveTvGuidePage />, {
       wrapper: Wrapper,
-      beforeEach: resetPerfRunState,
+      beforeEach: () => {
+        resetPerfRunState();
+        jest.setSystemTime(FIXED_NOW);
+      },
       scenario: async () => {
         // The first page of channels and their programs are up.
         await screen.findByText("Program Channel 0 0");

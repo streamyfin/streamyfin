@@ -52,13 +52,13 @@ const streams: MediaStream[] = [
       ),
     ),
   ),
-  ...LANGUAGES.map((language, position) => audio(500 + position, language)),
+  ...LANGUAGES.map((language, position) => audio(600 + position, language)),
 ];
 
 const source = (streamsOf: MediaStream[]): MediaSourceInfo => ({
   Id: "src-1",
   MediaStreams: streamsOf,
-  DefaultAudioStreamIndex: 500,
+  DefaultAudioStreamIndex: 600,
   DefaultSubtitleStreamIndex: -1,
 });
 
@@ -76,7 +76,7 @@ const previousSource = source(
 // The previous pick's index inside previousSource: the fifth "fra" subtitle
 // and the "ita" audio, each shifted by seven from this episode's.
 const PREV_SUB_INDEX = 105 + 7;
-const PREV_AUDIO_INDEX = 500 + 7;
+const PREV_AUDIO_INDEX = 600 + 7;
 
 const settings = {
   rememberAudioSelections: true,
@@ -139,7 +139,7 @@ test("playback setup on a track-heavy episode", async () => {
           isTranscoding: false,
         });
         buildAudioMenu(streams, {
-          selectedIndex: 500,
+          selectedIndex: 600,
           isTranscoding: false,
           originalLabel: "Original",
         });

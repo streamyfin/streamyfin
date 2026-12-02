@@ -68,7 +68,7 @@ test("external subtitle prefetch over cached and fresh files", async () => {
         const warm = source("src-1");
         // A new version of the same item — its filenames differ, so every
         // pass downloads it fresh.
-        const fresh = source(`src-${i}`);
+        const fresh = source(`fresh-${i}`);
         const outcome = await prefetchExternalSubtitles({
           mediaSource: warm,
           item,
