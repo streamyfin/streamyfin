@@ -13,9 +13,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The Cast button works while the player loads, before the engine's start callback applies the config: the engine
-// waits there for the previous renderer to release its decoder. The sheet opened then came up in English on a phone
-// in another language.
+// The player works while it loads, before the engine's start callback applies the config: the engine waits there
+// for the previous renderer to release its decoder. The Cast sheet opened then, and the player's own texts, came up
+// in English on a phone in another language.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class NativePlayerSessionOutputStringsTest {
@@ -32,15 +32,15 @@ class NativePlayerSessionOutputStringsTest {
         OutputPickerPresenter.strings = OutputPickerStrings()
     }
 
-    @Test
-    fun theSheetOpenedBeforeTheEngineStartsSpeaksTheConfigsLanguage() {
+    /** Presents a French config while the previous renderer still holds the engine. */
+    private fun presentBeforeTheEngineStarts() {
         val config = PlayerPresentConfigRecord().also {
             it.engine = "exoplayer"
             it.stream.url = "https://media.example/video.mkv"
             it.ui.allowCast = true
             it.ui.outputPickerStrings = mapOf("playOn" to "Lire sur {{name}}")
+            it.ui.strings = mapOf("skipIntro" to "Passer l'intro")
         }
-
         MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, previousRenderer) {}
         session.present(
             config,
@@ -50,8 +50,20 @@ class NativePlayerSessionOutputStringsTest {
                 override fun reject(code: String?, message: String?, cause: Throwable?) = Unit
             },
         )
+    }
+
+    @Test
+    fun theSheetOpenedBeforeTheEngineStartsSpeaksTheConfigsLanguage() {
+        presentBeforeTheEngineStarts()
         session.viewModel.onOutputSheetRequested!!.invoke(Rect())
 
         assertEquals("Lire sur Salon", OutputPickerPresenter.strings.playOn("Salon"))
+    }
+
+    @Test
+    fun thePlayersTextsBeforeTheEngineStartsSpeakTheConfigsLanguage() {
+        presentBeforeTheEngineStarts()
+
+        assertEquals("Passer l'intro", session.viewModel.strings.get("skipIntro"))
     }
 }

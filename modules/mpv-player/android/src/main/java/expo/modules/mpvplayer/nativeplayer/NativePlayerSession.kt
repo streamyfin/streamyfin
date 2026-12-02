@@ -189,8 +189,9 @@ class NativePlayerSession(
                 viewModel.engine = newEngine
                 viewModel.applyCapabilities(pictureInPictureSupported = isPiPSupported(), allowCast = config.ui.allowCast)
                 // The engine may wait for the previous renderer before it applies the config: the Cast sheet, open
-                // from now on, takes its strings from here.
+                // from now on, and the player's own texts take their strings from here.
                 viewModel.uiOptions = config.ui
+                viewModel.strings = PlayerStrings(config.ui.strings)
                 followCastIfAllowed(activity)
                 // The menus follow the engine built here: a later load never swaps it.
                 viewModel.isMpvEngine = NativeEngineKind.of(config.engine) == NativeEngineKind.MPV
