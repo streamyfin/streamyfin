@@ -2,6 +2,7 @@ import { act, render } from "@testing-library/react-native";
 import {
   type CastDoubleState,
   castDoubleDevice,
+  castDoubleTarget,
   createCastDoubleState,
   emitCastSessionEvent,
   setCastSession,
@@ -221,6 +222,40 @@ test("a session starting on another TV keeps the check of the TV left", async ()
   });
   expect(pendingSignal(0).aborted).toBe(false);
 });
+
+// A switch stops the receiver app of the TV it leaves, so that TV never reports its own stop, yet the end comes
+// with an error (2155 on Android). Checked as a TV that may play on, the report waited 3 s and 15 s more on
+// timers Android holds while another screen covers the app: the Play of the resume opens the Cast controls, and
+// the TV left stayed playing on the dashboard until the app came back (bench, 02/12).
+test.each([
+  [
+    "once the target is the next TV",
+    castDoubleTarget("connecting", SECOND_TV),
+    true,
+  ],
+  [
+    "not while the target still reads the TV left",
+    castDoubleTarget("connected"),
+    false,
+  ],
+])(
+  "the end of a TV left with an error reports at once %s",
+  async (_name, target, closed) => {
+    await render(<JellyfinCastStopReporter />);
+    await act(async () => {});
+
+    await act(async () => {
+      mockCast.remoteTarget = target;
+      emitCastSessionEvent(mockCast, "ended", "Cast session status code 2155");
+    });
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][0]).toMatchObject({
+      deviceName: "Living Room TV",
+      receiverClosed: closed,
+    });
+  },
+);
 
 // The check of a TV must not stop a new cast the same TV plays.
 test("a session starting on the same TV drops the check left over", async () => {

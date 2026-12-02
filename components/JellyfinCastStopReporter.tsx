@@ -4,6 +4,7 @@ import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybac
 import {
   currentCastSession,
   onCastSessionEvent,
+  remoteTarget,
   useCastDevice,
   useCastMediaStatus,
 } from "@/modules/mpv-player/src/cast";
@@ -110,6 +111,18 @@ export function JellyfinCastStopReporter() {
         return;
       }
 
+      // A switch stops the receiver app of the TV it leaves, though that end
+      // comes with an error (2155 on Android): once the target is another TV,
+      // the TV left is closed. Its report then needs no wait, nor the timers
+      // Android holds while a screen covers the app, as the Cast controls a
+      // Play opens do.
+      const target = remoteTarget();
+      const leftForAnother =
+        !!last.deviceId &&
+        (target.state === "connecting" || target.state === "connected") &&
+        target.target?.kind === "cast" &&
+        target.target.id !== last.deviceId;
+
       const controller = new AbortController();
       const pending = { controller, deviceId: last.deviceId };
       pendingReports.current.add(pending);
@@ -122,7 +135,7 @@ export function JellyfinCastStopReporter() {
         // app, and for a disconnect without stop, which closes it only when
         // this session launched it: that one and any error may leave the TV
         // playing, so the report first checks that the receiver went quiet.
-        receiverClosed: !error && !withoutStop,
+        receiverClosed: (!error && !withoutStop) || leftForAnother,
         itemId: last.itemId,
         playSessionId: last.playSessionId,
         signal: controller.signal,
