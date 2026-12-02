@@ -56,6 +56,9 @@ const Notifications = !Platform.isTV ? require("expo-notifications") : null;
 const JellyfinCastStopReporter = Platform.isTV
   ? null
   : require("@/components/JellyfinCastStopReporter").JellyfinCastStopReporter;
+const JellyfinCastSwitchCarry = Platform.isTV
+  ? null
+  : require("@/components/JellyfinCastSwitchCarry").JellyfinCastSwitchCarry;
 const RemoteTargetMemory = Platform.isTV
   ? null
   : require("@/components/cast/RemoteTargetMemory").RemoteTargetMemory;
@@ -357,6 +360,9 @@ function Layout() {
                                       />
                                       {JellyfinCastStopReporter && (
                                         <JellyfinCastStopReporter />
+                                      )}
+                                      {JellyfinCastSwitchCarry && (
+                                        <JellyfinCastSwitchCarry />
                                       )}
                                       {RemoteTargetMemory && (
                                         <RemoteTargetMemory />
