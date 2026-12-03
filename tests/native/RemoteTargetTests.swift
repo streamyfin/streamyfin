@@ -2232,6 +2232,32 @@ enum RemoteTargetTests {
       )
     }
 
+    // A receiver that plays nothing any more closes its app on its own after a while (Google's idle timeout), at the
+    // end of a queue say, and the row under the TV read that end as a failure (iPhone bench, 03/12).
+    do {
+      let machine = connected(to: livingRoom)
+      machine.mediaChanged(playing: true)
+      machine.mediaChanged(playing: false)
+      let ended = machine.sessionEvent("ended", device: livingRoom, error: "lost", code: 21)
+      check("aReceiverThatPlayedNothingEndsWithoutAnError", ended && machine.snapshot == .none)
+    }
+
+    do {
+      let playing = connected(to: livingRoom)
+      playing.mediaChanged(playing: true)
+      _ = playing.sessionEvent("ended", device: livingRoom, error: "lost", code: 21)
+      // What the last session's receiver played is not the next one's.
+      let next = connected(to: livingRoom)
+      next.mediaChanged(playing: false)
+      _ = next.sessionEvent("ended", device: livingRoom, error: nil)
+      _ = next.sessionEvent("starting", device: livingRoom, error: nil)
+      _ = next.sessionEvent("started", device: livingRoom, error: nil)
+      _ = next.sessionEvent("ended", device: livingRoom, error: "lost", code: 21)
+      var lost = state(.none, nil, error: "lost", failedTarget: cast(livingRoom), lost: true)
+      lost.errorCode = 21
+      check("aReceiverLostWhilePlayingStillEndsWithItsError", playing.snapshot == lost && next.snapshot == lost)
+    }
+
     // On a device the Android SDK ends the old session with status 2155 when a switch selects another route.
     do {
       let machine = connected(to: livingRoom)

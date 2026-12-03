@@ -99,6 +99,8 @@ final class RemoteTargetMachine {
   private var switchingTo: TargetDevice?
   // Whether the session an "ending" announced was up: the SDK announces an end it takes on an error too.
   private var endingWasUp = false
+  // The receiver said it plays nothing, its queue over say. Until it says anything, it counts as playing.
+  private var receiverIdle = false
 
   // The held session was up, or is coming back: an end on an error then loses a receiver.
   private var wasUp: Bool {
@@ -127,6 +129,11 @@ final class RemoteTargetMachine {
   /// A disconnection asked from this phone: a switch on its way goes with the session.
   func disconnectRequested() {
     switchingTo = nil
+  }
+
+  /// What the receiver's media status last said: playing, paused or loading something, or nothing.
+  func mediaChanged(playing: Bool) {
+    receiverIdle = !playing
   }
 
   /// Drops the cause of the last end once a sheet has shown it, so it is not drawn again later. A session the
@@ -182,6 +189,7 @@ final class RemoteTargetMachine {
     let next: RemoteTargetSnapshot
     switch event {
     case "starting":
+      receiverIdle = false
       next = RemoteTargetSnapshot(phase: .connecting, target: target, reconnecting: false, error: nil)
     case "started", "resumed":
       next = RemoteTargetSnapshot(phase: .connected, target: target, reconnecting: false, error: nil)
@@ -194,8 +202,10 @@ final class RemoteTargetMachine {
       endingWasUp = wasUp
       next = RemoteTargetSnapshot(phase: .ending, target: snapshot.target, reconnecting: false, error: nil)
     case "ended", "startFailed":
-      let ended = RemoteTargetSnapshot(phase: .none, target: nil, reconnecting: false, error: error)
-      next = failed(ended, error, code, target, lost: wasUp)
+      // A receiver playing nothing closes its app on its own after a while (Google's idle timeout): an end.
+      let cause = event == "ended" && wasUp && receiverIdle ? nil : error
+      let ended = RemoteTargetSnapshot(phase: .none, target: nil, reconnecting: false, error: cause)
+      next = failed(ended, cause, code, target, lost: wasUp)
     case "endRefused":
       // The SDK kept a session it was asked to end: it stays, with the cause.
       guard snapshot.phase != .none else { return false }

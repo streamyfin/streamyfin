@@ -159,6 +159,11 @@ final class RemoteTargetHub {
     if machine.clearFailure() { publish() }
   }
 
+  /// Whether the receiver plays something, from each media status: an end once it plays nothing is no failure.
+  func mediaChanged(playing: Bool) {
+    machine.mediaChanged(playing: playing)
+  }
+
   /// `owner` names who asks (`appDiscovery`, `probeDiscovery`); asking twice still takes one stop.
   func startDiscovery(owner: String) {
     if discoveryOwners.insert(owner).inserted, discoveryOwners.count == 1 { port?.startDiscovery() }

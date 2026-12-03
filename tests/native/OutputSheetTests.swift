@@ -478,6 +478,24 @@ enum OutputSheetTests {
         && statusAfter(["started"], code: 21) == .failed(.network) && statusAfter(["started", "ending"]) == .failed(.network)
     )
 
+    // Its queue over, a receiver closes its app on its own after a while: its row goes back to idle, with no line.
+    // One lost while it plays still reads as lost.
+    do {
+      func endAfter(playing: [Bool]) -> DeviceStatus? {
+        let port = port()
+        let hub = RemoteTargetHub()
+        hub.install(port)
+        let sheet = OutputSheetController(hub: hub, schedule: Clock().schedule)
+        sheet.open()
+        port.emit("started", livingRoom)
+        playing.forEach { hub.mediaChanged(playing: $0) }
+        port.events?.sessionEvent("ended", device: livingRoom, error: "Cast error 21", code: 21)
+        return status(sheet.state, livingRoom)
+      }
+      check("aReceiverThatPlayedNothingClosesWithoutALine", endAfter(playing: [true, false]) == .idle)
+      check("aReceiverLostWhilePlayingStillReadsAsLost", endAfter(playing: [true]) == .failed(.network))
+    }
+
     do {
       let failed = DeviceStatus.failed(.other("Cast error 30"))
       // Tried again after a loss.

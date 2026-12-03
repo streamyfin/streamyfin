@@ -351,6 +351,7 @@ public class CastModule: Module {
 
   fileprivate func emitMediaStatus(_ status: GCKMediaStatus?) {
     heardStatus.forget()
+    remoteTargets.mediaChanged(playing: CastMapping.isPlaying(status?.playerState.rawValue ?? 0))
     sendEvent("onMediaStatusChanged", ["status": CastRecords.mediaStatus(status)])
     OutputPickerPresenter.shared.refresh()
   }
