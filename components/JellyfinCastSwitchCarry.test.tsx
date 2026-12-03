@@ -216,28 +216,35 @@ test.each([
 
 // T4a (bench 7, 03/12): the Change took, then the next TV's app closed 3 s after the tap, before the film played there.
 // The app goes back to the TV left, and the film with it, from where it was, whichever of the end and the target
-// comes first.
-const loseNextTv = (endFirst: boolean) => {
-  const lost = () =>
-    emitRemoteTarget(mockCast, {
-      ...NO_REMOTE_TARGET,
-      error: "The connection to this device was lost",
-      failedTarget: castDoubleTarget("connected", NEXT_TV).target,
-    });
+// comes first. The end can also be heard first while the module already reads the loss (Android, bench 8): the way
+// back is not on its way yet when the end reads the target.
+type LossOrder = "target first" | "end first" | "end first, loss read";
+const loseNextTv = (order: LossOrder) => {
+  const loss = {
+    ...NO_REMOTE_TARGET,
+    error: "The connection to this device was lost",
+    failedTarget: castDoubleTarget("connected", NEXT_TV).target,
+  };
   const end = () =>
     emitCastSessionEvent(mockCast, "ended", "Cast controller status (2055)");
-  if (endFirst) end();
-  lost();
-  if (!endFirst) end();
+  if (order === "end first, loss read") mockCast.remoteTarget = loss;
+  if (order !== "target first") end();
+  emitRemoteTarget(mockCast, loss);
+  if (order === "target first") end();
 };
 
-test.each([
-  ["a film", "film-1", false],
-  ["an episode of a series", "episode-1", false],
-  ["a film, the end before the target", "film-1", true],
+test.each<[string, string, LossOrder]>([
+  ["a film", "film-1", "target first"],
+  ["an episode of a series", "episode-1", "target first"],
+  ["a film, the end before the target", "film-1", "end first"],
+  [
+    "a film, the end before the target the module reads",
+    "film-1",
+    "end first, loss read",
+  ],
 ])(
   "%s a next TV lost while it loads goes back on the TV left, from where it was",
-  async (_name, itemId, endFirst) => {
+  async (_name, itemId, order) => {
     jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     mockCast.mediaStatus = status("playing", itemId);
     await start();
@@ -250,7 +257,7 @@ test.each([
       emitCastSessionEvent(mockCast, "started");
     });
     now += 3_000;
-    await act(async () => loseNextTv(endFirst));
+    await act(async () => loseNextTv(order));
 
     expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
     expect(jest.mocked(Alert.alert).mock.calls[0]?.[0]).toBe(
@@ -276,12 +283,13 @@ test.each([
 );
 
 // A slow server can still be reading the film when the next TV is lost: the film goes back all the same.
-test.each([
-  ["the target first", false],
-  ["the end first", true],
+test.each<[string, LossOrder]>([
+  ["the target first", "target first"],
+  ["the end first", "end first"],
+  ["the end first, the loss read", "end first, loss read"],
 ])(
   "a next TV lost while a slow server reads the film, %s, takes the film back to the TV left",
-  async (_name, endFirst) => {
+  async (_name, order) => {
     jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     const release = holdFilm();
     await start();
@@ -291,7 +299,7 @@ test.each([
       emitCastSessionEvent(mockCast, "started");
     });
     now += 3_000;
-    await act(async () => loseNextTv(endFirst));
+    await act(async () => loseNextTv(order));
     expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
     await act(async () => {
       setCastSession(mockCast, "session-back", castDoubleDevice());
@@ -310,34 +318,69 @@ test.each([
   },
 );
 
-// Stopped from this phone while it loads, the next TV takes nothing elsewhere: not to a TV chosen while a slow server
-// still reads the film.
-test("a next TV stopped while it loads sends the film to no TV chosen after", async () => {
-  await start();
-  await change();
-  expect(mockSend).toHaveBeenCalledTimes(1);
-  mockCast.mediaStatus = status("buffering");
-  await act(async () => {
-    setCastSession(mockCast, "session-next", NEXT_TV);
-    emitCastSessionEvent(mockCast, "started");
-  });
+// A next TV that never answered sends the app back while a slow server still reads the film: the TV left connected
+// again by then is that way back, not a reconnection that plays on by itself.
+test("a way back over while a slow server reads the film still takes the film to the TV left", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
   const release = holdFilm();
-  await act(async () => {
-    emitCastSessionEvent(mockCast, "ending");
-    emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
-    emitCastSessionEvent(mockCast, "ended");
+  await start();
+  await change({
+    answer: () =>
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        error: "The receiver never answered the connection",
+        failedTarget: castDoubleTarget("connecting", NEXT_TV).target,
+      }),
   });
-  const OTHER_TV = { ...NEXT_TV, deviceId: "other-tv" };
+  expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
   await act(async () => {
-    emitRemoteTarget(mockCast, castDoubleTarget("connecting", OTHER_TV));
-    emitRemoteTarget(mockCast, castDoubleTarget("connected", OTHER_TV));
+    setCastSession(mockCast, "session-back", castDoubleDevice());
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
   });
   await release();
 
-  expect(
-    mockSend.mock.calls.map(([, , tv]) => (tv as { id: string }).id),
-  ).toEqual(["next-tv"]);
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  const [, play, remote] = mockSend.mock.calls[0];
+  expect(play).toMatchObject({ positionTicks: 105 * 10_000_000 });
+  expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
 });
+
+// Stopped from this phone while it loads, the next TV takes nothing elsewhere: not to a TV chosen while a slow server
+// still reads the film, whether that read is the carry's to the next TV or the one its end starts.
+test.each([
+  ["the read for the next TV", true, []],
+  ["the read its end starts", false, ["next-tv"]],
+])(
+  "a next TV stopped during %s sends the film to no TV chosen after",
+  async (_name, readFirst, sent) => {
+    const first = readFirst ? holdFilm() : null;
+    await start();
+    await change();
+    expect(mockSend).toHaveBeenCalledTimes(readFirst ? 0 : 1);
+    mockCast.mediaStatus = status("buffering");
+    await act(async () => {
+      setCastSession(mockCast, "session-next", NEXT_TV);
+      emitCastSessionEvent(mockCast, "started");
+    });
+    const release = first ?? holdFilm();
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ending");
+      emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+      emitCastSessionEvent(mockCast, "ended");
+    });
+    const OTHER_TV = { ...NEXT_TV, deviceId: "other-tv" };
+    await act(async () => {
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting", OTHER_TV));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected", OTHER_TV));
+    });
+    await release();
+
+    expect(
+      mockSend.mock.calls.map(([, , tv]) => (tv as { id: string }).id),
+    ).toEqual(sent);
+  },
+);
 
 // A next TV that played the film and drops later was lost (correctifs 6): nothing goes back, nothing is sent again.
 test("a next TV lost once it played does not send the film back", async () => {
@@ -353,7 +396,7 @@ test("a next TV lost once it played does not send the film back", async () => {
     });
   });
   now += 3_000;
-  await act(async () => loseNextTv(false));
+  await act(async () => loseNextTv("target first"));
   await act(async () => {});
 
   expect(mockCast.connectRequests).toEqual([]);

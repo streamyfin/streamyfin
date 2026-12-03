@@ -6,6 +6,7 @@ import {
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast";
 import {
+  currentSwitchBack,
   markSwitchCarried,
   switchBackInFlight,
   watchSwitchBack,
@@ -112,6 +113,10 @@ test("a Change the next TV fails goes back to the TV left, once, and says so", a
     target: { id: LIVING_ROOM.id },
   });
   expect(switchBackInFlight()).toBeNull();
+  // Reached, it stays readable for a carrier still reading the item while the app is on that TV; not once it leaves.
+  expect(currentSwitchBack()).toBe(wayBack);
+  publish(on("ending", LIVING_ROOM));
+  expect(currentSwitchBack()).toBeNull();
 });
 
 // Never a loop: a way back that fails leaves things as a failed connection does.

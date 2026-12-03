@@ -14,10 +14,17 @@ import {
 type WayBack = Promise<RemoteTargetState | null>;
 
 let inFlight: (() => WayBack | null) | null = null;
+let latest: (() => WayBack | null) | null = null;
 let carrying: (() => void) | null = null;
 
 /** The way back of a failed Change on its way, or null when there is none. */
 export const switchBackInFlight = (): WayBack | null => inFlight?.() ?? null;
+
+/**
+ * The way back on its way, or the one that reached the TV left while the app is still on it: a carrier that was still
+ * reading what it carries goes with it. Null when there is neither.
+ */
+export const currentSwitchBack = (): WayBack | null => latest?.() ?? null;
 
 /**
  * A switch carrier took what the TV left played, for the Change on its way. Only then does a next TV lost while it
@@ -70,15 +77,21 @@ export const watchSwitchBack = ({
     /** The TV left is connecting: from then on, nothing held is the way back failing or cancelled. */
     reached: boolean;
   } | null = null;
+  // The way back once it reached the TV left, while the app stays on that TV: a carrier that was still reading the
+  // item goes with it.
+  let returned: { id: string; done: WayBack } | null = null;
 
   const endWayBack = (state: RemoteTargetState | null) => {
     const ending = back;
     back = null;
+    if (ending && state) returned = { id: ending.tv.id, done: ending.done };
     ending?.end(state);
   };
 
   const follow = (state: RemoteTargetState) => {
     const target = state.target?.kind === "cast" ? state.target : null;
+    if (state.state !== "connected" || target?.id !== returned?.id)
+      returned = null;
     if (back) {
       const own = target?.id === back.tv.id;
       if (state.state === "connecting" && own) {
@@ -153,6 +166,8 @@ export const watchSwitchBack = ({
 
   const current = () => back?.done ?? null;
   inFlight = current;
+  const last = () => back?.done ?? returned?.done ?? null;
+  latest = last;
   const carry = () => {
     if (loading) loading.carried = true;
     else taken = true;
@@ -169,6 +184,7 @@ export const watchSwitchBack = ({
     media.remove();
     endWayBack(null);
     if (inFlight === current) inFlight = null;
+    if (latest === last) latest = null;
     if (carrying === carry) carrying = null;
   };
 };

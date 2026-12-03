@@ -22,8 +22,8 @@ import {
 } from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import {
+  currentSwitchBack,
   markSwitchCarried,
-  switchBackInFlight,
   watchSwitchBack,
 } from "@/utils/cast/switchBack";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
@@ -125,6 +125,9 @@ export function JellyfinCastSwitchCarry() {
       movedAtEnd: boolean,
       // The TV whose end the video is carried from: the one it was read on, or a next TV lost while it loaded.
       left = video.deviceId,
+      // Lost with no target, the video goes back with the way back or nowhere, once the item is read: the target change
+      // that starts the way back can come after the end (Android, bench 8).
+      backOnly = false,
     ) => {
       const controller = new AbortController();
       wait = controller;
@@ -178,15 +181,22 @@ export function JellyfinCastSwitchCarry() {
           if (!onLeft) moved = true;
           return onLeft && !moved ? { ...state, state: "connecting" } : state;
         };
-        let settled = await waitForTarget(
-          () => awaited(remoteTarget()),
-          (listener) => onRemoteTargetChanged((s) => listener(awaited(s))),
-          { signal: controller.signal, timeoutMs: SWITCH_CARRY_WAIT_MS },
-        );
-        // A next TV that failed sends the app back to the TV left: the video goes back there with it.
+        let settled = backOnly
+          ? null
+          : await waitForTarget(
+              () => awaited(remoteTarget()),
+              (listener) => onRemoteTargetChanged((s) => listener(awaited(s))),
+              { signal: controller.signal, timeoutMs: SWITCH_CARRY_WAIT_MS },
+            );
+        // A next TV that failed sends the app back to the TV left: the video goes back there with it. That way back can
+        // be over by now (a slow server reading the item): the TV left connected again is then that way back.
         const wayBack =
-          typeof settled !== "string" && settled.state === "none"
-            ? switchBackInFlight()
+          backOnly ||
+          (settled !== null &&
+            typeof settled !== "string" &&
+            (settled.state === "none" ||
+              (settled.state === "connected" && settled.target?.id === left)))
+            ? currentSwitchBack()
             : null;
         // The session of the TV given up can still end on the way back: that end must not drop the video.
         if (wayBack && wait === controller) wait = null;
@@ -194,6 +204,7 @@ export function JellyfinCastSwitchCarry() {
         const cameBack = wayBack ? await wayBack : null;
         if (cameBack) settled = cameBack;
         if (
+          !settled ||
           typeof settled === "string" ||
           settled.state !== "connected" ||
           settled.target?.kind !== "cast" ||
@@ -255,12 +266,13 @@ export function JellyfinCastSwitchCarry() {
       // A next TV lost before it played the video sent to it sends the app back to the TV left (utils/cast/switchBack):
       // that video goes with it, from where it was sent.
       if (sent && (!sent.on || Date.now() <= sent.until)) {
-        // Stopped, or lost by this phone, with no way back on its way: the video goes to no TV chosen later.
-        if (target.state === "none" && !switchBackInFlight()) return;
         // Not sent yet (a slow server), the video was on its way to the TV of the session that ends.
         const on = sent.on ?? deviceRef.current;
         const onNext = target.state === "connected" && target.target?.id === on;
-        void carry(sent.video, choice, Date.now(), !onNext, on);
+        // With no target, the video goes back with the way back: stopped, or lost by this phone, there is none, and it
+        // goes to no TV chosen later.
+        const backOnly = target.state === "none";
+        void carry(sent.video, choice, Date.now(), !onNext, on, backOnly);
         return;
       }
       // Read without its TV, the video cannot tell the TV left from the next one.
