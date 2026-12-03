@@ -135,7 +135,7 @@ describe("reportOrphanedReceiverStop", () => {
       ([, init]) =>
         JSON.parse((init as RequestInit).body as string).LiveStreamId,
     );
-    expect(liveStreams).toEqual(["live-stream-1", undefined]);
+    expect(liveStreams).toStrictEqual(["live-stream-1", undefined, undefined]);
   });
 
   // Between two reports the server moves a playing session on by itself, a
@@ -353,18 +353,32 @@ describe("reportOrphanedReceiverStop", () => {
   // stop can come before that report as well. A cast stopped from the phone closes the receiver app the same way,
   // so its last report can follow the stop too. Checked once more a few seconds on, it is stopped again.
   test.each([
-    ["playing on after the stop", [receiverSession()], [receiverSession()], 2],
-    ["playing on after its own stop", [phoneSession], [receiverSession()], 1],
-    ["out once stopped", [receiverSession()], [phoneSession], 1],
+    [
+      "playing on after the stop",
+      [receiverSession()],
+      [receiverSession()],
+      2,
+      3,
+    ],
+    [
+      "playing on after its own stop",
+      [phoneSession],
+      [receiverSession()],
+      1,
+      3,
+    ],
+    ["out once stopped", [receiverSession()], [phoneSession], 1, 2],
   ])(
     "checks a closed receiver once more: %s",
-    async (_, first, second, stops) => {
+    async (_, first, second, stops, gets) => {
       const api = makeApi();
       api.mock
         .onGet(/\/Sessions/)
         .replyOnce(200, first)
         .onGet(/\/Sessions/)
-        .replyOnce(200, second);
+        .replyOnce(200, second)
+        .onGet(/\/Sessions/)
+        .reply(200, [phoneSession]);
       // The pages read the resume point again from here, not once the check after it is done.
       const getsAtFirstCheck: number[] = [];
       const onFirstCheck = () =>
@@ -373,9 +387,68 @@ describe("reportOrphanedReceiverStop", () => {
       expect(
         await reportOrphanedReceiverStop(ended(api, { onFirstCheck })),
       ).toBe(stops > 0);
-      expect(api.mock.history.get).toHaveLength(2);
+      expect(api.mock.history.get).toHaveLength(gets);
       expect(fetchMock).toHaveBeenCalledTimes(stops);
       expect(getsAtFirstCheck).toEqual([1]);
+    },
+  );
+
+  // C-lent (iOS bench, 03/12): the beta took 8 s to answer the TV's late report, and finished it after the second
+  // stop: the server played the session on by itself, with no report since, until the end of the track. Once a
+  // report would have come, the same silent session is stopped again; one that reports again plays for real.
+  test.each([
+    ["played on with no report since", [receiverSession()], 3],
+    [
+      "reporting again",
+      [receiverSession({ LastPlaybackCheckIn: "2026-09-16T19:00:30.000Z" })],
+      2,
+    ],
+    ["out", [phoneSession], 2],
+    [
+      "another session of that TV",
+      [receiverSession({ Id: "session-tv-2" })],
+      2,
+    ],
+  ])(
+    "looks once more at a closed receiver stopped twice: %s",
+    async (_, third, stops) => {
+      const api = makeApi();
+      api.mock
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(200, third);
+
+      expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+      expect(api.mock.history.get).toHaveLength(3);
+      expect(fetchMock).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  // Two stops went through: a last look the server fails does not undo them.
+  test.each([
+    ["its read", 502, 204, 2],
+    ["its stop", 200, 502, 3],
+  ])(
+    "a stop reported twice stays reported when the last look fails at %s",
+    async (_, read, stop, stops) => {
+      const api = makeApi();
+      api.mock
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(read, [receiverSession()]);
+      fetchMock
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(new Response(null, { status: stop }));
+
+      expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(stops);
     },
   );
 

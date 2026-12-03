@@ -10,6 +10,7 @@ import {
   RECEIVER_STOP_RECHECK_MS,
 } from "@/constants/Cast";
 import { getJellyfinHeaders } from "@/utils/customHeaders";
+import { writeErrorLog } from "@/utils/log";
 import { msToTicks } from "@/utils/time";
 
 /**
@@ -206,7 +207,26 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
   // The stop before it let go of the live stream already; by now the TV may
   // play a new cast of that channel from another device, whose stream this
   // would close.
-  return (await stopSession(ended, again, false)) || reported;
+  if (!(await stopSession(ended, again, false))) return reported;
+  // Without the time of its last report, a session that plays on by itself cannot be told from one that reports.
+  if (!again?.LastPlaybackCheckIn) return true;
+
+  // A slow server can finish that late report after this stop too, and play the session on with no report since
+  // (beta, 03/12). Once a report would have come, only that same silent session is stopped again.
+  try {
+    await sleep(RECEIVER_LIVENESS_WINDOW_MS, ended.signal);
+    if (ended.signal?.aborted) return true;
+    const revived = await findPlayingReceiverSession(ended);
+    const silent =
+      revived?.Id === again.Id &&
+      revived?.LastPlaybackCheckIn === again.LastPlaybackCheckIn;
+    await stopSession(ended, silent ? revived : undefined, false);
+  } catch (error) {
+    // Two stops went through: this last look failing does not undo them.
+    if (!ended.signal?.aborted)
+      writeErrorLog("Cast: the last look at a stopped receiver failed", error);
+  }
+  return true;
 };
 
 const stopSession = async (
