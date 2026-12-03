@@ -90,7 +90,8 @@ class CastModule : Module() {
     private val mediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
             heardStatus.forget()
-            remoteTargets.mediaChanged(mediaClient?.mediaStatus?.let { CastMapping.isPlaying(it.playerState) } == true)
+            // No status is no news: one cleared as a session goes down does not say the receiver plays nothing.
+            mediaClient?.mediaStatus?.let { remoteTargets.mediaChanged(CastMapping.isPlaying(it.playerState)) }
             sendEvent("onMediaStatusChanged", mapOf("status" to CastRecords.mediaStatus(mediaClient?.mediaStatus)))
             OutputPickerPresenter.refresh()
         }
