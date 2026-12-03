@@ -351,7 +351,8 @@ public class CastModule: Module {
 
   fileprivate func emitMediaStatus(_ status: GCKMediaStatus?) {
     heardStatus.forget()
-    remoteTargets.mediaChanged(playing: CastMapping.isPlaying(status?.playerState.rawValue ?? 0))
+    // No status is no news: one cleared as a session goes down does not say the receiver plays nothing.
+    if let status { remoteTargets.mediaChanged(playing: CastMapping.isPlaying(status.playerState.rawValue)) }
     sendEvent("onMediaStatusChanged", ["status": CastRecords.mediaStatus(status)])
     OutputPickerPresenter.shared.refresh()
   }
