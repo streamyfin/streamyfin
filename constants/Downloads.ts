@@ -45,3 +45,22 @@ export const OFFLINE_PROGRESS_PENDING_KEY = "offlineProgressPending";
 // How long one offline progress sync may run before it is released, in ms: a request that never
 // settles would otherwise keep the sync off until the app restarts (hooks/useOfflineProgressSync.ts).
 export const OFFLINE_PROGRESS_SYNC_TIMEOUT_MS = 60_000;
+
+// What the speed on a download card is averaged over. Progress comes in bursts, so a window much
+// shorter than this reads a lull as a collapse, and a longer one is slow to show a real change.
+export const DOWNLOAD_SPEED_WINDOW_MS = 15_000;
+// The least time the window must span before the card shows a speed: one burst read over half a
+// second would show a rate the download never keeps.
+export const DOWNLOAD_SPEED_MIN_ELAPSED_MS = 2_000;
+// How long a running download goes without progress before its card says so instead of keeping
+// the last speed on screen.
+export const DOWNLOAD_STALL_AFTER_MS = 15_000;
+// Sanity cap on calculated download speed (1 GB/s): a rate above this indicates a bogus spike
+// from a bad timestamp or byte jump and is discarded instead of shown.
+export const DOWNLOAD_SPEED_MAX_BYTES_PER_SECOND = 1024 * 1024 * 1024;
+// EMA smoothing weight (0-1) for download ETA estimates: lower values dampen jumpy remaining-time
+// readings between bursts at the cost of slower reaction to real speed changes.
+export const DOWNLOAD_ETA_EMA_ALPHA = 0.2;
+// When raw ETA diverges from the smoothed EMA by more than this factor, snap to the current ETA
+// so the card never shows an ETA that contradicts its displayed speed.
+export const DOWNLOAD_ETA_EMA_RESET_RATIO = 2;

@@ -36,7 +36,8 @@
     "seerr:capture": "bun run scripts/seerr/capture.ts",
     "perf": "reassure -- --config jest.perf.config.js",
     "perf:baseline": "reassure --baseline -- --config jest.perf.config.js",
-    "perf:baseline:branch": "bun scripts/reassure-baseline.ts"
+    "perf:baseline:branch": "bun scripts/reassure-baseline.ts",
+    "perf:stability": "reassure check-stability -- --config jest.perf.config.js"
   },
   "overrides": {
     "uuid": "11.1.1"
@@ -184,7 +185,7 @@
       "biome check --write --unsafe --no-errors-on-unmatched"
     ],
     "*.json": [
-      "biome format --write"
+      "biome format --write --no-errors-on-unmatched"
     ]
   },
   "trustedDependencies": [

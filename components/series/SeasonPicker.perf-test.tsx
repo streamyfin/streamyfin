@@ -1,6 +1,5 @@
 import { act, screen } from "@testing-library/react-native";
-import { atom, createStore, Provider as JotaiProvider } from "jotai";
-import { type ReactNode, useState } from "react";
+import { atom, getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import {
   SeasonPicker,
@@ -10,7 +9,8 @@ import type { DownloadedItem } from "@/providers/Downloads/types";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 // The downloads live in native storage; the picker reads them from the hook.
 const mockDownloaded = atom<DownloadedItem[]>([]);
@@ -32,9 +32,10 @@ jest.mock("@/providers/DownloadProvider", () => {
     },
   };
 });
-jest.mock("@/providers/OfflineModeProvider", () => ({
-  useOfflineMode: () => false,
-}));
+jest.mock(
+  "@/providers/OfflineModeProvider",
+  () => jest.requireActual("@/test-utils/stubModules").onlineModule,
+);
 jest.mock(
   "@/providers/GlobalModalProvider",
   () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
@@ -61,16 +62,19 @@ const EPISODES = makeItems(12, "Episode", "Episode").map((episode, index) => ({
   IndexNumber: index + 1,
 }));
 
-const api = createStore().get(apiAtom) as ReturnType<typeof makeApi>;
-api.mock.reset();
-api.mock.onGet(/\/Shows\/series-1\/Seasons/).reply(200, {
-  Items: [{ Id: "season-1", IndexNumber: 1, Name: "Season 1" }],
-});
-api.mock.onGet(/\/Shows\/series-1\/Episodes/).reply(200, {
-  Items: EPISODES,
-  TotalRecordCount: EPISODES.length,
-});
-api.mock.onGet(/\/Items\//).reply(200, {});
+const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+
+const stubServer = () => {
+  api.mock.reset();
+  api.mock.onGet(/\/Shows\/series-1\/Seasons/).reply(200, {
+    Items: [{ Id: "season-1", IndexNumber: 1, Name: "Season 1" }],
+  });
+  api.mock.onGet(/\/Shows\/series-1\/Episodes/).reply(200, {
+    Items: EPISODES,
+    TotalRecordCount: EPISODES.length,
+  });
+  api.mock.onGet(/\/Items\//).reply(200, {});
+};
 
 const downloaded = (episode: (typeof EPISODES)[number]): DownloadedItem => ({
   item: episode,
@@ -84,39 +88,32 @@ const downloaded = (episode: (typeof EPISODES)[number]): DownloadedItem => ({
   },
 });
 
-let activeStore: ReturnType<typeof createStore>;
-
-const Wrapper = ({ children }: { children: ReactNode }) => {
-  const [store] = useState(() => {
-    const s = createStore();
-    s.set(seasonIndexAtom, { [SERIES.Id]: 1 });
-    s.set(mockDownloaded, []);
-    activeStore = s;
-    return s;
-  });
-  return (
-    <JotaiProvider store={store}>
-      <QueryWrapper>{children}</QueryWrapper>
-    </JotaiProvider>
-  );
-};
-
 describe("SeasonPicker Performance", () => {
+  beforeEach(() => {
+    stubServer();
+  });
+
   // A series download finishes its episodes one after another. Online, each
   // one used to change the queries' keys: the list went blank and was fetched
   // again, so the page flashed once per episode.
   test("a season's episodes finish downloading one by one, online", async () => {
+    const { Wrapper, getStore } = createPerfWrapper((store) => {
+      store.set(seasonIndexAtom, { [SERIES.Id]: 1 });
+      store.set(mockDownloaded, []);
+    });
+
     await measureRenders(<SeasonPicker item={SERIES} />, {
       wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         await screen.findAllByText("Episode 0");
         for (let done = 1; done <= EPISODES.length; done++) {
           await act(async () => {
-            activeStore.set(
+            getStore().set(
               mockDownloaded,
               EPISODES.slice(0, done).map(downloaded),
             );
-            activeStore.set(mockRefreshKey, done);
+            getStore().set(mockRefreshKey, done);
           });
           // On a phone the next episode lands seconds later, after any refetch.
           await screen.findAllByText("Episode 0");
