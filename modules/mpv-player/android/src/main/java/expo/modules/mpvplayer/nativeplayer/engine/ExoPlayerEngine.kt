@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
@@ -42,7 +43,13 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.datasource.DefaultDataSource
+import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.ceil
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import expo.modules.mpvplayer.DeviceKind
@@ -151,6 +158,11 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         // (force == false) earns a fresh set — a STATE_READY does not re-arm it.
         private const val STALL_RELOAD_AFTER_MS = 10_000L
         private const val MAX_STALL_RELOADS_PER_EPISODE = 5
+
+        // Off-main reader for local sidecar files added from the main thread.
+        private val sidecarReadExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "ExoSidecarSubReader").apply { isDaemon = true }
+        }
     }
 
     override var delegate: TransportEngine.Delegate? = null
@@ -210,14 +222,18 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
     @Volatile private var seekReportGeneration = 0L
     private var seekReportRequestId: Long? = null
 
-    // Side-loaded subtitle configurations accumulated across load and
-    // addSubtitleFile. Media3 doesn't expose the live SubtitleConfiguration
-    // list on a playing MediaItem, so it is shadowed here.
+    // Side-loaded subtitle configurations supplied at load time.
     private var sideLoadedSubs: List<MediaItem.SubtitleConfiguration> = emptyList()
 
-    // The loaded stream's media source factory, for addSubtitleFile: the player's default one
-    // would reload the stream with neither its headers nor the http to https redirect.
-    private var mediaSourceFactory: DefaultMediaSourceFactory? = null
+    // App-parsed sidecar tracks added mid-play via addSubtitleFile; rendered
+    // through the engine's caption funnel without touching the media source.
+    private val sidecarCallbackToken = Any()
+    @Volatile private var sidecarLoadGeneration = 0L
+    // Bumped when a selection call arrives, before its post runs, so a sidecar
+    // still being read can tell a later pick from an earlier one.
+    private val subtitleSelectionGeneration = AtomicLong()
+    private val runtimeSidecarTracks = mutableListOf<SidecarTrack>()
+    private var activeSidecarUrl: String? = null
 
     // 1-based track ID mappings (matching MPV's contract), rebuilt on
     // onTracksChanged. Also cached in bridge-map form for the module layer's
@@ -302,6 +318,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
     override fun stop() {
         invalidateSeekReports()
+        sidecarLoadGeneration++
+        mainHandler.removeCallbacksAndMessages(sidecarCallbackToken)
+        stopSidecarCueClock()
         val pendingToken = pendingOwnershipToken
         val activeToken = activeOwnershipToken
         if (!isRunning && pendingToken == null && activeToken == null) return
@@ -313,6 +332,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
         stopProgressLoop()
         mainHandler.post {
+            clearSidecarTracks()
             releasePlayer()
             activeToken?.let(MpvOwnership::release)
         }
@@ -380,6 +400,11 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         // the subtitle view until the incoming player's text renderer resets.
         currentSubtitleCues = emptyList()
         applySubtitleCues()
+        if (!force) {
+            sidecarLoadGeneration++
+            mainHandler.removeCallbacksAndMessages(sidecarCallbackToken)
+            clearSidecarTracks()
+        }
         currentUrl = config.url
         currentHeaders = config.headers
         currentLoop = config.loop
@@ -402,6 +427,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
         ensurePlayer()
         loadInternal(config)
+        if (force) {
+            rebindSidecarTrackAfterReload()
+        }
         // A fresh ExoPlayer starts paused — media3 initializes playWhenReady
         // to false — so an autoplay=false load never fires
         // onPlayWhenReadyChanged, and the outgoing player's last "playing"
@@ -440,6 +468,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
             suppliedExternalSubtitles == (config.externalSubtitles ?: emptyList<String>())
 
     private fun releasePlayer() {
+        stopSidecarCueClock()
         val p = player ?: return
         p.removeListener(playerListener)
         p.removeAnalyticsListener(analyticsListener)
@@ -566,7 +595,6 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
         val mediaItem = buildMediaItem(config)
         val sourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        mediaSourceFactory = sourceFactory
         val mediaSource = sourceFactory.createMediaSource(mediaItem)
 
         // Prepare from the resume position directly — calling prepare() first
@@ -680,6 +708,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
     override fun setSpeed(speed: Double) = post {
         playbackSpeed = speed.toFloat()
         player?.playbackParameters = PlaybackParameters(playbackSpeed)
+        if (activeSidecarUrl != null) {
+            updateSidecarCueClock()
+        }
     }
 
     override fun getSpeed(): Double {
@@ -756,7 +787,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
                 headers = currentHeaders,
                 startPosition = cachedPositionSec,
                 initialAudioId = currentAudioId,
-                initialSubtitleId = currentSubtitleId,
+                // Active sidecars rebind directly in load(force = true); passing
+                // the numeric id could select a Media3 track if track counts shift.
+                initialSubtitleId = if (activeSidecarUrl != null) null else currentSubtitleId,
                 loop = currentLoop,
                 externalSubtitles = currentExternalSubtitles,
             ),
@@ -783,7 +816,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
                 headers = currentHeaders,
                 startPosition = cachedPositionSec,
                 initialAudioId = currentAudioId,
-                initialSubtitleId = currentSubtitleId,
+                initialSubtitleId = if (activeSidecarUrl != null) null else currentSubtitleId,
                 loop = currentLoop,
                 externalSubtitles = currentExternalSubtitles,
             ),
@@ -794,24 +827,41 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
     // MARK: - Tracks (bridge id scheme)
 
+    private data class SidecarTrack(
+        val url: String,
+        val cueTrack: SidecarCueTrack,
+    )
+
     private data class TrackEntry(
         val id: Int,          // 1-based JS-facing ID
         val trackGroupIndex: Int,
         val trackIndex: Int,
         val format: Format,
+        val sidecar: SidecarTrack? = null,
     )
 
     override fun getSubtitleTracks(): List<Map<String, Any>> = cachedSubtitleTracks
 
-    override fun setSubtitleTrack(trackId: Int) = post {
-        val p = player ?: return@post
-        val entry = subtitleTrackList.firstOrNull { it.id == trackId } ?: return@post
+    override fun setSubtitleTrack(trackId: Int) {
+        subtitleSelectionGeneration.incrementAndGet()
+        post { applySubtitleTrack(trackId) }
+    }
+
+    private fun applySubtitleTrack(trackId: Int) {
+        val p = player ?: return
+        val entry = subtitleTrackList.firstOrNull { it.id == trackId } ?: return
+        val sidecar = entry.sidecar
+        if (sidecar != null) {
+            selectSidecarTrack(p, entry.id, sidecar)
+            return
+        }
         // trackGroupIndex is from the last onTracksChanged snapshot; a
         // MediaItem rebuild can shift/shrink the groups array before the next
         // onTracksChanged refreshes it — guard rather than crash.
         val matchedGroup =
-            p.currentTracks.groups.getOrNull(entry.trackGroupIndex)?.mediaTrackGroup ?: return@post
+            p.currentTracks.groups.getOrNull(entry.trackGroupIndex)?.mediaTrackGroup ?: return
 
+        deactivateSidecarTrack()
         val params = p.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .setOverrideForType(TrackSelectionOverride(matchedGroup, entry.trackIndex))
@@ -820,53 +870,183 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         currentSubtitleId = trackId
     }
 
-    override fun disableSubtitles() = post {
-        val p = player ?: return@post
-        val params = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .build()
-        p.trackSelectionParameters = params
-        currentSubtitleId = 0
+    override fun disableSubtitles() {
+        subtitleSelectionGeneration.incrementAndGet()
+        post {
+            deactivateSidecarTrack()
+            currentSubtitleId = 0
+            val p = player ?: return@post
+            val params = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            p.trackSelectionParameters = params
+        }
     }
 
     override fun getCurrentSubtitleTrack(): Int = currentSubtitleId
 
-    override fun addSubtitleFile(url: String, select: Boolean) = post {
-        val p = player ?: return@post
-        val sourceFactory = mediaSourceFactory ?: return@post
-        val mime = mimeTypeForSubtitleUrl(url) ?: return@post
-        val currentMediaItem = p.currentMediaItem ?: return@post
-        val newSubConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
-            .setMimeType(mime)
-            .setId(SIDELOAD_ID_PREFIX + url)
-            .setSelectionFlags(if (select) C.SELECTION_FLAG_DEFAULT else 0)
-            .build()
+    override fun addSubtitleFile(url: String, select: Boolean) {
+        val mime = mimeTypeForSubtitleUrl(url) ?: return
+        val file = localFileForUrl(url) ?: return
+        val generation = sidecarLoadGeneration
+        // A selecting add is itself a pick: it supersedes any sidecar still being read.
+        val selection =
+            if (select) subtitleSelectionGeneration.incrementAndGet() else subtitleSelectionGeneration.get()
 
-        // Rebuild with the full accumulated list so previously side-loaded
-        // subs survive.
-        val combined = sideLoadedSubs + newSubConfig
-        sideLoadedSubs = combined
-        currentExternalSubtitles = combined.map { it.uri.toString() }
-
-        val rebuilt = currentMediaItem.buildUpon()
-            .setSubtitleConfigurations(combined)
-            .build()
-
-        val wasPlaying = p.isPlaying
-        val pos = p.currentPosition
-        p.setMediaSource(sourceFactory.createMediaSource(rebuilt), pos)
-        p.prepare()
-        if (wasPlaying) p.play()
-
-        // Clear any text override so a selecting add's SELECTION_FLAG_DEFAULT
-        // sub is the one that renders (a prior override would win).
-        if (select) {
-            val params = p.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .build()
-            p.trackSelectionParameters = params
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val track = readAndParseSidecar(file, mime) ?: return
+            postSidecarCallback { registerSidecarTrack(generation, selection, url, track, select) }
+            return
         }
+
+        if (player == null) return
+        val existing = runtimeSidecarTracks.firstOrNull { it.url == url }
+        if (existing != null) {
+            if (select) {
+                val entry = subtitleTrackList.firstOrNull { it.sidecar?.url == url }
+                val p = player
+                if (entry != null && p != null) {
+                    selectSidecarTrack(p, entry.id, existing)
+                }
+            }
+            return
+        }
+
+        val engineRef = WeakReference(this)
+        sidecarReadExecutor.execute {
+            val track = readAndParseSidecar(file, mime) ?: return@execute
+            val engine = engineRef.get() ?: return@execute
+            engine.postSidecarCallback {
+                engine.registerSidecarTrack(generation, selection, url, track, select)
+            }
+        }
+    }
+
+    private fun localFileForUrl(url: String): File? {
+        val uri = Uri.parse(url)
+        val path = when (uri.scheme) {
+            "file" -> uri.path
+            null -> url.takeIf { it.startsWith("/") }
+            else -> null
+        } ?: return null
+        return File(path).takeIf { path.isNotEmpty() }
+    }
+
+    private fun readAndParseSidecar(file: File, mime: String): SidecarCueTrack? {
+        val bytes = try {
+            file.readBytes()
+        } catch (e: IOException) {
+            Log.w(TAG, "Failed to read sidecar subtitle ${file.name}: ${e.message}")
+            return null
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Permission denied reading sidecar subtitle ${file.name}: ${e.message}")
+            return null
+        }
+        return SidecarCueTrack.parse(bytes, mime)
+    }
+
+    private fun postSidecarCallback(block: () -> Unit) {
+        val msg = Message.obtain(mainHandler, block)
+        msg.obj = sidecarCallbackToken
+        mainHandler.sendMessage(msg)
+    }
+
+    private fun registerSidecarTrack(
+        generation: Long,
+        selection: Long,
+        url: String,
+        cueTrack: SidecarCueTrack,
+        select: Boolean,
+    ) {
+        if (generation != sidecarLoadGeneration) return
+        val p = player ?: return
+
+        val sidecar = SidecarTrack(url, cueTrack)
+        val existingIndex = runtimeSidecarTracks.indexOfFirst { it.url == url }
+        if (existingIndex >= 0) {
+            runtimeSidecarTracks[existingIndex] = sidecar
+        } else {
+            runtimeSidecarTracks.add(sidecar)
+        }
+
+        rebuildTrackMaps(p.currentTracks)
+        // A pick made while this file was being read wins over its select flag.
+        val stillWanted = select && selection == subtitleSelectionGeneration.get()
+        if (stillWanted || activeSidecarUrl == url) {
+            val entry = subtitleTrackList.firstOrNull { it.sidecar?.url == url } ?: return
+            selectSidecarTrack(p, entry.id, sidecar)
+        }
+    }
+
+    private fun selectSidecarTrack(p: ExoPlayer, trackId: Int, sidecar: SidecarTrack) {
+        activeSidecarUrl = sidecar.url
+        currentSubtitleId = trackId
+        val params = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        p.trackSelectionParameters = params
+        updateSidecarCueClock()
+    }
+
+    private fun deactivateSidecarTrack() {
+        val wasActive = activeSidecarUrl != null
+        activeSidecarUrl = null
+        stopSidecarCueClock()
+        if (wasActive) {
+            currentSubtitleCues = emptyList()
+            applySubtitleCues()
+        }
+    }
+
+    private fun clearSidecarTracks() {
+        stopSidecarCueClock()
+        runtimeSidecarTracks.clear()
+        activeSidecarUrl = null
+        currentSubtitleId = 0
+        subtitleTrackList = emptyList()
+        cachedSubtitleTracks = emptyList()
+    }
+
+    // The rebuilt player has no tracks until onTracksChanged, which rebuilds the
+    // lists; until then the pre-reload lists stand, so only the selection is reapplied.
+    private fun rebindSidecarTrackAfterReload() {
+        val p = player ?: return
+        val active = activeSidecarTrack() ?: return
+        val entry = subtitleTrackList.firstOrNull { it.sidecar?.url == active.url } ?: return
+        selectSidecarTrack(p, entry.id, active)
+    }
+
+    private fun activeSidecarTrack(): SidecarTrack? {
+        val url = activeSidecarUrl ?: return null
+        return runtimeSidecarTracks.firstOrNull { it.url == url }
+    }
+
+    private val sidecarCueRunnable = Runnable {
+        updateSidecarCueClock()
+    }
+
+    private fun updateSidecarCueClock() {
+        stopSidecarCueClock()
+        val track = activeSidecarTrack() ?: return
+        val p = player ?: return
+        val positionUs = p.currentPosition.coerceAtLeast(0L) * 1000L
+        currentSubtitleCues = track.cueTrack.cuesAt(positionUs)
+        applySubtitleCues()
+        if (!p.isPlaying) return
+        val nextBoundaryUs = track.cueTrack.nextBoundaryAfter(positionUs) ?: return
+        val speed = p.playbackParameters.speed.takeIf { it > 0f }
+            ?: playbackSpeed.takeIf { it > 0f }
+            ?: 1f
+        // Round up and clamp to 1ms so sub-millisecond boundaries never spin
+        // while Media3's millisecond currentPosition stays on the same ms.
+        val delayMs = ceil((nextBoundaryUs - positionUs) / (speed * 1000.0))
+            .toLong()
+            .coerceAtLeast(1L)
+        mainHandler.postDelayed(sidecarCueRunnable, delayMs)
+    }
+
+    private fun stopSidecarCueClock() {
+        mainHandler.removeCallbacks(sidecarCueRunnable)
     }
 
     override fun getAudioTracks(): List<Map<String, Any>> = cachedAudioTracks
@@ -911,26 +1091,49 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
             }
         }
 
+        for (sidecar in runtimeSidecarTracks) {
+            subtitles.add(
+                TrackEntry(
+                    id = 0, // assigned per-list below
+                    trackGroupIndex = -1,
+                    trackIndex = -1,
+                    format = Format.Builder().build(),
+                    sidecar = sidecar,
+                ),
+            )
+        }
+
         subtitles.forEachIndexed { i, e -> subtitles[i] = e.copy(id = i + 1) }
         audios.forEachIndexed { i, e -> audios[i] = e.copy(id = i + 1) }
 
         subtitleTrackList = subtitles
         audioTrackList = audios
         cachedSubtitleTracks = subtitles.map { entry ->
-            val map = mutableMapOf<String, Any>(
-                "id" to entry.id,
-                "title" to (entry.format.label ?: ""),
-                "lang" to (entry.format.language ?: ""),
-            )
-            // Mirror mpv's external / externalFilename fields for side-loaded
-            // tracks. Media3's MergingMediaPeriod prefixes every merged
-            // Format.id with its child source index — strip that first.
-            val formatId = stripMergingSourcePrefix(entry.format.id)
-            if (formatId?.startsWith(SIDELOAD_ID_PREFIX) == true) {
-                map["external"] = true
-                map["externalFilename"] = formatId.removePrefix(SIDELOAD_ID_PREFIX)
+            val sidecar = entry.sidecar
+            if (sidecar != null) {
+                mapOf(
+                    "id" to entry.id,
+                    "title" to "",
+                    "lang" to "",
+                    "external" to true,
+                    "externalFilename" to sidecar.url,
+                )
+            } else {
+                val map = mutableMapOf<String, Any>(
+                    "id" to entry.id,
+                    "title" to (entry.format.label ?: ""),
+                    "lang" to (entry.format.language ?: ""),
+                )
+                // Mirror mpv's external / externalFilename fields for side-loaded
+                // tracks. Media3's MergingMediaPeriod prefixes every merged
+                // Format.id with its child source index — strip that first.
+                val formatId = stripMergingSourcePrefix(entry.format.id)
+                if (formatId?.startsWith(SIDELOAD_ID_PREFIX) == true) {
+                    map["external"] = true
+                    map["externalFilename"] = formatId.removePrefix(SIDELOAD_ID_PREFIX)
+                }
+                map
             }
-            map
         }
         cachedAudioTracks = audios.map { entry ->
             val channels = if (entry.format.channelCount == Format.NO_VALUE) 0
@@ -956,9 +1159,18 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
     }
 
     private fun syncCurrentSubtitleIdFromSelection(tracks: Tracks) {
+        val sidecarUrl = activeSidecarUrl
+        if (sidecarUrl != null) {
+            val sidecarEntry = subtitleTrackList.firstOrNull { it.sidecar?.url == sidecarUrl }
+            if (sidecarEntry != null) {
+                currentSubtitleId = sidecarEntry.id
+                return
+            }
+        }
         val groups = tracks.groups
         val selected = subtitleTrackList.firstOrNull { entry ->
-            groups.getOrNull(entry.trackGroupIndex)?.isTrackSelected(entry.trackIndex) == true
+            entry.sidecar == null &&
+                groups.getOrNull(entry.trackGroupIndex)?.isTrackSelected(entry.trackIndex) == true
         }
         currentSubtitleId = selected?.id ?: 0
     }
@@ -1432,6 +1644,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
 
     private val playerListener = object : Player.Listener {
         override fun onCues(cueGroup: CueGroup) {
+            if (activeSidecarUrl != null) return
             currentSubtitleCues = cueGroup.cues
             applySubtitleCues()
         }
@@ -1513,6 +1726,18 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
             )
         }
 
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (activeSidecarUrl != null) {
+                updateSidecarCueClock()
+            }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            if (activeSidecarUrl != null) {
+                updateSidecarCueClock()
+            }
+        }
+
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
@@ -1520,6 +1745,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         ) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 player?.takeIf { it.playbackState == Player.STATE_READY }?.let { reportSeekCompletion(it) }
+            }
+            if (activeSidecarUrl != null) {
+                updateSidecarCueClock()
             }
         }
 

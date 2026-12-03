@@ -1,3 +1,8 @@
+import {
+  type DehydratedState,
+  hydrate,
+  QueryClient,
+} from "@tanstack/react-query";
 import { measureFunction } from "reassure";
 import { save, sessionCache } from "@/test-utils/tvSessionCache";
 import { queryDehydrateOptions } from "./queryPersistence";
@@ -33,11 +38,25 @@ test("saving the query cache of a TV session fifty times", async () => {
 test("restoring the query cache of a TV session fifty times", async () => {
   const client = sessionCache();
   const blob = save(client, queryDehydrateOptions);
-
-  await measureFunction(() => {
-    for (let restore = 0; restore < SAVES_PER_RUN; restore++) {
-      JSON.parse(blob);
-    }
-  });
   client.clear();
+
+  // What the persister does on launch: parse the JSON blob from MMKV, then
+  // hydrate TanStack Query's cache with the restored client state.
+  await measureFunction(
+    () => {
+      for (let restore = 0; restore < SAVES_PER_RUN; restore++) {
+        const persisted = JSON.parse(blob) as {
+          clientState: DehydratedState;
+        };
+        const target = new QueryClient({
+          defaultOptions: {
+            queries: { gcTime: Number.POSITIVE_INFINITY },
+          },
+        });
+        hydrate(target, persisted.clientState);
+        target.clear();
+      }
+    },
+    { beforeEach: () => globalThis.gc?.() },
+  );
 });

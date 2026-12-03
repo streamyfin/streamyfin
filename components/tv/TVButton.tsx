@@ -100,6 +100,7 @@ export const TVButton: React.FC<TVButtonProps> = ({
   return (
     <Pressable
       ref={refSetter}
+      accessibilityRole='button'
       onPress={onPress}
       onLongPress={onLongPress}
       onFocus={handleFocus}
@@ -109,7 +110,6 @@ export const TVButton: React.FC<TVButtonProps> = ({
       focusable={!disabled}
       nextFocusDown={nextFocusDown}
       nextFocusUp={nextFocusUp}
-      accessibilityRole='button'
       accessibilityLabel={accessibilityLabel}
     >
       <Animated.View style={[animatedStyle, style]}>

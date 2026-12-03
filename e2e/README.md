@@ -38,6 +38,16 @@ server log, the session the server records, the receiver on the TV.
   Jellyfin receiver directly, so the receiver and the server can be tested without the
   app, and the sessions observer reads what the server recorded.
 
+## Maestro flows
+
+Flows under `e2e/suites/*/flows/` must select UI elements by `id:` (mapped to a `testID` prop in
+`app/` or `components/`) or by an unambiguous visible label. Add a `testID` to the component
+instead of using percentage-based or coordinate `point:` taps: coordinate taps break silently
+across screen sizes, safe areas, and layout changes. Reserve `point:` taps only for native OS or
+third-party SDK surfaces whose views cannot receive a `testID`.
+
+Do not rename or remove a `testID` used by a flow without updating that flow in the same change.
+
 ## Fake Cast receivers
 
 Tier 1 has no Chromecast, so a build can ask for two fake receivers in place of the Cast SDK's:

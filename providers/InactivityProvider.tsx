@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
 } from "react";
 import { AppState, type AppStateStatus, Platform } from "react-native";
@@ -244,11 +245,14 @@ export const InactivityProvider: React.FC<{ children: ReactNode }> = ({
     logout,
   ]);
 
-  const contextValue: InactivityContextValue = {
-    resetInactivityTimer,
-    pauseInactivityTimer,
-    resumeInactivityTimer,
-  };
+  const contextValue = useMemo<InactivityContextValue>(
+    () => ({
+      resetInactivityTimer,
+      pauseInactivityTimer,
+      resumeInactivityTimer,
+    }),
+    [resetInactivityTimer, pauseInactivityTimer, resumeInactivityTimer],
+  );
 
   return (
     <InactivityContext.Provider value={contextValue}>

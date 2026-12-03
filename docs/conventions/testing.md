@@ -145,12 +145,15 @@ spec measures a package's real implementation.
 
 ### The rules
 
-1. **Check what is already wired before writing a mock.** `jest.config.js`
-   (`moduleNameMapper`) maps packages to doubles in `test-utils/`. `test-utils/unitSetup.ts`
-   mocks the boundary app modules. `jest-expo` mocks the native Expo modules. Most specs need
-   no `jest.mock` at all.
-2. **Wire every boundary double globally.** Put it in `test-utils/` and add it to the config
-   or `unitSetup.ts`. Delete the per-spec copies it replaces.
+1. **Before adding `jest.mock` to a unit spec, find the default.** Check
+   `moduleNameMapper` in `jest.config.js` and the mocks in `test-utils/unitSetup.ts`.
+   Check the resolved module too: a relative import and an `@/` import can point to
+   the same mock. If the default does what the spec needs, use it without redeclaring it.
+2. **Wire a missing boundary double globally on its first use.** If the mock only
+   replaces native rendering or suppresses an external side effect, put it in
+   `test-utils/` and wire it in the unit config. Delete the per-spec copies it replaces.
+   Keep app-logic doubles and scenario-specific overrides local. For each override,
+   identify the assertion that needs a different result or behavior.
 3. **Never wire a double of app logic globally.** A spec that needs one adds one line that
    uses a shared double, so the reader sees what was replaced:
 
@@ -314,5 +317,6 @@ Unit tests prove the code in isolation; the end-to-end bench under `e2e/` proves
 system against the real test server and real playback targets. Three tiers: unit tests of
 the bench itself and the shared receiver protocol vectors (`bun run test:unit` and
 `bun run e2e:bench:test`), Maestro flows on emulators and simulators (`bun run e2e:smoke`),
-and real devices driven from a developer machine. `e2e/README.md` has the commands, the private
-configuration rules and where the evidence goes.
+and real devices driven from a developer machine. In Maestro flows, always add a `testID`
+to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
+for the full selector rules, commands, private configuration rules, and evidence paths.

@@ -33,8 +33,9 @@ Read the relevant one before writing code in that area.
 | --- | --- |
 | [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice |
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
+| [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
 | [docs/conventions/performance.md](docs/conventions/performance.md) | Claiming a change is faster, or writing a Reassure scenario |
-| [docs/conventions/testing.md](docs/conventions/testing.md) | Writing or changing any test, adding or unmocking a `jest.mock`, and before claiming a fix works |
+| [docs/conventions/testing.md](docs/conventions/testing.md) | Before writing or reviewing tests, adding or changing mocks, or claiming a fix works |
 | [docs/conventions/tv.md](docs/conventions/tv.md) | Touching anything that renders on Apple TV or Android TV |
 | [docs/conventions/window-dimensions.md](docs/conventions/window-dimensions.md) | Reading window width or height in a component, screen, or hook |
 
@@ -62,7 +63,7 @@ UI and headers:
 - `switch-pointerevents-ignored` | Switch ignores its own pointerEvents (Android); wrap in a View pointerEvents="none"
 - `nativewind-classname-arrives-as-style` | a className passed to one of our own components reaches it as `style`; forward that, reading `className` drops it silently
 - `bottom-sheet-dismiss-before-present` | dismiss() on a BottomSheetModal that is not on screen leaves it unable to present, silently; follow `open` with useSheetOpenState
-- `sheets-draw-under-the-android-nav-bar` | use `@/hooks/useActionSheet`; `showModal` content goes in `SheetView` / `SheetScrollView`, a sheet's FlatList takes `useSheetContentPadding()`
+- `sheets-draw-under-the-android-nav-bar` | use `@/hooks/useActionSheet`, which also supplies the dark palette; `showModal` content goes in `SheetView` / `SheetScrollView`, a sheet's FlatList takes `useSheetContentPadding()`
 - `swiftui-host-dead-while-keyboard-is-up` | an @expo/ui Host honors the keyboard safe area, so a small one draws but takes no taps while a keyboard is up; set ignoreSafeArea='keyboard'
 - `accessibility-value-undefined-clears-label` | on Android an accessibilityValue that turns undefined wipes the whole content description, label included; keep it an object with a text
 
@@ -160,6 +161,8 @@ bun run test:unit            # Jest, the whole suite
 bun run test:coverage        # Jest plus a coverage report in coverage/
 bun run perf                 # Reassure performance scenarios (*.perf-test.tsx)
 bun run perf:baseline        # Reassure baseline to compare `bun run perf` against
+bun run perf:baseline:branch # Baseline from the PR's base branch (or a ref you name)
+bun run perf:stability       # Reassure self-comparison, the run-to-run noise check
 bun run test                 # The full gate: typecheck, unit, e2e bench, lint, format, i18n, doctor
 
 # iOS specific
@@ -232,7 +235,8 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   `put` / `delete`.
 - Native images, players and downloads need URLs rather than response bodies.
   Use SDK URL helpers where available, retaining server-supplied streaming URLs
-  and protocol-specific playback parameters.
+  and protocol-specific playback parameters. Item images are the exception: they
+  come from `getItemImageUrl`, never `getImageApi` or a hand-built `/Images/` path.
 
 **Navigation**
 - File based routing under `app/`.
@@ -290,10 +294,9 @@ PersistQueryClientProvider
 `JotaiProvider` and `ActionSheetProvider` wrap the tree higher up, at the root layout.
 
 **Native modules** in `modules/`: `mpv-player` (the native player and the Cast support, iOS and Android),
-`exoplayer-player`, `background-downloader`, `glass-poster`, `hero-carousel`,
-`notification-settings-link` (the iOS Settings link to the Notifications screen),
-`system-volume`, `top-shelf-cache`, `tv-recommendations`, `tv-search`, `tv-user-profile`,
-`wifi-ssid`.
+`exoplayer-player`, `background-downloader`, `hero-carousel`, `notification-settings-link`
+(the iOS Settings link to the Notifications screen), `system-volume`, `top-shelf-cache`,
+`tv-recommendations`, `tv-search`, `tv-user-profile`, `wifi-ssid`.
 
 **Path aliases**: `@/` maps to the repo root.
 
@@ -322,7 +325,8 @@ import { apiAtom } from "@/utils/atoms/api";
 - **Server images**: for images hosted by Jellyfin or Seerr, import `Image` from
   `@/components/common/ServerImage` rather than `expo-image`, so the user's custom proxy
   auth headers are attached. Bundled assets and data URIs can use `expo-image` directly.
-  See [docs/custom-headers.md](docs/custom-headers.md).
+  See [docs/custom-headers.md](docs/custom-headers.md). Build the URL with
+  `getItemImageUrl`, see [docs/conventions/images.md](docs/conventions/images.md).
 - Conventional Commits for commits and PR titles: `feat(scope):`, `fix(scope):`,
   `chore(scope):`. CI validates the PR title.
 

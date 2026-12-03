@@ -298,11 +298,31 @@ class MaestroEnvTest(unittest.TestCase):
                 "url": "http://127.0.0.1:18117", "password": "pw",
                 "host": {"name": "syncplay-host"}, "guest": {"name": "syncplay-guest"},
             }))
-            with mock.patch.object(setup, "STATE", state):
+            with mock.patch.object(setup, "STATE", state), \
+                    mock.patch.object(setup, "ENV_FILE", state / ".env"), \
+                    mock.patch.dict(os.environ, {}, clear=True):
                 env = maestro_env.maestro_env()
         self.assertEqual(env["SERVER_URL"], "http://127.0.0.1:18117")
         self.assertEqual(env["ANDROID_SERVER_URL"], "http://10.0.2.2:18117")
+        self.assertEqual(env["SEERR_URL"], "http://127.0.0.1:15055")
+        self.assertEqual(env["ANDROID_SEERR_URL"], "http://10.0.2.2:15055")
         self.assertEqual((env["USERNAME"], env["GUEST_USERNAME"], env["PASSWORD"]), ("syncplay-host", "syncplay-guest", "pw"))
+
+    def test_reads_seerr_port_from_this_instances_identity(self):
+        with TemporaryDirectory() as directory:
+            state = Path(directory)
+            (state / "credentials.json").write_text(json.dumps({
+                "url": "http://127.0.0.1:18117", "password": "pw",
+                "host": {"name": "syncplay-host"}, "guest": {"name": "syncplay-guest"},
+            }))
+            env_file = state / ".env"
+            env_file.write_text("SYNCPLAY_SEERR_PORT=15246\n")
+            with mock.patch.object(setup, "STATE", state), \
+                    mock.patch.object(setup, "ENV_FILE", env_file), \
+                    mock.patch.dict(os.environ, {}, clear=True):
+                env = maestro_env.maestro_env()
+        self.assertEqual(env["SEERR_URL"], "http://127.0.0.1:15246")
+        self.assertEqual(env["ANDROID_SEERR_URL"], "http://10.0.2.2:15246")
 
 
 if __name__ == "__main__":

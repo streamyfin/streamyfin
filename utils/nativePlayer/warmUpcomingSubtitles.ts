@@ -7,16 +7,16 @@ import { prefetchExternalSubtitles } from "./externalSubtitles";
 /**
  * Fetch the sidecar subtitles of an item that is about to play — the next
  * episode of the queue — into the cache while something else is still on
- * screen. Resolves true when every sidecar landed on disk, false when the swap
- * would still have to fetch one (a failed negotiation, a budget miss), so the
- * caller can try again. The next-episode swap runs this same prefetch inline
- * (`buildNativePlayerConfig`), and on a slow path that wait is the delay
- * between one episode ending and the next one starting to load; warming
- * turns it into a cache hit.
+ * screen. Resolves true when every sidecar landed on disk, false when the
+ * swap's background delivery would still have to fetch one (a failed
+ * negotiation, a budget miss), so the caller can try again. The swap links
+ * cached sidecars synchronously and fetches the rest after the player is up,
+ * so a warm hit makes the subtitles available the moment the next episode
+ * starts instead of a few seconds into it.
  *
  * Best effort by design: a warm that fails or misses its budget costs
- * nothing — the swap fetches the subtitle itself, exactly as it would have
- * without the warm.
+ * nothing — the swap's background delivery fetches the subtitle itself,
+ * exactly as it would have without the warm.
  */
 export const warmUpcomingSubtitles = async (params: {
   api: Api;
