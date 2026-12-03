@@ -20,10 +20,10 @@ enum RemoteTargetTests {
 
   static func state(
     _ phase: TargetPhase, _ target: RemoteTarget?, reconnecting: Bool = false, error: String? = nil,
-    failedTarget: RemoteTarget? = nil
+    failedTarget: RemoteTarget? = nil, lost: Bool = false
   ) -> RemoteTargetSnapshot {
     RemoteTargetSnapshot(
-      phase: phase, target: target, reconnecting: reconnecting, error: error, failedTarget: failedTarget
+      phase: phase, target: target, reconnecting: reconnecting, error: error, failedTarget: failedTarget, lost: lost
     )
   }
 
@@ -2181,7 +2181,8 @@ enum RemoteTargetTests {
       let ended = machine.sessionEvent("ended", device: nil, error: "network")
       check(
         "aSuspendedSessionReconnectsThenEndsWithItsError",
-        suspended && reconnecting && ended && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom))
+        suspended && reconnecting && ended
+          && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom), lost: true)
       )
     }
 
@@ -2225,7 +2226,10 @@ enum RemoteTargetTests {
     do {
       let machine = connected(to: livingRoom)
       let ended = machine.sessionEvent("ended", device: nil, error: "network")
-      check("anEndWithoutADeviceStillEnds", ended && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom)))
+      check(
+        "anEndWithoutADeviceStillEnds",
+        ended && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom), lost: true)
+      )
     }
 
     // On a device the Android SDK ends the old session with status 2155 when a switch selects another route.

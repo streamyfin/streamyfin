@@ -61,6 +61,9 @@ struct RemoteTargetSnapshot: Equatable {
   /// nil as well for a refusal of the port's own.
   var errorCode: Int?
   var failedTarget: RemoteTarget?
+  /// Native only: `error` ended a session that was up, or reconnecting. A receiver lost, not a connection that
+  /// never took, whatever the code says.
+  var lost = false
 
   func withError(_ error: String?) -> RemoteTargetSnapshot {
     var next = self
@@ -94,6 +97,13 @@ final class RemoteTargetMachine {
   private(set) var snapshot = RemoteTargetSnapshot.none
   // The receiver asked for while another one held the session: the old session's end leads to it.
   private var switchingTo: TargetDevice?
+  // Whether the session an "ending" announced was up: the SDK announces an end it takes on an error too.
+  private var endingWasUp = false
+
+  // The held session was up, or is coming back: an end on an error then loses a receiver.
+  private var wasUp: Bool {
+    snapshot.phase == .connected || snapshot.reconnecting || (snapshot.phase == .ending && endingWasUp)
+  }
 
   /// A switch is on its way: asking the receiver it leaves is a request again, not a no-op.
   var isSwitching: Bool { switchingTo != nil }
@@ -181,9 +191,11 @@ final class RemoteTargetMachine {
     case "resuming":
       next = RemoteTargetSnapshot(phase: .connecting, target: target, reconnecting: true, error: nil)
     case "ending":
+      endingWasUp = wasUp
       next = RemoteTargetSnapshot(phase: .ending, target: snapshot.target, reconnecting: false, error: nil)
     case "ended", "startFailed":
-      next = failed(RemoteTargetSnapshot(phase: .none, target: nil, reconnecting: false, error: error), error, code, target)
+      let ended = RemoteTargetSnapshot(phase: .none, target: nil, reconnecting: false, error: error)
+      next = failed(ended, error, code, target, lost: wasUp)
     case "endRefused":
       // The SDK kept a session it was asked to end: it stays, with the cause.
       guard snapshot.phase != .none else { return false }
@@ -195,12 +207,13 @@ final class RemoteTargetMachine {
   }
 
   // An error names the receiver it belongs to and the SDK's code for it; no error names neither.
-  private func failed(_ next: RemoteTargetSnapshot, _ error: String?, _ code: Int?, _ target: RemoteTarget?)
-    -> RemoteTargetSnapshot
-  {
+  private func failed(
+    _ next: RemoteTargetSnapshot, _ error: String?, _ code: Int?, _ target: RemoteTarget?, lost: Bool = false
+  ) -> RemoteTargetSnapshot {
     var named = next
     named.errorCode = error == nil ? nil : code
     named.failedTarget = error == nil ? nil : target
+    named.lost = error != nil && lost
     return named
   }
 

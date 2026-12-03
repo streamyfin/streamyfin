@@ -133,14 +133,15 @@ struct LastHeardStatus<T> {
 private let networkCodes: Set<Int> = [1, 2, 14, 17, 92, 105, 106, 107]
 private let receiverCodes: Set<Int> = [20, 21, 104]
 
-/// The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code.
-func failureCause(error: String?, code: Int?) -> FailureCause {
+/// The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code. A session
+/// `lost` once up reads as a lost connection whatever its code: an app quit on the receiver is not a start that failed.
+func failureCause(error: String?, code: Int?, lost: Bool = false) -> FailureCause {
   if error == GoogleCastTargetPort.receiverGone || error == FakeCastDevices.notOnTheBench { return .deviceGone }
   if error == GoogleCastTargetPort.startRefused || error == GoogleCastTargetPort.endRefused {
     return .receiverUnavailable
   }
   // An end the SDK took and never gave: it lost that receiver.
-  if error == GoogleCastTargetPort.endNeverCame { return .network }
+  if error == GoogleCastTargetPort.endNeverCame || lost { return .network }
   if let code, networkCodes.contains(code) { return .network }
   if let code, receiverCodes.contains(code) { return .receiverUnavailable }
   return .other(error ?? "")
@@ -202,7 +203,7 @@ private func status(of device: TargetDevice, _ input: OutputSheetInput) -> Devic
   if onIt && snapshot.phase == .connecting { return .connecting }
   if device.id == input.requestedId { return .connecting }
   if let error = snapshot.error, snapshot.failedTarget?.id == device.id {
-    return .failed(failureCause(error: error, code: snapshot.errorCode))
+    return .failed(failureCause(error: error, code: snapshot.errorCode, lost: snapshot.lost))
   }
   return .idle
 }

@@ -459,6 +459,49 @@ enum OutputSheetTests {
       )
     }
 
+    // The receiver's row once its session ends on `code`, after `before` (each an event of that receiver).
+    func statusAfter(_ before: [String], end: String = "ended", code: Int = 30) -> DeviceStatus? {
+      let port = port()
+      let sheet = sheet(port, clock: Clock())
+      before.forEach { port.emit($0, livingRoom) }
+      port.events?.sessionEvent(end, device: livingRoom, error: "Cast error \(code)", code: code)
+      return status(sheet.state, livingRoom)
+    }
+
+    // A receiver lost once its session was up reads as lost whatever the code: on Android the receiver app quit ends
+    // it with a code the SDK does not document, and the row read "The connection failed" (bench, 03/12). 21 says the
+    // app is not running, which reads as "could not start" for a session already up. The SDK announces an end it
+    // takes on an error too (willEndCastSession).
+    check(
+      "aReceiverLostOnceConnectedReadsAsLost",
+      statusAfter(["started"]) == .failed(.network) && statusAfter(["started", "suspended"]) == .failed(.network)
+        && statusAfter(["started"], code: 21) == .failed(.network) && statusAfter(["started", "ending"]) == .failed(.network)
+    )
+
+    do {
+      let failed = DeviceStatus.failed(.other("Cast error 30"))
+      // Tried again after a loss.
+      let lostPort = port()
+      let retried = sheet(lostPort, clock: Clock())
+      lostPort.emit("started", livingRoom)
+      lostPort.events?.sessionEvent("ended", device: livingRoom, error: "Cast error 30", code: 30)
+      retried.tap(deviceRow(retried, livingRoom))
+      lostPort.events?.sessionEvent("startFailed", device: livingRoom, error: "Cast error 30", code: 30)
+      // A Change whose receiver never answers, while the one it leaves was up.
+      let switching = port()
+      let list = sheet(switching, clock: Clock())
+      switching.emit("started", livingRoom)
+      list.change()
+      list.tap(deviceRow(list, bedroom))
+      switching.events?.sessionEvent("startFailed", device: bedroom, error: "Cast error 30", code: 30)
+      check(
+        "aConnectionThatNeverTookStillReadsAsFailed",
+        statusAfter(["starting"], end: "startFailed") == failed && statusAfter(["starting"]) == failed
+          && statusAfter(["starting", "ending"]) == failed
+          && status(retried.state, livingRoom) == failed && status(list.state, bedroom) == failed
+      )
+    }
+
     do {
       let port = FakeTargetPort(listsOnDiscovery: true)
       let clock = Clock()
