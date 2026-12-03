@@ -115,6 +115,9 @@ class RemoteTargetHub {
         if (machine.clearFailure()) publish()
     }
 
+    /** Whether the receiver plays something, from each media status: an end once it plays nothing is no failure. */
+    fun mediaChanged(playing: Boolean) = machine.mediaChanged(playing)
+
     /** [owner] names who asks ([APP_DISCOVERY], [PROBE_DISCOVERY]); asking twice still takes one stop. */
     fun startDiscovery(owner: String) {
         if (discoveryOwners.add(owner) && discoveryOwners.size == 1) port?.startDiscovery()

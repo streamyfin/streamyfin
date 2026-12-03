@@ -141,6 +141,34 @@ class RemoteTargetMachineTest {
         assertEquals(RemoteTargetSnapshot(TargetPhase.NONE, null, false, "network", failedTarget = cast(livingRoom), lost = true), machine.snapshot)
     }
 
+    // A receiver that plays nothing any more closes its app on its own after a while (Google's idle timeout), at the
+    // end of a queue say, and the row under the TV read that end as a failure (iPhone bench, 03/12).
+    @Test
+    fun aReceiverThatPlayedNothingEndsWithoutAnError() {
+        val machine = connectedTo(livingRoom)
+        machine.mediaChanged(playing = true)
+        machine.mediaChanged(playing = false)
+
+        assertTrue(machine.sessionEvent("ended", livingRoom, "lost", 2055))
+        assertEquals(RemoteTargetSnapshot.NONE, machine.snapshot)
+    }
+
+    @Test
+    fun aReceiverLostWhilePlayingStillEndsWithItsError() {
+        val lost = RemoteTargetSnapshot(TargetPhase.NONE, null, false, "lost", errorCode = 2055, failedTarget = cast(livingRoom), lost = true)
+        val playing = connectedTo(livingRoom).also { it.mediaChanged(playing = true) }
+        playing.sessionEvent("ended", livingRoom, "lost", 2055)
+        assertEquals("playing", lost, playing.snapshot)
+
+        // What the last session's receiver played is not the next one's.
+        val next = connectedTo(livingRoom).also { it.mediaChanged(playing = false) }
+        next.sessionEvent("ended", livingRoom, null)
+        next.sessionEvent("starting", livingRoom, null)
+        next.sessionEvent("started", livingRoom, null)
+        next.sessionEvent("ended", livingRoom, "lost", 2055)
+        assertEquals("the next session", lost, next.snapshot)
+    }
+
     @Test
     fun aSessionResumedWithoutStartingIsConnected() {
         val machine = RemoteTargetMachine()

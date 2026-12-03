@@ -180,6 +180,34 @@ class OutputSheetControllerTest {
         assertEquals("a receiver code", lost, statusAfter("started", code = 2005))
     }
 
+    // Its queue over, a receiver closes its app on its own after a while: its row goes back to idle, with no line.
+    @Test
+    fun aReceiverThatPlayedNothingClosesWithoutALine() {
+        val port = port()
+        val hub = hubWith(port)
+        val sheet = sheet(hub)
+        port.emit("started", livingRoom)
+        hub.mediaChanged(playing = true)
+        hub.mediaChanged(playing = false)
+
+        port.events?.sessionEvent("ended", livingRoom, "Cast controller status code 2055 (2055)", 2055)
+
+        assertEquals(DeviceStatus.Idle, row(sheet, livingRoom).status)
+    }
+
+    @Test
+    fun aReceiverLostWhilePlayingStillReadsAsLost() {
+        val port = port()
+        val hub = hubWith(port)
+        val sheet = sheet(hub)
+        port.emit("started", livingRoom)
+        hub.mediaChanged(playing = true)
+
+        port.events?.sessionEvent("ended", livingRoom, "Cast controller status code 2055 (2055)", 2055)
+
+        assertEquals(DeviceStatus.Failed(FailureCause.Network), row(sheet, livingRoom).status)
+    }
+
     @Test
     fun aConnectionThatNeverTookStillReadsAsFailed() {
         val failed = DeviceStatus.Failed(FailureCause.Other("Cast controller status code 2252 (2252)"))

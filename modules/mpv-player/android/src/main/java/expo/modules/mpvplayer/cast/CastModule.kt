@@ -90,6 +90,7 @@ class CastModule : Module() {
     private val mediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
             heardStatus.forget()
+            remoteTargets.mediaChanged(mediaClient?.mediaStatus?.let { CastMapping.isPlaying(it.playerState) } == true)
             sendEvent("onMediaStatusChanged", mapOf("status" to CastRecords.mediaStatus(mediaClient?.mediaStatus)))
             OutputPickerPresenter.refresh()
         }
