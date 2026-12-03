@@ -30,10 +30,10 @@ export interface EndedReceiverSession {
   userId: string;
   deviceName: string;
   /**
-   * True when the receiver app is known to be closed, so there is nothing to
-   * wait for: the session ended with no error, which the Cast module reports
-   * only when casting was stopped, or a switch to another TV ended it, which
-   * stops the TV left though that end comes with an error. False on a
+   * True when the receiver app is known to be closed, so its stop goes out
+   * without a wait: the session ended with no error, which the Cast module
+   * reports only when casting was stopped, or a switch to another TV ended it,
+   * which stops the TV left though that end comes with an error. False on a
    * connection loss, where the TV may still be playing.
    */
   receiverClosed: boolean;
@@ -203,12 +203,16 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
   const late = Date.now() - since > RECEIVER_STOP_RECHECK_LATEST_MS;
   if (ended.signal?.aborted || late) return reported;
   const again = await findPlayingReceiverSession(ended);
-  return (await stopSession(ended, again)) || reported;
+  // The stop before it let go of the live stream already; by now the TV may
+  // play a new cast of that channel from another device, whose stream this
+  // would close.
+  return (await stopSession(ended, again, false)) || reported;
 };
 
 const stopSession = async (
   ended: EndedReceiverSession,
   session: SessionInfoDto | undefined,
+  closeLiveStream = true,
 ): Promise<boolean> => {
   const { api, playSessionId, signal } = ended;
   if (!session || signal?.aborted) return false;
@@ -234,7 +238,9 @@ const stopSession = async (
       MediaSourceId: session.PlayState?.MediaSourceId ?? undefined,
       PositionTicks: lastReportedPositionTicks(session),
       // A live stream stays open on the server, its tuner held, until a stop names it.
-      LiveStreamId: session.PlayState?.LiveStreamId ?? undefined,
+      LiveStreamId: closeLiveStream
+        ? (session.PlayState?.LiveStreamId ?? undefined)
+        : undefined,
       // Lets the server kill the receiver's transcode right away.
       PlaySessionId: playSessionId,
     }),

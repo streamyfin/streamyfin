@@ -6,9 +6,10 @@ jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
 );
 
-// The real waits are 3 s and 15 s; the connection-loss path is about what is
-// compared between the two reads, not how long it waits. Kept above zero so a
-// wait sneaking into the stopped-casting path still shows as a delayed timer.
+// The real waits are 3 s and 15 s, and 5 s before the second check of a closed
+// receiver; what is compared between the reads matters here, not how long they
+// wait. Kept above zero so a wait sneaking in before the first stop of a
+// stopped cast still shows as a delayed timer.
 jest.mock("@/constants/Cast", () => ({
   ...jest.requireActual("@/constants/Cast"),
   RECEIVER_STOP_GRACE_MS: 5,
@@ -118,6 +119,25 @@ describe("reportOrphanedReceiverStop", () => {
     });
   });
 
+  // The stop before the second one let go of the stream already: by then the TV can play a new cast of that channel,
+  // from another device, whose stream a second close would end.
+  test("leaves the live stream out of the second stop", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [
+      receiverSession({
+        PlayState: { PositionTicks: 1, LiveStreamId: "live-stream-1" },
+      }),
+    ]);
+
+    await reportOrphanedReceiverStop(ended(api));
+
+    const liveStreams = fetchMock.mock.calls.map(
+      ([, init]) =>
+        JSON.parse((init as RequestInit).body as string).LiveStreamId,
+    );
+    expect(liveStreams).toEqual(["live-stream-1", undefined]);
+  });
+
   // Between two reports the server moves a playing session on by itself, a
   // second every second. A Chromecast stalled at 8:46 was reported stopped
   // 171 s further (Sintel, 15/11).
@@ -175,21 +195,22 @@ describe("reportOrphanedReceiverStop", () => {
     // and stopping a cast is usually followed by leaving the app: a delayed
     // timer before the stop froze it until the app was reopened.
     const setTimeoutSpy = jest.spyOn(globalThis, "setTimeout");
-    const timersAtStop: number[] = [];
-    fetchMock.mockImplementation(async () => {
-      timersAtStop.push(
-        setTimeoutSpy.mock.calls.filter(
-          ([, delay]) => typeof delay === "number" && delay > 0,
-        ).length,
-      );
-      return new Response(null, { status: 204 });
-    });
     const api = makeApi();
     api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+    const atStop: { timers: number; reads: number }[] = [];
+    fetchMock.mockImplementation(async () => {
+      atStop.push({
+        timers: setTimeoutSpy.mock.calls.filter(
+          ([, delay]) => typeof delay === "number" && delay > 0,
+        ).length,
+        reads: api.mock.history.get.length,
+      });
+      return new Response(null, { status: 204 });
+    });
 
     await reportOrphanedReceiverStop(ended(api));
 
-    expect(timersAtStop[0]).toBe(0);
+    expect(atStop[0]).toEqual({ timers: 0, reads: 1 });
   });
 
   test("looks for the receiver over the window the dashboard lists", async () => {
