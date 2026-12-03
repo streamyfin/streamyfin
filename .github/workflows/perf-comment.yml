@@ -20,7 +20,7 @@ permissions:
 jobs:
   comment:
     name: 📝 Post Reassure results
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
     # One at a time for each PR, or two runs could both find no comment and
     # post one each. A fork's run carries no PR number, so its branch stands
     # for it. Every run waits its turn: with one waiting at most, a re-run for
@@ -41,6 +41,7 @@ jobs:
       pull-requests: write
     steps:
       - name: 📥 Download results
+        if: github.event.workflow_run.conclusion == 'success'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
@@ -66,6 +67,7 @@ jobs:
       # included, and unzip writes every entry: only the two files this job reads
       # come out, flat, and an artifact holding anything else stops here.
       - name: 📂 Unpack results
+        if: github.event.workflow_run.conclusion == 'success'
         run: |
           entries=$(unzip -Z1 "$RUNNER_TEMP/reassure.zip" | LC_ALL=C sort)
           if [ "$entries" != "$(printf 'output.json\npr-number')" ]; then
@@ -79,22 +81,46 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
-            const fs = require("node:fs");
-            // Both files were written by the PR's own run. unzip keeps symlinks
-            // and readFileSync follows them, so a link to /proc/self/environ
-            // would be read as the report: only a regular file is.
-            const dir = `${process.env.RUNNER_TEMP}/reassure`;
-            for (const name of ["output.json", "pr-number"]) {
-              const path = `${dir}/${name}`;
-              if (!fs.existsSync(path) || !fs.lstatSync(path).isFile()) {
-                core.setFailed(`${name} is missing or not a regular file.`);
+            let number;
+            if (context.payload.workflow_run.conclusion === "success") {
+              const fs = require("node:fs");
+              // Both files were written by the PR's own run. unzip keeps symlinks
+              // and readFileSync follows them, so a link to /proc/self/environ
+              // would be read as the report: only a regular file is.
+              const dir = `${process.env.RUNNER_TEMP}/reassure`;
+              for (const name of ["output.json", "pr-number"]) {
+                const path = `${dir}/${name}`;
+                if (!fs.existsSync(path) || !fs.lstatSync(path).isFile()) {
+                  core.setFailed(`${name} is missing or not a regular file.`);
+                  return;
+                }
+              }
+              number = Number(fs.readFileSync(`${dir}/pr-number`, "utf8").trim());
+              if (!Number.isInteger(number) || number <= 0) {
+                core.setFailed("The artifact names no PR.");
                 return;
               }
-            }
-            const number = Number(fs.readFileSync(`${dir}/pr-number`, "utf8").trim());
-            if (!Number.isInteger(number) || number <= 0) {
-              core.setFailed("The artifact names no PR.");
-              return;
+            } else {
+              number = context.payload.workflow_run.pull_requests?.[0]?.number;
+              if (!number) {
+                const headOwner = context.payload.workflow_run.head_repository?.owner?.login;
+                const headBranch = context.payload.workflow_run.head_branch;
+                if (!headOwner || !headBranch) {
+                  core.notice("The failed run names no pull request head.");
+                  return;
+                }
+                const { data: pulls } = await github.rest.pulls.list({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  state: "open",
+                  head: `${headOwner}:${headBranch}`,
+                });
+                number = pulls[0]?.number;
+              }
+              if (!number) {
+                core.notice("The failed run matches no open pull request.");
+                return;
+              }
             }
             const { data: pr } = await github.rest.pulls.get({
               owner: context.repo.owner,
@@ -130,9 +156,15 @@ jobs:
         if: steps.check.outputs.number
         env:
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           mkdir -p rendered
-          bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --run-url "$RUN_URL"
+          if [ "$CONCLUSION" = failure ]; then
+            bun trusted/scripts/reassure-report.ts --failed rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"
+          else
+            bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"
+          fi
 
       - name: 🏷️ Adopt legacy performance comment
         if: steps.check.outputs.number
