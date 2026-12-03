@@ -34,7 +34,7 @@ class RemoteTargetMachineTest {
         assertTrue(machine.sessionEvent("suspended", null, null))
         assertEquals(RemoteTargetSnapshot(TargetPhase.CONNECTING, cast(livingRoom), true, null), machine.snapshot)
         assertTrue(machine.sessionEvent("ended", null, "network"))
-        assertEquals(RemoteTargetSnapshot(TargetPhase.NONE, null, false, "network", failedTarget = cast(livingRoom)), machine.snapshot)
+        assertEquals(RemoteTargetSnapshot(TargetPhase.NONE, null, false, "network", failedTarget = cast(livingRoom), lost = true), machine.snapshot)
     }
 
     @Test
@@ -138,7 +138,7 @@ class RemoteTargetMachineTest {
         val machine = connectedTo(livingRoom)
 
         assertTrue(machine.sessionEvent("ended", null, "network"))
-        assertEquals(RemoteTargetSnapshot(TargetPhase.NONE, null, false, "network", failedTarget = cast(livingRoom)), machine.snapshot)
+        assertEquals(RemoteTargetSnapshot(TargetPhase.NONE, null, false, "network", failedTarget = cast(livingRoom), lost = true), machine.snapshot)
     }
 
     @Test

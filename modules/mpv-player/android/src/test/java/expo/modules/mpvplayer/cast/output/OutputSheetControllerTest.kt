@@ -157,6 +157,55 @@ class OutputSheetControllerTest {
         assertEquals(listOf(livingRoom), port.connects)
     }
 
+    // The receiver's row once its session ends on [code], after [before] (each an event of that receiver).
+    private fun statusAfter(vararg before: String, end: String = "ended", code: Int = 2055): DeviceStatus {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        before.forEach { port.emit(it, livingRoom) }
+        port.events?.sessionEvent(end, livingRoom, "Cast controller status code $code ($code)", code)
+        return row(sheet, livingRoom).status
+    }
+
+    // A receiver lost once its session was up reads as lost whatever the code: the receiver app quit on a Google TV
+    // Streamer ends it with 2055, which CastStatusCodes does not list, and the row read "The connection failed"
+    // (bench, 03/12). 2005 says the app did not start, which a session already up never is.
+    @Test
+    fun aReceiverLostOnceConnectedReadsAsLost() {
+        val lost = DeviceStatus.Failed(FailureCause.Network)
+
+        assertEquals("playing", lost, statusAfter("started"))
+        assertEquals("reconnecting", lost, statusAfter("started", "suspended"))
+        // The SDK can announce an end it takes on an error (the iOS one says so).
+        assertEquals("announced", lost, statusAfter("started", "ending"))
+        assertEquals("a receiver code", lost, statusAfter("started", code = 2005))
+    }
+
+    @Test
+    fun aConnectionThatNeverTookStillReadsAsFailed() {
+        val failed = DeviceStatus.Failed(FailureCause.Other("Cast controller status code 2252 (2252)"))
+        assertEquals("start failed", failed, statusAfter("starting", end = "startFailed", code = 2252))
+        assertEquals("ended before it was up", failed, statusAfter("starting", code = 2252))
+        assertEquals("announced before it was up", failed, statusAfter("starting", "ending", code = 2252))
+
+        // Tried again after a loss.
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        port.emit("started", livingRoom)
+        port.events?.sessionEvent("ended", livingRoom, "Cast controller status code 2055 (2055)", 2055)
+        sheet.tap(row(sheet, livingRoom))
+        port.events?.sessionEvent("startFailed", livingRoom, "Cast controller status code 2252 (2252)", 2252)
+        assertEquals("tried again", failed, row(sheet, livingRoom).status)
+
+        // A Change whose receiver never answers, while the one it leaves was up.
+        val switching = port()
+        val list = sheet(hubWith(switching))
+        switching.emit("started", livingRoom)
+        list.change()
+        list.tap(row(list, bedroom))
+        switching.events?.sessionEvent("startFailed", bedroom, "Cast controller status code 2252 (2252)", 2252)
+        assertEquals("a Change", failed, row(list, bedroom).status)
+    }
+
     @Test
     fun noDeviceAfterTheTimeoutSaysSo() {
         val port = FakeTargetPort(listsOnDiscovery = true)

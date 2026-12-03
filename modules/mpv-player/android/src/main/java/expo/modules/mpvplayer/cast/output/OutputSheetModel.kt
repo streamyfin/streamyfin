@@ -160,12 +160,16 @@ class LastHeardStatus<T : Any> {
 private val NETWORK_CODES = setOf(7, 15, 2016, 2155)
 private val RECEIVER_CODES = setOf(2004, 2005)
 
-/** The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code. */
-fun failureCause(error: String?, code: Int?): FailureCause =
+/**
+ * The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code. A session
+ * [lost] once up reads as a lost connection whatever its code: 2055, which ends it when the receiver app quits, is
+ * not documented.
+ */
+fun failureCause(error: String?, code: Int?, lost: Boolean = false): FailureCause =
     when {
         error == GoogleCastTargetPort.RECEIVER_GONE || error == FakeCastDevices.NOT_ON_THE_BENCH -> FailureCause.DeviceGone
         error == GoogleCastTargetPort.RECEIVER_BUSY -> FailureCause.ReceiverUnavailable
-        code in NETWORK_CODES -> FailureCause.Network
+        lost || code in NETWORK_CODES -> FailureCause.Network
         code in RECEIVER_CODES -> FailureCause.ReceiverUnavailable
         else -> FailureCause.Other(error.orEmpty())
     }
@@ -233,7 +237,7 @@ private fun statusOf(device: TargetDevice, input: OutputSheetInput): DeviceStatu
         onIt && snapshot.phase == TargetPhase.CONNECTING -> DeviceStatus.Connecting
         device.id == input.requestedId -> DeviceStatus.Connecting
         snapshot.error != null && snapshot.failedTarget?.id == device.id ->
-            DeviceStatus.Failed(failureCause(snapshot.error, snapshot.errorCode))
+            DeviceStatus.Failed(failureCause(snapshot.error, snapshot.errorCode, snapshot.lost))
         else -> DeviceStatus.Idle
     }
 }
