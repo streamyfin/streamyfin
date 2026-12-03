@@ -77,6 +77,8 @@ test.each([
     userId: "user-1",
     deviceName: "Living Room TV",
     receiverClosed: closed,
+    // Only a Change checks the TV left once more.
+    leftForAnother: false,
     itemId: "item-1",
     playSessionId: "ps-1",
   });
@@ -263,6 +265,7 @@ test.each([
     expect(mockReport.mock.calls[0][0]).toMatchObject({
       deviceName: "Living Room TV",
       receiverClosed: closed,
+      leftForAnother: closed,
     });
   },
 );

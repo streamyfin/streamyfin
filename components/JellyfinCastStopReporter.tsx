@@ -144,6 +144,7 @@ export function JellyfinCastStopReporter() {
         // this session launched it: that one and any error may leave the TV
         // playing, so the report first checks that the receiver went quiet.
         receiverClosed: (!error && !withoutStop) || leftForAnother,
+        leftForAnother,
         itemId: last.itemId,
         playSessionId: last.playSessionId,
         signal: controller.signal,

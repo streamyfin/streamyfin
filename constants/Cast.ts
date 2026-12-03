@@ -116,6 +116,14 @@ export const RECEIVER_SESSION_WINDOW_SECONDS = 960;
 export const RECEIVER_STOP_GRACE_MS = 3_000;
 
 /**
+ * After a Change, when to look at the server once more for the TV left: a
+ * progress report it sent as it closed can reach the server after the stop and
+ * play its session on. The TV closed 2 s after the Change on the bench, and
+ * its late report came 0.2 s after the stop.
+ */
+export const RECEIVER_STOP_RECHECK_MS = 5_000;
+
+/**
  * The receiver reports progress every ~5 s while playing, so a session that has
  * not checked in across this window is no longer backed by a running receiver.
  * Three missed reports keeps one late request from reading as a dead TV.

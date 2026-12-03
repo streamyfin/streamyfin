@@ -13,6 +13,7 @@ jest.mock("@/constants/Cast", () => ({
   ...jest.requireActual("@/constants/Cast"),
   RECEIVER_STOP_GRACE_MS: 5,
   RECEIVER_LIVENESS_WINDOW_MS: 5,
+  RECEIVER_STOP_RECHECK_MS: 5,
 }));
 
 const receiverSession = (overrides: Record<string, unknown> = {}) => ({
@@ -319,6 +320,51 @@ describe("reportOrphanedReceiverStop", () => {
     ).toBe(false);
     expect(api.mock.history.get).toHaveLength(1);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Seen on an iPhone (bench, 03/12): a Change, the stop sent for the TV left, then a progress report of that TV's
+  // reached the server 0.2 s later and played its session on until the idle check, 5 to 10 minutes. The TV's own
+  // stop can come before that report as well. Checked once more a few seconds on, it is stopped again.
+  test.each([
+    ["playing on after the stop", [receiverSession()], [receiverSession()], 2],
+    ["playing on after its own stop", [phoneSession], [receiverSession()], 1],
+    ["out once stopped", [receiverSession()], [phoneSession], 1],
+  ])(
+    "checks a TV left for another once more: %s",
+    async (_, first, second, stops) => {
+      const api = makeApi();
+      api.mock
+        .onGet(/\/Sessions/)
+        .replyOnce(200, first)
+        .onGet(/\/Sessions/)
+        .replyOnce(200, second);
+
+      expect(
+        await reportOrphanedReceiverStop(ended(api, { leftForAnother: true })),
+      ).toBe(stops > 0);
+      expect(api.mock.history.get).toHaveLength(2);
+      expect(fetchMock).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  test("checks a stopped cast once, and a TV left for another no more once cancelled", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+    await reportOrphanedReceiverStop(ended(api));
+    expect(api.mock.history.get).toHaveLength(1);
+
+    // A new cast on the TV left, or another account, while the check waits.
+    const controller = new AbortController();
+    const left = makeApi();
+    left.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+    fetchMock.mockImplementation(async () => {
+      controller.abort();
+      return new Response(null, { status: 204 });
+    });
+    await reportOrphanedReceiverStop(
+      ended(left, { leftForAnother: true, signal: controller.signal }),
+    );
+    expect(left.mock.history.get).toHaveLength(1);
   });
 
   test("rejects when the server refuses the report", async () => {

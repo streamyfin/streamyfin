@@ -6,6 +6,7 @@ import {
   RECEIVER_LIVENESS_WINDOW_MS,
   RECEIVER_SESSION_WINDOW_SECONDS,
   RECEIVER_STOP_GRACE_MS,
+  RECEIVER_STOP_RECHECK_MS,
 } from "@/constants/Cast";
 import { getJellyfinHeaders } from "@/utils/customHeaders";
 import { msToTicks } from "@/utils/time";
@@ -35,6 +36,12 @@ export interface EndedReceiverSession {
    * connection loss, where the TV may still be playing.
    */
   receiverClosed: boolean;
+  /**
+   * The session ended on a Change to another TV: the TV left can still have a
+   * progress report on its way, which the server takes after the stop and
+   * plays the session on from, so the server is checked once more.
+   */
+  leftForAnother?: boolean;
   /**
    * The item the phone last saw the receiver play, from its media customData.
    * Only that playback gets stopped: anything else on the receiver was started
@@ -178,10 +185,26 @@ export const reportOrphanedReceiverStop = async (
 };
 
 const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
-  const { api, playSessionId, signal } = ended;
-  if (!api.accessToken) return false;
+  if (!ended.api.accessToken) return false;
 
-  const session = await findOrphanedReceiverSession(ended);
+  const reported = await stopSession(
+    ended,
+    await findOrphanedReceiverSession(ended),
+  );
+  if (!ended.leftForAnother) return reported;
+
+  // Once, whether this stop or the TV's own went first: the report that plays it on can follow either.
+  await sleep(RECEIVER_STOP_RECHECK_MS, ended.signal);
+  if (ended.signal?.aborted) return reported;
+  const again = await findPlayingReceiverSession(ended);
+  return (await stopSession(ended, again)) || reported;
+};
+
+const stopSession = async (
+  ended: EndedReceiverSession,
+  session: SessionInfoDto | undefined,
+): Promise<boolean> => {
+  const { api, playSessionId, signal } = ended;
   if (!session || signal?.aborted) return false;
 
   // Plain fetch rather than api.axiosInstance: a 401 there would sign the user
