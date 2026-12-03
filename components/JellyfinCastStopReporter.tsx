@@ -93,6 +93,15 @@ export function JellyfinCastStopReporter() {
   );
 
   useEffect(() => {
+    // After a report, which may be what writes the receiver's last position.
+    const readResumePointsAgain = () =>
+      void refreshProgressRef.current().catch((refreshError) => {
+        logAndCaptureError(
+          "Cast: reading the resume points again failed",
+          refreshError,
+        );
+      });
+
     const subscription = onCastSessionEvent(({ event, error, withoutStop }) => {
       // A new cast on the same TV must not be stopped by a check left over from
       // the previous session. A switch starts the next TV's session right after
@@ -144,10 +153,11 @@ export function JellyfinCastStopReporter() {
         // this session launched it: that one and any error may leave the TV
         // playing, so the report first checks that the receiver went quiet.
         receiverClosed: (!error && !withoutStop) || leftForAnother,
-        leftForAnother,
         itemId: last.itemId,
         playSessionId: last.playSessionId,
         signal: controller.signal,
+        // A Play on a page during the check that follows would send the resume point from before the cast.
+        onFirstCheck: readResumePointsAgain,
       })
         .then((reported) => {
           if (reported) {
@@ -164,13 +174,7 @@ export function JellyfinCastStopReporter() {
         })
         .finally(() => {
           pendingReports.current.delete(pending);
-          // After the report, which may be what writes the receiver's last position.
-          void refreshProgressRef.current().catch((refreshError) => {
-            logAndCaptureError(
-              "Cast: reading the resume points again failed",
-              refreshError,
-            );
-          });
+          readResumePointsAgain();
         });
     });
 

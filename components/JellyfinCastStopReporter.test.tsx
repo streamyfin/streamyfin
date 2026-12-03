@@ -77,8 +77,6 @@ test.each([
     userId: "user-1",
     deviceName: "Living Room TV",
     receiverClosed: closed,
-    // Only a Change checks the TV left once more.
-    leftForAnother: false,
     itemId: "item-1",
     playSessionId: "ps-1",
   });
@@ -148,6 +146,26 @@ test("the pages read the resume point again once the stop of a cast is reported"
 
   await act(async () => settle(true));
   expect(mockRefreshProgress).toHaveBeenCalledTimes(1);
+});
+
+// A closed receiver is checked once more a few seconds on, its last report able to play it on after the stop: a Play
+// on the page in between sent the resume point from before the cast again, as on 17/11.
+test("the pages read the resume point again once the first stop is in, and after the check that follows", async () => {
+  let settle: (reported: boolean) => void = () => {};
+  mockReport.mockImplementation((input) => {
+    (input as { onFirstCheck?: () => void }).onFirstCheck?.();
+    return new Promise<boolean>((resolve) => (settle = resolve));
+  });
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+  expect(mockRefreshProgress).toHaveBeenCalledTimes(1);
+
+  await act(async () => settle(true));
+  expect(mockRefreshProgress).toHaveBeenCalledTimes(2);
 });
 
 test("a stop report that fails still has the pages read the resume point again", async () => {
@@ -265,7 +283,6 @@ test.each([
     expect(mockReport.mock.calls[0][0]).toMatchObject({
       deviceName: "Living Room TV",
       receiverClosed: closed,
-      leftForAnother: closed,
     });
   },
 );

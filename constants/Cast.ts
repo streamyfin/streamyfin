@@ -116,16 +116,17 @@ export const RECEIVER_SESSION_WINDOW_SECONDS = 960;
 export const RECEIVER_STOP_GRACE_MS = 3_000;
 
 /**
- * After a Change, when to look at the server once more for the TV left: a
- * progress report it sent as it closed can reach the server after the stop and
- * play its session on. The TV closed 2 s after the Change on the bench, and
- * its late report came 0.2 s after the stop.
+ * Once the receiver app is closed (a stop from the phone, a Change), when to
+ * look at the server once more for that TV: a progress report it sent as it
+ * closed can reach the server after the stop and play its session on. The TV
+ * closed 2 s after a Change on the bench, and its late report came 0.2 s after
+ * the stop.
  */
 export const RECEIVER_STOP_RECHECK_MS = 5_000;
 
 /**
  * The latest that check may come, from the stop: Android holds a timer while
- * the app is away or covered, and by the time it fires the TV left can play
+ * the app is away or covered, and by the time it fires the TV can play
  * something new.
  */
 export const RECEIVER_STOP_RECHECK_LATEST_MS = 15_000;

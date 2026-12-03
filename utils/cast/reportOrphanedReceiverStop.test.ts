@@ -170,21 +170,26 @@ describe("reportOrphanedReceiverStop", () => {
     expect(sentRequest().body.PositionTicks).toBe(0);
   });
 
-  test("does not wait on a timer once casting was stopped", async () => {
+  test("sends the stop of a stopped cast before any timer", async () => {
     // Android does not fire delayed timers while the app is in the background,
     // and stopping a cast is usually followed by leaving the app: a delayed
-    // timer on this path froze the report until the app was reopened.
+    // timer before the stop froze it until the app was reopened.
     const setTimeoutSpy = jest.spyOn(globalThis, "setTimeout");
+    const timersAtStop: number[] = [];
+    fetchMock.mockImplementation(async () => {
+      timersAtStop.push(
+        setTimeoutSpy.mock.calls.filter(
+          ([, delay]) => typeof delay === "number" && delay > 0,
+        ).length,
+      );
+      return new Response(null, { status: 204 });
+    });
     const api = makeApi();
     api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
 
     await reportOrphanedReceiverStop(ended(api));
 
-    const delayed = setTimeoutSpy.mock.calls.filter(
-      ([, delay]) => typeof delay === "number" && delay > 0,
-    );
-    expect(delayed).toHaveLength(0);
-    expect(api.mock.history.get).toHaveLength(1);
+    expect(timersAtStop[0]).toBe(0);
   });
 
   test("looks for the receiver over the window the dashboard lists", async () => {
@@ -324,13 +329,14 @@ describe("reportOrphanedReceiverStop", () => {
 
   // Seen on an iPhone (bench, 03/12): a Change, the stop sent for the TV left, then a progress report of that TV's
   // reached the server 0.2 s later and played its session on until the idle check, 5 to 10 minutes. The TV's own
-  // stop can come before that report as well. Checked once more a few seconds on, it is stopped again.
+  // stop can come before that report as well. A cast stopped from the phone closes the receiver app the same way,
+  // so its last report can follow the stop too. Checked once more a few seconds on, it is stopped again.
   test.each([
     ["playing on after the stop", [receiverSession()], [receiverSession()], 2],
     ["playing on after its own stop", [phoneSession], [receiverSession()], 1],
     ["out once stopped", [receiverSession()], [phoneSession], 1],
   ])(
-    "checks a TV left for another once more: %s",
+    "checks a closed receiver once more: %s",
     async (_, first, second, stops) => {
       const api = makeApi();
       api.mock
@@ -338,38 +344,36 @@ describe("reportOrphanedReceiverStop", () => {
         .replyOnce(200, first)
         .onGet(/\/Sessions/)
         .replyOnce(200, second);
+      // The pages read the resume point again from here, not once the check after it is done.
+      const getsAtFirstCheck: number[] = [];
+      const onFirstCheck = () =>
+        getsAtFirstCheck.push(api.mock.history.get.length);
 
       expect(
-        await reportOrphanedReceiverStop(ended(api, { leftForAnother: true })),
+        await reportOrphanedReceiverStop(ended(api, { onFirstCheck })),
       ).toBe(stops > 0);
       expect(api.mock.history.get).toHaveLength(2);
       expect(fetchMock).toHaveBeenCalledTimes(stops);
+      expect(getsAtFirstCheck).toEqual([1]);
     },
   );
 
-  test("checks a stopped cast once, and a TV left for another no more once cancelled", async () => {
+  test("checks a closed receiver no more once cancelled", async () => {
+    // A new cast on that TV, or another account, while the check waits.
+    const controller = new AbortController();
     const api = makeApi();
     api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
-    await reportOrphanedReceiverStop(ended(api));
-    expect(api.mock.history.get).toHaveLength(1);
-
-    // A new cast on the TV left, or another account, while the check waits.
-    const controller = new AbortController();
-    const left = makeApi();
-    left.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
     fetchMock.mockImplementation(async () => {
       controller.abort();
       return new Response(null, { status: 204 });
     });
-    await reportOrphanedReceiverStop(
-      ended(left, { leftForAnother: true, signal: controller.signal }),
-    );
-    expect(left.mock.history.get).toHaveLength(1);
+    await reportOrphanedReceiverStop(ended(api, { signal: controller.signal }));
+    expect(api.mock.history.get).toHaveLength(1);
   });
 
-  // Android holds a timer while the app is away or covered: the check then comes much later, when the TV left can
-  // play something new, even the same item started again from another device.
-  test("drops the check of a TV left for another that comes late", async () => {
+  // Android holds a timer while the app is away or covered: the check then comes much later, when the TV can play
+  // something new, even the same item started again from another device.
+  test("drops the check of a closed receiver that comes late", async () => {
     const api = makeApi();
     api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
     const now = Date.now();
@@ -378,9 +382,7 @@ describe("reportOrphanedReceiverStop", () => {
       return new Response(null, { status: 204 });
     });
 
-    expect(
-      await reportOrphanedReceiverStop(ended(api, { leftForAnother: true })),
-    ).toBe(true);
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
     expect(api.mock.history.get).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

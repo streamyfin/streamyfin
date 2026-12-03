@@ -38,11 +38,12 @@ export interface EndedReceiverSession {
    */
   receiverClosed: boolean;
   /**
-   * The session ended on a Change to another TV: the TV left can still have a
-   * progress report on its way, which the server takes after the stop and
-   * plays the session on from, so the server is checked once more.
+   * A closed receiver can still have a progress report on its way, which the
+   * server takes after the stop and plays the session on from, so the server
+   * is checked once more a few seconds on. Called once the first check is
+   * done, before that wait.
    */
-  leftForAnother?: boolean;
+  onFirstCheck?: () => void;
   /**
    * The item the phone last saw the receiver play, from its media customData.
    * Only that playback gets stopped: anything else on the receiver was started
@@ -193,7 +194,9 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
     ended,
     await findOrphanedReceiverSession(ended),
   );
-  if (!ended.leftForAnother) return reported;
+  // A receiver that may still play is only stopped once it went quiet: no report of it is left on its way.
+  if (!ended.receiverClosed) return reported;
+  ended.onFirstCheck?.();
 
   // Once, whether this stop or the TV's own went first: the report that plays it on can follow either.
   await sleep(RECEIVER_STOP_RECHECK_MS, ended.signal);
