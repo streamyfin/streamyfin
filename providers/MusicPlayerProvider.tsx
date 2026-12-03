@@ -1568,7 +1568,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       return;
     }
     const index = state.queue.findIndex((t) => t.Id === state.currentTrack?.Id);
-    void castOnReceiver(state.queue, Math.max(index, 0), { handOff: true });
+    // From where the phone is, as a Play on a paused queue: the ref, as the position would run the effect every second.
+    void castOnReceiver(state.queue, Math.max(index, 0), {
+      startSeconds: progressRef.current,
+      handOff: true,
+    });
   }, [
     moveReady,
     castOnReceiver,

@@ -818,6 +818,20 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await receiverLoads("t0");
   });
 
+  // Seen on an iPhone (bench, 03/12): a track played on the phone, then Cast from the album's page, and the TV started
+  // it over. A Play on a paused queue and a Change carry the position: so does this move.
+  test("a session that connects while the phone plays takes the track from where the phone is", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 1));
+    await run((p) => p.setProgress(30));
+
+    await connectCast();
+    await settle();
+
+    expect(playNows()[0].options.startIndex).toBe(1);
+    expect(startSeconds(0)).toBeCloseTo(30, 0);
+  });
+
   // Only paused, the phone's player stayed on the lock screen, the notification and the headset buttons, whose Play
   // started the phone alongside the TV, and its session went on reporting under the receiver's.
   test("lets go of the phone's player when the queue moves to the receiver", async () => {
