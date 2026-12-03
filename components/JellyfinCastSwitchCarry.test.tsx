@@ -73,6 +73,20 @@ const status = (
   customData: null,
 });
 
+// A slow server: the film's item answers once released.
+const holdFilm = () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  api.mock.resetHandlers();
+  api.mock.onGet(/\/Items\/film-1/).reply(async () => {
+    await held;
+    return [200, { Id: "film-1", Type: "Movie", MediaType: "Video" }];
+  });
+  return () => act(async () => release());
+};
+
 let now = 1_000_000;
 
 beforeEach(() => {
@@ -199,6 +213,152 @@ test.each([
     expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
   },
 );
+
+// T4a (bench 7, 03/12): the Change took, then the next TV's app closed 3 s after the tap, before the film played there.
+// The app goes back to the TV left, and the film with it, from where it was, whichever of the end and the target
+// comes first.
+const loseNextTv = (endFirst: boolean) => {
+  const lost = () =>
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      error: "The connection to this device was lost",
+      failedTarget: castDoubleTarget("connected", NEXT_TV).target,
+    });
+  const end = () =>
+    emitCastSessionEvent(mockCast, "ended", "Cast controller status (2055)");
+  if (endFirst) end();
+  lost();
+  if (!endFirst) end();
+};
+
+test.each([
+  ["a film", "film-1", false],
+  ["an episode of a series", "episode-1", false],
+  ["a film, the end before the target", "film-1", true],
+])(
+  "%s a next TV lost while it loads goes back on the TV left, from where it was",
+  async (_name, itemId, endFirst) => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockCast.mediaStatus = status("playing", itemId);
+    await start();
+    await change();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    // The next TV loads the film: its status, read again as its session starts, says buffering.
+    mockCast.mediaStatus = status("buffering", itemId);
+    await act(async () => {
+      setCastSession(mockCast, "session-next", NEXT_TV);
+      emitCastSessionEvent(mockCast, "started");
+    });
+    now += 3_000;
+    await act(async () => loseNextTv(endFirst));
+
+    expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+    expect(jest.mocked(Alert.alert).mock.calls[0]?.[0]).toBe(
+      "cast.output.switch_failed_going_back",
+    );
+    await act(async () => {
+      setCastSession(mockCast, "session-back", castDoubleDevice());
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    });
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    const [, play, remote] = mockSend.mock.calls[1];
+    expect(play).toMatchObject({
+      item: expect.objectContaining({ Id: itemId }),
+      positionTicks: 105 * 10_000_000,
+      mediaSourceId: "source-1",
+      audioIndex: 2,
+      subtitleIndex: 5,
+    });
+    expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
+  },
+);
+
+// A slow server can still be reading the film when the next TV is lost: the film goes back all the same.
+test.each([
+  ["the target first", false],
+  ["the end first", true],
+])(
+  "a next TV lost while a slow server reads the film, %s, takes the film back to the TV left",
+  async (_name, endFirst) => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const release = holdFilm();
+    await start();
+    await change();
+    await act(async () => {
+      setCastSession(mockCast, "session-next", NEXT_TV);
+      emitCastSessionEvent(mockCast, "started");
+    });
+    now += 3_000;
+    await act(async () => loseNextTv(endFirst));
+    expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+    await act(async () => {
+      setCastSession(mockCast, "session-back", castDoubleDevice());
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    });
+    await release();
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const [, play, remote] = mockSend.mock.calls[0];
+    expect(play).toMatchObject({
+      item: expect.objectContaining({ Id: "film-1" }),
+      positionTicks: 105 * 10_000_000,
+    });
+    expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
+  },
+);
+
+// Stopped from this phone while it loads, the next TV takes nothing elsewhere: not to a TV chosen while a slow server
+// still reads the film.
+test("a next TV stopped while it loads sends the film to no TV chosen after", async () => {
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  mockCast.mediaStatus = status("buffering");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+  });
+  const release = holdFilm();
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ending");
+    emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+    emitCastSessionEvent(mockCast, "ended");
+  });
+  const OTHER_TV = { ...NEXT_TV, deviceId: "other-tv" };
+  await act(async () => {
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting", OTHER_TV));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected", OTHER_TV));
+  });
+  await release();
+
+  expect(
+    mockSend.mock.calls.map(([, , tv]) => (tv as { id: string }).id),
+  ).toEqual(["next-tv"]);
+});
+
+// A next TV that played the film and drops later was lost (correctifs 6): nothing goes back, nothing is sent again.
+test("a next TV lost once it played does not send the film back", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  await start();
+  await change();
+  mockCast.mediaStatus = status("playing");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: status("playing"),
+    });
+  });
+  now += 3_000;
+  await act(async () => loseNextTv(false));
+  await act(async () => {});
+
+  expect(mockCast.connectRequests).toEqual([]);
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
 
 // As the music: a paused queue stays on the phone, and a paused film is not started on the next TV either.
 test.each([

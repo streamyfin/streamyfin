@@ -1510,6 +1510,139 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(mockNative.playing).toBe(false);
   });
 
+  // T4a (bench 7, 03/12): the Change took, then the next TV's app closed before the queue played there. The app goes
+  // back to the TV left, and the queue sent to the next TV goes with it, from where it was.
+  test.each([
+    ["before it reported", false],
+    // Its loading view then comes back to the phone as the session ends, after the way back started.
+    ["once it reported buffering", true],
+  ])(
+    "a next receiver lost while it loads, %s, takes the queue back to the TV left, from where it was",
+    async (_name, reported) => {
+      const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+      try {
+        await castAlbum();
+        await targetConnected();
+        await receiverStatus("t2", "playing", 30);
+
+        await switchCast();
+        expect(playNows()).toHaveLength(2);
+        if (reported) await receiverStatus("t2", "buffering", 30, "ps-2");
+        await act(async () => {
+          mockCast.castState = "notConnected";
+          setCastSession(mockCast, null);
+          emitCastEvent(mockCast, "onCastStateChanged", {
+            state: "notConnected",
+          });
+          emitRemoteTarget(mockCast, {
+            ...NO_REMOTE_TARGET,
+            error: "The connection to this device was lost",
+            failedTarget: BEDROOM,
+          });
+          emitCastEvent(mockCast, "onSessionEvent", {
+            event: "ended",
+            sessionId: "session-2",
+            error: "Cast controller status code 2055",
+          });
+        });
+        await settle();
+        expect(mockCast.connectRequests).toEqual([LIVING_ROOM.id]);
+        await act(async () => {
+          setCastSession(mockCast, "session-3");
+          emitCastEvent(mockCast, "onSessionEvent", {
+            event: "started",
+            sessionId: "session-3",
+            error: null,
+          });
+          emitRemoteTarget(mockCast, {
+            ...NO_REMOTE_TARGET,
+            state: "connected",
+            target: LIVING_ROOM,
+          });
+          mockCast.castState = "connected";
+          emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+        });
+        await settle();
+      } finally {
+        stopSwitchBack();
+      }
+
+      expect(playNows()).toHaveLength(3);
+      expect(playNows()[2].options.startIndex).toBe(2);
+      expect(startSeconds(2)).toBeCloseTo(30, 0);
+      expect(mockNative.playing).toBe(false);
+    },
+  );
+
+  // Played there, the queue sent to the next TV is that TV's: a later Change from it that fails goes back to it
+  // without the queue of the TV before, which would start over what it paused.
+  test("a next receiver that played gets nothing sent again when a Change from it fails", async () => {
+    const KITCHEN: RemoteTarget = {
+      ...BEDROOM,
+      id: "device-3",
+      name: "Kitchen",
+    };
+    const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+    try {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+      await switchCast();
+      expect(playNows()).toHaveLength(2);
+      await receiverStatus("t2", "playing", 31, "ps-2");
+      await receiverStatus("t2", "paused", 35, "ps-2");
+
+      await act(async () => {
+        mockCast.castState = "connecting";
+        setCastSession(mockCast, null);
+        emitCastEvent(mockCast, "onCastStateChanged", { state: "connecting" });
+        emitCastEvent(mockCast, "onSessionEvent", {
+          event: "ended",
+          sessionId: "session-2",
+          error: "Cast session status code 2155",
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connecting",
+          target: KITCHEN,
+        });
+      });
+      await act(async () => {
+        mockCast.castState = "notConnected";
+        emitCastEvent(mockCast, "onCastStateChanged", {
+          state: "notConnected",
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          error: "The receiver never answered the connection",
+          failedTarget: KITCHEN,
+        });
+      });
+      await settle();
+      expect(mockCast.connectRequests).toEqual([BEDROOM.id]);
+      await act(async () => {
+        setCastSession(mockCast, "session-3", BEDROOM_DEVICE);
+        emitCastEvent(mockCast, "onSessionEvent", {
+          event: "started",
+          sessionId: "session-3",
+          error: null,
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connected",
+          target: BEDROOM,
+        });
+        mockCast.castState = "connected";
+        emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+      });
+      await settle();
+    } finally {
+      stopSwitchBack();
+    }
+
+    expect(playNows()).toHaveLength(2);
+  });
+
   // A tap on the next TV is the pick that counts: the queue the switch carried must not come back over it when
   // the session is suspended and resumed later.
   test("a tap on the next receiver drops the queue a switch carried there", async () => {

@@ -95,6 +95,12 @@ export const PLAY_TARGET_WAIT_MS = 20_000;
 export const SWITCH_CARRY_WAIT_MS = 40_000;
 
 /**
+ * How long after a "Change" connects the next TV the TV left stays the way back, until the next TV plays: lost
+ * before that, it failed the Change (utils/cast/switchBack). The bound a cast gives the receiver to load.
+ */
+export const SWITCH_LOAD_WINDOW_MS = RECEIVER_LOAD_TIMEOUT_MS;
+
+/**
  * Tries at opening the receiver channel before a command gives up. A session
  * that changes again on every try is a device the sender cannot hold on to,
  * and giving up beats looping on it.

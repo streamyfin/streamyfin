@@ -1,9 +1,15 @@
+import { SWITCH_LOAD_WINDOW_MS } from "@/constants/Cast";
 import {
+  type CastMediaStatus,
   NO_REMOTE_TARGET,
   type RemoteTarget,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast";
-import { switchBackInFlight, watchSwitchBack } from "./switchBack";
+import {
+  markSwitchCarried,
+  switchBackInFlight,
+  watchSwitchBack,
+} from "./switchBack";
 
 const tv = (id: string, name: string): RemoteTarget => ({
   kind: "cast",
@@ -30,6 +36,7 @@ const failed = (target: RemoteTarget): RemoteTargetState => ({
 });
 
 let listeners: ((state: RemoteTargetState) => void)[] = [];
+let mediaListeners: ((status: CastMediaStatus | null) => void)[] = [];
 let current: RemoteTargetState = NO_REMOTE_TARGET;
 const connect = jest.fn(async (_id: string) => true);
 const tell = jest.fn();
@@ -40,6 +47,11 @@ const publish = (...states: RemoteTargetState[]) => {
     current = state;
     for (const listener of [...listeners]) listener(state);
   }
+};
+
+const media = (playerState: CastMediaStatus["playerState"]) => {
+  for (const listener of [...mediaListeners])
+    listener({ playerState } as CastMediaStatus);
 };
 
 const watch = (initial: RemoteTargetState = on("connected", LIVING_ROOM)) => {
@@ -55,6 +67,14 @@ const watch = (initial: RemoteTargetState = on("connected", LIVING_ROOM)) => {
         },
       };
     },
+    listenMedia: (listener) => {
+      mediaListeners.push(listener);
+      return {
+        remove: () => {
+          mediaListeners = mediaListeners.filter((l) => l !== listener);
+        },
+      };
+    },
     connect,
   });
 };
@@ -65,10 +85,14 @@ const change = () =>
 
 beforeEach(() => {
   listeners = [];
+  mediaListeners = [];
   connect.mockImplementation(async () => true);
 });
 
-afterEach(() => stop());
+afterEach(() => {
+  stop();
+  jest.restoreAllMocks();
+});
 
 // A Change the next TV never took left nothing playing anywhere (the Streamer unplugged as it was tapped, 03/12):
 // the app goes back to the TV left, once.
@@ -159,4 +183,96 @@ test("a connection that fails with nothing held before does not go back", () => 
 
   expect(connect).not.toHaveBeenCalled();
   expect(tell).not.toHaveBeenCalled();
+});
+
+// T4a (bench 7, 03/12): the Change took, then the next TV's app closed 3 s after the tap, before it played. Nothing
+// was played anywhere: a next TV lost while it loads failed the Change as much as one that never connected.
+// The film or the queue the TV left played, taken by a switch carrier, marks the Change.
+test("a next TV lost while it loads goes back to the TV left, once, and says so", async () => {
+  watch();
+  change();
+  markSwitchCarried();
+  publish(on("connected", BEDROOM));
+  media("buffering");
+  // A receiver lost comes with an error that names it, as a connection that failed does.
+  publish(failed(BEDROOM));
+  await Promise.resolve();
+
+  expect(connect.mock.calls).toEqual([[LIVING_ROOM.id]]);
+  expect(tell.mock.calls).toEqual([[LIVING_ROOM]]);
+  const wayBack = switchBackInFlight();
+  publish(on("connecting", LIVING_ROOM), on("connected", LIVING_ROOM));
+  await expect(wayBack).resolves.toMatchObject({
+    target: { id: LIVING_ROOM.id },
+  });
+});
+
+// A next TV that played and drops later was lost (correctifs 6): the user hears so, and nothing goes back.
+test.each([
+  ["once it played", () => media("playing")],
+  [
+    "past the bound of a load",
+    () => {
+      const now = Date.now();
+      jest.spyOn(Date, "now").mockReturnValue(now + SWITCH_LOAD_WINDOW_MS + 1);
+    },
+  ],
+])("a next TV lost %s does not go back", (_name, meanwhile) => {
+  watch();
+  change();
+  markSwitchCarried();
+  publish(on("connected", BEDROOM));
+  meanwhile();
+  publish(failed(BEDROOM));
+
+  expect(connect).not.toHaveBeenCalled();
+  expect(tell).not.toHaveBeenCalled();
+  expect(switchBackInFlight()).toBeNull();
+});
+
+test("a next TV the user stops while it loads does not go back", () => {
+  watch();
+  change();
+  markSwitchCarried();
+  publish(on("connected", BEDROOM), on("ending", BEDROOM), NO_REMOTE_TARGET);
+
+  expect(connect).not.toHaveBeenCalled();
+});
+
+// The way back is for what the TV left played: a TV left that played nothing has nothing to go back with.
+test("a next TV lost while it loads, with nothing carried from the TV left, does not go back", () => {
+  watch();
+  change();
+  publish(on("connected", BEDROOM), failed(BEDROOM));
+
+  expect(connect).not.toHaveBeenCalled();
+  expect(tell).not.toHaveBeenCalled();
+});
+
+// A reconnection is this phone losing the next TV, which may well play on: not the next TV lost.
+test("a next TV this phone loses while it loads does not go back", () => {
+  watch();
+  change();
+  markSwitchCarried();
+  publish(
+    on("connected", BEDROOM),
+    { ...on("connecting", BEDROOM), reconnecting: true },
+    failed(BEDROOM),
+  );
+
+  expect(connect).not.toHaveBeenCalled();
+  expect(tell).not.toHaveBeenCalled();
+});
+
+// Never a loop: the TV left, reached again, is not a Change of its own.
+test("the TV left lost while it loads on the way back does not go back again", async () => {
+  watch();
+  change();
+  markSwitchCarried();
+  publish(failed(BEDROOM));
+  publish(on("connecting", LIVING_ROOM), on("connected", LIVING_ROOM));
+  publish(failed(LIVING_ROOM));
+  await Promise.resolve();
+
+  expect(connect).toHaveBeenCalledTimes(1);
 });

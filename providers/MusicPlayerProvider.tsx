@@ -16,7 +16,10 @@ import React, {
   useState,
 } from "react";
 import { Platform } from "react-native";
-import { RECEIVER_MAX_QUEUE_ITEMS } from "@/constants/Cast";
+import {
+  RECEIVER_MAX_QUEUE_ITEMS,
+  SWITCH_LOAD_WINDOW_MS,
+} from "@/constants/Cast";
 import {
   DEFAULT_MUSIC_NORMALIZATION_MODE,
   PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS,
@@ -27,7 +30,12 @@ import {
   type MusicCastRemoteView,
   useMusicCastRemote,
 } from "@/hooks/useMusicCastRemote";
-import { CastState, useRemoteTarget } from "@/modules/mpv-player/src/cast";
+import {
+  CastMediaPlayerState,
+  CastState,
+  onCastMediaStatusChanged,
+  useRemoteTarget,
+} from "@/modules/mpv-player/src/cast";
 import {
   downloadTrack,
   getLocalPath,
@@ -45,7 +53,7 @@ import {
 import { settingsAtom } from "@/utils/atoms/settings";
 import { queueWindow } from "@/utils/cast/jellyfinReceiver";
 import { isPressForTargetHeld } from "@/utils/cast/playTarget";
-import { switchBackInFlight } from "@/utils/cast/switchBack";
+import { markSwitchCarried, switchBackInFlight } from "@/utils/cast/switchBack";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { markExpectedError } from "@/utils/errors";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
@@ -1350,6 +1358,20 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     generation: number;
     view: MusicCastRemoteView;
   } | null>(null);
+  // The queue a switch sent to the next TV, while it loads: lost then, the TV left gets it (utils/cast/switchBack).
+  const loadingCarryRef = useRef<{
+    generation: number;
+    view: MusicCastRemoteView;
+    until: number;
+  } | null>(null);
+  // Played there, the queue is the next TV's: a later Change from it carries what it plays, not this.
+  useEffect(() => {
+    const subscription = onCastMediaStatusChanged((status) => {
+      if (status?.playerState === CastMediaPlayerState.PLAYING)
+        loadingCarryRef.current = null;
+    });
+    return () => subscription.remove();
+  }, []);
   const remoteTarget = useRemoteTarget();
   const remoteTargetHeld =
     remoteTarget.state !== "none" && remoteTarget.target?.kind === "cast";
@@ -1357,9 +1379,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (remoteTargetHeld) return;
     // A Change the next TV never took goes back to the TV left: the queue goes there, unless that fails too.
     const wayBack = switchBackInFlight();
+    const sent = loadingCarryRef.current;
+    loadingCarryRef.current = null;
     if (!wayBack) {
       switchCarryRef.current = null;
       return;
+    }
+    // Lost while it loaded, the next TV goes back too: the queue sent to it does.
+    if (!switchCarryRef.current && sent && Date.now() <= sent.until) {
+      switchCarryRef.current = { generation: sent.generation, view: sent.view };
     }
     const carried = switchCarryRef.current;
     void wayBack.then((cameBack) => {
@@ -1370,10 +1398,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
   const handBackFromReceiver = useCallback(
     (view: MusicCastRemoteView) => {
+      // A way back on its way keeps the queue it carries.
       switchCarryRef.current =
         view.isPlaying && remoteTargetHeld
           ? { generation: sessionGenerationRef.current, view }
-          : null;
+          : switchBackInFlight()
+            ? switchCarryRef.current
+            : null;
       void releasePhonePlayer();
       setState((prev) => ({
         ...prev,
@@ -1562,6 +1593,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       return;
     }
     if (carry) {
+      loadingCarryRef.current = {
+        generation: sessionGenerationRef.current,
+        view: carry,
+        until: Date.now() + SWITCH_LOAD_WINDOW_MS,
+      };
+      markSwitchCarried();
       // No press asked for the receiver's controls: the user stays on the sheet or the player.
       void castOnReceiver(carry.queue, carry.queueIndex, {
         startSeconds: carry.progress,
@@ -1598,6 +1635,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       wasCastReady.current = true;
       // The move is spent here, so the queue a switch carried is too: kept, a later suspend and resume would send it.
       switchCarryRef.current = null;
+      loadingCarryRef.current = null;
       if (phoneStartRef.current === startSequenceRef.current) {
         startSequenceRef.current += 1;
         setState((prev) => ({

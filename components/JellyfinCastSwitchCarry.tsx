@@ -2,7 +2,7 @@ import { useAtomValue, useStore } from "jotai";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
-import { SWITCH_CARRY_WAIT_MS } from "@/constants/Cast";
+import { SWITCH_CARRY_WAIT_MS, SWITCH_LOAD_WINDOW_MS } from "@/constants/Cast";
 import {
   CastMediaPlayerState,
   onCastSessionEvent,
@@ -21,7 +21,11 @@ import {
   waitForTarget,
 } from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
-import { switchBackInFlight, watchSwitchBack } from "@/utils/cast/switchBack";
+import {
+  markSwitchCarried,
+  switchBackInFlight,
+  watchSwitchBack,
+} from "@/utils/cast/switchBack";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { writeErrorLog } from "@/utils/log";
 import { msToTicks } from "@/utils/time";
@@ -57,6 +61,13 @@ export function JellyfinCastSwitchCarry() {
   deviceRef.current = deviceId;
   const mediaStatus = useCastMediaStatus();
   const playing = useRef<PlayingVideo | null>(null);
+  // The video a Change carries, from the end of the TV left until the next TV plays it: lost before, it goes back with
+  // the way back. `on` is the TV it was sent to, null while the carry still reads the item or waits for that TV.
+  const loading = useRef<{
+    on: string | null;
+    video: PlayingVideo;
+    until: number;
+  } | null>(null);
   // From the session's "ending" on, statuses are the session going away, not the receiver stopping.
   const ending = useRef(false);
 
@@ -64,6 +75,11 @@ export function JellyfinCastSwitchCarry() {
     // The client going away clears the status before the end: not the receiver stopping.
     if (!mediaStatus || ending.current) return;
     const state = mediaStatus.playerState;
+    if (
+      state === CastMediaPlayerState.PLAYING &&
+      loading.current?.on === deviceRef.current
+    )
+      loading.current = null;
     const request =
       state === CastMediaPlayerState.PLAYING ||
       state === CastMediaPlayerState.BUFFERING
@@ -107,6 +123,8 @@ export function JellyfinCastSwitchCarry() {
       choice: number,
       endedAt: number,
       movedAtEnd: boolean,
+      // The TV whose end the video is carried from: the one it was read on, or a next TV lost while it loaded.
+      left = video.deviceId,
     ) => {
       const controller = new AbortController();
       wait = controller;
@@ -119,6 +137,20 @@ export function JellyfinCastSwitchCarry() {
           now?.ServerId !== serverId
         );
       };
+      // Where the TV left was at its end: the wait for the next TV is not played time.
+      const elapsed = video.playing ? endedAt - video.readAt : 0;
+      const positionTicks =
+        (video.request.playbackPositionTicks ?? 0) + msToTicks(elapsed);
+      const sent = {
+        on: null as string | null,
+        video: {
+          ...video,
+          request: { ...video.request, playbackPositionTicks: positionTicks },
+          playing: false,
+        },
+        until: 0,
+      };
+      loading.current = sent;
       const item = await getUserItemData({
         api: store.get(apiAtom),
         itemId: video.request.itemId,
@@ -129,7 +161,10 @@ export function JellyfinCastSwitchCarry() {
         return null;
       });
       // The music queue is the music player's to carry.
-      if (!item || item.MediaType === "Audio" || isStale()) return;
+      if (!item || item.MediaType === "Audio" || isStale()) {
+        if (loading.current === sent) loading.current = null;
+        return;
+      }
       // Held as a press once the item is known to be a video: the connection would otherwise move the phone's music to
       // the next TV. Not before: held over a music track, it would drop the queue the music player carries.
       const release = holdForTarget();
@@ -139,7 +174,7 @@ export function JellyfinCastSwitchCarry() {
         let moved = movedAtEnd;
         const awaited = (state: RemoteTargetState): RemoteTargetState => {
           const onLeft =
-            state.state === "connected" && state.target?.id === video.deviceId;
+            state.state === "connected" && state.target?.id === left;
           if (!onLeft) moved = true;
           return onLeft && !moved ? { ...state, state: "connecting" } : state;
         };
@@ -155,28 +190,30 @@ export function JellyfinCastSwitchCarry() {
             : null;
         // The session of the TV given up can still end on the way back: that end must not drop the video.
         if (wayBack && wait === controller) wait = null;
+        if (wayBack && loading.current === sent) loading.current = null;
         const cameBack = wayBack ? await wayBack : null;
         if (cameBack) settled = cameBack;
         if (
           typeof settled === "string" ||
           settled.state !== "connected" ||
           settled.target?.kind !== "cast" ||
-          (settled.target.id === video.deviceId && !cameBack) ||
+          (settled.target.id === left && !cameBack) ||
           isStale()
         ) {
           return;
         }
         const api = store.get(apiAtom);
         if (!api) return;
-        // Where the TV left was at its end: the wait for the next TV is not played time.
-        const elapsed = video.playing ? endedAt - video.readAt : 0;
+        if (!cameBack) {
+          sent.on = settled.target.id;
+          sent.until = Date.now() + SWITCH_LOAD_WINDOW_MS;
+        }
         // Alerts are for a press: a carry that does not start leaves the next TV as it was.
         const result = await sendToReceiver(
           { api, userId, store, t: tRef.current },
           {
             item,
-            positionTicks:
-              (video.request.playbackPositionTicks ?? 0) + msToTicks(elapsed),
+            positionTicks,
             mediaSourceId: video.request.mediaSourceId,
             audioIndex: video.request.audioIndex,
             subtitleIndex: video.request.subtitleIndex,
@@ -193,6 +230,8 @@ export function JellyfinCastSwitchCarry() {
         }
       } finally {
         release();
+        // Never sent, the video has nothing to go back from.
+        if (!sent.on && loading.current === sent) loading.current = null;
       }
     };
 
@@ -208,13 +247,27 @@ export function JellyfinCastSwitchCarry() {
       choiceAtEnding = null;
       const video = playing.current;
       playing.current = null;
+      const sent = loading.current;
+      loading.current = null;
       wait?.abort();
       wait = null;
-      // Read without its TV, the video cannot tell the TV left from the next one.
       const target = remoteTarget();
+      // A next TV lost before it played the video sent to it sends the app back to the TV left (utils/cast/switchBack):
+      // that video goes with it, from where it was sent.
+      if (sent && (!sent.on || Date.now() <= sent.until)) {
+        // Stopped, or lost by this phone, with no way back on its way: the video goes to no TV chosen later.
+        if (target.state === "none" && !switchBackInFlight()) return;
+        // Not sent yet (a slow server), the video was on its way to the TV of the session that ends.
+        const on = sent.on ?? deviceRef.current;
+        const onNext = target.state === "connected" && target.target?.id === on;
+        void carry(sent.video, choice, Date.now(), !onNext, on);
+        return;
+      }
+      // Read without its TV, the video cannot tell the TV left from the next one.
       if (!video?.deviceId || target.state === "none") return;
       const onLeft =
         target.state === "connected" && target.target?.id === video.deviceId;
+      markSwitchCarried();
       void carry(video, choice, Date.now(), !onLeft);
     });
     return () => {
