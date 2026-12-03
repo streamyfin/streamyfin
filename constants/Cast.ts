@@ -88,6 +88,13 @@ export const RECEIVER_ITEM_LOOKUP_TIMEOUT_MS = 10_000;
 export const PLAY_TARGET_WAIT_MS = 20_000;
 
 /**
+ * How long the video a "Change" carries waits for the next TV. Longer than the bound the native side gives a
+ * connection (CONNECT_TIMEOUT_MS, 30 s, on both): a TV that fails is then given up there first, and the app goes
+ * back to the TV left instead (utils/cast/switchBack).
+ */
+export const SWITCH_CARRY_WAIT_MS = 40_000;
+
+/**
  * Tries at opening the receiver channel before a command gives up. A session
  * that changes again on every try is a device the sender cannot hold on to,
  * and giving up beats looping on it.

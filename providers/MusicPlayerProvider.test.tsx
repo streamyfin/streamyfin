@@ -24,6 +24,7 @@ import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { JELLYFIN_CAST_NAMESPACE } from "@/utils/cast/jellyfinReceiver";
 import { holdForTarget } from "@/utils/cast/playTarget";
+import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -709,7 +710,8 @@ const BEDROOM_DEVICE = {
  * (bench, 15/11): the session on the TV left ends (status 2155), the target
  * goes on to the next TV, whose session starts with no media.
  */
-const switchCast = async (whileConnecting?: () => Promise<void>) => {
+/** The first half of a Change: the session on the TV left ends, the target goes on to the next TV. */
+const leaveForBedroom = async () => {
   await act(async () => {
     emitRemoteTarget(mockCast, {
       ...NO_REMOTE_TARGET,
@@ -733,6 +735,10 @@ const switchCast = async (whileConnecting?: () => Promise<void>) => {
     });
   });
   await settle();
+};
+
+const switchCast = async (whileConnecting?: () => Promise<void>) => {
+  await leaveForBedroom();
   await whileConnecting?.();
   await act(async () => {
     mockCast.mediaStatus = null;
@@ -1412,6 +1418,55 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(nativeIds()).toEqual([]);
     await receiverLoads("t2");
     expect(player.currentTrack?.Id).toBe("t2");
+  });
+
+  // The Streamer unplugged as it was tapped (03/12): the queue had stopped on the TV left and played nowhere. The
+  // app goes back to the TV left, and the queue with it, from where it was.
+  test("a switch the next receiver fails takes the queue back to the TV left, from where it was", async () => {
+    const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+    try {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+
+      await leaveForBedroom();
+      await act(async () => {
+        mockCast.castState = "notConnected";
+        emitCastEvent(mockCast, "onCastStateChanged", {
+          state: "notConnected",
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          error: "The receiver never answered the connection",
+          failedTarget: BEDROOM,
+        });
+      });
+      await settle();
+      expect(mockCast.connectRequests).toEqual([LIVING_ROOM.id]);
+      await act(async () => {
+        setCastSession(mockCast, "session-3");
+        emitCastEvent(mockCast, "onSessionEvent", {
+          event: "started",
+          sessionId: "session-3",
+          error: null,
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connected",
+          target: LIVING_ROOM,
+        });
+        mockCast.castState = "connected";
+        emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+      });
+      await settle();
+    } finally {
+      stopSwitchBack();
+    }
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(2);
+    expect(startSeconds(1)).toBeCloseTo(30, 0);
+    expect(mockNative.playing).toBe(false);
   });
 
   // A tap on the next TV is the pick that counts: the queue the switch carried must not come back over it when

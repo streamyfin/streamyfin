@@ -1278,6 +1278,7 @@
       "continue_here": "Continue here",
       "continue_here_failed": "This video could not go on here, so it keeps playing on the receiver.",
       "continue_here_stopped": "This video stopped on the receiver but could not go on here.",
+      "switch_failed_going_back": "Could not switch to that TV, so playback is going back to {{name}}.",
       "receiver_failed_title": "Playback stopped on {{name}}",
       "receiver_failed": "{{title}} could not play there.",
       "receiver_failed_play_here": "You can play it here from where it stopped.",

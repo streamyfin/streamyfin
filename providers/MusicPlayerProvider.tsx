@@ -45,6 +45,7 @@ import {
 import { settingsAtom } from "@/utils/atoms/settings";
 import { queueWindow } from "@/utils/cast/jellyfinReceiver";
 import { isPressForTargetHeld } from "@/utils/cast/playTarget";
+import { switchBackInFlight } from "@/utils/cast/switchBack";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { markExpectedError } from "@/utils/errors";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
@@ -1351,7 +1352,18 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const remoteTargetHeld =
     remoteTarget.state !== "none" && remoteTarget.target?.kind === "cast";
   useEffect(() => {
-    if (!remoteTargetHeld) switchCarryRef.current = null;
+    if (remoteTargetHeld) return;
+    // A Change the next TV never took goes back to the TV left: the queue goes there, unless that fails too.
+    const wayBack = switchBackInFlight();
+    if (!wayBack) {
+      switchCarryRef.current = null;
+      return;
+    }
+    const carried = switchCarryRef.current;
+    void wayBack.then((cameBack) => {
+      if (!cameBack && switchCarryRef.current === carried)
+        switchCarryRef.current = null;
+    });
   }, [remoteTargetHeld]);
 
   const handBackFromReceiver = useCallback(

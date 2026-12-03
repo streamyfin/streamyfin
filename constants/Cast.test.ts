@@ -5,6 +5,7 @@ import {
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
   RECEIVER_UNCAPPED_BITRATE,
+  SWITCH_CARRY_WAIT_MS,
 } from "./Cast";
 
 const ANDROID =
@@ -78,6 +79,16 @@ describe("native mirrors of constants/Cast.ts", () => {
       declared(
         `${IOS}/CastEngineConstants.swift`,
         /progressIntervalMs: Double = ([\d_.]+)/,
+      ),
+    );
+  });
+
+  // The carried video waits past that bound, so it hears the failure and the way back that follows.
+  test("a carried video outwaits the bound of a connection", () => {
+    expect(SWITCH_CARRY_WAIT_MS).toBeGreaterThan(
+      declared(
+        `${ANDROID}/target/RemoteTargetConstants.kt`,
+        / CONNECT_TIMEOUT_MS = ([\d_]+)L/,
       ),
     );
   });

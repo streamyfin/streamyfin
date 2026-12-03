@@ -1,6 +1,8 @@
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "react-native";
+import { SWITCH_CARRY_WAIT_MS } from "@/constants/Cast";
 import {
   CastMediaPlayerState,
   onCastSessionEvent,
@@ -19,6 +21,7 @@ import {
   waitForTarget,
 } from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
+import { switchBackInFlight, watchSwitchBack } from "@/utils/cast/switchBack";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { writeErrorLog } from "@/utils/log";
 import { msToTicks } from "@/utils/time";
@@ -79,6 +82,20 @@ export function JellyfinCastSwitchCarry() {
       : null;
   }, [mediaStatus]);
 
+  // A Change the next TV never takes goes back to the TV left, with the carries below.
+  useEffect(
+    () =>
+      watchSwitchBack({
+        tell: (tv) =>
+          Alert.alert(
+            tRef.current("cast.output.switch_failed_going_back", {
+              name: tv.name,
+            }),
+          ),
+      }),
+    [],
+  );
+
   useEffect(() => {
     if (!hasApi || !userId) return;
     let wait: AbortController | null = null;
@@ -126,16 +143,25 @@ export function JellyfinCastSwitchCarry() {
           if (!onLeft) moved = true;
           return onLeft && !moved ? { ...state, state: "connecting" } : state;
         };
-        const settled = await waitForTarget(
+        let settled = await waitForTarget(
           () => awaited(remoteTarget()),
           (listener) => onRemoteTargetChanged((s) => listener(awaited(s))),
-          { signal: controller.signal },
+          { signal: controller.signal, timeoutMs: SWITCH_CARRY_WAIT_MS },
         );
+        // A next TV that failed sends the app back to the TV left: the video goes back there with it.
+        const wayBack =
+          typeof settled !== "string" && settled.state === "none"
+            ? switchBackInFlight()
+            : null;
+        // The session of the TV given up can still end on the way back: that end must not drop the video.
+        if (wayBack && wait === controller) wait = null;
+        const cameBack = wayBack ? await wayBack : null;
+        if (cameBack) settled = cameBack;
         if (
           typeof settled === "string" ||
           settled.state !== "connected" ||
           settled.target?.kind !== "cast" ||
-          settled.target.id === video.deviceId ||
+          (settled.target.id === video.deviceId && !cameBack) ||
           isStale()
         ) {
           return;

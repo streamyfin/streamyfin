@@ -1,12 +1,15 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import type {
-  CastDevice,
-  CastMediaStatus,
+import { Alert } from "react-native";
+import {
+  type CastDevice,
+  type CastMediaStatus,
+  NO_REMOTE_TARGET,
 } from "@/modules/mpv-player/src/cast";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   type CastDoubleState,
+  castDoubleDevice,
   castDoubleTarget,
   createCastDoubleState,
   emitCastEvent,
@@ -84,6 +87,11 @@ beforeEach(() => {
     Type: "Movie",
     MediaType: "Video",
   });
+  api.mock.onGet(/\/Items\/episode-1/).reply(200, {
+    Id: "episode-1",
+    Type: "Episode",
+    MediaType: "Video",
+  });
   api.mock.onGet(/\/Items\/track-1/).reply(200, {
     Id: "track-1",
     Type: "Audio",
@@ -106,10 +114,12 @@ const change = async ({
   to = NEXT_TV,
   whileEnding = () => {},
   whileConnecting = () => {},
+  answer = () => emitRemoteTarget(mockCast, castDoubleTarget("connected", to)),
 }: {
   to?: CastDevice;
   whileEnding?: () => void;
   whileConnecting?: () => void;
+  answer?: () => void;
 } = {}) => {
   now += 5_000;
   await act(async () => {
@@ -121,9 +131,7 @@ const change = async ({
   });
   now += 3_000;
   await act(async () => whileConnecting());
-  await act(async () => {
-    emitRemoteTarget(mockCast, castDoubleTarget("connected", to));
-  });
+  await act(async () => answer());
 };
 
 test("a film playing on the TV left goes on on the TV a Change connects", async () => {
@@ -143,6 +151,54 @@ test("a film playing on the TV left goes on on the TV a Change connects", async 
   });
   expect(remote).toMatchObject({ id: "next-tv" });
 });
+
+// The Streamer unplugged as it was tapped (03/12): the film had stopped on the TV left and played nowhere. The app
+// goes back to the TV left, and the film with it, from where it was.
+test.each([
+  ["a film", "film-1"],
+  ["an episode of a series", "episode-1"],
+])(
+  "%s a Change could not take to the next TV goes back on the TV left, from where it was",
+  async (_name, itemId) => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockCast.mediaStatus = status("playing", itemId);
+    await start();
+    await change({
+      // The module gives the next TV up after its bound, 30 s, and holds nothing.
+      answer: () => {
+        now += 30_000;
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          error: "The receiver never answered the connection",
+          failedTarget: castDoubleTarget("connecting", NEXT_TV).target,
+        });
+      },
+    });
+
+    expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+    expect(jest.mocked(Alert.alert).mock.calls[0]?.[0]).toBe(
+      "cast.output.switch_failed_going_back",
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+    await act(async () => {
+      // The session of the TV given up can still end on the way back: it is not the film's.
+      emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    });
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const [, play, remote] = mockSend.mock.calls[0];
+    expect(play).toMatchObject({
+      item: expect.objectContaining({ Id: itemId }),
+      positionTicks: 105 * 10_000_000,
+      mediaSourceId: "source-1",
+      audioIndex: 2,
+      subtitleIndex: 5,
+    });
+    expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
+  },
+);
 
 // As the music: a paused queue stays on the phone, and a paused film is not started on the next TV either.
 test.each([
