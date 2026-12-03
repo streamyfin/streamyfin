@@ -159,8 +159,9 @@ export const watchSwitchBack = ({
       if (back?.done === done) endWayBack(null);
     };
     connect(from.id).then((accepted) => {
-      if (accepted) tell(from);
-      else refused();
+      if (!accepted) refused();
+      // Over before the answer (the watcher stopped, another TV asked for): nothing to say.
+      else if (last() === done) tell(from);
     }, refused);
   };
 

@@ -62,11 +62,13 @@ export function JellyfinCastSwitchCarry() {
   const mediaStatus = useCastMediaStatus();
   const playing = useRef<PlayingVideo | null>(null);
   // The video a Change carries, from the end of the TV left until the next TV plays it: lost before, it goes back with
-  // the way back. `on` is the TV it was sent to, null while the carry still reads the item or waits for that TV.
+  // the way back. `on` is the TV it was sent to, null while the carry still reads the item or waits for that TV;
+  // `choice` the play choice the carry began with, which a Play chosen since wins over on the way back too.
   const loading = useRef<{
     on: string | null;
     video: PlayingVideo;
     until: number;
+    choice: number;
   } | null>(null);
   // From the session's "ending" on, statuses are the session going away, not the receiver stopping.
   const ending = useRef(false);
@@ -152,6 +154,7 @@ export function JellyfinCastSwitchCarry() {
           playing: false,
         },
         until: 0,
+        choice,
       };
       loading.current = sent;
       const item = await getUserItemData({
@@ -272,7 +275,7 @@ export function JellyfinCastSwitchCarry() {
         // With no target, the video goes back with the way back: stopped, or lost by this phone, there is none, and it
         // goes to no TV chosen later.
         const backOnly = target.state === "none";
-        void carry(sent.video, choice, Date.now(), !onNext, on, backOnly);
+        void carry(sent.video, sent.choice, Date.now(), !onNext, on, backOnly);
         return;
       }
       // Read without its TV, the video cannot tell the TV left from the next one.

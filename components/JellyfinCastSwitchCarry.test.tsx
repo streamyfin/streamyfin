@@ -282,6 +282,29 @@ test.each<[string, string, LossOrder]>([
   },
 );
 
+// A Play chosen while the next TV loads the film wins over it: that TV lost then, the film does not go back.
+test("a Play chosen while the next TV loads wins over the film going back", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  mockCast.mediaStatus = status("buffering");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+  });
+  choosePlay();
+  now += 3_000;
+  await act(async () => loseNextTv("target first"));
+  await act(async () => {
+    setCastSession(mockCast, "session-back", castDoubleDevice());
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  });
+
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
 // A slow server can still be reading the film when the next TV is lost: the film goes back all the same.
 test.each<[string, LossOrder]>([
   ["the target first", "target first"],

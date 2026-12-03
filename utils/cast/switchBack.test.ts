@@ -119,6 +119,33 @@ test("a Change the next TV fails goes back to the TV left, once, and says so", a
   expect(currentSwitchBack()).toBeNull();
 });
 
+// Over before its request is answered, the way back says nothing.
+test.each([
+  ["the watcher stopped", () => stop()],
+  ["another TV asked for", () => publish(on("connecting", BEDROOM))],
+])(
+  "a way back over before its request is answered says nothing: %s",
+  async (_name, end) => {
+    let accept = (_accepted: boolean) => {};
+    connect.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    watch();
+    change();
+    publish(failed(BEDROOM));
+    end();
+    accept(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(connect.mock.calls).toEqual([[LIVING_ROOM.id]]);
+    expect(tell).not.toHaveBeenCalled();
+  },
+);
+
 // Never a loop: a way back that fails leaves things as a failed connection does.
 test.each([
   ["the TV left fails too", () => publish(failed(LIVING_ROOM))],
