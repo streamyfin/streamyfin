@@ -2565,6 +2565,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           ...prev,
           queueIndex: index,
           currentTrack: targetItem,
+          // The track jumped to starts from 0: the next progress comes later, and a Cast connection may come first.
+          progress: 0,
           mediaSource: mediaInfo?.mediaSource ?? null,
           isTranscoding: mediaInfo?.isTranscoding ?? false,
         };

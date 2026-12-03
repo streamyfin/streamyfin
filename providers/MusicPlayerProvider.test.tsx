@@ -843,6 +843,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
       },
     ],
     ["skipped to", (p: Player) => p.next()],
+    ["jumped in the queue to", (p: Player) => p.jumpToIndex(2)],
   ])(
     "a session that connects as the phone %s the next track starts it from 0",
     async (_, change) => {
