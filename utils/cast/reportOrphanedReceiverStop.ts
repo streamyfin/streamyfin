@@ -201,32 +201,49 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
 
   // Once, whether this stop or the TV's own went first: the report that plays it on can follow either.
   await sleep(RECEIVER_STOP_RECHECK_MS, ended.signal);
-  const late = Date.now() - since > RECEIVER_STOP_RECHECK_LATEST_MS;
-  if (ended.signal?.aborted || late) return reported;
+  const late = () => Date.now() - since > RECEIVER_STOP_RECHECK_LATEST_MS;
+  if (ended.signal?.aborted || late()) return reported;
   const again = await findPlayingReceiverSession(ended);
   // The stop before it let go of the live stream already; by now the TV may
   // play a new cast of that channel from another device, whose stream this
-  // would close.
-  if (!(await stopSession(ended, again, false))) return reported;
+  // would close. Found past the limit, it may even be a new cast of that item:
+  // that one is only stopped once it stays silent, below.
+  const stoppedAgain = !late() && (await stopSession(ended, again, false));
+  if (ended.signal?.aborted) return reported || stoppedAgain;
   // Without the time of its last report, a session that plays on by itself cannot be told from one that reports.
-  if (!again?.LastPlaybackCheckIn) return true;
+  if (again && !again.LastPlaybackCheckIn) return reported || stoppedAgain;
 
-  // A slow server can finish that late report after this stop too, and play the session on with no report since
-  // (beta, 03/12). Once a report would have come, only that same silent session is stopped again.
+  // A slow server can finish that late report after the recheck or after this stop, and play the session on with no
+  // report since (beta, 03/12). Once a report would have come, only that same silent session is stopped. Out at the
+  // recheck, the session the late report may still bring back is looked for a window later first.
   try {
+    let seen = again;
+    if (!seen) {
+      await sleep(RECEIVER_LIVENESS_WINDOW_MS, ended.signal);
+      if (ended.signal?.aborted) return reported;
+      seen = await findPlayingReceiverSession(ended);
+      if (!seen?.LastPlaybackCheckIn) return reported;
+    }
     await sleep(RECEIVER_LIVENESS_WINDOW_MS, ended.signal);
-    if (ended.signal?.aborted) return true;
+    if (ended.signal?.aborted) return reported || stoppedAgain;
     const revived = await findPlayingReceiverSession(ended);
+    // A paused receiver reports nothing, alive or not: left to the server's own idle check, as above.
     const silent =
-      revived?.Id === again.Id &&
-      revived?.LastPlaybackCheckIn === again.LastPlaybackCheckIn;
-    await stopSession(ended, silent ? revived : undefined, false);
+      !revived?.PlayState?.IsPaused &&
+      revived?.Id === seen.Id &&
+      revived?.LastPlaybackCheckIn === seen.LastPlaybackCheckIn;
+    const stoppedLast = await stopSession(
+      ended,
+      silent ? revived : undefined,
+      false,
+    );
+    return reported || stoppedAgain || stoppedLast;
   } catch (error) {
-    // Two stops went through: this last look failing does not undo them.
+    // The stops that went through stay reported: this last look failing does not undo them.
     if (!ended.signal?.aborted)
       writeErrorLog("Cast: the last look at a stopped receiver failed", error);
+    return reported || stoppedAgain;
   }
-  return true;
 };
 
 const stopSession = async (

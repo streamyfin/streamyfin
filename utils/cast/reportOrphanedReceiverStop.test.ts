@@ -367,7 +367,8 @@ describe("reportOrphanedReceiverStop", () => {
       1,
       3,
     ],
-    ["out once stopped", [receiverSession()], [phoneSession], 1, 2],
+    // Out at the recheck, it is looked for once more, a window later.
+    ["out once stopped", [receiverSession()], [phoneSession], 1, 3],
   ])(
     "checks a closed receiver once more: %s",
     async (_, first, second, stops, gets) => {
@@ -423,6 +424,73 @@ describe("reportOrphanedReceiverStop", () => {
 
       expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
       expect(api.mock.history.get).toHaveLength(3);
+      expect(fetchMock).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  // C-lent bis (iOS bench, 03/12): the late report finished after the recheck, which found nothing to stop, and the
+  // server played the session on by itself. A session found a window later is stopped once it stays silent one more.
+  test.each([
+    ["played on with no report since", [receiverSession()], 2, 4],
+    [
+      "reporting again",
+      [receiverSession({ LastPlaybackCheckIn: "2026-09-16T19:00:30.000Z" })],
+      1,
+      4,
+    ],
+    [
+      "paused, which reports nothing alive or not",
+      [receiverSession({ PlayState: { IsPaused: true } })],
+      1,
+      4,
+    ],
+    ["out", [phoneSession], 1, 4],
+  ])(
+    "watches a closed receiver the recheck found out: %s",
+    async (_, last, stops, gets) => {
+      const api = makeApi();
+      api.mock
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [phoneSession])
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(200, last);
+
+      expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+      expect(api.mock.history.get).toHaveLength(gets);
+      expect(fetchMock).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  // A recheck that comes back past the limit can name a new cast of that item from another device: it is stopped only
+  // once it stays silent, never at once.
+  test.each([
+    ["silent", [receiverSession()], 2],
+    [
+      "reporting",
+      [receiverSession({ LastPlaybackCheckIn: "2026-09-16T19:00:30.000Z" })],
+      1,
+    ],
+  ])(
+    "stops a session a slow recheck finds only once %s",
+    async (_, last, stops) => {
+      const api = makeApi();
+      const now = Date.now();
+      api.mock
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(() => {
+          jest.spyOn(Date, "now").mockReturnValue(now + 20_000);
+          return [200, [receiverSession()]];
+        })
+        .onGet(/\/Sessions/)
+        .replyOnce(200, last);
+
+      expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
       expect(fetchMock).toHaveBeenCalledTimes(stops);
     },
   );
