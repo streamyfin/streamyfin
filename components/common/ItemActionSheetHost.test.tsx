@@ -2,26 +2,20 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render } from "@testing-library/react-native";
 import { ItemActionSheetHost } from "./ItemActionSheetHost";
 
-const mockShows: jest.Mock[] = [];
 const mockResolvers: Array<() => void> = [];
+const mockShow = jest.fn(
+  () =>
+    new Promise<void>((resolve) => {
+      mockResolvers.push(resolve);
+    }),
+);
 
+// A new function on every render, as the real hook hands back.
 jest.mock("@/hooks/useItemActionSheet", () => ({
-  useItemActionSheet: () => {
-    const show = jest.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          mockResolvers.push(resolve);
-        }),
-    );
-    mockShows.push(show);
-    return show;
-  },
+  useItemActionSheet: () => () => mockShow(),
 }));
 
 const item = { Id: "1", Type: "Movie" } as BaseItemDto;
-
-const presentedCount = () =>
-  mockShows.reduce((count, show) => count + show.mock.calls.length, 0);
 
 const resolveFirstShow = async () => {
   await act(async () => {
@@ -32,7 +26,7 @@ const resolveFirstShow = async () => {
 
 describe("ItemActionSheetHost", () => {
   beforeEach(() => {
-    mockShows.length = 0;
+    mockShow.mockClear();
     mockResolvers.length = 0;
   });
 
@@ -45,7 +39,7 @@ describe("ItemActionSheetHost", () => {
     await view.rerender(<ItemActionSheetHost item={item} onClose={onClose} />);
     await resolveFirstShow();
 
-    expect(presentedCount()).toBe(1);
+    expect(mockShow).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -70,6 +64,6 @@ describe("ItemActionSheetHost", () => {
     await view.rerender(<ItemActionSheetHost item={item} onClose={onClose} />);
     await view.rerender(<ItemActionSheetHost item={item} onClose={onClose} />);
 
-    expect(presentedCount()).toBe(1);
+    expect(mockShow).toHaveBeenCalledTimes(1);
   });
 });
