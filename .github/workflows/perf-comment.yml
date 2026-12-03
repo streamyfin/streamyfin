@@ -2,7 +2,10 @@ name: 🐢 Performance Comment
 
 # Posts the Reassure comparison from perf.yml on its PR. Split from perf.yml
 # because a PR from a fork runs that one with a read-only token. This one never
-# checks out or runs PR code: it reads the uploaded markdown and posts it.
+# checks out or runs PR code: the comment is rendered by scripts/reassure-report.ts
+# as it is on the default branch, from the raw output.json the PR's run uploaded,
+# once that artifact has been checked. The artifact stays in the runner's temp
+# folder, so nothing in it can stand in for a file of the workspace.
 
 on:
   workflow_run:
@@ -17,14 +20,28 @@ permissions:
 jobs:
   comment:
     name: 📝 Post Reassure results
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    # One at a time for each PR, or two runs could both find no comment and
+    # post one each. A fork's run carries no PR number, so its branch stands
+    # for it. Every run waits its turn: with one waiting at most, a re-run for
+    # an older commit could take the place of the current one, then post
+    # nothing at the commit check.
+    concurrency:
+      group: perf-comment-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
+      # The results artifact of the run that ended.
       actions: read
+      # Checkout of the default branch, for the script that renders the comment.
+      contents: read
+      # Sticky comment on the PR.
       pull-requests: write
     steps:
       - name: 📥 Download results
+        if: github.event.workflow_run.conclusion == 'success'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
@@ -44,84 +61,139 @@ jobs:
               artifact_id: artifact.id,
               archive_format: "zip",
             });
-            require("node:fs").writeFileSync("reassure.zip", Buffer.from(zip.data));
+            require("node:fs").writeFileSync(`${process.env.RUNNER_TEMP}/reassure.zip`, Buffer.from(zip.data));
 
       # The PR's run made the artifact and could put anything in it, links
       # included, and unzip writes every entry: only the two files this job reads
       # come out, flat, and an artifact holding anything else stops here.
       - name: 📂 Unpack results
+        if: github.event.workflow_run.conclusion == 'success'
         run: |
-          entries=$(unzip -Z1 reassure.zip | LC_ALL=C sort)
-          if [ "$entries" != "$(printf 'comment.md\npr-number')" ]; then
-            echo "::error::The artifact holds something other than comment.md and pr-number." >&2
+          entries=$(unzip -Z1 "$RUNNER_TEMP/reassure.zip" | LC_ALL=C sort)
+          if [ "$entries" != "$(printf 'output.json\npr-number')" ]; then
+            echo "::error::The artifact holds something other than output.json and pr-number." >&2
             exit 1
           fi
-          unzip -o -j reassure.zip comment.md pr-number -d reassure
+          unzip -o -j "$RUNNER_TEMP/reassure.zip" output.json pr-number -d "$RUNNER_TEMP/reassure"
 
-      - name: 💬 Comment on the PR
+      - name: 🔎 Check results
+        id: check
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
-            const fs = require("node:fs");
-            // Written by the PR's own run, so it is checked before use.
-            const number = Number(fs.readFileSync("reassure/pr-number", "utf8").trim());
-            if (!Number.isInteger(number) || number <= 0) {
-              core.setFailed("The artifact names no PR.");
-              return;
+            let number;
+            if (context.payload.workflow_run.conclusion === "success") {
+              const fs = require("node:fs");
+              // Both files were written by the PR's own run. unzip keeps symlinks
+              // and readFileSync follows them, so a link to /proc/self/environ
+              // would be read as the report: only a regular file is.
+              const dir = `${process.env.RUNNER_TEMP}/reassure`;
+              for (const name of ["output.json", "pr-number"]) {
+                const path = `${dir}/${name}`;
+                if (!fs.existsSync(path) || !fs.lstatSync(path).isFile()) {
+                  core.setFailed(`${name} is missing or not a regular file.`);
+                  return;
+                }
+              }
+              number = Number(fs.readFileSync(`${dir}/pr-number`, "utf8").trim());
+              if (!Number.isInteger(number) || number <= 0) {
+                core.setFailed("The artifact names no PR.");
+                return;
+              }
+            } else {
+              number = context.payload.workflow_run.pull_requests?.[0]?.number;
+              if (!number) {
+                const headOwner = context.payload.workflow_run.head_repository?.owner?.login;
+                const headBranch = context.payload.workflow_run.head_branch;
+                if (!headOwner || !headBranch) {
+                  core.notice("The failed run names no pull request head.");
+                  return;
+                }
+                const { data: pulls } = await github.rest.pulls.list({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  state: "open",
+                  head: `${headOwner}:${headBranch}`,
+                });
+                number = pulls[0]?.number;
+              }
+              if (!number) {
+                core.notice("The failed run matches no open pull request.");
+                return;
+              }
             }
-            // And it has to be the PR this run measured, not another one.
             const { data: pr } = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: number,
             });
+            // It has to be the PR this run measured, at the commit it measured:
+            // an older run that ends after a newer one has nothing left to say.
             if (pr.head.sha !== context.payload.workflow_run.head_sha) {
-              core.setFailed(`PR #${number} is not the one this run measured.`);
+              core.notice(`PR #${number} is no longer at the commit this run measured.`);
               return;
             }
-            // No report is written without a baseline to compare against.
-            if (!fs.existsSync("reassure/comment.md")) {
-              core.notice("The run produced no comparison, nothing to post.");
-              return;
-            }
-            // unzip keeps symlinks and readFileSync follows them, so a link to
-            // /proc/self/environ would post this job's token.
-            if (!fs.lstatSync("reassure/comment.md").isFile()) {
-              core.setFailed("The report is not a regular file.");
-              return;
-            }
-            // The PR wrote this file too, so it is posted as text only: capped
-            // under the comment size limit, with mentions defused.
-            const report = fs
-              .readFileSync("reassure/comment.md", "utf8")
-              .slice(0, 60000)
-              .replaceAll("@", "@\u200b");
-            const marker = "<!-- reassure-performance -->";
-            const run = context.payload.workflow_run.html_url;
-            const body = `${marker}\n${report}\n[Full report in the job summary](${run})`;
+            core.setOutput("number", number);
+
+      - name: 🛒 Checkout default branch
+        if: steps.check.outputs.number
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          sparse-checkout: scripts/reassure-report.ts
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        if: steps.check.outputs.number
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.4"
+
+      - name: ✍️ Render the comment
+        if: steps.check.outputs.number
+        env:
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          mkdir -p rendered
+          if [ "$CONCLUSION" = failure ]; then
+            bun trusted/scripts/reassure-report.ts --failed rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"
+          else
+            bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"
+          fi
+
+      - name: 🏷️ Adopt legacy performance comment
+        if: steps.check.outputs.number
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          PR_NUMBER: ${{ steps.check.outputs.number }}
+        with:
+          script: |
+            const legacyMarker = "<!-- reassure-performance -->";
+            const stickyMarker = "<!-- Sticky Pull Request Commentreassure-performance -->";
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
             const comments = await github.paginate(github.rest.issues.listComments, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: number,
+              ...repo,
+              issue_number: Number(process.env.PR_NUMBER),
             });
-            // Anyone can post the marker, so only this workflow's own comment counts.
-            const previous = comments.find(
-              (c) =>
-                c.user?.login === "github-actions[bot]" &&
-                c.body?.startsWith(marker),
-            );
-            if (previous) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: previous.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: number,
-                body,
-              });
-            }
+            const botComments = comments.filter((comment) => comment.user?.login === "github-actions[bot]");
+            if (botComments.some((comment) => comment.body?.includes(stickyMarker))) return;
+            const legacy = botComments.find((comment) => comment.body?.startsWith(`${legacyMarker}\n`));
+            if (!legacy) return;
+            await github.rest.issues.updateComment({
+              ...repo,
+              comment_id: legacy.id,
+              body: legacy.body.replace(legacyMarker, stickyMarker),
+            });
+
+      - name: 💬 Comment on the PR
+        if: steps.check.outputs.number
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        with:
+          number: ${{ steps.check.outputs.number }}
+          header: reassure-performance
+          path: rendered/comment.md
