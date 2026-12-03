@@ -367,6 +367,24 @@ describe("reportOrphanedReceiverStop", () => {
     expect(left.mock.history.get).toHaveLength(1);
   });
 
+  // Android holds a timer while the app is away or covered: the check then comes much later, when the TV left can
+  // play something new, even the same item started again from another device.
+  test("drops the check of a TV left for another that comes late", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+    const now = Date.now();
+    fetchMock.mockImplementation(async () => {
+      jest.spyOn(Date, "now").mockReturnValue(now + 60_000);
+      return new Response(null, { status: 204 });
+    });
+
+    expect(
+      await reportOrphanedReceiverStop(ended(api, { leftForAnother: true })),
+    ).toBe(true);
+    expect(api.mock.history.get).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   test("rejects when the server refuses the report", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
     const api = makeApi();

@@ -124,6 +124,13 @@ export const RECEIVER_STOP_GRACE_MS = 3_000;
 export const RECEIVER_STOP_RECHECK_MS = 5_000;
 
 /**
+ * The latest that check may come, from the stop: Android holds a timer while
+ * the app is away or covered, and by the time it fires the TV left can play
+ * something new.
+ */
+export const RECEIVER_STOP_RECHECK_LATEST_MS = 15_000;
+
+/**
  * The receiver reports progress every ~5 s while playing, so a session that has
  * not checked in across this window is no longer backed by a running receiver.
  * Three missed reports keeps one late request from reading as a dead TV.

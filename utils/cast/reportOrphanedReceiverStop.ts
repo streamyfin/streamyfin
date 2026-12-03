@@ -6,6 +6,7 @@ import {
   RECEIVER_LIVENESS_WINDOW_MS,
   RECEIVER_SESSION_WINDOW_SECONDS,
   RECEIVER_STOP_GRACE_MS,
+  RECEIVER_STOP_RECHECK_LATEST_MS,
   RECEIVER_STOP_RECHECK_MS,
 } from "@/constants/Cast";
 import { getJellyfinHeaders } from "@/utils/customHeaders";
@@ -187,6 +188,7 @@ export const reportOrphanedReceiverStop = async (
 const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
   if (!ended.api.accessToken) return false;
 
+  const since = Date.now();
   const reported = await stopSession(
     ended,
     await findOrphanedReceiverSession(ended),
@@ -195,7 +197,8 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
 
   // Once, whether this stop or the TV's own went first: the report that plays it on can follow either.
   await sleep(RECEIVER_STOP_RECHECK_MS, ended.signal);
-  if (ended.signal?.aborted) return reported;
+  const late = Date.now() - since > RECEIVER_STOP_RECHECK_LATEST_MS;
+  if (ended.signal?.aborted || late) return reported;
   const again = await findPlayingReceiverSession(ended);
   return (await stopSession(ended, again)) || reported;
 };
