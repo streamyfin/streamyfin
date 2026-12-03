@@ -832,6 +832,33 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(startSeconds(0)).toBeCloseTo(30, 0);
   });
 
+  // Until the next progress tick, the position the phone held was the last track's: the TV would start the next one
+  // near its end.
+  test.each([
+    [
+      "moved on by itself",
+      (p: Player) => {
+        mockNative.activeIndex = 2;
+        return p.syncFromTrackPlayer();
+      },
+    ],
+    ["skipped to", (p: Player) => p.next()],
+  ])(
+    "a session that connects as the phone %s the next track starts it from 0",
+    async (_, change) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 1));
+      await run((p) => p.setProgress(200));
+      await run(change);
+
+      await connectCast();
+      await settle();
+
+      expect(playNows()[0].options.startIndex).toBe(2);
+      expect(startSeconds(0)).toBe(0);
+    },
+  );
+
   // Only paused, the phone's player stayed on the lock screen, the notification and the headset buttons, whose Play
   // started the phone alongside the TV, and its session went on reporting under the receiver's.
   test("lets go of the phone's player when the queue moves to the receiver", async () => {

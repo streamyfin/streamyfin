@@ -514,6 +514,8 @@ const withCurrentTrack = (
     ...prev,
     queueIndex: index,
     currentTrack: track,
+    // A skip starts the track from 0, not from where the last one was.
+    progress: 0,
     mediaSource: mediaInfo?.mediaSource ?? null,
     isTranscoding: mediaInfo?.isTranscoding ?? false,
   };
@@ -2612,6 +2614,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         ...prev,
         queueIndex: trackIndex,
         currentTrack: prev.queue[trackIndex],
+        progress: activeTrack.id === prev.currentTrack?.Id ? prev.progress : 0,
       }));
     }
   }, [state.queue]);
