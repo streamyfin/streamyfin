@@ -80,6 +80,18 @@ const browserClosedByUser = async (
   return true;
 };
 
+/**
+ * The server a login link names: streamyfin://login?server=…, or apiUrl, its
+ * older name. A key given twice arrives as a list; the first one counts.
+ */
+const linkedServer = (
+  params: Record<string, string | string[] | undefined>,
+): string | undefined => {
+  const value = params.server ?? params.apiUrl;
+  const first = Array.isArray(value) ? value[0] : value;
+  return first?.trim() || undefined;
+};
+
 export const Login: React.FC = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
@@ -98,15 +110,15 @@ export const Login: React.FC = () => {
   } = useJellyfin();
   const setPendingAccountSave = useSetAtom(pendingAccountSaveAtom);
 
-  const {
-    apiUrl: _apiUrl,
-    username: _username,
-    password: _password,
-  } = params as { apiUrl: string; username: string; password: string };
+  const { username: _username, password: _password } = params as {
+    username: string;
+    password: string;
+  };
+  const linkServer = linkedServer(params);
 
   const [loadingServerCheck, setLoadingServerCheck] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
-  const [serverURL, setServerURL] = useState<string>(_apiUrl || "");
+  const [serverURL, setServerURL] = useState<string>(linkServer ?? "");
   const [serverName, setServerName] = useState<string>("");
   const [credentials, setCredentials] = useState<{
     username: string;
@@ -191,24 +203,13 @@ export const Login: React.FC = () => {
     }
   }, [user]);
 
-  // Handle URL params for server connection
-  useEffect(() => {
-    (async () => {
-      if (_apiUrl) {
-        await setServer({
-          address: _apiUrl,
-        });
-      }
-    })();
-  }, [_apiUrl]);
-
   // Handle auto-login when api is ready and credentials are provided via URL params
   useEffect(() => {
-    if (api?.basePath && _apiUrl && _username && _password) {
+    if (api?.basePath && linkServer && _username && _password) {
       setCredentials({ username: _username, password: _password });
       login(_username, _password);
     }
-  }, [api?.basePath, _apiUrl, _username, _password]);
+  }, [api?.basePath, linkServer, _username, _password]);
 
   useEffect(() => {
     navigation.setOptions({
@@ -319,6 +320,18 @@ export const Login: React.FC = () => {
     },
     [setServer],
   );
+
+  // A login link connects as the Connect button does: the server check adds
+  // the protocol a bare domain lacks and says when nothing answers. Once per
+  // link, so "Change server" afterwards stays where the user put it. A user
+  // already signed in is on their way Home and keeps their server. The field
+  // takes the address too: a link opened while the app runs finds this screen
+  // already on, and the user corrects it there when nothing answered.
+  useEffect(() => {
+    if (!linkServer || user) return;
+    setServerURL(linkServer);
+    handleConnect(linkServer);
+  }, [linkServer]);
 
   // One start at a time, and only the latest counts, as on TV: closing the
   // sheet while a new code is on its way leaves that start behind.
