@@ -49,6 +49,9 @@ jest.mock(
   "@/providers/DownloadProvider",
   () => jest.requireActual("@/test-utils/appProviders").downloadModule,
 );
+jest.mock("@/hooks/useTrailers", () => ({
+  useTrailers: () => ({ trailers: [], playTrailer: () => {} }),
+}));
 jest.mock("@/hooks/useMarkAsPlayed", () => ({
   useMarkAsPlayed: () => () => {},
 }));
