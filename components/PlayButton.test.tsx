@@ -28,14 +28,19 @@ let mockDevice: { deviceId: string; friendlyName: string; modelName?: string } =
   { deviceId: "device-1", friendlyName: "Living Room TV" };
 /** The settings the page reads on its next render. */
 let mockSettings: Record<string, unknown> = { showResumeDialog: false };
+/** The rows of the last sheet shown. */
+let mockSheetOptions: string[] = [];
 // One value for every render, as the real hooks give between two renders
 // where nothing changed: a double rebuilt each time would rebuild every
 // callback that lists it, and hide a dependency missing from the list.
 const mockActionSheet = {
   showActionSheetWithOptions: (
-    _options: unknown,
+    { options }: { options: string[] },
     onSelect: (index?: number) => void,
-  ) => onSelect(mockChoice),
+  ) => {
+    mockSheetOptions = options;
+    onSelect(mockChoice);
+  },
 };
 
 jest.mock("@expo/react-native-action-sheet", () => ({
@@ -296,6 +301,18 @@ describe("Auto settings changed while the item page is open", () => {
     const [, , measuredWith] = mockDetectBitrate.mock.calls[0];
     expect(measuredWith).toMatchObject({ ratio: 0.25 });
   });
+});
+
+// Every row but the brand name goes through t(), or a translated sheet keeps
+// "Device" and "Cancel" in English.
+test("the player sheet translates its rows", async () => {
+  await play(AUTO, "Device");
+
+  expect(mockSheetOptions).toEqual([
+    "Chromecast",
+    "player.device",
+    "common.cancel",
+  ]);
 });
 
 describe("playing on the device from the item page", () => {

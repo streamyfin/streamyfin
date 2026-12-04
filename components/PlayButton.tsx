@@ -127,10 +127,10 @@ export const PlayButton: React.FC<Props> = ({
       ];
       const labels: Record<PlayerChoice, string> = {
         cast: "Chromecast",
-        device: "Device",
+        device: t("player.device"),
         otherApp: t("player.play_in_other_app"),
         chooseApp: t("player.choose_app"),
-        cancel: "Cancel",
+        cancel: t("common.cancel"),
       };
       showActionSheetWithOptions(
         {
