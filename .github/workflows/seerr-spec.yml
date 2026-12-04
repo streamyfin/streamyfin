@@ -125,11 +125,11 @@ jobs:
 
             ## ✅ Checklist
 
-            - [x] I've read the [contribution guidelines](CONTRIBUTING.md)
+            - [x] I've read the [contribution guidelines](https://github.com/streamyfin/streamyfin/blob/develop/CONTRIBUTING.md)
             - [x] Verified that changes behave as expected for all platforms
             - [x] Code passes lint/formatting and type checks (`tsc`/`biome`)
             - [x] No secrets, hardcoded credentials, or private config files are included
-            - [x] I've declared if AI was used to assist with this PR (by uncommenting the line at the bottom, or not)
+            - [x] I've disclosed AI assistance and its scope when applicable
 
             ## 🔍 Testing Instructions
 

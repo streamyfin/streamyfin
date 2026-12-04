@@ -1,123 +1,115 @@
 # Contributing to Streamyfin
 
-Thanks for helping out. Streamyfin ships to phones, tablets, Apple TV and Android TV from
-one codebase, so a change that looks small usually has four places where it can go wrong.
-This guide is about catching that before a reviewer has to.
-
-Questions are welcome on [Discord](https://discord.streamyfin.app). Security issues go
-through the [security policy](https://github.com/streamyfin/streamyfin/security/policy),
-never through a public issue.
+Ask questions and get support on [Discord](https://discord.streamyfin.app). For security
+reports, follow the [security policy](SECURITY.md).
 
 ## Before you start
 
-- Search the [issues](https://github.com/streamyfin/streamyfin/issues) first. If one
-  describes your problem, say so there before opening a PR, and link it later with
-  `Fixes #123`.
-- For anything larger than a bug fix, open an issue or ask on Discord first. A design
-  discussion after the code is written is a discussion nobody enjoys.
-- Translations do not go through pull requests. They are managed on
-  [Crowdin](https://crowdin.com/project/streamyfin). The only file a PR may touch is
-  `translations/en.json`, the source catalogue.
+- Search the [issues](https://github.com/streamyfin/streamyfin/issues) first. Add evidence
+  to an existing bug or react to an existing feature request. For a new report, use the
+  appropriate [issue form](https://github.com/streamyfin/streamyfin/issues/new/choose).
+- For bugs, give steps to reproduce, expected and actual results, device model, OS,
+  Streamyfin and Jellyfin versions, and relevant logs or screenshots. Redact tokens,
+  credentials, usernames and private server URLs before sharing evidence.
+- For feature requests, describe the use case, who would benefit and how.
+- Discuss major changes or new features in a GitHub issue or on Discord before
+  implementation. Either is sufficient. If you discuss the change on Discord,
+  summarize the relevant decisions in the PR.
+- Submit translations through [Crowdin](https://crowdin.com/project/streamyfin).
+  For source UI text, edit only [translations/en.json](translations/en.json).
 
 ## Setup
 
-1. Node `>20`.
-2. [Bun](https://bun.sh). **The project uses bun exclusively.** Do not use npm, yarn or
-   npx: the lockfile is `bun.lock` and CI checks it against `package.json`.
-3. Xcode and/or Android Studio, following the
-   [Expo guides](https://docs.expo.dev/workflow/android-studio-emulator/).
-4. The [Biome](https://biomejs.dev) extension in your editor.
-5. Python 3.11 or later: `bun run test` runs the end-to-end bench's own tests with it.
+Fork the repository and clone your fork. In the clone, add the upstream remote once.
+Fetch it and create your branch from the latest upstream `develop`:
 
 ```bash
-bun i
-bun run prebuild          # bun run prebuild:tv for the TV variant
-bun run ios               # or: bun run android, bun run ios:tv, bun run android:tv
+git remote add upstream https://github.com/streamyfin/streamyfin.git
+git fetch upstream
+git switch -c fix/my-change upstream/develop
 ```
+
+For Expo SDK 58 and lint-staged 17.6.0, we recommend Node 22.22.1 or later on the
+Node 22 line. Use [Bun](https://bun.sh) for dependencies and scripts. Install Python
+3.11 or later for the E2E bench's own tests. Use Xcode on macOS for iOS or Apple TV,
+or Android Studio for Android or Android TV. The [Biome](https://biomejs.dev) editor
+extension shows lint and formatting feedback as you work.
+
+Run `bun install`, then choose a native Expo development build. Both prebuild scripts
+run `expo prebuild --clean`, which regenerates the native directories. Run the matching
+prebuild again when switching between mobile and TV.
+
+| Target | Prebuild | Build and run |
+| --- | --- | --- |
+| Mobile | `bun run prebuild` | `bun run ios` or `bun run android` |
+| TV | `bun run prebuild:tv` | `bun run ios:tv` or `bun run android:tv` |
 
 If an iOS build fails with `missing Metal Toolchain`, run
 `bun run ios:install-metal-toolchain` once.
 
 ## While you work
 
-The conventions live next to the code they govern:
+- For a bug fix, add a regression test that fails on the reported behaviour and passes
+  with the fix. See the [testing conventions](docs/conventions/testing.md).
+- Put shared or tunable values in `constants/` following the
+  [constants conventions](docs/conventions/constants.md).
+- Use `useAppRouter` for navigation so offline mode survives route changes.
+- Ship nonvisual behaviour changes on phone and TV in the same PR. Metro resolves
+  `.tv.tsx` automatically only under `EXPO_TV=1`. Branch on `Platform.isTV` and
+  require the TV file explicitly. See the [TV conventions](docs/conventions/tv.md).
+- Update the [architecture map](CLAUDE.md) in the same PR when adding a tab group,
+  native module, provider or top-level directory.
 
-- [docs/conventions/constants.md](docs/conventions/constants.md): where a value belongs.
-- [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md): the
-  operational checklist for branches, PRs and reviews.
-- [docs/conventions/tv.md](docs/conventions/tv.md): everything specific to Apple TV and
-  Android TV, including the focus rules that are easy to break without noticing.
-- [CLAUDE.md](CLAUDE.md): the architecture map, the provider stack and the patterns to
-  follow. It is written for AI assistants but it is the fastest orientation for a human
-  too.
+## Pull Request Guidelines
 
-Two rules catch most review comments before they are written:
-
-- **Use `useAppRouter`**, not `useRouter` from `expo-router`, so offline mode survives
-  navigation.
-- **Never rely on the `.tv.tsx` suffix resolving on its own.** It only does under
-  `EXPO_TV=1`. Branch on `Platform.isTV` and require the TV file explicitly.
-
-## Before you open a pull request
+Run both checks before opening a PR:
 
 ```bash
 bun run test
+bun run check
 ```
 
-That runs typecheck, unit tests, the end-to-end bench's own tests, lint, format, the i18n
-key check and Expo Doctor. CI runs the same commands as separate jobs and adds
-`bun run check`, the read-only Biome pass, so run that one too if you are unsure. Expo
-Doctor is non-blocking in CI, which means a warning there will not fail your PR, but it is
-still worth reading. Read the output rather than trusting the exit code.
-
-Then make sure the change carries its own proof:
-
-- A bug fix has a test that fails on the reported behaviour and passes with the fix.
-- A new shared or tunable value lives in `constants/`.
-- A behaviour change that is not purely visual reaches phone and TV in the same PR.
-- New UI strings exist in `translations/en.json` and nowhere else.
-- [CLAUDE.md](CLAUDE.md) still matches the code. It is the map everyone reads first, human
-  or assistant, so a new tab group, native module, provider or top-level directory goes in
-  it as part of the same PR.
+`bun run test` runs type checking, unit tests, the E2E bench's own tests, lint,
+formatting, the i18n key check and Expo Doctor. The lint and format steps can rewrite
+your worktree. Inspect the diff afterward. `bun run check` is the read-only Biome check.
+Review Expo Doctor's output even though it is non-blocking in CI.
 
 To have an AI assistant review your branch before you open the PR, ask it to review the
 current branch. The read-only `review-pr` skill in `.claude/skills/review-pr/` drives that
 review, and [AGENTS.md](AGENTS.md) points tools that do not read skills at it.
 
-## Pull requests
-
-- Branch off `develop`.
-- The PR title follows [Conventional Commits](https://www.conventionalcommits.org), for
-  example `fix(player): keep the resume point when exiting`. CI validates it.
-- Fill in every section of the template. Write N/A where a section genuinely does not
-  apply, and tick a checklist box only when it is true. An unticked "verified on all
-  platforms" is useful information; a ticked one that is not true is not.
-- UI changes ship before and after screenshots for iOS and Android. Use a video for
-  anything animated.
-- Testing instructions are numbered steps a reviewer can follow without asking you a
-  question.
-
-### Testing on real devices
-
-A simulator proves the code path runs. It does not prove hardware behaviour: volume
-buttons, the silent switch, background playback, network loss, Chromecast, TV remotes.
-Test those on a device before claiming they work.
-
-For playback and reporting changes, the Jellyfin server log is the ground truth. Run the
-scenario, then read what the server recorded.
+- Push your branch to your fork and open a focused PR against upstream `develop`.
+  Use [Conventional Commits](https://www.conventionalcommits.org) for commits and the
+  PR title, for example `fix(player): keep the resume point when exiting`.
+- Fill in every section of the [PR template](.github/pull_request_template.md).
+  Explain what changed and why, link related issues (`Fixes #123`), and give numbered
+  testing steps with expected results. Write N/A for inapplicable sections and check
+  only items you verified. Redact secrets from the diff, logs, screenshots and recordings.
+- Include before-and-after screenshots for iOS and Android UI changes. Include a
+  recording for animated changes. Test hardware-dependent behaviour such as volume
+  buttons, Chromecast or TV remotes on a physical device. For playback or reporting
+  changes, run the scenario and verify what the Jellyfin server recorded in its logs.
+- The [Jellyfin plugin](https://github.com/streamyfin/jellyfin-plugin-streamyfin)
+  mirrors settings that server admins can set or lock. Adding, removing or renaming
+  a mirrored setting, changing its default or changing its available values triggers
+  a parity check. Review its PR comment. If the plugin needs an update, the PR gets
+  the `🧩 needs plugin PR` label and a maintainer opens the companion PR.
 
 ### If you used AI
 
-Declare it by uncommenting the badge line in the PR template. This is not a stigma, it is
-a review signal. What is not acceptable is AI-generated code that the author has not
-personally tested on the target platforms: those PRs are closed on sight, because
-reviewing them costs more than writing the change would have.
+Uncomment the AI badge near the top of the PR template and describe how you used AI,
+including help with code, documentation, or text in PR discussions and replies. Minor
+autocomplete and keyword suggestions are exempt.
 
-## After you open it
+Personally test any feature or fix you used AI to implement on **all target platforms**.
+Maintainers close untested AI-generated implementations. For documentation-only changes,
+verify the affected material, such as commands or links, and report what you checked.
 
-Wait for CI and for the automated review, and answer both. A red job is something to
-investigate, not something to push past: reproduce it locally, and if it also fails on
-`develop`, say so in the PR so the next person does not repeat the detour.
+## After you open the PR
+
+Follow up on CI and review comments. Reproduce failing checks locally and say in the PR
+if they also fail on `develop`. See the [operational checklist](docs/conventions/contributing-flow.md)
+for branch, testing and review details.
 
 ## License
 

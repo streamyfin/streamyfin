@@ -2,14 +2,17 @@
 Use a conventional commit title for the PR title, 
 for example `feat(auth): add MFA`
 All sections below are required. Write N/A if a section is not applicable.
-If you use AI to help implement this PR, you must declare it below. It's very important that the feature or fix implemented has been tested thoroughly by you personally on all target platforms. Only adding AI generated code without proper testing is not allowed and this PR will be closed immediately.
+Personally test features and fixes you used AI to implement on all target platforms.
+Maintainers close untested AI-generated implementations. For docs-only changes, verify the affected material and report what you checked.
 -->
 
 # 📦 Pull Request
 
 <!-- 
   🤖 AI ASSISTED? 
-  Uncomment the line below if AI was used to assist with this PR:
+  Uncomment the badge below and describe how you used AI in the Description, including
+  assistance with code, documentation, or PR discussions and replies. Minor autocomplete
+  and keyword suggestions are exempt.
 -->
 <!-- 
 [![AI Assisted](https://img.shields.io/badge/AI_Assisted-18181b?style=for-the-badge&logo=openai&logoColor=white)](#) -->
@@ -36,11 +39,11 @@ Before/After, responsive states (if relevant).
 <!--
 Review and check off items as you complete them.
 -->
-- [ ] I’ve read the [contribution guidelines](CONTRIBUTING.md)
+- [ ] I’ve read the [contribution guidelines](https://github.com/streamyfin/streamyfin/blob/develop/CONTRIBUTING.md)
 - [ ] Verified that changes behave as expected for all platforms
 - [ ] Code passes lint/formatting and type checks (`tsc`/`biome`)
 - [ ] No secrets, hardcoded credentials, or private config files are included
-- [ ] I've declared if AI was used to assist with this PR (by uncommenting the line at the bottom, or not)
+- [ ] I've disclosed AI assistance and its scope when applicable
 
 ## 🔍 Testing Instructions
 <!--

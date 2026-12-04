@@ -101,7 +101,7 @@ To access the Streamyfin beta, you need to subscribe to the Member tier (or high
 
 ## 🙌 Contributing
 
-We welcome contributions that improve Streamyfin. Start by forking the repository and submitting a pull request. For major changes or new features, please open an issue first to discuss your ideas and ensure alignment with the project.
+Read the [contribution guide](./CONTRIBUTING.md) for how to report issues, discuss changes, and submit a pull request.
 
 ## 🌍 Translations
 
@@ -112,23 +112,7 @@ You can contribute translations directly on our [Crowdin project page](https://c
 
 ### 👨‍💻 Development Info
 
-1. Use node `>20`
-2. Install dependencies `bun i`
-3. Make sure you have xcode and/or android studio installed. (follow the guides for expo: https://docs.expo.dev/workflow/android-studio-emulator/)
-   - If iOS builds fail with `missing Metal Toolchain` (KSPlayer shaders), run `bun run ios:install-metal-toolchain` once
-4. Install BiomeJS extension in VSCode/Your IDE (https://biomejs.dev/)
-5. Run `bun run prebuild`
-6. Create an expo dev build by running `bun run ios` or `bun run android`. This will open a simulator on your computer and run the app
-
-The project uses bun exclusively: `npm`, `yarn` and `npx` are not supported.
-
-For the TV version suffix the commands with `:tv`.
-
-`bun run prebuild:tv`  
-`bun run ios:tv`  
-`bun run android:tv`
-
-Before opening a pull request, read [CONTRIBUTING.md](./CONTRIBUTING.md) and run `bun run test`.
+Follow the [development setup](./CONTRIBUTING.md#setup) to build and run Streamyfin on mobile or TV.
 
 TV platform integration notes:
 
