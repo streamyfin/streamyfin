@@ -78,6 +78,12 @@ export const TVTrailerButton: React.FC<TVTrailerButtonProps> = ({
     });
   }, [trailers, showOptions, t, isDiscovering]);
 
+  // Another modal taking over (the season list, shuffle's options) cancels a
+  // long press still waiting on discovery, or the list would open over it.
+  useEffect(() => {
+    if (disabled || modalState) pendingChooseRef.current = false;
+  }, [disabled, modalState]);
+
   useEffect(() => {
     if (!isDiscovering && pendingChooseRef.current) {
       pendingChooseRef.current = false;

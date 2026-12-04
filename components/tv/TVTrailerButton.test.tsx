@@ -175,6 +175,50 @@ describe("TVTrailerButton", () => {
     expect(store.get(tvOptionModalAtom)).toBeNull();
   });
 
+  // The season list or shuffle's options can open while the lookup runs;
+  // the trailer list must not open over them once it settles.
+  test("drops a deferred list when another option modal opens", async () => {
+    mockIsDiscovering = true;
+    const { rerender } = await renderButton();
+    await fireEvent(pressable(), "longPress");
+    const shuffle = { title: "shuffle", options: [], onSelect: () => {} };
+    await act(async () => store.set(tvOptionModalAtom, shuffle));
+
+    mockIsDiscovering = false;
+    await act(async () =>
+      rerender(
+        <JotaiProvider store={store}>
+          <TVTrailerButton item={{ Id: "movie-1" }} />
+        </JotaiProvider>,
+      ),
+    );
+    expect(store.get(tvOptionModalAtom)).toBe(shuffle);
+  });
+
+  test("drops a deferred list when the button is disabled", async () => {
+    mockIsDiscovering = true;
+    const { rerender } = await renderButton();
+    await fireEvent(pressable(), "longPress");
+    await act(async () =>
+      rerender(
+        <JotaiProvider store={store}>
+          <TVTrailerButton item={{ Id: "movie-1" }} disabled />
+        </JotaiProvider>,
+      ),
+    );
+
+    mockIsDiscovering = false;
+    await act(async () =>
+      rerender(
+        <JotaiProvider store={store}>
+          <TVTrailerButton item={{ Id: "movie-1" }} />
+        </JotaiProvider>,
+      ),
+    );
+
+    expect(store.get(tvOptionModalAtom)).toBeNull();
+  });
+
   // A player pushed while the list's route is still up is swallowed, so the
   // pick plays once the route has gone.
   test("plays the picked trailer only after the list has closed", async () => {
