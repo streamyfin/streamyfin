@@ -6,7 +6,11 @@ import { Alert } from "react-native";
 import { type ToastAction, toast } from "sonner-native";
 import { QUICK_CONNECT_BROWSER_REOPEN_DELAY_MS } from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
-import { pendingAccountSaveAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  apiAtom,
+  pendingAccountSaveAtom,
+  userAtom,
+} from "@/providers/JellyfinProvider";
 import {
   appStateRemovalCount,
   emitAppState,
@@ -111,6 +115,12 @@ jest.mock("@/providers/GlobalModalProvider", () => ({
 jest.mock("@/utils/jellyfin/checkServer", () => ({
   checkJellyfinServer: jest.fn(),
   ServerTooOldError: class extends Error {},
+}));
+/** The params of the link the login screen was opened with, none by default. */
+let mockLinkParams: Record<string, string | string[]> = {};
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useLocalSearchParams: () => mockLinkParams,
 }));
 const mockOpenBrowser = jest.fn(
   async (_url: string): Promise<{ type: string }> => ({ type: "cancel" }),
@@ -486,5 +496,152 @@ describe("Login with a password", () => {
     await fireEvent.press(screen.getByText("login.login_button"));
 
     expect(mockJellyfin.login).not.toHaveBeenCalled();
+  });
+});
+
+// #2494: an admin sends streamyfin://login?server=… so a new user does not
+// type the address. The link connects as the Connect button does, through the
+// server check, which also adds the protocol a bare domain lacks.
+describe("Login link", () => {
+  const checkServer = jest.requireMock("@/utils/jellyfin/checkServer")
+    .checkJellyfinServer as jest.Mock;
+
+  beforeEach(() => {
+    mockLinkParams = {};
+    checkServer.mockReset();
+    mockJellyfin.setServer.mockClear();
+    mockJellyfin.login.mockClear();
+    getDefaultStore().set(userAtom as never, null as never);
+    getDefaultStore().set(
+      apiAtom as never,
+      { basePath: "https://media.example.com" } as never,
+    );
+  });
+
+  test("connects to the server the link names", async () => {
+    mockLinkParams = { server: "jellyfin.example.com" };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).toHaveBeenCalledWith("jellyfin.example.com", undefined);
+    expect(mockJellyfin.setServer).toHaveBeenCalledWith({
+      address: "https://jellyfin.example.com",
+    });
+  });
+
+  test("takes apiUrl, the older name, the same way", async () => {
+    mockLinkParams = { apiUrl: "jellyfin.example.com/" };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).toHaveBeenCalledWith("jellyfin.example.com", undefined);
+    expect(mockJellyfin.setServer).toHaveBeenCalledWith({
+      address: "https://jellyfin.example.com",
+    });
+  });
+
+  test("prefers server when the link holds both", async () => {
+    mockLinkParams = { server: "new.example.com", apiUrl: "old.example.com" };
+    checkServer.mockResolvedValue({ url: "https://new.example.com", name: "" });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).toHaveBeenCalledTimes(1);
+    expect(checkServer).toHaveBeenCalledWith("new.example.com", undefined);
+  });
+
+  test("says it could not connect, and keeps the server it had", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockLinkParams = { server: "typo.example.com" };
+    checkServer.mockResolvedValue(undefined);
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(alert).toHaveBeenCalledWith(
+      "login.connection_failed",
+      "login.could_not_connect_to_server",
+    );
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  // A link opened while the app runs reaches a screen already on, whose field
+  // started empty. The address goes in it, to correct when nothing answered.
+  test("writes the server of a link that arrives later in the field", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    checkServer.mockResolvedValue(undefined);
+
+    const view = await render(<Login />);
+    mockLinkParams = { server: "typo.example.com" };
+    await act(async () => {
+      await view.rerender(<Login />);
+    });
+
+    expect(screen.getByTestId("login-server-url").props.value).toBe(
+      "typo.example.com",
+    );
+    alert.mockRestore();
+  });
+
+  // The link only onboards: a user who is signed in keeps the server they
+  // are on, the app takes them Home.
+  test("leaves a signed-in user's server alone", async () => {
+    getDefaultStore().set(userAtom as never, { Id: "alice" } as never);
+    mockLinkParams = { server: "jellyfin.example.com" };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).not.toHaveBeenCalled();
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("connects nowhere without a link", async () => {
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).not.toHaveBeenCalled();
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("still signs in with the username and password the link holds", async () => {
+    mockLinkParams = {
+      apiUrl: "jellyfin.example.com",
+      username: "alice",
+      password: "secret",
+    };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(mockJellyfin.login).toHaveBeenCalledWith("alice", "secret");
   });
 });
