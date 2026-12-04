@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // CLAUDE.md is loaded into an assistant's context on every session, so a stale
@@ -31,6 +31,17 @@ const TAB_GROUP = /^\([a-z-]+\)$/;
 
 const missing = (expected: string[], present: string[]) =>
   expected.filter((name) => !present.includes(name));
+
+const exists = (path: string, base = root) => existsSync(join(base, path));
+
+const backtickedTokens = (text: string) =>
+  [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+
+const readParagraphs = (text: string) =>
+  text.split(/\n[ \t]*\n/).filter((block) => block.startsWith("Read:"));
+
+const learnedFacts =
+  claudeMd.split("## Learned facts")[1]?.split("\n## ")[0] ?? "";
 
 describe("CLAUDE.md stays true", () => {
   const modules = directories("modules");
@@ -78,6 +89,18 @@ describe("CLAUDE.md stays true", () => {
     expect(documents.filter((path) => !indexed.includes(path))).toEqual([]);
   });
 
+  // A file with no index line is never found.
+  const indexedFacts = [...learnedFacts.matchAll(/^- `([a-z0-9-]+)`/gm)].map(
+    (match) => match[1],
+  );
+  const factFiles = readdirSync(join(root, ".claude/learned-facts"))
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => name.slice(0, -".md".length));
+
+  test("every learned fact is indexed", () => {
+    expect(missing(factFiles, indexedFacts)).toEqual([]);
+  });
+
   test("every convention document referenced exists", () => {
     const links = [...claudeMd.matchAll(/\]\((docs\/[^)]+\.md)\)/g)].map(
       (match) => match[1],
@@ -91,5 +114,108 @@ describe("CLAUDE.md stays true", () => {
       }
     });
     expect(broken).toEqual([]);
+  });
+});
+
+describe("the review-pr skill stays true", () => {
+  // Assistants read this skill on every review; a stale reference sends them to
+  // a file that is gone.
+  const skillDir = join(root, ".claude/skills/review-pr");
+  const skillMd = readFileSync(join(skillDir, "SKILL.md"), "utf8");
+  const lensesMd = readFileSync(join(skillDir, "references/lenses.md"), "utf8");
+
+  test("every path and learned fact a lens reads exists", () => {
+    const lenses = lensesMd.match(/^## /gm) ?? [];
+    const paragraphs = readParagraphs(lensesMd);
+    expect(lenses.length).toBeGreaterThan(0);
+    expect(paragraphs.length).toBe(lenses.length);
+    const tokens = paragraphs.flatMap(backtickedTokens);
+    expect(tokens.length).toBeGreaterThan(0);
+    const broken = tokens.filter((token) =>
+      token.includes("/") || token.includes(".")
+        ? !exists(token)
+        : !exists(`.claude/learned-facts/${token}.md`),
+    );
+    expect(broken).toEqual([]);
+  });
+
+  test("every learned-facts section a lens names is in CLAUDE.md", () => {
+    const sections = lensesMd
+      .split("\n")
+      .filter((line) => line.startsWith("Sections:"))
+      .flatMap((line) =>
+        line
+          .slice("Sections:".length)
+          .split(",")
+          .map((name) => name.trim())
+          .filter((name) => name.length > 0),
+      );
+    expect(sections.length).toBeGreaterThan(0);
+    const present = learnedFacts
+      .split("\n")
+      .filter((line) => line.endsWith(":"))
+      .map((line) => line.slice(0, -1));
+    expect(present.length).toBeGreaterThan(0);
+    expect(missing(sections, present)).toEqual([]);
+  });
+
+  test("every repo path SKILL.md names exists", () => {
+    const prose = skillMd.replace(/```[\s\S]*?```/g, "");
+    const repoFile = /\.(md|ts|tsx|js|jsx|json|lock|ya?ml|patch|txt)$/;
+    const prefixes = [
+      "docs/",
+      "scripts/",
+      ".github/",
+      ".claude/",
+      "translations/",
+      "references/",
+      "patches/",
+    ];
+    const paths = backtickedTokens(prose)
+      .filter(
+        (token) =>
+          !token.includes("<") &&
+          !token.includes("*") &&
+          !token.includes(" ") &&
+          !token.includes("://"),
+      )
+      .filter(
+        (token) =>
+          token.endsWith("/") ||
+          repoFile.test(token) ||
+          prefixes.some((prefix) => token.startsWith(prefix)),
+      )
+      .map((token) => token.replace(/\/$/, ""));
+    expect(paths.length).toBeGreaterThan(0);
+    const broken = paths.filter((path) =>
+      path.startsWith("references/") ? !exists(path, skillDir) : !exists(path),
+    );
+    expect(broken).toEqual([]);
+  });
+
+  test("every script SKILL.md runs exists", () => {
+    const scriptNames = [...skillMd.matchAll(/bun run ([\w:-]+)/g)].map(
+      (match) => match[1],
+    );
+    expect(scriptNames.length).toBeGreaterThan(0);
+    const packageJson = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf8"),
+    ) as { scripts: Record<string, string> };
+    expect(missing(scriptNames, Object.keys(packageJson.scripts))).toEqual([]);
+
+    const scriptPaths = [...skillMd.matchAll(/bun (scripts\/[\w./-]+)/g)].map(
+      (match) => match[1],
+    );
+    expect(scriptPaths.length).toBeGreaterThan(0);
+    expect(scriptPaths.filter((path) => !exists(path))).toEqual([]);
+  });
+
+  test("AGENTS.md links resolve", () => {
+    const agentsMd = readFileSync(join(root, "AGENTS.md"), "utf8");
+    const links = [...agentsMd.matchAll(/\]\(([^)]+)\)/g)].map(
+      (match) => match[1],
+    );
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.filter((path) => !exists(path))).toEqual([]);
   });
 });

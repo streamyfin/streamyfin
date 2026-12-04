@@ -41,7 +41,8 @@ Then check the change itself:
 - [CLAUDE.md](../../CLAUDE.md) still describes the code after your change. A new tab
   group, native module, provider or top-level directory belongs in it, and so does an SDK
   bump that dates the stack section. `CLAUDE.test.ts` only covers native modules, tab
-  groups and the convention index; providers, directories and SDK bumps are on you.
+  groups, the convention index, the learned-facts index and the `review-pr` skill
+  references; providers, directories and SDK bumps are on you.
 
 ## Writing the description
 

@@ -80,6 +80,10 @@ Then make sure the change carries its own proof:
   or assistant, so a new tab group, native module, provider or top-level directory goes in
   it as part of the same PR.
 
+To have an AI assistant review your branch before you open the PR, ask it to review the
+current branch. The read-only `review-pr` skill in `.claude/skills/review-pr/` drives that
+review, and [AGENTS.md](AGENTS.md) points tools that do not read skills at it.
+
 ## Pull requests
 
 - Branch off `develop`.

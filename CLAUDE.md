@@ -22,8 +22,10 @@ adds something worth knowing, update it in the same PR. The triggers:
   line in the index
 
 `CLAUDE.test.ts` pins the native module list, the tab groups and the convention index in
-both directions, so drift in those fails the suite instead of surviving for months.
-Everything else depends on you noticing.
+both directions, so drift in those fails the suite instead of surviving for months. It
+also checks that every learned-fact file is indexed, and pins the paths, learned facts and
+scripts that the `review-pr` skill in `.claude/skills/` names. Everything else depends on
+you noticing.
 
 ## Conventions
 
