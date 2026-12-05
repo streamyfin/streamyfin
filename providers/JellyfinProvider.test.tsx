@@ -794,6 +794,58 @@ describe("JellyfinProvider account switch", () => {
     },
   );
 
+  // The first pick can come back first from the wait and go in, the later
+  // one then replaces it: the token a password just got must end as well.
+  it("ends the session of an account picked first that went in during the wait", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    await saveAccount({
+      token: OTHER_TOKEN,
+      userId: OTHER_USER.Id,
+      username: OTHER_USER.Name,
+      securityType: "password",
+    });
+    await saveAccount({
+      token: THIRD_TOKEN,
+      userId: THIRD_USER.Id,
+      username: THIRD_USER.Name,
+    });
+    server
+      .onGet(`${SERVER}/Users/Me`)
+      .reply((config) => [
+        200,
+        tokenOf(config) === THIRD_TOKEN ? THIRD_USER : USER,
+      ]);
+    const password = held<[number, unknown]>([
+      200,
+      { AccessToken: FRESH_TOKEN, User: OTHER_USER },
+    ]);
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(() => password.answered);
+    // Each end of the session left answered on its own, so the first pick,
+    // whose end is filed last, comes back from the wait first.
+    const ends = [held<[number]>([204]), held<[number]>([204])];
+    let filed = 0;
+    server
+      .onPost(`${SERVER}/Sessions/Logout`)
+      .reply(() => (filed < ends.length ? ends[filed++].answered : [204]));
+
+    const first = provider.loginWithPassword(SERVER, OTHER_USER.Name, "secret");
+    await waitFor(() => expect(requests(byPassword)).toHaveLength(1));
+    const second = provider.loginWithSavedCredential(SERVER, THIRD_USER.Id);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    password.answer();
+    await waitFor(() => expect(sessionEnds()).toHaveLength(2));
+    ends[0].answer();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    ends[1].answer();
+    await act(() => Promise.all([first, second]));
+    await act(() => sessionEndsSettled(SERVER));
+
+    expect(storage.getString("token")).toBe(THIRD_TOKEN);
+    expect(sessionEnds().map(tokenOf)).toContain(FRESH_TOKEN);
+  });
+
   // The later pick can be in before the first one's token is even checked:
   // the session the first one would leave is then the one the user wants.
   it("leaves alone the account picked after it when that one is already in", async () => {

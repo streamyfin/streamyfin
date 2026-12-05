@@ -747,35 +747,49 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
    * next account goes live: the server ends every session of the device with
    * it, and would cut the next account's connection once it is open.
    *
+   * Then puts the next account live through `goLive`, in the same step as the
+   * last check: two switches back from the wait together would otherwise each
+   * check before the other is live.
+   *
    * False when a sign-out or an account picked after this one went through
    * during that wait: the switch stops there, or it would undo it.
    */
-  const endSessionLeftFor = useCallback(
+  const switchSessionTo = useCallback(
     async (
       serverUrl: string,
       nextToken: string,
       change: number,
+      goLive: () => void,
     ): Promise<boolean> => {
-      // Before the end as well: the session it would leave can already be
-      // the one the user picked after this one.
-      if (accountChangeInRef.current > change) return false;
-      const current = store.get(apiAtom);
-      const token = current?.accessToken;
-      if (jellyfin && current && token && token !== nextToken) {
-        leftTokensRef.current.add(token);
-        endSessionOnServerAfter(Promise.resolve(), {
-          jellyfin,
-          serverUrl: current.basePath,
-          token,
-          userId: store.get(userAtom)?.Id,
-        });
+      for (;;) {
+        // Before the end as well: the session it would leave can already be
+        // the one the user picked after this one.
+        if (accountChangeInRef.current > change) return false;
+        const current = store.get(apiAtom);
+        const token = current?.accessToken;
+        if (jellyfin && current && token && token !== nextToken) {
+          leftTokensRef.current.add(token);
+          endSessionOnServerAfter(Promise.resolve(), {
+            jellyfin,
+            serverUrl: current.basePath,
+            token,
+            userId: store.get(userAtom)?.Id,
+          });
+        }
+        // With no session to leave as well: an end filed while the sign-in
+        // checked its token, a removed account's, would cut the one it opens.
+        await sessionEndsSettled(serverUrl);
+        if (accountChangeInRef.current > change) return false;
+        // An account picked before this one went in during the wait: this
+        // one replaces it, so that session ends too, first.
+        const live = store.get(apiAtom)?.accessToken;
+        if (live && live !== nextToken && !leftTokensRef.current.has(live)) {
+          continue;
+        }
+        accountChangeInRef.current = change;
+        goLive();
+        return true;
       }
-      // With no session to leave as well: an end filed while the sign-in
-      // checked its token, a removed account's, would cut the one it opens.
-      await sessionEndsSettled(serverUrl);
-      if (accountChangeInRef.current > change) return false;
-      accountChangeInRef.current = change;
-      return true;
     },
     [jellyfin],
   );
@@ -831,35 +845,39 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       try {
         const response = await getUserApi(apiInstance).getCurrentUser();
 
-        // Given way to a sign-out or a later pick: its saved token stays.
-        if (!(await endSessionLeftFor(serverUrl, credential.token, change))) {
-          return;
-        }
+        const wentLive = await switchSessionTo(
+          serverUrl,
+          credential.token,
+          change,
+          () => {
+            // Clear React Query cache to prevent data from previous account lingering
+            queryClient.clear();
+            storage.remove("REACT_QUERY_OFFLINE_CACHE");
+            // Nor what it signs in with: its plugin keys and Seerr address. Its
+            // other plugin settings stay until the refresh below replaces them in
+            // one write: cleared now, a tab they turn on would go and come back,
+            // which takes the app down on Apple TV.
+            forgetPluginSignIns();
+            // Nor its Seerr session, as a sign-out does. Not awaited: what it
+            // clears is gone before it returns, and waiting would let a sign-in of
+            // the previous account finish while it is still the one signed in, and
+            // hand its session over again.
+            clearAllSeerrData().catch((e) =>
+              writeErrorLog(
+                `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
+              ),
+            );
 
-        // Clear React Query cache to prevent data from previous account lingering
-        queryClient.clear();
-        storage.remove("REACT_QUERY_OFFLINE_CACHE");
-        // Nor what it signs in with: its plugin keys and Seerr address. Its
-        // other plugin settings stay until the refresh below replaces them in
-        // one write: cleared now, a tab they turn on would go and come back,
-        // which takes the app down on Apple TV.
-        forgetPluginSignIns();
-        // Nor its Seerr session, as a sign-out does. Not awaited: what it
-        // clears is gone before it returns, and waiting would let a sign-in of
-        // the previous account finish while it is still the one signed in, and
-        // hand its session over again.
-        clearAllSeerrData().catch((e) =>
-          writeErrorLog(
-            `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
-          ),
+            // Token is valid, update state
+            setApi(apiInstance);
+            setUser(response.data);
+            storage.set("serverUrl", serverUrl);
+            storage.set("token", credential.token);
+            storage.set("user", JSON.stringify(response.data));
+          },
         );
-
-        // Token is valid, update state
-        setApi(apiInstance);
-        setUser(response.data);
-        storage.set("serverUrl", serverUrl);
-        storage.set("token", credential.token);
-        storage.set("user", JSON.stringify(response.data));
+        // Given way to a sign-out or a later pick: its saved token stays.
+        if (!wentLive) return;
 
         // Update account info (in case user changed their avatar)
         if (response.data.PrimaryImageTag !== credential.primaryImageTag) {
@@ -960,49 +978,44 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         });
 
       if (auth.data.AccessToken && auth.data.User) {
-        if (
-          !(await endSessionLeftFor(serverUrl, auth.data.AccessToken, change))
-        ) {
+        const token = auth.data.AccessToken;
+        const user = auth.data.User;
+        const wentLive = await switchSessionTo(serverUrl, token, change, () => {
+          // Clear React Query cache to prevent data from previous account lingering
+          queryClient.clear();
+          storage.remove("REACT_QUERY_OFFLINE_CACHE");
+          // Nor what it signs in with: its plugin keys and Seerr address. Its
+          // other plugin settings stay until the refresh below replaces them in
+          // one write: cleared now, a tab they turn on would go and come back,
+          // which takes the app down on Apple TV.
+          forgetPluginSignIns();
+          // Nor its Seerr session, as a sign-out does. Not awaited: what it
+          // clears is gone before it returns, and waiting would let a sign-in of
+          // the previous account finish while it is still the one signed in, and
+          // hand its session over again.
+          clearAllSeerrData().catch((e) =>
+            writeErrorLog(
+              `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
+            ),
+          );
+
+          setUser(user);
+          storage.set("user", JSON.stringify(user));
+          setApi(createApiWithCustomHeaders(jellyfin, serverUrl, token));
+          storage.set("serverUrl", serverUrl);
+          storage.set("token", token);
+        });
+        if (!wentLive) {
           // The token the password just got would otherwise stay valid,
           // with nothing left to sign out of it.
           endSessionOnServerAfter(Promise.resolve(), {
             jellyfin,
             serverUrl,
-            token: auth.data.AccessToken,
-            userId: auth.data.User.Id,
+            token,
+            userId: user.Id,
           });
           return;
         }
-
-        // Clear React Query cache to prevent data from previous account lingering
-        queryClient.clear();
-        storage.remove("REACT_QUERY_OFFLINE_CACHE");
-        // Nor what it signs in with: its plugin keys and Seerr address. Its
-        // other plugin settings stay until the refresh below replaces them in
-        // one write: cleared now, a tab they turn on would go and come back,
-        // which takes the app down on Apple TV.
-        forgetPluginSignIns();
-        // Nor its Seerr session, as a sign-out does. Not awaited: what it
-        // clears is gone before it returns, and waiting would let a sign-in of
-        // the previous account finish while it is still the one signed in, and
-        // hand its session over again.
-        clearAllSeerrData().catch((e) =>
-          writeErrorLog(
-            `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
-          ),
-        );
-
-        setUser(auth.data.User);
-        storage.set("user", JSON.stringify(auth.data.User));
-        setApi(
-          createApiWithCustomHeaders(
-            jellyfin,
-            serverUrl,
-            auth.data.AccessToken,
-          ),
-        );
-        storage.set("serverUrl", serverUrl);
-        storage.set("token", auth.data.AccessToken);
 
         // Update the saved credential with new token and image tag
         await updateAccountToken(
