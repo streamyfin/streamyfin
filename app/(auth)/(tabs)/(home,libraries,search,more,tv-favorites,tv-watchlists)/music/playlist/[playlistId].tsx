@@ -7,13 +7,22 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { HeaderButton } from "@/components/common/HeaderButton";
+import { OutputButton } from "@/components/cast/OutputButton";
+import {
+  HeaderButton,
+  HeaderButtonGroup,
+} from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
-import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
@@ -25,7 +34,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 const ARTWORK_SIZE = 120;
@@ -101,15 +110,18 @@ export default function PlaylistDetailScreen() {
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
       headerRight: () => (
-        <HeaderButton onPress={() => setPlaylistOptionsOpen(true)}>
-          <HeaderIcon name='more' />
-        </HeaderButton>
+        <HeaderButtonGroup>
+          {!Platform.isTV && <OutputButton />}
+          <HeaderButton onPress={() => setPlaylistOptionsOpen(true)}>
+            <HeaderIcon name='more' />
+          </HeaderButton>
+        </HeaderButtonGroup>
       ),
     });
   }, [playlist?.Name, navigation]);
 
   const imageUrl = useMemo(
-    () => (playlist ? getPrimaryImageUrl({ api, item: playlist }) : null),
+    () => getItemImageUrl(api, playlist, "primary", { width: ARTWORK_SIZE }),
     [api, playlist],
   );
 
@@ -211,7 +223,7 @@ export default function PlaylistDetailScreen() {
             }}
           >
             {imageUrl ? (
-              <Image
+              <ArtworkImage
                 source={{ uri: imageUrl }}
                 style={{ width: "100%", height: "100%" }}
                 contentFit='cover'

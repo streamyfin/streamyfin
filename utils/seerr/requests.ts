@@ -76,6 +76,11 @@ export const canRequestForOthers = (permissions: number): boolean =>
     permissions,
   );
 
+export const canRequestTv = (permissions: number): boolean =>
+  hasPermission([Permission.REQUEST, Permission.REQUEST_TV], permissions, {
+    type: "or",
+  });
+
 /**
  * Whether a series offers Seerr's "Request more" (RequestButton): Seerr knows
  * it and has not blocklisted it, the user may request series, and a season it
@@ -97,11 +102,7 @@ export const canRequestMore = (
   ) {
     return false;
   }
-  if (
-    !hasPermission([Permission.REQUEST, Permission.REQUEST_TV], permissions, {
-      type: "or",
-    })
-  ) {
+  if (!canRequestTv(permissions)) {
     return false;
   }
   return unrequestedSeasons(series, { specials }).length > 0;
