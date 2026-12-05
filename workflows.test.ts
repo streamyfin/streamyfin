@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { runInNewContext } from "node:vm";
 import ignore from "ignore";
 
 // The CI workflows name modules, paths and commands by hand, and nothing fails
@@ -46,6 +47,22 @@ const listUnder = (text: string, key: string) => {
   return items;
 };
 
+/**
+ * The `runs-on:` value of a top-level job, read inside that job only: from
+ * its `  <job>:` line to the next job.
+ */
+const runnerOf = (workflow: string, job: string) => {
+  const lines = workflow.split("\n");
+  const start = lines.findIndex((line) => line.trimEnd() === `  ${job}:`);
+  if (start < 0) return undefined;
+  for (const line of lines.slice(start + 1)) {
+    if (/^ {2}[\w-]+:\s*$/.test(line)) break;
+    const runner = line.match(/^ {4}runs-on:\s*(.+?)\s*$/);
+    if (runner) return runner[1];
+  }
+  return undefined;
+};
+
 describe("native-tests.yml", () => {
   // Gradle runs the tasks the command names and no others, so a module left
   // out passes CI whatever a pull request breaks in it. The first version ran
@@ -76,11 +93,24 @@ describe("native-tests.yml", () => {
   });
 
   // The standalone Swift checks (scripts/ios/test-*.sh) need swiftc, so only
-  // a macOS runner can run them; the runner script picks up every check, a new
-  // one included.
-  test("runs every standalone Swift check on macOS", () => {
+  // a macOS runner can run them: the one every build-ios-* job in
+  // build-apps.yml uses, so a runner bump there fails here until the checks
+  // follow. The runner script picks up every check, a new one included.
+  test("runs every standalone Swift check on the iOS build runner", () => {
     const workflow = withoutComments(readWorkflow("native-tests.yml"));
-    expect(workflow).toMatch(/runs-on: macos-/);
+    const builds = withoutComments(readWorkflow("build-apps.yml"));
+    const iosBuildRunners = [
+      ...new Set(
+        [...builds.matchAll(/^ {2}(build-ios-[\w-]+):\s*$/gm)].map((match) =>
+          runnerOf(builds, match[1]),
+        ),
+      ),
+    ];
+    // One runner for every iOS and tvOS build; more than one means they
+    // drifted apart.
+    expect(iosBuildRunners).toHaveLength(1);
+    expect(iosBuildRunners[0]).toBeDefined();
+    expect(runnerOf(workflow, "ios-checks")).toBe(iosBuildRunners[0]);
     expect(workflow).toContain("bash scripts/ios/run-native-checks.sh");
   });
 
@@ -232,8 +262,9 @@ const matches = (rule: string, file: string) => {
 const GLOB_SYNTAX = /[()[\]{}?!+@]/;
 
 // Free disk space, dependencies, prebuild and the APK build: about 28 minutes
-// in the first runs of the workflow.
-const MINUTES_BEFORE_THE_EMULATOR = 30;
+// in the first runs of the workflow, and the throwaway server for the sheet
+// flow, about 3 more.
+const MINUTES_BEFORE_THE_EMULATOR = 33;
 
 describe("e2e-tier1-android.yml", () => {
   const workflow = readWorkflow("e2e-tier1-android.yml");
@@ -279,14 +310,21 @@ describe("e2e-tier1-android.yml", () => {
       ).toEqual([]);
     });
 
-    test("covers the screen the smoke flow drives", () => {
-      // The smoke flow finds the server screen by its test ids: a change to
-      // that screen would otherwise skip the flow that depends on it.
-      const flow = readFileSync(
-        join(root, "e2e/suites/cast/flows/smoke-launch.yml"),
-        "utf8",
-      );
-      const ids = [...flow.matchAll(/id: "([^"]+)"/g)].map((match) => match[1]);
+    test("covers the screens the flows drive", () => {
+      // The flows find their screens by test ids: a change to one of those
+      // screens would otherwise skip the flows that depend on it.
+      const flows = join(root, "e2e/suites/cast/flows");
+      const ids = readdirSync(flows)
+        .filter((name) => name.endsWith(".yml"))
+        .flatMap((name) => [
+          ...readFileSync(join(flows, name), "utf8").matchAll(/id: "([^"]+)"/g),
+        ])
+        .map((match) => match[1]);
+      // A non-empty list here names ids no screen has: a typo, or a test id
+      // the flow needs and the screen lost.
+      expect(
+        ids.filter((id) => screensDrivenBy([id], files).length === 0),
+      ).toEqual([]);
       const screens = screensDrivenBy(ids, files);
       expect(screens).not.toEqual([]);
       expect(
@@ -310,7 +348,7 @@ describe("e2e-tier1-android.yml", () => {
     test.each([
       [
         "the library",
-        "components/Chromecast.tsx",
+        "components/cast/OutputButton.tsx",
         'import { CastButton } from "react-native-google-cast";',
       ],
       [
@@ -325,8 +363,8 @@ describe("e2e-tier1-android.yml", () => {
       ],
       [
         "the module's cast API",
-        "components/Chromecast.tsx",
-        'import { CastButton } from "@/modules/mpv-player/src/cast";',
+        "components/cast/OutputButton.tsx",
+        'import { presentOutputPicker } from "@/modules/mpv-player/src/cast";',
       ],
       [
         "the module's cast API from inside the module",
@@ -368,11 +406,12 @@ describe("e2e-tier1-android.yml", () => {
         // it; maestro.py stops it and fails the attempt, and the runner then
         // shuts the emulator down before the retry boots one.
         expect(step).not.toMatch(/\bmaestro\s+test\b/);
-        const flowSeconds = Number(
-          step.match(/e2e\/bench\/maestro\.py .*--timeout[ =](\d+)/)?.[1],
-        );
+        const flowSeconds = [
+          ...step.matchAll(/e2e\/bench\/maestro\.py .*--timeout[ =](\d+)/g),
+        ].reduce((sum, match) => sum + Number(match[1]), 0);
+        expect(flowSeconds).toBeGreaterThan(0);
         // The step's own bound, which covers the boot and the install too,
-        // comes after it.
+        // comes after all of its flows.
         expect(flowSeconds).toBeLessThan(minutes(step) * 60);
       },
     );
@@ -389,31 +428,33 @@ describe("e2e-tier1-android.yml", () => {
   });
 });
 
-describe.each(["native-tests.yml", "e2e-tier1-android.yml"])(
-  "%s checkouts",
-  (name) => {
-    // Every job installs and builds the pull request's own code after its
-    // checkout, which would otherwise leave a usable token in .git/config, as
-    // build-apps.yml already avoids.
-    const checkouts = withoutComments(readWorkflow(name))
-      .split(/\n(?=[ \t]*- (?:name|uses): )/)
-      .filter((step) => /uses: actions\/checkout@/.test(step));
+describe.each([
+  "native-tests.yml",
+  "e2e-tier1-android.yml",
+  "perf.yml",
+  "perf-comment.yml",
+])("%s checkouts", (name) => {
+  // Every job installs and builds the pull request's own code after its
+  // checkout, which would otherwise leave a usable token in .git/config, as
+  // build-apps.yml already avoids.
+  const checkouts = withoutComments(readWorkflow(name))
+    .split(/\n(?=[ \t]*- (?:name|uses): )/)
+    .filter((step) => /uses: actions\/checkout@/.test(step));
 
-    test("none keeps the token after the checkout", () => {
-      expect(checkouts).not.toEqual([]);
-      expect(
-        checkouts.filter((step) => !/persist-credentials: false\b/.test(step)),
-      ).toEqual([]);
-    });
-  },
-);
+  test("none keeps the token after the checkout", () => {
+    expect(checkouts).not.toEqual([]);
+    expect(
+      checkouts.filter((step) => !/persist-credentials: false\b/.test(step)),
+    ).toEqual([]);
+  });
+});
 
-/** The script of the step named `name`, as bash is given it. */
-const runOf = (text: string, name: string) => {
+/** The script of the step named `name`, as bash (`run`) or github-script (`script`) is given it. */
+const runOf = (text: string, name: string, key: "run" | "script" = "run") => {
   const lines = text.split("\n");
   const step = lines.findIndex((line) => line.trim() === `- name: ${name}`);
   const run = lines.findIndex(
-    (line, i) => i > step && /^\s*run: \|$/.test(line),
+    (line, i) => i > step && line.trim() === `${key}: |`,
   );
   const indent = lines[run].search(/\S/);
   const body: string[] = [];
@@ -434,7 +475,7 @@ describe.each([
     "📂 Unpack the report",
     ["pr-number", "report.json"],
   ],
-  ["perf-comment.yml", "📂 Unpack results", ["comment.md", "pr-number"]],
+  ["perf-comment.yml", "📂 Unpack results", ["output.json", "pr-number"]],
 ])("%s", (name, step, files) => {
   const script = runOf(readWorkflow(name), step);
 
@@ -497,6 +538,244 @@ describe.each([
       expect(asked).toBe("");
     },
   );
+});
+
+describe("perf.yml", () => {
+  const workflow = withoutComments(readWorkflow("perf.yml"));
+
+  test("triggers on native modules, i18n initialization, and dependency patches", () => {
+    const paths = listUnder(readWorkflow("perf.yml"), "paths");
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "modules/**",
+        "i18n*",
+        "jest.perf.config.js",
+        "patches/**/*.patch",
+      ]),
+    );
+  });
+
+  test("supports manual check_stability dispatch running perf:stability", () => {
+    expect(workflow).toMatch(
+      /workflow_dispatch:\s*\n\s+inputs:\s*\n\s+check_stability:[\s\S]*?type:\s*boolean[\s\S]*?default:\s*false/,
+    );
+    expect(workflow).toContain("bun run perf:stability");
+  });
+
+  test("uploads raw output.json and pr-number instead of pre-rendered markdown", () => {
+    expect(workflow).toContain(".reassure/output.json");
+    expect(workflow).toContain(".reassure/pr-number");
+    expect(workflow).not.toContain(".reassure/comment.md");
+    expect(workflow).not.toContain("scripts/reassure-report.ts");
+  });
+});
+
+describe("perf-comment.yml contract", () => {
+  const workflow = withoutComments(readWorkflow("perf-comment.yml"));
+
+  test("serializes runs per PR branch with a max concurrency queue", () => {
+    expect(workflow).toMatch(
+      /concurrency:\s*\n\s+group:\s*perf-comment-\$\{\{\s*github\.event\.workflow_run\.head_repository\.full_name\s*\}\}-\$\{\{\s*github\.event\.workflow_run\.head_branch\s*\}\}\s*\n\s+cancel-in-progress:\s*false\s*\n\s+queue:\s*max/,
+    );
+  });
+
+  test("runs on success and failure, reading artifacts only after a success", () => {
+    expect(workflow).toContain(
+      "github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')",
+    );
+    for (const name of ["📥 Download results", "📂 Unpack results"]) {
+      expect(workflow).toMatch(
+        new RegExp(
+          `- name: ${name}\\n(?:\\s+(?:id|if):[^\\n]+\\n)*\\s+if: github\\.event\\.workflow_run\\.conclusion == 'success'`,
+        ),
+      );
+    }
+    expect(workflow).toMatch(/- name: 🔎 Check results\n\s+id: check\n/);
+  });
+
+  test("sparse-checkouts only scripts/reassure-report.ts from the default branch into trusted", () => {
+    expect(workflow).toMatch(
+      /ref:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/,
+    );
+    expect(workflow).toContain("path: trusted");
+    expect(workflow).toContain("sparse-checkout: scripts/reassure-report.ts");
+    expect(workflow).toContain("sparse-checkout-cone-mode: false");
+    expect(workflow).toContain("persist-credentials: false");
+  });
+
+  test("renders success and failure comments with the head SHA and workflow run URL", () => {
+    expect(workflow).toContain(
+      `HEAD_SHA: \${{ github.event.workflow_run.head_sha }}`,
+    );
+    expect(workflow).toContain(
+      `CONCLUSION: \${{ github.event.workflow_run.conclusion }}`,
+    );
+    expect(workflow).toContain(
+      'bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"',
+    );
+    expect(workflow).toContain(
+      'bun trusted/scripts/reassure-report.ts --failed rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"',
+    );
+  });
+
+  describe("resolving the PR of a failed run", () => {
+    const script = runOf(
+      readWorkflow("perf-comment.yml"),
+      "🔎 Check results",
+      "script",
+    );
+    const headSha = "0123456789abcdef0123456789abcdef01234567";
+
+    const resolve = async ({
+      pullRequests = [],
+      listed = [],
+      measuredSha = headSha,
+    }: {
+      pullRequests?: { number: number }[];
+      listed?: { number: number }[];
+      measuredSha?: string;
+    }) => {
+      const list = jest.fn().mockResolvedValue({ data: listed });
+      const get = jest.fn().mockResolvedValue({
+        data: { head: { sha: measuredSha } },
+      });
+      const setOutput = jest.fn();
+      const notice = jest.fn();
+      await runInNewContext(`(async () => {\n${script}\n})()`, {
+        github: { rest: { pulls: { list, get } } },
+        context: {
+          repo: { owner: "streamyfin", repo: "streamyfin" },
+          payload: {
+            workflow_run: {
+              conclusion: "failure",
+              pull_requests: pullRequests,
+              head_repository: { owner: { login: "fork-owner" } },
+              head_branch: "feature",
+              head_sha: headSha,
+            },
+          },
+        },
+        core: { setOutput, notice },
+      });
+      return { list, get, setOutput, notice };
+    };
+
+    it("uses the pull request number the workflow run carries", async () => {
+      const { list, get, setOutput } = await resolve({
+        pullRequests: [{ number: 42 }],
+      });
+      expect(list).not.toHaveBeenCalled();
+      expect(get).toHaveBeenCalledWith({
+        owner: "streamyfin",
+        repo: "streamyfin",
+        pull_number: 42,
+      });
+      expect(setOutput).toHaveBeenCalledWith("number", 42);
+    });
+
+    it("finds a fork pull request by its head owner and branch", async () => {
+      const { list, setOutput } = await resolve({ listed: [{ number: 43 }] });
+      expect(list).toHaveBeenCalledWith({
+        owner: "streamyfin",
+        repo: "streamyfin",
+        state: "open",
+        head: "fork-owner:feature",
+      });
+      expect(setOutput).toHaveBeenCalledWith("number", 43);
+    });
+
+    it("does not comment when the pull request head has moved on", async () => {
+      const { setOutput, notice } = await resolve({
+        pullRequests: [{ number: 42 }],
+        measuredSha: "abcdef0123456789abcdef0123456789abcdef01",
+      });
+      expect(setOutput).not.toHaveBeenCalled();
+      expect(notice).toHaveBeenCalledWith(
+        "PR #42 is no longer at the commit this run measured.",
+      );
+    });
+  });
+
+  test("exits cleanly with a notice when the PR head commit has moved on", () => {
+    expect(workflow).toMatch(
+      /if\s*\(pr\.head\.sha\s*!==\s*context\.payload\.workflow_run\.head_sha\)\s*\{\s*\n\s*core\.notice\(/,
+    );
+  });
+
+  describe("adopting a legacy report", () => {
+    const legacy = {
+      id: 1,
+      user: { login: "github-actions[bot]" },
+      body: "<!-- reassure-performance -->\nOld report",
+    };
+    const current = {
+      ...legacy,
+      id: 2,
+      body: "New report\n<!-- Sticky Pull Request Commentreassure-performance -->",
+    };
+    const human = { ...legacy, id: 3, user: { login: "contributor" } };
+    const adopt = async (comments: (typeof legacy)[]) => {
+      const listComments = jest.fn();
+      const paginate = jest.fn().mockResolvedValue(comments);
+      const updateComment = jest.fn();
+      const script = runOf(
+        readWorkflow("perf-comment.yml"),
+        "🏷️ Adopt legacy performance comment",
+        "script",
+      );
+      await runInNewContext(`(async () => {\n${script}\n})()`, {
+        github: { paginate, rest: { issues: { listComments, updateComment } } },
+        context: { repo: { owner: "streamyfin", repo: "streamyfin" } },
+        process: { env: { PR_NUMBER: "42" } },
+      });
+      expect(paginate).toHaveBeenCalledWith(listComments, {
+        owner: "streamyfin",
+        repo: "streamyfin",
+        issue_number: 42,
+      });
+      return updateComment;
+    };
+
+    it("renames the marker on a legacy comment the bot owns", async () => {
+      const update = await adopt([human, legacy]);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith({
+        owner: "streamyfin",
+        repo: "streamyfin",
+        comment_id: legacy.id,
+        body: "<!-- Sticky Pull Request Commentreassure-performance -->\nOld report",
+      });
+    });
+
+    it("leaves a PR with no legacy comment alone", async () => {
+      expect(await adopt([human])).not.toHaveBeenCalled();
+    });
+
+    it("does not adopt once a sticky comment exists", async () => {
+      expect(await adopt([legacy, current])).not.toHaveBeenCalled();
+    });
+  });
+
+  test("updates a single sticky PR comment in place with header reassure-performance", () => {
+    const source = readWorkflow("perf-comment.yml");
+    expect(source).toMatch(
+      /- name: 🏷️ Adopt legacy performance comment\n\s+if: steps\.check\.outputs\.number/,
+    );
+    expect(source.indexOf("- name: ✍️ Render the comment")).toBeLessThan(
+      source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
+    );
+    expect(
+      source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
+    ).toBeLessThan(source.indexOf("- name: 💬 Comment on the PR"));
+    expect(workflow).toContain(
+      "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
+    );
+    expect(workflow).toMatch(
+      /number:\s*\$\{\{\s*steps\.check\.outputs\.number\s*\}\}/,
+    );
+    expect(workflow).toContain("header: reassure-performance");
+    expect(workflow).toContain("path: rendered/comment.md");
+  });
 });
 
 describe("linting.yml", () => {

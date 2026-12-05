@@ -36,6 +36,12 @@ export const RECEIVER_FALLBACK_ID_LENGTH = 8;
 export const RECEIVER_UNCAPPED_BITRATE = 120_000_000;
 
 /**
+ * Receivers the remote quality settings remember, the latest first: a connection
+ * adds one, and the oldest leaves the list, with its own quality, past this many.
+ */
+export const REMOTE_QUALITY_KNOWN_TARGETS_MAX = 20;
+
+/**
  * Most items handed to the receiver in one PlayNow message. Each one is only a
  * few ids, but a Cast message is capped at 64 KB, so a long music queue is sent
  * as a window of this size around the selected track.
@@ -50,6 +56,49 @@ export const RECEIVER_MAX_QUEUE_ITEMS = 100;
  * a few seconds on a home network.
  */
 export const RECEIVER_LOAD_TIMEOUT_MS = 30_000;
+
+/**
+ * How long a receiver that finished an item, or reloads its stream, may stay
+ * idle before it counts as stopped. It runs GET /Items and PlaybackInfo before
+ * the next item buffers; until then the queue goes on, and a Play, Next or
+ * Previous would race its own move. CastEngineConstants.kt and
+ * CastEngineConstants.swift hold the same wait.
+ */
+export const RECEIVER_NEXT_ITEM_WAIT_MS = 15_000;
+
+/**
+ * How long a status asked of the receiver is waited for before the one held
+ * stands in. The receiver reports on events only, so "Continue here" asks it
+ * where it is; it answers in well under a second on a home network.
+ */
+export const RECEIVER_STATUS_TIMEOUT_MS = 2_000;
+
+/**
+ * How long "Continue here" waits for the server to describe the receiver's
+ * item. The receiver plays on meanwhile; past this the tap gives up and says
+ * so, instead of holding later taps and stopping the receiver much later.
+ */
+export const RECEIVER_ITEM_LOOKUP_TIMEOUT_MS = 10_000;
+
+/**
+ * How long a Play pressed while a receiver connects waits for the connection.
+ * Connections took a few seconds on the bench; past this the press gives up and
+ * says the connection failed, instead of starting much later on its own.
+ */
+export const PLAY_TARGET_WAIT_MS = 20_000;
+
+/**
+ * How long the video a "Change" carries waits for the next TV. Longer than the bound the native side gives a
+ * connection (CONNECT_TIMEOUT_MS, 30 s, on both): a TV that fails is then given up there first, and the app goes
+ * back to the TV left instead (utils/cast/switchBack).
+ */
+export const SWITCH_CARRY_WAIT_MS = 40_000;
+
+/**
+ * How long after a "Change" connects the next TV the TV left stays the way back, until the next TV plays: lost
+ * before that, it failed the Change (utils/cast/switchBack). The bound a cast gives the receiver to load.
+ */
+export const SWITCH_LOAD_WINDOW_MS = RECEIVER_LOAD_TIMEOUT_MS;
 
 /**
  * Tries at opening the receiver channel before a command gives up. A session
@@ -73,6 +122,22 @@ export const RECEIVER_SESSION_WINDOW_SECONDS = 960;
 export const RECEIVER_STOP_GRACE_MS = 3_000;
 
 /**
+ * Once the receiver app is closed (a stop from the phone, a Change), when to
+ * look at the server once more for that TV: a progress report it sent as it
+ * closed can reach the server after the stop and play its session on. The TV
+ * closed 2 s after a Change on the bench, and its late report came 0.2 s after
+ * the stop.
+ */
+export const RECEIVER_STOP_RECHECK_MS = 5_000;
+
+/**
+ * The latest that check may come, from the stop: Android holds a timer while
+ * the app is away or covered, and by the time it fires the TV can play
+ * something new.
+ */
+export const RECEIVER_STOP_RECHECK_LATEST_MS = 15_000;
+
+/**
  * The receiver reports progress every ~5 s while playing, so a session that has
  * not checked in across this window is no longer backed by a running receiver.
  * Three missed reports keeps one late request from reading as a dead TV.
@@ -85,3 +150,24 @@ export const RECEIVER_LIVENESS_WINDOW_MS = 15_000;
  * between the player counts on from the last report.
  */
 export const MUSIC_CAST_PROGRESS_TICK_MS = 1_000;
+
+/**
+ * A track the receiver stopped within this much of its end counts as played
+ * to the end: play then starts it again from its top, not from its last
+ * seconds.
+ */
+export const MUSIC_CAST_RESUME_END_MARGIN_SECONDS = 2;
+
+/**
+ * An error the receiver reports within this long of its first report on a
+ * queue sent to start mid track is the receiver failing to start there, as a
+ * Google TV Streamer does with FLAC: the queue goes again from the top of that
+ * track, once. A later error is the stream failing, which is not retried.
+ */
+export const MUSIC_CAST_START_FAILURE_WINDOW_MS = 10_000;
+
+/**
+ * Where the native output sheet puts a receiver's name in a text JS sends it
+ * (OutputPickerStrings.kt and OutputPickerStrings.swift replace this same marker).
+ */
+export const OUTPUT_PICKER_NAME_MARKER = "{{name}}";

@@ -1,4 +1,3 @@
-import { ExpoAvRoutePickerView } from "@douglowder/expo-av-route-picker-view";
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import type {
@@ -21,6 +20,7 @@ import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextTicker from "react-native-text-ticker";
 import { Badge } from "@/components/Badge";
+import { OutputButton } from "@/components/cast/OutputButton";
 import {
   DraggableQueueList,
   type QueueRow,
@@ -28,15 +28,16 @@ import {
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
+import { MacAirPlayButton } from "@/components/music/MacAirPlayButton";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
 import useRouter from "@/hooks/useAppRouter";
 import { useFavorite } from "@/hooks/useFavorite";
-import { useMusicCast } from "@/hooks/useMusicCast";
 import { useNowPlayingVolume } from "@/hooks/useNowPlayingVolume";
-import { CastButton } from "@/modules/mpv-player/src/cast";
+import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
 import { isSystemVolumeAvailable } from "@/modules/system-volume";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   type RepeatMode,
   useMusicPlayer,
@@ -64,18 +65,12 @@ type ViewMode = "player" | "queue";
 export default function NowPlayingScreen() {
   const { t } = useTranslation();
   const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [viewMode, setViewMode] = useState<ViewMode>("player");
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
   const [playlistPickerOpen, setPlaylistPickerOpen] = useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
-
-  const { isConnected: isCastConnected } = useMusicCast({
-    api,
-    userId: user?.Id,
-  });
 
   const {
     currentTrack,
@@ -191,7 +186,10 @@ export default function NowPlayingScreen() {
   };
 
   const canGoNext = queueIndex < queue.length - 1 || repeatMode === "all";
-  const canGoPrevious = queueIndex > 0 || progress > 3 || repeatMode === "all";
+  const canGoPrevious =
+    queueIndex > 0 ||
+    progress > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS ||
+    repeatMode === "all";
 
   if (!currentTrack) {
     return (
@@ -293,7 +291,6 @@ export default function NowPlayingScreen() {
             isFavorite={isFavorite}
             onToggleFavorite={toggleFavorite}
             onOptionsPress={handleOptionsPress}
-            isCastConnected={isCastConnected}
           />
         ) : (
           <QueueView
@@ -358,7 +355,6 @@ interface PlayerViewProps {
   isFavorite: boolean | undefined;
   onToggleFavorite: () => void;
   onOptionsPress: () => void;
-  isCastConnected: boolean;
 }
 
 const PlayerView: React.FC<PlayerViewProps> = ({
@@ -388,7 +384,6 @@ const PlayerView: React.FC<PlayerViewProps> = ({
   isFavorite,
   onToggleFavorite,
   onOptionsPress,
-  isCastConnected,
 }) => {
   const windowSize = useWindowDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.
@@ -397,6 +392,8 @@ const PlayerView: React.FC<PlayerViewProps> = ({
     return mediaSource?.MediaStreams?.find((stream) => stream.Type === "Audio");
   }, [mediaSource]);
 
+  // While a receiver is connected, the volume keys go to the system, which hands them to the Cast session.
+  const isCastConnected = useRemoteTarget().state === "connected";
   // Volume slider state, covered by hooks/useNowPlayingVolume.test.ts
   const { volume: volumeProgress, setVolume: handleVolumeChange } =
     useNowPlayingVolume(isCastConnected);
@@ -635,36 +632,11 @@ const PlayerView: React.FC<PlayerViewProps> = ({
         </View>
       )}
 
-      {/* AirPlay & Chromecast Buttons */}
+      {/* Where the music plays: this phone, a Cast receiver, or AirPlay on iOS, all in the output sheet; on the Mac, AirPlay alone. */}
       {!isTv && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 32,
-            marginBottom: 16,
-          }}
-        >
-          {/* AirPlay (iOS only) */}
-          {Platform.OS === "ios" && (
-            <View style={{ transform: [{ scale: 2.8 }] }}>
-              <ExpoAvRoutePickerView
-                style={{ width: 24, height: 24 }}
-                tintColor='#666666'
-                activeTintColor='#9334E9'
-              />
-            </View>
-          )}
-          {/* Chromecast */}
-          <CastButton
-            tintColor={isCastConnected ? "#9334E9" : "#666"}
-            style={{
-              width: 24,
-              height: 24,
-              transform: [{ translateY: 1 }],
-            }}
-          />
+        <View style={{ alignItems: "center", marginBottom: 16 }}>
+          <OutputButton variant='inline' idleTint='#666' />
+          <MacAirPlayButton />
         </View>
       )}
     </ScrollView>

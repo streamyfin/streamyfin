@@ -2,8 +2,10 @@ import { act, render } from "@testing-library/react-native";
 import {
   type CastDoubleState,
   castDoubleDevice,
+  castDoubleTarget,
   createCastDoubleState,
   emitCastSessionEvent,
+  setCastSession,
 } from "@/test-utils/cast";
 import { JellyfinCastStopReporter } from "./JellyfinCastStopReporter";
 
@@ -146,6 +148,26 @@ test("the pages read the resume point again once the stop of a cast is reported"
   expect(mockRefreshProgress).toHaveBeenCalledTimes(1);
 });
 
+// A closed receiver is checked once more a few seconds on, its last report able to play it on after the stop: a Play
+// on the page in between sent the resume point from before the cast again, as on 17/11.
+test("the pages read the resume point again once the first stop is in, and after the check that follows", async () => {
+  let settle: (reported: boolean) => void = () => {};
+  mockReport.mockImplementation((input) => {
+    (input as { onFirstCheck?: () => void }).onFirstCheck?.();
+    return new Promise<boolean>((resolve) => (settle = resolve));
+  });
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+  expect(mockRefreshProgress).toHaveBeenCalledTimes(1);
+
+  await act(async () => settle(true));
+  expect(mockRefreshProgress).toHaveBeenCalledTimes(2);
+});
+
 test("a stop report that fails still has the pages read the resume point again", async () => {
   mockReport.mockImplementation(async () => {
     throw new Error("offline");
@@ -171,4 +193,142 @@ test("a session that cast no item has nothing to read again", async () => {
 
   expect(mockReport).not.toHaveBeenCalled();
   expect(mockRefreshProgress).not.toHaveBeenCalled();
+});
+
+const SECOND_TV = {
+  deviceId: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  friendlyName: "Bedroom TV",
+  modelName: "Google TV Streamer",
+  videoOut: true,
+};
+
+const pendingSignal = (call: number) =>
+  (mockReport.mock.calls[call][0] as { signal: AbortSignal }).signal;
+
+// The check of a receiver that may still play waits for it (3 s, then 15 s), until it ends or is cancelled.
+const holdReports = () =>
+  mockReport.mockImplementation(
+    (input: unknown) =>
+      new Promise<boolean>((resolve) =>
+        (input as { signal: AbortSignal }).signal.addEventListener(
+          "abort",
+          () => resolve(false),
+        ),
+      ),
+  );
+
+// A switch from the output sheet ends the session on the TV left (status 2155 on Android) and starts one on the
+// next 7 ms later (bench, 15/11): the check of the TV left must go on, or its playback stays on the dashboard.
+test("a session starting on another TV keeps the check of the TV left", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Cast session status code 2155");
+  });
+  await act(async () => {
+    setCastSession(mockCast, "session-2", SECOND_TV);
+    emitCastSessionEvent(mockCast, "starting");
+  });
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "started");
+  });
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+  expect(mockReport.mock.calls[0][0]).toMatchObject({
+    deviceName: "Living Room TV",
+    receiverClosed: false,
+  });
+  expect(pendingSignal(0).aborted).toBe(false);
+});
+
+// A switch stops the receiver app of the TV it leaves, so that TV never reports its own stop, yet the end comes
+// with an error (2155 on Android). Checked as a TV that may play on, the report waited 3 s and 15 s more on
+// timers Android holds while another screen covers the app: the Play of the resume opens the Cast controls, and
+// the TV left stayed playing on the dashboard until the app came back (bench, 02/12). A lost session's TV may
+// play on, the stop never reached it: that one keeps the check.
+test.each([
+  [
+    "once the target is the next TV",
+    castDoubleTarget("connecting", SECOND_TV),
+    false,
+    true,
+  ],
+  [
+    "not while the target still reads the TV left",
+    castDoubleTarget("connected"),
+    false,
+    false,
+  ],
+  [
+    "not for a lost session",
+    castDoubleTarget("connecting", SECOND_TV),
+    true,
+    false,
+  ],
+])(
+  "the end of a TV left with an error reports at once %s",
+  async (_name, target, lost, closed) => {
+    await render(<JellyfinCastStopReporter />);
+    await act(async () => {});
+
+    await act(async () => {
+      if (lost) emitCastSessionEvent(mockCast, "suspended");
+      mockCast.remoteTarget = target;
+      emitCastSessionEvent(mockCast, "ended", "Cast session status code 2155");
+    });
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][0]).toMatchObject({
+      deviceName: "Living Room TV",
+      receiverClosed: closed,
+    });
+  },
+);
+
+// The check of a TV must not stop a new cast the same TV plays.
+test("a session starting on the same TV drops the check left over", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "NETWORK_ERROR (7)");
+  });
+  await act(async () => {
+    setCastSession(mockCast, "session-2", castDoubleDevice());
+    emitCastSessionEvent(mockCast, "starting");
+  });
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "started");
+  });
+
+  expect(pendingSignal(0).aborted).toBe(true);
+});
+
+// The next TV can end before the check of the TV left is done (a switch abandoned, a TV that drops at once): its end
+// is not the TV left's, whose check goes on.
+test("the end of the next TV keeps the check of the TV left", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Cast session status code 2155");
+  });
+  await act(async () => {
+    mockCast.mediaStatus = null;
+    setCastSession(mockCast, "session-2", SECOND_TV);
+    emitCastSessionEvent(mockCast, "starting");
+  });
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "started");
+  });
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+  expect(pendingSignal(0).aborted).toBe(false);
 });
