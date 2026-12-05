@@ -24,7 +24,11 @@ const mockHooks = {
   getPlayWhenReady: jest.fn(
     async (): Promise<boolean> => mockHooks.playWhenReady,
   ),
-  play: jest.fn(async () => undefined),
+  // As the native player: play() also asks it to play, retry() only reloads.
+  play: jest.fn(async () => {
+    mockHooks.playWhenReady = true;
+  }),
+  retry: jest.fn(async () => undefined),
 };
 
 jest.mock(
@@ -52,6 +56,7 @@ jest.mock(
       getActiveTrack: async () => mockHooks.activeTrack,
       getPlayWhenReady: () => mockHooks.getPlayWhenReady(),
       play: () => mockHooks.play(),
+      retry: () => mockHooks.retry(),
     },
   }),
   { virtual: true },
@@ -140,13 +145,13 @@ describe("a playback error on a stream", () => {
       expect.any(String),
       expect.objectContaining({ trackId: "track-1" }),
     );
-    expect(mockHooks.play).toHaveBeenCalledTimes(1);
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
   });
 
   test("leaves a track that plays without an error alone", async () => {
     await emit("playback-active-track-changed", { track: stream });
 
-    expect(mockHooks.play).not.toHaveBeenCalled();
+    expect(mockHooks.retry).not.toHaveBeenCalled();
     expect(jest.mocked(writeErrorLog)).not.toHaveBeenCalled();
   });
 
@@ -156,7 +161,7 @@ describe("a playback error on a stream", () => {
     await failPlayback();
 
     expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(1);
-    expect(mockHooks.play).not.toHaveBeenCalled();
+    expect(mockHooks.retry).not.toHaveBeenCalled();
   });
 
   test("does not loop when the track fails again", async () => {
@@ -164,7 +169,7 @@ describe("a playback error on a stream", () => {
     await failPlayback();
 
     expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(2);
-    expect(mockHooks.play).toHaveBeenCalledTimes(1);
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
   });
 
   // iOS reports a FailedToPlayToEnd twice (react-native-track-player 4.1.1),
@@ -172,7 +177,27 @@ describe("a playback error on a stream", () => {
   test("plays again once for two errors of the same failure", async () => {
     await Promise.all([failPlayback(), failPlayback()]);
 
-    expect(mockHooks.play).toHaveBeenCalledTimes(1);
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
+  });
+
+  // A hand-off to Cast pauses the phone: a pause that reaches the player while
+  // the error is read wins, or the phone plays beside the receiver.
+  test("leaves the phone paused when a pause lands while the error is read", async () => {
+    let readPlayWhenReady: (value: boolean) => void = () => undefined;
+    mockHooks.getPlayWhenReady.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          readPlayWhenReady = resolve;
+        }),
+    );
+    const error = failPlayback();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    mockHooks.playWhenReady = false;
+    readPlayWhenReady(true);
+    await error;
+
+    expect(mockHooks.playWhenReady).toBe(false);
   });
 
   // The end of a cast reloads the same track each time.
@@ -181,7 +206,7 @@ describe("a playback error on a stream", () => {
     await emit("playback-active-track-changed", { track: stream });
     await failPlayback();
 
-    expect(mockHooks.play).toHaveBeenCalledTimes(2);
+    expect(mockHooks.retry).toHaveBeenCalledTimes(2);
   });
 
   // The error of a track can still be read when the next one loads, and play()
@@ -204,6 +229,6 @@ describe("a playback error on a stream", () => {
     readPlayWhenReady(true);
     await previousError;
 
-    expect(mockHooks.play).toHaveBeenCalledTimes(1);
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
   });
 });

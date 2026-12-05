@@ -203,9 +203,10 @@ export const MusicPlaybackEngine: React.FC = () => {
             event,
           });
           // A seek right after a load can fail the decoding (FLAC LOST_SYNC).
-          // play() reloads a failed item at its position, as a second tap does;
+          // retry() reloads a failed item at its position, as a second tap does;
           // a paused track stays paused, and a track loaded meanwhile is not
-          // this error's.
+          // this error's. Unlike play(), retry() keeps a pause that reaches
+          // the player meanwhile (a hand-off to Cast).
           if (
             !playWhenReady ||
             load !== trackLoadRef.current ||
@@ -213,7 +214,7 @@ export const MusicPlaybackEngine: React.FC = () => {
           )
             return;
           replayedLoadRef.current = load;
-          await TrackPlayer.play().catch((error) =>
+          await TrackPlayer.retry().catch((error) =>
             writeErrorLog(
               "[MusicPlayer] Replay after a playback error failed",
               error,
