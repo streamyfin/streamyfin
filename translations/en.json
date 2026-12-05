@@ -171,9 +171,6 @@
       "categories": {
         "title": "Categories"
       },
-      "playback_controls": {
-        "title": "Playback & controls"
-      },
       "remote_quality": {
         "title": "Remote playback quality",
         "description": "The quality a receiver plays at. The quality chosen on an item page applies to this device only.",
@@ -268,8 +265,7 @@
       "media_controls": {
         "media_controls_title": "Media controls",
         "forward_skip_length": "Forward skip length",
-        "rewind_length": "Rewind length",
-        "seconds_unit": "s"
+        "rewind_length": "Rewind length"
       },
       "video_player": {
         "title": "Video player",
@@ -342,8 +338,6 @@
       },
       "subtitles": {
         "subtitle_title": "Subtitles",
-        "language_behavior_title": "Language and behavior",
-        "language_behavior_hint": "Choose preferred audio and subtitle tracks and how selections are remembered.",
         "subtitle_appearance_title": "Subtitle appearance",
         "subtitle_appearance_hint": "Customize subtitle font, color, size, position, and background.",
         "subtitle_language": "Subtitle language",
@@ -364,8 +358,8 @@
         "subtitle_font": "Subtitle font",
         "subtitle_color": "Subtitle color",
         "unknown_language": "Unknown",
+        "preview_title": "Subtitle preview",
         "preview_load_error": "Failed to load preview",
-        "color_accessibility_label": "Subtitle color: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-serif",

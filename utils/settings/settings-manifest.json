@@ -941,23 +941,23 @@
         "choices": [
           {
             "value": 15,
-            "label": null
+            "label": "15 minutes"
           },
           {
             "value": 30,
-            "label": null
+            "label": "30 minutes"
           },
           {
             "value": 60,
-            "label": null
+            "label": "1 hour"
           },
           {
             "value": 240,
-            "label": null
+            "label": "4 hours"
           },
           {
             "value": 1440,
-            "label": null
+            "label": "24 hours"
           }
         ],
         "unoffered": null
@@ -4894,7 +4894,7 @@
       "notDeclaredReason": "Each device picks its own player",
       "secret": false,
       "title": "Video player",
-      "description": null,
+      "description": "Both options use the same MPV engine, this only changes the player controls. The native player uses native system controls and opens instantly. Switch back if you run into playback issues.",
       "page": "video-player",
       "group": "player",
       "platforms": {
