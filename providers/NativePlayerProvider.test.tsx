@@ -1816,6 +1816,41 @@ describe("a Live TV stream", () => {
   });
 });
 
+// Picture in picture puts the app in the background, where the socket closes
+// unless something holds it: a remote Stop, Pause or Play answered 204 and
+// never reached the player. Android reports the background before the PiP
+// event reaches JS, so the hold cannot wait for it.
+describe("remote control in the background", () => {
+  test("keeps the socket while the player is up, outside SyncPlay too", async () => {
+    let held = 0;
+    const retain = jest
+      .spyOn(mockSocket, "retainInBackground")
+      .mockImplementation(() => {
+        held += 1;
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          held -= 1;
+        };
+      });
+    try {
+      await mount();
+      expect(held).toBe(0);
+
+      await open("item-1");
+      expect(held).toBe(1);
+
+      await startClosing();
+      finishClosing();
+      await settle();
+      expect(held).toBe(0);
+    } finally {
+      retain.mockRestore();
+    }
+  });
+});
+
 // The config build no longer blocks on sidecar downloads: undelivered
 // externals fetch in the background and side-load into the running session.
 // A delivery that lands selects itself; one that misses for good turns the
