@@ -176,7 +176,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   ]);
 
   useEffect(() => {
-    if (!Platform.isTV && itemWithSources) {
+    // Only the download needs the media sources: the rest, a remote trailer
+    // among them, shows while that slower query runs or after it failed.
+    if (!Platform.isTV && item) {
       navigation.setOptions({
         headerRight: () =>
           item && (
@@ -195,7 +197,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
               )}
               {item.Type !== "Program" && (
                 <>
-                  {!Platform.isTV && (
+                  {!Platform.isTV && itemWithSources && (
                     <DownloadSingleItem item={itemWithSources} size='large' />
                   )}
                   {/* Sends the item's id to another session as a Play
