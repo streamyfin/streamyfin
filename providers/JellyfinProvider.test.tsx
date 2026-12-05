@@ -16,6 +16,7 @@ import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
   addServerToList,
+  credentialKey,
   getAccountCredential,
   getPreviousServers,
   saveAccountCredential,
@@ -923,6 +924,27 @@ describe("JellyfinProvider saved account removal", () => {
       expect(left()).toEqual([]);
     },
   );
+
+  it("ends the sessions of a removed server whose other account the keychain will not hand over", async () => {
+    await saveAccount();
+    await saveOtherAccount();
+    const unreadable = credentialKey(SERVER, OTHER_USER.Id);
+    const read = SecureStore.getItemAsync;
+    jest
+      .spyOn(SecureStore, "getItemAsync")
+      .mockImplementation((key, options) =>
+        key === unreadable
+          ? Promise.reject(new Error("User interaction is not allowed"))
+          : read(key, options),
+      );
+    const provider = await renderProvider();
+
+    await act(() => provider.removeSavedServer(SERVER));
+
+    expect(getPreviousServers()).toEqual([]);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    expect(tokenOf(sessionEnds()[0])).toBe(TOKEN);
+  });
 
   it("keeps the token the current session runs on", async () => {
     signedInAtLaunch();

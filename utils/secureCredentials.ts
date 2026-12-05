@@ -222,7 +222,11 @@ export async function getServerAccounts(
 
   const credentials: ServerCredential[] = [];
   for (const account of server.accounts) {
-    const credential = await getAccountCredential(serverUrl, account.userId);
+    // One the keychain will not hand over leaves the others readable.
+    const credential = await getAccountCredential(
+      serverUrl,
+      account.userId,
+    ).catch(() => null);
     if (credential) {
       credentials.push(credential);
     }
