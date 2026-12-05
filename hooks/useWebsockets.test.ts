@@ -4,6 +4,17 @@ import { useWebSocket } from "./useWebsockets";
 
 let mockMessage: { MessageType: string; Data: unknown } | null = null;
 const mockClear = jest.fn();
+/** Background holds taken on the socket and not yet given back. */
+let mockHeld = 0;
+const mockRetain = () => {
+  mockHeld += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    mockHeld -= 1;
+  };
+};
 const mockRouter = { canGoBack: () => true, back: jest.fn(), push: jest.fn() };
 
 jest.mock("@/hooks/useAppRouter", () => ({
@@ -14,6 +25,7 @@ jest.mock("@/providers/WebSocketProvider", () => ({
   useWebSocketContext: () => ({
     lastMessage: mockMessage,
     clearLastMessage: mockClear,
+    retainInBackground: mockRetain,
   }),
 }));
 
@@ -84,5 +96,24 @@ describe("GoToSettings", () => {
     expect(mockRouter.push).toHaveBeenCalledWith(
       "/(auth)/(tabs)/(tv-settings)",
     );
+  });
+});
+
+// Picture in picture puts the app in the background, where the socket closes
+// unless something holds it: a remote Stop, Pause or Play never reached the
+// player and the PiP window kept playing.
+describe("remote control in the background", () => {
+  test("keeps the socket while the player is up", async () => {
+    mockHeld = 0;
+    const view = await renderHook(() => useWebSocket(props));
+    expect(mockHeld).toBe(1);
+    await view.unmount();
+    expect(mockHeld).toBe(0);
+  });
+
+  test("takes no hold for offline playback", async () => {
+    mockHeld = 0;
+    await renderHook(() => useWebSocket({ ...props, offline: true }));
+    expect(mockHeld).toBe(0);
   });
 });
