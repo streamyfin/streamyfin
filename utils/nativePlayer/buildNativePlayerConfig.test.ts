@@ -22,6 +22,8 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
 // a say in the headers.
 jest.mock("@/utils/atoms/settings", () => ({
   getActivePlayerType: jest.fn(() => "mpv"),
+  // The gestures fall back to the real defaults for an unset switch.
+  defaultValues: jest.requireActual("@/utils/atoms/settings").defaultValues,
 }));
 // The sidecar cache, faked so the external-subtitle pass can be exercised
 // hermetically (same double as externalSubtitles.test.ts).

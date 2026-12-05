@@ -37,7 +37,6 @@ import {
 } from "@/utils/cast/remoteQuality";
 import { isExpectedError, isPlainObject } from "@/utils/errors";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
-import { GESTURE_DEFAULTS } from "@/utils/playerGestures";
 import {
   coerceStillWatchingPreset,
   stillWatchingPresetFromEpisodeCount,
@@ -748,8 +747,14 @@ export const defaultValues: Settings = {
   // MPV video output driver defaults (Android only)
   mpvVoDriver: "gpu-next",
   // Gesture controls
-  ...GESTURE_DEFAULTS,
+  enablePlayerGestures: true,
+  enableHorizontalSwipeSkip: true,
+  enableLeftSideBrightnessSwipe: true,
+  enableRightSideVolumeSwipe: true,
+  enableHoldToSpeed: true,
   holdToSpeedRate: 2.0,
+  enablePinchToZoom: true,
+  enableDoubleTapToSeek: false,
   hideVolumeSlider: false,
   hideBrightnessSlider: false,
   usePopularPlugin: true,
