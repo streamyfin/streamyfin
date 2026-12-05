@@ -59,6 +59,8 @@ The Jellyfin Plugin for Streamyfin is a plugin you install into Jellyfin that ho
 
 Chromecast support is currently under development. Video casting is already available, and we're actively working on adding subtitle support and additional features.
 
+A Jellyfin server whose administrator restricted the allowed origins (CORS) must add `https://streamyfin.github.io`, where Streamyfin's Cast receiver is served. By default Jellyfin accepts every origin.
+
 ### 🎬 MPV Player
 
 Streamyfin uses [MPV](https://mpv.io/) as its primary video player on all platforms, powered by [MPVKit](https://github.com/mpvkit/MPVKit). MPV is a powerful, open-source media player known for its wide format support and high-quality playback.
