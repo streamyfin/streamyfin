@@ -534,7 +534,7 @@ describe("Login link", () => {
     mockLinkParams = {};
     checkServer.mockReset();
     mockJellyfin.setServer.mockReset();
-    mockJellyfin.login.mockClear();
+    mockJellyfin.login.mockReset();
     mockJellyfin.removeServer.mockClear();
     getDefaultStore().set(userAtom as never, null as never);
     getDefaultStore().set(
@@ -778,6 +778,82 @@ describe("Login link", () => {
 
     expect(checkServer).toHaveBeenCalledTimes(2);
     alert.mockRestore();
+  });
+
+  // The server an earlier link settled on is still selected as the next
+  // link arrives: its credentials wait for their own server's check.
+  test("keeps a later link's credentials from the server of the one before", async () => {
+    mockLinkParams = { server: "first.example.com" };
+    checkServer.mockResolvedValueOnce({
+      url: "https://first.example.com",
+      name: "First",
+    });
+    selectServerOnSet();
+    const serverAtLogin: (string | undefined)[] = [];
+    mockJellyfin.login.mockImplementation(async () => {
+      serverAtLogin.push(
+        (getDefaultStore().get(apiAtom as never) as { basePath?: string })
+          ?.basePath,
+      );
+    });
+
+    const view = await render(<Login />);
+    await act(async () => {});
+    const secondCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValueOnce(secondCheck.promise);
+    mockLinkParams = {
+      server: "second.example.com",
+      username: "alice",
+      password: "secret",
+    };
+    await act(async () => {
+      await view.rerender(<Login />);
+    });
+    await act(async () => {
+      secondCheck.resolve({
+        url: "https://second.example.com",
+        name: "Second",
+      });
+    });
+
+    expect(serverAtLogin).toEqual(["https://second.example.com"]);
+  });
+
+  // A sign-in another way while the link's check runs keeps its server.
+  test("drops a link's check once the user is signed in", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await act(async () => {
+      getDefaultStore().set(userAtom as never, { Id: "alice" } as never);
+    });
+    await act(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+    });
+
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("drops a link's check once the login screen is gone", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+
+    const view = await render(<Login />);
+    await act(async () => {
+      await view.unmount();
+    });
+    await act(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+    });
+
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
   });
 });
 
