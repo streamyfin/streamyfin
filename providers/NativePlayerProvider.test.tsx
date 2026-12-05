@@ -9,6 +9,7 @@ import {
   castDoubleTarget,
   createCastDoubleState,
   nextCastDoubleState,
+  setCastSession,
 } from "@/test-utils/cast";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -2446,4 +2447,48 @@ describe("Cast hand-off", () => {
 
     expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
+
+  // The player played on here while the receiver loaded: the receiver stops
+  // what it loaded, and only that. A TV picked during the load is the user's.
+  test.each([
+    ["the session that took the load", "session-1", ["session-1"]],
+    ["no session picked during the load", "session-2", []],
+  ])(
+    "a hand-off the player played on from stops %s",
+    async (_, sessionAtAnswer, stops) => {
+      mockCast.remoteTarget = castDoubleTarget("connected");
+      const { CastNative } = jest.requireMock(
+        "@/modules/mpv-player/src/cast/CastModule",
+      );
+      let answer: (result: { status: "loaded" }) => void = () => {};
+      mockSendToReceiver.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+
+      await mount();
+      await open("item-1");
+      await act(async () => {
+        mockNative.emit("onCastHandOffRequested", {
+          positionSec: 60,
+          itemId: "item-1",
+          wasPlaying: true,
+        });
+      });
+      await settle();
+      await act(async () =>
+        mockNative.emit("onPlaybackStateChange", {
+          isPlaying: true,
+          isLoading: false,
+        }),
+      );
+      setCastSession(mockCast, sessionAtAnswer);
+      CastNative.stop.mockClear();
+      await act(async () => answer({ status: "loaded" }));
+      await settle();
+
+      expect(
+        CastNative.stop.mock.calls.map(([sessionId]: [string]) => sessionId),
+      ).toEqual(stops);
+    },
+  );
 });

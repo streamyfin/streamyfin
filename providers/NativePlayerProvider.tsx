@@ -2862,6 +2862,8 @@ const NativePlayerProviderInner: React.FC<{
           }
           // A later hand-off, to another receiver say, owns the player once it starts.
           const handOff = ++handOffCountRef.current;
+          // The session the load goes to: sendToReceiver reads this one before it awaits, and sends to no other.
+          const castAtSend = currentCastSession();
           void sendToReceiver(
             { api: currentApi, userId, store, t },
             resolveCastHandOff(session, positionSec),
@@ -2900,9 +2902,9 @@ const NativePlayerProviderInner: React.FC<{
                 void nativePlayerPlay();
                 return;
               case "stopReceiver": {
-                const cast = currentCastSession();
-                if (cast)
-                  void castClientFor(cast)
+                // Its client acts on nothing once another session is current: a TV picked meanwhile is the user's.
+                if (castAtSend)
+                  void castClientFor(castAtSend)
                     .stop()
                     .catch(() => {});
                 return;
