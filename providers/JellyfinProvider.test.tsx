@@ -821,6 +821,34 @@ describe("JellyfinProvider account switch", () => {
     expect(users).not.toContain(undefined);
   });
 
+  // The app moves the session to the local address when the network changes,
+  // which rebuilds its api on the same token, the one the switch leaves.
+  it("keeps the next account signed in when the address moved during the switch", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const leftApi = store.get(apiAtom);
+    if (!leftApi) throw new Error("no session at launch");
+    const refusal = held<[number]>([401]);
+    let sent = false;
+    server.onGet(`${SERVER}/Items`).reply(() => {
+      sent = true;
+      return refusal.answered;
+    });
+    const end = holdTheEnd();
+
+    const late = leftApi.axiosInstance.get(`${SERVER}/Items`).catch(() => {});
+    await waitFor(() => expect(sent).toBe(true));
+    const switched = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    await act(() => provider.switchServerUrl(LOCAL_SERVER));
+    end.answer();
+    await act(() => switched);
+    refusal.answer();
+    await act(() => late);
+
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+    expect(store.get(userAtom)?.Id).toBe(OTHER_USER.Id);
+  });
+
   // A saved account keeps its token through the switch, so coming back to it
   // puts that very token back in use, where a 401 is an expiry again.
   it("signs out of an account switched back to when its token is refused", async () => {

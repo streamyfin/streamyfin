@@ -286,6 +286,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // Counts the sign-outs and the accounts picked: a switch that waited for the
   // session it leaves to end gives way to any of them made meanwhile.
   const accountChangesRef = useRef(0);
+  // The token the session runs on, to tell a session that starts from the
+  // same one moved to another address.
+  const liveTokenRef = useRef<string | undefined>(undefined);
 
   // Shared teardown for manual logout AND forced session expiry — keeping it
   // in one place prevents the two paths from drifting (a 401 expiry must wipe
@@ -337,11 +340,16 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     // Only guard an authenticated session. A pre-auth api (login screen) keeps
     // its own handling — a wrong-password 401 is not a session expiry.
     const token = api?.accessToken;
-    if (!api || !token) return;
+    if (!api || !token) {
+      liveTokenRef.current = undefined;
+      return;
+    }
     sessionExpiredRef.current = false; // re-arm for this fresh session
     // A saved account switched back to signs in with the token it was left
-    // with, which is in use again.
-    leftTokensRef.current.delete(token);
+    // with, which is in use again. Not a move to another address, which
+    // rebuilds the api on the token a switch can be leaving.
+    if (token !== liveTokenRef.current) leftTokensRef.current.delete(token);
+    liveTokenRef.current = token;
     const interceptorId = api.axiosInstance.interceptors.response.use(
       (response) => response,
       (error) => {
