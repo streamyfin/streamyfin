@@ -1010,6 +1010,27 @@ describe("JellyfinProvider saved account removal", () => {
     expect(tokenOf(sessionEnds()[0])).toBe(TOKEN);
   });
 
+  it("lets a saved account wait for the end of one removed while its token was checked", async () => {
+    await saveAccount();
+    await saveOtherAccount();
+    const check = held<[number, typeof OTHER_USER]>([200, OTHER_USER]);
+    server.onGet(`${SERVER}/Users/Me`).reply(() => check.answered);
+    const end = holdTheEnd();
+    const provider = await renderProvider();
+
+    const signedIn = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(requests(withSavedToken)).toHaveLength(1));
+    await act(() => provider.removeSavedCredential(SERVER, USER.Id));
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    check.answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(storage.getString("token")).toBeUndefined();
+
+    end.answer();
+    await act(() => signedIn);
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+  });
+
   it("keeps the token the current session runs on", async () => {
     signedInAtLaunch();
     await saveAccount();

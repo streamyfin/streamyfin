@@ -753,15 +753,17 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     ): Promise<boolean> => {
       const current = store.get(apiAtom);
       const token = current?.accessToken;
-      if (!jellyfin || !current || !token || token === nextToken) return true;
-
-      leftTokensRef.current.add(token);
-      endSessionOnServerAfter(Promise.resolve(), {
-        jellyfin,
-        serverUrl: current.basePath,
-        token,
-        userId: store.get(userAtom)?.Id,
-      });
+      if (jellyfin && current && token && token !== nextToken) {
+        leftTokensRef.current.add(token);
+        endSessionOnServerAfter(Promise.resolve(), {
+          jellyfin,
+          serverUrl: current.basePath,
+          token,
+          userId: store.get(userAtom)?.Id,
+        });
+      }
+      // With no session to leave as well: an end filed while the sign-in
+      // checked its token, a removed account's, would cut the one it opens.
       await sessionEndsSettled(serverUrl);
       return accountChangesRef.current === change;
     },
