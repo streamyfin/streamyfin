@@ -79,7 +79,7 @@ class MpvPlayerModule : Module() {
                 view.setBackgroundPlayback(enabled == true)
             }
 
-            // The subtitle preview: gives mpv up to a native player (MpvPlayerView.setPreview).
+            // The subtitle preview: gives mpv up to a player (MpvPlayerView.setPreview).
             Prop("preview") { view: MpvPlayerView, enabled: Boolean? ->
                 view.setPreview(enabled == true)
             }

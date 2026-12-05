@@ -119,6 +119,27 @@ class MpvOwnershipTest {
         MpvOwnership.release(player)
     }
 
+    // The JS player opened over the preview (a remote Play with the JS player chosen) waited
+    // behind it the same way: a film comes before the previews too.
+    @Test
+    fun aFilmInTheJsPlayerAsksThePreviewToGiveTheRendererUp() {
+        val preview = token()
+        val reopenedPreview = token()
+        val film = token()
+        var preempted = 0
+        var acquired = ""
+
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = { preempted++ }) { acquired += "preview " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, reopenedPreview, onPreempted = {}) { acquired += "reopened " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, film) { acquired += "film " }
+
+        assertEquals(1, preempted)
+        MpvOwnership.release(preview)
+        assertEquals("preview film ", acquired)
+        MpvOwnership.release(film)
+        assertEquals("preview film reopened ", acquired)
+    }
+
     // Nor does a native player go before a film waiting its turn, only before the previews after it.
     @Test
     fun aNativePlayerKeepsItsTurnBehindAFilmWaiting() {

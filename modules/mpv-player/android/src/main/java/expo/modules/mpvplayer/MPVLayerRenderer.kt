@@ -114,8 +114,8 @@ class MPVLayerRenderer(
     @Volatile private var activeOwnershipToken: Any? = null
 
     /**
-     * Set by a preview's embedded view: how it gives mpv up when a native
-     * player wants it (it stops this renderer, which hands the token over).
+     * Set by a preview's embedded view: how it gives mpv up when a player
+     * wants it (it stops this renderer, which hands the token over).
      * Null for the player screen, whose film is never asked. Read at claim time.
      */
     var onPreempted: (() -> Unit)? = null

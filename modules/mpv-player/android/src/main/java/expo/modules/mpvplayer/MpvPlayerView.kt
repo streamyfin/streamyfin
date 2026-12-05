@@ -73,11 +73,11 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     private var intendedPlayState: Boolean = false
     private var surfaceReady: Boolean = false
     private var pendingConfig: VideoLoadConfig? = null
-    // The clip playing, to take it back after a native player borrowed mpv.
+    // The clip playing, to take it back after a player borrowed mpv.
     private var loadedConfig: VideoLoadConfig? = null
     private var rendererStarted: Boolean = false
-    // The subtitle preview (the preview prop): gives mpv up to a native
-    // player. Never the player screen, whose film keeps it.
+    // The subtitle preview (the preview prop): gives mpv up to a player.
+    // Never the player screen, whose film keeps it.
     private var preview = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val giveMpvUp: () -> Unit = { mainHandler.post(::yieldRenderer) }
@@ -270,14 +270,14 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     /**
-     * A native player wants mpv (a remote Play, a group starting, while this
-     * preview is on screen under it): stop the clip and queue behind the
+     * A player wants mpv (a remote Play, a group starting, while this preview
+     * is on screen under it): stop the clip and queue behind the
      * player, which goes first. The clip restarts from the top once the
      * player is done; it is decorative, its position does not matter.
      */
     private fun yieldRenderer() {
         val clip = pendingConfig ?: loadedConfig
-        Log.i(TAG, "Giving mpv to the native player")
+        Log.i(TAG, "Giving mpv to the player")
         renderer?.stop()
         rendererStarted = false
         currentUrl = null

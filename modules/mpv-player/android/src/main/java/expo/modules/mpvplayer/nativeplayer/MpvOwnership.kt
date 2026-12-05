@@ -7,14 +7,14 @@ package expo.modules.mpvplayer.nativeplayer
  * Replacement renderers wait for that release instead of overlapping native
  * handles or failing during rapid navigation.
  *
- * The native player comes before a preview: it is what the viewer asked for (a
- * remote Play, a group starting), where the preview is a decorative clip (the
- * subtitle preview in Settings). A preview is an embedded view's claim that
- * offers a way to give the renderer up. The native player's claim goes ahead of
- * the previews waiting and asks the preview holding the renderer to stop.
- * Without that, a preview on a screen under the player held it for as long as
- * that screen stayed, and the player never started. Every other claim, the JS
- * player's film among them, keeps its turn and is never asked to stop.
+ * A player comes before a preview: the native player, or a film in the JS
+ * player, is what the viewer asked for (a remote Play, a group starting), where
+ * the preview is a decorative clip (the subtitle preview in Settings). A preview
+ * is an embedded view's claim that offers a way to give the renderer up. A
+ * player's claim goes ahead of the previews waiting and asks the preview holding
+ * the renderer to stop. Without that, a preview on a screen under the player
+ * held it for as long as that screen stayed, and the player never started. A
+ * player is never asked to stop, and keeps its turn behind the players before it.
  */
 object MpvOwnership {
     enum class Owner {
@@ -40,7 +40,7 @@ object MpvOwnership {
 
     /**
      * [onPreempted] makes an embedded view's claim a preview: it runs when a
-     * native player wants the renderer this claim holds, and the view stops its
+     * player wants the renderer this claim holds, and the view stops its
      * renderer, which releases the token. A claim without it is never asked.
      */
     fun claim(
@@ -57,7 +57,7 @@ object MpvOwnership {
                 currentClaim = claim
                 return@synchronized true
             }
-            if (owner == Owner.NATIVE_SESSION) {
+            if (!claim.isPreview) {
                 // Behind every claim that is not a preview, ahead of the previews after them.
                 pendingClaims.add(pendingClaims.indexOfLast { !it.isPreview } + 1, claim)
                 if (current.isPreview) preempt = current.onPreempted
