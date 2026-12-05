@@ -2843,7 +2843,8 @@ const NativePlayerProviderInner: React.FC<{
           const userId = userRef.current?.Id;
           const target = remoteTarget();
           const request = {
-            itemId,
+            // None known is none named, whichever way the player said it.
+            itemId: itemId ?? undefined,
             session,
             inSyncPlay: syncRef.current.enabled,
             receiverConnected: target.state === "connected",

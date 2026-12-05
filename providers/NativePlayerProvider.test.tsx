@@ -2392,6 +2392,25 @@ describe("Cast hand-off", () => {
     expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
 
+  // An Android build that knows no item id sends it as null, which read as
+  // another item than the session's refused the hand-off there only.
+  test("hands off when the player sends a null item id", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: null,
+        wasPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(mockSendToReceiver).toHaveBeenCalledTimes(1);
+  });
+
   // A play from another Jellyfin client landing during the dismissal: the Cast
   // controls would open over the new playback.
   test("leaves the expanded controls closed when a play starts while the player closes", async () => {
