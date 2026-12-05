@@ -1116,6 +1116,61 @@ test("a remote play the player cannot start goes to the JS player once the closi
   );
 });
 
+describe("a remote play the native player declines", () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  const remotePlay = (itemId: string) =>
+    act(async () => mockSocketHandlers.get("Play")?.({ ItemIds: [itemId] }));
+  /** The items the JS player was opened on, in order. */
+  const routedItems = () =>
+    (router.push as jest.Mock).mock.calls.map(([href]) =>
+      new URLSearchParams(String(href).split("?")[1]).get("itemId"),
+    );
+
+  beforeEach(() => (router.push as jest.Mock).mockClear());
+
+  // The wait is for a player already closing: one still playing refused the
+  // item, and closing it a moment later must not open that item.
+  test("stays refused when the player still playing closes right after", async () => {
+    await mount();
+    await open("item-1");
+    mockNegotiation.failing.add("item-2");
+
+    await remotePlay("item-2");
+    await settle();
+    await startClosing();
+    finishClosing();
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(routedItems()).toEqual([]);
+  });
+
+  // A play chosen while the declined one waits out the fade-out owns
+  // playback: the older one must not open its route under it or after it.
+  test.each([
+    { newer: "plays in the native player", fails: false, routed: [] },
+    { newer: "is declined too", fails: true, routed: ["item-3"] },
+  ])("gives way to a newer play that $newer", async ({ fails, routed }) => {
+    await mount();
+    await open("item-1");
+    await startClosing();
+    mockNegotiation.failing.add("item-2");
+    if (fails) mockNegotiation.failing.add("item-3");
+
+    await remotePlay("item-2");
+    await settle();
+    holdNegotiations();
+    await remotePlay("item-3");
+    await settle();
+    finishClosing();
+    await waitForClosedPlayer();
+    await releaseNegotiations();
+
+    expect(routedItems()).toEqual(routed);
+  });
+});
+
 describe("Auto during playback", () => {
   const playAt = async (bitrateValue: "auto" | number) => {
     await act(async () => {

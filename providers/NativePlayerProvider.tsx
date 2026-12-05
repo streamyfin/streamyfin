@@ -125,7 +125,11 @@ import {
   fromNativeQualityIndex,
 } from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
-import { chooseRemotePlay } from "@/utils/cast/playTarget";
+import {
+  chooseRemotePlay,
+  currentPlayChoice,
+  isLatestPlayChoice,
+} from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
@@ -2980,16 +2984,21 @@ const NativePlayerProviderInner: React.FC<{
         }
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
+        // A play chosen after this one, here or remotely, owns playback.
+        const choice = currentPlayChoice();
         void (async () => {
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented = useNative && (await presentFromRequest(req));
           if (!presented) {
+            // A player still on its session declined it: refused now, or
+            // closing that player a moment later would open the item.
+            if (sessionRef.current && isNativePlayerPresented()) return;
             // iOS keeps a closing player presented through its fade-out, so
             // wait it out first, as a native present does.
             await waitForClosingNativePlayer();
-            // Never stack the JS route under a still-presented native player
-            // (e.g. a config-build failure left the old session playing).
+            if (!isLatestPlayChoice(choice)) return;
+            // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
             router.push(
               `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
