@@ -60,6 +60,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/Cast.ts` | Official Jellyfin Cast receiver: its session client name, the name it gets for a TV whose own name it cannot take, the bitrate cap it is sent when the user picked none, how long a cast waits for the TV to start, how long it may stay idle between two items, how many times its channel is tried, and the window and waits used to tell a stopped receiver from a live one. The load wait, the next item wait, the queue page and the cap have native mirrors (`CastEngineConstants`, `ReceiverProtocol`) that `constants/Cast.test.ts` pins |
 | `constants/CastCrew.ts` | Cast and crew on item detail pages: how many actors the TV text line and the TV cast cards show, and how many get a "more movies with" row. |
 | `constants/Downloads.ts` | Downloads: sizing units and overhead, sidecar and `.part` naming suffixes, failure toast and card removal timings, offline progress sync storage key and timeout, speed averaging/stall thresholds and sanity cap, and ETA smoothing |
+| `constants/Settings.ts` | The phone's settings screens: the system text size from which a row puts its control under its title, and the space between two groups of a page |
 
 Add a new domain file when a group grows its own identity (playback, downloads,
 networking). Do not let `Values.ts` become the place where everything lands.

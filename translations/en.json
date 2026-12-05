@@ -152,6 +152,15 @@
         "no_streamystats_url": "Enter your Streamystats server URL to change this.",
         "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it."
       },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Log out",
       "switch_user": {
         "title": "Switch user",
