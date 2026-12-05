@@ -747,37 +747,52 @@ describe("JellyfinProvider account switch", () => {
 
   // Nothing shows the wait on the TV, so the user can open the switch again
   // and pick another account while the first one's token is being checked.
-  it("puts the account picked last live when it was picked during the first switch", async () => {
-    const provider = await signedInWithAnotherAccountSaved();
-    await saveAccount({
-      token: THIRD_TOKEN,
-      userId: THIRD_USER.Id,
-      username: THIRD_USER.Name,
-    });
-    const users = new Map([
-      [TOKEN, USER],
-      [OTHER_TOKEN, OTHER_USER],
-      [THIRD_TOKEN, THIRD_USER],
-    ]);
-    const checks = held(null);
-    server.onGet(`${SERVER}/Users/Me`).reply(async (config) => {
-      await checks.answered;
-      return [200, users.get(tokenOf(config) ?? "")];
-    });
-    const end = holdTheEnd();
-    const checked = (request: Sent) =>
-      sentTo("/Users/Me")(request) && tokenOf(request) !== TOKEN;
+  it.each<[string, [number, unknown?], number, string]>([
+    ["the account picked last", [200, THIRD_USER], 2, THIRD_TOKEN],
+    // Refused, the later pick never goes in: the first one does, rather than
+    // the session both of them left.
+    [
+      "the first account when the one picked last is refused",
+      [401],
+      1,
+      OTHER_TOKEN,
+    ],
+  ])(
+    "puts %s live when it was picked during the first switch",
+    async (_case, thirdReply, ends, live) => {
+      const provider = await signedInWithAnotherAccountSaved();
+      await saveAccount({
+        token: THIRD_TOKEN,
+        userId: THIRD_USER.Id,
+        username: THIRD_USER.Name,
+      });
+      const users = new Map([
+        [TOKEN, USER],
+        [OTHER_TOKEN, OTHER_USER],
+      ]);
+      const checks = held(null);
+      server.onGet(`${SERVER}/Users/Me`).reply(async (config) => {
+        await checks.answered;
+        const token = tokenOf(config) ?? "";
+        return token === THIRD_TOKEN ? thirdReply : [200, users.get(token)];
+      });
+      const end = holdTheEnd();
+      const checked = (request: Sent) =>
+        sentTo("/Users/Me")(request) && tokenOf(request) !== TOKEN;
 
-    const first = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
-    const second = provider.loginWithSavedCredential(SERVER, THIRD_USER.Id);
-    await waitFor(() => expect(requests(checked)).toHaveLength(2));
-    checks.answer();
-    await waitFor(() => expect(sessionEnds()).toHaveLength(2));
-    end.answer();
-    await act(() => Promise.all([first, second]));
+      const first = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+      const second = provider
+        .loginWithSavedCredential(SERVER, THIRD_USER.Id)
+        .catch(() => {});
+      await waitFor(() => expect(requests(checked)).toHaveLength(2));
+      checks.answer();
+      await waitFor(() => expect(sessionEnds()).toHaveLength(ends));
+      end.answer();
+      await act(() => Promise.all([first, second]));
 
-    expect(storage.getString("token")).toBe(THIRD_TOKEN);
-  });
+      expect(storage.getString("token")).toBe(live);
+    },
+  );
 
   // Once its end lands, the session left answers 401 to the requests it still
   // had out, which is not the session the user is in expiring.

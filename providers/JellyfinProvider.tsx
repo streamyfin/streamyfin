@@ -283,9 +283,12 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // Tokens a switch of account ends on purpose: once the end lands, the
   // requests they still had out answer 401, which expires nothing.
   const leftTokensRef = useRef(new Set<string>());
-  // Counts the sign-outs and the accounts picked: a switch that waited for the
-  // session it leaves to end gives way to any of them made meanwhile.
+  // Numbers the sign-outs and the accounts picked in the order the user made
+  // them, and keeps the number of the last one that went through: a switch
+  // that waited for the session it leaves to end gives way to a later one
+  // that went through meanwhile, and only to that.
   const accountChangesRef = useRef(0);
+  const accountChangeInRef = useRef(0);
   // The token the session runs on, to tell a session that starts from the
   // same one moved to another address.
   const liveTokenRef = useRef<string | undefined>(undefined);
@@ -703,7 +706,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
-      accountChangesRef.current++;
+      accountChangeInRef.current = ++accountChangesRef.current;
       // Not awaited, so sign out does not wait on the server, but in line behind
       // a registration still on its way, which would otherwise bring the row back.
       if (api) {
@@ -744,8 +747,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
    * next account goes live: the server ends every session of the device with
    * it, and would cut the next account's connection once it is open.
    *
-   * False when the user signed out or picked another account during that
-   * wait: the switch stops there, or it would undo what the user did last.
+   * False when a sign-out or an account picked after this one went through
+   * during that wait: the switch stops there, or it would undo it.
    */
   const endSessionLeftFor = useCallback(
     async (
@@ -767,7 +770,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       // With no session to leave as well: an end filed while the sign-in
       // checked its token, a removed account's, would cut the one it opens.
       await sessionEndsSettled(serverUrl);
-      return accountChangesRef.current === change;
+      if (accountChangeInRef.current > change) return false;
+      accountChangeInRef.current = change;
+      return true;
     },
     [jellyfin],
   );
