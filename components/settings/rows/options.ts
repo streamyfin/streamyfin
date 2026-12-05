@@ -119,6 +119,26 @@ export const optionsOf = (
   );
 };
 
+type Named = {
+  readonly ThreeLetterISOLanguageName?: unknown;
+  readonly DisplayName?: unknown;
+  readonly key?: unknown;
+};
+
+/**
+ * What a choice that is an object is known by, as the old screens matched it:
+ * a culture by its language code, a quality by its key. The profile seed and
+ * the plugin send them with other fields than the server's list.
+ */
+const identityOf = (value: object): string => {
+  const named = value as Named;
+  if (typeof named.ThreeLetterISOLanguageName === "string") {
+    return `language:${named.ThreeLetterISOLanguageName}`;
+  }
+  if (typeof named.key === "string") return `key:${named.key}`;
+  return JSON.stringify(value);
+};
+
 /** Choices can be objects (a culture): the same value, not the same instance. */
 export const sameChoice = (a: unknown, b: unknown): boolean =>
   Object.is(a, b) ||
@@ -126,7 +146,20 @@ export const sameChoice = (a: unknown, b: unknown): boolean =>
     a !== null &&
     typeof b === "object" &&
     b !== null &&
-    JSON.stringify(a) === JSON.stringify(b));
+    identityOf(a) === identityOf(b));
+
+/** The words an object value carries itself, when no choice names it. */
+const ownNameOf = (value: object): string | undefined => {
+  const named = value as Named;
+  for (const name of [
+    named.DisplayName,
+    named.key,
+    named.ThreeLetterISOLanguageName,
+  ]) {
+    if (typeof name === "string" && name !== "") return name;
+  }
+  return undefined;
+};
 
 /**
  * What a row shows for its value. A value an older build stored outside
@@ -136,8 +169,8 @@ export const labelOf = (
   control: SettingControl<unknown>,
   value: unknown,
   env: OptionEnv,
+  options: readonly ResolvedOption[] = optionsOf(control, env),
 ): string => {
-  const options = optionsOf(control, env);
   if (Array.isArray(value)) {
     const labels = value.map(
       (item) =>
@@ -157,5 +190,7 @@ export const labelOf = (
       ? formatUnit(env.t, unit, value, env.language)
       : numberIn(value, env.language);
   }
+  if (typeof value === "object")
+    return ownNameOf(value) ?? env.t("common.none");
   return String(value);
 };
