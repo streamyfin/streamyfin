@@ -95,6 +95,7 @@ import {
 import { OrientationLock } from "@/packages/expo-screen-orientation";
 import { useDownload } from "@/providers/DownloadProvider";
 import type { MediaTimeSegment } from "@/providers/Downloads/types";
+import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
@@ -516,6 +517,19 @@ const NativePlayerProviderInner: React.FC<{
   const syncPlay = useSyncPlay();
   const syncRef = useRef(syncPlay);
   syncRef.current = syncPlay;
+  // TV only: a playing video holds the sign-out after inactivity, as the JS
+  // player does. The controls change with the timeout setting, so they ride a
+  // ref; the hold ref keeps each pause and resume to one call.
+  const inactivity = useInactivity();
+  const inactivityRef = useRef(inactivity);
+  inactivityRef.current = inactivity;
+  const holdsInactivityRef = useRef(false);
+  const holdInactivity = useCallback((hold: boolean) => {
+    if (holdsInactivityRef.current === hold) return;
+    holdsInactivityRef.current = hold;
+    if (hold) inactivityRef.current.pauseInactivityTimer();
+    else inactivityRef.current.resumeInactivityTimer();
+  }, []);
   const [syncBufferingReporter] = useState(
     () =>
       new NativeSyncPlayBufferingReporter((buffering) => {
@@ -1599,12 +1613,14 @@ const NativePlayerProviderInner: React.FC<{
           setIsActive(false);
           revalidateProgressCache();
           unlockOrientation();
+          holdInactivity(false);
         } else if (outcome === "unpresented") {
           // Only a new player goes unpresented, with no session left behind:
           // a request whose own player closed has none to restore.
           releaseLiveStream(session);
           sessionRef.current = null;
           unlockOrientation();
+          holdInactivity(false);
         }
         // "closed": onDismiss or a newer request already moved sessionRef and
         // released this session's stream. Both it and "player-gone" resolve
@@ -1656,6 +1672,7 @@ const NativePlayerProviderInner: React.FC<{
       t,
       lockOrientation,
       unlockOrientation,
+      holdInactivity,
       reportPlaybackStart,
       reportPlaybackStopped,
       releaseLiveStream,
@@ -1820,6 +1837,7 @@ const NativePlayerProviderInner: React.FC<{
       // player now and holds its own orientation lock.
       if (sessionRef.current === null) {
         unlockOrientation();
+        holdInactivity(false);
       }
     },
     [
@@ -1830,6 +1848,7 @@ const NativePlayerProviderInner: React.FC<{
       releaseLiveStream,
       revalidateProgressCache,
       unlockOrientation,
+      holdInactivity,
     ],
   );
 
@@ -2434,6 +2453,7 @@ const NativePlayerProviderInner: React.FC<{
           );
           return;
         }
+        holdInactivity(session.isPlaying);
         if (session.localSubtitle?.active) {
           // The swap's loadfile dropped the sub-added sidecar — re-attach it
           // (selection re-applies on onTracksReady) and restore its menu
@@ -2514,6 +2534,7 @@ const NativePlayerProviderInner: React.FC<{
         const nowPlaying = payload.isPlaying ?? !payload.isPaused;
         const changed = session.isPlaying !== nowPlaying;
         session.isPlaying = nowPlaying;
+        holdInactivity(nowPlaying);
         if (nowPlaying) session.hasPlaybackStarted = true;
         // Pause/resume transitions report immediately (mirror of the
         // state-transition effect in direct-player).
@@ -2956,6 +2977,7 @@ const NativePlayerProviderInner: React.FC<{
     updateSettings,
     lockOrientation,
     syncBufferingReporter,
+    holdInactivity,
     store,
     t,
   ]);
