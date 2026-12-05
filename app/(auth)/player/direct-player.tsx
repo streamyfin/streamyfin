@@ -91,6 +91,7 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import {
   getPlayMethod,
@@ -891,7 +892,8 @@ export default function DirectPlayerPage() {
       PlayMethod: getPlayMethod(stream, offline),
       PlaySessionId: stream.sessionId,
       IsMuted: isMuted,
-      CanSeek: true,
+      // A channel has nowhere to seek to: other devices offer no bar for it.
+      CanSeek: !isLiveTvItem(item),
       RepeatMode: RepeatMode.RepeatNone,
       PlaybackOrder: PlaybackOrder.Default,
     };

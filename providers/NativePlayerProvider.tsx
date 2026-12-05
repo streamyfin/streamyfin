@@ -135,6 +135,7 @@ import {
 } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { subtitleSearchErrorMessage } from "@/utils/jellyfin/subtitleSearchAccess";
 import {
@@ -761,7 +762,8 @@ const NativePlayerProviderInner: React.FC<{
       PlayMethod: session.playMethod,
       PlaySessionId: session.stream.sessionId,
       IsMuted: session.isMuted,
-      CanSeek: true,
+      // A channel has nowhere to seek to: other devices offer no bar for it.
+      CanSeek: !isLiveTvItem(session.item),
       RepeatMode: syncRef.current.enabled
         ? syncRef.current.repeatMode
         : RepeatMode.RepeatNone,

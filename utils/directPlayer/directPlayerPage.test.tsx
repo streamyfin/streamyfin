@@ -653,6 +653,25 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.liveStream).toBe(true);
   });
 
+  // Other devices offer a seek bar on a session the server says can seek,
+  // and a seek sent to a channel goes nowhere.
+  test("tells the server an episode can seek", async () => {
+    await openPlayer();
+
+    expect(JSON.parse(startReports()[0].data).CanSeek).toBe(true);
+  });
+
+  test("tells the server a TV channel cannot seek", async () => {
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "TvChannel",
+      UserData: {},
+    });
+    await openPlayer();
+
+    expect(JSON.parse(startReports()[0].data).CanSeek).toBe(false);
+  });
+
   // The server shares a channel's stream between everyone watching it and
   // closes it when the last reference is given back. A stop report that named
   // the stream gave one back on top of the close, and another device on the
