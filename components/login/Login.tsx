@@ -203,13 +203,30 @@ export const Login: React.FC = () => {
     }
   }, [user]);
 
+  // Only the latest server choice counts: a check still running when the
+  // user picks another server, or goes back to change it, is dropped.
+  const connectAttemptRef = useRef(0);
+  const dropPendingConnect = () => {
+    connectAttemptRef.current++;
+    setLoadingServerCheck(false);
+  };
+
+  // The address the link's server check settled on. A link's credentials go
+  // to that server only: another may be selected while the check runs.
+  const [linkedBasePath, setLinkedBasePath] = useState<string>();
+
   // Handle auto-login when api is ready and credentials are provided via URL params
   useEffect(() => {
-    if (api?.basePath && linkServer && _username && _password) {
+    if (
+      linkedBasePath &&
+      api?.basePath === linkedBasePath &&
+      _username &&
+      _password
+    ) {
       setCredentials({ username: _username, password: _password });
       login(_username, _password);
     }
-  }, [api?.basePath, linkServer, _username, _password]);
+  }, [api?.basePath, linkedBasePath, _username, _password]);
 
   useEffect(() => {
     navigation.setOptions({
@@ -220,6 +237,7 @@ export const Login: React.FC = () => {
             placement='left'
             variant='text'
             onPress={() => {
+              dropPendingConnect();
               removeServer();
             }}
             style={{ flexDirection: "row", gap: 4 }}
@@ -284,38 +302,53 @@ export const Login: React.FC = () => {
   };
 
   const handleAddAccount = (server: SavedServer) => {
+    dropPendingConnect();
     setServer({ address: server.address });
     if (server.name) {
       setServerName(server.name);
     }
   };
 
+  /**
+   * Connects to the server at `url` once it answers. Says what came of it:
+   * the address it connected to, "failed" when the user was told it did
+   * not answer, or "superseded" when a later choice took its place.
+   */
   const handleConnect = useCallback(
-    async (url: string, headers?: CustomHeader[]) => {
+    async (
+      url: string,
+      headers?: CustomHeader[],
+    ): Promise<string | "failed" | "superseded"> => {
+      const attempt = ++connectAttemptRef.current;
+      const isCurrent = () => attempt === connectAttemptRef.current;
       setLoadingServerCheck(true);
       try {
         const result = await checkJellyfinServer(
           url.trim().replace(/\/$/, ""),
           headers,
         );
+        if (!isCurrent()) return "superseded";
         if (!result) {
           Alert.alert(
             t("login.connection_failed"),
             t("login.could_not_connect_to_server"),
           );
-          return;
+          return "failed";
         }
         setServerName(result.name);
         await setServer({ address: result.url });
+        return result.url;
       } catch (e) {
+        if (!isCurrent()) return "superseded";
         if (e instanceof ServerTooOldError) {
           Alert.alert(
             t("login.too_old_server_text"),
             t("login.too_old_server_description"),
           );
         }
+        return "failed";
       } finally {
-        setLoadingServerCheck(false);
+        if (isCurrent()) setLoadingServerCheck(false);
       }
     },
     [setServer],
@@ -326,11 +359,21 @@ export const Login: React.FC = () => {
   // link, so "Change server" afterwards stays where the user put it. A user
   // already signed in is on their way Home and keeps their server. The field
   // takes the address too: a link opened while the app runs finds this screen
-  // already on, and the user corrects it there when nothing answered.
+  // already on, and the user corrects it there when nothing answered. A
+  // server selected before the link would hide that field behind its sign-in
+  // form, so a failed link leaves it.
   useEffect(() => {
     if (!linkServer || user) return;
+    setLinkedBasePath(undefined);
     setServerURL(linkServer);
-    handleConnect(linkServer);
+    handleConnect(linkServer).then((outcome) => {
+      if (outcome === "superseded") return;
+      if (outcome === "failed") {
+        if (api?.basePath) removeServer();
+        return;
+      }
+      setLinkedBasePath(outcome);
+    });
   }, [linkServer]);
 
   // One start at a time, and only the latest counts, as on TV: closing the
