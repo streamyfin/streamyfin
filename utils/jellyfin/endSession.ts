@@ -157,7 +157,15 @@ export function endSessionOnServerAfter(
  * included, waits for an end still on its way there, which would end the
  * session it opens as well.
  */
-export const sessionEndsSettled = (serverUrl: string): Promise<void> =>
-  Promise.all(
-    addressesOf(serverUrl).map((address) => ending.get(address)),
-  ).then(() => undefined);
+export async function sessionEndsSettled(serverUrl: string): Promise<void> {
+  // Read again after each wait: an end filed meanwhile takes the place of the
+  // one waited for, and would otherwise go out after the sign-in.
+  for (;;) {
+    const pending = addressesOf(serverUrl).flatMap((address) => {
+      const end = ending.get(address);
+      return end ? [end] : [];
+    });
+    if (pending.length === 0) return;
+    await Promise.all(pending);
+  }
+}
