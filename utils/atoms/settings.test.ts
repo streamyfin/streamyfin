@@ -785,6 +785,45 @@ describe("loading the settings", () => {
     });
     expect(storage.get(PLUGIN_APPLIED_DEFAULTS_KEY)).toEqual({});
   });
+
+  // Five settings nothing in the app read. Every earlier build wrote their
+  // defaults to storage, so they must leave it, and never come back.
+  test("drops the five settings nothing reads and keeps the rest", async () => {
+    const unread = [
+      "downloadQuality",
+      "deviceProfile",
+      "mediaListCollectionIds",
+      "showHomeTitles",
+      "usePopularPlugin",
+    ];
+    const unreadIn = (settings: object) =>
+      Object.keys(settings).filter((key) => unread.includes(key));
+    const stored = () => JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+    storage.set(
+      SETTINGS_KEY,
+      JSON.stringify({
+        downloadQuality: { label: "Original quality", value: "original" },
+        deviceProfile: "Expo",
+        mediaListCollectionIds: [],
+        showHomeTitles: true,
+        usePopularPlugin: true,
+        forwardSkipTime: 15,
+      }),
+    );
+
+    const { result } = await renderHook(() => useSettings());
+
+    expect(unreadIn(result.current.settings)).toEqual([]);
+    expect(result.current.settings.forwardSkipTime).toBe(15);
+    expect(stored()).toEqual({ forwardSkipTime: 15 });
+
+    await act(async () =>
+      result.current.updateSettings({ forwardSkipTime: 20 }),
+    );
+
+    expect(stored().forwardSkipTime).toBe(20);
+    expect(unreadIn(stored())).toEqual([]);
+  });
 });
 
 describe("the stop playback confirmation", () => {
