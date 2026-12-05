@@ -66,6 +66,8 @@ const USER = { Id: "user-1", Name: "alice", ServerId: "server-1" };
 const LOCAL_SERVER = "http://192.168.1.10:8096";
 const OTHER_TOKEN = "fedcba9876543210fedcba9876543210";
 const OTHER_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+// What a password sign-in of OTHER_USER gets when it does not reuse its token.
+const FRESH_TOKEN = "00112233445566778899aabbccddeeff";
 const OTHER_SERVER = "https://other.example.com";
 // The same server under the prefix older versions served it on.
 const LEGACY_SERVER = `${SERVER}/emby`;
@@ -703,6 +705,42 @@ describe("JellyfinProvider account switch", () => {
     await act(() => switched);
     expect(storage.getString("token")).toBe(OTHER_TOKEN);
   });
+
+  // The TV settings leave the sign-out open while the switch waits for that
+  // end: the next account must not come in behind the sign-out.
+  it.each([
+    [
+      "a saved account",
+      (p: Provider) => p.loginWithSavedCredential(SERVER, OTHER_USER.Id),
+      [TOKEN, TOKEN],
+    ],
+    [
+      "an account that asks for its password",
+      (p: Provider) => p.loginWithPassword(SERVER, OTHER_USER.Name, "secret"),
+      // The token the password just got goes unused, so it is ended as well.
+      [TOKEN, TOKEN, FRESH_TOKEN],
+    ],
+  ])(
+    "stays signed out when the user signs out while switching to %s",
+    async (_case, switchAccount, ended) => {
+      const provider = await signedInWithAnotherAccountSaved();
+      server
+        .onPost(`${SERVER}/Users/AuthenticateByName`)
+        .reply(200, { AccessToken: FRESH_TOKEN, User: OTHER_USER });
+      const end = holdTheEnd();
+
+      const switched = switchAccount(provider);
+      await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+      await signOut(provider.logout);
+      end.answer();
+      await act(() => switched);
+      await act(() => sessionEndsSettled(SERVER));
+
+      expect(storage.getString("token")).toBeUndefined();
+      expect(store.get(apiAtom)).toBeNull();
+      expect(sessionEnds().map(tokenOf)).toEqual(ended);
+    },
+  );
 
   // Once its end lands, the session left answers 401 to the requests it still
   // had out, which is not the session the user is in expiring.

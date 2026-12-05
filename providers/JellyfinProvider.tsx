@@ -729,12 +729,15 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
    * does, once the next account is known to sign in. Waited for before the
    * next account goes live: the server ends every session of the device with
    * it, and would cut the next account's connection once it is open.
+   *
+   * False when the user signed out during that wait: the switch stops there,
+   * or the next account would come in behind the sign-out.
    */
   const endSessionLeftFor = useCallback(
-    async (serverUrl: string, nextToken: string) => {
+    async (serverUrl: string, nextToken: string): Promise<boolean> => {
       const current = store.get(apiAtom);
       const token = current?.accessToken;
-      if (!jellyfin || !current || !token || token === nextToken) return;
+      if (!jellyfin || !current || !token || token === nextToken) return true;
 
       leftTokensRef.current.add(token);
       endSessionOnServerAfter(Promise.resolve(), {
@@ -744,6 +747,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         userId: store.get(userAtom)?.Id,
       });
       await sessionEndsSettled(serverUrl);
+      // By token: a move between the local and the remote address replaces
+      // the api, not the session.
+      return store.get(apiAtom)?.accessToken === token;
     },
     [jellyfin],
   );
@@ -798,7 +804,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       try {
         const response = await getUserApi(apiInstance).getCurrentUser();
 
-        await endSessionLeftFor(serverUrl, credential.token);
+        // Stopped by a sign-out, the next account keeps its saved token.
+        if (!(await endSessionLeftFor(serverUrl, credential.token))) return;
 
         // Clear React Query cache to prevent data from previous account lingering
         queryClient.clear();
@@ -923,7 +930,17 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         });
 
       if (auth.data.AccessToken && auth.data.User) {
-        await endSessionLeftFor(serverUrl, auth.data.AccessToken);
+        if (!(await endSessionLeftFor(serverUrl, auth.data.AccessToken))) {
+          // The token the password just got would otherwise stay valid,
+          // with nothing left to sign out of it.
+          endSessionOnServerAfter(Promise.resolve(), {
+            jellyfin,
+            serverUrl,
+            token: auth.data.AccessToken,
+            userId: auth.data.User.Id,
+          });
+          return;
+        }
 
         // Clear React Query cache to prevent data from previous account lingering
         queryClient.clear();
