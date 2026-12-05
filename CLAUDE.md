@@ -35,6 +35,7 @@ Read the relevant one before writing code in that area.
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
 | [docs/conventions/performance.md](docs/conventions/performance.md) | Claiming a change is faster, or writing a Reassure scenario |
+| [docs/conventions/settings.md](docs/conventions/settings.md) | Adding, retiring or changing a setting, or reading the manifest the plugin reads |
 | [docs/conventions/testing.md](docs/conventions/testing.md) | Before writing or reviewing tests, adding or changing mocks, or claiming a fix works |
 | [docs/conventions/tv.md](docs/conventions/tv.md) | Touching anything that renders on Apple TV or Android TV |
 | [docs/conventions/window-dimensions.md](docs/conventions/window-dimensions.md) | Reading window width or height in a component, screen, or hook |
@@ -214,8 +215,10 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 
 **State**
 - Global state is Jotai atoms in `utils/atoms/`.
-- `settingsAtom` in `utils/atoms/settings.ts` holds app settings. A new setting must also
-  be toggleable in the settings UI, mobile or TV depending on its scope, or it is dead.
+- `settingsAtom` in `utils/atoms/settings.ts` holds app settings. A new setting is declared
+  once in the settings registry, placed in its layout and written to the manifest the
+  plugin reads: see [docs/conventions/settings.md](docs/conventions/settings.md). It must
+  also be toggleable in the settings UI, mobile or TV depending on its scope, or it is dead.
 - `apiAtom` and `userAtom` in `utils/atoms/api.ts` hold auth state. The provider
   re-exports them, but code the provider imports, `utils/atoms/` among it, reads
   them from `@/utils/atoms/api`: going through the provider is a require cycle.
