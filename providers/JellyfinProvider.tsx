@@ -756,6 +756,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       nextToken: string,
       change: number,
     ): Promise<boolean> => {
+      // Before the end as well: the session it would leave can already be
+      // the one the user picked after this one.
+      if (accountChangeInRef.current > change) return false;
       const current = store.get(apiAtom);
       const token = current?.accessToken;
       if (jellyfin && current && token && token !== nextToken) {

@@ -794,6 +794,33 @@ describe("JellyfinProvider account switch", () => {
     },
   );
 
+  // The later pick can be in before the first one's token is even checked:
+  // the session the first one would leave is then the one the user wants.
+  it("leaves alone the account picked after it when that one is already in", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const check = held<[number, typeof OTHER_USER]>([200, OTHER_USER]);
+    server
+      .onGet(`${SERVER}/Users/Me`)
+      .reply((config) =>
+        tokenOf(config) === OTHER_TOKEN ? check.answered : [200, USER],
+      );
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(200, { AccessToken: THIRD_TOKEN, User: THIRD_USER });
+
+    const first = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(requests(withSavedToken)).toHaveLength(1));
+    await act(() =>
+      provider.loginWithPassword(SERVER, THIRD_USER.Name, "secret"),
+    );
+    check.answer();
+    await act(() => first);
+    await act(() => sessionEndsSettled(SERVER));
+
+    expect(storage.getString("token")).toBe(THIRD_TOKEN);
+    expect(sessionEnds().map(tokenOf)).toEqual([TOKEN]);
+  });
+
   // Once its end lands, the session left answers 401 to the requests it still
   // had out, which is not the session the user is in expiring.
   it("keeps the next account signed in when the session it left answers 401", async () => {
