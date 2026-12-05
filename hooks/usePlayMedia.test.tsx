@@ -482,6 +482,30 @@ describe("usePlayMedia", () => {
         expect(mockPush).not.toHaveBeenCalled();
       });
 
+      // A cast picked on the item page while the lookup ran is the user's later choice.
+      test("opens nothing once a later choice came while the item loaded", async () => {
+        mockExternalPlayerMode = "external";
+        let answer: (item: BaseItemDto | null) => void = () => {};
+        mockGetUserItemData.mockReturnValue(
+          new Promise((resolve) => (answer = resolve)),
+        );
+        const { result } = await renderHook(() => usePlayMedia());
+
+        await act(async () => {
+          const played = result.current(
+            { itemId: "movie-1", offline: false },
+            { item: null },
+          );
+          choosePlay();
+          answer({ Id: "movie-1", Type: "Movie" });
+          await played;
+        });
+
+        expect(mockPlayExternally).not.toHaveBeenCalled();
+        expect(alert).not.toHaveBeenCalled();
+        expect(mockPush).not.toHaveBeenCalled();
+      });
+
       test("fetches nothing when it plays in the app anyway", async () => {
         await playId();
 

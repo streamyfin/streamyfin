@@ -19,7 +19,11 @@ import {
 } from "@/utils/atoms/settings";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
 import { liveTvBitrateRequest } from "@/utils/bitrate";
-import { choosePlay } from "@/utils/cast/playTarget";
+import {
+  choosePlay,
+  currentPlayChoice,
+  isLatestPlayChoice,
+} from "@/utils/cast/playTarget";
 import { shouldUseExternalPlayer } from "@/utils/externalPlayer";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
@@ -144,6 +148,10 @@ export const usePlayMedia = () => {
       }
 
       const request = ++latestPlayRequest;
+      // A receiver load counts only as a play choice, not as a request here.
+      const choice = currentPlayChoice();
+      const superseded = () =>
+        request !== latestPlayRequest || !isLatestPlayChoice(choice);
 
       const checkExternal = (candidate?: BaseItemDto | null) =>
         isExternalPlayerSupported &&
@@ -169,6 +177,8 @@ export const usePlayMedia = () => {
           );
           return null;
         });
+        // A newer play started while the item loaded.
+        if (superseded()) return true;
         // The server did not answer, don't allow a fallback to the local player when external player is requested.
         if (!item) {
           Alert.alert(
@@ -177,14 +187,12 @@ export const usePlayMedia = () => {
           );
           return false;
         }
-        // A newer play started while the item loaded.
-        if (request !== latestPlayRequest) return true;
       }
 
       if (checkExternal(item)) {
         if (await playExternally(req, item, options)) return true;
         // A newer play started while the handoff ran.
-        if (request !== latestPlayRequest) return true;
+        if (superseded()) return true;
         // Same rule as the native path: a broken handoff must not block playback.
         Alert.alert(
           t("player.error"),
