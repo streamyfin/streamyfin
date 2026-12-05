@@ -7,7 +7,6 @@ import {
   RepeatMode,
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
-import { File } from "expo-file-system";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useAtomValue } from "jotai";
@@ -64,7 +63,6 @@ import { DownloadedItem } from "@/providers/Downloads/types";
 import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
-import { getSubtitlesForItem } from "@/utils/atoms/downloadedSubtitles";
 import { getActivePlayerType, useSettings } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
@@ -109,6 +107,10 @@ import {
   getEffectiveSubtitleMarginY,
   getEffectiveSubtitleScale,
 } from "@/utils/subtitles";
+import {
+  savedSubtitleFiles,
+  savedSubtitleFor,
+} from "@/utils/subtitles/savedSubtitles";
 import {
   isLocalSubtitleIndex,
   localSubtitleIndex,
@@ -613,7 +615,9 @@ export default function DirectPlayerPage() {
             audioStreamIndex: audioIndex,
             maxStreamingBitrate,
             mediaSourceId: mediaSourceId,
-            subtitleStreamIndex: subtitleIndex,
+            // A subtitle saved on the TV is no server stream: the stream
+            // comes without one and the preload below plays the file.
+            subtitleStreamIndex: toServerSubtitleIndex(subtitleIndex),
             // Match the device profile to the player that will render the
             // stream so the server picks a codec/container the player can
             // actually decode.
@@ -1594,7 +1598,7 @@ export default function DirectPlayerPage() {
       // Any local index resolves to notFound on the onTracksReady re-apply, so
       // it still doesn't clobber the freshly selected track; carry-over now
       // keeps the correct local sub.
-      const locals = itemId ? getSubtitlesForItem(itemId) : [];
+      const locals = itemId ? savedSubtitleFiles(itemId) : [];
       const pos = locals.findIndex((s) => s.filePath === path);
       setCurrentSubtitleIndex(localSubtitleIndex(Math.max(pos, 0)));
       await videoRef.current?.addSubtitleFile?.(path, true);
@@ -1736,15 +1740,13 @@ export default function DirectPlayerPage() {
       return;
 
     const preloadLocalSubtitles = async () => {
-      const localSubs = getSubtitlesForItem(itemId);
-      for (const sub of localSubs) {
-        // Verify file still exists (cache may have been cleared)
-        const subtitleFile = new File(sub.filePath);
-        if (!subtitleFile.exists) {
-          continue;
-        }
-        // Add subtitle file to MPV without selecting it (select: false)
-        await videoRef.current?.addSubtitleFile?.(sub.filePath, false);
+      // The one picked on the item page plays; the others wait in the menu.
+      const picked = savedSubtitleFor(itemId, subtitleIndex);
+      for (const saved of savedSubtitleFiles(itemId)) {
+        await videoRef.current?.addSubtitleFile?.(
+          saved.filePath,
+          saved.filePath === picked?.filePath,
+        );
       }
     };
 

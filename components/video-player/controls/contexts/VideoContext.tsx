@@ -43,7 +43,6 @@
  *   - Burned into video by Jellyfin, not in MPV → replacePlayer() to change.
  */
 
-import { File } from "expo-file-system";
 import { useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import type React from "react";
@@ -62,7 +61,6 @@ import useRouter from "@/hooks/useAppRouter";
 import type { MpvAudioTrack } from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
-import { getSubtitlesForItem } from "@/utils/atoms/downloadedSubtitles";
 import { useSettings } from "@/utils/atoms/settings";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
@@ -72,6 +70,7 @@ import {
 } from "@/utils/jellyfin/subtitleUtils";
 import { tagOriginalAudioTrack } from "@/utils/jellyfin/trackLabel";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
+import { savedSubtitleFiles } from "@/utils/subtitles/savedSubtitles";
 import { isLocalSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 import {
   buildAudioMenu,
@@ -151,9 +150,7 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
   /** Client-side downloads that still exist on disk (the cache may be cleared). */
   const localSubFiles = useMemo(() => {
     if (!Platform.isTV || !itemId) return [];
-    return getSubtitlesForItem(itemId)
-      .filter((s) => new File(s.filePath).exists)
-      .map((s) => ({ name: s.name, filePath: s.filePath }));
+    return savedSubtitleFiles(itemId);
   }, [itemId]);
 
   /**
