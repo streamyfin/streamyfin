@@ -326,6 +326,19 @@ class BusCollectorTests(unittest.TestCase):
         collector.collect(status_message("playbackstop", 14))
         self.assertEqual(summarize_bus(collector.bus, identified_at, final_status("PLAYING"))["counts"], {"playbackprogress": 2, "playbackstop": 1})
 
+    def test_the_playbackstart_answering_identify_is_not_a_start(self):
+        # The Streamyfin receiver answers Identify with a playbackstart carrying its state, where the
+        # Jellyfin one sends a playbackstop: either is the answer, and neither counts.
+        collector = BusCollector()
+        collector.collect(status_message("playbackstart", 0))
+        collector.collect(status_message("playbackprogress", 10))
+        identified_at = len(collector.bus)
+        collector.collect(status_message("playbackstart", 12))
+        collector.collect(status_message("playbackprogress", 13))
+        summary = summarize_bus(collector.bus, identified_at, final_status("PLAYING"))
+        self.assertEqual(summary["counts"], {"playbackstart": 1, "playbackprogress": 2})
+        self.assertTrue(summary["identifyAnswered"])
+
     def test_a_playbackstop_of_media_no_longer_playing_is_a_stop(self):
         # Playing when read, the media ended as the Identify left: the receiver's playbackstop is a
         # real stop, and the Identify reached an idle receiver, which does not answer. Nor does the

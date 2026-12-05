@@ -871,14 +871,14 @@ enum CastEngineTests {
       check("aBusErrorOutsideALoadReportsItsWireName", bench.delegate.errors == ["playback_failed"])
     }
 
-    // A failed PlaybackInfo comes as a connectionerror, then as the NoCompatibleStream playbackerror of
-    // the same failure: one error, whether a load waits for it or not.
+    // The receiver reports a failed PlaybackInfo with one connectionerror: an error that follows
+    // another is a failure of its own, a NoCompatibleStream included.
     do {
       let bench = Bench()
       _ = bench.playing()
-      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      bench.port.deliver(#"{"type":"connectionerror","message":""}"#)
       bench.port.deliver(#"{"type":"playbackerror","message":"NoCompatibleStream"}"#)
-      check("aPlaybackInfoFailureOutsideALoadReportsOneError", bench.delegate.errors == ["playback_info_failed"])
+      check("anErrorAfterAnotherIsAFailureOfItsOwn", bench.delegate.errors == ["playback_info_failed", "playback_failed"])
     }
 
     // Reloads and the queue

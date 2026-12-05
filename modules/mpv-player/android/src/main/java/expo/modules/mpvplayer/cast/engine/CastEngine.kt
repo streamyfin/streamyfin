@@ -5,7 +5,6 @@ import expo.modules.mpvplayer.cast.ReceiverChannelHub
 import expo.modules.mpvplayer.cast.ReceiverSubscription
 import expo.modules.mpvplayer.cast.receiver.ReceiverContainerRefused
 import expo.modules.mpvplayer.cast.receiver.ReceiverCustomData
-import expo.modules.mpvplayer.cast.receiver.ReceiverLoadError
 import expo.modules.mpvplayer.cast.receiver.ReceiverItem
 import expo.modules.mpvplayer.cast.receiver.ReceiverLoadOutcome
 import expo.modules.mpvplayer.cast.receiver.ReceiverLoadTracker
@@ -64,9 +63,10 @@ class CastEngine(
     @Volatile private var identity: Boolean? = null
 
     /**
-     * Whether the receiver's Jellyfin identity is this sender's: it keeps the one of the first message
-     * since its app started, and this connection started the app when the SDK says so. Null when it
-     * does not (spec §5.4).
+     * Whether the receiver's Jellyfin identity was this sender's at the binding: this connection
+     * started the app when the SDK says so. The receiver takes the name of every named message and the
+     * Cast device's id as its DeviceId, so it is this sender's from its first message on. Null when the
+     * SDK does not say (spec §5.4).
      */
     val receiverIdentityIsOurs: Boolean?
         get() = identity
@@ -173,10 +173,6 @@ class CastEngine(
     // The play session the end waits after, kept past a status without media: the next item is this
     // engine's when that one was.
     private var finishedPlaySession: String? = null
-
-    // A failed PlaybackInfo comes as a connection error, then a NoCompatibleStream playbackerror that
-    // belongs to the same failure.
-    private var noCompatibleStreamFollows = false
 
     private val busListener = object : ReceiverBusListener {
         override fun onMessage(raw: String) = onBusMessage(ReceiverProtocol.parseMessage(raw))
@@ -373,7 +369,6 @@ class CastEngine(
         // A seek of the old item: the new item's first status does not answer it.
         seekToComplete = null
         cancelEndWait()
-        noCompatibleStreamFollows = false
         // The media on the TV now, read at the send: a status of its play session is never this load.
         val load = PendingLoad(ReceiverLoadTracker(request, ours?.playSessionId), onResult)
         val previous = pendingLoad
@@ -831,24 +826,17 @@ class CastEngine(
         val error = ReceiverProtocol.loadErrorOf(message) ?: return
         pendingLoad?.let { load ->
             load.tracker.onMessage(message)?.let { outcome ->
-                noCompatibleStreamFollows = error == ReceiverLoadError.PLAYBACK_INFO_FAILED
                 settleLoad(load, outcome)
                 return
             }
         }
         reload?.let { pending ->
             pending.tracker.onMessage(message)?.let { outcome ->
-                noCompatibleStreamFollows = error == ReceiverLoadError.PLAYBACK_INFO_FAILED
                 settleReload(pending, outcome, recompute = true)
                 return
             }
         }
-        if (noCompatibleStreamFollows && error == ReceiverLoadError.PLAYBACK_FAILED) {
-            noCompatibleStreamFollows = false
-            // Only a NoCompatibleStream is that failure's: another playbackerror is a failure of its own.
-            if ((message as? ReceiverMessage.Parsed)?.json?.optString("message") == NO_COMPATIBLE_STREAM) return
-        }
-        noCompatibleStreamFollows = error == ReceiverLoadError.PLAYBACK_INFO_FAILED
+        // The receiver reports each failure once: an error that follows another is a failure of its own.
         delegate?.onError(error.wireName)
     }
 
@@ -1075,7 +1063,6 @@ class CastEngine(
         const val SESSION_REPLACED_ERROR = "The Cast session was replaced"
         const val POSITION_ERROR = "The position is out of the receiver's range"
         private const val CONTAINER_ERROR = "Cannot cast a container"
-        private const val NO_COMPATIBLE_STREAM = "NoCompatibleStream"
 
         // CastMapping's names for the player state and the idle reason.
         private const val PLAYING = "playing"

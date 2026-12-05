@@ -57,11 +57,11 @@ enum ReceiverMessage {
 
 /// Why the receiver failed a load, named after what its bus message means.
 enum ReceiverLoadError: String {
-  /// connectionerror: its PlaybackInfo request failed (network, 401, 400, 500).
+  /// connectionerror: its PlaybackInfo request or the item lookups before it failed, an unreachable server included.
   case playbackInfoFailed = "playback_info_failed"
   /// playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded.
   case playbackFailed = "playback_failed"
-  /// error: the message lacked a required field.
+  /// error: the message lacked a required field, or named a command the receiver does not know.
   case rejected
 }
 

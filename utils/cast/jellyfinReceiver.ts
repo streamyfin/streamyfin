@@ -451,16 +451,14 @@ export const queueWindow = <T>(
 };
 
 /**
- * What a load error the receiver sent back means:
- * - `playback_info_failed`: a connectionerror, its PlaybackInfo request
- *   failed (network, 401, 400, 500). It always comes before a playbackerror
- *   NoCompatibleStream, which only says that request came back empty. A
- *   server the receiver cannot reach at all fails an earlier request, and
- *   that one sends nothing.
+ * What a load error the receiver sent back means. It sends one per failure:
+ * - `playback_info_failed`: a connectionerror, its PlaybackInfo request or
+ *   the item lookups before it failed (network, 401, 400, 500), a server the
+ *   TV cannot reach at all among them.
  * - `playback_failed`: a playbackerror, carrying the PlaybackInfo error code
  *   (NotAllowed, NoCompatibleStream, RateLimitExceeded).
  * - `rejected`: an error, the receiver's answer to a message missing one of
- *   the fields it requires.
+ *   the fields it requires, or naming a command it does not know.
  */
 export type ReceiverLoadError =
   | "playback_info_failed"

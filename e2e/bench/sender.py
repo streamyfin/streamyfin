@@ -51,8 +51,10 @@ NOT_KEPT_BY_RECEIVER = re.compile(rf"[^A-Za-z0-9_{JS_WHITESPACE}]")
 # What the receiver sends on its channel when a load fails: the PlaybackInfo error code, a failed
 # PlaybackInfo request, or a message it rejected.
 ERROR_TYPES = ("playbackerror", "connectionerror", "error")
-# The states in which the receiver answers Identify with a playbackstop, and plays on.
+# The states in which the receiver answers Identify with its state, and plays on.
 IDENTIFY_ANSWERED_STATES = frozenset({"PLAYING", "PAUSED"})
+# That answer: a playbackstart from the Streamyfin receiver, a playbackstop from the Jellyfin one.
+IDENTIFY_ANSWER_TYPES = frozenset({"playbackstart", "playbackstop"})
 # How long the summary waits for that answer once the status says one comes, polling every step.
 IDENTIFY_ANSWER_WAIT_SECONDS = 5.0
 IDENTIFY_ANSWER_POLL_SECONDS = 0.1
@@ -126,18 +128,18 @@ def build_message(
     options: dict,
     receiver_name: str | None = None,
     max_bitrate: int | None = None,
+    receiver_id: str | None = None,
 ) -> dict:
     """The envelope the receiver expects on every message, keys in the order the app sends them, with
-    receiver_id: str | None = None,
     a bitrate cap on every one: uncapped unless `max_bitrate` is given. `receiver_id` is the Cast
     device's own id, which the receiver takes as its DeviceId instead of one made from the name."""
     message: dict[str, Any] = {"command": command, "serverAddress": server_url, "accessToken": token, "userId": user_id}
     if receiver_name:
         message["receiverName"] = receiver_name
-    message["maxBitrate"] = max_bitrate or UNCAPPED_BITRATE
-    message["options"] = in_whole_seconds(options) if command == "Seek" else options
     if receiver_id:
         message["receiverId"] = receiver_id
+    message["maxBitrate"] = max_bitrate or UNCAPPED_BITRATE
+    message["options"] = in_whole_seconds(options) if command == "Seek" else options
     return message
 
 
@@ -502,12 +504,12 @@ def answers_identify(final: MediaSample | None) -> bool:
 
 
 def identify_answer(bus: list[BusMessage], identified_at: int | None, final: MediaSample | None) -> int | None:
-    """Where the playbackstop answering an Identify sits in the bus, or None: it carries the play
-    session the final status names."""
+    """Where the message answering an Identify sits in the bus, or None: it carries the play session
+    the final status names."""
     if identified_at is None or not answers_identify(final):
         return None
     return next(
-        (index for index in range(identified_at, len(bus)) if bus[index].type == "playbackstop" and play_session_of(bus[index]) == final.play_session_id),
+        (index for index in range(identified_at, len(bus)) if bus[index].type in IDENTIFY_ANSWER_TYPES and play_session_of(bus[index]) == final.play_session_id),
         None,
     )
 
@@ -527,10 +529,10 @@ def summarize_bus(bus: list[BusMessage], identified_at: int | None = None, final
     needs. Every status message carries the receiver's state, not only the progress reports.
 
     `identified_at` is where the bus stood when an Identify was sent, and `final` the status read after
-    it. A receiver that plays or pauses answers Identify with a playbackstop carrying its state, its
-    play session among it, and plays on. So when the final status still plays or pauses, the
-    playbackstop of its play session is that answer, reported as `identifyAnswered` and not counted as
-    a stop. The state read before the send does not tell: it can change before the Identify arrives."""
+    it. A receiver that plays or pauses answers Identify with its state, its play session among it, and
+    plays on: a playbackstart from the Streamyfin receiver, a playbackstop from the Jellyfin one. So
+    when the final status still plays or pauses, the first of those of its play session after the send
+    is that answer, reported as `identifyAnswered` and counted as neither a start nor a stop. The state read before the send does not tell: it can change before the Identify arrives."""
     answer = identify_answer(bus, identified_at, final)
     counts: dict[str, int] = {}
     last_progress = None

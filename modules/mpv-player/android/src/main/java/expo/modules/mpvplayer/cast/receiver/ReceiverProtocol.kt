@@ -68,13 +68,13 @@ class ReceiverContainerRefused(val item: ReceiverItem) : IllegalArgumentExceptio
 )
 
 enum class ReceiverLoadError(val wireName: String) {
-    /** connectionerror: its PlaybackInfo request failed (network, 401, 400, 500). */
+    /** connectionerror: its PlaybackInfo request or the item lookups before it failed, an unreachable server included. */
     PLAYBACK_INFO_FAILED("playback_info_failed"),
 
     /** playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded. */
     PLAYBACK_FAILED("playback_failed"),
 
-    /** error: the message lacked a required field. */
+    /** error: the message lacked a required field, or named a command the receiver does not know. */
     REJECTED("rejected"),
 }
 
