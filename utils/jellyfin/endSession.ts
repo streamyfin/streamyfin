@@ -2,7 +2,10 @@ import type { Jellyfin } from "@jellyfin/sdk";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import axios from "axios";
 import { SIGN_OUT_SESSION_END_TIMEOUT_MS } from "@/constants/Jellyfin";
-import { normalizeHttpBaseUrl } from "@/utils/customHeaders";
+import {
+  getJellyfinHeaders,
+  normalizeHttpBaseUrl,
+} from "@/utils/customHeaders";
 import { createApiWithCustomHeaders } from "@/utils/jellyfin/createApi";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import {
@@ -138,7 +141,10 @@ export function endSessionOnServerAfter(
   session: SessionToEnd,
 ): void {
   const addresses = addressesOf(session.serverUrl);
-  const end = () => endSessionOnServer(session);
+  // Read as it is filed: the server can be removed before the end goes, its
+  // proxy headers with it, and a gateway in front of it refuses the end then.
+  const headers = session.headers ?? getJellyfinHeaders(session.serverUrl);
+  const end = () => endSessionOnServer({ ...session, headers });
   const settled = Promise.all([
     ...addresses.map((address) => ending.get(address)),
     after.then(end, end),

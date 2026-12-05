@@ -1031,6 +1031,37 @@ describe("JellyfinProvider saved account removal", () => {
     expect(tokenOf(sessionEnds()[0])).toBe(TOKEN);
   });
 
+  // A sign-out's end waits for the push row to go, and the server can be
+  // removed meanwhile, its proxy headers with it.
+  it("sends an end through the gateway of a server removed before it went", async () => {
+    signedInAtLaunch();
+    addServerToList(SERVER);
+    updateServerCustomHeaders(SERVER, [
+      {
+        key: "CF-Access-Client-Secret",
+        value: "gateway-secret",
+        enabled: true,
+      },
+    ]);
+    const pushRow = held<[number]>([204]);
+    server
+      .onDelete(new RegExp(`${PUSH_DEVICE_PATH}/`))
+      .reply(() => pushRow.answered);
+    const provider = await renderProvider();
+    await waitFor(() => expect(store.get(apiAtom)?.accessToken).toBe(TOKEN));
+
+    await signOut(provider.logout);
+    await act(() => provider.removeSavedServer(SERVER));
+    pushRow.answer();
+
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    expect(
+      (sessionEnds()[0].headers as Record<string, unknown>)?.[
+        "CF-Access-Client-Secret"
+      ],
+    ).toBe("gateway-secret");
+  });
+
   it("lets a saved account wait for the end of one removed while its token was checked", async () => {
     await saveAccount();
     await saveOtherAccount();
