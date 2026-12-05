@@ -16,6 +16,8 @@ export type Jellyfin12MediaStream = MediaStream & {
 
 /** What the server writes when it has no translation of its own. */
 const SERVER_ORIGINAL_FALLBACK = "Original";
+const SERVER_DEFAULT_FALLBACK = "Default";
+const SERVER_EXTERNAL_FALLBACK = "External";
 
 /** Same separator the server joins `DisplayTitle` with, so a tag of ours reads like one of its own. */
 const TAG_SEPARATOR = " - ";
@@ -37,6 +39,16 @@ const mentions = (label: string, word: string | null | undefined): boolean =>
 /** ISO 639 codes the server leaves out of `DisplayTitle`: uncoded, multiple, undetermined, none. */
 const UNSHOWN_LANGUAGE_CODES = new Set(["mis", "mul", "und", "zxx"]);
 
+/** The server's `AudioCodec.GetFriendlyName`, the same from Jellyfin 10.11 to 12.4. */
+const FRIENDLY_CODEC_NAMES: Record<string, string> = {
+  ac3: "Dolby Digital",
+  eac3: "Dolby Digital+",
+  dca: "DTS",
+};
+
+const firstToUpper = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
 const isWordCharacter = (character: string | undefined): boolean =>
   !!character && /^[\p{L}\p{N}]$/u.test(character);
 
@@ -49,35 +61,69 @@ const startsWithWord = (label: string, word: string): boolean =>
   label.toLowerCase().startsWith(word.toLowerCase()) &&
   isWholeWordAt(label, 0, word.length);
 
-const containsWord = (label: string, word: string): boolean => {
-  const haystack = label.toLowerCase();
-  const needle = word.toLowerCase();
-  for (
-    let at = haystack.indexOf(needle);
-    at !== -1;
-    at = haystack.indexOf(needle, at + 1)
-  ) {
-    if (isWholeWordAt(haystack, at, needle.length)) return true;
-  }
-  return false;
+/**
+ * The attributes the server writes after the language, rebuilt with its own
+ * rules: each one only when the title does not already contain it.
+ */
+const attributesAfterLanguage = (
+  stream: Jellyfin12MediaStream,
+  title: string,
+): string => {
+  const { Profile: profile, Codec: codec, ChannelLayout: layout } = stream;
+  const format =
+    profile && profile.toLowerCase() !== "lc"
+      ? profile
+      : codec
+        ? (FRIENDLY_CODEC_NAMES[codec.toLowerCase()] ?? codec.toUpperCase())
+        : undefined;
+  const channels = layout
+    ? firstToUpper(layout)
+    : stream.Channels != null
+      ? `${stream.Channels} ch`
+      : undefined;
+  return [
+    format,
+    channels,
+    stream.IsDefault
+      ? stream.LocalizedDefault || SERVER_DEFAULT_FALLBACK
+      : undefined,
+    stream.IsExternal
+      ? stream.LocalizedExternal || SERVER_EXTERNAL_FALLBACK
+      : undefined,
+    stream.IsOriginal
+      ? stream.LocalizedOriginal || SERVER_ORIGINAL_FALLBACK
+      : undefined,
+  ]
+    .filter((tag): tag is string => !!tag && !mentions(title, tag))
+    .join(TAG_SEPARATOR);
 };
 
 /**
- * Whether the server left the language out of the attributes because the title
- * already held it. It tests `Title.Contains(name)`, with the name it resolved
- * itself ("French"). Jellyfin 12 sends that name, so the same substring test
- * answers. Before 12 only the code ("fra") is known, which cannot be found in
- * "French", so it counts only as a whole word: a title that spells the name
- * out stays undetected, and the language is not repeated in front of it.
+ * Whether the server listed the language among the attributes. It leaves it
+ * out when the title contains its name, and then the attributes are exactly
+ * the rebuilt ones. Jellyfin 12 sends the name it put first. Before 12 only
+ * the code is known ("fra" for "French"), so the language is the one tag that
+ * stands in front of the rebuilt attributes. `undefined` when the attributes
+ * match none of these shapes.
  */
-const titleHoldsLanguage = (
-  title: string,
+const languageIsListed = (
   stream: Jellyfin12MediaStream,
-  language: string,
-): boolean =>
-  stream.LocalizedLanguage
-    ? mentions(title, stream.LocalizedLanguage)
-    : containsWord(title, language);
+  title: string,
+  attributes: string,
+): boolean | undefined => {
+  const after = attributesAfterLanguage(stream, title);
+  if (attributes === after) return false;
+  if (stream.LocalizedLanguage) {
+    const name = firstToUpper(stream.LocalizedLanguage);
+    const leads =
+      attributes === name || attributes.startsWith(`${name}${TAG_SEPARATOR}`);
+    return leads ? true : undefined;
+  }
+  const suffix = after ? `${TAG_SEPARATOR}${after}` : "";
+  if (!attributes.endsWith(suffix)) return undefined;
+  const language = attributes.slice(0, attributes.length - suffix.length);
+  return language && !language.includes(TAG_SEPARATOR) ? true : undefined;
+};
 
 /**
  * `DisplayTitle` of an audio stream, with its language first.
@@ -85,9 +131,11 @@ const titleHoldsLanguage = (
  * The server writes the track title first and appends the attributes the
  * title does not already contain. Releases often use the file name as the
  * title, which fills the native iOS menu before the language appears. So the
- * attributes move in front of the title, and the language goes first when the
- * title already contained it. A `DisplayTitle` in any other shape stays as it
- * is, because cutting a string of unknown structure can split it anywhere.
+ * attributes move in front of the title. When the title holds the language,
+ * the language goes first on Jellyfin 12, which sends its name; otherwise the
+ * server's label stays, since the title is then where the language shows. A
+ * `DisplayTitle` in any other shape stays as it is too, because cutting a
+ * string of unknown structure can split it anywhere.
  */
 export const audioDisplayTitle = (
   stream: Jellyfin12MediaStream,
@@ -102,22 +150,21 @@ export const audioDisplayTitle = (
   const attributes = rest.slice(TAG_SEPARATOR.length);
   const label = attributes ? `${attributes}${TAG_SEPARATOR}${title}` : title;
 
-  const language = streamLanguageName(stream);
   const showsLanguage =
-    !!language &&
+    !!streamLanguageName(stream) &&
     !UNSHOWN_LANGUAGE_CODES.has(stream.Language?.toLowerCase() ?? "");
   if (!showsLanguage) return label;
-  // The server puts the language first among the attributes, unless the title
-  // held it. Comparing the label with `language` instead fails before
-  // Jellyfin 12: the label says "French", the stream only "fra".
-  const languageIsFirst = attributes
-    ? !titleHoldsLanguage(title, stream, language)
-    : startsWithWord(label, language);
-  if (languageIsFirst) return label;
-  // Upper-case the first letter like the server does, so a raw ISO code from
-  // a server without resolved names reads "Ger", as it would in its own label.
-  const shown = language.charAt(0).toUpperCase() + language.slice(1);
-  return `${shown}${TAG_SEPARATOR}${label}`;
+
+  const listed = languageIsListed(stream, title, attributes);
+  if (listed) return label;
+  // The title holds the language. Before Jellyfin 12 its name is unknown, and
+  // a title such as "English" already leads the server's label: moving the
+  // title to the end would hide the language, prefixing it would repeat it.
+  const name = stream.LocalizedLanguage;
+  if (listed === undefined || !name || startsWithWord(title, name)) {
+    return displayTitle;
+  }
+  return `${firstToUpper(name)}${TAG_SEPARATOR}${label}`;
 };
 
 /**

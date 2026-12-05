@@ -51,6 +51,8 @@ describe("audioDisplayTitle", () => {
         Title: "Show.S01E01.German.DL.1080p",
         Language: "ger",
         LocalizedLanguage: "German",
+        Codec: "ac3",
+        ChannelLayout: "5.1",
         DisplayTitle: "Show.S01E01.German.DL.1080p - Dolby Digital - 5.1",
       }),
     ).toBe("German - Dolby Digital - 5.1 - Show.S01E01.German.DL.1080p");
@@ -74,6 +76,7 @@ describe("audioDisplayTitle", () => {
       audioDisplayTitle({
         Title: "Main",
         Language: "ger",
+        Codec: "aac",
         DisplayTitle: "Main - Ger - AAC",
       }),
     ).toBe("Ger - AAC - Main");
@@ -82,48 +85,104 @@ describe("audioDisplayTitle", () => {
   describe("a server before Jellyfin 12, which sends the code and no name", () => {
     // Jellyfin 10.11 expands the code in DisplayTitle ("fra" -> "French") but
     // still sends the raw code in Language, so the two never match as text.
+    // A code the server cannot expand ("ger" is ISO 639-2/B) shows as is.
     test.each([
-      ["fra", "French", "AAC - 5.1"],
-      ["deu", "German", "DTS - 5.1"],
-      ["jpn", "Japanese", "AAC - 2.0"],
-      ["ger", "German", "DTS - 5.1"],
-      ["eng", "English", "AAC - 2.0"],
-    ])("does not repeat the language for %s", (code, name, rest) => {
-      expect(
-        audioDisplayTitle({
-          Title: "Movie.2160p",
-          Language: code,
-          DisplayTitle: `Movie.2160p - ${name} - ${rest}`,
-        }),
-      ).toBe(`${name} - ${rest} - Movie.2160p`);
-    });
+      ["fra", "French", "aac", "5.1", "AAC - 5.1"],
+      ["deu", "German", "dca", "5.1", "DTS - 5.1"],
+      ["jpn", "Japanese", "aac", "stereo", "AAC - Stereo"],
+      ["ger", "Ger", "dca", "5.1", "DTS - 5.1"],
+      ["eng", "English", "aac", "stereo", "AAC - Stereo"],
+    ])(
+      "does not repeat the language for %s",
+      (code, name, codec, layout, rest) => {
+        expect(
+          audioDisplayTitle({
+            Title: "Movie.2160p",
+            Language: code,
+            Codec: codec,
+            ChannelLayout: layout,
+            DisplayTitle: `Movie.2160p - ${name} - ${rest}`,
+          }),
+        ).toBe(`${name} - ${rest} - Movie.2160p`);
+      },
+    );
 
-    test("adds the code when the title holds it as a whole word", () => {
-      // The server dropped the language, so the first attribute is the codec.
-      expect(
-        audioDisplayTitle({
-          Title: "Show.GER.DL",
-          Language: "ger",
-          DisplayTitle: "Show.GER.DL - Dolby Digital - 5.1",
-        }),
-      ).toBe("Ger - Dolby Digital - 5.1 - Show.GER.DL");
-    });
+    // Streams as a server sends them, with the fields it built the attributes
+    // from, so the attributes after the language can be rebuilt.
+    test.each([
+      [
+        "ENG",
+        "eng",
+        "aac",
+        "stereo",
+        "ENG - English - AAC - Stereo",
+        "English - AAC - Stereo - ENG",
+      ],
+      [
+        "Show.GER.DL",
+        "ger",
+        "ac3",
+        "5.1",
+        "Show.GER.DL - German - Dolby Digital - 5.1",
+        "German - Dolby Digital - 5.1 - Show.GER.DL",
+      ],
+    ])(
+      "puts a listed language first when the title holds the code (%s)",
+      (title, code, codec, layout, displayTitle, expected) => {
+        expect(
+          audioDisplayTitle({
+            Title: title,
+            Language: code,
+            Codec: codec,
+            ChannelLayout: layout,
+            DisplayTitle: displayTitle,
+          }),
+        ).toBe(expected);
+      },
+    );
+
+    // The server left the language out because the title spells its name,
+    // which only the server knows before 12: its own label is the one that
+    // shows the language.
+    test.each([
+      ["English", "eng", "aac", "stereo", "English - AAC - Stereo"],
+      ["Italiano", "ita", "aac", "stereo", "Italiano - AAC - Stereo"],
+      ["Japanese", "jpn", "aac", "stereo", "Japanese - AAC - Stereo"],
+      ["Show.GER.DL", "ger", "ac3", "5.1", "Show.GER.DL - Dolby Digital - 5.1"],
+    ])(
+      "keeps the label when the title holds the language (%s)",
+      (title, code, codec, layout, displayTitle) => {
+        expect(
+          audioDisplayTitle({
+            Title: title,
+            Language: code,
+            Codec: codec,
+            ChannelLayout: layout,
+            DisplayTitle: displayTitle,
+          }),
+        ).toBe(displayTitle);
+      },
+    );
   });
 
   test("does not take a longer word for the language code", () => {
-    // "Engine" starts with "eng", but it is not the language.
+    // A title that holds every attribute leaves no attribute to tell whether
+    // the server listed the language: it stays as the server wrote it.
     expect(
       audioDisplayTitle({
         Title: "Engine AAC Stereo English",
         Language: "eng",
+        Codec: "aac",
+        ChannelLayout: "stereo",
         DisplayTitle: "Engine AAC Stereo English",
       }),
-    ).toBe("Eng - Engine AAC Stereo English");
+    ).toBe("Engine AAC Stereo English");
     // The server did not drop "English" for it, so the language is first.
     expect(
       audioDisplayTitle({
         Title: "Engine Room",
         Language: "eng",
+        Codec: "aac",
         DisplayTitle: "Engine Room - English - AAC",
       }),
     ).toBe("English - AAC - Engine Room");
@@ -138,6 +197,60 @@ describe("audioDisplayTitle", () => {
         DisplayTitle: "English Commentary",
       }),
     ).toBe("English Commentary");
+  });
+
+  // The server drops the language from the attributes when the title spells
+  // it, so a title that opens with it already leads the server's label.
+  // Streams as the beta Jellyfin 12.4 sends them.
+  test.each([
+    ["Jellyfin 12", "English", "eng", "English", "English - AAC - Stereo"],
+    [
+      "Jellyfin 12",
+      "English Commentary",
+      "eng",
+      "English",
+      "English Commentary - Dolby Digital - Stereo",
+    ],
+  ])(
+    "keeps the label of a title that opens with the language on %s (%s)",
+    (_server, title, code, name, displayTitle) => {
+      expect(
+        audioDisplayTitle({
+          Title: title,
+          Language: code,
+          LocalizedLanguage: name,
+          DisplayTitle: displayTitle,
+        }),
+      ).toBe(displayTitle);
+    },
+  );
+
+  // A server that writes something the app does not expect keeps its label:
+  // cutting it would guess where the language is.
+  test.each([
+    [
+      "a second tag before the attributes, before Jellyfin 12",
+      {
+        Title: "Movie",
+        Language: "eng",
+        Codec: "aac",
+        ChannelLayout: "stereo",
+        DisplayTitle: "Movie - English - Commentary - AAC - Stereo",
+      },
+    ],
+    [
+      "another name for the language, on Jellyfin 12",
+      {
+        Title: "Movie.2160p",
+        Language: "ger",
+        LocalizedLanguage: "German",
+        Codec: "ac3",
+        ChannelLayout: "5.1",
+        DisplayTitle: "Movie.2160p - Deutsch - Dolby Digital - 5.1",
+      },
+    ],
+  ])("keeps a label of unknown shape (%s)", (_shape, stream) => {
+    expect(audioDisplayTitle(stream)).toBe(stream.DisplayTitle);
   });
 
   test("adds no language for the codes the server never shows", () => {
