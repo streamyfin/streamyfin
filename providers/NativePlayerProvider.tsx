@@ -2994,10 +2994,14 @@ const NativePlayerProviderInner: React.FC<{
             // A player still on its session declined it: refused now, or
             // closing that player a moment later would open the item.
             if (sessionRef.current && isNativePlayerPresented()) return;
+            const token = playRequestTokenRef.current;
             // iOS keeps a closing player presented through its fade-out, so
             // wait it out first, as a native present does.
             await waitForClosingNativePlayer();
             if (!isLatestPlayChoice(choice)) return;
+            // A native player asked for since owns playback too: a SyncPlay
+            // group start presents one with no play choice.
+            if (token !== playRequestTokenRef.current) return;
             // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
             router.push(

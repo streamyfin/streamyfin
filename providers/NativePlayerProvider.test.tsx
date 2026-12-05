@@ -1151,24 +1151,30 @@ describe("a remote play the native player declines", () => {
   test.each([
     { newer: "plays in the native player", fails: false, routed: [] },
     { newer: "is declined too", fails: true, routed: ["item-3"] },
-  ])("gives way to a newer play that $newer", async ({ fails, routed }) => {
-    await mount();
-    await open("item-1");
-    await startClosing();
-    mockNegotiation.failing.add("item-2");
-    if (fails) mockNegotiation.failing.add("item-3");
+    // A SyncPlay group start presents the native player with no play choice.
+    { newer: "is presented directly", fails: false, routed: [], direct: true },
+  ])(
+    "gives way to a newer play that $newer",
+    async ({ fails, routed, direct }) => {
+      await mount();
+      await open("item-1");
+      await startClosing();
+      mockNegotiation.failing.add("item-2");
+      if (fails) mockNegotiation.failing.add("item-3");
 
-    await remotePlay("item-2");
-    await settle();
-    holdNegotiations();
-    await remotePlay("item-3");
-    await settle();
-    finishClosing();
-    await waitForClosedPlayer();
-    await releaseNegotiations();
+      await remotePlay("item-2");
+      await settle();
+      holdNegotiations();
+      if (direct) await start(() => play("item-3"));
+      else await remotePlay("item-3");
+      await settle();
+      finishClosing();
+      await waitForClosedPlayer();
+      await releaseNegotiations();
 
-    expect(routedItems()).toEqual(routed);
-  });
+      expect(routedItems()).toEqual(routed);
+    },
+  );
 });
 
 describe("Auto during playback", () => {
