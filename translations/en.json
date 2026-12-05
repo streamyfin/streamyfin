@@ -143,6 +143,15 @@
     "settings": {
       "settings_title": "Settings",
       "disabled_by_admin": "Disabled by admin",
+      "disabled_reasons": {
+        "autoplay_off": "Turn on Auto-play next episode to change this.",
+        "hold_to_speed_off": "Turn on Hold to change speed to change this.",
+        "subtitles_on_mute_off": "Turn on Subtitles when muted to change this.",
+        "subtitle_background_off": "Turn on Subtitle background to change this.",
+        "lookahead_off": "Turn on look-ahead caching to change this.",
+        "no_streamystats_url": "Enter your Streamystats server URL to change this.",
+        "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it."
+      },
       "log_out_button": "Log out",
       "switch_user": {
         "title": "Switch user",
