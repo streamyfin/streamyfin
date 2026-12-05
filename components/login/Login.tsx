@@ -213,7 +213,9 @@ export const Login: React.FC = () => {
 
   // A user signed in, another way than the link, has the server they signed
   // in to: a check finishing later would select another one without their
-  // token. The same once the screen is gone.
+  // token. The same once the screen is gone. Dropped as a sign-in starts too
+  // (see the sign-in handlers): one landing during it selects another server,
+  // and the provider then refuses the sign-in.
   useEffect(() => {
     if (user) dropPendingConnect();
   }, [user]);
@@ -282,6 +284,7 @@ export const Login: React.FC = () => {
     username: string,
     password: string,
   ): Promise<boolean> => {
+    dropPendingConnect();
     setLoading(true);
     try {
       await login(username, password, serverName);
@@ -305,6 +308,7 @@ export const Login: React.FC = () => {
     serverUrl: string,
     userId: string,
   ) => {
+    dropPendingConnect();
     await loginWithSavedCredential(serverUrl, userId);
   };
 
@@ -313,6 +317,7 @@ export const Login: React.FC = () => {
     username: string,
     password: string,
   ) => {
+    dropPendingConnect();
     await loginWithPassword(serverUrl, username, password);
   };
 

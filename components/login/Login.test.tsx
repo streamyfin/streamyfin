@@ -112,9 +112,11 @@ jest.mock("@/components/PreviousServersList", () => ({
   PreviousServersList: ({
     onServerSelect,
     onAddAccount,
+    onQuickLogin,
   }: {
     onServerSelect: (server: { address: string }) => void;
     onAddAccount: (server: { address: string }) => void;
+    onQuickLogin: (serverUrl: string, userId: string) => void;
   }) => {
     const { Pressable, Text } = jest.requireActual("react-native");
     const server = { address: "https://other.example.com" };
@@ -125,6 +127,9 @@ jest.mock("@/components/PreviousServersList", () => ({
         </Pressable>
         <Pressable onPress={() => onAddAccount(server)}>
           <Text>add account</Text>
+        </Pressable>
+        <Pressable onPress={() => onQuickLogin(server.address, "bob")}>
+          <Text>saved account</Text>
         </Pressable>
       </>
     );
@@ -836,6 +841,53 @@ describe("Login link", () => {
       linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
     });
 
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("drops a link's check once a password sign-in starts", async () => {
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+    // The link's server answers while the password is being checked.
+    mockJellyfin.login.mockImplementation(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("login.username_placeholder"),
+      "alice",
+    );
+    await act(async () => {
+      await fireEvent.press(screen.getByText("login.login_button"));
+    });
+
+    expect(mockJellyfin.login).toHaveBeenCalled();
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("drops a link's check once a saved account signs in", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+    // The link's server answers while the saved account signs in.
+    mockJellyfin.loginWithSavedCredential.mockImplementation(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await act(async () => {
+      await fireEvent.press(screen.getByText("saved account"));
+    });
+
+    expect(mockJellyfin.loginWithSavedCredential).toHaveBeenCalled();
     expect(mockJellyfin.setServer).not.toHaveBeenCalled();
   });
 
