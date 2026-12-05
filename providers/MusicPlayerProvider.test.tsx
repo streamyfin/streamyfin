@@ -1514,12 +1514,20 @@ describe("MusicPlayerProvider and a Cast session", () => {
   // T4a (bench 7, 03/12): the Change took, then the next TV's app closed before the queue played there. The app goes
   // back to the TV left, and the queue sent to the next TV goes with it, from where it was.
   test.each([
-    ["before it reported", false],
+    ["before it reported", async () => {}],
     // Its loading view then comes back to the phone as the session ends, after the way back started.
-    ["once it reported buffering", true],
+    [
+      "once it reported buffering",
+      () => receiverStatus("t2", "buffering", 30, "ps-2"),
+    ],
+    // A next TV already playing another phone's track has not taken the queue until it plays the track carried.
+    [
+      "while it plays another phone's track",
+      () => receiverStatus("other-track", "playing", 12, "ps-other"),
+    ],
   ])(
     "a next receiver lost while it loads, %s, takes the queue back to the TV left, from where it was",
-    async (_name, reported) => {
+    async (_name, meanwhile) => {
       const stopSwitchBack = watchSwitchBack({ tell: () => {} });
       try {
         await castAlbum();
@@ -1528,7 +1536,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
 
         await switchCast();
         expect(playNows()).toHaveLength(2);
-        if (reported) await receiverStatus("t2", "buffering", 30, "ps-2");
+        await meanwhile();
         await act(async () => {
           mockCast.castState = "notConnected";
           setCastSession(mockCast, null);

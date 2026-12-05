@@ -282,6 +282,38 @@ test.each<[string, string, LossOrder]>([
   },
 );
 
+// A next TV already playing another phone's film has not taken the Change until it plays the one carried: lost
+// before, the film still goes back to the TV left.
+test("a next TV lost while it plays another item sends the film back to the TV left", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  mockCast.mediaStatus = status("playing", "another-film");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: status("playing", "another-film"),
+    });
+  });
+  now += 3_000;
+  await act(async () => loseNextTv("target first"));
+
+  expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+  await act(async () => {
+    setCastSession(mockCast, "session-back", castDoubleDevice());
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  });
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  const [, play, remote] = mockSend.mock.calls[1];
+  expect(play).toMatchObject({
+    item: expect.objectContaining({ Id: "film-1" }),
+  });
+  expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
+});
+
 // A Play chosen while the next TV loads the film wins over it: that TV lost then, the film does not go back.
 test("a Play chosen while the next TV loads wins over the film going back", async () => {
   jest.spyOn(Alert, "alert").mockImplementation(() => undefined);

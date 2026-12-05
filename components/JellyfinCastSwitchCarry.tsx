@@ -13,6 +13,7 @@ import {
   useCastMediaStatus,
 } from "@/modules/mpv-player/src/cast";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { receiverItemId } from "@/utils/cast/jellyfinReceiver";
 import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
 import {
   currentPlayChoice,
@@ -77,9 +78,11 @@ export function JellyfinCastSwitchCarry() {
     // The client going away clears the status before the end: not the receiver stopping.
     if (!mediaStatus || ending.current) return;
     const state = mediaStatus.playerState;
+    // Played on the next TV, the video is that TV's. Another item playing there (another phone's cast) is not it.
     if (
       state === CastMediaPlayerState.PLAYING &&
-      loading.current?.on === deviceRef.current
+      loading.current?.on === deviceRef.current &&
+      receiverItemId(mediaStatus) === loading.current?.video.request.itemId
     )
       loading.current = null;
     const request =
@@ -282,7 +285,7 @@ export function JellyfinCastSwitchCarry() {
       if (!video?.deviceId || target.state === "none") return;
       const onLeft =
         target.state === "connected" && target.target?.id === video.deviceId;
-      markSwitchCarried();
+      markSwitchCarried(video.request.itemId);
       void carry(video, choice, Date.now(), !onLeft);
     });
     return () => {
