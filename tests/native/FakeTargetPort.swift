@@ -8,6 +8,8 @@ final class FakeTargetPort: TargetPort {
   private let listsOnDiscovery: Bool
   /// Devices whose connection the port answers at once with startFailed, as a disabled route is.
   var refuses: Set<String>
+  /// Answers a disconnect with the end the SDK port reports when no session is up yet.
+  private let endsOnDisconnect: Bool
   // Kept after stop, so a test can play a stale port talking to the hub.
   var events: TargetPortEvents?
   var starts = 0
@@ -20,12 +22,13 @@ final class FakeTargetPort: TargetPort {
 
   init(
     atStart: [(String, TargetDevice?, String?)] = [], known: [TargetDevice] = [], listsOnDiscovery: Bool = false,
-    refuses: Set<String> = []
+    refuses: Set<String> = [], endsOnDisconnect: Bool = false
   ) {
     self.atStart = atStart
     self.known = known
     self.listsOnDiscovery = listsOnDiscovery
     self.refuses = refuses
+    self.endsOnDisconnect = endsOnDisconnect
   }
 
   func start(events: TargetPortEvents) {
@@ -52,7 +55,10 @@ final class FakeTargetPort: TargetPort {
     if refuses.contains(device.id) { events?.sessionEvent("startFailed", device: device, error: "refused") }
   }
 
-  func disconnect(stopPlayback: Bool) { disconnects.append(stopPlayback) }
+  func disconnect(stopPlayback: Bool) {
+    disconnects.append(stopPlayback)
+    if endsOnDisconnect { events?.sessionEvent("ended", device: nil, error: nil) }
+  }
 
   func setVolume(_ level: Double) { volumes.append(level) }
 

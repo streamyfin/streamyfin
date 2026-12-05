@@ -7,8 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
-import androidx.mediarouter.app.MediaRouteChooserDialog
-import androidx.mediarouter.app.MediaRouteControllerDialog
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
@@ -27,11 +25,13 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.mpvplayer.cast.output.LastHeardStatus
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.output.OutputPickerStrings
+import expo.modules.mpvplayer.cast.receiver.ReceiverProtocol
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.RemoteTargetListener
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
 import expo.modules.mpvplayer.cast.target.RemoteTargets
 import expo.modules.mpvplayer.cast.target.TargetDevice
+import java.util.concurrent.TimeUnit
 
 /**
  * The Cast SDK, owned by the module: context, discovery, session, custom channels and the
@@ -90,6 +90,8 @@ class CastModule : Module() {
     private val mediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
             heardStatus.forget()
+            // No status is no news: one cleared as a session goes down does not say the receiver plays nothing.
+            mediaClient?.mediaStatus?.let { remoteTargets.mediaChanged(CastMapping.isPlaying(it.playerState)) }
             sendEvent("onMediaStatusChanged", mapOf("status" to CastRecords.mediaStatus(mediaClient?.mediaStatus)))
             OutputPickerPresenter.refresh()
         }
@@ -165,6 +167,12 @@ class CastModule : Module() {
             }
             OutputPickerPresenter.receiverPlaying = {
                 heardStatus.read(mediaClient?.mediaStatus)?.let { CastMapping.isPlaying(it.playerState) } == true
+            }
+            OutputPickerPresenter.receiverGoesOnHere = {
+                heardStatus.read(mediaClient?.mediaStatus)?.mediaInfo?.let { media ->
+                    val data = ReceiverProtocol.parseCustomData(media.customData)
+                    CastMapping.goesOnHere(media.metadata?.mediaType, media.contentType, data.itemId, data.liveStreamId)
+                } == true
             }
             OutputPickerPresenter.onDismissed = { if (!destroyed) sendEvent("onOutputPickerDismissed", emptyMap<String, Any?>()) }
             OutputPickerPresenter.currentActivity = { if (destroyed) null else appContext.currentActivity }
@@ -255,20 +263,6 @@ class CastModule : Module() {
             cachedSession
         }
 
-        AsyncFunction("showCastDialog") {
-            val activity = appContext.currentActivity ?: return@AsyncFunction false
-            val cast = ensureContext() ?: return@AsyncFunction false
-            // A suspended or connecting session still owns the route: the controller dialog is
-            // the one with "Stop casting", the chooser would list the same TV as a no-op.
-            if (cast.sessionManager.currentSession != null) {
-                MediaRouteControllerDialog(activity).show()
-            } else {
-                val selector = cast.mergedSelector ?: return@AsyncFunction false
-                MediaRouteChooserDialog(activity).apply { routeSelector = selector }.show()
-            }
-            true
-        }.runOnQueue(Queues.MAIN)
-
         // The output sheet (Cast receivers, this device): true once on screen, false where it cannot show.
         AsyncFunction("presentOutputPicker") { options: Map<String, Any?> ->
             if (destroyed) return@AsyncFunction false
@@ -280,7 +274,19 @@ class CastModule : Module() {
             OutputPickerPresenter.strings = OutputPickerStrings(strings.toMap())
             // The button's own view, which the popover follows across a rotation; its frame is the fallback.
             val anchorView = (options["anchorTag"] as? Number)?.let { tag -> appContext.findView<View>(tag.toInt()) }
-            OutputPickerPresenter.present(activity, anchorRect(options["anchor"], activity), options["playingHere"] as? String, anchorView) {
+            OutputPickerPresenter.present(
+                activity,
+                anchorRect(options["anchor"], activity),
+                options["playingHere"] as? String,
+                anchorView,
+                // JS leaves this device out (a SyncPlay member): it only stops the receiver then.
+                onPlayHere =
+                    if (options["playHere"] == false) {
+                        null
+                    } else {
+                        { if (!destroyed) sendEvent("onOutputPickerAction", mapOf("action" to "playHere")) }
+                    },
+            ) {
                 if (!destroyed) sendEvent("onOutputPickerAction", mapOf("action" to "remote"))
             }
         }.runOnQueue(Queues.MAIN)
@@ -292,7 +298,7 @@ class CastModule : Module() {
         AsyncFunction("showExpandedControls") {
             if (ensureContext() == null) return@AsyncFunction false
             val intent = Intent(context, CastExpandedControllerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            OutputPickerPresenter.openRemote { context.startActivity(intent) }
             true
         }.runOnQueue(Queues.MAIN)
 
@@ -310,20 +316,49 @@ class CastModule : Module() {
             Unit
         }.runOnQueue(Queues.MAIN)
 
-        AsyncFunction("sendMessage") { namespace: String, message: String, promise: Promise ->
-            if (currentSession() == null) {
+        // The session JS meant the message for: the current one may have changed between the JS check
+        // and this main-queue run, and the hub then sends nothing.
+        AsyncFunction("sendMessage") { namespace: String, message: String, sessionId: String?, promise: Promise ->
+            if (ensureContext() == null) {
                 promise.reject("ERR_CAST_NO_SESSION", ReceiverChannelHub.NO_SESSION_ERROR, null)
                 return@AsyncFunction
             }
-            hub.send(namespace, message) { error ->
-                if (error == null) promise.resolve(null) else promise.reject("ERR_CAST_SEND", error, null)
+            hub.send(namespace, message, sessionId) { error ->
+                when (error) {
+                    null -> promise.resolve(null)
+                    ReceiverChannelHub.NO_SESSION_ERROR -> promise.reject("ERR_CAST_NO_SESSION", error, null)
+                    ReceiverChannelHub.OTHER_SESSION_ERROR -> promise.reject("ERR_CAST_OTHER_SESSION", error, null)
+                    else -> promise.reject("ERR_CAST_SEND", error, null)
+                }
             }
         }.runOnQueue(Queues.MAIN)
 
         // Each transport call names the session JS meant it for: the current one may have
         // changed between the JS check and this main-queue run.
         AsyncFunction("getMediaStatus") { sessionId: String? ->
-            CastRecords.mediaStatus(ownSession(sessionId)?.remoteMediaClient?.mediaStatus)
+            mediaStatusRecord(ownSession(sessionId)?.remoteMediaClient)
+        }.runOnQueue(Queues.MAIN)
+
+        // The status held is the receiver's last report, which comes on events only: this asks the receiver, whose
+        // answer says where it is. The record comes with the answer, or as it stands once timeoutMs pass.
+        AsyncFunction("requestMediaStatus") { sessionId: String, timeoutMs: Double, promise: Promise ->
+            val client = ownSession(sessionId)?.remoteMediaClient
+            if (client == null) {
+                promise.resolve(null)
+                return@AsyncFunction
+            }
+            client.requestStatus().setResultCallback(
+                { result ->
+                    // A resume hands the session a new client: the record is read from the one it holds now, and is
+                    // fresh only when the receiver answered that one.
+                    val now = ownSession(sessionId)?.remoteMediaClient
+                    promise.resolve(
+                        mediaStatusRecord(now)?.plus("fresh" to (result.status.isSuccess && now === client)),
+                    )
+                },
+                timeoutMs.toLong(),
+                TimeUnit.MILLISECONDS,
+            )
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("play") { sessionId: String? -> ownSession(sessionId)?.remoteMediaClient?.play(); Unit }.runOnQueue(Queues.MAIN)
@@ -334,11 +369,14 @@ class CastModule : Module() {
             ownSession(sessionId)?.remoteMediaClient?.seek(options)
             Unit
         }.runOnQueue(Queues.MAIN)
-
-        View(CastButtonView::class) {
-            Prop("tintColor") { view: CastButtonView, color: String? -> view.setTintColor(color) }
-        }
     }
+
+    // A status holds the position of its report: the record also says where the receiver is now, as the SDK
+    // estimates it from that report and the time since.
+    private fun mediaStatusRecord(client: RemoteMediaClient?): Map<String, Any?>? =
+        CastRecords.mediaStatus(client?.mediaStatus)?.let { record ->
+            record + ("approximateStreamPosition" to client?.approximateStreamPosition?.div(1000.0))
+        }
 
     // The button's frame in window dp, as JS measures it, to the window pixels the popover is placed in.
     private fun anchorRect(anchor: Any?, activity: android.app.Activity): Rect? {

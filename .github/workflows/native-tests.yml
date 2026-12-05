@@ -121,7 +121,7 @@ jobs:
     name: 🍎 iOS standalone Swift checks
     needs: changes
     if: needs.changes.outputs.modules == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - name: 📥 Checkout code

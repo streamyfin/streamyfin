@@ -5,6 +5,12 @@ import type {
 import { act, render, waitFor } from "@testing-library/react-native";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
+import {
+  type CastDoubleState,
+  castDoubleTarget,
+  createCastDoubleState,
+  nextCastDoubleState,
+} from "@/test-utils/cast";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -51,6 +57,9 @@ const mockNative = {
   builtAudioMenu: [] as number[],
   /** The mpv id of every audio switch. */
   audioSwitches: [] as number[],
+  /** Keeps dismissNativePlayer pending, as the dismissal animation does. */
+  holdDismiss: false,
+  pendingDismisses: [] as Array<() => void>,
   /** load rejects with the player still up, as a native throw mid-swap does. */
   refuseLoad: false,
   emit<K extends keyof NativePlayerEvents>(
@@ -104,6 +113,11 @@ jest.mock("@/modules/mpv-player", () => {
         durationSec: 0,
         reason: "programmatic",
       });
+      if (mockNative.holdDismiss) {
+        await new Promise<void>((resolve) =>
+          mockNative.pendingDismisses.push(resolve),
+        );
+      }
       mockNative.session = null;
     },
     applyNativePlayerSyncPlayCommand: async () => false,
@@ -449,6 +463,17 @@ jest.mock("@/utils/syncplay/queueDisplay", () => ({
   syncPlayQueuePosterUrl: () => undefined,
   syncPlayQueueSubtitle: () => undefined,
 }));
+let mockCast: CastDoubleState = createCastDoubleState();
+jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
+  __esModule: true,
+  CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
+}));
+const mockSendToReceiver = jest.fn(async (..._args: unknown[]) => ({
+  status: "loaded" as const,
+}));
+jest.mock("@/utils/cast/sendToReceiver", () => ({
+  sendToReceiver: (...args: unknown[]) => mockSendToReceiver(...args),
+}));
 
 const api: ReturnType<typeof makeApi> = jest.requireMock(
   "@/providers/JellyfinProvider",
@@ -460,6 +485,7 @@ const { warmUpcomingSubtitles }: { warmUpcomingSubtitles: jest.Mock } =
 const { File } = jest.requireActual("@/test-utils/fileSystem")
   .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
 const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
+  dismissNativePlayer: () => Promise<void>;
   nativePlayerAddExternalSubtitle: jest.Mock;
   nativePlayerDisableSubtitles: jest.Mock;
   nativePlayerGetSubtitleTracks: jest.Mock;
@@ -594,6 +620,8 @@ beforeEach(() => {
   mockNative.audioMenu = [];
   mockNative.builtAudioMenu = [];
   mockNative.audioSwitches = [];
+  mockNative.holdDismiss = false;
+  mockNative.pendingDismisses = [];
   mockNative.refuseLoad = false;
   mockNegotiation.held = false;
   mockNegotiation.waiting = [];
@@ -624,6 +652,9 @@ beforeEach(() => {
   mockDefaultPlaySettings.mockClear();
   warmUpcomingSubtitles.mockClear();
   warmUpcomingSubtitles.mockImplementation(async () => true);
+  mockCast = nextCastDoubleState(mockCast);
+  mockSendToReceiver.mockReset();
+  mockSendToReceiver.mockResolvedValue({ status: "loaded" });
 });
 
 afterEach(() => {
@@ -2789,5 +2820,91 @@ describe("background sidecar delivery", () => {
     expect(fakeFiles.downloads()).toEqual([]);
     // The re-negotiation loaded the new stream into the player.
     expect(mockNative.loaded).toHaveLength(1);
+  });
+});
+
+describe("Cast hand-off", () => {
+  test("waits for dismissNativePlayer to finish before showing expanded controls", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockNative.holdDismiss = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(mockSendToReceiver).toHaveBeenCalledTimes(1);
+    expect(mockNative.pendingDismisses).toHaveLength(1);
+    // iOS tears down expanded controls presented over a dismissing player VC.
+    expect(mockCast.dialogs).toEqual([]);
+
+    await act(async () => {
+      for (const release of mockNative.pendingDismisses.splice(0)) release();
+    });
+    await settle();
+
+    expect(mockNative.session).toBeNull();
+    expect(mockCast.dialogs).toEqual(["expandedControls"]);
+  });
+
+  // A play from another Jellyfin client landing during the dismissal: the Cast
+  // controls would open over the new playback.
+  test("leaves the expanded controls closed when a play starts while the player closes", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockNative.holdDismiss = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+    expect(mockNative.pendingDismisses).toHaveLength(1);
+
+    holdNegotiations();
+    const next = await start(() => play("item-2"));
+    await act(async () => {
+      for (const release of mockNative.pendingDismisses.splice(0)) release();
+    });
+    await settle();
+    expect(mockCast.dialogs).toEqual([]);
+
+    await releaseNegotiations();
+    await act(async () => {
+      await next.done;
+    });
+    expect(mockCast.dialogs).toEqual([]);
+    expect(mockNative.session).not.toBeNull();
+  });
+
+  test("shows expanded controls without an unhandled rejection if dismissNativePlayer rejects", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+
+    await mount();
+    await open("item-1");
+    jest
+      .spyOn(nativePlayerMock, "dismissNativePlayer")
+      .mockRejectedValueOnce(new Error("dismiss failed"));
+
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
 });

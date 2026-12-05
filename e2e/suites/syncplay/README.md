@@ -115,12 +115,13 @@ token without logging either one out.
 python3 e2e/bench/maestro.py --flow <flow> --syncplay
 ```
 
-`--syncplay` passes these variables to the flow, read from `.state/credentials.json`, so
-a flow never hardcodes the port: `SERVER_URL` (`http://127.0.0.1:<port>`),
-`ANDROID_SERVER_URL` (`http://10.0.2.2:<port>`), `USERNAME` (`syncplay-host`),
-`GUEST_USERNAME` and `PASSWORD`. An iOS simulator uses `SERVER_URL`. An Android emulator
-uses `ANDROID_SERVER_URL`, or `SERVER_URL` after `adb reverse tcp:<port> tcp:<port>`.
-An `--env KEY=VALUE` on the same command overrides any of them.
+`--syncplay` passes these variables to the flow, read from `.state/credentials.json` and
+`.env`, so a flow never hardcodes the port: `SERVER_URL` (`http://127.0.0.1:<port>`),
+`ANDROID_SERVER_URL` (`http://10.0.2.2:<port>`), `SEERR_URL`, `ANDROID_SEERR_URL`,
+`USERNAME` (`syncplay-host`), `GUEST_USERNAME` and `PASSWORD`. An iOS simulator uses
+`SERVER_URL`. An Android emulator uses `ANDROID_SERVER_URL`, or `SERVER_URL` after
+`adb reverse tcp:<port> tcp:<port>`. An `--env KEY=VALUE` on the same command overrides
+any of them.
 
 ### Optional artwork and Streamyfin plugin
 

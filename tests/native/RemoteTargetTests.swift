@@ -20,10 +20,10 @@ enum RemoteTargetTests {
 
   static func state(
     _ phase: TargetPhase, _ target: RemoteTarget?, reconnecting: Bool = false, error: String? = nil,
-    failedTarget: RemoteTarget? = nil
+    failedTarget: RemoteTarget? = nil, lost: Bool = false
   ) -> RemoteTargetSnapshot {
     RemoteTargetSnapshot(
-      phase: phase, target: target, reconnecting: reconnecting, error: error, failedTarget: failedTarget
+      phase: phase, target: target, reconnecting: reconnecting, error: error, failedTarget: failedTarget, lost: lost
     )
   }
 
@@ -81,6 +81,115 @@ enum RemoteTargetTests {
       _ = hub.addListener(listener)
       hub.clearFailure()
       check("aClearedFailureIsPublished", listener.targets == [.none] && hub.snapshot.error == nil)
+    }
+
+    // A connection the SDK leaves without an answer read Connecting for good: a TV gone at the touch (bench, 02/12).
+    // Past the bound the hub gives it up, the port's end and the cause landing as one change, so a Play waiting on
+    // the connection reads the cause and not a cancel.
+    let bound = RemoteTargetConstants.connectTimeoutMs
+    do {
+      let port = FakeTargetPort(known: [livingRoom], endsOnDisconnect: true)
+      let hub = RemoteTargetHub()
+      hub.install(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      let listener = Recording()
+      _ = hub.addListener(listener)
+      _ = hub.connect(deviceId: livingRoom.id)
+      clock.advance(bound / 2)
+      // The SDK saying it starts is no answer: the bound still counts from the request.
+      port.emit("starting", livingRoom)
+      clock.advance(bound / 2 - 1)
+      let before = hub.snapshot.phase
+      clock.advance(1)
+      let state = hub.snapshot
+      check(
+        "aConnectionWithNoAnswerIsGivenUpWithItsCause",
+        before == .connecting && port.disconnects == [true] && state.phase == .none
+          && state.error == RemoteTargetHub.connectTimedOut && state.failedTarget == cast(livingRoom)
+          && listener.targets.map(\.phase) == [.connecting, .none]
+      )
+    }
+
+    // The bench case: the switch ended the session it left, and the TV it went to never answered.
+    do {
+      let port = FakeTargetPort(known: [livingRoom, bedroom], endsOnDisconnect: true)
+      let hub = connectedHub(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      _ = hub.connect(deviceId: bedroom.id)
+      port.emit("ended", livingRoom, error: "com.google.GCKError 5")
+      let before = hub.snapshot.phase
+      clock.advance(bound)
+      let state = hub.snapshot
+      check(
+        "aSwitchWithNoAnswerAfterTheOldEndIsGivenUp",
+        before == .connecting && port.disconnects == [true] && state.phase == .none
+          && state.error == RemoteTargetHub.connectTimedOut && state.failedTarget == cast(bedroom)
+      )
+    }
+
+    // A session the SDK already holds ends in its own time, or not at all: the hub says no TV only once that end came.
+    do {
+      let port = FakeTargetPort(known: [livingRoom])
+      let hub = RemoteTargetHub()
+      hub.install(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      _ = hub.connect(deviceId: livingRoom.id)
+      clock.advance(bound)
+      let state = hub.snapshot
+      port.emit("ended", livingRoom)
+      check(
+        "aGiveUpThePortDoesNotEndAtOnceFollowsThePort",
+        port.disconnects == [true] && state.phase == .connecting && state.error == nil && hub.snapshot.phase == .none
+      )
+    }
+
+    // Each request gets the whole bound: a TV asked while another still connects is not cut short by the first's.
+    do {
+      let port = FakeTargetPort(known: [livingRoom, bedroom], endsOnDisconnect: true)
+      let hub = RemoteTargetHub()
+      hub.install(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      _ = hub.connect(deviceId: livingRoom.id)
+      clock.advance(bound - 5_000)
+      _ = hub.connect(deviceId: bedroom.id)
+      clock.advance(bound - 1)
+      let before = port.disconnects
+      clock.advance(1)
+      check(
+        "aRequestWhileAnotherConnectsRestartsTheBound",
+        before.isEmpty && port.disconnects == [true] && hub.snapshot.phase == .none
+      )
+    }
+
+    do {
+      let port = FakeTargetPort(known: [livingRoom], endsOnDisconnect: true)
+      let hub = RemoteTargetHub()
+      hub.install(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      _ = hub.connect(deviceId: livingRoom.id)
+      clock.advance(bound - 1)
+      port.emit("started", livingRoom)
+      clock.advance(bound)
+      check(
+        "aSlowConnectionThatComesInTimeIsLeftAlone",
+        port.disconnects.isEmpty && hub.snapshot.phase == .connected
+      )
+    }
+
+    // A suspended session is the SDK's to bring back or end: it ends one itself 26 to 28 s after a TV is unplugged.
+    do {
+      let port = FakeTargetPort(known: [livingRoom], endsOnDisconnect: true)
+      let hub = connectedHub(port)
+      let clock = Clock()
+      hub.schedule = clock.schedule
+      port.emit("suspended", livingRoom)
+      clock.advance(bound * 2)
+      check("aSessionReconnectingIsLeftToTheSdk", port.disconnects.isEmpty && hub.snapshot.reconnecting)
     }
 
     do {
@@ -2072,7 +2181,8 @@ enum RemoteTargetTests {
       let ended = machine.sessionEvent("ended", device: nil, error: "network")
       check(
         "aSuspendedSessionReconnectsThenEndsWithItsError",
-        suspended && reconnecting && ended && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom))
+        suspended && reconnecting && ended
+          && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom), lost: true)
       )
     }
 
@@ -2116,7 +2226,36 @@ enum RemoteTargetTests {
     do {
       let machine = connected(to: livingRoom)
       let ended = machine.sessionEvent("ended", device: nil, error: "network")
-      check("anEndWithoutADeviceStillEnds", ended && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom)))
+      check(
+        "anEndWithoutADeviceStillEnds",
+        ended && machine.snapshot == state(.none, nil, error: "network", failedTarget: cast(livingRoom), lost: true)
+      )
+    }
+
+    // A receiver that plays nothing any more closes its app on its own after a while (Google's idle timeout), at the
+    // end of a queue say, and the row under the TV read that end as a failure (iPhone bench, 03/12).
+    do {
+      let machine = connected(to: livingRoom)
+      machine.mediaChanged(playing: true)
+      machine.mediaChanged(playing: false)
+      let ended = machine.sessionEvent("ended", device: livingRoom, error: "lost", code: 21)
+      check("aReceiverThatPlayedNothingEndsWithoutAnError", ended && machine.snapshot == .none)
+    }
+
+    do {
+      let playing = connected(to: livingRoom)
+      playing.mediaChanged(playing: true)
+      _ = playing.sessionEvent("ended", device: livingRoom, error: "lost", code: 21)
+      // What the last session's receiver played is not the next one's.
+      let next = connected(to: livingRoom)
+      next.mediaChanged(playing: false)
+      _ = next.sessionEvent("ended", device: livingRoom, error: nil)
+      _ = next.sessionEvent("starting", device: livingRoom, error: nil)
+      _ = next.sessionEvent("started", device: livingRoom, error: nil)
+      _ = next.sessionEvent("ended", device: livingRoom, error: "lost", code: 21)
+      var lost = state(.none, nil, error: "lost", failedTarget: cast(livingRoom), lost: true)
+      lost.errorCode = 21
+      check("aReceiverLostWhilePlayingStillEndsWithItsError", playing.snapshot == lost && next.snapshot == lost)
     }
 
     // On a device the Android SDK ends the old session with status 2155 when a switch selects another route.
