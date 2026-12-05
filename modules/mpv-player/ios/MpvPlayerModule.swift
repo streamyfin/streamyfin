@@ -88,7 +88,7 @@ public class MpvPlayerModule: Module {
         // Parse cache config if provided
         let cacheConfig = source["cacheConfig"] as? [String: Any]
 
-        let config = VideoLoadConfig(
+        var config = VideoLoadConfig(
           url: videoURL,
           headers: source["headers"] as? [String: String],
           externalSubtitles: source["externalSubtitles"] as? [String],
@@ -102,6 +102,9 @@ public class MpvPlayerModule: Module {
           demuxerMaxBytes: self.parseInteger(cacheConfig?["maxBytes"]),
           demuxerMaxBackBytes: self.parseInteger(cacheConfig?["maxBackBytes"])
         )
+        // A channel opens where it airs, with no seek and no duration offered
+        // on the lock screen or in picture in picture, as in the native player.
+        config.isLive = (source["isLive"] as? Bool) ?? false
 
         view.setPendingLoad(config)
       }

@@ -60,8 +60,9 @@ export type VideoSource = {
   externalSubtitles?: string[];
   startPosition?: number;
   /**
-   * A Live TV channel: Android opens it where it airs instead of seeking to
-   * its first timestamp, which a live stream cannot do. Ignored on iOS.
+   * A Live TV channel: the player opens it where it airs instead of seeking
+   * to its first timestamp, which a live stream cannot do. On iOS the lock
+   * screen and the picture in picture window show it as live, with no seek.
    */
   isLive?: boolean;
   autoplay?: boolean;

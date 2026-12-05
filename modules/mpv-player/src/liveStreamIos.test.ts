@@ -17,6 +17,11 @@ describe("iOS player on a Live TV channel", () => {
       /@Field var isLive: Bool = false/,
     ],
     [
+      "the JS player's view reads it from its source",
+      "MpvPlayerModule.swift",
+      /config\.isLive = \(source\["isLive"\] as\? Bool\) \?\? false/,
+    ],
+    [
       "the load config gets it",
       "NativePlayer/PlayerConfig.swift",
       /config\.isLive = isLive/,
