@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
 import type { BitrateRequest } from "@/utils/bitrate";
+import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
 import { usePlayMedia } from "./usePlayMedia";
 
 const mockPush = jest.fn();
@@ -28,6 +29,7 @@ jest.mock("@/utils/atoms/api", () => {
 jest.mock("@/utils/jellyfin/user-library/getUserItemData", () => ({
   getUserItemData: (...args: unknown[]) => mockGetUserItemData(...args),
 }));
+let mockNativePlayerPresented = false;
 
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({
@@ -43,7 +45,7 @@ jest.mock("@/hooks/useAppRouter", () => ({
   default: () => ({ push: mockPush }),
 }));
 jest.mock("@/modules/mpv-player", () => ({
-  isNativePlayerPresented: () => false,
+  isNativePlayerPresented: () => mockNativePlayerPresented,
 }));
 jest.mock("@/providers/NativePlayerProvider", () => ({
   useNativePlayer: () => ({ presentFromRequest: mockPresentFromRequest }),
@@ -69,6 +71,7 @@ jest.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+/** Plays `item` and answers what the play resolved to. */
 const play = async (
   item: BaseItemDto,
   offline = false,
@@ -79,13 +82,15 @@ const play = async (
   },
 ) => {
   const { result } = await renderHook(() => usePlayMedia());
+  let played: unknown;
   await act(async () => {
     const { bitrateValue, ...playOptions } = options ?? {};
-    await result.current(
+    played = await result.current(
       { itemId: item.Id!, offline, bitrateValue },
       { item, ...playOptions },
     );
   });
+  return played;
 };
 
 describe("usePlayMedia", () => {
@@ -104,11 +109,65 @@ describe("usePlayMedia", () => {
     mockExternalPlayerMode = "off";
     mockPlayExternally.mockReset().mockResolvedValue(true);
     mockGetUserItemData.mockReset();
+    mockNativePlayerPresented = false;
     alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   });
 
   afterEach(() => {
     alert.mockRestore();
+  });
+
+  // A play here is the latest choice, whatever started it (a Shuffle among them): a Continue here or a receiver load
+  // still on its way gives way to it.
+  test("a play here is the latest play choice", async () => {
+    const before = choosePlay();
+    await play({ Id: "movie-1", Type: "Movie" });
+
+    expect(isLatestPlayChoice(before)).toBe(false);
+  });
+
+  // Continue here stops the receiver before it plays here: it tells the user when nothing played after all.
+  test.each([
+    ["opens the JS route", () => {}, true],
+    [
+      "presents the native player",
+      () => {
+        mockNativeChromeActive = true;
+        mockPresentFromRequest.mockResolvedValue(true);
+      },
+      true,
+    ],
+    [
+      "starts the group's queue",
+      () => {
+        mockSyncPlayEnabled = true;
+      },
+      true,
+    ],
+    [
+      "is dropped under a native player still presented",
+      () => {
+        mockNativeChromeActive = true;
+        mockNativePlayerPresented = true;
+      },
+      false,
+    ],
+    [
+      "the group refuses",
+      () => {
+        mockSyncPlayEnabled = true;
+        mockSyncPlayItems.mockRejectedValue(new Error("offline"));
+      },
+      false,
+    ],
+  ])("a play that %s says whether it plays", async (_label, given, plays) => {
+    given();
+
+    expect(await play({ Id: "movie-1", Type: "Movie" })).toBe(plays);
+  });
+
+  test("a play of an item with nothing to play says it does not play", async () => {
+    expect(await play({ Id: "book-1", Type: "Book" })).toBe(false);
   });
 
   test("opens the player for a movie", async () => {
@@ -206,6 +265,7 @@ describe("usePlayMedia", () => {
       .mockResolvedValueOnce(true);
     const channel = { Id: "channel-1", Type: "TvChannel" } as BaseItemDto;
     const { result } = await renderHook(() => usePlayMedia());
+    let firstPlays: unknown;
 
     await act(async () => {
       const first = result.current(
@@ -217,11 +277,13 @@ describe("usePlayMedia", () => {
         { item: channel },
       );
       settleFirst(false);
-      await first;
+      firstPlays = await first;
     });
 
     expect(mockPresentFromRequest).toHaveBeenCalledTimes(2);
     expect(mockPush).not.toHaveBeenCalled();
+    // The newer play owns the player: the first did not fail, nobody is to be told it did not play.
+    expect(firstPlays).toBe(true);
   });
 
   // The provider drops a request whose isCurrent() turns false while it
@@ -236,7 +298,7 @@ describe("usePlayMedia", () => {
         }),
     );
     const { result, unmount } = await renderHook(() => usePlayMedia());
-    let playing: Promise<void> = Promise.resolve();
+    let playing: Promise<boolean> = Promise.resolve(true);
     await act(async () => {
       playing = result.current({ itemId: item.Id!, offline: false }, { item });
     });
@@ -526,6 +588,39 @@ describe("usePlayMedia", () => {
       expect(mockPlayExternally).not.toHaveBeenCalled();
       expect(mockSyncPlayItems).toHaveBeenCalled();
     });
+  });
+
+  // An item the caller looked up whole (Continue here) goes to the native player, which would fetch it again.
+  test("hands a complete item to the native player", async () => {
+    mockNativeChromeActive = true;
+    mockPresentFromRequest.mockResolvedValue(true);
+    const item = { Id: "episode-1", Type: "Episode" } as BaseItemDto;
+    const { result } = await renderHook(() => usePlayMedia());
+
+    await act(async () => {
+      await result.current(
+        { itemId: "episode-1", offline: false },
+        { item, itemIsComplete: true },
+      );
+    });
+
+    expect(mockPresentFromRequest).toHaveBeenCalledWith(
+      { itemId: "episode-1", offline: false },
+      { item },
+    );
+  });
+
+  // A list's item carries only some fields: the player looks the item up itself.
+  test("leaves the native player its own lookup for a partial item", async () => {
+    mockNativeChromeActive = true;
+    mockPresentFromRequest.mockResolvedValue(true);
+
+    await play({ Id: "episode-1", Type: "Episode" });
+
+    expect(mockPresentFromRequest).toHaveBeenCalledWith(
+      { itemId: "episode-1", offline: false },
+      { isCurrent: undefined, item: undefined },
+    );
   });
 
   // Live TV plays without a cap whatever the default quality, as the guide and

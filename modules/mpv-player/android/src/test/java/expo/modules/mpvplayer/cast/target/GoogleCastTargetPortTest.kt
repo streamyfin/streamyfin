@@ -56,6 +56,8 @@ class GoogleCastTargetPortTest {
         var unselects = 0
         val sessionWatches = mutableListOf<((String, TargetDevice?, String?, Int?) -> Unit)?>()
         val routeWatches = mutableListOf<(() -> Unit)?>()
+        var scanRenewals = 0
+        var onRenew: () -> Unit = {}
         var volume: Pair<Double, Boolean>? = null
         var deviceMuted = false
         val volumesSet = mutableListOf<Double>()
@@ -69,6 +71,10 @@ class GoogleCastTargetPortTest {
             unselectRoute = { unselects += 1 },
             watchSessions = { relay -> sessionWatches += relay },
             watchRoutes = { onChange -> routeWatches += onChange },
+            renewActiveScan = {
+                scanRenewals += 1
+                onRenew()
+            },
             schedule = scheduler.schedule,
             sessionVolume = { volume },
             setSessionVolume = { level -> volumesSet += level },
@@ -614,6 +620,40 @@ class GoogleCastTargetPortTest {
 
         assertEquals(listOf(listOf(livingRoom), listOf(livingRoom, bedroom)), events.deviceLists)
         assertEquals(listOf(livingRoom, bedroom), port.devices())
+    }
+
+    // Past MediaRouter's 30 s of active scan, Google Play services let the receivers it found go stale and dropped
+    // the one a switch selected: a sheet left open 100 s stayed Connecting (bench, 02/12).
+    @Test
+    fun discoveryAsksForTheActiveScanAgainUntilItStops() {
+        val sdk = Sdk()
+        val port = sdk.port()
+        port.start(Events())
+        port.startDiscovery()
+
+        sdk.scheduler.advance(RemoteTargetConstants.ACTIVE_SCAN_RENEW_MS)
+        sdk.scheduler.advance(RemoteTargetConstants.ACTIVE_SCAN_RENEW_MS)
+        assertEquals(2, sdk.scanRenewals)
+
+        port.stopDiscovery()
+        sdk.scheduler.advance(RemoteTargetConstants.ACTIVE_SCAN_RENEW_MS)
+        assertEquals(2, sdk.scanRenewals)
+        assertEquals(0, sdk.scheduler.pending)
+    }
+
+    // A stop reached from inside a renewal leaves none behind, which nothing would cancel any more.
+    @Test
+    fun discoveryStoppedDuringARenewalAsksNoMore() {
+        val sdk = Sdk()
+        val port = sdk.port()
+        port.start(Events())
+        port.startDiscovery()
+        sdk.onRenew = { port.stopDiscovery() }
+
+        sdk.scheduler.advance(RemoteTargetConstants.ACTIVE_SCAN_RENEW_MS)
+
+        assertEquals(1, sdk.scanRenewals)
+        assertEquals(0, sdk.scheduler.pending)
     }
 
     @Test

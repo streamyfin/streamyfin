@@ -4,6 +4,7 @@ import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
 import {
   MUSIC_CAST_PROGRESS_TICK_MS,
+  MUSIC_CAST_START_FAILURE_WINDOW_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
 } from "@/constants/Cast";
 import {
@@ -22,6 +23,8 @@ import {
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { JELLYFIN_CAST_NAMESPACE } from "@/utils/cast/jellyfinReceiver";
+import { holdForTarget } from "@/utils/cast/playTarget";
+import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -49,6 +52,7 @@ const mockNative = {
   /** Run inside an add or a play, before it lands. */
   onAdd: undefined as (() => Promise<void>) | undefined,
   onPlay: undefined as (() => Promise<void>) | undefined,
+  onReset: undefined as (() => Promise<void>) | undefined,
   outOfBounds: () => new Error("The track index is out of bounds"),
   /**
    * Runs between the native side answering a queue read and the caller seeing
@@ -124,6 +128,9 @@ jest.mock(
       reset: async () => {
         mockNative.calls.push("reset");
         if (!mockNative.initialized) throw mockNative.notInitialized();
+        await mockNative.onReset?.();
+        // RNTP's reset stops what plays as it clears the queue.
+        mockNative.playing = false;
         mockNative.queue = [];
         mockNative.activeIndex = undefined;
       },
@@ -375,6 +382,7 @@ beforeEach(() => {
   mockNative.onPause = undefined;
   mockNative.onAdd = undefined;
   mockNative.onPlay = undefined;
+  mockNative.onReset = undefined;
   mockNative.afterQueueRead = undefined;
   mockNative.beforeProgress = undefined;
   mockNetwork.isConnected = true;
@@ -411,17 +419,35 @@ const playNows = () =>
     )
     .filter((message) => message.command === "PlayNow");
 
-/** A Cast session that connects, as the module reports it. */
-const connectCast = () =>
+/** A Cast session that comes up, as the SDK reports it: the state and the session, whatever the target says. */
+const castSessionUp = () =>
   act(async () => {
     mockCast.castState = "connected";
     setCastSession(mockCast, "session-1");
     emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
   });
 
-/** The state read connected before the session has started, as on iOS. */
+/** A Cast session that connects, as the module reports it: the target holds it. */
+const connectCast = () =>
+  act(async () => {
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      state: "connected",
+      target: LIVING_ROOM,
+    });
+    mockCast.castState = "connected";
+    setCastSession(mockCast, "session-1");
+    emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+  });
+
+/** The state read connected before the session has started, as on iOS, for the receiver picked in the sheet. */
 const connectedBeforeSession = () =>
   act(async () => {
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      state: "connecting",
+      target: LIVING_ROOM,
+    });
     mockCast.castState = "connected";
     emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
   });
@@ -492,6 +518,37 @@ const receiverStatus = async (
   await settle();
 };
 
+/**
+ * The receiver going idle on an item, for a reason. Its own position then
+ * reads 0, and the iOS SDK drops the media from such a status.
+ */
+const receiverIdle = async (
+  itemId: string,
+  idleReason: string,
+  { playSessionId = "ps-1", withMedia = true } = {},
+) => {
+  const status = {
+    playerState: "idle",
+    idleReason,
+    currentItemId: 1,
+    streamPosition: 0,
+    playbackRate: 1,
+    volume: 1,
+    isMuted: false,
+    mediaInfo: withMedia ? { customData: { itemId, playSessionId } } : null,
+    customData: null,
+  } as never;
+  await act(async () => {
+    mockCast.mediaStatus = status;
+    emitCastEvent(mockCast, "onMediaStatusChanged", { status });
+  });
+  await settle();
+};
+
+/** Where a PlayNow starts its first track, in seconds. */
+const startSeconds = (index: number) =>
+  (playNows()[index].options.startPositionTicks ?? 0) / 10_000_000;
+
 /** What was sent to the receiver besides PlayNow, parsed. */
 const receiverCommands = () =>
   mockCast.sent
@@ -523,12 +580,13 @@ const castAlbum = async () => {
   await receiverStatus("t1", "playing", 12);
 };
 
-/** The session ending, as the module reports it. */
+/** The session ending, as the module reports it: the target holds nothing any more. */
 const disconnectCast = () =>
   act(async () => {
     mockCast.castState = "notConnected";
     setCastSession(mockCast, null);
     emitCastEvent(mockCast, "onCastStateChanged", { state: "notConnected" });
+    emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
   });
 
 const LIVING_ROOM: RemoteTarget = {
@@ -542,18 +600,18 @@ const LIVING_ROOM: RemoteTarget = {
  * iOS suspends the session when the app goes to the background, as seen on an
  * iPhone: the state reads not connected, the target reconnects.
  */
-const suspendCast = () =>
+const suspendCast = (sessionId = "session-1", target = LIVING_ROOM) =>
   act(async () => {
     setCastSession(mockCast, null);
     emitCastEvent(mockCast, "onSessionEvent", {
       event: "suspended",
-      sessionId: "session-1",
+      sessionId,
       error: null,
     });
     emitRemoteTarget(mockCast, {
       ...NO_REMOTE_TARGET,
       state: "connecting",
-      target: LIVING_ROOM,
+      target,
       reconnecting: true,
     });
     mockCast.castState = "notConnected";
@@ -601,17 +659,21 @@ const suspendCastStateFirst = async () => {
 };
 
 /** The SDK resumes the suspended session once the app is back. */
-const resumeCast = () =>
+const resumeCast = (sessionId = "session-1", target = LIVING_ROOM) =>
   act(async () => {
-    setCastSession(mockCast, "session-1");
+    setCastSession(
+      mockCast,
+      sessionId,
+      target === BEDROOM ? BEDROOM_DEVICE : undefined,
+    );
     emitRemoteTarget(mockCast, {
       ...NO_REMOTE_TARGET,
       state: "connected",
-      target: LIVING_ROOM,
+      target,
     });
     emitCastEvent(mockCast, "onSessionEvent", {
       event: "resumed",
-      sessionId: "session-1",
+      sessionId,
       error: null,
     });
     mockCast.castState = "connected";
@@ -628,6 +690,74 @@ const endSuspendedCast = () =>
       error: "com.google.cast.GCKError 1: Network connection error",
     });
   });
+
+const BEDROOM: RemoteTarget = {
+  kind: "cast",
+  id: "device-2",
+  name: "Bedroom",
+  capabilities: { volume: true },
+};
+
+const BEDROOM_DEVICE = {
+  deviceId: "device-2",
+  friendlyName: "Bedroom",
+  modelName: "Google TV Streamer",
+  videoOut: true,
+};
+
+/**
+ * "Change" in the output sheet, in the order an Android phone reports it
+ * (bench, 15/11): the session on the TV left ends (status 2155), the target
+ * goes on to the next TV, whose session starts with no media.
+ */
+/** The first half of a Change: the session on the TV left ends, the target goes on to the next TV. */
+const leaveForBedroom = async () => {
+  await act(async () => {
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      state: "ending",
+      target: LIVING_ROOM,
+    });
+  });
+  await act(async () => {
+    mockCast.castState = "connecting";
+    setCastSession(mockCast, null);
+    emitCastEvent(mockCast, "onCastStateChanged", { state: "connecting" });
+    emitCastEvent(mockCast, "onSessionEvent", {
+      event: "ended",
+      sessionId: "session-1",
+      error: "Cast session status code 2155",
+    });
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      state: "connecting",
+      target: BEDROOM,
+    });
+  });
+  await settle();
+};
+
+const switchCast = async (whileConnecting?: () => Promise<void>) => {
+  await leaveForBedroom();
+  await whileConnecting?.();
+  await act(async () => {
+    mockCast.mediaStatus = null;
+    setCastSession(mockCast, "session-2", BEDROOM_DEVICE);
+    emitCastEvent(mockCast, "onSessionEvent", {
+      event: "started",
+      sessionId: "session-2",
+      error: null,
+    });
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      state: "connected",
+      target: BEDROOM,
+    });
+    mockCast.castState = "connected";
+    emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+  });
+  await settle();
+};
 
 describe("MusicPlayerProvider and a Cast session", () => {
   test("plays a queue on the receiver while a session is connected, not on the phone", async () => {
@@ -688,7 +818,122 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await receiverLoads("t0");
   });
 
+  // Seen on an iPhone (bench, 03/12): a track played on the phone, then Cast from the album's page, and the TV started
+  // it over. A Play on a paused queue and a Change carry the position: so does this move.
+  test("a session that connects while the phone plays takes the track from where the phone is", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 1));
+    await run((p) => p.setProgress(30));
+
+    await connectCast();
+    await settle();
+
+    expect(playNows()[0].options.startIndex).toBe(1);
+    expect(startSeconds(0)).toBeCloseTo(30, 0);
+  });
+
+  // Until the next progress tick, the position the phone held was the last track's: the TV would start the next one
+  // near its end.
+  test.each([
+    [
+      "moved on by itself",
+      (p: Player) => {
+        mockNative.activeIndex = 2;
+        return p.syncFromTrackPlayer();
+      },
+    ],
+    ["skipped to", (p: Player) => p.next()],
+    ["jumped in the queue to", (p: Player) => p.jumpToIndex(2)],
+  ])(
+    "a session that connects as the phone %s the next track starts it from 0",
+    async (_, change) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 1));
+      await run((p) => p.setProgress(200));
+      await run(change);
+
+      await connectCast();
+      await settle();
+
+      expect(playNows()[0].options.startIndex).toBe(2);
+      expect(startSeconds(0)).toBe(0);
+    },
+  );
+
+  // Only paused, the phone's player stayed on the lock screen, the notification and the headset buttons, whose Play
+  // started the phone alongside the TV, and its session went on reporting under the receiver's.
+  test("lets go of the phone's player when the queue moves to the receiver", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    expect(nativeIds().length).toBeGreaterThan(0);
+
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+
+    expect(nativeIds()).toEqual([]);
+    expect(mockNative.calls).toContain("reset");
+    // The phone's own Now Playing details go with it: the badges would describe its last track.
+    expect(player.mediaSource).toBeNull();
+    // A repeat change during the cast goes to the receiver only: the phone has no track to report.
+    const before = reports(PROGRESS_URL).length;
+    await run((p) => p.setRepeatMode("all"));
+    await settle();
+    expect(reports(PROGRESS_URL)).toHaveLength(before);
+  });
+
+  // A Play pressed on a film while the receiver connects is for the receiver: the phone's music stops for it rather
+  // than move there and replace it.
+  test("gives way to a Play waiting for the receiver when a session connects", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    expect(player.isPlaying).toBe(true);
+
+    const release = holdForTarget();
+    try {
+      await connectCast();
+      await settle();
+    } finally {
+      release();
+    }
+
+    expect(playNows()).toHaveLength(0);
+    expect(mockNative.playing).toBe(false);
+    expect(player.isPlaying).toBe(false);
+  });
+
   // A queue restored at launch waits paused: the session may well be for a film.
+  // Seen on an Android phone (bench, 15/11): Cancel while the TV launched its app. The SDK starts the session anyway and
+  // the module ends it once it is up, out of the target's sight; the queue went to it, the phone stopped, and the cast
+  // failed on the closed channel with "could not play this stream". The phone goes on (Gauvain, 15/11).
+  test("a session that starts after its connection was cancelled leaves the phone playing", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 1));
+    expect(player.isPlaying).toBe(true);
+
+    await act(async () => {
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        state: "connecting",
+        target: LIVING_ROOM,
+      });
+    });
+    // Cancel: the target lets the launch go at once.
+    await act(async () => {
+      emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+    });
+    // The launch comes up all the same, and is ended right after.
+    await castSessionUp();
+    await settle();
+    await disconnectCast();
+    await settle();
+
+    expect(playNows()).toHaveLength(0);
+    expect(player.isPlaying).toBe(true);
+    expect(mockNative.playing).toBe(true);
+    expect(player.currentTrack?.Id).toBe("t1");
+  });
+
   test("leaves a paused queue on the phone when a session connects", async () => {
     persistQueue(ALBUM, 2);
     await mount();
@@ -705,10 +950,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await mount();
     await run((p) => p.playQueue(ALBUM, 1));
 
-    await act(async () => {
-      mockCast.castState = "connected";
-      emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
-    });
+    await connectedBeforeSession();
     await settle();
     // Nothing to send with yet: the phone keeps playing.
     expect(playNows()).toHaveLength(0);
@@ -736,10 +978,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     "%s tapped before the session starts reaches the receiver once it does, as on iOS",
     async (_, tap) => {
       await mount();
-      await act(async () => {
-        mockCast.castState = "connected";
-        emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
-      });
+      await connectedBeforeSession();
       await settle();
 
       await run(tap);
@@ -761,10 +1000,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
   // The session can start while the tapped track still loads on the phone: the move waits for it to play.
   test("moves a tap to the receiver when the session starts before the phone plays it", async () => {
     await mount();
-    await act(async () => {
-      mockCast.castState = "connected";
-      emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
-    });
+    await connectedBeforeSession();
     await settle();
     holdStreams("t1");
     await run((p) => p.playQueue(ALBUM, 1));
@@ -791,10 +1027,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
   // A tap cast to the receiver replaces a track still loading on the phone: that one plays neither there nor on the TV.
   test("keeps a track cast once the session is ready over one still loading on the phone", async () => {
     await mount();
-    await act(async () => {
-      mockCast.castState = "connected";
-      emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
-    });
+    await connectedBeforeSession();
     await settle();
     holdStreams("t1");
     await run((p) => p.playQueue(ALBUM, 1));
@@ -972,6 +1205,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await castAlbum();
 
     await run((p) => p.next());
+    await receiverStatus("t2", "playing", 1);
     await run((p) => p.previous());
 
     expect(receiverCommands().map((message) => message.command)).toEqual([
@@ -980,6 +1214,20 @@ describe("MusicPlayerProvider and a Cast session", () => {
       "PreviousTrack",
     ]);
     expect(nativeIds()).toEqual([]);
+  });
+
+  // As on the phone: past three seconds Previous goes back to the start of the track. The receiver never goes back to
+  // the start of the item it plays, its PreviousTrack goes to the track before, or nowhere from the first.
+  test("previous past three seconds takes the receiver back to the start of the track", async () => {
+    await castAlbum();
+    castNative().seek.mockClear();
+
+    await run((p) => p.previous());
+
+    expect(castNative().seek).toHaveBeenCalledWith(0, "session-1");
+    expect(receiverCommands().map((message) => message.command)).not.toContain(
+      "PreviousTrack",
+    );
   });
 
   test("a seek moves the receiver", async () => {
@@ -1009,6 +1257,8 @@ describe("MusicPlayerProvider and a Cast session", () => {
 
   test("a track picked in the queue starts there on the receiver", async () => {
     await castAlbum();
+    // The album's Play opens the receiver's controls.
+    expect(mockCast.dialogs).toEqual(["expandedControls"]);
 
     await run((p) => p.jumpToIndex(3));
     await receiverStatus("t3", "buffering", 0, "ps-2");
@@ -1017,6 +1267,8 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()[1].options.startIndex).toBe(3);
     expect(player.currentTrack?.Id).toBe("t3");
     expect(nativeIds()).toEqual([]);
+    // Picked in Now Playing, the player that drives the receiver already.
+    expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
 
   // As on Spotify: the queue comes back to the phone, paused where the TV was.
@@ -1083,7 +1335,10 @@ describe("MusicPlayerProvider and a Cast session", () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
 
-    expect(mockNative.calls).toEqual(["setupPlayer", "reset"]);
+    // Reset behind the setup, never before it: the move to the receiver and the hand-back each let go of the queue.
+    expect(mockNative.calls[0]).toBe("setupPlayer");
+    expect(mockNative.calls.slice(1)).toContain("reset");
+    expect(new Set(mockNative.calls.slice(1))).toEqual(new Set(["reset"]));
     expect(logAndCaptureError).not.toHaveBeenCalled();
   });
 
@@ -1186,6 +1441,307 @@ describe("MusicPlayerProvider and a Cast session", () => {
 
   // As on Spotify: connected to a TV, play sends the paused queue there, from
   // the track and the place it paused on, and the phone stays silent.
+  // Seen on an Android phone (bench, 15/11): "Change" to the Streamer in the middle of a track left it on the app's
+  // screen with nothing to play, and the phone paused where the Chromecast was.
+  test("a switch to another receiver moves the queue it played there, from where it was", async () => {
+    await castAlbum();
+    await targetConnected();
+    await receiverStatus("t2", "playing", 30);
+
+    await switchCast();
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.items.map((item) => item.Id)).toEqual(
+      ALBUM.map((item) => item.Id),
+    );
+    expect(playNows()[1].options.startIndex).toBe(2);
+    expect(startSeconds(1)).toBeCloseTo(30, 0);
+    expect(mockNative.playing).toBe(false);
+    expect(nativeIds()).toEqual([]);
+    await receiverLoads("t2");
+    expect(player.currentTrack?.Id).toBe("t2");
+  });
+
+  // The Streamer unplugged as it was tapped (03/12): the queue had stopped on the TV left and played nowhere. The
+  // app goes back to the TV left, and the queue with it, from where it was.
+  test("a switch the next receiver fails takes the queue back to the TV left, from where it was", async () => {
+    const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+    try {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+
+      await leaveForBedroom();
+      await act(async () => {
+        mockCast.castState = "notConnected";
+        emitCastEvent(mockCast, "onCastStateChanged", {
+          state: "notConnected",
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          error: "The receiver never answered the connection",
+          failedTarget: BEDROOM,
+        });
+      });
+      await settle();
+      expect(mockCast.connectRequests).toEqual([LIVING_ROOM.id]);
+      await act(async () => {
+        setCastSession(mockCast, "session-3");
+        emitCastEvent(mockCast, "onSessionEvent", {
+          event: "started",
+          sessionId: "session-3",
+          error: null,
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connected",
+          target: LIVING_ROOM,
+        });
+        mockCast.castState = "connected";
+        emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+      });
+      await settle();
+    } finally {
+      stopSwitchBack();
+    }
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(2);
+    expect(startSeconds(1)).toBeCloseTo(30, 0);
+    expect(mockNative.playing).toBe(false);
+  });
+
+  // T4a (bench 7, 03/12): the Change took, then the next TV's app closed before the queue played there. The app goes
+  // back to the TV left, and the queue sent to the next TV goes with it, from where it was.
+  test.each([
+    ["before it reported", false],
+    // Its loading view then comes back to the phone as the session ends, after the way back started.
+    ["once it reported buffering", true],
+  ])(
+    "a next receiver lost while it loads, %s, takes the queue back to the TV left, from where it was",
+    async (_name, reported) => {
+      const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+      try {
+        await castAlbum();
+        await targetConnected();
+        await receiverStatus("t2", "playing", 30);
+
+        await switchCast();
+        expect(playNows()).toHaveLength(2);
+        if (reported) await receiverStatus("t2", "buffering", 30, "ps-2");
+        await act(async () => {
+          mockCast.castState = "notConnected";
+          setCastSession(mockCast, null);
+          emitCastEvent(mockCast, "onCastStateChanged", {
+            state: "notConnected",
+          });
+          emitRemoteTarget(mockCast, {
+            ...NO_REMOTE_TARGET,
+            error: "The connection to this device was lost",
+            failedTarget: BEDROOM,
+          });
+          emitCastEvent(mockCast, "onSessionEvent", {
+            event: "ended",
+            sessionId: "session-2",
+            error: "Cast controller status code 2055",
+          });
+        });
+        await settle();
+        expect(mockCast.connectRequests).toEqual([LIVING_ROOM.id]);
+        await act(async () => {
+          setCastSession(mockCast, "session-3");
+          emitCastEvent(mockCast, "onSessionEvent", {
+            event: "started",
+            sessionId: "session-3",
+            error: null,
+          });
+          emitRemoteTarget(mockCast, {
+            ...NO_REMOTE_TARGET,
+            state: "connected",
+            target: LIVING_ROOM,
+          });
+          mockCast.castState = "connected";
+          emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+        });
+        await settle();
+      } finally {
+        stopSwitchBack();
+      }
+
+      expect(playNows()).toHaveLength(3);
+      expect(playNows()[2].options.startIndex).toBe(2);
+      expect(startSeconds(2)).toBeCloseTo(30, 0);
+      expect(mockNative.playing).toBe(false);
+    },
+  );
+
+  // Played there, the queue sent to the next TV is that TV's: a later Change from it that fails goes back to it
+  // without the queue of the TV before, which would start over what it paused.
+  test("a next receiver that played gets nothing sent again when a Change from it fails", async () => {
+    const KITCHEN: RemoteTarget = {
+      ...BEDROOM,
+      id: "device-3",
+      name: "Kitchen",
+    };
+    const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+    try {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+      await switchCast();
+      expect(playNows()).toHaveLength(2);
+      await receiverStatus("t2", "playing", 31, "ps-2");
+      await receiverStatus("t2", "paused", 35, "ps-2");
+
+      await act(async () => {
+        mockCast.castState = "connecting";
+        setCastSession(mockCast, null);
+        emitCastEvent(mockCast, "onCastStateChanged", { state: "connecting" });
+        emitCastEvent(mockCast, "onSessionEvent", {
+          event: "ended",
+          sessionId: "session-2",
+          error: "Cast session status code 2155",
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connecting",
+          target: KITCHEN,
+        });
+      });
+      await act(async () => {
+        mockCast.castState = "notConnected";
+        emitCastEvent(mockCast, "onCastStateChanged", {
+          state: "notConnected",
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          error: "The receiver never answered the connection",
+          failedTarget: KITCHEN,
+        });
+      });
+      await settle();
+      expect(mockCast.connectRequests).toEqual([BEDROOM.id]);
+      await act(async () => {
+        setCastSession(mockCast, "session-3", BEDROOM_DEVICE);
+        emitCastEvent(mockCast, "onSessionEvent", {
+          event: "started",
+          sessionId: "session-3",
+          error: null,
+        });
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connected",
+          target: BEDROOM,
+        });
+        mockCast.castState = "connected";
+        emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
+      });
+      await settle();
+    } finally {
+      stopSwitchBack();
+    }
+
+    expect(playNows()).toHaveLength(2);
+  });
+
+  // A tap on the next TV is the pick that counts: the queue the switch carried must not come back over it when
+  // the session is suspended and resumed later.
+  test("a tap on the next receiver drops the queue a switch carried there", async () => {
+    await castAlbum();
+    await targetConnected();
+    await receiverStatus("t2", "playing", 30);
+
+    // A track tapped while the next TV connects still loads on the phone when it is ready: the move waits.
+    await switchCast(async () => {
+      holdStreams("t1");
+      await run((p) => p.playQueue(ALBUM, 1));
+    });
+    await run((p) => p.playQueue(ALBUM, 3));
+    await receiverLoads("t3");
+    await releaseStreams();
+    const sentBefore = playNows().length;
+
+    await suspendCast("session-2", BEDROOM);
+    await settle();
+    await resumeCast("session-2", BEDROOM);
+    await settle();
+
+    expect(playNows().slice(sentBefore)).toEqual([]);
+    expect(playNows()[sentBefore - 1].options.startIndex).toBe(3);
+  });
+
+  test("a switch while the receiver is paused leaves the queue on the phone, paused", async () => {
+    await castAlbum();
+    await targetConnected();
+    await receiverStatus("t2", "paused", 30);
+
+    await switchCast();
+
+    expect(playNows()).toHaveLength(1);
+    expect(player.currentTrack?.Id).toBe("t2");
+    expect(player.isPlaying).toBe(false);
+    expect(player.progress).toBeCloseTo(30, 0);
+  });
+
+  // A Play pressed on a film while switching receivers leaves the carried
+  // queue uncast and must not call TrackPlayer.pause() when nothing plays on
+  // the phone (TrackPlayer may be uninitialized and pause would reject).
+  describe("holding for another Play on a carried queue", () => {
+    let pauseSpy: jest.SpyInstance | undefined;
+
+    afterEach(() => {
+      pauseSpy?.mockRestore();
+      pauseSpy = undefined;
+    });
+
+    test("does not call TrackPlayer.pause or cast when holding for a target on a carried queue", async () => {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+
+      const tp = jest.requireMock("react-native-track-player").default;
+      pauseSpy = jest
+        .spyOn(tp, "pause")
+        .mockRejectedValue(mockNative.notInitialized());
+
+      let release: (() => void) | undefined;
+      try {
+        await switchCast(async () => {
+          release = holdForTarget();
+        });
+
+        expect(pauseSpy).not.toHaveBeenCalled();
+        expect(playNows()).toHaveLength(1);
+      } finally {
+        release?.();
+      }
+    });
+  });
+
+  test("a session that ended with no receiver asked for sends nothing to the next one connected", async () => {
+    await castAlbum();
+    await targetConnected();
+    await receiverStatus("t2", "playing", 30);
+
+    await act(async () => {
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        state: "ending",
+        target: LIVING_ROOM,
+      });
+    });
+    await disconnectCast();
+    await act(async () => {
+      emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+    });
+    await settle();
+    await connectCast();
+    await settle();
+
+    expect(playNows()).toHaveLength(1);
+    expect(player.isPlaying).toBe(false);
+  });
+
   test("play on a paused queue while a session is connected sends it to the receiver from where it paused", async () => {
     await castAlbum();
     await receiverStatus("t2", "playing", 30);
@@ -1202,7 +1758,8 @@ describe("MusicPlayerProvider and a Cast session", () => {
       ALBUM.map((item) => item.Id),
     );
     expect(sent[1].options.startIndex).toBe(2);
-    expect(sent[1].options.startPositionTicks).toBe(30 * 10_000_000);
+    // The position counts on from the receiver's last report until the hand-back.
+    expect(startSeconds(1)).toBeCloseTo(30, 1);
     expect(nativeIds()).toEqual([]);
     expect(mockNative.playing).toBe(false);
     await receiverLoads("t2");
@@ -1233,10 +1790,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     async (_, fetching) => {
       persistQueue(ALBUM, 2);
       await mount();
-      await act(async () => {
-        mockCast.castState = "connected";
-        emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
-      });
+      await connectedBeforeSession();
       await settle();
 
       if (fetching) holdStreams("t2");
@@ -1270,10 +1824,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
   test("play while a tapped track still loads on the phone sends the paused queue to the receiver alone, as on iOS", async () => {
     persistQueue(ALBUM, 2);
     await mount();
-    await act(async () => {
-      mockCast.castState = "connected";
-      emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
-    });
+    await connectedBeforeSession();
     await settle();
     holdStreams("t1");
     await run((p) => p.playQueue(ALBUM, 1));
@@ -1387,6 +1938,8 @@ describe("MusicPlayerProvider and a Cast session", () => {
 
     expect(playNows()).toHaveLength(1);
     expect(reports(STOPPED_URL)).toEqual([]);
+    // The phone lets go of its player only once the receiver took the queue: here it keeps it, to play it again.
+    expect(nativeIds()).toEqual(ALBUM.map((item) => item.Id));
   });
 
   test("the queue the phone plays ends its play session on the server when a session connects", async () => {
@@ -1420,15 +1973,66 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(reports(STOPPED_URL)[0].PlaySessionId).toBeUndefined();
   });
 
+  // A downloaded track the phone kept for a film the receiver connected for: a track tapped next goes to the receiver,
+  // and the phone's session, which has no play session id, ends with it rather than stay listed on the server.
+  test("a track cast over a downloaded track ends the downloaded track's phone session", async () => {
+    mockLocalPaths.set("t0", "file:///music/t0.flac");
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    const release = holdForTarget();
+    try {
+      await connectCast();
+      await settle();
+    } finally {
+      release();
+    }
+
+    await run((p) => p.playTrack(ALBUM[1], ALBUM));
+    await settle();
+    await receiverLoads("t1");
+
+    expect(reports(STOPPED_URL)).toEqual([
+      expect.objectContaining({ ItemId: "t0" }),
+    ]);
+  });
+
+  // The receiver drops while the phone lets go of its player for it, and a track is tapped then: the phone starts
+  // it, and the end of that letting go must not clear the newer start's spinner.
+  test("a hand-off that ends after a newer phone start leaves its spinner", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    const letGo: Array<() => void> = [];
+    mockNative.onReset = () =>
+      new Promise<void>((resolve) => {
+        letGo.push(resolve);
+      });
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+    await settle();
+    await disconnectCast();
+    await settle();
+    mockNative.onReset = undefined;
+    holdStreams("t2");
+    await run((p) => p.playTrack(ALBUM[2], ALBUM));
+    expect(player.loadingTrackId).toBe("t2");
+
+    await act(async () => {
+      for (const resolve of letGo) resolve();
+    });
+    await settle();
+
+    expect(player.isLoading).toBe(true);
+    expect(player.loadingTrackId).toBe("t2");
+    await releaseStreams();
+  });
+
   // A track picked while the session has no client yet: the phone's session is reported stopped, then the cast
   // pauses the phone, and that pause was reported for the stopped track.
   test("a track picked before the session's client is ready reports no pause after its stop", async () => {
     await mount();
     await run((p) => p.playQueue(ALBUM, 0));
-    await act(async () => {
-      mockCast.castState = "connected";
-      emitCastEvent(mockCast, "onCastStateChanged", { state: "connected" });
-    });
+    await connectedBeforeSession();
     await settle();
     const before = reports(PROGRESS_URL).length;
 
@@ -1470,14 +2074,17 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(reports(PROGRESS_URL).slice(before)).toEqual([]);
   });
 
-  // A film cast from its page replaces the music on the TV.
+  // A film cast from its page replaces the music on the TV: the queue comes back to the phone, paused where the
+  // receiver left it, as at the end of a session.
   test("the player lets go of a receiver that plays something else", async () => {
     await castAlbum();
     castNative().pause.mockClear();
 
     await receiverStatus("film-1", "playing", 5, "ps-film");
 
-    expect(player.currentTrack?.Id).not.toBe("t1");
+    expect(player.currentTrack?.Id).toBe("t1");
+    expect(player.isPlaying).toBe(false);
+    expect(player.progress).toBeCloseTo(12, 0);
     await run((p) => p.togglePlayPause());
     expect(castNative().pause).not.toHaveBeenCalled();
   });
@@ -1581,6 +2188,243 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()[1].options.startIndex).toBe(1);
     await receiverStatus("t1", "playing", 0, "ps-2");
     expect(player.isPlaying).toBe(true);
+  });
+
+  // Stop on the TV's remote: play goes on from where the TV stopped, which
+  // the player shows, and not from the top of the track.
+  test.each([
+    ["with its media", true],
+    ["without it, as the iOS SDK reports", false],
+  ])(
+    "play after a stop on the TV goes on from where it stopped, the status %s",
+    async (_, withMedia) => {
+      await castAlbum();
+      await receiverStatus("t1", "playing", 40);
+      await receiverIdle("t1", "cancelled", { withMedia });
+      expect(player.isPlaying).toBe(false);
+      expect(player.progress).toBeCloseTo(40, 0);
+
+      await run((p) => p.togglePlayPause());
+
+      expect(playNows()).toHaveLength(2);
+      expect(playNows()[1].options.startIndex).toBe(1);
+      expect(startSeconds(1)).toBeCloseTo(40, 0);
+      await receiverStatus("t1", "playing", 40, "ps-2");
+    },
+  );
+
+  // Play on the music player after the receiver stopped sends the queue again: the user drives the receiver from
+  // that player already, as for a pick in the queue, so its expanded controls stay closed.
+  test("play after the receiver stopped opens no expanded controls", async () => {
+    await castAlbum();
+    await receiverStatus("t1", "playing", 40);
+    await receiverIdle("t1", "cancelled");
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.togglePlayPause());
+    await receiverStatus("t1", "buffering", 40, "ps-2");
+
+    expect(playNows()).toHaveLength(2);
+    expect(mockCast.dialogs).toHaveLength(opened);
+  });
+
+  // The receiver sends a status again on a change of volume, say: the place
+  // it stopped on stays where it was.
+  test("a later status of the stopped receiver leaves the place it stopped on", async () => {
+    await castAlbum();
+    await receiverStatus("t1", "playing", 40);
+    await receiverIdle("t1", "cancelled");
+    const realNow = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(realNow + 30_000);
+    try {
+      await receiverIdle("t1", "cancelled");
+      expect(player.progress).toBeCloseTo(40, 0);
+
+      await run((p) => p.togglePlayPause());
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(startSeconds(1)).toBeCloseTo(40, 0);
+    await receiverStatus("t1", "playing", 40, "ps-2");
+  });
+
+  // At the end of the queue, or after the receiver could not play the track,
+  // there is no place to go on from: play starts the track again.
+  test.each([
+    ["the queue's last track ended", "t4", 4, 40, "finished"],
+    ["the receiver failed on it", "t1", 1, 40, "error"],
+    ["it stopped in its last seconds", "t1", 1, 149.5, "cancelled"],
+  ])(
+    "play casts the track again from its top when %s",
+    async (_, itemId, index, position, reason) => {
+      await castAlbum();
+      await receiverStatus(itemId, "playing", position, "ps-1", {
+        runtimeTicks: 150 * 10_000_000,
+      });
+      await receiverIdle(itemId, reason);
+      // The cast started at the top: nothing to send again on its own.
+      expect(playNows()).toHaveLength(1);
+      expect(player.progress).toBe(0);
+
+      await run((p) => p.togglePlayPause());
+
+      expect(playNows()).toHaveLength(2);
+      expect(playNows()[1].options.startIndex).toBe(index);
+      expect(startSeconds(1)).toBe(0);
+      await receiverStatus(itemId, "playing", 0, "ps-2");
+    },
+  );
+
+  // Between two tracks the receiver is idle on the one it finished while it
+  // fetches the next: the queue goes on, and nothing casts it again.
+  test("the receiver moving on to the next track is not a stop", async () => {
+    await castAlbum();
+    await receiverIdle("t1", "finished");
+    expect(player.isPlaying).toBe(true);
+
+    await run((p) => p.togglePlayPause());
+
+    expect(playNows()).toHaveLength(1);
+  });
+
+  // The receiver ignores seek and PreviousTrack on a queue it stopped: previous
+  // sends the queue again, as play does. Past the restart threshold that is
+  // the same track from its top.
+  test("previous casts the track again from its top when the stopped receiver was past three seconds", async () => {
+    await castAlbum();
+    await receiverStatus("t1", "playing", 40);
+    await receiverIdle("t1", "cancelled");
+    castNative().seek.mockClear();
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.previous());
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(1);
+    expect(startSeconds(1)).toBe(0);
+    expect(castNative().seek).not.toHaveBeenCalled();
+    expect(mockCast.dialogs).toHaveLength(opened);
+    await receiverStatus("t1", "playing", 0, "ps-2");
+  });
+
+  // Inside the threshold previous means the track before, here the first one
+  // of the album.
+  test("previous casts the track before when the stopped receiver was within three seconds", async () => {
+    await castAlbum();
+    await receiverStatus("t1", "playing", 2);
+    await receiverIdle("t1", "cancelled");
+    castNative().seek.mockClear();
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.previous());
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(0);
+    expect(startSeconds(1)).toBe(0);
+    expect(castNative().seek).not.toHaveBeenCalled();
+    expect(mockCast.dialogs).toHaveLength(opened);
+    await receiverStatus("t0", "playing", 0, "ps-2");
+  });
+
+  /** A stopped receiver on the album's first track, within the restart threshold. */
+  const stoppedOnFirstTrack = async () => {
+    mockCast.castState = "connected";
+    setCastSession(mockCast, "session-1");
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await receiverStatus("t0", "playing", 2);
+    await receiverIdle("t0", "cancelled");
+  };
+
+  // No track before the first and no wrap without repeat all: nothing plays.
+  test("previous on the stopped first track with repeat off sends nothing", async () => {
+    await stoppedOnFirstTrack();
+    const sent = mockCast.sent.length;
+
+    await run((p) => p.previous());
+
+    expect(mockCast.sent.length).toBe(sent);
+    expect(playNows()).toHaveLength(1);
+    expect(receiverCommands().map((message) => message.command)).not.toContain(
+      "PreviousTrack",
+    );
+  });
+
+  // With repeat all the first track's previous is the queue's last, as on the phone.
+  test("previous on the stopped first track with repeat all wraps to the last track", async () => {
+    storage.set("music_player_repeat_mode", "all");
+    await stoppedOnFirstTrack();
+    const opened = mockCast.dialogs.length;
+
+    await run((p) => p.previous());
+
+    expect(playNows()).toHaveLength(2);
+    expect(playNows()[1].options.startIndex).toBe(4);
+    expect(startSeconds(1)).toBe(0);
+    expect(mockCast.dialogs).toHaveLength(opened);
+    await receiverStatus("t4", "playing", 0, "ps-2");
+  });
+
+  /** A queue the phone took back at 30 s on its third track, played to a connected session from there. */
+  const castFromPosition = async () => {
+    await castAlbum();
+    await receiverStatus("t2", "playing", 30);
+    await disconnectCast();
+    await settle();
+    await connectCast();
+    await settle();
+    await run((p) => p.togglePlayPause());
+    expect(startSeconds(1)).toBeCloseTo(30, 0);
+    await receiverStatus("t2", "buffering", 30, "ps-cast");
+  };
+
+  // Seen on a Google TV Streamer with a FLAC track: sent to start at 1:25, the
+  // receiver stopped on an error a second later and the TV showed nothing.
+  test.each([
+    ["with its media", true],
+    ["without it, as the iOS SDK reports", false],
+  ])(
+    "a receiver that fails to start a track at a position gets it again from its top, once, the status %s",
+    async (_, withMedia) => {
+      await castFromPosition();
+      const dialogs = mockCast.dialogs.length;
+
+      await receiverIdle("t2", "error", {
+        playSessionId: "ps-cast",
+        withMedia,
+      });
+
+      expect(playNows()).toHaveLength(3);
+      expect(playNows()[2].options.startIndex).toBe(2);
+      expect(startSeconds(2)).toBe(0);
+      await receiverStatus("t2", "playing", 0, "ps-retry");
+      expect(player.isPlaying).toBe(true);
+      // Sent again with no press: nothing opens over what the user looks at.
+      expect(mockCast.dialogs).toHaveLength(dialogs);
+
+      // The track fails from its top too: no more tries on its own.
+      await receiverIdle("t2", "error", {
+        playSessionId: "ps-retry",
+        withMedia,
+      });
+      expect(playNows()).toHaveLength(3);
+    },
+  );
+
+  test("an error well after the receiver started at the position is not sent again on its own", async () => {
+    await castFromPosition();
+    const realNow = Date.now();
+    const now = jest
+      .spyOn(Date, "now")
+      .mockReturnValue(realNow + MUSIC_CAST_START_FAILURE_WINDOW_MS + 1_000);
+    try {
+      await receiverIdle("t2", "error", { playSessionId: "ps-cast" });
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(playNows()).toHaveLength(2);
   });
 
   // The receiver adds both at the end of its queue, and the player shows its order.

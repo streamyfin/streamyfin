@@ -25,6 +25,9 @@ class OutputSheetModelTest {
         playingHere: String? = null,
         receiverTitle: String? = null,
         receiverPlaying: Boolean = receiverTitle != null,
+        receiverGoesOnHere: Boolean = receiverPlaying,
+        handOff: Boolean = false,
+        showingList: Boolean = false,
     ) = OutputSheetInput(
         snapshot = snapshot,
         devices = devices,
@@ -36,11 +39,28 @@ class OutputSheetModelTest {
         playingHere = playingHere,
         receiverTitle = receiverTitle,
         receiverPlaying = receiverPlaying,
-        showingList = false,
+        receiverGoesOnHere = receiverGoesOnHere,
+        showingList = showingList,
         draggedVolume = null,
+        handOff = handOff,
     )
 
     private fun rows(state: OutputSheetState) = (state as OutputSheetState.List).rows
+
+    // A row is drawn under its key, not its place: a receiver found during a press and sorted before the pressed one
+    // must not take the tap, and AirPlay's own button must not be rebuilt each time a receiver comes or goes.
+    @Test
+    fun aRowKeepsItsKeyWhenAReceiverSortsBeforeIt() {
+        val airPlay = AirPlayInput(activeRoute = null)
+        val before = rows(outputSheetState(input(devices = listOf(livingRoom), airPlay = airPlay)))
+        val after = rows(outputSheetState(input(devices = listOf(livingRoom, attic), airPlay = airPlay)))
+        val pressed = before.first { it is OutputRow.Device }
+        val moved = after.first { it is OutputRow.Device && it.id == livingRoom.id }
+
+        assertEquals(pressed.key, moved.key)
+        assertEquals(before.last().key, after.last().key)
+        assertEquals(after.size, after.map { it.key }.toSet().size)
+    }
 
     // A local order that ignores case: "bedroom" sorts between "Attic speaker" and "Living room".
     @Test
@@ -197,6 +217,102 @@ class OutputSheetModelTest {
         assertEquals(true, panel.showsVolume)
         assertEquals(false, panel.canSetVolume)
         assertEquals(false, panel.canMute)
+    }
+
+    // Another receiver asked for while the session reconnects is a switch away from a session no receiver hears: its
+    // end, a stop, would be lost as the Stop was (iPhone, Wi-Fi cut, 14/11). "Change" waits for the session, greyed.
+    @Test
+    fun aReconnectingPanelOffersNoChange() {
+        val reconnecting =
+            RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.cast(livingRoom), reconnecting = true, error = null, volume = 0.5)
+        val connected =
+            RemoteTargetSnapshot(TargetPhase.CONNECTED, RemoteTarget.cast(livingRoom), reconnecting = false, error = null, volume = 0.5)
+
+        val whileReconnecting = outputSheetState(input(snapshot = reconnecting)) as OutputSheetState.Connected
+        val once = outputSheetState(input(snapshot = connected)) as OutputSheetState.Connected
+
+        assertEquals(false, whileReconnecting.canChange)
+        assertEquals(true, once.canChange)
+    }
+
+    // Over a receiver that plays, outside the player, this phone's row offers to take the video over where it is.
+    @Test
+    fun thisDeviceOffersToContinueWhileTheReceiverPlays() {
+        val connected =
+            RemoteTargetSnapshot(TargetPhase.CONNECTED, RemoteTarget.cast(livingRoom), reconnecting = false, error = null, volume = 0.5)
+
+        fun thisDevice(state: OutputSheetState) = rows(state).first() as OutputRow.ThisDevice
+        val playing = thisDevice(outputSheetState(input(snapshot = connected, receiverPlaying = true, showingList = true)))
+        val idle = thisDevice(outputSheetState(input(snapshot = connected, showingList = true)))
+        val inThePlayer =
+            thisDevice(outputSheetState(input(snapshot = connected, receiverPlaying = true, showingList = true, handOff = true)))
+
+        assertEquals(true, playing.continueHere)
+        assertEquals(false, idle.continueHere)
+        assertEquals(false, inThePlayer.continueHere)
+    }
+
+    // Music, live TV and media another sender loaded stay on the receiver: the row offers nothing to take over.
+    @Test
+    fun thisDeviceOffersNothingOfWhatStaysOnTheReceiver() {
+        val connected =
+            RemoteTargetSnapshot(TargetPhase.CONNECTED, RemoteTarget.cast(livingRoom), reconnecting = false, error = null, volume = 0.5)
+
+        val music =
+            rows(outputSheetState(input(snapshot = connected, receiverPlaying = true, receiverGoesOnHere = false, showingList = true)))
+                .first() as OutputRow.ThisDevice
+
+        assertEquals(false, music.continueHere)
+    }
+
+    // Music plays on this phone: its row says so and only stops the receiver, as before; the receiver's video would
+    // cover the music.
+    @Test
+    fun musicPlayingHereKeepsTheRowAStop() {
+        val connected =
+            RemoteTargetSnapshot(TargetPhase.CONNECTED, RemoteTarget.cast(livingRoom), reconnecting = false, error = null, volume = 0.5)
+
+        val row =
+            rows(outputSheetState(input(snapshot = connected, playingHere = "Lever du jour", receiverPlaying = true, showingList = true)))
+                .first() as OutputRow.ThisDevice
+
+        assertEquals(false, row.continueHere)
+        assertEquals("Lever du jour", row.playing)
+    }
+
+    // A receiver stopped from the TV keeps its media (it would go on here) with nothing playing, and a suspended
+    // session holds its last status while it reconnects: neither offers Continue here.
+    @Test
+    fun aStoppedOrReconnectingReceiverOffersNothing() {
+        val connected =
+            RemoteTargetSnapshot(TargetPhase.CONNECTED, RemoteTarget.cast(livingRoom), reconnecting = false, error = null, volume = 0.5)
+        val reconnecting =
+            RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.cast(livingRoom), reconnecting = true, error = null, volume = 0.5)
+
+        val stopped =
+            rows(outputSheetState(input(snapshot = connected, receiverPlaying = false, receiverGoesOnHere = true, showingList = true)))
+                .first() as OutputRow.ThisDevice
+        val held =
+            rows(outputSheetState(input(snapshot = reconnecting, receiverPlaying = true, receiverGoesOnHere = true, showingList = true)))
+                .first() as OutputRow.ThisDevice
+
+        assertEquals(false, stopped.continueHere)
+        assertEquals(false, held.continueHere)
+    }
+
+    // The hand-off waits for the session to be back: a reconnecting receiver takes no item.
+    @Test
+    fun noHandOffWhileReconnecting() {
+        val reconnecting =
+            RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.cast(livingRoom), reconnecting = true, error = null, volume = 0.5)
+        val connected =
+            RemoteTargetSnapshot(TargetPhase.CONNECTED, RemoteTarget.cast(livingRoom), reconnecting = false, error = null, volume = 0.5)
+
+        val held = outputSheetState(input(snapshot = reconnecting, handOff = true)) as OutputSheetState.Connected
+        val back = outputSheetState(input(snapshot = connected, handOff = true)) as OutputSheetState.Connected
+
+        assertEquals(false, held.canHandOff)
+        assertEquals(true, back.canHandOff)
     }
 
     // A suspended session loses its media client until it resumes, and the resumed client reports nothing until the

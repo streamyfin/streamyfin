@@ -80,6 +80,21 @@ enum OutputSheetTests {
   }
 
   static func modelCases() {
+    // A row is drawn under its key, not its place: a receiver found during a press and sorted before the pressed one
+    // must not take the tap, and AirPlay's own button must not be rebuilt each time a receiver comes or goes.
+    do {
+      let airPlay = AirPlayInput(activeRoute: nil)
+      let before = rows(outputSheetState(input(devices: [livingRoom], airPlay: airPlay)))
+      let after = rows(outputSheetState(input(devices: [livingRoom, attic], airPlay: airPlay)))
+      let pressed = before.first { if case .device = $0 { return true } else { return false } }
+      let moved = after.first { if case let .device(id, _, _, _) = $0 { return id == livingRoom.id } else { return false } }
+      check(
+        "aRowKeepsItsKeyWhenAReceiverSortsBeforeIt",
+        pressed != nil && pressed?.key == moved?.key && before.last?.key == after.last?.key
+          && Set(after.map(\.key)).count == after.count
+      )
+    }
+
     // A local order that ignores case: "bedroom" sorts between "Attic speaker" and "Living room".
     do {
       let rows = rows(outputSheetState(input(airPlay: AirPlayInput(activeRoute: nil), playingHere: "Big Buck Bunny")))
@@ -156,6 +171,85 @@ enum OutputSheetTests {
       check(
         "aReconnectingPanelHoldsItsVolumeStill",
         shown?.showsVolume == true && shown?.canSetVolume == false && shown?.canMute == false
+      )
+    }
+
+    // Another receiver asked for while the session reconnects is a switch away from a session no receiver hears: its
+    // end, a stop, would be lost as the Stop was (iPhone, Wi-Fi cut, 14/11). "Change" waits for the session, greyed.
+    do {
+      let reconnecting = RemoteTargetSnapshot(
+        phase: .connecting, target: .cast(livingRoom), reconnecting: true, error: nil, volume: 0.5
+      )
+      let connected = RemoteTargetSnapshot(
+        phase: .connected, target: .cast(livingRoom), reconnecting: false, error: nil, volume: 0.5
+      )
+      check(
+        "aReconnectingPanelOffersNoChange",
+        panel(outputSheetState(input(snapshot: reconnecting)))?.canChange == false
+          && panel(outputSheetState(input(snapshot: connected)))?.canChange == true
+      )
+    }
+
+    // Over a receiver that plays, outside the player, this phone's row offers to take the video over where it is.
+    do {
+      let connected = RemoteTargetSnapshot(
+        phase: .connected, target: .cast(livingRoom), reconnecting: false, error: nil, volume: 0.5
+      )
+      func continueHere(
+        playing: Bool, handOff: Bool, goesOnHere: Bool? = nil, playingHere: String? = nil,
+        snapshot: RemoteTargetSnapshot? = nil
+      ) -> Bool? {
+        var list = input(snapshot: snapshot ?? connected)
+        list.playingHere = playingHere
+        list.receiverPlaying = playing
+        list.receiverGoesOnHere = goesOnHere ?? playing
+        list.showingList = true
+        list.handOff = handOff
+        if case let .thisDevice(_, _, continueHere) = rows(outputSheetState(list)).first { return continueHere }
+        return nil
+      }
+      check(
+        "thisDeviceOffersToContinueWhileTheReceiverPlays",
+        continueHere(playing: true, handOff: false) == true && continueHere(playing: false, handOff: false) == false
+          && continueHere(playing: true, handOff: true) == false
+      )
+      // Music, live TV and media another sender loaded stay on the receiver: the row offers nothing to take over.
+      check(
+        "thisDeviceOffersNothingOfWhatStaysOnTheReceiver",
+        continueHere(playing: true, handOff: false, goesOnHere: false) == false
+      )
+      // Music plays on this phone: its row says so and only stops the receiver, as before.
+      check(
+        "musicPlayingHereKeepsTheRowAStop",
+        continueHere(playing: true, handOff: false, playingHere: "Lever du jour") == false
+      )
+      // A receiver stopped from the TV keeps its media with nothing playing, and a suspended session holds its last
+      // status while it reconnects: neither offers Continue here.
+      let reconnecting = RemoteTargetSnapshot(
+        phase: .connecting, target: .cast(livingRoom), reconnecting: true, error: nil, volume: 0.5
+      )
+      check(
+        "aStoppedOrReconnectingReceiverOffersNothing",
+        continueHere(playing: false, handOff: false, goesOnHere: true) == false
+          && continueHere(playing: true, handOff: false, goesOnHere: true, snapshot: reconnecting) == false
+      )
+    }
+
+    // The hand-off waits for the session to be back: a reconnecting receiver takes no item.
+    do {
+      let reconnecting = RemoteTargetSnapshot(
+        phase: .connecting, target: .cast(livingRoom), reconnecting: true, error: nil, volume: 0.5
+      )
+      let connected = RemoteTargetSnapshot(
+        phase: .connected, target: .cast(livingRoom), reconnecting: false, error: nil, volume: 0.5
+      )
+      var held = input(snapshot: reconnecting)
+      held.handOff = true
+      var back = input(snapshot: connected)
+      back.handOff = true
+      check(
+        "noHandOffWhileReconnecting",
+        panel(outputSheetState(held))?.canHandOff == false && panel(outputSheetState(back))?.canHandOff == true
       )
     }
 
@@ -249,8 +343,9 @@ enum OutputSheetTests {
       let hub = RemoteTargetHub()
       hub.install(port)
       let sheet = OutputSheetController(hub: hub, schedule: clock.schedule)
+      let playing = receiverPlaying ?? (receiverTitle != nil)
       sheet.environment = OutputSheetEnvironment(
-        receiverTitle: receiverTitle, receiverPlaying: receiverPlaying ?? (receiverTitle != nil)
+        receiverTitle: receiverTitle, receiverPlaying: playing, receiverGoesOnHere: playing
       )
       sheet.onOutput = outputs
       sheet.open()
@@ -262,6 +357,44 @@ enum OutputSheetTests {
     func deviceRow(_ sheet: OutputSheetController, _ device: TargetDevice) -> OutputRow {
       rows(sheet.state).first { if case let .device(id, _, _, _) = $0 { return id == device.id } else { return false } }
         ?? .status(.searching)
+    }
+
+    // Opened from the player, the connection the sheet asks for hands the video off, once, instead of drawing the panel.
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      sheet.environment.handOff = true
+      sheet.tap(deviceRow(sheet, livingRoom))
+      port.emit("started", livingRoom)
+      port.events?.volumeChanged(level: 0.5, muted: false)
+      check("aConnectionMadeFromThePlayerHandsOff", outputs == [.handOff])
+    }
+
+    // Opened from the player over a receiver already connected, the panel offers to play there.
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      sheet.environment.handOff = true
+      port.emit("started", livingRoom)
+      let offered = panel(sheet.state)?.canHandOff == true
+      sheet.handOff()
+      check("aConnectedTargetOffersTheHandOffInThePanel", offered && outputs == [.handOff])
+    }
+
+    // Opened anywhere else, the same connection draws the panel and hands nothing off.
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      sheet.tap(deviceRow(sheet, livingRoom))
+      port.emit("started", livingRoom)
+      let shown = panel(sheet.state)
+      check(
+        "outsideThePlayerNothingHandsOff",
+        shown?.target.id == "device-a" && shown?.canHandOff == false && outputs.isEmpty
+      )
     }
 
     // A failure is read once: the sheet that showed it clears it on closing, and the next one opens clean.
@@ -323,6 +456,67 @@ enum OutputSheetTests {
       sheet.tap(deviceRow(sheet, livingRoom))
       check(
         "aRetryClearsTheError", status(sheet.state, livingRoom) == .connecting && port.connects == [livingRoom]
+      )
+    }
+
+    // The receiver's row once its session ends on `code`, after `before` (each an event of that receiver).
+    func statusAfter(_ before: [String], end: String = "ended", code: Int = 30) -> DeviceStatus? {
+      let port = port()
+      let sheet = sheet(port, clock: Clock())
+      before.forEach { port.emit($0, livingRoom) }
+      port.events?.sessionEvent(end, device: livingRoom, error: "Cast error \(code)", code: code)
+      return status(sheet.state, livingRoom)
+    }
+
+    // A receiver lost once its session was up reads as lost whatever the code: on Android the receiver app quit ends
+    // it with a code the SDK does not document, and the row read "The connection failed" (bench, 03/12). 21 says the
+    // app is not running, which reads as "could not start" for a session already up. The SDK announces an end it
+    // takes on an error too (willEndCastSession).
+    check(
+      "aReceiverLostOnceConnectedReadsAsLost",
+      statusAfter(["started"]) == .failed(.network) && statusAfter(["started", "suspended"]) == .failed(.network)
+        && statusAfter(["started"], code: 21) == .failed(.network) && statusAfter(["started", "ending"]) == .failed(.network)
+    )
+
+    // Its queue over, a receiver closes its app on its own after a while: its row goes back to idle, with no line.
+    // One lost while it plays still reads as lost.
+    do {
+      func endAfter(playing: [Bool]) -> DeviceStatus? {
+        let port = port()
+        let hub = RemoteTargetHub()
+        hub.install(port)
+        let sheet = OutputSheetController(hub: hub, schedule: Clock().schedule)
+        sheet.open()
+        port.emit("started", livingRoom)
+        playing.forEach { hub.mediaChanged(playing: $0) }
+        port.events?.sessionEvent("ended", device: livingRoom, error: "Cast error 21", code: 21)
+        return status(sheet.state, livingRoom)
+      }
+      check("aReceiverThatPlayedNothingClosesWithoutALine", endAfter(playing: [true, false]) == .idle)
+      check("aReceiverLostWhilePlayingStillReadsAsLost", endAfter(playing: [true]) == .failed(.network))
+    }
+
+    do {
+      let failed = DeviceStatus.failed(.other("Cast error 30"))
+      // Tried again after a loss.
+      let lostPort = port()
+      let retried = sheet(lostPort, clock: Clock())
+      lostPort.emit("started", livingRoom)
+      lostPort.events?.sessionEvent("ended", device: livingRoom, error: "Cast error 30", code: 30)
+      retried.tap(deviceRow(retried, livingRoom))
+      lostPort.events?.sessionEvent("startFailed", device: livingRoom, error: "Cast error 30", code: 30)
+      // A Change whose receiver never answers, while the one it leaves was up.
+      let switching = port()
+      let list = sheet(switching, clock: Clock())
+      switching.emit("started", livingRoom)
+      list.change()
+      list.tap(deviceRow(list, bedroom))
+      switching.events?.sessionEvent("startFailed", device: bedroom, error: "Cast error 30", code: 30)
+      check(
+        "aConnectionThatNeverTookStillReadsAsFailed",
+        statusAfter(["starting"], end: "startFailed") == failed && statusAfter(["starting"]) == failed
+          && statusAfter(["starting", "ending"]) == failed
+          && status(retried.state, livingRoom) == failed && status(list.state, bedroom) == failed
       )
     }
 
@@ -549,6 +743,8 @@ enum OutputSheetTests {
       check("theEndActionClosesTheSheet", port.disconnects == [true] && outputs == [.dismiss])
     }
 
+    // While the receiver plays, outside the player, this phone takes its video over where it is: JS reads the
+    // receiver before it stops it, so the sheet stops nothing itself.
     do {
       let port = port()
       var outputs: [OutputSheetOutput] = []
@@ -556,7 +752,71 @@ enum OutputSheetTests {
       port.emit("started", livingRoom)
       sheet.change()
       if let first = rows(sheet.state).first { sheet.tap(first) }
-      check("thisDeviceChosenWhileCastingStopsTheTarget", port.disconnects == [true] && outputs == [.dismiss])
+      check("thisDeviceWhileTheReceiverPlaysContinuesHere", port.disconnects.isEmpty && outputs == [.playHere])
+    }
+
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock(), receiverTitle: nil) { outputs.append($0) }
+      port.emit("started", livingRoom)
+      sheet.change()
+      if let first = rows(sheet.state).first { sheet.tap(first) }
+      check("thisDeviceWithNothingOnTheReceiverStopsIt", port.disconnects == [true] && outputs == [.dismiss])
+    }
+
+    // Music, live TV and media another sender loaded stay on the receiver: this phone stops it, as before.
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      sheet.environment.receiverGoesOnHere = false
+      port.emit("started", livingRoom)
+      sheet.change()
+      if let first = rows(sheet.state).first { sheet.tap(first) }
+      check("thisDeviceWithMusicOnTheReceiverStopsIt", port.disconnects == [true] && outputs == [.dismiss])
+    }
+
+    // In the player, the phone already has its video: this phone stops the receiver, as before.
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      sheet.environment.handOff = true
+      port.emit("started", livingRoom)
+      sheet.change()
+      if let first = rows(sheet.state).first { sheet.tap(first) }
+      check("inThePlayerThisDeviceStillStopsTheReceiver", port.disconnects == [true] && outputs == [.dismiss])
+    }
+
+    // Tapping this device while connecting drops the awaited receiver so a closing hand-off does not follow it.
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      sheet.environment.handOff = true
+      sheet.tap(deviceRow(sheet, bedroom))
+      let awaited = sheet.awaitedReceiver
+      if let first = rows(sheet.state).first { sheet.tap(first) }
+      check(
+        "thisDeviceWhileConnectingClearsAwaitedReceiver",
+        awaited == bedroom.id && sheet.awaitedReceiver == nil && port.disconnects == [true] && outputs == [.dismiss]
+      )
+    }
+
+    do {
+      let port = port()
+      var outputs: [OutputSheetOutput] = []
+      let sheet = sheet(port, clock: Clock()) { outputs.append($0) }
+      port.emit("started", livingRoom)
+      sheet.change()
+      sheet.tap(deviceRow(sheet, bedroom))
+      let awaited = sheet.awaitedReceiver
+      sheet.stop()
+      check(
+        "stopClearsAwaitedReceiver",
+        awaited == bedroom.id && sheet.awaitedReceiver == nil && port.disconnects == [true] && outputs == [.dismiss]
+      )
     }
 
     do {

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, useWindowDimensions, View } from "react-native";
 import { AddToFavorites } from "@/components/AddToFavorites";
+import { OutputButton } from "@/components/cast/OutputButton";
 import {
   SingleItemDownloadedIcon,
   SingleItemDownloadIcon,
@@ -32,17 +33,12 @@ import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
 import { playableQueueItems, useShuffleQueue } from "@/hooks/useShuffleQueue";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
-import { getBackdropUrl } from "@/utils/jellyfin/image/getBackdropUrl";
-import { getLogoImageUrlById } from "@/utils/jellyfin/image/getLogoImageUrlById";
-import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { storage } from "@/utils/mmkv";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
 
 // Height of the backdrop header, in layout points.
 const HEADER_HEIGHT = 400;
-
-// Cast is off on TV.
-const Chromecast = Platform.isTV ? null : require("@/components/Chromecast");
 
 const page: React.FC = () => {
   const navigation = useNavigation();
@@ -95,12 +91,9 @@ const page: React.FC = () => {
     if (isOffline && base64Image) {
       return `data:image/jpeg;base64,${base64Image}`;
     }
-    return getBackdropUrl({
-      api,
-      item,
-      quality: 90,
-      width: toImagePixels(windowWidth),
-      height: toImagePixels(HEADER_HEIGHT),
+    return getItemImageUrl(api, item, "backdrop", {
+      width: windowWidth,
+      height: HEADER_HEIGHT,
     });
   }, [isOffline, base64Image, api, item, windowWidth]);
 
@@ -108,9 +101,8 @@ const page: React.FC = () => {
     if (isOffline) {
       return null; // No logo in offline mode
     }
-    return getLogoImageUrlById({
-      api,
-      item,
+    return getItemImageUrl(api, item, "logo", {
+      height: LOGO_HEIGHT,
     });
   }, [isOffline, api, item]);
 
@@ -173,7 +165,7 @@ const page: React.FC = () => {
       headerRight: () =>
         !isLoading && item && allEpisodes && allEpisodes.length > 0 ? (
           <HeaderButtonGroup>
-            {Chromecast && <Chromecast.Chromecast />}
+            {!Platform.isTV && <OutputButton offline={isOffline} />}
             {shuffleButton}
             {!Platform.isTV && !isOffline && (
               <SyncPlayButton items={allEpisodes} title={item.Name} />
@@ -193,8 +185,7 @@ const page: React.FC = () => {
     });
   }, [allEpisodes, isLoading, item, isOffline, startShuffle]);
 
-  // For offline mode, we can show the page even without backdropUrl
-  if (!item || (!isOffline && !backdropUrl)) return null;
+  if (!item) return null;
 
   // TV version
   if (Platform.isTV) {

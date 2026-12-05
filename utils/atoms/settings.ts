@@ -35,7 +35,11 @@ import {
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
 import { apiAtom } from "@/utils/atoms/api";
 import { AUTO_BITRATE, PLAYBACK_BITRATES } from "@/utils/bitrate";
-import { isExpectedError } from "@/utils/errors";
+import {
+  NO_REMOTE_QUALITY,
+  type RemotePlaybackQuality,
+} from "@/utils/cast/remoteQuality";
+import { isExpectedError, isPlainObject } from "@/utils/errors";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import {
   coerceStillWatchingPreset,
@@ -181,6 +185,27 @@ const normalizePluginValue = (
   // empty value stays empty, so it is not mistaken for an admin's choice.
   if (settingsKey === "stillWatchingPreset") {
     return coerceStillWatchingPreset(value) ?? value;
+  }
+
+  // Not type-checked on the server: a locked quality missing a part or carrying
+  // null/wrong-typed subfields reads them as empty, or the receiver's quality
+  // read and the settings page throw on it.
+  if (settingsKey === "remotePlaybackQuality") {
+    if (value === null || value === undefined) return value;
+    if (!isPlainObject(value)) return undefined;
+    return {
+      byKind: isPlainObject(value.byKind) ? value.byKind : {},
+      byTarget: isPlainObject(value.byTarget) ? value.byTarget : {},
+      // Every reader takes an entry's id, and the settings page shows its name.
+      known: Array.isArray(value.known)
+        ? value.known.filter(
+            (entry) =>
+              isPlainObject(entry) &&
+              typeof entry.id === "string" &&
+              typeof entry.name === "string",
+          )
+        : [],
+    };
   }
 
   if (typeof value !== "object" || value === null) {
@@ -446,6 +471,8 @@ export type Settings = {
   /** iOS only: show a Lock Screen / Dynamic Island Live Activity while a download runs. */
   showDownloadLiveActivity: boolean;
   defaultBitrate?: Bitrate;
+  /** The quality a receiver plays at; the item page's and the default one stay this device's. */
+  remotePlaybackQuality: RemotePlaybackQuality;
   /** Auto: the share of the measured speed a stream may take. */
   autoBitrateRatio: number;
   /** Auto: how long a measure is used before the next, in minutes. */
@@ -663,6 +690,7 @@ export const defaultValues: Settings = {
   downloadQuality: DownloadOptions[0],
   showDownloadLiveActivity: true,
   defaultBitrate: AUTO_BITRATE,
+  remotePlaybackQuality: NO_REMOTE_QUALITY,
   autoBitrateRatio: DETECTED_BITRATE_RATIO,
   autoBitrateTtlMinutes: BITRATE_DETECTION_TTL_MS / 60_000,
   autoBitrateInNetworkMin: IN_NETWORK_MIN_BITRATE,
@@ -1004,6 +1032,24 @@ const migratePluginSettings = (
       delete migrated.stillWatchingPreset;
     }
   }
+  // normalizePluginValue drops a non-object quality, but only for the keys it
+  // sees: the lockable wrapper arrives whole, so the same junk inside one is
+  // handled here. Locked, the admin's choice is replaced by no quality rather
+  // than throwing on the settings page; unlocked, the user's own receiver
+  // settings are better than the junk, so the key is left out entirely.
+  const remoteQuality = migrated.remotePlaybackQuality as
+    | Lockable<unknown>
+    | undefined;
+  if (remoteQuality && !isPlainObject(remoteQuality.value)) {
+    if (remoteQuality.locked) {
+      migrated.remotePlaybackQuality = {
+        ...remoteQuality,
+        value: NO_REMOTE_QUALITY,
+      };
+    } else {
+      delete migrated.remotePlaybackQuality;
+    }
+  }
   const legacy = migrated.showTVHeroCarousel;
   if (migrated.showHeroCarousel === undefined && legacy !== undefined) {
     migrated.showHeroCarousel = legacy;
@@ -1192,9 +1238,11 @@ export const useSettings = () => {
     // isn't disabled in the UI must not persist a value the admin pinned.
     // The read memo already overrides locked keys, but without this guard the
     // write would silently land in user storage and resurface once unlocked.
+    // Read at the write: a sheet left open calls the update of an older render.
+    const locks = jotaiStore.get(pluginSettingsAtom);
     const sanitizedUpdate = Object.fromEntries(
       Object.entries(update).filter(
-        ([key]) => pluginSettings?.[key as keyof Settings]?.locked !== true,
+        ([key]) => locks?.[key as keyof Settings]?.locked !== true,
       ),
     ) as Partial<Settings>;
 
