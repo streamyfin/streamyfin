@@ -47,4 +47,14 @@ describe("SubtitlePreview", () => {
     const props = mockPlayerProps.at(-1);
     expect(props?.backgroundPlayback).toBe(false);
   });
+
+  // On Android one mpv renderer runs at a time: the preview kept it while its
+  // screen stayed under the player, and a remote Play never started. Only the
+  // preview says it may give it up, never the player screen's film.
+  it("lets a player take the renderer from the clip", async () => {
+    await render(<SubtitlePreview />);
+    await screen.findByTestId("mpv-player");
+
+    expect(mockPlayerProps.at(-1)?.preview).toBe(true);
+  });
 });

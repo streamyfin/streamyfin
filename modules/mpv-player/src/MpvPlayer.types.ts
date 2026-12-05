@@ -97,6 +97,13 @@ export type MpvPlayerViewProps = {
    */
   backgroundPlayback?: boolean;
   /**
+   * Android: a view that only shows a clip (the subtitle preview). One mpv
+   * renderer runs at a time; a preview gives it up when the native player
+   * wants it and restarts the clip once the player is done. Off by default:
+   * the player screen's film never stops for another player.
+   */
+  preview?: boolean;
+  /**
    * Android: how far fast forward and rewind go from the media session and the
    * notification (a headset, a car, the lock screen). The user's skip settings.
    */

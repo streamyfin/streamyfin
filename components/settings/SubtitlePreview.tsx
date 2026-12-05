@@ -165,6 +165,8 @@ export const SubtitlePreview = React.memo(() => {
         // A silent clip, not the user's media: no audio session, lock screen
         // or picture in picture, which stopped their music on iOS.
         backgroundPlayback={false}
+        // Android: gives mpv up to a player opened over this screen.
+        preview
         source={{
           url: assetUri,
           autoplay: true,
