@@ -720,6 +720,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         // After the push row, whose delete is sent with the token this ends.
         const { basePath, accessToken } = api;
         if (jellyfin && accessToken) {
+          // As at a switch: its late 401s must not sign out the next account.
+          leftTokensRef.current.add(accessToken);
           endSessionOnServerAfter(pushRowDeleted, {
             jellyfin,
             serverUrl: basePath,

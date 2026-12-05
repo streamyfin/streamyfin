@@ -821,6 +821,27 @@ describe("JellyfinProvider account switch", () => {
     expect(users).not.toContain(undefined);
   });
 
+  it("keeps the next account signed in when the session signed out of answers 401", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const leftApi = store.get(apiAtom);
+    if (!leftApi) throw new Error("no session at launch");
+    const refusal = held<[number]>([401]);
+    let sent = false;
+    server.onGet(`${SERVER}/Items`).reply(() => {
+      sent = true;
+      return refusal.answered;
+    });
+
+    const late = leftApi.axiosInstance.get(`${SERVER}/Items`).catch(() => {});
+    await waitFor(() => expect(sent).toBe(true));
+    await signOut(provider.logout);
+    await act(() => provider.loginWithSavedCredential(SERVER, OTHER_USER.Id));
+    refusal.answer();
+    await act(() => late);
+
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+  });
+
   // The app moves the session to the local address when the network changes,
   // which rebuilds its api on the same token, the one the switch leaves.
   it("keeps the next account signed in when the address moved during the switch", async () => {
