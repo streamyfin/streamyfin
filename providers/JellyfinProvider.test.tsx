@@ -69,6 +69,8 @@ const OTHER_TOKEN = "fedcba9876543210fedcba9876543210";
 const OTHER_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
 // What a password sign-in of OTHER_USER gets when it does not reuse its token.
 const FRESH_TOKEN = "00112233445566778899aabbccddeeff";
+const THIRD_TOKEN = "ffeeddccbbaa99887766554433221100";
+const THIRD_USER = { Id: "user-3", Name: "carol", ServerId: "server-1" };
 const OTHER_SERVER = "https://other.example.com";
 // The same server under the prefix older versions served it on.
 const LEGACY_SERVER = `${SERVER}/emby`;
@@ -742,6 +744,40 @@ describe("JellyfinProvider account switch", () => {
       expect(sessionEnds().map(tokenOf)).toEqual(ended);
     },
   );
+
+  // Nothing shows the wait on the TV, so the user can open the switch again
+  // and pick another account while the first one's token is being checked.
+  it("puts the account picked last live when it was picked during the first switch", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    await saveAccount({
+      token: THIRD_TOKEN,
+      userId: THIRD_USER.Id,
+      username: THIRD_USER.Name,
+    });
+    const users = new Map([
+      [TOKEN, USER],
+      [OTHER_TOKEN, OTHER_USER],
+      [THIRD_TOKEN, THIRD_USER],
+    ]);
+    const checks = held(null);
+    server.onGet(`${SERVER}/Users/Me`).reply(async (config) => {
+      await checks.answered;
+      return [200, users.get(tokenOf(config) ?? "")];
+    });
+    const end = holdTheEnd();
+    const checked = (request: Sent) =>
+      sentTo("/Users/Me")(request) && tokenOf(request) !== TOKEN;
+
+    const first = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    const second = provider.loginWithSavedCredential(SERVER, THIRD_USER.Id);
+    await waitFor(() => expect(requests(checked)).toHaveLength(2));
+    checks.answer();
+    await waitFor(() => expect(sessionEnds()).toHaveLength(2));
+    end.answer();
+    await act(() => Promise.all([first, second]));
+
+    expect(storage.getString("token")).toBe(THIRD_TOKEN);
+  });
 
   // Once its end lands, the session left answers 401 to the requests it still
   // had out, which is not the session the user is in expiring.

@@ -283,6 +283,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // Tokens a switch of account ends on purpose: once the end lands, the
   // requests they still had out answer 401, which expires nothing.
   const leftTokensRef = useRef(new Set<string>());
+  // Counts the sign-outs and the accounts picked: a switch that waited for the
+  // session it leaves to end gives way to any of them made meanwhile.
+  const accountChangesRef = useRef(0);
 
   // Shared teardown for manual logout AND forced session expiry — keeping it
   // in one place prevents the two paths from drifting (a 401 expiry must wipe
@@ -692,6 +695,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
+      accountChangesRef.current++;
       // Not awaited, so sign out does not wait on the server, but in line behind
       // a registration still on its way, which would otherwise bring the row back.
       if (api) {
@@ -730,11 +734,15 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
    * next account goes live: the server ends every session of the device with
    * it, and would cut the next account's connection once it is open.
    *
-   * False when the user signed out during that wait: the switch stops there,
-   * or the next account would come in behind the sign-out.
+   * False when the user signed out or picked another account during that
+   * wait: the switch stops there, or it would undo what the user did last.
    */
   const endSessionLeftFor = useCallback(
-    async (serverUrl: string, nextToken: string): Promise<boolean> => {
+    async (
+      serverUrl: string,
+      nextToken: string,
+      change: number,
+    ): Promise<boolean> => {
       const current = store.get(apiAtom);
       const token = current?.accessToken;
       if (!jellyfin || !current || !token || token === nextToken) return true;
@@ -747,9 +755,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         userId: store.get(userAtom)?.Id,
       });
       await sessionEndsSettled(serverUrl);
-      // By token: a move between the local and the remote address replaces
-      // the api, not the session.
-      return store.get(apiAtom)?.accessToken === token;
+      return accountChangesRef.current === change;
     },
     [jellyfin],
   );
@@ -763,6 +769,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       userId: string;
     }) => {
       if (!jellyfin) throw new Error("Jellyfin not initialized");
+      const change = ++accountChangesRef.current;
 
       // An end still on its way would end this session as well. Waited for
       // before the move below, which takes the custom headers the end goes
@@ -804,8 +811,10 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       try {
         const response = await getUserApi(apiInstance).getCurrentUser();
 
-        // Stopped by a sign-out, the next account keeps its saved token.
-        if (!(await endSessionLeftFor(serverUrl, credential.token))) return;
+        // Given way to a sign-out or a later pick: its saved token stays.
+        if (!(await endSessionLeftFor(serverUrl, credential.token, change))) {
+          return;
+        }
 
         // Clear React Query cache to prevent data from previous account lingering
         queryClient.clear();
@@ -895,6 +904,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       password: string;
     }) => {
       if (!jellyfin) throw new Error("Jellyfin not initialized");
+      const change = ++accountChangesRef.current;
 
       // As for a saved token: an end still on its way is waited for before
       // the server moves off a legacy prefix, and after on both addresses.
@@ -930,7 +940,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         });
 
       if (auth.data.AccessToken && auth.data.User) {
-        if (!(await endSessionLeftFor(serverUrl, auth.data.AccessToken))) {
+        if (
+          !(await endSessionLeftFor(serverUrl, auth.data.AccessToken, change))
+        ) {
           // The token the password just got would otherwise stay valid,
           // with nothing left to sign out of it.
           endSessionOnServerAfter(Promise.resolve(), {
