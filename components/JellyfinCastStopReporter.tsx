@@ -1,7 +1,10 @@
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
+import { RECEIVER_STATUS_TIMEOUT_MS } from "@/constants/Cast";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import {
+  type CastMediaStatus,
+  castClientFor,
   currentCastSession,
   onCastMediaStatusChanged,
   onCastSessionEvent,
@@ -16,7 +19,8 @@ import {
   toReceiverDeviceName,
 } from "@/utils/cast/jellyfinReceiver";
 import { reportOrphanedReceiverStop } from "@/utils/cast/reportOrphanedReceiverStop";
-import { logAndCaptureError, writeInfoLog } from "@/utils/log";
+import { logAndCaptureError, writeErrorLog, writeInfoLog } from "@/utils/log";
+import { onAppForeground } from "@/utils/onAppForeground";
 
 interface LastCast {
   deviceId?: string;
@@ -150,7 +154,7 @@ export function JellyfinCastStopReporter() {
 
     // The receiver's own stop of its last item does not reach the server (see finishedCastItemStep): the phone
     // checks for it while the session goes on, the end of the session cancelling that check for its own.
-    const statusSubscription = onCastMediaStatusChanged((status) => {
+    const onStatus = (status: CastMediaStatus | null) => {
       const step = finishedCastItemStep(
         status,
         lastCast.current,
@@ -171,7 +175,29 @@ export function JellyfinCastStopReporter() {
       void check.reported.then((stopped) => {
         if (stopped) readResumePointsAgain();
       });
-    });
+    };
+    const statusSubscription = onCastMediaStatusChanged(onStatus);
+
+    // iOS suspends the session in the background: an end the receiver reports then reaches no one, and is not told
+    // again once the session is back. The receiver is asked on the way back, the app in the foreground or its session
+    // resumed; an end whose check already started keeps that one.
+    let mounted = true;
+    const askStatusAgain = () => {
+      const session = currentCastSession();
+      if (!session) return;
+      void castClientFor(session)
+        .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
+        .then((status) => {
+          // Unanswered, the record is the report held from before: no news.
+          if (mounted && status && "playerState" in status && status.fresh) {
+            onStatus(status);
+          }
+        })
+        .catch((error) => {
+          writeErrorLog("Cast: asking the receiver its status again", error);
+        });
+    };
+    const stopForeground = onAppForeground(askStatusAgain);
 
     const subscription = onCastSessionEvent(({ event, error, withoutStop }) => {
       // A new cast on the same TV must not be stopped by a check left over from
@@ -181,6 +207,11 @@ export function JellyfinCastStopReporter() {
       if (event === "started" || event === "resumed") {
         lastCast.current.lost = false;
         cancelPendingReport(currentCastSession()?.device?.deviceId);
+        // A check cancelled here was not made: the status asked again can start it anew.
+        if (finishedCheck.current.controller?.signal.aborted) {
+          finishedCheck.current = {};
+        }
+        if (event === "resumed") askStatusAgain();
         return;
       }
       if (event === "suspended" || event === "resuming") {
@@ -218,8 +249,10 @@ export function JellyfinCastStopReporter() {
     });
 
     return () => {
+      mounted = false;
       subscription.remove();
       statusSubscription.remove();
+      stopForeground();
     };
   }, [api, user, cancelPendingReport]);
 

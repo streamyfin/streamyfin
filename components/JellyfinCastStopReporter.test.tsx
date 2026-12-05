@@ -9,6 +9,7 @@ import {
   emitCastSessionEvent,
   setCastSession,
 } from "@/test-utils/cast";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { JellyfinCastStopReporter } from "./JellyfinCastStopReporter";
 
 let mockCast: CastDoubleState = createCastDoubleState();
@@ -29,6 +30,7 @@ jest.mock("@/utils/cast/reportOrphanedReceiverStop", () => ({
 }));
 jest.mock("@/utils/log", () => ({
   logAndCaptureError: jest.fn(),
+  writeErrorLog: jest.fn(),
   writeInfoLog: jest.fn(),
 }));
 // The refresh itself is covered by its own spec; here only when it runs.
@@ -433,3 +435,73 @@ test.each([
     expect(mockRefreshProgress).toHaveBeenCalledTimes(reads);
   },
 );
+
+// iOS suspends the session in the background: an end the receiver reports then reaches no one, and nothing tells it
+// again once the session is back. The server kept the episode "playing" until the session ended (K1, app in the
+// background, bench 05/12). The status is asked for again on the way back.
+describe("an end the receiver reported while the app was away", () => {
+  beforeEach(() => {
+    stubReactNative({ OS: "ios" });
+    mockCast.freshMediaStatus = finishedStatus("idle", "finished");
+  });
+
+  const renderReporter = async () => {
+    await render(<JellyfinCastStopReporter />);
+    await act(async () => {});
+  };
+
+  test.each([
+    ["its session is back", () => emitCastSessionEvent(mockCast, "resumed")],
+    ["the app is back", () => emitAppState("active")],
+  ])("is checked once %s", async (_name, comeBack) => {
+    holdReports();
+    await renderReporter();
+    await act(async () => emitCastSessionEvent(mockCast, "suspended"));
+
+    await act(async () => comeBack());
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][0]).toMatchObject({
+      deviceName: "Living Room TV",
+      receiverClosed: false,
+      itemId: "item-1",
+      playSessionId: "ps-1",
+    });
+  });
+
+  // Android hears the end in the background; the check it started is the only one.
+  test("is not checked again once its check started", async () => {
+    holdReports();
+    await renderReporter();
+    await act(async () => finishItem());
+
+    await act(async () => emitAppState("active"));
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(pendingSignal(0).aborted).toBe(false);
+  });
+
+  // The session's return cancels the checks of its TV: the check of the end it had heard starts again.
+  test("is checked again once the session's return cancelled its check", async () => {
+    holdReports();
+    await renderReporter();
+    await act(async () => finishItem());
+    await act(async () => emitCastSessionEvent(mockCast, "suspended"));
+
+    await act(async () => emitCastSessionEvent(mockCast, "resumed"));
+
+    expect(pendingSignal(0).aborted).toBe(true);
+    expect(mockReport).toHaveBeenCalledTimes(2);
+    expect(pendingSignal(1).aborted).toBe(false);
+  });
+
+  test("is not taken from a status the receiver did not answer", async () => {
+    mockCast.statusRequestAnswered = false;
+    mockCast.mediaStatus = finishedStatus("idle", "finished");
+    await renderReporter();
+
+    await act(async () => emitAppState("active"));
+
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+});
