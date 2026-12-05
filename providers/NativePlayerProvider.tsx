@@ -2985,6 +2985,9 @@ const NativePlayerProviderInner: React.FC<{
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented = useNative && (await presentFromRequest(req));
           if (!presented) {
+            // iOS keeps a closing player presented through its fade-out, so
+            // wait it out first, as a native present does.
+            await waitForClosingNativePlayer();
             // Never stack the JS route under a still-presented native player
             // (e.g. a config-build failure left the old session playing).
             if (isNativePlayerPresented()) return;

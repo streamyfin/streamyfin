@@ -288,8 +288,13 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 const mockUpdateSettings = () => undefined;
 const mockT = (key: string) => key;
 const mockNoop = () => undefined;
+/** The socket's handler for each message type, for a test to send one. */
+const mockSocketHandlers = new Map<string, (data: unknown) => void>();
 const mockSocket = {
-  subscribe: () => mockNoop,
+  subscribe: (type: string, handler: (data: unknown) => void) => {
+    mockSocketHandlers.set(type, handler);
+    return mockNoop;
+  },
   clearLastMessage: mockNoop,
   retainInBackground: () => mockNoop,
 };
@@ -1085,6 +1090,30 @@ test("a play waits for a player that is still closing", async () => {
 
   expect(mockNative.presented).toHaveLength(2);
   expect(log.logAndCaptureError).not.toHaveBeenCalled();
+});
+
+// iOS keeps a closing player presented until its fade-out ends: a play from
+// another client that the player could not start was dropped in that time.
+test("a remote play the player cannot start goes to the JS player once the closing one is gone", async () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  (router.push as jest.Mock).mockClear();
+  await mount();
+  await open("item-1");
+  await startClosing();
+  mockNegotiation.failing.add("item-2");
+
+  await act(async () =>
+    mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+  );
+  await settle();
+  finishClosing();
+  await waitForClosedPlayer();
+  await settle();
+
+  expect(router.push).toHaveBeenCalledWith(
+    expect.stringContaining("direct-player?"),
+  );
 });
 
 describe("Auto during playback", () => {
