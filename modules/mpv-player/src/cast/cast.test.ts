@@ -28,7 +28,7 @@ import {
   remoteTarget,
   setRemoteTargetMuted,
   setRemoteTargetVolume,
-  showCastDialog,
+  showExpandedControls,
   showPlayServicesErrorDialog,
 } from "./cast";
 
@@ -65,7 +65,7 @@ test("every call is a no-op when the module says it is unavailable", async () =>
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
-  await expect(showCastDialog()).resolves.toBe(false);
+  await expect(showExpandedControls()).resolves.toBe(false);
 
   const channel = await addCastChannel(NAMESPACE, () => {});
   expect(channel.connected).toBe(false);
@@ -143,12 +143,57 @@ test("sendMessage stringifies an object once and sends a string as is", async ()
   await channel.remove();
 });
 
+// The native side sends only on the session a message names: the current one may have changed between the JS
+// check and the main-queue run, and a load meant for one TV must not reach the next.
+test("sendMessage names the session it is meant for to the native send", async () => {
+  const native = jest.requireMock(
+    "@/modules/mpv-player/src/cast/CastModule",
+  ).CastNative;
+  const channel = await addCastChannel(NAMESPACE, () => {});
+
+  await channel.sendMessage("named", "session-1");
+  await channel.sendMessage("unnamed");
+
+  expect(native.sendMessage.mock.calls).toEqual([
+    [NAMESPACE, "named", "session-1"],
+    [NAMESPACE, "unnamed", null],
+  ]);
+  await channel.remove();
+});
+
+// The receiver reports on events only: a status asked of it now says where it is, within the wait given.
+test("castClientFor asks its own session's receiver for a fresh status", async () => {
+  const native = jest.requireMock(
+    "@/modules/mpv-player/src/cast/CastModule",
+  ).CastNative;
+  mockCast.mediaStatus = status("playing");
+  mockCast.freshMediaStatus = status("paused");
+  const client = castClientFor(mockCast.session!);
+
+  // As the native module answers: with the SDK's estimate, and whether the receiver answered.
+  await expect(client.requestMediaStatus(2_000)).resolves.toEqual({
+    ...status("paused"),
+    approximateStreamPosition: 0,
+    fresh: true,
+  });
+  expect(native.requestMediaStatus).toHaveBeenLastCalledWith(
+    "session-1",
+    2_000,
+  );
+
+  mockCast.session = { id: "session-2", device: castDoubleDevice() };
+  await expect(client.requestMediaStatus(2_000)).resolves.toBeNull();
+});
+
 test("castClientFor reads and follows the media status of its session", async () => {
   mockCast.mediaStatus = status("playing");
   const client = castClientFor(mockCast.session!);
 
   expect(client.sessionId).toBe("session-1");
-  await expect(client.getMediaStatus()).resolves.toEqual(status("playing"));
+  await expect(client.getMediaStatus()).resolves.toEqual({
+    ...status("playing"),
+    approximateStreamPosition: 0,
+  });
 
   const seen: (CastMediaStatus | null)[] = [];
   const subscription = client.onMediaStatusUpdated((value) => seen.push(value));

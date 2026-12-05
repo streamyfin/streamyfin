@@ -41,6 +41,12 @@ interface CastQueueOptions {
    * after each wait, so a queue of the previous account is never sent.
    */
   isStale?: () => boolean;
+  /**
+   * Whether the receiver's controls open once it plays; true by default. A
+   * cast from the music player that drives the receiver already, or one with
+   * no press behind it, leaves them closed.
+   */
+  openExpandedControls?: boolean;
 }
 
 /**
@@ -64,6 +70,7 @@ export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
       startIndex,
       startPositionTicks,
       isStale,
+      openExpandedControls = true,
     }: CastQueueOptions): Promise<boolean> => {
       if (!client || !api || !userId) {
         console.warn("Cannot cast: missing client, api, or userId");
@@ -101,6 +108,9 @@ export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
           RECEIVER_LOAD_TIMEOUT_MS,
           isStale,
         );
+        // The wait for the receiver's load outlives the screen that started
+        // it: neither the expanded controls nor an error alert may follow.
+        if (isStale?.()) return false;
 
         const notStarted = castNotStartedMessage(t, outcome);
         if (notStarted) {
@@ -110,16 +120,18 @@ export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
         }
         if (outcome.status !== "loaded") return false;
 
-        showExpandedControls();
+        if (openExpandedControls) showExpandedControls();
         return true;
       } catch (error) {
         logAndCaptureError("Casting music queue failed", error);
         // The caller starts a cast and moves on, so nothing else would tell
-        // the user the queue never reached the TV.
-        Alert.alert(
-          t("player.client_error"),
-          t("player.chromecast_playback_failed"),
-        );
+        // the user the queue never reached the TV. A stale one left already.
+        if (!isStale?.()) {
+          Alert.alert(
+            t("player.client_error"),
+            t("player.chromecast_playback_failed"),
+          );
+        }
         return false;
       }
     },

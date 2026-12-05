@@ -6,8 +6,11 @@ import {
   RECEIVER_LIVENESS_WINDOW_MS,
   RECEIVER_SESSION_WINDOW_SECONDS,
   RECEIVER_STOP_GRACE_MS,
+  RECEIVER_STOP_RECHECK_LATEST_MS,
+  RECEIVER_STOP_RECHECK_MS,
 } from "@/constants/Cast";
 import { getJellyfinHeaders } from "@/utils/customHeaders";
+import { writeErrorLog } from "@/utils/log";
 import { msToTicks } from "@/utils/time";
 
 /**
@@ -28,12 +31,20 @@ export interface EndedReceiverSession {
   userId: string;
   deviceName: string;
   /**
-   * True when the session ended with no error, which the Cast module reports
-   * only when casting was stopped: the receiver app is closed, so there is
-   * nothing to wait for. False on a connection loss, where the TV may still be
-   * playing.
+   * True when the receiver app is known to be closed, so its stop goes out
+   * without a wait: the session ended with no error, which the Cast module
+   * reports only when casting was stopped, or a switch to another TV ended it,
+   * which stops the TV left though that end comes with an error. False on a
+   * connection loss, where the TV may still be playing.
    */
   receiverClosed: boolean;
+  /**
+   * A closed receiver can still have a progress report on its way, which the
+   * server takes after the stop and plays the session on from, so the server
+   * is checked once more a few seconds on. Called once the first check is
+   * done, before that wait.
+   */
+  onFirstCheck?: () => void;
   /**
    * The item the phone last saw the receiver play, from its media customData.
    * Only that playback gets stopped: anything else on the receiver was started
@@ -41,7 +52,7 @@ export interface EndedReceiverSession {
    */
   itemId: string;
   playSessionId?: string;
-  /** Aborted when a new Cast session starts or the user or server changes. */
+  /** Aborted when a new Cast session starts on the same TV, or the user or server changes. */
   signal?: AbortSignal;
 }
 
@@ -177,10 +188,70 @@ export const reportOrphanedReceiverStop = async (
 };
 
 const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
-  const { api, playSessionId, signal } = ended;
-  if (!api.accessToken) return false;
+  if (!ended.api.accessToken) return false;
 
-  const session = await findOrphanedReceiverSession(ended);
+  const since = Date.now();
+  const reported = await stopSession(
+    ended,
+    await findOrphanedReceiverSession(ended),
+  );
+  // A receiver that may still play is only stopped once it went quiet: no report of it is left on its way.
+  if (!ended.receiverClosed) return reported;
+  ended.onFirstCheck?.();
+
+  // Once, whether this stop or the TV's own went first: the report that plays it on can follow either.
+  await sleep(RECEIVER_STOP_RECHECK_MS, ended.signal);
+  const late = () => Date.now() - since > RECEIVER_STOP_RECHECK_LATEST_MS;
+  if (ended.signal?.aborted || late()) return reported;
+  const again = await findPlayingReceiverSession(ended);
+  // The stop before it let go of the live stream already; by now the TV may
+  // play a new cast of that channel from another device, whose stream this
+  // would close. Found past the limit, it may even be a new cast of that item:
+  // that one is only stopped once it stays silent, below.
+  const stoppedAgain = !late() && (await stopSession(ended, again, false));
+  if (ended.signal?.aborted) return reported || stoppedAgain;
+  // Without the time of its last report, a session that plays on by itself cannot be told from one that reports.
+  if (again && !again.LastPlaybackCheckIn) return reported || stoppedAgain;
+
+  // A slow server can finish that late report after the recheck or after this stop, and play the session on with no
+  // report since (beta, 03/12). Once a report would have come, only that same silent session is stopped. Out at the
+  // recheck, the session the late report may still bring back is looked for a window later first.
+  try {
+    let seen = again;
+    if (!seen) {
+      await sleep(RECEIVER_LIVENESS_WINDOW_MS, ended.signal);
+      if (ended.signal?.aborted) return reported;
+      seen = await findPlayingReceiverSession(ended);
+      if (!seen?.LastPlaybackCheckIn) return reported;
+    }
+    await sleep(RECEIVER_LIVENESS_WINDOW_MS, ended.signal);
+    if (ended.signal?.aborted) return reported || stoppedAgain;
+    const revived = await findPlayingReceiverSession(ended);
+    // A paused receiver reports nothing, alive or not: left to the server's own idle check, as above.
+    const silent =
+      !revived?.PlayState?.IsPaused &&
+      revived?.Id === seen.Id &&
+      revived?.LastPlaybackCheckIn === seen.LastPlaybackCheckIn;
+    const stoppedLast = await stopSession(
+      ended,
+      silent ? revived : undefined,
+      false,
+    );
+    return reported || stoppedAgain || stoppedLast;
+  } catch (error) {
+    // The stops that went through stay reported: this last look failing does not undo them.
+    if (!ended.signal?.aborted)
+      writeErrorLog("Cast: the last look at a stopped receiver failed", error);
+    return reported || stoppedAgain;
+  }
+};
+
+const stopSession = async (
+  ended: EndedReceiverSession,
+  session: SessionInfoDto | undefined,
+  closeLiveStream = true,
+): Promise<boolean> => {
+  const { api, playSessionId, signal } = ended;
   if (!session || signal?.aborted) return false;
 
   // Plain fetch rather than api.axiosInstance: a 401 there would sign the user
@@ -204,7 +275,9 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
       MediaSourceId: session.PlayState?.MediaSourceId ?? undefined,
       PositionTicks: lastReportedPositionTicks(session),
       // A live stream stays open on the server, its tuner held, until a stop names it.
-      LiveStreamId: session.PlayState?.LiveStreamId ?? undefined,
+      LiveStreamId: closeLiveStream
+        ? (session.PlayState?.LiveStreamId ?? undefined)
+        : undefined,
       // Lets the server kill the receiver's transcode right away.
       PlaySessionId: playSessionId,
     }),

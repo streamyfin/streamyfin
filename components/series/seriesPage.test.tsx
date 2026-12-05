@@ -70,6 +70,10 @@ jest.mock("@/components/DownloadItem", () => ({ DownloadItems: () => null }));
 jest.mock("@/components/syncplay/SyncPlayButton", () => ({
   SyncPlayButton: () => null,
 }));
+// A header button the page draws, never pressed here: its SyncPlay check loads the native player module.
+jest.mock("@/components/cast/OutputButton", () => ({
+  OutputButton: () => null,
+}));
 
 const renderPage = async (item: BaseItemDto) => {
   mockItem.current = item;

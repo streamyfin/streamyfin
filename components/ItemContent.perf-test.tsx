@@ -83,7 +83,9 @@ jest.mock("@/modules/mpv-player", () => ({
 }));
 // Required unconditionally off TV, but only drawn in the navigation header,
 // which a spec without a navigator never renders.
-jest.mock("@/components/Chromecast", () => ({ Chromecast: () => null }));
+jest.mock("@/components/cast/OutputButton", () => ({
+  OutputButton: () => null,
+}));
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => ({ isLandscape: false, orientation: 1 }),
 }));

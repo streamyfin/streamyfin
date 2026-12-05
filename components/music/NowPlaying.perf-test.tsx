@@ -53,6 +53,11 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
     .requireActual("@/test-utils/cast")
     .castDoubleModule(() => mockCastState),
 }));
+// The output button asks whether a SyncPlay group is on; the real provider
+// loads the native player module.
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ enabled: false }),
+}));
 jest.mock(
   "@/providers/NetworkStatusProvider",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
