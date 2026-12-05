@@ -139,6 +139,39 @@ describe("getStreamUrl", () => {
     expect(url.searchParams.get("liveStreamId")).toBe("live-1");
   });
 
+  // The channel's own page names its static source, whose id is the channel's.
+  // The server matches none of its tuner sources to it: NoCompatibleStream on
+  // 10.11, 12 and 13, and the channel never played from the phone.
+  test("a channel played from its page does not name its media source", async () => {
+    const api = makeApi();
+    api.mock.onPost(/\/Items\/channel-1\/PlaybackInfo/).reply((config) =>
+      JSON.parse(config.data).MediaSourceId
+        ? [200, { ErrorCode: "NoCompatibleStream" }]
+        : [
+            200,
+            {
+              PlaySessionId: "session-1",
+              MediaSources: [
+                { Id: "native-1", Container: "ts", LiveStreamId: "live-1" },
+              ],
+            },
+          ],
+    );
+
+    const result = await getStreamUrl({
+      api,
+      item: { Id: "channel-1", Type: "TvChannel" },
+      userId: "user-1",
+      startTimeTicks: 0,
+      deviceProfile: {},
+      mediaSourceId: "channel-1",
+    });
+
+    expect(new URL(result!.url!).searchParams.get("liveStreamId")).toBe(
+      "live-1",
+    );
+  });
+
   // REACT-NATIVE-54 / REACT-NATIVE-5H: Jellyfin answers PlaybackInfo with a
   // 400 for an item that has no stream. Seen in production for a Book opened
   // from a home row (Android) and for a Season opened on Apple TV, each one
