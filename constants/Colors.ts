@@ -15,6 +15,17 @@ export const Colors = {
 };
 
 /**
+ * The settings switch: a white knob on the app's purple, on both platforms.
+ * Android's own knob takes the system accent, a blue that read poorly on the
+ * dark rows (#1017).
+ */
+export const SwitchColors = {
+  thumb: "#FFFFFF",
+  trackOn: Colors.primary,
+  trackOff: "#3A3A44",
+};
+
+/**
  * Behind the content of a TV sheet or panel drawn over a page. Android TV does
  * not blur what is behind a BlurView, it only tints it: without a backing of
  * its own, the page shows through the sheet.
