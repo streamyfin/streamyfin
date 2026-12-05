@@ -136,7 +136,7 @@ final class RecordingDelegate: PlayerEngineDelegate {
 
 let server = ReceiverServer(
   serverAddress: "https://jellyfin.example.test", accessToken: "tok-123", userId: "user-1",
-  receiverName: "Living Room TV", maxBitrate: 8_000_000
+  receiverName: "Living Room TV", receiverId: "cast-device-1", maxBitrate: 8_000_000
 )
 
 func ours(_ overrides: [String: Any] = [:]) -> [String: Any] {
@@ -1349,7 +1349,8 @@ enum CastEngineTests {
         bench.clock.advance(0)
         // One engine per arming, on the server the message named.
         bound = made.count == 1 && made[0].serverAddress == server.serverAddress && made[0].accessToken == server.accessToken
-          && made[0].userId == server.userId && made[0].receiverName == server.receiverName && made[0].maxBitrate == server.maxBitrate
+          && made[0].userId == server.userId && made[0].receiverName == server.receiverName && made[0].receiverId == server.receiverId
+          && made[0].maxBitrate == server.maxBitrate
           && bench.media.listener != nil
         // What the TV played before is not the item JS loads.
         bench.media.report(snapshot(customData: ours(["itemId": "item-0", "playSessionId": "ps-0"])), position: 10)

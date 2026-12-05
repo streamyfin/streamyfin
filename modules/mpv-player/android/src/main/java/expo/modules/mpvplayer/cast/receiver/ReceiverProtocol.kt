@@ -15,6 +15,8 @@ data class ReceiverServer(
     val accessToken: String,
     val userId: String,
     val receiverName: String? = null,
+    /** The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name. */
+    val receiverId: String? = null,
     /** Bit/s; none sends [ReceiverProtocol.UNCAPPED_BITRATE]. */
     val maxBitrate: Long? = null,
 )
@@ -136,6 +138,7 @@ object ReceiverProtocol {
             put("accessToken", server.accessToken)
             put("userId", server.userId)
             server.receiverName?.takeIf { it.isNotEmpty() }?.let { put("receiverName", it) }
+            server.receiverId?.takeIf { it.isNotEmpty() }?.let { put("receiverId", it) }
             put("maxBitrate", server.maxBitrate?.takeIf { it > 0 } ?: UNCAPPED_BITRATE)
             put("options", sent)
         }

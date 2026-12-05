@@ -6,6 +6,8 @@ struct ReceiverServer {
   let accessToken: String
   let userId: String
   var receiverName: String? = nil
+  /// The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name.
+  var receiverId: String? = nil
   /// Bit/s; none sends `ReceiverProtocol.uncappedBitrate`.
   var maxBitrate: Int64? = nil
 }
@@ -121,6 +123,7 @@ enum ReceiverProtocol {
       "options": sent,
     ]
     if let name = server.receiverName, !name.isEmpty { message["receiverName"] = name }
+    if let id = server.receiverId, !id.isEmpty { message["receiverId"] = id }
     return message
   }
 

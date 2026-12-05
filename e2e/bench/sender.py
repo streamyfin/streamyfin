@@ -128,12 +128,16 @@ def build_message(
     max_bitrate: int | None = None,
 ) -> dict:
     """The envelope the receiver expects on every message, keys in the order the app sends them, with
-    a bitrate cap on every one: uncapped unless `max_bitrate` is given."""
+    receiver_id: str | None = None,
+    a bitrate cap on every one: uncapped unless `max_bitrate` is given. `receiver_id` is the Cast
+    device's own id, which the receiver takes as its DeviceId instead of one made from the name."""
     message: dict[str, Any] = {"command": command, "serverAddress": server_url, "accessToken": token, "userId": user_id}
     if receiver_name:
         message["receiverName"] = receiver_name
     message["maxBitrate"] = max_bitrate or UNCAPPED_BITRATE
     message["options"] = in_whole_seconds(options) if command == "Seek" else options
+    if receiver_id:
+        message["receiverId"] = receiver_id
     return message
 
 

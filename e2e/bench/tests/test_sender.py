@@ -59,6 +59,7 @@ class SharedVectorTests(unittest.TestCase):
                     case.get("options", case["expected"]["options"]),
                     receiver_name=session.get("receiverName"),
                     max_bitrate=session.get("maxBitrate"),
+                    receiver_id=session.get("receiverId"),
                 )
                 self.assertEqual(built, case["expected"])
                 self.assertEqual(list(built), list(case["expected"]))

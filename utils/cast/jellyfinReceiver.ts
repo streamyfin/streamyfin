@@ -71,8 +71,10 @@ export interface JellyfinCastSession {
   api: Api;
   userId: string;
   /**
-   * Device name shown in the Jellyfin dashboard; the receiver derives its
-   * DeviceId from it. Build it with `receiverNameFor`.
+   * Device name shown in the Jellyfin dashboard. The receiver derives its
+   * DeviceId from it only when no `receiverId` comes with it, which
+   * `sendJellyfinCastCommand` reads off the Cast session. Build it with
+   * `receiverNameFor`.
    */
   receiverName?: string;
   /**
@@ -303,6 +305,11 @@ export const sendJellyfinCastCommand = async (
   // Opening the channel is a native round trip: the account may have switched.
   if (isStale?.()) return false;
 
+  // The receiver takes the Cast device's own id as its DeviceId. Read here, at
+  // send time, so every send carries it, the music ones too: a message without
+  // it gets an id made from the name, and the TV would show as two devices.
+  const receiverId = currentCastSession()?.device?.deviceId;
+
   // The receiver rejects any message missing command/serverAddress/accessToken,
   // and it re-reads the server info on every message, so they all carry it.
   // It also keeps the last cap it was given until its app closes, so every
@@ -315,6 +322,7 @@ export const sendJellyfinCastCommand = async (
         accessToken: session.api.accessToken,
         userId: session.userId,
         ...(session.receiverName ? { receiverName: session.receiverName } : {}),
+        ...(receiverId ? { receiverId } : {}),
         maxBitrate: session.maxBitrate || RECEIVER_UNCAPPED_BITRATE,
         options: receiverOptions(command, options),
       },

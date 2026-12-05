@@ -13,7 +13,7 @@ the Python bench sender and the native engines cannot drift apart:
 
 | File | What it pins | Readers |
 | --- | --- | --- |
-| `play-now.json` | The message envelope (`command`, `serverAddress`, `accessToken`, `userId`, optional `receiverName`, `maxBitrate` on every message, `options`), the item slimming, the program-to-channel translation, Seek in whole seconds, and the refusal of a container | Jest (`utils/cast/receiverProtocolVectors.test.ts`) for everything; Python (`e2e/bench/tests/test_sender.py`) for the envelope, the options of a plain command and the refusal, it sends PlayNow options as given |
+| `play-now.json` | The message envelope (`command`, `serverAddress`, `accessToken`, `userId`, optional `receiverName` and `receiverId` (the Cast device's own id, which the receiver takes as its DeviceId; left out when the device gives none), `maxBitrate` on every message, `options`), the item slimming, the program-to-channel translation, Seek in whole seconds, and the refusal of a container | Jest (`utils/cast/receiverProtocolVectors.test.ts`) for everything; Python (`e2e/bench/tests/test_sender.py`) for the envelope, the options of a plain command and the refusal, it sends PlayNow options as given |
 | `receiver-name.json` | The name handed to the receiver and the receiver's own cleanup of it, whitespace being what JavaScript's `\s` matches | Jest, Python |
 | `queue-window.json` | Which part of a long queue goes into one PlayNow | Jest |
 | `bus-messages.json` | How raw channel messages are parsed: a status message carries `data` as a nested object, the position under `data.PlayState.PositionTicks`; an error carries a `message` | Jest, Python |
