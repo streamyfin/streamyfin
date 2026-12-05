@@ -1,7 +1,19 @@
-import { act, render } from "@testing-library/react-native";
+import type {
+  BaseItemDto,
+  MediaStream,
+} from "@jellyfin/sdk/lib/generated-client";
+import { act, render, waitFor } from "@testing-library/react-native";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
+import {
+  type CastDoubleState,
+  castDoubleTarget,
+  createCastDoubleState,
+  nextCastDoubleState,
+} from "@/test-utils/cast";
+import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import { NativePlayerProvider, useNativePlayer } from "./NativePlayerProvider";
 
 jest.mock(
@@ -31,6 +43,11 @@ const mockNative = {
   /** Keeps presentPlayer pending, as the presentation animation does. */
   holdPresentation: false,
   pendingPresentations: [] as Array<() => void>,
+  /** Keeps dismissNativePlayer pending, as the dismissal animation does. */
+  holdDismiss: false,
+  pendingDismisses: [] as Array<() => void>,
+  /** load rejects with the player still up, as a native throw mid-swap does. */
+  refuseLoad: false,
   emit<K extends keyof NativePlayerEvents>(
     event: K,
     payload: Parameters<NativePlayerEvents[K]>[0],
@@ -67,6 +84,7 @@ jest.mock("@/modules/mpv-player", () => {
     },
     loadNativePlayerStream: async (config: MockConfig) => {
       mockNative.loaded.push(config.stream.url);
+      if (mockNative.refuseLoad) throw new Error("load failed");
       if (!mockNative.session) {
         throw new Error(
           "NoActivePlayerException: No native player is currently presented",
@@ -81,13 +99,18 @@ jest.mock("@/modules/mpv-player", () => {
         durationSec: 0,
         reason: "programmatic",
       });
+      if (mockNative.holdDismiss) {
+        await new Promise<void>((resolve) =>
+          mockNative.pendingDismisses.push(resolve),
+        );
+      }
       mockNative.session = null;
     },
     applyNativePlayerSyncPlayCommand: async () => false,
     cancelNativePlayerSyncPlayCommands: done,
-    nativePlayerAddExternalSubtitle: done,
-    nativePlayerDisableSubtitles: done,
-    nativePlayerGetSubtitleTracks: async () => [],
+    nativePlayerAddExternalSubtitle: jest.fn(async () => undefined),
+    nativePlayerDisableSubtitles: jest.fn(async () => undefined),
+    nativePlayerGetSubtitleTracks: jest.fn(async () => []),
     nativePlayerPause: done,
     nativePlayerPlay: done,
     nativePlayerSeekTo: done,
@@ -101,7 +124,7 @@ jest.mock("@/modules/mpv-player", () => {
     updateNativePlayerSegments: done,
     updateNativePlayerSubtitleSearch: done,
     updateNativePlayerSyncPlay: done,
-    updateNativePlayerTrackMenus: done,
+    updateNativePlayerTrackMenus: jest.fn(async () => undefined),
   };
 });
 
@@ -117,10 +140,28 @@ const mockNegotiation = {
   }>,
   /** Each stream negotiated from now on opens a live stream on the server. */
   live: false,
+  /**
+   * The id every live negotiation gets, as Jellyfin answers for a shared
+   * channel; unset, each negotiation gets its own.
+   */
+  sharedLiveStreamId: null as string | null,
   /** The file's bitrate the negotiated streams carry, when a spec sets one. */
   bitrate: undefined as number | undefined,
   /** Items whose stream negotiation fails. */
   failing: new Set<string>(),
+};
+
+/** Seed values a test can set before opening the player. */
+const mockSeed = {
+  subtitleIndex: -1,
+  /** Other subtitle streams the mocked media source carries. */
+  extraSubtitleIndices: [] as number[],
+  /** `file://` DeliveryUrls the mocked streams carry (sidecars on disk). */
+  subtitleDeliveryUrls: {} as Record<number, string>,
+};
+/** Undelivered sidecars the mocked config build reports. */
+const mockDeliveryPlan: { remoteUrls: Record<number, string> } = {
+  remoteUrls: {},
 };
 
 // The warm negotiates the next episode in the background; its import chain
@@ -128,14 +169,11 @@ const mockNegotiation = {
 jest.mock("@/utils/nativePlayer/warmUpcomingSubtitles", () => ({
   warmUpcomingSubtitles: jest.fn(async () => true),
 }));
-// The prefetch module reaches expo-file-system; only the new-player clear is
-// observed here.
-jest.mock("@/utils/nativePlayer/externalSubtitles", () => ({
-  clearSubtitlePrefetchCache: jest.fn(),
-}));
 jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   buildNativePlayerStrings: () => ({}),
-  buildTrackMenus: () => ({}),
+  buildTrackMenus: (params: { subtitleIndex?: number }) => ({
+    subtitleIndex: params.subtitleIndex,
+  }),
   buildNativePlayerConfig: async (params: {
     req: { itemId: string; bitrateValue?: number };
     item?: object;
@@ -170,8 +208,22 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           sessionId: playSessionId,
           mediaSource: {
             Id: `source-${req.itemId}`,
+            ...(mockSeed.subtitleIndex !== -1 && {
+              MediaStreams: [
+                mockSeed.subtitleIndex,
+                ...mockSeed.extraSubtitleIndices,
+              ].map((Index) => ({
+                Type: "Subtitle",
+                Index,
+                DeliveryMethod: "External",
+                ...(mockSeed.subtitleDeliveryUrls[Index]
+                  ? { DeliveryUrl: mockSeed.subtitleDeliveryUrls[Index] }
+                  : {}),
+              })),
+            }),
             ...(mockNegotiation.live && {
-              LiveStreamId: `live-${playSessionId}`,
+              LiveStreamId:
+                mockNegotiation.sharedLiveStreamId ?? `live-${playSessionId}`,
             }),
             ...(mockNegotiation.bitrate && {
               Bitrate: mockNegotiation.bitrate,
@@ -188,9 +240,10 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           : typeof req.bitrateValue === "number"
             ? req.bitrateValue
             : 12_000_000,
-        subtitleIndex: -1,
+        subtitleIndex: mockSeed.subtitleIndex,
         startTicks: 0,
         playMethod: "DirectPlay",
+        subtitleDelivery: { remoteUrls: mockDeliveryPlan.remoteUrls },
       },
     };
   },
@@ -204,9 +257,15 @@ const mockNextEpisode = {
   ParentIndexNumber: 1,
   IndexNumber: 2,
 };
+/** While set, remote progress reports wait in it until the test answers. */
+const mockRemoteProgress = { held: null as Array<() => void> | null };
 const mockPlayback = {
   saveLocalPlaybackProgress: () => undefined,
-  reportRemotePlaybackProgress: async () => undefined,
+  reportRemotePlaybackProgress: async () => {
+    const held = mockRemoteProgress.held;
+    if (held) await new Promise<void>((resolve) => held.push(resolve));
+    return undefined;
+  },
   nextItem: mockNextEpisode,
   previousItem: null,
 };
@@ -279,6 +338,11 @@ jest.mock("@/providers/WebSocketProvider", () => ({
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => mockOrientation,
 }));
+// A close retried after no answer waits before going out again; not here.
+jest.mock("@/constants/Playback", () => ({
+  ...jest.requireActual("@/constants/Playback"),
+  LIVE_STREAM_CLOSE_RETRY_DELAY_MS: 0,
+}));
 jest.mock("@/hooks/usePlaybackManager", () => ({
   usePlaybackManager: () => mockPlayback,
 }));
@@ -314,9 +378,12 @@ jest.mock("@/utils/jellyfin/getDefaultPlaySettings", () => ({
     mockDefaultPlaySettings(...args),
   getAdjacentStartTicks: () => undefined,
 }));
-jest.mock("@/utils/jellyfin/image/getPrimaryImageUrl", () => ({
-  getPrimaryImageUrl: () => null,
+jest.mock("@/utils/jellyfin/image/getItemImageUrl", () => ({
+  getItemImageUrl: () => null,
 }));
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
 jest.mock("@/utils/segments", () => {
   const none = {
     introSegments: [],
@@ -344,6 +411,17 @@ jest.mock("@/utils/syncplay/queueDisplay", () => ({
   syncPlayQueuePosterUrl: () => undefined,
   syncPlayQueueSubtitle: () => undefined,
 }));
+let mockCast: CastDoubleState = createCastDoubleState();
+jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
+  __esModule: true,
+  CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
+}));
+const mockSendToReceiver = jest.fn(async (..._args: unknown[]) => ({
+  status: "loaded" as const,
+}));
+jest.mock("@/utils/cast/sendToReceiver", () => ({
+  sendToReceiver: (...args: unknown[]) => mockSendToReceiver(...args),
+}));
 
 const api: ReturnType<typeof makeApi> = jest.requireMock(
   "@/providers/JellyfinProvider",
@@ -352,11 +430,15 @@ const log: { logAndCaptureError: jest.Mock; writeToLog: jest.Mock } =
   jest.requireMock("@/utils/log");
 const { warmUpcomingSubtitles }: { warmUpcomingSubtitles: jest.Mock } =
   jest.requireMock("@/utils/nativePlayer/warmUpcomingSubtitles");
-const {
-  clearSubtitlePrefetchCache,
-}: { clearSubtitlePrefetchCache: jest.Mock } = jest.requireMock(
-  "@/utils/nativePlayer/externalSubtitles",
-);
+const { File } = jest.requireActual("@/test-utils/fileSystem")
+  .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
+const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
+  dismissNativePlayer: () => Promise<void>;
+  nativePlayerAddExternalSubtitle: jest.Mock;
+  nativePlayerDisableSubtitles: jest.Mock;
+  nativePlayerGetSubtitleTracks: jest.Mock;
+  updateNativePlayerTrackMenus: jest.Mock;
+};
 
 const REPORTS: Record<string, string> = {
   "https://jellyfin.example.com/Sessions/Playing": "start",
@@ -479,13 +561,28 @@ beforeEach(() => {
   mockNative.loaded = [];
   mockNative.holdPresentation = false;
   mockNative.pendingPresentations = [];
+  mockNative.holdDismiss = false;
+  mockNative.pendingDismisses = [];
+  mockNative.refuseLoad = false;
   mockNegotiation.held = false;
   mockNegotiation.waiting = [];
   mockNegotiation.count = 0;
   mockNegotiation.params = [];
   mockNegotiation.live = false;
+  mockNegotiation.sharedLiveStreamId = null;
+  mockRemoteProgress.held = null;
   mockNegotiation.bitrate = undefined;
   mockNegotiation.failing.clear();
+  mockSeed.subtitleIndex = -1;
+  mockSeed.extraSubtitleIndices = [];
+  mockSeed.subtitleDeliveryUrls = {};
+  mockDeliveryPlan.remoteUrls = {};
+  fakeFiles.clear();
+  nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
+  nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+  nativePlayerMock.nativePlayerGetSubtitleTracks.mockReset();
+  nativePlayerMock.nativePlayerGetSubtitleTracks.mockResolvedValue([]);
+  nativePlayerMock.updateNativePlayerTrackMenus.mockClear();
   api.mock.reset();
   api.mock.onAny().reply(200, {});
   log.logAndCaptureError.mockClear();
@@ -493,7 +590,13 @@ beforeEach(() => {
   mockDefaultPlaySettings.mockClear();
   warmUpcomingSubtitles.mockClear();
   warmUpcomingSubtitles.mockImplementation(async () => true);
-  clearSubtitlePrefetchCache.mockClear();
+  mockCast = nextCastDoubleState(mockCast);
+  mockSendToReceiver.mockReset();
+  mockSendToReceiver.mockResolvedValue({ status: "loaded" });
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 // Sentry REACT-NATIVE-BR: every event carried replace: true, so each was a
@@ -1459,17 +1562,20 @@ describe("the next episode's subtitle warm", () => {
   // swap hand-off inside one player may reuse a cached file.
   test("a new player empties the subtitle cache and warms its next item again", async () => {
     mockEngine = "exoplayer";
+    const cachedSidecar = `${CACHE}/subtitles/stale.srt`;
+    fakeFiles.add(`${CACHE}/subtitles`, cachedSidecar);
     await mount();
     await open("item-1");
-    expect(clearSubtitlePrefetchCache).toHaveBeenCalledTimes(1);
+    expect(fakeFiles.remaining()).not.toContain(cachedSidecar);
     expect(warmUpcomingSubtitles).toHaveBeenCalledTimes(1);
 
     await startClosing();
     finishClosing();
     await waitForClosedPlayer();
+    fakeFiles.add(`${CACHE}/subtitles`, cachedSidecar);
     await open("item-1");
 
-    expect(clearSubtitlePrefetchCache).toHaveBeenCalledTimes(2);
+    expect(fakeFiles.remaining()).not.toContain(cachedSidecar);
     expect(warmUpcomingSubtitles).toHaveBeenCalledTimes(2);
   });
 
@@ -1496,5 +1602,848 @@ describe("the next episode's subtitle warm", () => {
     await settle();
 
     expect(warmUpcomingSubtitles).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The server shares a channel's stream between everyone watching it, counts
+// one reference per negotiation, and closes the stream when the count reaches
+// zero: a session that gives its reference back twice cuts the stream from
+// under the others, another device on the channel or the swap's new stream.
+describe("a Live TV stream", () => {
+  /**
+   * Each request that gives a live stream reference back: a close, and a stop
+   * report that names the stream, which Jellyfin closes as well when no
+   * session reported watching it.
+   */
+  const liveStreamReleases = () =>
+    api.mock.history.post.flatMap((request) => {
+      const url = request.url ?? "";
+      const close = /\/LiveStreams\/Close\?liveStreamId=([^&]+)/.exec(url);
+      if (close) return [close[1]];
+      if (url !== "https://jellyfin.example.com/Sessions/Playing/Stopped") {
+        return [];
+      }
+      const named = JSON.parse(request.data).LiveStreamId;
+      return named ? [named] : [];
+    });
+
+  test("is given back once when the player closes", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+
+    await startClosing();
+    finishClosing();
+    await settle();
+
+    expect(serverReports()).toEqual([
+      "start play-session-1",
+      "stop play-session-1",
+    ]);
+    expect(liveStreamReleases()).toEqual(["live-play-session-1"]);
+  });
+
+  test("is given back once when a track or bitrate change swaps it", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 60,
+      }),
+    );
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(liveStreamReleases()).toEqual(["live-play-session-1"]);
+  });
+
+  /** Holds every stop report until the returned release is called. */
+  const holdStopReports = () => {
+    const pending: Array<() => void> = [];
+    api.mock.resetHandlers();
+    api.mock
+      .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
+      .reply(
+        () =>
+          new Promise((resolve) => {
+            pending.push(() => resolve([200, {}]));
+          }),
+      );
+    api.mock.onAny().reply(200, {});
+    return async () => {
+      await act(async () => {
+        for (const release of pending.splice(0)) release();
+      });
+      await settle();
+    };
+  };
+
+  const pickQuality = async (bitrateValue: number) => {
+    await act(async () =>
+      mockNative.emit("onQualitySelected", { bitrateValue, positionSec: 60 }),
+    );
+    await settle();
+  };
+
+  // The second pick swaps the channel out while the first still waits for
+  // the stop report of the stream both of them replace.
+  test("is given back once when a second quality pick lands during a swap", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+    const releaseStops = holdStopReports();
+
+    await pickQuality(4_000_000);
+    await pickQuality(2_000_000);
+    await releaseStops();
+
+    expect(mockNative.loaded).toEqual([
+      expect.stringContaining("PlaySessionId=play-session-3"),
+    ]);
+    // The first pick's stream never played; the second pick's plays on.
+    expect(liveStreamReleases().sort()).toEqual([
+      "live-play-session-1",
+      "live-play-session-2",
+    ]);
+  });
+
+  test("is given back once when the player closes during a swap", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+    const releaseStops = holdStopReports();
+
+    await pickQuality(4_000_000);
+    await startClosing();
+    finishClosing();
+    await releaseStops();
+
+    expect(mockNative.loaded).toEqual([]);
+    expect(liveStreamReleases().sort()).toEqual([
+      "live-play-session-1",
+      "live-play-session-2",
+    ]);
+  });
+
+  test("is given back once when a failed swap closes the player", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+    mockNative.refuseLoad = true;
+
+    await pickQuality(4_000_000);
+
+    expect(mockNative.session).toBeNull();
+    expect(liveStreamReleases().sort()).toEqual([
+      "live-play-session-1",
+      "live-play-session-2",
+    ]);
+  });
+
+  // A shared channel keeps one LiveStreamId across negotiations, and the
+  // server counts each of them: a release deduplicated on the id instead of
+  // the session would give the swap's stream back once for two negotiations.
+  test("is given back once per negotiation when they all share one stream", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    mockNegotiation.sharedLiveStreamId = "live-shared";
+    await open("item-1");
+
+    await pickQuality(4_000_000);
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.loaded[0] }),
+    );
+    await startClosing();
+    finishClosing();
+    await settle();
+
+    expect(liveStreamReleases()).toEqual(["live-shared", "live-shared"]);
+  });
+
+  // The server takes the reference off before it can fail: a 500 comes from
+  // closing the stream once the count has dropped. The teardown of a restored
+  // swap releases the same session again, and a second close would take the
+  // reference of another device on the channel.
+  test("is not given back again once the server answered its close", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+    api.mock.resetHandlers();
+    api.mock.onPost(/\/LiveStreams\/Close/).replyOnce(500);
+    api.mock.onAny().reply(200, {});
+    // The teardown sends its final progress before it releases: a round trip
+    // that, in the app, comes back after the failed close did.
+    const finalProgress: Array<() => void> = [];
+    mockRemoteProgress.held = finalProgress;
+    mockNative.refuseLoad = true;
+
+    await pickQuality(4_000_000);
+    expect(finalProgress).toHaveLength(1);
+    await act(async () => {
+      for (const answer of finalProgress.splice(0)) answer();
+    });
+    await settle();
+
+    expect(mockNative.session).toBeNull();
+    expect(liveStreamReleases().sort()).toEqual([
+      "live-play-session-1",
+      "live-play-session-2",
+    ]);
+  });
+
+  // No answer: the close most likely never reached the server, and nothing
+  // else gives the reference back.
+  test("is tried again when its close got no answer", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+    api.mock.resetHandlers();
+    api.mock.onPost(/\/LiveStreams\/Close/).networkErrorOnce();
+    api.mock.onAny().reply(200, {});
+
+    await startClosing();
+    finishClosing();
+    // The retry goes out after a timer, which settle() does not wait for.
+    await waitFor(() => expect(liveStreamReleases()).toHaveLength(2));
+
+    expect(liveStreamReleases()).toEqual([
+      "live-play-session-1",
+      "live-play-session-1",
+    ]);
+  });
+});
+
+// The config build no longer blocks on sidecar downloads: undelivered
+// externals fetch in the background and side-load into the running session.
+// A delivery that lands selects itself; one that misses for good turns the
+// selection off — and a re-pick while a fetch is running neither snaps off
+// nor reloads the stream.
+describe("background sidecar delivery", () => {
+  const SIDECAR_URL = "https://jf.example/Subtitles/5/Stream.srt";
+  const SIDECAR_FILE = `${CACHE}/subtitles/sub.srt`;
+  const realDownload = File.downloadFileAsync.bind(File);
+
+  const cachedSidecarUri = (index: number, url: string, itemId = "item-1") =>
+    `${CACHE}/subtitles/${localSubtitleFileName(
+      { Id: itemId } as BaseItemDto,
+      `source-${itemId}`,
+      {
+        Type: "Subtitle",
+        Index: index,
+        DeliveryMethod: "External",
+      } as MediaStream,
+      url,
+      api.basePath,
+    )}`;
+
+  /** Holds the next File.downloadFileAsync call until succeed() or fail() runs. */
+  const holdNextDownload = () => {
+    let release: (ok: boolean) => void = () => undefined;
+    const gate = new Promise<boolean>((resolve) => {
+      release = resolve;
+    });
+    const spy = jest
+      .spyOn(File, "downloadFileAsync")
+      .mockImplementationOnce((async (
+        url: string,
+        destination: Parameters<typeof realDownload>[1],
+      ) => {
+        const ok = await gate;
+        if (!ok) throw new Error("download failed");
+        return realDownload(url, destination);
+      }) as typeof File.downloadFileAsync);
+    return {
+      spy,
+      succeed: () => release(true),
+      fail: () => release(false),
+    };
+  };
+
+  const emitTracksReady = async () => {
+    await act(async () => {
+      mockNative.emit("onTracksReady", {});
+    });
+    await settle();
+  };
+
+  test("waits for onTracksReady before attaching a sidecar that lands early", async () => {
+    // Reproduces the fast-server race where fetchExternalSubtitle finishes
+    // before the native engine has loaded the stream and enumerated tracks.
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+
+    await mount();
+    await open("item-1");
+
+    const expectedFile = cachedSidecarUri(5, SIDECAR_URL);
+    expect(fakeFiles.remaining()).toContain(expectedFile);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+
+    await emitTracksReady();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(expectedFile);
+  });
+
+  test("attaches a sidecar once when it lands after onTracksReady and ignores a later onTracksReady", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = holdNextDownload();
+
+    await mount();
+    try {
+      await open("item-1");
+      await emitTracksReady();
+      expect(
+        nativePlayerMock.nativePlayerAddExternalSubtitle,
+      ).not.toHaveBeenCalled();
+    } finally {
+      download.succeed();
+    }
+    await settle();
+
+    const expectedFile = cachedSidecarUri(5, SIDECAR_URL);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(expectedFile);
+
+    // Once side-loaded, the native engine reports the track in its list so a
+    // subsequent onTracksReady selects it instead of adding it again.
+    nativePlayerMock.nativePlayerGetSubtitleTracks.mockResolvedValue([
+      { id: 1, external: true, externalFilename: expectedFile },
+    ]);
+    await emitTracksReady();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not attach a sidecar that landed early when the user switched subtitles off before onTracksReady", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+
+    await mount();
+    await open("item-1");
+
+    const expectedFile = cachedSidecarUri(5, SIDECAR_URL);
+    expect(fakeFiles.remaining()).toContain(expectedFile);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: -1,
+        positionSec: 0,
+      });
+    });
+    await settle();
+    await emitTracksReady();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+  });
+
+  test("side-loads a sidecar whose fetch lands after the player is up", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = holdNextDownload();
+
+    await mount();
+    try {
+      // Playback starts without waiting for the sidecar: the player is up
+      // while the fetch is still pending.
+      await start(() => play("item-1"));
+      expect(mockNative.presented).toHaveLength(1);
+
+      await act(async () => {
+        mockNative.emit("onLoad", {
+          url: mockNative.presented[mockNative.presented.length - 1],
+        });
+      });
+      await emitTracksReady();
+      expect(download.spy).toHaveBeenCalledTimes(1);
+      expect(
+        nativePlayerMock.nativePlayerAddExternalSubtitle,
+      ).not.toHaveBeenCalled();
+    } finally {
+      // Release even when an assertion above failed, so a fetch that did
+      // start does not outlive the test.
+      download.succeed();
+    }
+    await settle();
+
+    const expectedFile = cachedSidecarUri(5, SIDECAR_URL);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(expectedFile);
+    expect(fakeFiles.remaining()).toContain(expectedFile);
+    expect(
+      nativePlayerMock.nativePlayerDisableSubtitles,
+    ).not.toHaveBeenCalled();
+  });
+
+  test("turns the selection off when the background fetch fails", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = jest
+      .spyOn(File, "downloadFileAsync")
+      .mockRejectedValue(new Error("download failed"));
+
+    await mount();
+    await open("item-1");
+
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+    expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+    expect(nativePlayerMock.updateNativePlayerTrackMenus).toHaveBeenCalledWith({
+      subtitleIndex: -1,
+    });
+  });
+
+  test("retries the session's subtitle once and side-loads it when the retry succeeds", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = jest
+      .spyOn(File, "downloadFileAsync")
+      .mockRejectedValueOnce(new Error("extraction timed out"));
+
+    await mount();
+    await open("item-1");
+    await emitTracksReady();
+
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(cachedSidecarUri(5, SIDECAR_URL));
+    expect(
+      nativePlayerMock.nativePlayerDisableSubtitles,
+    ).not.toHaveBeenCalled();
+    expect(
+      nativePlayerMock.updateNativePlayerTrackMenus,
+    ).not.toHaveBeenCalled();
+  });
+
+  test("does not retry the session's subtitle when the session closes between attempts", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = holdNextDownload();
+
+    await mount();
+    try {
+      await open("item-1");
+      expect(download.spy).toHaveBeenCalledTimes(1);
+      await startClosing();
+    } finally {
+      download.fail();
+    }
+    await settle();
+
+    expect(download.spy).toHaveBeenCalledTimes(1);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+    expect(
+      nativePlayerMock.nativePlayerDisableSubtitles,
+    ).not.toHaveBeenCalled();
+  });
+
+  test("does not automatically retry a failed user re-pick", async () => {
+    mockSeed.subtitleIndex = 6;
+    mockSeed.extraSubtitleIndices = [5];
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = jest
+      .spyOn(File, "downloadFileAsync")
+      .mockRejectedValue(new Error("download failed"));
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: 5,
+        positionSec: 0,
+      });
+    });
+    await settle();
+
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+    expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+    expect(
+      nativePlayerMock.updateNativePlayerTrackMenus,
+    ).toHaveBeenLastCalledWith({
+      subtitleIndex: -1,
+    });
+  });
+
+  test("keeps a re-pick of a fetching sidecar and delivers it when it lands", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = holdNextDownload();
+
+    await mount();
+    try {
+      await open("item-1");
+      await emitTracksReady();
+      // The fetch is still running; the user picks the sidecar's row.
+      await act(async () => {
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "subtitle",
+          jellyfinIndex: 5,
+          positionSec: 0,
+        });
+      });
+      await settle();
+
+      // The pick must not snap back to "None" while the fetch runs.
+      expect(
+        nativePlayerMock.nativePlayerDisableSubtitles,
+      ).not.toHaveBeenCalled();
+    } finally {
+      download.succeed();
+    }
+    await settle();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(cachedSidecarUri(5, SIDECAR_URL));
+  });
+
+  test("does not start a second fetch when the re-pick races the background one", async () => {
+    mockSeed.subtitleIndex = 5;
+    mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };
+    const download = holdNextDownload();
+    download.spy.mockRejectedValueOnce(new Error("download failed"));
+
+    await mount();
+    try {
+      await open("item-1");
+      await act(async () => {
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "subtitle",
+          jellyfinIndex: 5,
+          positionSec: 0,
+        });
+      });
+      await settle();
+
+      expect(download.spy).toHaveBeenCalledTimes(1);
+    } finally {
+      // Both the initial attempt and its retry fail: the pick turns off.
+      download.fail();
+    }
+    await settle();
+    expect(download.spy).toHaveBeenCalledTimes(2);
+    expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+  });
+
+  test("queues a re-pick behind the download already running", async () => {
+    // Concurrent subtitle requests make Jellyfin's first-time extraction race
+    // with itself and can serve a corrupted file, so a re-pick waits for the
+    // background download in progress instead of starting a second one.
+    mockSeed.subtitleIndex = 8;
+    mockSeed.extraSubtitleIndices = [2];
+    mockDeliveryPlan.remoteUrls = {
+      2: "https://jf.example/Subtitles/2/Stream.srt",
+      8: "https://jf.example/Subtitles/8/Stream.srt",
+    };
+    const download = holdNextDownload();
+
+    await mount();
+    try {
+      await open("item-1");
+      await act(async () => {
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "subtitle",
+          jellyfinIndex: 2,
+          positionSec: 0,
+        });
+      });
+      await settle();
+
+      // Only the background download of 8 has started; 2 waits its turn.
+      expect(download.spy).toHaveBeenCalledTimes(1);
+    } finally {
+      download.fail();
+    }
+    await settle();
+
+    expect(download.spy.mock.calls.map((call) => call[0])).toEqual([
+      "https://jf.example/Subtitles/8/Stream.srt",
+      "https://jf.example/Subtitles/2/Stream.srt",
+    ]);
+  });
+
+  test("drops a queued fetch once its session is gone", async () => {
+    mockSeed.subtitleIndex = 8;
+    mockSeed.extraSubtitleIndices = [2];
+    mockDeliveryPlan.remoteUrls = {
+      2: "https://jf.example/Subtitles/2/Stream.srt",
+      8: "https://jf.example/Subtitles/8/Stream.srt",
+    };
+    const download = holdNextDownload();
+
+    await mount();
+    try {
+      await open("item-1");
+      await act(async () => {
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "subtitle",
+          jellyfinIndex: 2,
+          positionSec: 0,
+        });
+      });
+      await settle();
+      // The player closes while 2 waits behind 8's download.
+      await startClosing();
+    } finally {
+      download.fail();
+    }
+    await settle();
+
+    // 2 never starts: the session it was picked for is gone.
+    expect(download.spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("attaches a sidecar that landed while another subtitle was selected", async () => {
+    // The background fetch of 5 landed while 6 was on screen: the file is in
+    // the cache but was never side-loaded. Picking 5 must attach it, not
+    // reload the stream for a file that is already on disk.
+    mockSeed.subtitleIndex = 6;
+    mockSeed.extraSubtitleIndices = [5];
+    mockSeed.subtitleDeliveryUrls = { 5: SIDECAR_FILE };
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: 5,
+        positionSec: 0,
+      });
+    });
+    await settle();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(SIDECAR_FILE);
+    expect(fakeFiles.downloads()).toEqual([]);
+    // No renegotiation: the stream was not reloaded.
+    expect(mockNative.loaded).toHaveLength(0);
+  });
+
+  test("does not attach a cached sidecar when the user switched subtitles off during its lookup", async () => {
+    mockSeed.subtitleIndex = 6;
+    mockSeed.extraSubtitleIndices = [5];
+    mockSeed.subtitleDeliveryUrls = { 5: SIDECAR_FILE };
+    let releaseLookup: () => void = () => undefined;
+    const lookup = new Promise<[]>((resolve) => {
+      releaseLookup = () => resolve([]);
+    });
+
+    await mount();
+    await open("item-1");
+    nativePlayerMock.nativePlayerGetSubtitleTracks.mockImplementationOnce(
+      () => lookup,
+    );
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: 5,
+        positionSec: 0,
+      });
+    });
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: -1,
+        positionSec: 0,
+      });
+    });
+    await settle();
+    await act(async () => {
+      releaseLookup();
+    });
+    await settle();
+
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalledWith(SIDECAR_FILE);
+  });
+
+  test("fetches only the selected subtitle after start and downloads another when picked", async () => {
+    const url2 = "https://jf.example/Subtitles/2/Stream.srt";
+    const url5 = "https://jf.example/Subtitles/5/Stream.srt";
+    const url8 = "https://jf.example/Subtitles/8/Stream.srt";
+    mockSeed.subtitleIndex = 5;
+    mockSeed.extraSubtitleIndices = [2, 8];
+    mockDeliveryPlan.remoteUrls = { 2: url2, 5: url5, 8: url8 };
+
+    await mount();
+    await open("item-1");
+    await emitTracksReady();
+
+    expect(fakeFiles.downloads().map((d) => d.url)).toEqual([url5]);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(cachedSidecarUri(5, url5));
+
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: 8,
+        positionSec: 0,
+      });
+    });
+    await settle();
+
+    expect(fakeFiles.downloads().map((d) => d.url)).toEqual([url5, url8]);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).toHaveBeenCalledWith(cachedSidecarUri(8, url8));
+  });
+
+  test("skips background downloads when the selected subtitle is not in the plan", async () => {
+    mockSeed.subtitleIndex = 6;
+    mockSeed.extraSubtitleIndices = [2, 8];
+    mockDeliveryPlan.remoteUrls = {
+      2: "https://jf.example/Subtitles/2/Stream.srt",
+      8: "https://jf.example/Subtitles/8/Stream.srt",
+    };
+
+    await mount();
+    await open("item-1");
+
+    expect(fakeFiles.downloads()).toEqual([]);
+  });
+
+  test("a re-pick with no remembered URL renegotiates instead", async () => {
+    // The plan is empty (the URL was never remembered), so the pick falls
+    // back to the renegotiation the re-pick used before background delivery.
+    mockSeed.subtitleIndex = 5;
+    await mount();
+    await open("item-1");
+    holdNegotiations();
+    const swap = await start(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: 5,
+        positionSec: 0,
+      }),
+    );
+    await releaseNegotiations();
+    await act(async () => {
+      await swap.done;
+    });
+
+    expect(fakeFiles.downloads()).toEqual([]);
+    // The re-negotiation loaded the new stream into the player.
+    expect(mockNative.loaded).toHaveLength(1);
+  });
+});
+
+describe("Cast hand-off", () => {
+  test("waits for dismissNativePlayer to finish before showing expanded controls", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockNative.holdDismiss = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(mockSendToReceiver).toHaveBeenCalledTimes(1);
+    expect(mockNative.pendingDismisses).toHaveLength(1);
+    // iOS tears down expanded controls presented over a dismissing player VC.
+    expect(mockCast.dialogs).toEqual([]);
+
+    await act(async () => {
+      for (const release of mockNative.pendingDismisses.splice(0)) release();
+    });
+    await settle();
+
+    expect(mockNative.session).toBeNull();
+    expect(mockCast.dialogs).toEqual(["expandedControls"]);
+  });
+
+  // A play from another Jellyfin client landing during the dismissal: the Cast
+  // controls would open over the new playback.
+  test("leaves the expanded controls closed when a play starts while the player closes", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockNative.holdDismiss = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+    expect(mockNative.pendingDismisses).toHaveLength(1);
+
+    holdNegotiations();
+    const next = await start(() => play("item-2"));
+    await act(async () => {
+      for (const release of mockNative.pendingDismisses.splice(0)) release();
+    });
+    await settle();
+    expect(mockCast.dialogs).toEqual([]);
+
+    await releaseNegotiations();
+    await act(async () => {
+      await next.done;
+    });
+    expect(mockCast.dialogs).toEqual([]);
+    expect(mockNative.session).not.toBeNull();
+  });
+
+  test("shows expanded controls without an unhandled rejection if dismissNativePlayer rejects", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+
+    await mount();
+    await open("item-1");
+    jest
+      .spyOn(nativePlayerMock, "dismissNativePlayer")
+      .mockRejectedValueOnce(new Error("dismiss failed"));
+
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
 });

@@ -1,10 +1,9 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { act, screen } from "@testing-library/react-native";
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { measureRenders } from "reassure";
 import LogsPage from "@/app/(auth)/(tabs)/(more)/settings/logs/page";
-import { clearMmkv } from "@/test-utils/mmkv";
-import { usePerfQueryClient } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { LogProvider } from "@/utils/log";
 import { storeLogEntry } from "@/utils/logStorage";
 
@@ -16,17 +15,14 @@ jest.mock(
 const STORED_ENTRIES = 200;
 const POLLS = 5;
 
-const Wrapper = ({ children }: { children: ReactNode }) => {
-  const client = usePerfQueryClient();
-  return (
-    <QueryClientProvider client={client}>
-      <LogProvider>{children}</LogProvider>
-    </QueryClientProvider>
-  );
-};
+const Wrapper = ({ children }: { children: ReactNode }) => (
+  <JotaiQueryWrapper>
+    <LogProvider>{children}</LogProvider>
+  </JotaiQueryWrapper>
+);
 
 const seedStorage = () => {
-  clearMmkv();
+  resetPerfRunState();
   for (let i = 0; i < STORED_ENTRIES; i++) {
     storeLogEntry("INFO", `Stored entry ${i}`, { index: i });
   }

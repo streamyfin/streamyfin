@@ -113,12 +113,7 @@
         {
           "ios": {
             "useFrameworks": "static",
-            "forceStaticLinking": [
-              "ExpoUI",
-              "GlassEffectView",
-              "GlassPoster",
-              "HeroCarousel"
-            ]
+            "forceStaticLinking": ["ExpoUI", "GlassEffectView", "HeroCarousel"]
           },
           "android": {
             "buildArchs": ["arm64-v8a", "x86_64", "armeabi-v7a"],
@@ -174,10 +169,9 @@
       ["./plugins/with-runtime-framework-headers.ts"],
       ["./plugins/withChangeNativeAndroidTextToWhite.ts"],
       ["./plugins/withAndroidAlertColors.ts"],
-      ["./plugins/withAndroidManifest.ts"],
+      ["./plugins/withAndroidPictureInPicture.ts"],
       ["./plugins/withTrustLocalCerts.ts"],
       ["./plugins/withGradleProperties.ts"],
-      ["./plugins/withCastFrameworkVersion.ts"],
       ["./plugins/withTVOSAppIcon.ts"],
       ["./plugins/withTVOSTopShelf.ts"],
       ["./plugins/withDownloadLiveActivity.ts"],
