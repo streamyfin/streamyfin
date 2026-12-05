@@ -1111,6 +1111,7 @@ export default function DirectPlayerPage() {
     const source: MpvVideoSource = {
       url: stream.url,
       startPosition: startPos,
+      isLive: isLiveTvItem(item),
       autoplay: true,
       initialAudioId,
       // Pass cache/buffer settings from user preferences
@@ -1170,6 +1171,7 @@ export default function DirectPlayerPage() {
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
     startTicks,
+    item?.Type,
     api?.basePath,
     api?.accessToken,
     audioIndex,

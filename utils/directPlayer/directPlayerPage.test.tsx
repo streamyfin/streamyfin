@@ -638,10 +638,12 @@ describe("direct player stop report", () => {
     await openPlayer();
 
     expect(mockPlayerProps?.liveStream).toBe(false);
+    expect(mockPlayerProps?.source?.isLive).toBe(false);
   });
 
   // A headset's Previous or fast forward on Live TV jumped to the start of the
-  // stream or past its live edge.
+  // stream or past its live edge, and on Android the channel opened with a
+  // seek to its first timestamp, which a live stream cannot do.
   test("tells the player a TV channel is live", async () => {
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
       Id: "item-1",
@@ -651,6 +653,7 @@ describe("direct player stop report", () => {
     await openPlayer();
 
     expect(mockPlayerProps?.liveStream).toBe(true);
+    expect(mockPlayerProps?.source?.isLive).toBe(true);
   });
 
   // Other devices offer a seek bar on a session the server says can seek,
