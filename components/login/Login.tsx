@@ -211,22 +211,37 @@ export const Login: React.FC = () => {
     setLoadingServerCheck(false);
   };
 
-  // The address the link's server check settled on. A link's credentials go
-  // to that server only: another may be selected while the check runs.
-  const [linkedBasePath, setLinkedBasePath] = useState<string>();
+  // A user signed in, another way than the link, has the server they signed
+  // in to: a check finishing later would select another one without their
+  // token. The same once the screen is gone.
+  useEffect(() => {
+    if (user) dropPendingConnect();
+  }, [user]);
+  useEffect(
+    () => () => {
+      connectAttemptRef.current++;
+    },
+    [],
+  );
+
+  // The address a link's server check settled on, with the link it came
+  // from. A link's credentials go to its own server only: another may be
+  // selected while the check runs, an earlier link's one among them.
+  const [linked, setLinked] = useState<{ link: string; basePath: string }>();
 
   // Handle auto-login when api is ready and credentials are provided via URL params
   useEffect(() => {
     if (
-      linkedBasePath &&
-      api?.basePath === linkedBasePath &&
+      linked &&
+      linked.link === linkServer &&
+      api?.basePath === linked.basePath &&
       _username &&
       _password
     ) {
       setCredentials({ username: _username, password: _password });
       login(_username, _password);
     }
-  }, [api?.basePath, linkedBasePath, _username, _password]);
+  }, [api?.basePath, linked, linkServer, _username, _password]);
 
   useEffect(() => {
     navigation.setOptions({
@@ -364,7 +379,7 @@ export const Login: React.FC = () => {
   // form, so a failed link leaves it.
   useEffect(() => {
     if (!linkServer || user) return;
-    setLinkedBasePath(undefined);
+    setLinked(undefined);
     setServerURL(linkServer);
     handleConnect(linkServer).then((outcome) => {
       if (outcome === "superseded") return;
@@ -372,7 +387,7 @@ export const Login: React.FC = () => {
         if (api?.basePath) removeServer();
         return;
       }
-      setLinkedBasePath(outcome);
+      setLinked({ link: linkServer, basePath: outcome });
     });
   }, [linkServer]);
 
