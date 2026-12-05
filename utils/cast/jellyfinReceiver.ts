@@ -8,6 +8,7 @@ import {
 } from "@/constants/Cast";
 import {
   addCastChannel,
+  CAST_OTHER_SESSION_ERROR_CODE,
   type CastChannel,
   type CastClient,
   CastMediaPlayerState,
@@ -80,6 +81,11 @@ export interface JellyfinCastSession {
    * follow a cast carry the cap it was started with.
    */
   maxBitrate?: number;
+  /**
+   * The Cast session the commands are meant for: the native send refuses them once another
+   * session is current, so a load started on one TV never reaches the next.
+   */
+  castSessionId?: string;
 }
 
 export interface JellyfinCastPlayRequest {
@@ -301,15 +307,26 @@ export const sendJellyfinCastCommand = async (
   // and it re-reads the server info on every message, so they all carry it.
   // It also keeps the last cap it was given until its app closes, so every
   // message states one: left out, the cap of an earlier cast would stay.
-  await target.sendMessage({
-    command,
-    serverAddress: session.api.basePath,
-    accessToken: session.api.accessToken,
-    userId: session.userId,
-    ...(session.receiverName ? { receiverName: session.receiverName } : {}),
-    maxBitrate: session.maxBitrate || RECEIVER_UNCAPPED_BITRATE,
-    options: receiverOptions(command, options),
-  });
+  try {
+    await target.sendMessage(
+      {
+        command,
+        serverAddress: session.api.basePath,
+        accessToken: session.api.accessToken,
+        userId: session.userId,
+        ...(session.receiverName ? { receiverName: session.receiverName } : {}),
+        maxBitrate: session.maxBitrate || RECEIVER_UNCAPPED_BITRATE,
+        options: receiverOptions(command, options),
+      },
+      session.castSessionId,
+    );
+  } catch (error) {
+    // Another session became current after the checks above: nothing went out, as for a stale caller.
+    if ((error as { code?: unknown })?.code === CAST_OTHER_SESSION_ERROR_CODE) {
+      return false;
+    }
+    throw error;
+  }
   return true;
 };
 
@@ -319,7 +336,7 @@ export const sendJellyfinCastCommand = async (
  * fail. jellyfin-web plays the program's channel instead, live, with none of
  * the program page's stream picks, and so does this.
  */
-const toReceiverRequest = (
+export const toReceiverRequest = (
   request: JellyfinCastPlayRequest,
 ): JellyfinCastPlayRequest => {
   const [first] = request.items;
@@ -675,6 +692,7 @@ export const castToJellyfinReceiver = async (
   if (cast !== castCount || movedOn()) return { status: "superseded" };
   const loadSession: JellyfinCastSession = {
     ...ready,
+    castSessionId: client.sessionId,
     maxBitrate: Math.min(
       ready.maxBitrate ?? RECEIVER_UNCAPPED_BITRATE,
       RECEIVER_UNCAPPED_BITRATE,
@@ -703,8 +721,16 @@ export const castToJellyfinReceiver = async (
     // failed first, it still sends, unless a newer cast started since: the
     // cast was asked for.
     let abandoned = false;
+    // A Stop is only for a PlayNow that went out: before that the receiver still plays the earlier cast.
+    let timedOut = false;
+    let sentOut = false;
+    const stopLateLoad = () =>
+      void Promise.resolve()
+        .then(() => client.stop())
+        .catch(() => {});
     let stopWatchingErrors = () => {};
     let statusUpdates: { remove: () => void } | undefined;
+    let sessionEvents: { remove: () => void } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const settle = (finish: () => void) => {
@@ -712,6 +738,7 @@ export const castToJellyfinReceiver = async (
       settled = true;
       clearTimeout(timer);
       statusUpdates?.remove();
+      sessionEvents?.remove();
       stopWatchingErrors();
       if (supersedeCurrentCast === supersede) supersedeCurrentCast = null;
       finish();
@@ -732,7 +759,24 @@ export const castToJellyfinReceiver = async (
     statusUpdates = client.onMediaStatusUpdated((status) => {
       if (isThisLoad(status)) settle(() => resolve({ status: "loaded" }));
     });
-    timer = setTimeout(() => abandon("timed_out"), timeoutMs);
+    // This phone or Stop in the sheet ends the session the load went to: nothing is coming. Android reports an
+    // ended session without its id.
+    sessionEvents = onCastSessionEvent(({ event, sessionId }) => {
+      if (
+        event === "ended" &&
+        (sessionId === null || sessionId === client.sessionId)
+      ) {
+        abandon("superseded");
+      }
+    });
+    // A load that did not start in time may still start later, alongside whatever the caller goes on with: the
+    // receiver stops it, now if it was sent, or once the send in flight is out. The timer goes with the settle, so
+    // this runs only on a load still waiting.
+    timer = setTimeout(() => {
+      timedOut = true;
+      abandon("timed_out");
+      if (sentOut) stopLateLoad();
+    }, timeoutMs);
 
     // Opening the channel can outlast the load: timed out by then, or followed
     // by a newer cast even once settled, it sends nothing.
@@ -742,7 +786,10 @@ export const castToJellyfinReceiver = async (
       () => abandoned || cast !== castCount || movedOn(),
     )
       .then((sent) => {
+        sentOut = sent;
         if (!sent) settle(() => resolve({ status: "superseded" }));
+        // A newer cast by then takes the TV over: the Stop would end that one.
+        else if (timedOut && cast === castCount) stopLateLoad();
       })
       .catch((error) => settle(() => reject(error)));
   });

@@ -3,6 +3,7 @@ import {
   RECEIVER_UNCAPPED_BITRATE,
 } from "@/constants/Cast";
 import type { CastSessionEvent } from "@/modules/mpv-player/src/cast";
+import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import {
   castDoubleDevice,
   createCastDoubleState,
@@ -546,12 +547,13 @@ describe("castToJellyfinReceiver", () => {
     mediaInfo: { customData: { itemId, playSessionId } },
   });
 
-  /** A remote media client whose status updates the test emits. */
+  /** A remote media client whose status updates the test emits, on the double's current session. */
   const makeClient = (current: Status | null = null) => {
     let listener: ((status: Status | null) => void) | undefined;
     return {
       // Bound to the session it was made on, as castClientFor binds one.
-      sessionId: mockCast.session?.id,
+      sessionId: mockCast.session?.id ?? "no-session",
+      stop: jest.fn(async () => {}),
       getMediaStatus: jest.fn(async () => current),
       onMediaStatusUpdated: jest.fn((handler: typeof listener) => {
         listener = handler;
@@ -624,6 +626,34 @@ describe("castToJellyfinReceiver", () => {
 
     expect(await outcome).toEqual({ status: "superseded" });
     expect(lastChannel()?.sent ?? []).toEqual([]);
+  });
+
+  // The JS check passed, then another session became current before the native main queue ran
+  // the send: the native side refuses it, and the load goes nowhere rather than fail.
+  test("a load the native side refuses for another session sends nothing and is superseded", async () => {
+    const client = makeClient();
+    const native = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    ).CastNative;
+    const send = native.sendMessage.getMockImplementation();
+    native.sendMessage.mockImplementationOnce(
+      async (namespace: string, message: string, sessionId?: string) => {
+        setCastSession(mockCast, "session-2");
+        return send(namespace, message, sessionId);
+      },
+    );
+
+    const before = mockCast.sent.length;
+
+    const outcome = castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [movie] },
+      1_000,
+    );
+
+    expect(await outcome).toEqual({ status: "superseded" });
+    expect(mockCast.sent.slice(before)).toEqual([]);
   });
 
   describe("a load settled while the channel opens", () => {
@@ -734,6 +764,88 @@ describe("castToJellyfinReceiver", () => {
       await sent();
 
       expect(playNowIds()).toEqual([]);
+    });
+
+    // Nothing went out, so what the receiver plays is still the earlier cast: a Stop would end it.
+    test("leaves the receiver alone for a cast that timed out unsent", async () => {
+      const client = makeClient();
+      const release = holdChannelOpen();
+      const outcome = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        20,
+      );
+      expect(await outcome).toEqual({ status: "timed_out" });
+
+      release();
+      await sent();
+
+      expect(playNowIds()).toEqual([]);
+      expect(client.stop).not.toHaveBeenCalled();
+    });
+
+    // Past the checks, the send cannot be called back: the item it starts late is stopped once it is out.
+    test("stops a cast that went out after it timed out", async () => {
+      const client = makeClient();
+      const send = jest.mocked(CastNative!.sendMessage);
+      const realSend = send.getMockImplementation();
+      let releaseSend = () => {};
+      const sendHeld = new Promise<void>((resolve) => {
+        releaseSend = resolve;
+      });
+      send.mockImplementationOnce(async (...args) => {
+        await sendHeld;
+        return realSend?.(...args);
+      });
+      const outcome = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        20,
+      );
+      expect(await outcome).toEqual({ status: "timed_out" });
+      expect(client.stop).not.toHaveBeenCalled();
+
+      releaseSend();
+      await sent();
+
+      expect(playNowIds()).toEqual(["item-1"]);
+      expect(client.stop).toHaveBeenCalledTimes(1);
+    });
+
+    // A newer cast to the same TV by the time the late send is out: the Stop would end that one, which the receiver
+    // plays or is about to.
+    test("leaves a newer cast alone when a timed out send goes out late", async () => {
+      const client = makeClient();
+      const send = jest.mocked(CastNative!.sendMessage);
+      const realSend = send.getMockImplementation();
+      let releaseSend = () => {};
+      const sendHeld = new Promise<void>((resolve) => {
+        releaseSend = resolve;
+      });
+      send.mockImplementationOnce(async (...args) => {
+        await sendHeld;
+        return realSend?.(...args);
+      });
+      const outcome = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        20,
+      );
+      expect(await outcome).toEqual({ status: "timed_out" });
+      void castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [{ Id: "item-2", Type: "Movie" }] },
+        1_000,
+      );
+
+      releaseSend();
+      await sent();
+
+      expect(client.stop).not.toHaveBeenCalled();
     });
 
     // The load watches the session it started on: another TV picked while
@@ -871,6 +983,36 @@ describe("castToJellyfinReceiver", () => {
     );
 
     expect(await outcome).toEqual({ status: "timed_out" });
+  });
+
+  // A load that did not start in time may still start later, alongside the phone that went on: it is stopped.
+  test("stops a load that did not start in time", async () => {
+    const client = makeClient();
+    const outcome = castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [movie] },
+      10,
+    );
+
+    expect(await outcome).toEqual({ status: "timed_out" });
+    expect(client.stop).toHaveBeenCalledTimes(1);
+  });
+
+  // This phone or Stop in the sheet ends the session the load went to: nothing is coming, so it stops waiting.
+  test("stops waiting once its Cast session ends", async () => {
+    const client = makeClient();
+    const outcome = castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [movie] },
+      60_000,
+    );
+    await sent();
+
+    emitCastSessionEvent(mockCast, "ended");
+
+    expect(await settledWith(outcome)).toEqual({ status: "superseded" });
   });
 
   /** Holds the next media status read until the test answers it. */

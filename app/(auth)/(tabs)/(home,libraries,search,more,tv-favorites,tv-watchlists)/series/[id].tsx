@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, useWindowDimensions, View } from "react-native";
 import { AddToFavorites } from "@/components/AddToFavorites";
+import { OutputButton } from "@/components/cast/OutputButton";
 import {
   SingleItemDownloadedIcon,
   SingleItemDownloadIcon,
@@ -39,9 +40,6 @@ import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
 
 // Height of the backdrop header, in layout points.
 const HEADER_HEIGHT = 400;
-
-// Cast is off on TV.
-const Chromecast = Platform.isTV ? null : require("@/components/Chromecast");
 
 const page: React.FC = () => {
   const navigation = useNavigation();
@@ -170,7 +168,7 @@ const page: React.FC = () => {
       headerRight: () =>
         item ? (
           <HeaderButtonGroup>
-            {Chromecast && <Chromecast.Chromecast />}
+            {!Platform.isTV && <OutputButton offline={isOffline} />}
             {shuffleButton}
             <ItemActions item={item} variant='header' />
             {!isLoading && allEpisodes && allEpisodes.length > 0 && (
