@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import {
   type CastDevice,
   type CastMediaStatus,
@@ -18,6 +18,7 @@ import {
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { JellyfinCastSwitchCarry } from "./JellyfinCastSwitchCarry";
 
@@ -89,7 +90,16 @@ const holdFilm = () => {
 
 let now = 1_000_000;
 
+// The app in the foreground unless a spec sends it away.
+const appStateNow = Object.getOwnPropertyDescriptor(AppState, "currentState");
+const setAppState = (state: string) =>
+  Object.defineProperty(AppState, "currentState", {
+    configurable: true,
+    value: state,
+  });
+
 beforeEach(() => {
+  setAppState("active");
   mockCast = createCastDoubleState();
   mockCast.mediaStatus = status("playing");
   mockCast.remoteTarget = castDoubleTarget("connected");
@@ -115,6 +125,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+  if (appStateNow) Object.defineProperty(AppState, "currentState", appStateNow);
 });
 
 const start = async () => {
@@ -213,6 +224,64 @@ test.each([
     expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
   },
 );
+
+// On Android the Cast remote is an activity of its own, which pauses the app's: an alert asked for then is lost
+// (android-alert-lost-while-paused). The way back is said once the app is back, if it is still on.
+describe("a way back while the app is away", () => {
+  beforeEach(() => {
+    stubReactNative({ OS: "android" });
+    setAppState("background");
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  });
+
+  // The next TV given up after its bound, the TV left is asked again.
+  const failChange = async () => {
+    await start();
+    await change({
+      answer: () => {
+        now += 30_000;
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          error: "The receiver never answered the connection",
+          failedTarget: castDoubleTarget("connecting", NEXT_TV).target,
+        });
+      },
+    });
+    expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+  };
+  const comeBack = () =>
+    act(async () => {
+      setAppState("active");
+      emitAppState("active");
+    });
+
+  test("is said once the app is back", async () => {
+    await failChange();
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await comeBack();
+
+    expect(jest.mocked(Alert.alert).mock.calls).toEqual([
+      ["cast.output.switch_failed_going_back"],
+    ]);
+  });
+
+  test("that failed meanwhile is not said", async () => {
+    await failChange();
+    await act(async () => {
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        error: "The receiver never answered the connection",
+        failedTarget: castDoubleTarget("connecting").target,
+      });
+    });
+
+    await comeBack();
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+});
 
 // T4a (bench 7, 03/12): the Change took, then the next TV's app closed 3 s after the tap, before the film played there.
 // The app goes back to the TV left, and the film with it, from where it was, whichever of the end and the target

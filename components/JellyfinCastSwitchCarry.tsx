@@ -1,12 +1,13 @@
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { SWITCH_CARRY_WAIT_MS, SWITCH_LOAD_WINDOW_MS } from "@/constants/Cast";
 import {
   CastMediaPlayerState,
   onCastSessionEvent,
   onRemoteTargetChanged,
+  type RemoteTarget,
   type RemoteTargetState,
   remoteTarget,
   useCastDevice,
@@ -29,6 +30,7 @@ import {
 } from "@/utils/cast/switchBack";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { writeErrorLog } from "@/utils/log";
+import { onAppForeground } from "@/utils/onAppForeground";
 import { msToTicks } from "@/utils/time";
 
 interface PlayingVideo {
@@ -103,19 +105,36 @@ export function JellyfinCastSwitchCarry() {
       : null;
   }, [mediaStatus]);
 
-  // A Change the next TV never takes goes back to the TV left, with the carries below.
-  useEffect(
-    () =>
-      watchSwitchBack({
-        tell: (tv) =>
-          Alert.alert(
-            tRef.current("cast.output.switch_failed_going_back", {
-              name: tv.name,
-            }),
-          ),
-      }),
-    [],
-  );
+  // A Change the next TV never takes goes back to the TV left, with the carries below. On Android the Cast remote is
+  // an activity of its own, which pauses the app's: an alert asked for then is lost (android-alert-lost-while-paused).
+  // It waits for the app, and is said then only if that way back is still on.
+  useEffect(() => {
+    const say = (tv: RemoteTarget) =>
+      Alert.alert(
+        tRef.current("cast.output.switch_failed_going_back", {
+          name: tv.name,
+        }),
+      );
+    let waiting: {
+      tv: RemoteTarget;
+      wayBack: ReturnType<typeof currentSwitchBack>;
+    } | null = null;
+    const stopWatching = watchSwitchBack({
+      tell: (tv) => {
+        if (AppState.currentState === "active") say(tv);
+        else waiting = { tv, wayBack: currentSwitchBack() };
+      },
+    });
+    const stopWaiting = onAppForeground(() => {
+      const told = waiting;
+      waiting = null;
+      if (told?.wayBack && currentSwitchBack() === told.wayBack) say(told.tv);
+    });
+    return () => {
+      stopWatching();
+      stopWaiting();
+    };
+  }, []);
 
   useEffect(() => {
     if (!hasApi || !userId) return;
