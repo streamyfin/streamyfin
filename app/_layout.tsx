@@ -56,6 +56,9 @@ const Notifications = !Platform.isTV ? require("expo-notifications") : null;
 const JellyfinCastStopReporter = Platform.isTV
   ? null
   : require("@/components/JellyfinCastStopReporter").JellyfinCastStopReporter;
+const CastReceiverChannelSync = Platform.isTV
+  ? null
+  : require("@/components/CastReceiverChannelSync").CastReceiverChannelSync;
 const JellyfinCastSwitchCarry = Platform.isTV
   ? null
   : require("@/components/JellyfinCastSwitchCarry").JellyfinCastSwitchCarry;
@@ -360,6 +363,9 @@ function Layout() {
                                       />
                                       {JellyfinCastStopReporter && (
                                         <JellyfinCastStopReporter />
+                                      )}
+                                      {CastReceiverChannelSync && (
+                                        <CastReceiverChannelSync />
                                       )}
                                       {JellyfinCastSwitchCarry && (
                                         <JellyfinCastSwitchCarry />

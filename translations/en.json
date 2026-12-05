@@ -1307,7 +1307,7 @@
       "remote": "Remote",
       "disconnect": "Disconnect",
       "device_gone": "This device is no longer on the network",
-      "receiver_unavailable": "The Jellyfin receiver could not start on this device",
+      "receiver_unavailable": "The Streamyfin receiver could not start on this device",
       "network": "The connection to this device was lost",
       "failed": "The connection failed",
       "airplay": "AirPlay…",

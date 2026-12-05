@@ -99,9 +99,10 @@ const followLoad = async (
 
 /**
  * Sends an item to the connected receiver at a position, as the item page's Play does and the player's hand-off.
- * The official Jellyfin receiver negotiates playback on its own: it is handed the item and the chosen streams and
- * runs PlaybackInfo itself, which opens a real Jellyfin session. Nothing is sent once `isStale` says the caller moved
- * on, nor for a Cast session other than the one read here. Alerts and the expanded controls are the caller's.
+ * The Streamyfin receiver, like the Jellyfin one it forks, negotiates playback on its own: it is handed the item and
+ * the chosen streams and runs PlaybackInfo itself, which opens a real Jellyfin session. Nothing is sent once `isStale`
+ * says the caller moved on, nor for a Cast session other than the one read here. Alerts and the expanded controls are
+ * the caller's.
  */
 export const sendToReceiver = async (
   deps: SendDeps,

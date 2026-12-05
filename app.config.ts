@@ -47,16 +47,17 @@ const buildMeta = {
   builtAt: new Date().toISOString(),
 };
 
-// The Cast receivers, named here and nowhere else: the plugin writes them at
-// prebuild and the native module picks one at launch. A build follows
-// defaultChannel until the user picks a channel. Both channels are Jellyfin's
-// own receiver for now: unlike the default Google receiver it authenticates
+// Streamyfin's two Cast receivers, stable and beta. The app names them here
+// and nowhere else (a test holds the bench's default to the stable one): the
+// plugin writes them at prebuild and the native module picks one at launch.
+// A build follows defaultChannel until the user picks a channel in the
+// settings. Unlike the default Google receiver, ours authenticates
 // against the server and reports playback, so a cast shows up in the
 // dashboard and in the user's watch history.
 const CAST_RECEIVER: WithCastOptions = {
-  stableAppId: "F007D354",
-  betaAppId: "F007D354",
-  defaultChannel: "stable",
+  stableAppId: "49156D1F",
+  betaAppId: "9CB405C7",
+  defaultChannel: "beta",
 };
 
 export default ({ config }: ConfigContext): ExpoConfig => {

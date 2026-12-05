@@ -36,7 +36,7 @@ server log, the session the server records, the receiver on the TV.
   `--syncplay` to the bench to hand the flow its sign-in, and remove it with `bun run e2e:down`.
 - **Tier 2, real devices.** Driven from a developer machine against the test server:
   Chromecast, Google TV, Apple TV, phones and tablets. The Python sender talks to the
-  Jellyfin receiver directly, so the receiver and the server can be tested without the
+  Streamyfin receiver directly, so the receiver and the server can be tested without the
   app, and the sessions observer reads what the server recorded.
 
 ## Maestro flows
@@ -130,10 +130,10 @@ later command states it again, since the receiver applies the cap of each messag
 after it. A later command given `--max-bitrate` changes it for the rest of the session. A
 session whose cap is unknown, one the bench did not start or one kept with no cap on record,
 needs `--max-bitrate` on every command but `stop` and `status`. Only `play-now` starts the
-receiver; the other actions leave whatever the TV shows alone. Both tools drive the official
-receiver, `F007D354`, unless `--app-id` names another Cast receiver app, eight hexadecimal
-digits given before the sender's action: a receiver build under test, on a device registered
-for it.
+receiver; the other actions leave whatever the TV shows alone. Both tools drive the Streamyfin
+stable receiver (`RECEIVER_APP_ID` in `bench/sender.py`) unless `--app-id` names another Cast
+receiver app, eight hexadecimal digits given before the sender's action: a receiver build under
+test, on a device registered for it.
 
 ## Where results go
 

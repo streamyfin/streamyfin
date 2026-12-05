@@ -1,8 +1,9 @@
-"""Cast sender for the Jellyfin receiver, without the app.
+"""Cast sender for the Streamyfin receiver, without the app.
 
-Talks to the receiver, the official one (`F007D354`) unless `--app-id` names another, over its
-command channel exactly as the app does, so the receiver and the server can be tested on their
-own, and every message is replayed against the shared vectors in e2e/fixtures/receiver-protocol.
+Talks to the receiver, the Streamyfin stable receiver (`RECEIVER_APP_ID`) unless `--app-id` names
+another, over its command channel exactly as the app does, so the receiver and the server can be
+tested on their own, and every message is replayed against the shared vectors in
+e2e/fixtures/receiver-protocol.
 pychromecast is imported lazily: the pure parts (message building, names, bus parsing, waiting)
 work without it.
 """
@@ -29,7 +30,7 @@ try:
 except ImportError:  # Windows has no flock: there the token store goes unlocked.
     fcntl = None
 
-RECEIVER_APP_ID = "F007D354"
+RECEIVER_APP_ID = "49156D1F"
 # What the Cast console hands out for an application: eight hexadecimal digits.
 APP_ID_PATTERN = re.compile(r"[0-9A-Fa-f]{8}")
 RECEIVER_NAMESPACE = "urn:x-cast:com.connectsdk"
@@ -671,7 +672,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target", required=True, help="Cast target name from the bench configuration")
     parser.add_argument("--keep", help="Copy the report to the keep directory under this subject")
     parser.add_argument(
-        "--app-id", type=parse_app_id, default=RECEIVER_APP_ID, help=f"Cast receiver app to drive, eight hexadecimal digits; {RECEIVER_APP_ID}, the official one, by default"
+        "--app-id", type=parse_app_id, default=RECEIVER_APP_ID, help=f"Cast receiver app to drive, eight hexadecimal digits; {RECEIVER_APP_ID}, the Streamyfin stable receiver, by default"
     )
     sub = parser.add_subparsers(dest="action", required=True)
     play = sub.add_parser("play-now")

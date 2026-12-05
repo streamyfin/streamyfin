@@ -94,8 +94,9 @@ data class ReceiverCustomData(
 )
 
 /**
- * The Jellyfin receiver's protocol (F007D354, receiver 1.3.2), as utils/cast/jellyfinReceiver.ts
- * speaks it: both replay e2e/fixtures/receiver-protocol, so they cannot drift apart.
+ * The Streamyfin receiver's protocol, kept from the Jellyfin receiver 1.3.2 it forks, as
+ * utils/cast/jellyfinReceiver.ts speaks it: both replay e2e/fixtures/receiver-protocol, so they
+ * cannot drift apart.
  */
 object ReceiverProtocol {
     const val NAMESPACE = "urn:x-cast:com.connectsdk"

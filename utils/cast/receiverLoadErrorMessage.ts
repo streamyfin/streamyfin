@@ -4,7 +4,7 @@ import type {
   ReceiverLoadOutcome,
 } from "@/utils/cast/jellyfinReceiver";
 
-/** User-facing text for a load error the Jellyfin receiver sent back. */
+/** User-facing text for a load error the receiver sent back. */
 export const receiverLoadErrorMessage = (
   t: TFunction,
   error: ReceiverLoadError,

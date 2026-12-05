@@ -251,7 +251,7 @@ test.each([
   },
 );
 
-/** The receiver's status for an item it loaded, as the Jellyfin receiver names it in its custom data. */
+/** The receiver's status for an item it loaded, as the receiver names it in its custom data. */
 const receiverPlays = (itemId: string, playerState = "playing") => ({
   playerState,
   mediaInfo: {

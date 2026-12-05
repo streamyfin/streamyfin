@@ -1,5 +1,5 @@
 """Doubles for the tests that run a bench tool's main(): a Jellyfin server that hands out tokens
-and a Cast device running the Jellyfin receiver. Nothing here reaches a network."""
+and a Cast device running the Streamyfin receiver. Nothing here reaches a network."""
 
 from __future__ import annotations
 
@@ -16,10 +16,9 @@ from pathlib import Path
 from unittest import mock
 
 from bench.jellyfin import AuthSession, JellyfinHttpError
-from bench.sender import BusMessage
+from bench.sender import RECEIVER_APP_ID, BusMessage
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
-RECEIVER_APP_ID = "F007D354"
 OTHER_APP_ID = "233637DE"
 
 # The tools wait between status requests; the doubles answer at once.
@@ -91,7 +90,7 @@ class FakeStatus:
 
 
 class FakeReceiver:
-    """A Cast device, its media status and the Jellyfin receiver's channel in one object, since the
+    """A Cast device, its media status and the Streamyfin receiver's channel in one object, since the
     sender reaches all three through the cast. Like the receiver, it plays what it is sent under a
     new play session, buffering first, keeps the token of the last message, and answers Identify
     with a playbackstop of its play session while it plays or pauses."""
@@ -111,7 +110,7 @@ class FakeReceiver:
 
     @property
     def app_display_name(self) -> str:
-        return "Jellyfin" if self.app_id == RECEIVER_APP_ID else "Other app"
+        return "Streamyfin" if self.app_id == RECEIVER_APP_ID else "Other app"
 
     @property
     def token(self) -> str | None:

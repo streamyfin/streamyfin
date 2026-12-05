@@ -18,11 +18,12 @@ import {
 } from "@/modules/mpv-player/src/cast";
 
 /**
- * The official Jellyfin receiver (F007D354) speaks its own protocol over this
- * channel instead of taking a plain media URL: we hand it the server address, a
- * token and the item ids, and it runs the PlaybackInfo negotiation itself. That
- * is also why it shows up in the Jellyfin dashboard — the receiver opens a real
- * session and reports progress, which the default Google receiver never does.
+ * The Streamyfin receiver, a fork of the Jellyfin one that keeps its protocol,
+ * speaks that protocol over this channel instead of taking a plain media URL:
+ * we hand it the server address, a token and the item ids, and it runs the
+ * PlaybackInfo negotiation itself. That is also why it shows up in the Jellyfin
+ * dashboard: the receiver opens a real session and reports progress, which the
+ * default Google receiver never does.
  */
 export const JELLYFIN_CAST_NAMESPACE = "urn:x-cast:com.connectsdk";
 

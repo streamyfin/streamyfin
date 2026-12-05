@@ -80,9 +80,10 @@ struct ReceiverCustomData {
   var liveStreamId: String? = nil
 }
 
-/// The Jellyfin receiver's protocol (F007D354, receiver 1.3.2), as utils/cast/jellyfinReceiver.ts
-/// speaks it: both replay e2e/fixtures/receiver-protocol, so they cannot drift apart. No SDK import
-/// and no platform guard, so scripts/ios/test-receiver-protocol.sh compiles it alone.
+/// The Streamyfin receiver's protocol, kept from the Jellyfin receiver 1.3.2 it forks, as
+/// utils/cast/jellyfinReceiver.ts speaks it: both replay e2e/fixtures/receiver-protocol, so they
+/// cannot drift apart. No SDK import and no platform guard, so scripts/ios/test-receiver-protocol.sh
+/// compiles it alone.
 enum ReceiverProtocol {
   static let namespace = "urn:x-cast:com.connectsdk"
   static let fallbackName = "Chromecast"

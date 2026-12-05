@@ -108,7 +108,7 @@ export interface CastMediaInfo {
   /** What the receiver put on its media: item id, play session, play method. */
   customData: Record<string, unknown> | null;
   metadata: CastMediaMetadata | null;
-  /** The ids of the media's text tracks; the Jellyfin receiver names each by its subtitle stream index. */
+  /** The ids of the media's text tracks; the receiver names each by its subtitle stream index. */
   textTrackIds?: number[];
 }
 

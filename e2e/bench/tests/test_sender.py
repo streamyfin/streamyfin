@@ -371,8 +371,8 @@ class BusCollectorTests(unittest.TestCase):
 
 class AppIdTests(unittest.TestCase):
     def test_an_app_id_is_eight_hex_digits_in_upper_case(self):
-        self.assertEqual(sender.parse_app_id("f007d354"), "F007D354")
-        for bad in ("", "F007D35", "F007D3544", "G007D354", "F007 D354"):
+        self.assertEqual(sender.parse_app_id("c0ffee42"), "C0FFEE42")
+        for bad in ("", "C0FFEE4", "C0FFEE420", "G0FFEE42", "C0FF EE42"):
             with self.subTest(bad=bad), self.assertRaises(argparse.ArgumentTypeError):
                 sender.parse_app_id(bad)
 
@@ -1107,7 +1107,7 @@ class SenderMainTests(unittest.TestCase):
         with bench_run(server, receiver):
             sender_main("play-now", "--item", "V01", "--watch", "0")
             self.assertEqual(sender_main("--app-id", OTHER_APP_ID, "status"), 0)
-        # The official receiver still plays with it.
+        # The default receiver still plays with it.
         self.assertEqual(server.live, ["tok1"])
         self.assertEqual(receiver.app_id, RECEIVER_APP_ID)
 

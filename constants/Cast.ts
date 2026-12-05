@@ -1,7 +1,8 @@
 /**
- * Jellyfin session client name of the official Cast receiver (F007D354). The
- * server keys a session on client + device + user, so a stop reported on the
- * receiver's behalf has to use this exact name.
+ * Jellyfin session client name the Streamyfin Cast receiver reports, kept
+ * from the Jellyfin receiver it forks. The server keys a session on client +
+ * device + user, so a stop reported on the receiver's behalf has to use this
+ * exact name.
  */
 export const JELLYFIN_RECEIVER_CLIENT = "Chromecast";
 
