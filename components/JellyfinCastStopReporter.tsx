@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef } from "react";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import {
   currentCastSession,
+  onCastMediaStatusChanged,
   onCastSessionEvent,
   remoteTarget,
   useCastDevice,
   useCastMediaStatus,
 } from "@/modules/mpv-player/src/cast";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { finishedCastItemStep } from "@/utils/cast/finishedCastItem";
 import {
   receiverNameFor,
   toReceiverDeviceName,
@@ -86,6 +88,11 @@ export function JellyfinCastStopReporter() {
     }
   }, []);
 
+  // The check started when the receiver finished an item, and the playback it checks.
+  const finishedCheck = useRef<{ key?: string; controller?: AbortController }>(
+    {},
+  );
+
   // A pending report belongs to the server and account it started with.
   useEffect(
     () => () => cancelPendingReport(),
@@ -101,6 +108,70 @@ export function JellyfinCastStopReporter() {
           refreshError,
         );
       });
+
+    // Reports the stop the receiver may have lost for the last item seen on it, once the server still plays it.
+    const reportReceiverStop = (last: LastCast, receiverClosed: boolean) => {
+      if (!api?.accessToken || !user?.Id || !last.deviceName || !last.itemId) {
+        return;
+      }
+      const controller = new AbortController();
+      const pending = { controller, deviceId: last.deviceId };
+      pendingReports.current.add(pending);
+
+      const reported = reportOrphanedReceiverStop({
+        api,
+        userId: user.Id,
+        deviceName: last.deviceName,
+        receiverClosed,
+        itemId: last.itemId,
+        playSessionId: last.playSessionId,
+        signal: controller.signal,
+        // A Play on a page during the check that follows would send the resume point from before the cast.
+        onFirstCheck: readResumePointsAgain,
+      })
+        .then((stopped) => {
+          if (stopped) {
+            writeInfoLog(
+              `Cast: reported the stop the receiver "${last.deviceName}" could not`,
+            );
+          }
+          return stopped;
+        })
+        .catch((reportError) => {
+          logAndCaptureError(
+            "Cast: reporting the receiver stop failed",
+            reportError,
+          );
+          return false;
+        })
+        .finally(() => pendingReports.current.delete(pending));
+      return { controller, reported };
+    };
+
+    // The receiver's own stop of its last item does not reach the server (see finishedCastItemStep): the phone
+    // checks for it while the session goes on, the end of the session cancelling that check for its own.
+    const statusSubscription = onCastMediaStatusChanged((status) => {
+      const step = finishedCastItemStep(
+        status,
+        lastCast.current,
+        finishedCheck.current.key,
+      );
+      if (step.action === "none") return;
+      finishedCheck.current.controller?.abort();
+      finishedCheck.current = {};
+      if (step.action === "cancel") return;
+
+      const last = { ...lastCast.current };
+      const check = reportReceiverStop(last, false);
+      if (!check) return;
+      writeInfoLog(
+        `Cast: "${last.deviceName}" finished its item, checking the server took its stop`,
+      );
+      finishedCheck.current = { key: step.key, controller: check.controller };
+      void check.reported.then((stopped) => {
+        if (stopped) readResumePointsAgain();
+      });
+    });
 
     const subscription = onCastSessionEvent(({ event, error, withoutStop }) => {
       // A new cast on the same TV must not be stopped by a check left over from
@@ -123,10 +194,6 @@ export function JellyfinCastStopReporter() {
       // Only this TV's: the check of a TV left before it goes on.
       cancelPendingReport(last.deviceId);
 
-      if (!api?.accessToken || !user?.Id || !last.deviceName || !last.itemId) {
-        return;
-      }
-
       // A switch stops the receiver app of the TV it leaves, though that end
       // comes with an error (2155 on Android): once the target is another TV,
       // the TV left is closed. Its report then needs no wait, nor the timers
@@ -140,45 +207,20 @@ export function JellyfinCastStopReporter() {
         target.target?.kind === "cast" &&
         target.target.id !== last.deviceId;
 
-      const controller = new AbortController();
-      const pending = { controller, deviceId: last.deviceId };
-      pendingReports.current.add(pending);
-
-      reportOrphanedReceiverStop({
-        api,
-        userId: user.Id,
-        deviceName: last.deviceName,
+      void reportReceiverStop(
+        last,
         // The module leaves `error` out for a stop, which closes the receiver
         // app, and for a disconnect without stop, which closes it only when
         // this session launched it: that one and any error may leave the TV
         // playing, so the report first checks that the receiver went quiet.
-        receiverClosed: (!error && !withoutStop) || leftForAnother,
-        itemId: last.itemId,
-        playSessionId: last.playSessionId,
-        signal: controller.signal,
-        // A Play on a page during the check that follows would send the resume point from before the cast.
-        onFirstCheck: readResumePointsAgain,
-      })
-        .then((reported) => {
-          if (reported) {
-            writeInfoLog(
-              `Cast: reported the stop the receiver "${last.deviceName}" could not`,
-            );
-          }
-        })
-        .catch((reportError) => {
-          logAndCaptureError(
-            "Cast: reporting the receiver stop failed",
-            reportError,
-          );
-        })
-        .finally(() => {
-          pendingReports.current.delete(pending);
-          readResumePointsAgain();
-        });
+        (!error && !withoutStop) || leftForAnother,
+      )?.reported.then(() => readResumePointsAgain());
     });
 
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      statusSubscription.remove();
+    };
   }, [api, user, cancelPendingReport]);
 
   return null;

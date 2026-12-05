@@ -1,9 +1,11 @@
 import { act, render } from "@testing-library/react-native";
+import type { CastMediaStatus } from "@/modules/mpv-player/src/cast";
 import {
   type CastDoubleState,
   castDoubleDevice,
   castDoubleTarget,
   createCastDoubleState,
+  emitCastEvent,
   emitCastSessionEvent,
   setCastSession,
 } from "@/test-utils/cast";
@@ -332,3 +334,102 @@ test("the end of the next TV keeps the check of the TV left", async () => {
   expect(mockReport).toHaveBeenCalledTimes(1);
   expect(pendingSignal(0).aborted).toBe(false);
 });
+
+// The receiver ends the last item of a cast (a queue's or a lone film's) without the server taking its stop: it
+// empties its record of the item first. The session stayed "playing" 5 min 17 s, until the TV closed the receiver
+// (K1, bench, 03/12). Once the last item finished, the receiver drops its media session, so an empty status follows.
+const finishedStatus = (
+  playerState: CastMediaStatus["playerState"],
+  idleReason: CastMediaStatus["idleReason"] = "none",
+): CastMediaStatus => ({
+  ...(mockCast.mediaStatus as CastMediaStatus),
+  playerState,
+  idleReason,
+  mediaInfo: null,
+});
+
+const finishItem = () => {
+  emitCastEvent(mockCast, "onMediaStatusChanged", {
+    status: finishedStatus("idle", "finished"),
+  });
+  emitCastEvent(mockCast, "onMediaStatusChanged", { status: null });
+};
+
+test("checks the server once the receiver finished its last item", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => finishItem());
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+  expect(mockReport.mock.calls[0][0]).toMatchObject({
+    deviceName: "Living Room TV",
+    receiverClosed: false,
+    itemId: "item-1",
+    playSessionId: "ps-1",
+  });
+  expect(pendingSignal(0).aborted).toBe(false);
+});
+
+// The receiver sends its status again on a volume change.
+test("checks the end of a playback once", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => finishItem());
+  await act(async () => finishItem());
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+});
+
+// The next item of a queue, or the episode the player starts after its countdown, loads on the same receiver.
+test("a playback starting again on the receiver cancels the check", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+  await act(async () => finishItem());
+
+  await act(async () => {
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: finishedStatus("playing"),
+    });
+  });
+
+  expect(pendingSignal(0).aborted).toBe(true);
+});
+
+test("the end of the cast session takes over the check", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+  await act(async () => finishItem());
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+
+  expect(pendingSignal(0).aborted).toBe(true);
+  expect(mockReport).toHaveBeenCalledTimes(2);
+  expect(mockReport.mock.calls[1][0]).toMatchObject({
+    receiverClosed: true,
+    itemId: "item-1",
+  });
+});
+
+test.each([
+  ["reported", true, 1],
+  ["found nothing to report", false, 0],
+])(
+  "the pages read the resume point again when the check %s",
+  async (_name, reported, reads) => {
+    mockReport.mockImplementation(async () => reported);
+    await render(<JellyfinCastStopReporter />);
+    await act(async () => {});
+
+    await act(async () => finishItem());
+
+    expect(mockRefreshProgress).toHaveBeenCalledTimes(reads);
+  },
+);
