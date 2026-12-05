@@ -167,6 +167,14 @@ describe("a playback error on a stream", () => {
     expect(mockHooks.play).toHaveBeenCalledTimes(1);
   });
 
+  // iOS reports a FailedToPlayToEnd twice (react-native-track-player 4.1.1),
+  // so both errors are read before either has played.
+  test("plays again once for two errors of the same failure", async () => {
+    await Promise.all([failPlayback(), failPlayback()]);
+
+    expect(mockHooks.play).toHaveBeenCalledTimes(1);
+  });
+
   // The end of a cast reloads the same track each time.
   test("plays again once per load of the track", async () => {
     await failPlayback();
