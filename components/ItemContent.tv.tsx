@@ -49,8 +49,8 @@ import {
   TVRefreshButton,
   TVSeriesNavigation,
   TVTechnicalDetails,
-  TVTrailerButton,
 } from "@/components/tv";
+import { TVTrailerButton } from "@/components/tv/TVTrailerButton";
 import { useTVCast } from "@/components/tv/useTVCast";
 import type { Track } from "@/components/video-player/controls/types";
 import { LOGO_HEIGHT } from "@/constants/Images";

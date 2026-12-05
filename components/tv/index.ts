@@ -68,8 +68,7 @@ export { TVThemeMusicIndicator } from "./TVThemeMusicIndicator";
 // Subtitle sheet components
 export type { TVTrackCardProps } from "./TVTrackCard";
 export { TVTrackCard } from "./TVTrackCard";
-export type { TVTrailerButtonProps } from "./TVTrailerButton";
-export { TVTrailerButton } from "./TVTrailerButton";
+// Not TVTrailerButton: it loads the player's native module into every importer of this file.
 // User switching
 export type { TVUserCardProps } from "./TVUserCard";
 export { TVUserCard } from "./TVUserCard";
