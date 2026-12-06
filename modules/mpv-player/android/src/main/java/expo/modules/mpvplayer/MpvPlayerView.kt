@@ -431,10 +431,11 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
      * MediaCodec hardware decoder) and drops the per-instance mpv handle.
      *
      * NOTE: this does NOT call `LibMPV.destroy()`. libmpv 1.0's
-     * nativeDestroy has an internal use-after-free on the JNI global ref
-     * path, so the native mpv handle is intentionally left for the JVM GC
-     * / native finalizer rather than torn down synchronously. See
-     * [MPVLib] class doc for the full rationale.
+     * nativeDestroy had an internal use-after-free on the JNI global ref
+     * path (1.1.0 only made destroy() idempotent), so the native mpv handle
+     * is intentionally left in place, allocated until the process exits,
+     * rather than torn down synchronously. See [MPVLib] class doc for the
+     * full rationale.
      *
      * Call this BEFORE navigating away from the player screen. A replacement
      * renderer can mount immediately, but ownership keeps it queued until this

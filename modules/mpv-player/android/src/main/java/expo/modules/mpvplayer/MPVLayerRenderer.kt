@@ -5,6 +5,7 @@ import android.content.res.AssetManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import android.view.Surface
@@ -71,6 +72,11 @@ class MPVLayerRenderer(
         private val surfaceSizeExecutor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "mpv-surface-size").apply { isDaemon = true }
         }
+
+        // One writer for the CA file, off the main thread; see start().
+        private val caFileExecutor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "mpv-ca-file").apply { isDaemon = true }
+        }
     }
 
     private fun isTvDevice(): Boolean {
@@ -113,12 +119,14 @@ class MPVLayerRenderer(
     @Volatile private var pendingOwnershipToken: Any? = null
     @Volatile private var activeOwnershipToken: Any? = null
 
-    // This renderer's own mpv handle. Per-instance (not singleton) — each
+    // This renderer's own mpv handle. Per-instance (not singleton): each
     // player screen gets a fresh mpv handle and drops the reference on stop.
     // We intentionally do NOT call a destroy() equivalent: libmpv 1.0's
-    // nativeDestroy has an internal use-after-free we can't fix from Kotlin,
-    // so we mirror Findroid and let the JVM GC + native finalization path
-    // reclaim resources. Only one player is alive at a time in this app.
+    // nativeDestroy had an internal use-after-free we can't fix from Kotlin,
+    // and 1.1.0 only made destroy() idempotent. The native side keeps a global
+    // reference to the handle until destroy(), so it is never collected and
+    // stays allocated until the process exits. Only one player is alive at a
+    // time in this app.
     @Volatile private var mpv: MPVLib? = null
 
     /** Retained across mpv re-creation; see setMute. */
@@ -220,25 +228,37 @@ class MPVLayerRenderer(
         pendingOwnershipToken = ownershipToken
 
         MpvOwnership.claim(mpvOwner, ownershipToken) {
-            val startAction = Runnable {
-                if (pendingOwnershipToken !== ownershipToken) {
-                    MpvOwnership.release(ownershipToken)
-                    return@Runnable
+            // Reading the CA store parses every certificate, so it runs off
+            // the main thread, and before mpv exists: no https open beats it.
+            caFileExecutor.execute {
+                MpvTrustAnchors.exportThen({
+                    val startedAt = SystemClock.elapsedRealtime()
+                    MpvTrustAnchors.write(
+                        context.noBackupFilesDir,
+                        MpvTrustAnchors::androidCertificates,
+                    ) { Log.w(TAG, it) }.also { file ->
+                        val state = if (file != null) "ready" else "missing"
+                        Log.i(TAG, "CA file for mpv $state in ${SystemClock.elapsedRealtime() - startedAt} ms")
+                    }
+                }) { caFile ->
+                    val startAction = Runnable {
+                        if (pendingOwnershipToken !== ownershipToken) {
+                            MpvOwnership.release(ownershipToken)
+                            return@Runnable
+                        }
+                        pendingOwnershipToken = null
+                        activeOwnershipToken = ownershipToken
+                        startOwned(mpvOwner, caFile?.path, onStarted)
+                    }
+                    mainHandler.post(startAction)
                 }
-                pendingOwnershipToken = null
-                activeOwnershipToken = ownershipToken
-                startOwned(mpvOwner, onStarted)
-            }
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                startAction.run()
-            } else {
-                mainHandler.post(startAction)
             }
         }
     }
 
     private fun startOwned(
         owner: MpvOwnership.Owner,
+        caFile: String?,
         onStarted: () -> Unit,
     ) {
         try {
@@ -273,6 +293,8 @@ class MPVLayerRenderer(
 
             mpv?.setOptionString("config", "yes")
             mpv?.setOptionString("config-dir", mpvDir.path)
+
+            applyMpvTlsOptions(caFile, mpv::setOptionString) { Log.w(TAG, it) }
             
             // Configure mpv options before initialization (based on Findroid)
             mpv?.setOptionString("vo", voDriver)
@@ -1470,7 +1492,7 @@ class MPVLayerRenderer(
                 }
             }
             MPVLib.MPV_EVENT_END_FILE -> {
-                Log.i(TAG, "Playback ended (MPV_EVENT_END_FILE)")
+                Log.i(TAG, "File ended, stopped or failed (MPV_EVENT_END_FILE)")
                 val eof = mpv?.getPropertyBoolean("eof-reached") ?: false
                 if (eof) {
                     notifyPlaybackEnd()
