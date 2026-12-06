@@ -357,6 +357,7 @@ export const GestureOverlay = ({
         />
       ) : (
         <Pressable
+          testID='player-gesture-surface'
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
