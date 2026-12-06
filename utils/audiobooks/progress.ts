@@ -1,3 +1,4 @@
+import { AUDIOBOOK_SERVER_AHEAD_MARGIN_MS } from "@/constants/Audiobooks";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import {
   bookDuration,
@@ -108,6 +109,15 @@ export const serverResumePoint = (book: Audiobook): ResumePoint => {
 };
 
 /**
+ * Whether the server's point is another device's, written after this device
+ * saved its own: its own report lands a moment after the save, so the server
+ * has to be ahead by more than that.
+ */
+export const isServerAhead = (server: ResumePoint, local: LocalBookProgress) =>
+  server.at !== null &&
+  server.at > local.updatedAt + AUDIOBOOK_SERVER_AHEAD_MARGIN_MS;
+
+/**
  * Where to go on: the newer of the server's point and this device's. The
  * device can be ahead after listening offline, the server after listening on
  * another device.
@@ -118,7 +128,7 @@ export const resolveResumePoint = (
 ): ResumePoint => {
   const server = serverResumePoint(book);
   if (!local || local.bookId !== book.id) return server;
-  if (server.at !== null && server.at > local.updatedAt) return server;
+  if (isServerAhead(server, local)) return server;
   const lastPart = Math.max(book.parts.length - 1, 0);
   return {
     partIndex: Math.min(Math.max(local.partIndex, 0), lastPart),

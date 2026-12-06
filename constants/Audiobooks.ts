@@ -77,6 +77,19 @@ export const AUDIOBOOK_PART_END_MARGIN_SECONDS = 5;
 export const AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS = 5_000;
 
 /**
+ * How far ahead of this device's save the server's point has to be to count
+ * as another device's, in ms: this device's own report reaches the server a
+ * moment after its save, and the two clocks are not quite the same.
+ */
+export const AUDIOBOOK_SERVER_AHEAD_MARGIN_MS = 60_000;
+
+/**
+ * How long resuming a paused book waits for the server's point before it goes
+ * on from this device's, in ms.
+ */
+export const AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS = 2_000;
+
+/**
  * How many positions of one book a sync of the ones saved offline sends: the
  * first, then those saved while it was on its way. What is left waits for
  * the next sync.

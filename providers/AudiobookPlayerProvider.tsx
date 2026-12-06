@@ -25,6 +25,7 @@ import {
   AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
   AUDIOBOOK_PART_END_MARGIN_SECONDS,
   AUDIOBOOK_PROGRESS_EVENT_INTERVAL_SECONDS,
+  AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS,
   AUDIOBOOK_SYNC_MAX_SENDS,
   DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
   DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
@@ -75,10 +76,14 @@ import {
   ticksToSecondsExact,
   toBookPosition,
 } from "@/utils/audiobooks/books";
-import { withBookDetail } from "@/utils/audiobooks/detail";
+import { readBookParts, withBookDetail } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
-import { resolveResumePoint } from "@/utils/audiobooks/progress";
+import {
+  isServerAhead,
+  resolveResumePoint,
+  serverResumePoint,
+} from "@/utils/audiobooks/progress";
 import {
   autoRewindSeconds,
   SLEEP_TIMER_OFF,
@@ -760,6 +765,34 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     }
   }, []);
 
+  /**
+   * The server's point when another device listened since this one saved,
+   * with the book read again; null when not, offline, or with no answer in
+   * time.
+   */
+  const serverPointAhead = useCallback(async (book: Audiobook) => {
+    const api = apiRef.current;
+    const userId = userIdRef.current;
+    const account = accountRef.current;
+    if (!api || !userId || !account || offlineRef.current) return null;
+    const local = getLocalProgress(account, book.id);
+    if (!local) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fresh = await Promise.race([
+      readBookParts(api, userId, book).catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(
+          () => resolve(null),
+          AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!fresh) return null;
+    const point = serverResumePoint(fresh);
+    return isServerAhead(point, local) ? { book: fresh, point } : null;
+  }, []);
+
   /** Queues the parts after `fromIndex` behind it, one network round trip each. */
   const appendFollowingParts = useCallback(
     async (book: Audiobook, fromIndex: number, seq: number) => {
@@ -1071,6 +1104,21 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     if (!book || !TrackPlayer) return;
     const autoRewind = settingsRef.current?.audiobookAutoRewind !== false;
 
+    // Another device may have listened since this one paused: its point wins,
+    // as for a book not loaded here, or this one would send the server back.
+    if (!playingRef.current) {
+      const ahead = await serverPointAhead(book);
+      if (bookRef.current?.id !== book.id) return;
+      if (ahead) {
+        // A book finished elsewhere starts over.
+        const { partIndex, partPosition } = ahead.point.finished
+          ? { partIndex: 0, partPosition: 0 }
+          : ahead.point;
+        await loadBook(ahead.book, partIndex, partPosition, true);
+        return;
+      }
+    }
+
     if (!liveRef.current || !ownsPlayer()) {
       let position = bookPosition();
       // A book played to its end starts over.
@@ -1099,7 +1147,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     await TrackPlayer.setRate(rateRef.current).catch(() => {});
     playingRef.current = true;
     setState((prev) => ({ ...prev, isPlaying: true }));
-  }, [bookPosition, loadBook, seekTo]);
+  }, [bookPosition, loadBook, seekTo, serverPointAhead]);
 
   const pause = useCallback(async () => {
     if (!TrackPlayer || !liveRef.current || !ownsPlayer()) return;

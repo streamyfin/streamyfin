@@ -118,6 +118,18 @@ describe("the newer of the device and the server", () => {
     expect(point).toMatchObject({ partIndex: 1, partPosition: 600 });
   });
 
+  // Its own pause reaches the server a moment after this device saved it, and
+  // the server keeps no position under five minutes into a part.
+  test("the device wins over its own report, heard a moment after its save", () => {
+    const point = resolveResumePoint(book, {
+      bookId: book.id,
+      partIndex: 1,
+      partPosition: 640,
+      updatedAt: Date.parse("2026-11-02T09:59:59.500Z"),
+    });
+    expect(point).toMatchObject({ partIndex: 1, partPosition: 640 });
+  });
+
   test("a device position for a part the book no longer has is clamped", () => {
     const point = resolveResumePoint(threeParts(), {
       bookId: "p1",

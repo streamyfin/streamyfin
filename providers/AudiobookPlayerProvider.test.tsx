@@ -694,6 +694,88 @@ describe("the lock screen's bar", () => {
   });
 });
 
+// Reported on #2532 (E1): a book still loaded here resumed from this device's
+// point, over a later listen on another device, and sent the server back.
+describe("resuming where another device listened", () => {
+  const ITEMS = /^https:\/\/jellyfin\.example\.com\/Items\?/;
+  const book = bookFromParts(
+    ["p1", "p2", "p3"].map((id) => ({ ...part(id), Chapters: [] })),
+  );
+  const serverHas = (id: string, seconds: number, msAfterNow: number) =>
+    api.mock.onGet(ITEMS).reply(200, {
+      Items: book.parts.map((item) =>
+        item.Id === id
+          ? {
+              ...item,
+              UserData: {
+                PlaybackPositionTicks: ticks(seconds),
+                LastPlayedDate: new Date(Date.now() + msAfterNow).toISOString(),
+              },
+            }
+          : item,
+      ),
+    });
+
+  test.each([
+    [
+      "loaded and paused here",
+      async () => {
+        await mount();
+        await run((p) => p.playBook(book));
+        await run((p) => p.pause());
+      },
+    ],
+    [
+      "back after a restart",
+      async () => {
+        saveSession({
+          account: "server:user",
+          book,
+          partIndex: 0,
+          partPosition: 300,
+          queue: [],
+        });
+        setLocalProgress("server:user", {
+          bookId: book.id,
+          partIndex: 0,
+          partPosition: 300,
+          updatedAt: Date.now(),
+        });
+        await mount();
+      },
+    ],
+  ])("a book %s goes on from there", async (_label, setUp) => {
+    await setUp();
+    serverHas("p3", 900, 10 * 60_000);
+    mockNative.calls = [];
+    api.mock.resetHistory();
+
+    await run((p) => p.play());
+
+    expect(mockNative.calls).toEqual(
+      expect.arrayContaining(["add(p3)", "seekTo(900)", "play"]),
+    );
+    expect(player.partIndex).toBe(2);
+    expect(reported(START_URL)).toEqual(["p3"]);
+  });
+
+  test("its own pause, heard a moment later, does not send it back", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 200, track: 0 });
+    await run((p) => p.pause());
+    // The server keeps no position under five minutes into a part.
+    serverHas("p1", 0, 1_000);
+    mockNative.calls = [];
+
+    await run((p) => p.play());
+
+    expect(mockNative.calls).not.toContain("reset");
+    expect(mockNative.calls).toContain("play");
+    expect(position).toBe(200);
+  });
+});
+
 describe("after a restart", () => {
   test("the book comes back paused and plays from where it was", async () => {
     const book = bookFromParts([part("p1"), part("p2")]);

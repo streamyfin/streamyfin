@@ -19,8 +19,18 @@ export const withBookDetail = async (
   api: Api,
   userId: string,
   book: Audiobook,
+): Promise<Audiobook> =>
+  lacksPartDetail(book) ? readBookParts(api, userId, book) : book;
+
+/**
+ * The book with its parts read again from the server: their detail and where
+ * this account is in each. Throws when the server does not answer.
+ */
+export const readBookParts = async (
+  api: Api,
+  userId: string,
+  book: Audiobook,
 ): Promise<Audiobook> => {
-  if (!lacksPartDetail(book)) return book;
   const ids = book.parts
     .map((part) => part.Id)
     .filter((id): id is string => !!id);
