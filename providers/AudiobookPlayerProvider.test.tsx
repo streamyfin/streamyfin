@@ -814,6 +814,76 @@ describe("resuming where another device listened", () => {
     expect(mockNative.calls).toContain("play");
     expect(position).toBe(200);
   });
+
+  // Reported on #2532 by CodeRabbit: a local write that is not listening
+  // made this device's old place look newer than another device's.
+  describe("paused here half an hour ago, another device listened since", () => {
+    let now: jest.SpyInstance;
+    beforeEach(async () => {
+      await mount();
+      await run((p) => p.playBook(book));
+      await run((p) => p.pause());
+      const pausedAt = Date.now();
+      now = jest.spyOn(Date, "now").mockReturnValue(pausedAt + 30 * 60_000);
+      mockNative.calls = [];
+    });
+    afterEach(() => now.mockRestore());
+
+    test("queueing a book keeps the other device's place the newer", async () => {
+      serverHas("p3", 900, -10 * 60_000);
+      await run((p) => p.addToQueue(bookFromParts([part("other")])));
+
+      await run((p) => p.play());
+
+      expect(mockNative.calls).toEqual(
+        expect.arrayContaining(["add(p3)", "seekTo(900)"]),
+      );
+    });
+
+    test("a seek made while the server is asked wins over its answer", async () => {
+      let answer = () => {};
+      api.mock.onGet(ITEMS).reply(
+        () =>
+          new Promise((resolve) => {
+            answer = () =>
+              resolve([
+                200,
+                {
+                  Items: book.parts.map((item) =>
+                    item.Id === "p3"
+                      ? {
+                          ...item,
+                          UserData: {
+                            PlaybackPositionTicks: ticks(900),
+                            LastPlayedDate: new Date(
+                              Date.now() - 10 * 60_000,
+                            ).toISOString(),
+                          },
+                        }
+                      : item,
+                  ),
+                },
+              ]);
+          }),
+      );
+      let playing: Promise<void> = Promise.resolve();
+      await act(async () => {
+        playing = player.play();
+      });
+      await run((p) => p.seekTo(HOUR + 120));
+      mockNative.calls = [];
+
+      await act(async () => {
+        answer();
+        await playing;
+      });
+      await settle();
+
+      expect(mockNative.calls).not.toContain("add(p3)");
+      expect(mockNative.calls).toContain("play");
+      expect(position).toBe(HOUR + 120);
+    });
+  });
 });
 
 describe("after a restart", () => {

@@ -502,29 +502,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
   // ------------------------------------------------------------- persisting
 
-  /** Writes where the book is to the device: its progress and the session. */
-  const persist = useCallback((options: { finished?: boolean } = {}) => {
+  /** Writes the book, its place and the queue for the next launch. */
+  const saveCurrentSession = useCallback(() => {
     const book = bookRef.current;
     const accountKey = accountRef.current;
     if (!book || !accountKey) return;
-    const part = book.parts[partIndexRef.current];
-    const previous = getLocalProgress(accountKey, book.id);
-    setLocalProgress(accountKey, {
-      bookId: book.id,
-      partIndex: partIndexRef.current,
-      partPosition: partPositionRef.current,
-      updatedAt: Date.now(),
-      finished: options.finished ?? finishedRef.current,
-      // What the server has not heard yet: the latest position is all it
-      // needs once it can be told. Online, only while still in that part: the
-      // position written here is another part's once playback moved on, and
-      // the server hears that one live.
-      pendingSyncItemId: offlineRef.current
-        ? (part?.Id ?? null)
-        : previous?.pendingSyncItemId && previous.pendingSyncItemId === part?.Id
-          ? previous.pendingSyncItemId
-          : null,
-    });
     saveSession({
       account: accountKey,
       book,
@@ -532,8 +514,38 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       partPosition: partPositionRef.current,
       queue: queueRef.current,
     });
-    lastSaveAtRef.current = Date.now();
   }, []);
+
+  /** Writes where the book is to the device: its progress and the session. */
+  const persist = useCallback(
+    (options: { finished?: boolean } = {}) => {
+      const book = bookRef.current;
+      const accountKey = accountRef.current;
+      if (!book || !accountKey) return;
+      const part = book.parts[partIndexRef.current];
+      const previous = getLocalProgress(accountKey, book.id);
+      setLocalProgress(accountKey, {
+        bookId: book.id,
+        partIndex: partIndexRef.current,
+        partPosition: partPositionRef.current,
+        updatedAt: Date.now(),
+        finished: options.finished ?? finishedRef.current,
+        // What the server has not heard yet: the latest position is all it
+        // needs once it can be told. Online, only while still in that part: the
+        // position written here is another part's once playback moved on, and
+        // the server hears that one live.
+        pendingSyncItemId: offlineRef.current
+          ? (part?.Id ?? null)
+          : previous?.pendingSyncItemId &&
+              previous.pendingSyncItemId === part?.Id
+            ? previous.pendingSyncItemId
+            : null,
+      });
+      saveCurrentSession();
+      lastSaveAtRef.current = Date.now();
+    },
+    [saveCurrentSession],
+  );
 
   // --------------------------------------------------------------- reporting
 
@@ -799,7 +811,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     clearTimeout(timer);
     if (!fresh) return null;
     const point = serverResumePoint(fresh);
-    return isServerAhead(point, local) ? { book: fresh, point } : null;
+    // A seek made while the server was asked is newer than its answer.
+    const now = getLocalProgress(account, book.id) ?? local;
+    return isServerAhead(point, now) ? { book: fresh, point } : null;
   }, []);
 
   /** Queues the parts after `fromIndex` behind it, one network round trip each. */
@@ -1290,9 +1304,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     (queue: Audiobook[]) => {
       queueRef.current = queue;
       setState((prev) => ({ ...prev, queue }));
-      if (bookRef.current) persist();
+      // The session only: the book's progress keeps the time it was listened
+      // at, or it would look newer than another device's since.
+      saveCurrentSession();
     },
-    [persist],
+    [saveCurrentSession],
   );
 
   const addToQueue = useCallback(
