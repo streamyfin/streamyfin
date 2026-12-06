@@ -8,6 +8,7 @@ import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import {
+  useAudiobook,
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
@@ -19,10 +20,18 @@ const GRID_GAP = 14;
 
 /** One author's books in a library. */
 export default function AudiobookAuthorScreen() {
-  const { author, libraryId } = useLocalSearchParams<{
+  const {
+    author,
+    libraryId: routeLibraryId,
+    bookId,
+  } = useLocalSearchParams<{
     author: string;
     libraryId?: string;
+    bookId?: string;
   }>();
+  // Opened from a book with no library (a downloaded one): the book's own.
+  const fromBook = useAudiobook(routeLibraryId ? undefined : bookId);
+  const libraryId = routeLibraryId ?? fromBook.libraryId ?? undefined;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();

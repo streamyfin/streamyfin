@@ -6,6 +6,7 @@ import {
   chooseAction,
   showActionSheetWithOptions,
 } from "@/test-utils/actionSheet";
+import { router } from "@/test-utils/expoRouter";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { bookFromParts } from "@/utils/audiobooks/books";
@@ -14,6 +15,9 @@ import { useAudiobookOptions } from "./useAudiobookOptions";
 
 jest.mock("@/providers/AudiobookPlayerProvider", () => ({
   useAudiobookPlayer: () => ({}),
+}));
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
 }));
 jest.mock("@/providers/AudioStorage", () => {
   const { EventEmitter } = jest.requireActual("eventemitter3");
@@ -78,4 +82,33 @@ test("a download the server did not answer for says it failed", async () => {
   expect(toast.error).toHaveBeenLastCalledWith(
     "home.downloads.toasts.download_failed",
   );
+});
+
+// Reported on #2532 by CodeRabbit: from a downloaded book, which has no
+// library, the author's page opened with none and stayed empty.
+test("going to the author of a book with no library takes the book along", async () => {
+  getDefaultStore().set(apiAtom, makeApi());
+  const written = bookFromParts([
+    {
+      Id: "w1",
+      Name: "w1",
+      Type: "AudioBook",
+      ServerId: "s",
+      ParentId: "f",
+      AlbumArtist: "Someone",
+    },
+  ]);
+  const { result } = await renderHook(() => useAudiobookOptions());
+  await act(async () => result.current(written));
+  const labels: string[] =
+    showActionSheetWithOptions.mock.calls.at(-1)?.[0].options;
+
+  await act(async () => {
+    await chooseAction(labels.indexOf("audiobooks.go_to_author"));
+  });
+
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: "/audiobooks/author/[author]",
+    params: { author: "Someone", bookId: "w1" },
+  });
 });

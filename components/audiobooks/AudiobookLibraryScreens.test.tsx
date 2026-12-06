@@ -3,16 +3,25 @@ import AudiobookAuthorScreen from "@/app/(auth)/(tabs)/(home,libraries,search,mo
 import AudiobookAuthorsScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/authors";
 import AudiobookBooksScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/books";
 
-const mockLibrary = { isError: false };
+const mockLibrary = { isError: false, askedFor: [] as (string | undefined)[] };
+const mockParams: { current: Record<string, string> } = {
+  current: { author: "Someone", libraryId: "library" },
+};
 jest.mock("@/hooks/useAudiobookLibrary", () => ({
-  useAudiobookLibrary: () => ({
-    books: [],
-    isLoading: false,
-    isError: mockLibrary.isError,
-    isRefetching: false,
-    isOffline: false,
-    refetch: jest.fn(),
+  useAudiobook: (itemId?: string) => ({
+    libraryId: itemId === "from-downloads" ? "book-library" : null,
   }),
+  useAudiobookLibrary: (libraryId?: string) => {
+    mockLibrary.askedFor.push(libraryId);
+    return {
+      books: [],
+      isLoading: false,
+      isError: mockLibrary.isError,
+      isRefetching: false,
+      isOffline: false,
+      refetch: jest.fn(),
+    };
+  },
   useAudiobookProgressMap: () => new Map(),
 }));
 jest.mock("@/components/audiobooks/AudiobookLibraryContext", () => ({
@@ -20,7 +29,7 @@ jest.mock("@/components/audiobooks/AudiobookLibraryContext", () => ({
 }));
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
-  useLocalSearchParams: () => ({ author: "Someone", libraryId: "library" }),
+  useLocalSearchParams: () => mockParams.current,
 }));
 jest.mock("@/components/PlatformDropdown", () => ({
   PlatformDropdown: () => null,
@@ -61,4 +70,14 @@ describe("a library that loaded empty", () => {
 
     expect(screen.getByText(key)).toBeTruthy();
   });
+});
+
+test("an author's page opened from a book with no library reads the book's", async () => {
+  mockLibrary.isError = false;
+  mockParams.current = { author: "Someone", bookId: "from-downloads" };
+
+  await render(<AudiobookAuthorScreen />);
+
+  expect(mockLibrary.askedFor.at(-1)).toBe("book-library");
+  mockParams.current = { author: "Someone", libraryId: "library" };
 });

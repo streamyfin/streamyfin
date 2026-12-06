@@ -116,7 +116,11 @@ export const useAudiobookOptions = (libraryId?: string) => {
           run: () =>
             router.push({
               pathname: "/audiobooks/author/[author]",
-              params: { author, ...(libraryId ? { libraryId } : {}) },
+              // Without a library, the page finds the book's from the book.
+              params: {
+                author,
+                ...(libraryId ? { libraryId } : { bookId: book.id }),
+              },
             }),
         });
       }
