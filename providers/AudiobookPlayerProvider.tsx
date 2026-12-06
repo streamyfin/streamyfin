@@ -1639,16 +1639,23 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         prev.sleepTimer === sleepTimer ? prev : { ...prev, sleepTimer },
       ),
     );
+    // Told here as a pause is: with playingRef already false, the native
+    // pause event that follows sees nothing to report.
     const offExpired = onSleepTimerExpired(() => {
       playingRef.current = false;
       pausedAtRef.current = Date.now();
+      setState((prev) =>
+        prev.isPlaying ? { ...prev, isPlaying: false } : prev,
+      );
       persist();
+      reportProgress(true);
+      bumpProgressRevision();
     });
     return () => {
       offChange();
       offExpired();
     };
-  }, [persist]);
+  }, [persist, reportProgress, bumpProgressRevision]);
 
   // The speed set in the settings, and the remembered one, follow the setting.
   const settingsRate =

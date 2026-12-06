@@ -153,6 +153,7 @@ const part = (
 const api = makeApi();
 const START_URL = "https://jellyfin.example.com/Sessions/Playing";
 const STOP_URL = "https://jellyfin.example.com/Sessions/Playing/Stopped";
+const PROGRESS_URL = "https://jellyfin.example.com/Sessions/Playing/Progress";
 
 const fire = async (event: string, payload: Record<string, unknown>) => {
   await act(async () => {
@@ -604,8 +605,9 @@ describe("after a restart", () => {
 });
 
 describe("the sleep timer", () => {
-  test("the end of chapter timer waits for the chapter playing", async () => {
-    const book = bookFromParts([
+  /** One file of two chapters, the second at ten minutes. */
+  const twoChapters = () =>
+    bookFromParts([
       {
         ...part("p1"),
         Chapters: [
@@ -614,6 +616,9 @@ describe("the sleep timer", () => {
         ],
       },
     ]);
+
+  test("the end of chapter timer waits for the chapter playing", async () => {
+    const book = twoChapters();
     await mount();
     await run((p) => p.playBook(book));
     await fire("playback-progress-updated", { position: 30, track: 0 });
@@ -643,15 +648,7 @@ describe("the sleep timer", () => {
   });
 
   test("the end of chapter timer pauses as playback leaves the chapter", async () => {
-    const book = bookFromParts([
-      {
-        ...part("p1"),
-        Chapters: [
-          { Name: "One", StartPositionTicks: 0 },
-          { Name: "Two", StartPositionTicks: ticks(600) },
-        ],
-      },
-    ]);
+    const book = twoChapters();
     await mount();
     await run((p) => p.playBook(book));
     await fire("playback-progress-updated", { position: 30, track: 0 });
@@ -662,6 +659,27 @@ describe("the sleep timer", () => {
 
     expect(mockNative.calls).toContain("pause");
     expect(player.sleepTimer).toEqual({ mode: "off" });
+  });
+
+  // Reported on #2532 (D5): the server went on showing the book as playing.
+  test("the timer's pause is told to the server", async () => {
+    await mount();
+    await run((p) => p.playBook(twoChapters()));
+    await fire("playback-progress-updated", { position: 30, track: 0 });
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    api.mock.resetHistory();
+
+    await fire("playback-progress-updated", { position: 600.4, track: 0 });
+    // The native player tells of the pause the timer asked for.
+    await fire("playback-state", { state: "paused" });
+
+    const paused = (api.mock.history.post ?? [])
+      .filter((request) => request.url === PROGRESS_URL)
+      .map((request) => JSON.parse(request.data))
+      .filter((report) => report.IsPaused);
+    expect(paused).toEqual([
+      expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(600.4) }),
+    ]);
   });
 
   test("skipping to the next chapter moves the timer on with it", async () => {
