@@ -25,6 +25,11 @@ export interface LocalBookProgress {
   pendingSyncItemId?: string | null;
   /** The place the server last heard from this device, null when none. */
   told?: { partIndex: number; partPosition: number } | null;
+  /**
+   * When a place was picked here (a chapter, a bookmark, a skip) that the
+   * server has not heard yet, ms since the epoch; null once it has.
+   */
+  pickedAt?: number | null;
 }
 
 export interface ResumePoint {
@@ -142,7 +147,15 @@ export const isServerAhead = (
   local: LocalBookProgress,
 ) => {
   if (isServerNewer(server, local)) return true;
-  if (!local.told || local.pendingSyncItemId || local.finished) return false;
+  // A place picked here can sit within the rounding of the one told.
+  if (
+    !local.told ||
+    local.pendingSyncItemId ||
+    local.finished ||
+    local.pickedAt
+  ) {
+    return false;
+  }
   const told = { ...local.told, finished: false, at: null };
   const here = { ...local, finished: false, at: null };
   const apart = (a: ResumePoint, b: ResumePoint) =>

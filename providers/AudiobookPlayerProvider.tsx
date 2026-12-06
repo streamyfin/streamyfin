@@ -523,7 +523,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
   /** Writes where the book is to the device: its progress and the session. */
   const persist = useCallback(
-    (options: { finished?: boolean } = {}) => {
+    (options: { finished?: boolean; pickedAt?: number } = {}) => {
       const book = bookRef.current;
       const accountKey = accountRef.current;
       if (!book || !accountKey) return;
@@ -536,6 +536,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         updatedAt: Date.now(),
         finished: options.finished ?? finishedRef.current,
         told: previous?.told ?? null,
+        pickedAt: options.pickedAt ?? previous?.pickedAt ?? null,
         // What the server has not heard yet: the latest position is all it
         // needs once it can be told. Online, only while still in that part: the
         // position written here is another part's once playback moved on, and
@@ -557,13 +558,23 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
   /** Keeps the place the server last heard from this device, for resume. */
   const noteTold = useCallback(
-    (bookId: string, partIndex: number, partPosition: number) => {
+    (
+      bookId: string,
+      partIndex: number,
+      partPosition: number,
+      sentAt: number,
+    ) => {
       const account = accountRef.current;
       const saved = getLocalProgress(account, bookId);
       if (saved) {
         setLocalProgress(account, {
           ...saved,
           told: { partIndex, partPosition },
+          // Heard since the place was picked: the server has it now.
+          pickedAt:
+            saved.pickedAt != null && sentAt >= saved.pickedAt
+              ? null
+              : saved.pickedAt,
         });
       }
     },
@@ -577,7 +588,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const part = book?.parts[partIndex];
       if (!api || !book || !part?.Id || offlineRef.current) return;
       const session = sessionsRef.current[part.Id];
-      lastReportAtRef.current = Date.now();
+      const sentAt = Date.now();
+      lastReportAtRef.current = sentAt;
       try {
         await getSessionApi(api).reportPlaybackStart({
           playbackStartInfo: {
@@ -590,7 +602,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
             PlayMethod: session?.method ?? "DirectStream",
           },
         });
-        noteTold(book.id, partIndex, positionSeconds);
+        noteTold(book.id, partIndex, positionSeconds, sentAt);
       } catch {
         // A report the server missed: the next one carries the position.
       }
@@ -607,7 +619,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const part = book?.parts[partIndex];
       if (!api || !book || !part?.Id || offlineRef.current) return;
       const session = sessionsRef.current[part.Id];
-      lastReportAtRef.current = Date.now();
+      const sentAt = Date.now();
+      lastReportAtRef.current = sentAt;
       try {
         await getSessionApi(api).reportPlaybackProgress({
           playbackProgressInfo: {
@@ -620,7 +633,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
             PlayMethod: session?.method ?? "DirectStream",
           },
         });
-        noteTold(book.id, partIndex, partPosition);
+        noteTold(book.id, partIndex, partPosition, sentAt);
       } catch {
         // As above.
       }
@@ -635,6 +648,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const part = book?.parts[partIndex];
       if (!api || !book || !part?.Id || offlineRef.current) return;
       const session = sessionsRef.current[part.Id];
+      const sentAt = Date.now();
       try {
         await getSessionApi(api).reportPlaybackStopped({
           playbackStopInfo: {
@@ -643,7 +657,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
             PositionTicks: secondsToTicksExact(positionSeconds),
           },
         });
-        noteTold(book.id, partIndex, positionSeconds);
+        noteTold(book.id, partIndex, positionSeconds, sentAt);
       } catch {
         // The device copy keeps the position.
       }
@@ -1062,6 +1076,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const duration = bookDuration(book);
       const target = Math.min(Math.max(position, 0), Math.max(duration - 1, 0));
       const { partIndex, partPosition } = locateBookPosition(book, target);
+      // Kept until the server hears this device: the place picked wins over
+      // another device's on resume, however near the last one told.
+      const pickedAt = Date.now();
       // A place asked for (a chapter, a bookmark, a skip) is where play
       // starts: the rewind after a pause is for picking up where it stopped.
       pausedAtRef.current = null;
@@ -1070,7 +1087,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       // A restored book is only on screen: move it there, play loads it.
       if (!liveRef.current || !ownsPlayer()) {
         setPosition(partIndex, partPosition);
-        persist();
+        persist({ pickedAt });
         return;
       }
 
@@ -1106,7 +1123,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         return;
       }
       updateSleepChapterEnd();
-      persist();
+      persist({ pickedAt });
     },
     [
       cacheNextPart,
@@ -2114,6 +2131,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
             setLocalProgress(account, {
               ...now,
               pendingSyncItemId: null,
+              // This very save, a place picked in it included, was sent.
+              pickedAt: null,
               told: {
                 partIndex: entry.partIndex,
                 partPosition: entry.partPosition,

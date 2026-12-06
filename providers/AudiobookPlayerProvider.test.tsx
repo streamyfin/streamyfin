@@ -1183,6 +1183,34 @@ describe("resuming where another device listened", () => {
       },
     );
 
+    // Reported on #2532 by CodeRabbit: a place picked near the one this
+    // device last told the server lost to another device's older place.
+    test("a place picked near the last one told wins over another device's", async () => {
+      serverHas("p1", 2100, -10 * 60_000);
+      await run((p) => p.seekTo(120));
+      mockNative.calls = [];
+
+      await run((p) => p.play());
+
+      expect(mockNative.calls).not.toContain("seekTo(2100)");
+      expect(mockNative.calls).toContain("play");
+      expect(position).toBe(120);
+    });
+
+    test("a place picked here is no longer kept once the server hears it", async () => {
+      await run((p) => p.seekTo(120));
+      expect(getLocalProgress("server:user", book.id)?.pickedAt).toEqual(
+        expect.any(Number),
+      );
+
+      await run((p) => p.pause());
+
+      expect(getLocalProgress("server:user", book.id)).toMatchObject({
+        pickedAt: null,
+        told: { partIndex: 0, partPosition: 120 },
+      });
+    });
+
     test("queueing a book keeps the other device's place the newer", async () => {
       serverHas("p3", 900, -10 * 60_000);
       await run((p) => p.addToQueue(bookFromParts([part("other")])));
@@ -1453,6 +1481,15 @@ describe("positions saved offline", () => {
       partPosition: 900,
       pendingSyncItemId: null,
     });
+  });
+
+  // A place picked offline goes out with its save: the server has it then.
+  test("a place picked offline is heard once its save is sent", async () => {
+    setLocalProgress("server:user", { ...savedOffline, pickedAt: 1 });
+
+    await mount();
+
+    expect(saved()).toMatchObject({ pendingSyncItemId: null, pickedAt: null });
   });
 
   // Reported on #2532 by CodeRabbit: the loop sent the copy it read before

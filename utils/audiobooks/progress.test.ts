@@ -185,6 +185,13 @@ describe("the newer of the device and the server", () => {
         further(30 * 60),
         { ...saved, partPosition: 1500 },
       ],
+      // Reported on #2532 by CodeRabbit: picked within the server's rounding
+      // of the place it heard, which alone cannot tell it was moved.
+      [
+        "further, with a place picked here near the one it heard",
+        further(30 * 60),
+        { ...saved, partPosition: 360, pickedAt: saved.updatedAt },
+      ],
     ])("it is not when the server is %s", (_l, server, local) => {
       expect(ahead(server, local)).toBe(false);
     });
