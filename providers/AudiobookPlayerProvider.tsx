@@ -68,6 +68,7 @@ import {
   chapterIndexAt,
   lacksPartDetail,
   locateBookPosition,
+  partDurations,
   partOffsets,
   secondsToTicksExact,
   ticksToSecondsExact,
@@ -1651,9 +1652,21 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       },
       seek: (partPosition) => {
         const book = bookRef.current;
-        if (!book) return;
+        // A book loading, or only restored here while the service plays it,
+        // has no queue of its own yet: the player moves where it is.
+        if (!book || !liveRef.current || !ownsPlayer()) {
+          TrackPlayer?.seekTo(partPosition).catch(() => {});
+          return;
+        }
+        // The bar spans the file, which can run past the server's length for
+        // it: the seek stays in the part playing.
+        const length = partDurations(book)[partIndexRef.current] ?? 0;
+        const inPart =
+          length > 0
+            ? Math.min(partPosition, Math.max(length - 1, 0))
+            : partPosition;
         remoteRef.current.seekTo(
-          toBookPosition(book, partIndexRef.current, partPosition),
+          toBookPosition(book, partIndexRef.current, inPart),
         );
       },
     });

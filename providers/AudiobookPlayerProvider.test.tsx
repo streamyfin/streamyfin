@@ -598,6 +598,40 @@ describe("sharing the native player with music", () => {
   });
 });
 
+// Found reviewing the D14 fix, which sends the bar through the provider.
+describe("the lock screen's bar", () => {
+  test("moves the player when the book it plays is not loaded here", async () => {
+    saveSession({
+      account: "server:user",
+      book: bookFromParts([part("p1"), part("p2")]),
+      partIndex: 1,
+      partPosition: 300,
+      queue: [],
+    });
+    await mount();
+    // The playback service still plays the book.
+    claimAudioOwner("audiobook");
+
+    await act(async () => handleAudiobookRemoteSeek(120));
+    await settle();
+
+    expect(mockNative.calls).toEqual(["seekTo(120)"]);
+  });
+
+  test("stays in the part when its file runs past the server's length", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+    await fire("playback-progress-updated", { position: HOUR - 10, track: 0 });
+    mockNative.calls = [];
+
+    await act(async () => handleAudiobookRemoteSeek(HOUR + 5));
+    await settle();
+
+    expect(mockNative.calls).toEqual([`seekTo(${HOUR - 1})`]);
+    expect(player.partIndex).toBe(0);
+  });
+});
+
 describe("after a restart", () => {
   test("the book comes back paused and plays from where it was", async () => {
     const book = bookFromParts([part("p1"), part("p2")]);
