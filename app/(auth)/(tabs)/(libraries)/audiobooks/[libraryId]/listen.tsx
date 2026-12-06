@@ -40,7 +40,9 @@ export default function AudiobookListenNowScreen() {
   const { books, isLoading, isError, refetch, isRefetching, isOffline } =
     useAudiobookLibrary(libraryId);
   const progress = useAudiobookProgressMap(books);
-  const { book: currentBook } = useAudiobookPlayer();
+  const { book: loadedBook, isFinished } = useAudiobookPlayer();
+  // The loaded book is on top, unless it is finished.
+  const currentBook = isFinished ? null : loadedBook;
 
   const sections = useMemo<Section[]>(() => {
     const result: Section[] = [];

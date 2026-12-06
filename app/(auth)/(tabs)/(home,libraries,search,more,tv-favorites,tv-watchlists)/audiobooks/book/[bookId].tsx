@@ -76,10 +76,10 @@ export default function AudiobookScreen() {
 
   const isCurrent = !!book && player.book?.id === book.id;
   const isPlayingThis = isCurrent && player.isPlaying;
-  const finished = !isCurrent && !!entry?.point.finished;
+  const finished = isCurrent ? player.isFinished : !!entry?.point.finished;
   const position = isCurrent ? live.position : (entry?.listened ?? 0);
   const duration = entry?.duration ?? 0;
-  const started = isCurrent || (!!entry && entry.listened > 0 && !finished);
+  const started = !finished && (isCurrent || (!!entry && entry.listened > 0));
   const currentChapter = started ? chapterIndexAt(chapters, position) : -1;
 
   const bookmarks = useMemo(

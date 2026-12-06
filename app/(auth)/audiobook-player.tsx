@@ -334,10 +334,12 @@ const PlayerView: React.FC<
           </Text>
         </View>
         <Text className='text-neutral-400 text-xs text-center mt-1'>
-          {t("audiobooks.book_left_percent", {
-            left: formatTimeLeft(bookLeft, t),
-            percent,
-          })}
+          {player.isFinished
+            ? t("audiobooks.finished")
+            : t("audiobooks.book_left_percent", {
+                left: formatTimeLeft(bookLeft, t),
+                percent,
+              })}
         </Text>
       </View>
 

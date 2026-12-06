@@ -155,6 +155,8 @@ interface AudiobookPlayerState {
    * only on screen until play loads it.
    */
   isLive: boolean;
+  /** The loaded book is finished: played to its end, or marked. */
+  isFinished: boolean;
   /** Books to play after this one, in order. */
   queue: Audiobook[];
   rate: number;
@@ -229,6 +231,7 @@ const initialState: AudiobookPlayerState = {
   isLoading: false,
   isBuffering: false,
   isLive: false,
+  isFinished: false,
   queue: [],
   rate: DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
   sleepTimer: SLEEP_TIMER_OFF,
@@ -377,6 +380,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   // The loaded book is finished (played to its end, or marked): saves keep it
   // so until it moves again.
   const finishedRef = useRef(false);
+  const setFinished = useCallback((finished: boolean) => {
+    finishedRef.current = finished;
+    setState((prev) =>
+      prev.isFinished === finished ? prev : { ...prev, isFinished: finished },
+    );
+  }, []);
   const restoredForRef = useRef<string | null>(null);
   const previousAccountRef = useRef<string | null>(null);
 
@@ -857,7 +866,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
       // Music lets go at once (MusicPlayerProvider listens for this).
       claimAudioOwner("audiobook");
-      finishedRef.current = false;
+      setFinished(false);
 
       const chapters =
         previous?.id === book.id && chaptersRef.current.length > 0
@@ -1003,7 +1012,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       // A place asked for (a chapter, a bookmark, a skip) is where play
       // starts: the rewind after a pause is for picking up where it stopped.
       pausedAtRef.current = null;
-      finishedRef.current = false;
+      setFinished(false);
 
       // A restored book is only on screen: move it there, play loads it.
       if (!liveRef.current || !ownsPlayer()) {
@@ -1367,7 +1376,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         liveRef.current = false;
         playingRef.current = false;
         pausedAtRef.current = null;
-        finishedRef.current = true;
+        setFinished(true);
         setState((prev) => ({
           ...prev,
           isPlaying: false,
@@ -1413,7 +1422,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       // The loaded book, finished, starts over, saved there at once: the
       // session would bring it back at its end after a restart.
       if (bookRef.current?.id === book.id && finishedRef.current) {
-        finishedRef.current = false;
+        setFinished(false);
         setPosition(0, 0);
         persist();
       }
@@ -1557,7 +1566,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       reportStop(lastIndex, duration);
       partPositionRef.current = duration;
       setPosition(lastIndex, duration);
-      finishedRef.current = true;
+      setFinished(true);
       persist();
       // Nothing is left in the native queue. Not live, so neither loading the
       // next book nor play() reports or saves this one again as unfinished.
@@ -1838,6 +1847,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       queue: session.queue,
       isLive: false,
       isPlaying: false,
+      isFinished: finishedRef.current,
     }));
     setPosition(session.partIndex, session.partPosition);
   }, [account, setPosition]);

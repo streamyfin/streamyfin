@@ -626,11 +626,51 @@ describe("finishing the loaded book", () => {
     expect(saved()?.finished).toBe(true);
   });
 
+  // Reported on #2532 (E3): the page, the player and the menu showed the
+  // loaded book, finished, as one still in progress.
+  test.each([
+    ["marked finished", () => run((p) => p.markFinished(book))],
+    [
+      "played to its end",
+      () => fire("playback-queue-ended", { track: 0, position: HOUR }),
+    ],
+  ])("%s, it shows as finished until it plays again", async (_label, end) => {
+    await playing();
+
+    await end();
+    expect(player.isFinished).toBe(true);
+    await run((p) => p.play());
+
+    expect(player.isFinished).toBe(false);
+  });
+
+  test("brought back after a restart, it still shows as finished", async () => {
+    saveSession({
+      account: "server:user",
+      book,
+      partIndex: 0,
+      partPosition: HOUR,
+      queue: [],
+    });
+    setLocalProgress("server:user", {
+      bookId: "a1",
+      partIndex: 0,
+      partPosition: HOUR,
+      updatedAt: Date.now(),
+      finished: true,
+    });
+
+    await mount();
+
+    expect(player.isFinished).toBe(true);
+  });
+
   test("marked unfinished after its end, it starts from the beginning", async () => {
     await playing();
     await fire("playback-queue-ended", { track: 0, position: HOUR });
 
     await run((p) => p.markUnfinished(book));
+    expect(player.isFinished).toBe(false);
     // Found reviewing the D12 fix: until the next save, the session kept
     // the end, where a restart brought the book back.
     expect(loadSession()).toMatchObject({ partIndex: 0, partPosition: 0 });
