@@ -56,6 +56,9 @@ class MPVLayerRenderer(
     
     companion object {
         private const val TAG = "MPVLayerRenderer"
+
+        // Shown under the player's own "Playback error" title, like ExoPlayer's messages.
+        internal const val LOAD_FAILED_ERROR = "mpv could not load the media"
         
         // Property observation format types
         const val MPV_FORMAT_NONE = 0
@@ -774,7 +777,8 @@ class MPVLayerRenderer(
     }
 
     /**
-     * The playlist entry mpv is playing, or null once a newer load took it out of the playlist.
+     * The playlist entry mpv is playing, or null once a newer load took it out of the playlist
+     * or mpv already dropped the file (see MpvLoadGenerations.onStartFile).
      *
      * Read when the start event is handled, because this binding passes no event data. If the
      * event thread is held up until mpv has already started a replacement, the read names the
@@ -1474,6 +1478,20 @@ class MPVLayerRenderer(
                 val eof = mpv?.getPropertyBoolean("eof-reached") ?: false
                 if (eof) {
                     notifyPlaybackEnd()
+                }
+            }
+            MPVLib.MPV_EVENT_IDLE -> {
+                // A failed load (401, 404, server gone) otherwise left the
+                // spinner up with no error; see MpvLoadGenerations.onIdle.
+                val generation = loadGenerations.onIdle() ?: return
+                if (!isRunning) return
+                Log.w(TAG, "mpv dropped the file it was loading")
+                mainHandler.post {
+                    // On the main thread, so a load() landing in between keeps its own loading state.
+                    if (!isRunning || !loadGenerations.isLatest(generation)) return@post
+                    _isLoading = false
+                    delegate?.onLoadingChanged(false)
+                    delegate?.onError(LOAD_FAILED_ERROR)
                 }
             }
             MPVLib.MPV_EVENT_SHUTDOWN -> {
