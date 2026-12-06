@@ -136,6 +136,9 @@ final class MPVLayerRenderer {
 
     /// The tracks mpv passes through to the spatial output, in `audio-spdif`.
     private static let spatialAudioCodecs = ["truehd", "dts-hd"]
+    /// mpv's codec names for the tracks that list applies to: DTS-HD, DTS:X
+    /// and plain DTS tracks are all `dts`.
+    private static let spatialAudioTrackCodecs: Set<String> = ["truehd", "dts"]
     /// Those still passed through for this track, after any the library
     /// refused. Read and written on `queue`.
     private var spatialAudioPassthrough: [String] = []
@@ -849,8 +852,13 @@ final class MPVLayerRenderer {
         let codecs = (dialogueBoost || monoDownmix || stretchesTime ? [] : spatialAudioPassthrough).joined(separator: ",")
         guard getStringProperty(handle: handle, name: "audio-spdif") != codecs else { return }
         setProperty(name: "audio-spdif", value: codecs)
+        // Only a TrueHD or DTS track changes path with the list. Selecting any
+        // other again would cut its sound for nothing, at every speed change.
+        guard reselect,
+              let codec = getStringProperty(handle: handle, name: "current-tracks/audio/codec"),
+              Self.spatialAudioTrackCodecs.contains(codec) else { return }
         var aid: Int64 = 0
-        guard reselect, getProperty(handle: handle, name: "aid", format: MPV_FORMAT_INT64, value: &aid) >= 0, aid > 0 else { return }
+        guard getProperty(handle: handle, name: "aid", format: MPV_FORMAT_INT64, value: &aid) >= 0, aid > 0 else { return }
         setProperty(name: "aid", value: "no")
         setProperty(name: "aid", value: String(aid))
     }
