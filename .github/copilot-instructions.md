@@ -17,8 +17,8 @@ Read them before suggesting a change. The rules below are the ones most often br
   full gate, and it rewrites files through Biome's fixers.
 - Navigate with `useAppRouter` from `@/hooks/useAppRouter`, never `useRouter` from
   `expo-router`.
-- A `.tv.tsx` file only resolves under `EXPO_TV=1`. Branch on `Platform.isTV` and require
-  the TV file explicitly.
+- Metro only picks a `.tv.tsx` variant automatically under `EXPO_TV=1`. Branch on
+  `Platform.isTV` and require the TV file explicitly.
 - Behaviour that is not purely visual reaches phone and TV in the same change. See
   `docs/conventions/tv.md`.
 - Add UI strings to `translations/en.json` only. Crowdin generates the other catalogues.

@@ -61,6 +61,7 @@ You can also run the [CodeRabbit CLI](https://docs.coderabbit.ai/cli) locally be
 ```bash
 curl -fsSL https://cli.coderabbit.ai/install.sh | sh  # or: brew install coderabbit
 coderabbit auth login                                 # once
+git fetch upstream develop:develop                    # fast-forward local develop first
 coderabbit review --base develop
 ```
 

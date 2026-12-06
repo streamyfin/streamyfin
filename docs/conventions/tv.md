@@ -82,6 +82,10 @@ for a full screen modal on TV. Use the navigation based pattern: a Jotai atom pl
 `router.push()`. See [tv-modal-guide.md](../tv-modal-guide.md) for the full pattern,
 including dropdowns, bottom sheets and overlay focus management.
 
+While an overlay is visible, every focusable element behind it must be disabled
+(`disabled={isModalOpen}`). Otherwise the focus engine loops between the overlay and the
+background.
+
 Close a modal once. On Android TV one remote select can fire `onPress` twice in the same
 JS batch (react-native-tvos#110 and #138), and a second `router.back()` pops the screen
 under the modal as well. Every handler that closes a modal, or starts an action while it
