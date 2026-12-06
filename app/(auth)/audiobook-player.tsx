@@ -1,4 +1,3 @@
-import { ExpoAvRoutePickerView } from "@douglowder/expo-av-route-picker-view";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
 import { useAtomValue } from "jotai";
@@ -23,12 +22,14 @@ import {
   AudiobookPlayerTabs,
 } from "@/components/audiobooks/AudiobookPlayerTabs";
 import { SkipButton } from "@/components/audiobooks/SkipButton";
+import { OutputButton } from "@/components/cast/OutputButton";
 import {
   DraggableQueueList,
   type QueueRow,
 } from "@/components/common/DraggableQueueList";
 import { Text } from "@/components/common/Text";
 import { AudioStats } from "@/components/music/AudioStats";
+import { MacAirPlayButton } from "@/components/music/MacAirPlayButton";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
 import {
   AUDIOBOOK_PLAYBACK_RATES,
@@ -451,18 +452,10 @@ const PlayerView: React.FC<
         </TouchableOpacity>
         {Platform.OS === "ios" && (
           <View className='items-center px-2 py-1'>
-            <View
-              style={{
-                transform: [{ scale: 1.6 }],
-                height: 22,
-                justifyContent: "center",
-              }}
-            >
-              <ExpoAvRoutePickerView
-                style={{ width: 22, height: 22 }}
-                tintColor='#ffffff'
-                activeTintColor={ACCENT}
-              />
+            {/* Where the book plays, as on the music player: the output sheet on an iPhone, AirPlay alone on the Mac. */}
+            <View style={{ height: 22, justifyContent: "center" }}>
+              <OutputButton variant='inline' idleTint='#ffffff' />
+              <MacAirPlayButton />
             </View>
             <Text className='text-neutral-500 text-[11px]'>
               {t("audiobooks.output")}
