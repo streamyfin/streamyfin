@@ -7,7 +7,10 @@ import {
   showsAutoSubtitle,
 } from "@/utils/autoSubtitleOnMute";
 import type { ReceiverPlay, SendResult } from "@/utils/cast/sendToReceiver";
-import { findSubtitleTrackIdentity } from "@/utils/jellyfin/subtitleUtils";
+import {
+  findSubtitleTrackIdentity,
+  serverAudioIndex,
+} from "@/utils/jellyfin/subtitleUtils";
 import {
   SUBTITLES_OFF,
   toServerSubtitleIndex,
@@ -65,7 +68,8 @@ export const mayHandOff = (request: HandOffRequest): boolean =>
 
 /**
  * The item the player plays, for the receiver: where the player stopped, from the source and the streams chosen in
- * it. A subtitle file on this device has no server stream, so the receiver plays without subtitles. A live channel
+ * it. A subtitle file on this device has no server stream, so the receiver plays without subtitles; an audio track only
+ * the player found has none either, so the receiver plays the server's default audio. A live channel
  * has no position to go on from: the receiver joins it live, as the item page's Play sends it. During an in-place
  * swap the player still reports the outgoing stream, so the incoming item goes from the position JS tracks for it.
  * A subtitle the mute automation switched on stands in for the phone's sound, which the receiver has its own of: it
@@ -83,7 +87,10 @@ export const resolveCastHandOff = (
           session.awaitingLoad ? session.positionMs / 1000 : positionSec,
         ),
   mediaSourceId: session.mediaSourceId,
-  audioIndex: session.currentAudioIndex,
+  audioIndex: serverAudioIndex(
+    session.stream.mediaSource,
+    session.currentAudioIndex,
+  ),
   subtitleIndex: showsAutoSubtitle(
     session.autoSubtitle,
     session.currentSubtitleIndex,
