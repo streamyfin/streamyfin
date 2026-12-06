@@ -80,23 +80,35 @@ export const TVHomeBackdrop = React.memo(
     // still fading in. Flipped any earlier, an image arriving before the fade
     // started would be put on the layer still on screen.
     const activeLayer = useRef<0 | 1>(0);
+    const activeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
     const [layer0Url, setLayer0Url] = useState<string | null>(null);
     const [layer1Url, setLayer1Url] = useState<string | null>(null);
     const layer0Opacity = useRef(new Animated.Value(0)).current;
     const layer1Opacity = useRef(new Animated.Value(0)).current;
 
+    useEffect(
+      () => () => {
+        activeAnimationRef.current?.stop();
+        activeAnimationRef.current = null;
+      },
+      [],
+    );
+
     useEffect(() => {
       let isCancelled = false;
-      let animation: Animated.CompositeAnimation | undefined;
       const cleanup = () => {
         isCancelled = true;
-        animation?.stop();
+      };
+      const stopActiveAnimation = () => {
+        activeAnimationRef.current?.stop();
+        activeAnimationRef.current = null;
       };
 
       // An item with no image takes the previous item's backdrop away with
       // it, as jellyfin-web clears its backdrop.
       if (!backdropUrl) {
-        animation = Animated.parallel([
+        stopActiveAnimation();
+        const animation = Animated.parallel([
           Animated.timing(layer0Opacity, {
             toValue: 0,
             duration: TV_BACKDROP_CROSSFADE_MS,
@@ -110,7 +122,11 @@ export const TVHomeBackdrop = React.memo(
             useNativeDriver: true,
           }),
         ]);
+        activeAnimationRef.current = animation;
         animation.start(({ finished }) => {
+          if (activeAnimationRef.current === animation) {
+            activeAnimationRef.current = null;
+          }
           if (isCancelled || !finished) return;
           setLayer0Url(null);
           setLayer1Url(null);
@@ -137,6 +153,9 @@ export const TVHomeBackdrop = React.memo(
         const outgoingOpacity =
           incomingLayer === 0 ? layer1Opacity : layer0Opacity;
 
+        stopActiveAnimation();
+        incomingOpacity.setValue(0);
+
         // Set the new URL on the incoming layer
         if (incomingLayer === 0) {
           setLayer0Url(backdropUrl);
@@ -151,7 +170,8 @@ export const TVHomeBackdrop = React.memo(
 
         // Crossfade: fade in the incoming layer, fade out the outgoing
         activeLayer.current = incomingLayer;
-        animation = Animated.parallel([
+        stopActiveAnimation();
+        const animation = Animated.parallel([
           Animated.timing(incomingOpacity, {
             toValue: 1,
             duration: TV_BACKDROP_CROSSFADE_MS,
@@ -165,7 +185,12 @@ export const TVHomeBackdrop = React.memo(
             useNativeDriver: true,
           }),
         ]);
-        animation.start();
+        activeAnimationRef.current = animation;
+        animation.start(() => {
+          if (activeAnimationRef.current === animation) {
+            activeAnimationRef.current = null;
+          }
+        });
       };
 
       performCrossfade();

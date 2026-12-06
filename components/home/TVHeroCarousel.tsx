@@ -260,12 +260,21 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
 
   // Crossfade animation state
   const activeLayerRef = useRef<0 | 1>(0);
+  const activeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
   const [layer0Url, setLayer0Url] = useState(backdropUrl);
   const [layer1Url, setLayer1Url] = useState<string | null>(null);
   const layer0Opacity = useRef(new Animated.Value(backdropUrl ? 1 : 0)).current;
   const layer1Opacity = useRef(new Animated.Value(0)).current;
   // An interrupted fade can leave the active layer only partially visible.
   const displayedBackdropUrl = useRef(backdropUrl);
+
+  useEffect(
+    () => () => {
+      activeAnimationRef.current?.stop();
+      activeAnimationRef.current = null;
+    },
+    [],
+  );
 
   // Get logo URL for active item
   const logoUrl = useMemo(() => {
@@ -278,10 +287,12 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
   // Crossfade effect for backdrop
   useEffect(() => {
     let isCancelled = false;
-    let animation: Animated.CompositeAnimation | undefined;
     const cleanup = () => {
       isCancelled = true;
-      animation?.stop();
+    };
+    const stopActiveAnimation = () => {
+      activeAnimationRef.current?.stop();
+      activeAnimationRef.current = null;
     };
 
     if (backdropUrl && displayedBackdropUrl.current === backdropUrl) return;
@@ -290,7 +301,8 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
     // as jellyfin-web clears its backdrop.
     if (!backdropUrl) {
       displayedBackdropUrl.current = null;
-      animation = Animated.parallel([
+      stopActiveAnimation();
+      const animation = Animated.parallel([
         Animated.timing(layer0Opacity, {
           toValue: 0,
           duration: TV_BACKDROP_CROSSFADE_MS,
@@ -304,7 +316,11 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
           useNativeDriver: true,
         }),
       ]);
+      activeAnimationRef.current = animation;
       animation.start(({ finished }) => {
+        if (activeAnimationRef.current === animation) {
+          activeAnimationRef.current = null;
+        }
         if (isCancelled || !finished) return;
         setLayer0Url(null);
         setLayer1Url(null);
@@ -330,6 +346,9 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
       const outgoingOpacity =
         incomingLayer === 0 ? layer1Opacity : layer0Opacity;
 
+      stopActiveAnimation();
+      incomingOpacity.setValue(0);
+
       if (incomingLayer === 0) {
         setLayer0Url(backdropUrl);
       } else {
@@ -342,7 +361,8 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
 
       activeLayerRef.current = incomingLayer;
       displayedBackdropUrl.current = null;
-      animation = Animated.parallel([
+      stopActiveAnimation();
+      const animation = Animated.parallel([
         Animated.timing(incomingOpacity, {
           toValue: 1,
           duration: TV_BACKDROP_CROSSFADE_MS,
@@ -356,7 +376,11 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
           useNativeDriver: true,
         }),
       ]);
+      activeAnimationRef.current = animation;
       animation.start(({ finished }) => {
+        if (activeAnimationRef.current === animation) {
+          activeAnimationRef.current = null;
+        }
         if (!isCancelled && finished) {
           displayedBackdropUrl.current = backdropUrl;
         }

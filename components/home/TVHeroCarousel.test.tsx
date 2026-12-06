@@ -80,8 +80,11 @@ const focusCard = async (index: number) => {
 };
 
 describe("TVHeroCarousel", () => {
+  let parallelStops: jest.Mock[];
+
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ["performance"] });
+    parallelStops = [];
     jest.spyOn(Animated, "timing").mockReturnValue({
       start: () => {},
       stop: () => {},
@@ -91,6 +94,8 @@ describe("TVHeroCarousel", () => {
     // end at once. End it after its duration instead, as on a device.
     jest.spyOn(Animated, "parallel").mockImplementation(() => {
       let timer: ReturnType<typeof setTimeout>;
+      const stop = jest.fn(() => clearTimeout(timer));
+      parallelStops.push(stop);
       return {
         start: (done) => {
           timer = setTimeout(
@@ -98,7 +103,7 @@ describe("TVHeroCarousel", () => {
             TV_BACKDROP_CROSSFADE_MS,
           );
         },
-        stop: () => clearTimeout(timer),
+        stop,
         reset: () => {},
       } as Animated.CompositeAnimation;
     });
@@ -240,5 +245,73 @@ describe("TVHeroCarousel", () => {
     await advance(TV_BACKDROP_CROSSFADE_MS);
 
     expect(heroBackdrops()).toHaveLength(0);
+  });
+
+  it("lets an in-flight fade run during the next prefetch and hides the incoming layer before swapping URLs", async () => {
+    await render(
+      <TVHeroCarousel items={[WITH_BACKDROP, movie("b"), movie("c")]} />,
+      { wrapper: Wrapper },
+    );
+
+    // A (WITH_BACKDROP) starts on layer 0 at opacity 1; focus B to start A->B fade.
+    await focusCard(1);
+    await advance(50);
+    const abStop = parallelStops[parallelStops.length - 1];
+    expect(abStop).toBeDefined();
+    expect(abStop).not.toHaveBeenCalled();
+
+    // Focus C while A->B is mid-fade and hold C's prefetch open.
+    let resolvePrefetchC!: (value: boolean) => void;
+    jest.mocked(prefetchServerImage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePrefetchC = resolve;
+        }),
+    );
+
+    await advance(TV_BACKDROP_CROSSFADE_MS / 4);
+    await focusCard(2);
+
+    // A->B must continue running while C prefetches.
+    expect(abStop).not.toHaveBeenCalled();
+
+    const setValueSpy = jest.spyOn(Animated.Value.prototype, "setValue");
+
+    // Once C finishes prefetching, stop A->B and reset incoming layer opacity to 0
+    // before replacing A's URL on the opposite layer from B.
+    await act(async () => {
+      resolvePrefetchC(true);
+    });
+
+    expect(abStop).toHaveBeenCalledTimes(1);
+    expect(setValueSpy).toHaveBeenCalledWith(0);
+
+    const images = heroBackdrops();
+    expect(images[0]).toHaveProp(
+      "testID",
+      expect.stringContaining("/Items/c/"),
+    );
+    expect(images[0].parent).toHaveStyle({ opacity: 0 });
+    expect(images[1]).toHaveProp(
+      "testID",
+      expect.stringContaining("/Items/b/"),
+    );
+  });
+
+  it("stops an in-flight crossfade animation on unmount", async () => {
+    const { unmount } = await render(
+      <TVHeroCarousel items={[WITH_BACKDROP, movie("b")]} />,
+      { wrapper: Wrapper },
+    );
+
+    await focusCard(1);
+    await advance(50);
+    const activeStop = parallelStops[parallelStops.length - 1];
+    expect(activeStop).toBeDefined();
+    expect(activeStop).not.toHaveBeenCalled();
+
+    await unmount();
+
+    expect(activeStop).toHaveBeenCalledTimes(1);
   });
 });
