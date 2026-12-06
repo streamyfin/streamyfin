@@ -656,6 +656,35 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.isLive).toBe(true);
   });
 
+  /** MPV announcing the file's tracks, which the first seek waits for. */
+  const announceTracks = () =>
+    act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+  test("takes an episode to the route's position once its tracks are in", async () => {
+    await openPlayer();
+    await announceTracks();
+
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(RESUME_TICKS / 10_000_000);
+  });
+
+  // A channel opens at its live edge. A position in its route (a link made by
+  // hand, a remote Play that carried one) moved it off that edge.
+  test("leaves a TV channel at its live edge whatever position the route carries", async () => {
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "TvChannel",
+      UserData: {},
+    });
+    await openPlayer();
+    await announceTracks();
+
+    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
   // Other devices offer a seek bar on a session the server says can seek,
   // and a seek sent to a channel goes nowhere.
   test("tells the server an episode can seek", async () => {
