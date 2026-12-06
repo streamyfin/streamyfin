@@ -80,24 +80,31 @@ test.each<[AudioOwner, number[], number[]]>([
 
 // Reported on #2532 by CodeRabbit: play and stop went to the native player
 // past the book's resume and stop, and jumps reached the book under music.
-test.each<[string, Record<string, unknown>, keyof typeof mockNative, string]>([
-  ["remote-play", {}, "play", "play"],
-  ["remote-pause", {}, "pause", "pause"],
-  ["remote-stop", {}, "reset", "stop"],
-  ["remote-jump-forward", { interval: 30 }, "seekBy", "jump"],
+// Checked after each event: counts at the end alone pass swapped branches.
+test.each<
+  [string, Record<string, unknown>, keyof typeof mockNative, string, number[]]
+>([
+  ["remote-play", {}, "play", "play", []],
+  ["remote-pause", {}, "pause", "pause", []],
+  ["remote-stop", {}, "reset", "stop", []],
+  ["remote-jump-forward", { interval: 30 }, "seekBy", "jump", [30]],
 ])(
   "%s goes to the book while one plays, to the player under music",
-  async (event, payload, native, handler) => {
+  async (event, payload, native, handler, args) => {
     const handlers = bookHandlers();
+    const toBook = handlers[handler as keyof typeof handlers];
+    const toPlayer = mockNative[native];
     setAudiobookRemoteHandlers(handlers);
     await PlaybackService();
 
     claimAudioOwner("audiobook");
     mockListeners[event](payload);
+    expect(toBook.mock.calls).toEqual([args]);
+    expect(toPlayer).not.toHaveBeenCalled();
+
     claimAudioOwner("music");
     mockListeners[event](payload);
-
-    expect(handlers[handler as keyof typeof handlers]).toHaveBeenCalledTimes(1);
-    expect(mockNative[native]).toHaveBeenCalledTimes(1);
+    expect(toBook).toHaveBeenCalledTimes(1);
+    expect(toPlayer.mock.calls).toEqual([args]);
   },
 );
