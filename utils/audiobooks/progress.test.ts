@@ -3,6 +3,7 @@ import { bookFromParts } from "./books";
 import {
   bookProgress,
   isInProgress,
+  isServerAhead,
   resolveResumePoint,
   serverResumePoint,
 } from "./progress";
@@ -133,7 +134,9 @@ describe("the newer of the device and the server", () => {
   // Reported on #2532 by CodeRabbit: Jellyfin 10.11 dates a part when its
   // playback starts only, so another device listening on in a part it started
   // before this device's save looked older than that save.
-  describe("on a server that dates a part only when it starts (10.11)", () => {
+  // Only a book read from the server this moment tells where it is now: a
+  // list or a download holds an older copy of its play state.
+  describe("read from the server now, on one that dates a part only when it starts (10.11)", () => {
     // Saved after the other device's start, and told to the server.
     const saved = {
       bookId: book.id,
@@ -150,12 +153,11 @@ describe("the newer of the device and the server", () => {
           LastPlayedDate: "2026-11-02T10:00:00Z",
         },
       );
+    const ahead = (server: ReturnType<typeof threeParts>, local = saved) =>
+      isServerAhead(server, serverResumePoint(server), local);
 
-    test("a place moved past the server's own rounding wins", () => {
-      expect(resolveResumePoint(further(30 * 60), saved)).toMatchObject({
-        partIndex: 1,
-        partPosition: 300 + 30 * 60,
-      });
+    test("a place moved past the server's own rounding is another device's", () => {
+      expect(ahead(further(30 * 60))).toBe(true);
     });
 
     test.each([
@@ -176,15 +178,43 @@ describe("the newer of the device and the server", () => {
           told: { partIndex: 1, partPosition: 300 },
         },
       ],
-    ])(
-      "this device's place wins when the server is %s",
-      (_l, server, local) => {
-        expect(resolveResumePoint(server, local)).toMatchObject({
-          partIndex: local.partIndex,
-          partPosition: local.partPosition,
-        });
-      },
-    );
+      // Reported reviewing #2532: a chapter picked here while paused, which
+      // the server has not heard yet, was dropped for the other device's.
+      [
+        "further, with a place picked here since it last heard",
+        further(30 * 60),
+        { ...saved, partPosition: 1500 },
+      ],
+    ])("it is not when the server is %s", (_l, server, local) => {
+      expect(ahead(server, local)).toBe(false);
+    });
+  });
+
+  // Reported reviewing #2532: a list cached before this device's last
+  // report, or a book downloaded before it, read as another device's place.
+  test.each([
+    ["an older copy of it", threeParts()],
+    [
+      "a copy without its play state",
+      bookFromParts([
+        { ...part("p1"), UserData: undefined },
+        part("p2"),
+        part("p3"),
+      ]),
+    ],
+  ])("this device's told place wins over %s", (_l, copy) => {
+    const local = {
+      bookId: copy.id,
+      partIndex: 1,
+      partPosition: 1200,
+      updatedAt: Date.parse("2026-11-02T10:30:00Z"),
+      told: { partIndex: 1, partPosition: 1200 },
+    };
+
+    expect(resolveResumePoint(copy, local)).toMatchObject({
+      partIndex: 1,
+      partPosition: 1200,
+    });
   });
 
   test("a device position for a part the book no longer has is clamped", () => {

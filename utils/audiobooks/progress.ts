@@ -119,37 +119,44 @@ const positionOf = (book: Audiobook, point: ResumePoint) =>
     : toBookPosition(book, point.partIndex, point.partPosition);
 
 /**
- * Whether the server's point is another device's, written after this device
- * saved its own: its own report lands a moment after the save, so the server
- * has to be ahead by more than that. Jellyfin 10.11 dates a part only when
- * its playback starts, so another device listening on in a part it started
- * earlier also counts once the server's point is clearly elsewhere than where
- * this device last told it, unless this device has a position the server has
- * not heard yet.
+ * Whether the server dated its point after this device saved its own: its
+ * own report lands a moment after the save, so the server has to be ahead by
+ * more than that.
+ */
+const isServerNewer = (server: ResumePoint, local: LocalBookProgress) =>
+  server.at !== null &&
+  server.at > local.updatedAt + AUDIOBOOK_SERVER_AHEAD_MARGIN_MS;
+
+/**
+ * Whether the server's point is another device's. For a book read from the
+ * server this moment only: a list or a download holds an older copy of its
+ * play state. Jellyfin 10.11 dates a part only when its playback starts, so
+ * another device listening on in a part it started earlier also counts once
+ * the server's point is clearly elsewhere than where this device last told
+ * it, unless this device has a position the server has not heard yet: one
+ * saved offline, or a place picked here since (a chapter, a bookmark).
  */
 export const isServerAhead = (
   book: Audiobook,
   server: ResumePoint,
   local: LocalBookProgress,
 ) => {
-  if (
-    server.at !== null &&
-    server.at > local.updatedAt + AUDIOBOOK_SERVER_AHEAD_MARGIN_MS
-  ) {
-    return true;
-  }
+  if (isServerNewer(server, local)) return true;
   if (!local.told || local.pendingSyncItemId || local.finished) return false;
   const told = { ...local.told, finished: false, at: null };
-  return (
-    Math.abs(positionOf(book, server) - positionOf(book, told)) >
-    AUDIOBOOK_SERVER_FURTHER_MARGIN_SECONDS
-  );
+  const here = { ...local, finished: false, at: null };
+  const apart = (a: ResumePoint, b: ResumePoint) =>
+    Math.abs(positionOf(book, a) - positionOf(book, b)) >
+    AUDIOBOOK_SERVER_FURTHER_MARGIN_SECONDS;
+  return !apart(here, told) && apart(server, told);
 };
 
 /**
  * Where to go on: the newer of the server's point and this device's. The
  * device can be ahead after listening offline, the server after listening on
- * another device.
+ * another device. The book may be an older copy (a list, a download): only
+ * the server's dates are trusted here, the player asks the server itself
+ * before it resumes (isServerAhead).
  */
 export const resolveResumePoint = (
   book: Audiobook,
@@ -157,7 +164,7 @@ export const resolveResumePoint = (
 ): ResumePoint => {
   const server = serverResumePoint(book);
   if (!local || local.bookId !== book.id) return server;
-  if (isServerAhead(book, server, local)) return server;
+  if (isServerNewer(server, local)) return server;
   const lastPart = Math.max(book.parts.length - 1, 0);
   return {
     partIndex: Math.min(Math.max(local.partIndex, 0), lastPart),
