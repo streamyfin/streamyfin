@@ -117,6 +117,22 @@ describe("downloaded books", () => {
     jest.restoreAllMocks();
   });
 
+  // Reported on #2532 by CodeRabbit: offline, a library listed the books
+  // downloaded from every library of the server.
+  test("are those of the library asked for, and those of an unknown one", () => {
+    registerDownloadedBook(book("a"), "A");
+    registerDownloadedBook(book("b"), "B");
+    registerDownloadedBook(book("unknown"));
+    // Started again from where the library is not known, it keeps its own.
+    registerDownloadedBook(book("a"));
+
+    expect(
+      getDownloadedBooks("server", "A")
+        .map((entry) => entry.book.id)
+        .sort(),
+    ).toEqual(["a", "unknown"]);
+  });
+
   // Reported on #2532 by CodeRabbit: screens read the list once and kept a
   // deleted book, or missed a new one, until they were opened again.
   test("tell who listens when one comes or goes", () => {

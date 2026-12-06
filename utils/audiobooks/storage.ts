@@ -152,12 +152,15 @@ export const clearSession = () => {
 export interface DownloadedBook {
   book: Audiobook;
   downloadedAt: number;
+  /** The library it was downloaded from; absent when that was not known. */
+  libraryId?: string;
 }
 
 const isDownloadedBook = (value: unknown): value is DownloadedBook =>
   isRecord(value) &&
   isBook(value.book) &&
-  typeof value.downloadedAt === "number";
+  typeof value.downloadedAt === "number" &&
+  (value.libraryId === undefined || typeof value.libraryId === "string");
 
 const allDownloadedBooks = (): Record<string, DownloadedBook> => {
   const all = readJson(AUDIOBOOK_DOWNLOADS_KEY);
@@ -168,12 +171,20 @@ const allDownloadedBooks = (): Record<string, DownloadedBook> => {
   return result;
 };
 
-/** The books downloaded from one server, newest first. */
+/**
+ * The books downloaded from one server, newest first. Given a library, its
+ * books, and those whose library was not known: they show everywhere.
+ */
 export const getDownloadedBooks = (
   serverId: string | null | undefined,
+  libraryId?: string,
 ): DownloadedBook[] =>
   Object.values(allDownloadedBooks())
     .filter((entry) => !serverId || entry.book.serverId === serverId)
+    .filter(
+      (entry) =>
+        !libraryId || !entry.libraryId || entry.libraryId === libraryId,
+    )
     .sort((a, b) => b.downloadedAt - a.downloadedAt);
 
 export const getDownloadedBook = (bookId: string): DownloadedBook | null =>
@@ -199,13 +210,16 @@ export const notifyDownloadedBooksChanged = () => {
   for (const listener of [...downloadedBooksListeners]) listener();
 };
 
-export const registerDownloadedBook = (book: Audiobook) => {
+/** Lists the book; a start that knows no library keeps the one listed. */
+export const registerDownloadedBook = (book: Audiobook, libraryId?: string) => {
   const all = allDownloadedBooks();
+  const library = libraryId ?? all[book.id]?.libraryId;
   writeJson(AUDIOBOOK_DOWNLOADS_KEY, {
     ...all,
     [book.id]: {
       book: slimBook(book),
       downloadedAt: all[book.id]?.downloadedAt ?? Date.now(),
+      ...(library ? { libraryId: library } : {}),
     },
   });
   notifyDownloadedBooksChanged();

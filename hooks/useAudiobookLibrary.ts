@@ -82,9 +82,11 @@ export const useAudiobookLibrary = (libraryId: string | undefined) => {
   const downloaded = useMemo(
     () =>
       isOffline
-        ? getDownloadedBooks(user?.ServerId).map((entry) => entry.book)
+        ? getDownloadedBooks(user?.ServerId, libraryId).map(
+            (entry) => entry.book,
+          )
         : [],
-    [isOffline, user?.ServerId, booksRevision],
+    [isOffline, user?.ServerId, libraryId, booksRevision],
   );
 
   return {

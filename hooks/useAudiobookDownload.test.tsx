@@ -87,6 +87,19 @@ describe("starting a download", () => {
     expect(result.current.status).toBe("partial");
   });
 
+  // Reported on #2532 by CodeRabbit: offline, every library listed the book.
+  test("a download from the book's page keeps its library", async () => {
+    const { result } = await renderHook(() =>
+      useAudiobookDownload(book, "library"),
+    );
+
+    await act(async () => {
+      await result.current.download();
+    });
+
+    expect((downloadBook as jest.Mock).mock.lastCall?.[3]).toBe("library");
+  });
+
   // Reported on #2532 by CodeRabbit: a download cancelled from the book's
   // menu still read as downloading, and the page ignored the button.
   test("a download cancelled elsewhere reads as such", async () => {

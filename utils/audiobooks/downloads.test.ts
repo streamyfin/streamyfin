@@ -101,6 +101,14 @@ describe("downloading a book from a library list", () => {
     expect(mockFiles.downloading.has("p1")).toBe(true);
   });
 
+  test("lists the book under the library it was downloaded from", async () => {
+    api.mock.onGet(ITEMS).reply(200, { Items: [part("p1")] });
+
+    await downloadBook(api, "user", bookFromParts([part("p1")]), "library");
+
+    expect(getDownloadedBook("p1")?.libraryId).toBe("library");
+  });
+
   test("still downloads when the server cannot tell more", async () => {
     api.mock.onGet(ITEMS).networkError();
 

@@ -118,11 +118,15 @@ export const bookDownloadError = (
   return null;
 };
 
-/** Downloads every part of the book not on the device yet, and lists it. */
+/**
+ * Downloads every part of the book not on the device yet, and lists it under
+ * `libraryId`, the library it is downloaded from, when the caller knows it.
+ */
 export const downloadBook = (
   api: Api,
   userId: string,
   book: Audiobook,
+  libraryId?: string,
 ): Promise<BookDownloadResult> => {
   // A second start while the first runs joins it: two would each list the
   // book, and the first to end could let it go under the other.
@@ -132,7 +136,7 @@ export const downloadBook = (
     done: Promise.resolve({ started: 0, unavailable: 0, failed: 0 }),
     stopped: false,
   };
-  start.done = startBook(api, userId, book, start).finally(() => {
+  start.done = startBook(api, userId, book, start, libraryId).finally(() => {
     if (startingBooks.get(book.id) === start) startingBooks.delete(book.id);
   });
   startingBooks.set(book.id, start);
@@ -144,6 +148,7 @@ const startBook = async (
   userId: string,
   book: Audiobook,
   start: BookStart,
+  libraryId?: string,
 ): Promise<BookDownloadResult> => {
   let started = 0;
   let unavailable = 0;
@@ -152,7 +157,7 @@ const startBook = async (
   // an answer the files still come down, the book with what it has.
   const detailed = await withBookDetail(api, userId, book).catch(() => book);
   if (start.stopped) return { started, unavailable, failed };
-  registerDownloadedBook(detailed);
+  registerDownloadedBook(detailed, libraryId);
   for (const part of book.parts) {
     if (!part.Id) continue;
     if (isPermanentlyDownloaded(part.Id) || isPermanentDownloading(part.Id)) {

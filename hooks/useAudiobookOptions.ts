@@ -96,7 +96,7 @@ export const useAudiobookOptions = (libraryId?: string) => {
         options.push({
           label: t("audiobooks.download"),
           run: () => {
-            downloadBook(api, user.Id!, book)
+            downloadBook(api, user.Id!, book, libraryId)
               .then((result) => {
                 const error = bookDownloadError(result);
                 if (error) toast.error(t(error));

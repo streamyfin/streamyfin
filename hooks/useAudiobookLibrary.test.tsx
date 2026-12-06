@@ -154,6 +154,28 @@ test("offline, a book deleted from the device leaves the library", async () => {
   mockNetwork.isConnected = true;
 });
 
+// Reported on #2532 by CodeRabbit: offline, a library listed the books
+// downloaded from the server's other libraries too.
+test("offline, a library lists its own downloaded books", async () => {
+  mockNetwork.isConnected = false;
+  getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
+  const downloaded = (id: string) =>
+    bookFromParts([
+      { Id: id, Name: id, Type: "AudioBook", ServerId: "server" },
+    ]);
+  registerDownloadedBook(downloaded("mine"), "library");
+  registerDownloadedBook(downloaded("theirs"), "other-library");
+
+  const { result } = await renderHook(() => useAudiobookLibrary("library"), {
+    wrapper: QueryWrapper,
+  });
+
+  expect(result.current.books.map((b) => b.id)).toEqual(["mine"]);
+  unregisterDownloadedBook("mine");
+  unregisterDownloadedBook("theirs");
+  mockNetwork.isConnected = true;
+});
+
 // Reported on #2532 by CodeRabbit: each book of a library read the whole
 // progress record again, a thousand reads for a thousand books.
 test("a library's places are read from the device once", async () => {

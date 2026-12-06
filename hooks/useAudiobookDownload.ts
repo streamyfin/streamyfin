@@ -16,8 +16,12 @@ import { logAndCaptureError } from "@/utils/log";
 /**
  * A book's download: whether it is on the device, how far a download got,
  * and the actions. Follows the audio storage's events for the book's parts.
+ * `libraryId` is the library the book is in, kept with the download.
  */
-export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
+export const useAudiobookDownload = (
+  book: Audiobook | null | undefined,
+  libraryId?: string,
+) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   // Bumped by every storage event for one of the parts: the status is read
@@ -87,7 +91,7 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
     if (!book || !api || !user?.Id || !canDownload) return null;
     setIsStarting(true);
     try {
-      return await downloadBook(api, user.Id, book);
+      return await downloadBook(api, user.Id, book, libraryId);
     } catch (error) {
       // The button stops spinning, and the page says the start failed.
       logAndCaptureError("Starting an audiobook download failed", error);
@@ -96,7 +100,7 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
       setIsStarting(false);
       setRevision((value) => value + 1);
     }
-  }, [api, user?.Id, book, canDownload]);
+  }, [api, user?.Id, book, canDownload, libraryId]);
 
   const remove = useCallback(async () => {
     if (!book) return;

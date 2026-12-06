@@ -84,6 +84,29 @@ test("a download the server did not answer for says it failed", async () => {
   );
 });
 
+// Reported on #2532 by CodeRabbit: the library a book was downloaded from was
+// not kept, and offline every library listed it.
+test("a download from a library's card keeps the library", async () => {
+  getDefaultStore().set(apiAtom, makeApi());
+  getDefaultStore().set(userAtom, {
+    Id: "user",
+    Policy: { EnableContentDownloading: true },
+  } as UserDto);
+  jest
+    .mocked(downloadBook)
+    .mockResolvedValueOnce({ started: 1, unavailable: 0, failed: 0 });
+  const { result } = await renderHook(() => useAudiobookOptions("library"));
+  await act(async () => result.current(book));
+  const labels: string[] =
+    showActionSheetWithOptions.mock.calls.at(-1)?.[0].options;
+
+  await act(async () => {
+    await chooseAction(labels.indexOf("audiobooks.download"));
+  });
+
+  expect(jest.mocked(downloadBook).mock.lastCall?.[3]).toBe("library");
+});
+
 // Reported on #2532 by CodeRabbit: from a downloaded book, which has no
 // library, the author's page opened with none and stayed empty.
 test("going to the author of a book with no library takes the book along", async () => {

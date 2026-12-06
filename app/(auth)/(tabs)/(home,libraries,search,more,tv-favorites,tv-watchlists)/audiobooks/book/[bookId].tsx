@@ -68,7 +68,7 @@ export default function AudiobookScreen() {
   const player = useAudiobookPlayer();
   const live = useAudiobookProgress();
   const showOptions = useAudiobookOptions(libraryId);
-  const download = useAudiobookDownload(book);
+  const download = useAudiobookDownload(book, libraryId);
   const [overviewOpen, setOverviewOpen] = useState(false);
 
   const books = useMemo(() => (book ? [book] : []), [book]);
