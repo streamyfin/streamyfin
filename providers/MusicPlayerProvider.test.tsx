@@ -3836,6 +3836,19 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
     expect(mockNative.rate).toBe(1);
   });
 
+  // Found reviewing the D3 and D4 fixes: only the first of two quick starts
+  // saw the book, and the newer one, the one that goes on, had nothing to undo.
+  test("two quick starts still put music's buttons and speed back", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => Promise.all([p.playQueue([TRACK]), p.playQueue(ALBUM)]));
+
+    expect(mockNative.options.at(-1)).toEqual(
+      expect.arrayContaining(["next", "previous"]),
+    );
+    expect(mockNative.rate).toBe(1);
+  });
+
   test("music playing on from itself does not set its buttons again", async () => {
     await mount();
     await run((p) => p.playQueue([TRACK]));

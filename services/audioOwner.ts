@@ -12,9 +12,10 @@ import { EventEmitter } from "eventemitter3";
 export type AudioOwner = "music" | "audiobook";
 
 let owner: AudioOwner | null = null;
-// Kept after a release: the buttons and options of whoever claimed last are
-// still on the native player.
-let lastClaimed: AudioOwner | null = null;
+// A book's buttons and options stay on the native player once it lets go,
+// until music has put its own back: a music start that gave way to a newer
+// one before it did leaves them to that one.
+let bookOptionsOnPlayer = false;
 
 const emitter = new EventEmitter<{
   change: (next: AudioOwner, previous: AudioOwner | null) => void;
@@ -22,8 +23,13 @@ const emitter = new EventEmitter<{
 
 export const getAudioOwner = (): AudioOwner | null => owner;
 
-/** Who claimed the player last, even once it let go: whose options it has. */
-export const getLastAudioOwner = (): AudioOwner | null => lastClaimed;
+/** Whether a book's buttons and options are still on the native player. */
+export const hasAudiobookOptions = (): boolean => bookOptionsOnPlayer;
+
+/** Music put its own buttons and options back, the player still being its. */
+export const markMusicOptionsRestored = () => {
+  if (owner === "music") bookOptionsOnPlayer = false;
+};
 
 /**
  * Takes the native player for `next`, returning who had it. Listeners hear of
@@ -33,7 +39,7 @@ export const getLastAudioOwner = (): AudioOwner | null => lastClaimed;
 export const claimAudioOwner = (next: AudioOwner): AudioOwner | null => {
   const previous = owner;
   owner = next;
-  lastClaimed = next;
+  if (next === "audiobook") bookOptionsOnPlayer = true;
   if (previous !== next) emitter.emit("change", next, previous);
   return previous;
 };

@@ -49,7 +49,8 @@ import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
   claimAudioOwner,
   getAudioOwner,
-  getLastAudioOwner,
+  hasAudiobookOptions,
+  markMusicOptionsRestored,
   onAudioOwnerChange,
   releaseAudioOwner,
 } from "@/services/audioOwner";
@@ -458,12 +459,12 @@ const applyMusicPlayerOptions = () =>
   });
 
 /**
- * Claims the native player for music; true when a book had it last, playing
- * or stopped, so music's buttons and repeat mode go back on. A stopped book
- * gives the player up to no one and leaves its own buttons on it.
+ * Claims the native player for music; true while a book's buttons, repeat
+ * mode and speed are on it, so music puts its own back. A stopped book gives
+ * the player up to no one and leaves its own on it.
  */
 const claimForMusic = () => {
-  const fromBook = getLastAudioOwner() === "audiobook";
+  const fromBook = hasAudiobookOptions();
   claimAudioOwner("music");
   return fromBook;
 };
@@ -487,6 +488,7 @@ const restoreMusicPlayer = async (repeatMode: RepeatMode) => {
   await applyMusicPlayerOptions();
   await TrackPlayer.setRepeatMode(toTrackPlayerRepeatMode(repeatMode));
   await TrackPlayer.setRate(1);
+  markMusicOptionsRestored();
 };
 
 // Convert BaseItemDto to TrackPlayer Track
