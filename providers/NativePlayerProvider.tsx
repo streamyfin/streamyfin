@@ -1951,7 +1951,11 @@ const NativePlayerProviderInner: React.FC<{
           mediaSource,
           session.currentAudioIndex,
         );
-        if (!target.reload) await nativePlayerSetAudioTrack(target.mpvId);
+        // A switch mpv refuses leaves it on the track it plays; the menus and
+        // the mute automation after this still go on.
+        if (!target.reload) {
+          await nativePlayerSetAudioTrack(target.mpvId).catch(() => {});
+        }
         // Another play may have taken the player during that hop.
         if (sessionRef.current !== session) return;
       }

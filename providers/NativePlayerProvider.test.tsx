@@ -49,6 +49,8 @@ const mockNative = {
   /** Keeps setAudioTrack pending, as the hop to mpv's queue does. */
   holdAudioSwitch: false,
   pendingAudioSwitches: [] as Array<() => void>,
+  /** setAudioTrack rejects, as a switch mpv refuses does. */
+  refuseAudioSwitch: false,
   /** How many times the track menus were pushed to the player. */
   menuPushes: 0,
   /** The rows of the last audio menu pushed to the player. */
@@ -131,6 +133,7 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerGetAudioTracks: async () => mockNative.audioTracks,
     nativePlayerSetAudioTrack: async (id: number) => {
       mockNative.audioSwitches.push(id);
+      if (mockNative.refuseAudioSwitch) throw new Error("refused");
       if (mockNative.holdAudioSwitch) {
         await new Promise<void>((resolve) =>
           mockNative.pendingAudioSwitches.push(resolve),
@@ -620,6 +623,7 @@ beforeEach(() => {
   mockNative.audioMenu = [];
   mockNative.builtAudioMenu = [];
   mockNative.audioSwitches = [];
+  mockNative.refuseAudioSwitch = false;
   mockNative.holdDismiss = false;
   mockNative.pendingDismisses = [];
   mockNative.refuseLoad = false;
@@ -862,6 +866,23 @@ describe("audio tracks only mpv found", () => {
     await settle();
 
     expect(mockNative.audioSwitches).toEqual([2]);
+  });
+
+  // mpv refused the switch back to the selected track: the tracks it found are offered all the same, and what
+  // follows the hop (the mute automation on tracksReady) still runs.
+  test("are offered even when mpv refuses the switch back to the selected track", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    mockNative.refuseAudioSwitch = true;
+    await mount();
+    await open("item-1");
+
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.audioSwitches).toEqual([1]);
+    expect(mockNative.audioMenu).toEqual([1, PLAYER_AUDIO_INDEX_BASE + 1]);
   });
 
   // A transcode carries only the track the server encoded into it.
