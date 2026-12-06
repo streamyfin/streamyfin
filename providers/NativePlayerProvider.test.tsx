@@ -2515,6 +2515,31 @@ describe("the inactivity sign-out", () => {
     expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
   });
 
+  // The final reports can wait for their timeout. Released after them, the
+  // count started late, and a JS player that held it meanwhile had it
+  // released under its own playback.
+  test("counts again as soon as the player closes, before its reports are answered", async () => {
+    await mount();
+    await open("item-1");
+    await playState({ isPlaying: true });
+    const heldReports: Array<() => void> = [];
+    mockRemoteProgress.held = heldReports;
+
+    await startClosing();
+    finishClosing();
+    await settle();
+
+    expect(heldReports.length).toBeGreaterThan(0);
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+
+    mockRemoteProgress.held = null;
+    await act(async () => {
+      for (const release of heldReports.splice(0)) release();
+    });
+    await settle();
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+  });
+
   test("is held by a stream that loads already playing", async () => {
     await mount();
     await act(async () => {

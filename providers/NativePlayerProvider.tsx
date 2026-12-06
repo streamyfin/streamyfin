@@ -1809,6 +1809,9 @@ const NativePlayerProviderInner: React.FC<{
         sessionRef.current = null;
         setActiveItem(null);
         setIsActive(false);
+        // Not after the reports: they can wait for their timeout, and a JS
+        // player that holds the count meanwhile would have it released.
+        holdInactivity(false);
       }
       const positionMs = resolveTeardownReport(session, finalPositionSec);
       if (positionMs !== null) {
@@ -1837,7 +1840,6 @@ const NativePlayerProviderInner: React.FC<{
       // player now and holds its own orientation lock.
       if (sessionRef.current === null) {
         unlockOrientation();
-        holdInactivity(false);
       }
     },
     [
