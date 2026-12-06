@@ -1,15 +1,22 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import { AUDIOBOOK_PROGRESS_KEY } from "@/constants/Audiobooks";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { bookFromParts } from "@/utils/audiobooks/books";
 import {
   registerDownloadedBook,
+  setLocalProgress,
   unregisterDownloadedBook,
 } from "@/utils/audiobooks/storage";
-import { useAudiobook, useAudiobookLibrary } from "./useAudiobookLibrary";
+import { storage } from "@/utils/mmkv";
+import {
+  useAudiobook,
+  useAudiobookLibrary,
+  useAudiobookProgressMap,
+} from "./useAudiobookLibrary";
 
 jest.mock("@/providers/AudiobookPlayerProvider", () => ({
   useAudiobookPlayer: () => ({ progressRevision: 0 }),
@@ -145,4 +152,37 @@ test("offline, a book deleted from the device leaves the library", async () => {
 
   expect(result.current.books).toEqual([]);
   mockNetwork.isConnected = true;
+});
+
+// Reported on #2532 by CodeRabbit: each book of a library read the whole
+// progress record again, a thousand reads for a thousand books.
+test("a library's places are read from the device once", async () => {
+  getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
+  setLocalProgress("server:user", {
+    bookId: "b2",
+    partIndex: 0,
+    partPosition: 60,
+    updatedAt: 1,
+  });
+  const books = ["b1", "b2", "b3"].map((id) =>
+    bookFromParts([
+      {
+        Id: id,
+        Name: id,
+        Type: "AudioBook",
+        ServerId: "server",
+        RunTimeTicks: 6_000_000_000,
+      },
+    ]),
+  );
+  const read = jest.spyOn(storage, "getString");
+
+  const { result } = await renderHook(() => useAudiobookProgressMap(books));
+
+  const reads = read.mock.calls.filter(
+    ([key]) => key === AUDIOBOOK_PROGRESS_KEY,
+  );
+  expect(reads).toHaveLength(1);
+  expect(result.current.get("b2")?.listened).toBe(60);
+  read.mockRestore();
 });

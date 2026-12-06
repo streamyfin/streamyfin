@@ -17,7 +17,7 @@ import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import { isInProgress } from "@/utils/audiobooks/progress";
-import { getDownloadedBook } from "@/utils/audiobooks/storage";
+import { getDownloadedBooks } from "@/utils/audiobooks/storage";
 
 const CARD_WIDTH = 130;
 // The cover, two lines of title, the author and the time left.
@@ -84,7 +84,11 @@ export default function AudiobookListenNowScreen() {
       });
     }
 
-    const downloaded = books.filter((book) => getDownloadedBook(book.id));
+    // One read of the device's downloads for the whole library.
+    const downloadedIds = new Set(
+      getDownloadedBooks(null).map((entry) => entry.book.id),
+    );
+    const downloaded = books.filter((book) => downloadedIds.has(book.id));
     if (downloaded.length > 0) {
       result.push({
         key: "downloaded",

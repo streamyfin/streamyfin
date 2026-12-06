@@ -27,9 +27,9 @@ import {
 } from "@/utils/audiobooks/progress";
 import {
   accountKeyFor,
+  getAllLocalProgress,
   getDownloadedBook,
   getDownloadedBooks,
-  getLocalProgress,
 } from "@/utils/audiobooks/storage";
 
 /**
@@ -212,6 +212,10 @@ export const useAudiobookProgressMap = (books: Audiobook[]) => {
   const account = accountKeyFor(user);
 
   return useMemo(() => {
+    // One read of the device's places for the whole library.
+    const local = new Map(
+      getAllLocalProgress(account).map((entry) => [entry.bookId, entry]),
+    );
     const map = new Map<
       string,
       {
@@ -222,10 +226,7 @@ export const useAudiobookProgressMap = (books: Audiobook[]) => {
       }
     >();
     for (const book of books) {
-      const point = resolveResumePoint(
-        book,
-        getLocalProgress(account, book.id),
-      );
+      const point = resolveResumePoint(book, local.get(book.id) ?? null);
       map.set(book.id, { point, ...bookProgress(book, point) });
     }
     return map;

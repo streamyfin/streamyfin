@@ -3,11 +3,13 @@ import AudiobookAuthorScreen from "@/app/(auth)/(tabs)/(home,libraries,search,mo
 import AudiobookAuthorsScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/authors";
 import AudiobookBooksScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/books";
 import AudiobookListenNowScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/listen";
+import { AUDIOBOOK_DOWNLOADS_KEY } from "@/constants/Audiobooks";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
 import {
   registerDownloadedBook,
   unregisterDownloadedBook,
 } from "@/utils/audiobooks/storage";
+import { storage } from "@/utils/mmkv";
 
 const mockLibrary = {
   isError: false,
@@ -111,5 +113,27 @@ test("the Downloaded row follows a download that starts or goes", async () => {
 
   await act(async () => unregisterDownloadedBook("b"));
   expect(screen.queryByText("audiobooks.downloaded")).toBeNull();
+  mockLibrary.books = [];
+});
+
+// Reported on #2532 by CodeRabbit: the Downloaded row read the whole list of
+// downloads again for each book of the library.
+test("the Downloaded row reads the device's downloads once", async () => {
+  mockLibrary.isError = false;
+  mockLibrary.books = ["b1", "b2", "b3"].map((id) =>
+    bookFromParts([{ Id: id, Name: id, Type: "AudioBook", ServerId: "s" }]),
+  );
+  registerDownloadedBook(mockLibrary.books[1]);
+  const read = jest.spyOn(storage, "getString");
+
+  await render(<AudiobookListenNowScreen />);
+
+  const reads = read.mock.calls.filter(
+    ([key]) => key === AUDIOBOOK_DOWNLOADS_KEY,
+  );
+  expect(reads).toHaveLength(1);
+  expect(screen.getByText("audiobooks.downloaded")).toBeTruthy();
+  read.mockRestore();
+  unregisterDownloadedBook("b2");
   mockLibrary.books = [];
 });
