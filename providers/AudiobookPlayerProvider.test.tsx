@@ -671,13 +671,16 @@ describe("finishing the loaded book", () => {
 
   test("marked finished while it plays, it stops and stays finished", async () => {
     await playing();
+    // The load reset the player too: only the one marking it finished counts.
+    mockNative.calls = [];
 
     await run((p) => p.markFinished(book));
+    expect(mockNative.calls).toContain("reset");
+    expect(mockNative.queue).toEqual([]);
     await fire("playback-progress-updated", { position: 1210, track: 0 });
     await run((p) => p.pause());
     await run((p) => p.stop());
 
-    expect(mockNative.calls).toContain("reset");
     expect(saved()).toMatchObject({ finished: true, partPosition: HOUR });
   });
 
