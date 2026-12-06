@@ -451,3 +451,47 @@ describe("a track stored before an iOS update moved the app's container", () => 
     }
   });
 });
+
+// Reported on #2532 (D2): "Delete downloaded songs" also deleted the audiobooks
+// kept in this storage, which stayed listed as downloaded and failed to play.
+describe("downloaded songs next to downloaded audiobooks", () => {
+  let audio: typeof import("./index");
+  let files: typeof fakeFiles;
+  const path = (itemId: string) => `/documents/streamyfin-audio/${itemId}.mp3`;
+
+  const download = async (
+    itemId: string,
+    taskId: number,
+    kind?: "audiobook",
+  ) => {
+    mockStartDownload.mockResolvedValueOnce(taskId);
+    await audio.downloadTrack(itemId, "https://jellyfin.example/Audio/stream", {
+      permanent: true,
+      container: "mp3",
+      ...(kind ? { kind } : {}),
+    });
+    files.add(`file://${path(itemId)}`);
+    mockCompleteListener?.({ taskId, filePath: path(itemId) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  beforeEach(async () => {
+    jest.resetModules();
+    audio = require("./index");
+    files = require("@/test-utils/fileSystem").fakeFiles;
+    await download("song-1", 21);
+    await download("book-part-1", 22, "audiobook");
+  });
+
+  it("deleting the songs keeps the audiobook parts", async () => {
+    await audio.clearPermanentDownloads();
+
+    expect(files.deleted()).toEqual([`file://${path("song-1")}`]);
+    expect(audio.isPermanentlyDownloaded("song-1")).toBe(false);
+    expect(audio.isPermanentlyDownloaded("book-part-1")).toBe(true);
+  });
+
+  it("counts only the songs as downloaded songs", () => {
+    expect(audio.getStorageStats().permanentCount).toBe(1);
+  });
+});

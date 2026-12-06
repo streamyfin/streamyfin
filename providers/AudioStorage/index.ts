@@ -28,7 +28,17 @@ import type {
   DownloadOptions,
   DownloadProgressEvent,
   StoredTrackInfo,
+  StoredTrackKind,
 } from "./types";
+
+interface ActiveDownload {
+  itemId: string;
+  permanent: boolean;
+  kind: StoredTrackKind;
+}
+
+/** A song unless stored as a part of an audiobook. */
+const isSong = (track: StoredTrackInfo) => track.kind !== "audiobook";
 
 // Directory names
 const AUDIO_CACHE_DIR = "streamyfin-audio-cache";
@@ -51,11 +61,8 @@ class AudioStorageEventEmitter extends EventEmitter<{
 
 export const audioStorageEvents = new AudioStorageEventEmitter();
 
-// Track active downloads: taskId -> { itemId, permanent }
-const activeDownloads = new Map<
-  number,
-  { itemId: string; permanent: boolean }
->();
+// Track active downloads: taskId -> { itemId, permanent, kind }
+const activeDownloads = new Map<number, ActiveDownload>();
 
 // Track items being downloaded by itemId for quick lookup
 const downloadingItems = new Set<string>();
@@ -305,9 +312,9 @@ function setupEventListeners(): void {
  */
 async function handleDownloadComplete(
   event: BGDownloadCompleteEvent,
-  downloadInfo: { itemId: string; permanent: boolean },
+  downloadInfo: ActiveDownload,
 ): Promise<void> {
-  const { itemId, permanent } = downloadInfo;
+  const { itemId, permanent, kind } = downloadInfo;
 
   try {
     const file = new File(`file://${event.filePath}`);
@@ -323,6 +330,7 @@ async function handleDownloadComplete(
       size,
       storedAt: Date.now(),
       permanent,
+      ...(kind === "audiobook" ? { kind } : {}),
     };
 
     index.tracks[itemId] = trackInfo;
@@ -370,7 +378,7 @@ async function handleDownloadComplete(
  */
 function handleDownloadError(
   event: BGDownloadErrorEvent,
-  downloadInfo: { itemId: string; permanent: boolean },
+  downloadInfo: ActiveDownload,
 ): void {
   const { itemId } = downloadInfo;
 
@@ -527,7 +535,7 @@ export async function downloadTrack(
   url: string,
   options: DownloadOptions = { permanent: false },
 ): Promise<void> {
-  const { permanent } = options;
+  const { permanent, kind = "song" } = options;
 
   // Skip if already downloading
   if (isDownloading(itemId)) {
@@ -587,7 +595,7 @@ export async function downloadTrack(
       undefined,
       options.headers,
     );
-    activeDownloads.set(taskId, { itemId, permanent });
+    activeDownloads.set(taskId, { itemId, permanent, kind });
     console.log(
       `[AudioStorage] Download started with taskId=${taskId}, tracking ${activeDownloads.size} downloads`,
     );
@@ -716,13 +724,14 @@ export async function clearCache(): Promise<void> {
 }
 
 /**
- * Clear all permanent downloads (keeps cache)
+ * Clear the downloaded songs (keeps the cache, and the audiobooks, which are
+ * deleted book by book from their own pages)
  */
 export async function clearPermanentDownloads(): Promise<void> {
   const index = getStorageIndex();
 
   const permanentEntries = Object.values(index.tracks).filter(
-    (t) => t.permanent,
+    (t) => t.permanent && isSong(t),
   );
 
   for (const entry of permanentEntries) {
@@ -738,16 +747,18 @@ export async function clearPermanentDownloads(): Promise<void> {
       // Ignore deletion errors
     }
     delete index.tracks[entry.itemId];
+    index.totalPermanentSize -= entry.size;
   }
 
-  index.totalPermanentSize = 0;
+  index.totalPermanentSize = Math.max(index.totalPermanentSize, 0);
   saveStorageIndex();
 
   console.log(`[AudioStorage] Permanent downloads cleared`);
 }
 
 /**
- * Get storage statistics
+ * Get storage statistics. The permanent figures are the downloaded songs, what
+ * clearPermanentDownloads deletes.
  */
 export function getStorageStats(): {
   cacheCount: number;
@@ -757,11 +768,12 @@ export function getStorageStats(): {
 } {
   const index = getStorageIndex();
   const entries = Object.values(index.tracks);
+  const songs = entries.filter((t) => t.permanent && isSong(t));
 
   return {
     cacheCount: entries.filter((t) => !t.permanent).length,
     cacheSize: index.totalCacheSize,
-    permanentCount: entries.filter((t) => t.permanent).length,
-    permanentSize: index.totalPermanentSize,
+    permanentCount: songs.length,
+    permanentSize: songs.reduce((sum, t) => sum + t.size, 0),
   };
 }

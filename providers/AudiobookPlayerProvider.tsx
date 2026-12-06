@@ -708,6 +708,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           return;
         await downloadTrack(next.Id, stream.url, {
           permanent: false,
+          kind: "audiobook",
           container: audiobookFileExtension(stream.mediaSource?.Container),
           headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
         });

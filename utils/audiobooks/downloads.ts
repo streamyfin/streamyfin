@@ -86,6 +86,7 @@ export const downloadBook = async (
     }
     await downloadTrack(part.Id, stream.url, {
       permanent: true,
+      kind: "audiobook",
       container: audiobookFileExtension(stream.mediaSource?.Container),
       headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
     });
