@@ -13,6 +13,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import { isInProgress } from "@/utils/audiobooks/progress";
@@ -43,6 +44,8 @@ export default function AudiobookListenNowScreen() {
   const { book: loadedBook, isFinished } = useAudiobookPlayer();
   // The loaded book is on top, unless it is finished.
   const currentBook = isFinished ? null : loadedBook;
+  // The Downloaded row is read from the device's list, no React state.
+  const downloadsRevision = useDownloadedBooksRevision();
 
   const sections = useMemo<Section[]>(() => {
     const result: Section[] = [];
@@ -90,7 +93,7 @@ export default function AudiobookListenNowScreen() {
       });
     }
     return result;
-  }, [books, progress, currentBook?.id, isOffline, t]);
+  }, [books, progress, currentBook?.id, isOffline, t, downloadsRevision]);
 
   if (isLoading && books.length === 0) {
     return (

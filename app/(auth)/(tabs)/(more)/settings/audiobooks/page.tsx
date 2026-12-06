@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useAtomValue } from "jotai";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,6 +15,7 @@ import {
   AUDIOBOOK_SKIP_BACK_OPTIONS,
   AUDIOBOOK_SKIP_FORWARD_OPTIONS,
 } from "@/constants/Audiobooks";
+import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useHaptic } from "@/hooks/useHaptic";
 import { userAtom } from "@/utils/atoms/api";
 import { type Settings, useSettings } from "@/utils/atoms/settings";
@@ -41,8 +42,11 @@ export default function AudiobookSettingsPage() {
   const successHaptic = useHaptic("success");
   // Without a server id every server's books would be this one's.
   const serverId = user?.ServerId;
-  const [downloadedCount, setDownloadedCount] = useState(() =>
-    serverId ? getDownloadedBooks(serverId).length : 0,
+  // Read again each time a book comes or goes, deleted here or not.
+  const downloadsRevision = useDownloadedBooksRevision();
+  const downloadedCount = useMemo(
+    () => (serverId ? getDownloadedBooks(serverId).length : 0),
+    [serverId, downloadsRevision],
   );
 
   const dropdown = useCallback(
@@ -110,8 +114,8 @@ export default function AudiobookSettingsPage() {
                 );
               }
             }
-            // What is left, failed or downloaded meanwhile, stays counted.
-            setDownloadedCount(getDownloadedBooks(serverId).length);
+            // What is left, failed or downloaded meanwhile, stays counted:
+            // the count follows the list.
             if (failed) {
               toast.error(t("audiobooks.settings.delete_downloads_failed"));
               return;

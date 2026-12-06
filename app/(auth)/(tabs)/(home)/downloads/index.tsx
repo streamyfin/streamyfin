@@ -26,6 +26,7 @@ import ActiveDownloads from "@/components/downloads/ActiveDownloads";
 import { DownloadSize } from "@/components/downloads/DownloadSize";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
+import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useDownload } from "@/providers/DownloadProvider";
 import { type DownloadedItem } from "@/providers/Downloads/types";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
@@ -286,10 +287,16 @@ export default function DownloadsPage() {
   const confirmBulkDelete = (title: string, onConfirm: () => void) => () =>
     confirmDelete({ title, onConfirm });
 
-  // Books are stored apart from video, in the audio storage music uses.
-  const downloadedBooks = Platform.isTV
-    ? []
-    : getDownloadedBooks(user?.ServerId).map((entry) => entry.book);
+  // Books are stored apart from video, in the audio storage music uses, and
+  // their list is no React state: the revision follows it.
+  const downloadedBooksRevision = useDownloadedBooksRevision();
+  const downloadedBooks = useMemo(
+    () =>
+      Platform.isTV
+        ? []
+        : getDownloadedBooks(user?.ServerId).map((entry) => entry.book),
+    [user?.ServerId, downloadedBooksRevision],
+  );
 
   return (
     <OfflineModeProvider isOffline={true}>

@@ -1,9 +1,19 @@
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import AudiobookAuthorScreen from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/audiobooks/author/[author]";
 import AudiobookAuthorsScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/authors";
 import AudiobookBooksScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/books";
+import AudiobookListenNowScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/listen";
+import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
+import {
+  registerDownloadedBook,
+  unregisterDownloadedBook,
+} from "@/utils/audiobooks/storage";
 
-const mockLibrary = { isError: false, askedFor: [] as (string | undefined)[] };
+const mockLibrary = {
+  isError: false,
+  askedFor: [] as (string | undefined)[],
+  books: [] as Audiobook[],
+};
 const mockParams: { current: Record<string, string> } = {
   current: { author: "Someone", libraryId: "library" },
 };
@@ -14,7 +24,7 @@ jest.mock("@/hooks/useAudiobookLibrary", () => ({
   useAudiobookLibrary: (libraryId?: string) => {
     mockLibrary.askedFor.push(libraryId);
     return {
-      books: [],
+      books: mockLibrary.books,
       isLoading: false,
       isError: mockLibrary.isError,
       isRefetching: false,
@@ -36,6 +46,9 @@ jest.mock("@/components/PlatformDropdown", () => ({
 }));
 jest.mock("@/components/audiobooks/AudiobookCard", () => ({
   AudiobookCard: () => null,
+}));
+jest.mock("@/providers/AudiobookPlayerProvider", () => ({
+  useAudiobookPlayer: () => ({ book: null, isFinished: false }),
 }));
 
 // Reported on #2532 by CodeRabbit: a library that failed to load read as an
@@ -80,4 +93,23 @@ test("an author's page opened from a book with no library reads the book's", asy
 
   expect(mockLibrary.askedFor.at(-1)).toBe("book-library");
   mockParams.current = { author: "Someone", libraryId: "library" };
+});
+
+// Reported on #2532 by CodeRabbit: the Downloaded row kept its books until the
+// screen was opened again.
+test("the Downloaded row follows a download that starts or goes", async () => {
+  mockLibrary.isError = false;
+  const book = bookFromParts([
+    { Id: "b", Name: "b", Type: "AudioBook", ServerId: "server" },
+  ]);
+  mockLibrary.books = [book];
+  await render(<AudiobookListenNowScreen />);
+  expect(screen.queryByText("audiobooks.downloaded")).toBeNull();
+
+  await act(async () => registerDownloadedBook(book));
+  expect(screen.getByText("audiobooks.downloaded")).toBeTruthy();
+
+  await act(async () => unregisterDownloadedBook("b"));
+  expect(screen.queryByText("audiobooks.downloaded")).toBeNull();
+  mockLibrary.books = [];
 });

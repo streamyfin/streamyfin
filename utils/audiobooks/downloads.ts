@@ -12,6 +12,7 @@ import { withBookDetail } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
 import {
   getDownloadedBooks,
+  notifyDownloadedBooksChanged,
   registerDownloadedBook,
   unregisterDownloadedBook,
 } from "@/utils/audiobooks/storage";
@@ -196,8 +197,10 @@ export const cancelBookDownload = (book: Audiobook) => {
   for (const part of book.parts) {
     if (part.Id && isPermanentDownloading(part.Id)) cancelDownload(part.Id);
   }
-  // Parts already down keep the book listed, so they can be deleted.
+  // Parts already down keep the book listed, so they can be deleted. The
+  // storage tells nothing of a cancel: the screens hear it from here.
   if (nothingOfBookLeft(book)) unregisterDownloadedBook(book.id);
+  else notifyDownloadedBooksChanged();
 };
 
 export const deleteBookDownload = async (book: Audiobook) => {

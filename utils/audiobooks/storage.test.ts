@@ -9,6 +9,7 @@ import {
   getDownloadedBooks,
   getLocalProgress,
   loadSession,
+  onDownloadedBooksChange,
   registerDownloadedBook,
   removeBookmark,
   saveSession,
@@ -114,6 +115,19 @@ describe("downloaded books", () => {
       "old",
     ]);
     jest.restoreAllMocks();
+  });
+
+  // Reported on #2532 by CodeRabbit: screens read the list once and kept a
+  // deleted book, or missed a new one, until they were opened again.
+  test("tell who listens when one comes or goes", () => {
+    const heard = jest.fn();
+    const off = onDownloadedBooksChange(heard);
+    registerDownloadedBook(book("b"));
+    unregisterDownloadedBook("b");
+    off();
+    registerDownloadedBook(book("c"));
+
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 
   test("are gone once unregistered", () => {

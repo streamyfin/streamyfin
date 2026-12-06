@@ -179,6 +179,26 @@ export const getDownloadedBooks = (
 export const getDownloadedBook = (bookId: string): DownloadedBook | null =>
   allDownloadedBooks()[bookId] ?? null;
 
+// The list is no React state: screens listen for its changes, and read the
+// revision to know a list they hold is old.
+const downloadedBooksListeners = new Set<() => void>();
+let downloadedBooksRevision = 0;
+
+/** Counts up each time a downloaded book comes, goes, or stops downloading. */
+export const getDownloadedBooksRevision = () => downloadedBooksRevision;
+
+export const onDownloadedBooksChange = (listener: () => void) => {
+  downloadedBooksListeners.add(listener);
+  return () => {
+    downloadedBooksListeners.delete(listener);
+  };
+};
+
+export const notifyDownloadedBooksChanged = () => {
+  downloadedBooksRevision += 1;
+  for (const listener of [...downloadedBooksListeners]) listener();
+};
+
 export const registerDownloadedBook = (book: Audiobook) => {
   const all = allDownloadedBooks();
   writeJson(AUDIOBOOK_DOWNLOADS_KEY, {
@@ -188,12 +208,14 @@ export const registerDownloadedBook = (book: Audiobook) => {
       downloadedAt: all[book.id]?.downloadedAt ?? Date.now(),
     },
   });
+  notifyDownloadedBooksChanged();
 };
 
 export const unregisterDownloadedBook = (bookId: string) => {
   const all = allDownloadedBooks();
   delete all[bookId];
   writeJson(AUDIOBOOK_DOWNLOADS_KEY, all);
+  notifyDownloadedBooksChanged();
 };
 
 // --------------------------------------------------------------- bookmarks

@@ -8,6 +8,7 @@ import {
   AUDIOBOOK_LIBRARY_PAGE_SIZE,
   AUDIOBOOK_LIST_FIELDS,
 } from "@/constants/Audiobooks";
+import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -77,12 +78,13 @@ export const useAudiobookLibrary = (libraryId: string | undefined) => {
     staleTime: 5 * 60_000,
   });
 
+  const booksRevision = useDownloadedBooksRevision();
   const downloaded = useMemo(
     () =>
       isOffline
         ? getDownloadedBooks(user?.ServerId).map((entry) => entry.book)
         : [],
-    [isOffline, user?.ServerId],
+    [isOffline, user?.ServerId, booksRevision],
   );
 
   return {

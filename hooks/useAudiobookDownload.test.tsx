@@ -1,10 +1,12 @@
 import type { UserDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import { audioStorageEvents } from "@/providers/AudioStorage";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { bookFromParts } from "@/utils/audiobooks/books";
 import { downloadBook } from "@/utils/audiobooks/downloads";
+import { notifyDownloadedBooksChanged } from "@/utils/audiobooks/storage";
 import { useAudiobookDownload } from "./useAudiobookDownload";
 
 jest.mock("@/providers/AudioStorage", () => {
@@ -83,6 +85,33 @@ describe("starting a download", () => {
       await started;
     });
     expect(result.current.status).toBe("partial");
+  });
+
+  // Reported on #2532 by CodeRabbit: a download cancelled from the book's
+  // menu still read as downloading, and the page ignored the button.
+  test("a download cancelled elsewhere reads as such", async () => {
+    mockStatus.current = "downloading";
+    const { result } = await renderHook(() => useAudiobookDownload(book));
+    expect(result.current.status).toBe("downloading");
+
+    mockStatus.current = "none";
+    await act(async () => notifyDownloadedBooksChanged());
+
+    expect(result.current.status).toBe("none");
+  });
+
+  // Reported on #2532 by CodeRabbit: a download started from the menu read
+  // "none" on the page until its first part ended.
+  test("a download started elsewhere reads as one from its first progress", async () => {
+    const { result } = await renderHook(() => useAudiobookDownload(book));
+    expect(result.current.status).toBe("none");
+
+    mockStatus.current = "downloading";
+    await act(async () => {
+      audioStorageEvents.emit("progress", { itemId: "p1", progress: 0.1 });
+    });
+
+    expect(result.current.status).toBe("downloading");
   });
 
   // Reported on #2532 by CodeRabbit: a start that failed returned nothing,

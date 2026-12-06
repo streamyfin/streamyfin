@@ -1,5 +1,6 @@
 import { useAtomValue } from "jotai";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { audioStorageEvents } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import type { Audiobook } from "@/utils/audiobooks/books";
@@ -22,7 +23,11 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
   // Bumped by every storage event for one of the parts: the status is read
   // from the storage index, which is not React state.
   const [revision, setRevision] = useState(0);
+  // A download started, cancelled or deleted from another screen.
+  const booksRevision = useDownloadedBooksRevision();
   const [partProgress, setPartProgress] = useState<Record<string, number>>({});
+  // Parts heard downloading: the first progress of one reads the status again.
+  const heardParts = useRef(new Set<string>());
   const [isStarting, setIsStarting] = useState(false);
   // The server's download permission, as for videos.
   const canDownload = user?.Policy?.EnableContentDownloading === true;
@@ -43,9 +48,14 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
     }) => {
       if (!partIds.has(itemId)) return;
       setPartProgress((previous) => ({ ...previous, [itemId]: progress }));
+      if (!heardParts.current.has(itemId)) {
+        heardParts.current.add(itemId);
+        setRevision((value) => value + 1);
+      }
     };
     const onSettled = ({ itemId }: { itemId: string }) => {
       if (!partIds.has(itemId)) return;
+      heardParts.current.delete(itemId);
       setRevision((value) => value + 1);
     };
     audioStorageEvents.on("progress", onProgress);
@@ -58,14 +68,19 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
     };
   }, [partIds]);
 
+  // A book stopped or started again elsewhere: its parts are heard anew.
+  useEffect(() => {
+    heardParts.current.clear();
+  }, [booksRevision]);
+
   const status = useMemo(
     () => (book ? bookDownloadStatus(book) : "none"),
-    [book, revision],
+    [book, revision, booksRevision],
   );
 
   const progress = useMemo(
     () => (book ? bookDownloadProgress(book, partProgress) : 0),
-    [book, partProgress, revision],
+    [book, partProgress, revision, booksRevision],
   );
 
   const download = useCallback(async (): Promise<BookDownloadResult | null> => {

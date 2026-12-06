@@ -1,16 +1,25 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { renderHook, waitFor } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { useAudiobook } from "./useAudiobookLibrary";
+import { bookFromParts } from "@/utils/audiobooks/books";
+import {
+  registerDownloadedBook,
+  unregisterDownloadedBook,
+} from "@/utils/audiobooks/storage";
+import { useAudiobook, useAudiobookLibrary } from "./useAudiobookLibrary";
 
 jest.mock("@/providers/AudiobookPlayerProvider", () => ({
   useAudiobookPlayer: () => ({ progressRevision: 0 }),
 }));
+const mockNetwork = { isConnected: true };
 jest.mock("@/providers/NetworkStatusProvider", () => ({
-  useNetworkStatus: () => ({ isConnected: true, serverConnected: true }),
+  useNetworkStatus: () => ({
+    isConnected: mockNetwork.isConnected,
+    serverConnected: true,
+  }),
 }));
 
 const LIBRARY: BaseItemDto = { Id: "library", Type: "CollectionFolder" };
@@ -115,4 +124,25 @@ test("a book's page holds its own files and its discs", async () => {
     "1-1",
     "2-1",
   ]);
+});
+
+// Reported on #2532 by CodeRabbit: offline, a book deleted from its card
+// stayed in the library until the screen was opened again.
+test("offline, a book deleted from the device leaves the library", async () => {
+  mockNetwork.isConnected = false;
+  getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
+  registerDownloadedBook(
+    bookFromParts([
+      { Id: "kept", Name: "kept", Type: "AudioBook", ServerId: "server" },
+    ]),
+  );
+  const { result } = await renderHook(() => useAudiobookLibrary("library"), {
+    wrapper: QueryWrapper,
+  });
+  expect(result.current.books.map((b) => b.id)).toEqual(["kept"]);
+
+  await act(async () => unregisterDownloadedBook("kept"));
+
+  expect(result.current.books).toEqual([]);
+  mockNetwork.isConnected = true;
 });

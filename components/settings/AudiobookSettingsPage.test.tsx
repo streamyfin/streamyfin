@@ -176,4 +176,14 @@ describe("AudiobookSettingsPage", () => {
     expect(mockDeleteBookDownload).toHaveBeenCalledTimes(2);
     expect(screen.getByText("1 book")).toBeTruthy();
   });
+
+  it("counts a book downloaded while the page is open", async () => {
+    registerDownloadedBook(book("first"));
+    await render(<AudiobookSettingsPage />);
+    expect(screen.getByText("1 book")).toBeTruthy();
+
+    await act(async () => registerDownloadedBook(book("second")));
+
+    expect(screen.getByText("2 books")).toBeTruthy();
+  });
 });
