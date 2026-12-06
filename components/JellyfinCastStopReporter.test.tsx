@@ -1,7 +1,9 @@
 import { act, render } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import type { CastMediaStatus } from "@/modules/mpv-player/src/cast";
 import type { UnansweredMediaStatus } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   type CastDoubleState,
   castDoubleDevice,
@@ -457,6 +459,27 @@ test("checks the item its end names, not the one heard before it", async () => {
     itemId: "item-2",
     playSessionId: "ps-2",
   });
+});
+
+// The server's address changing (another Wi-Fi network) cancels the checks under way: the end of that playback, sent
+// again on a volume change, was then taken for checked though its check never ran (review of #2580).
+test("checks an end again once a change of server address cancelled its check", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+  await act(async () => finishItem());
+
+  await act(async () => {
+    getDefaultStore().set(apiAtom, {
+      basePath: "https://jellyfin.local.example.com",
+      accessToken: "SECRET_TOKEN",
+    } as never);
+  });
+  await act(async () => finishItem());
+
+  expect(pendingSignal(0).aborted).toBe(true);
+  expect(mockReport).toHaveBeenCalledTimes(2);
+  expect(pendingSignal(1).aborted).toBe(false);
 });
 
 test("the end of the cast session takes over the check", async () => {

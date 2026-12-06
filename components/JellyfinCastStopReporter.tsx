@@ -175,6 +175,10 @@ export function JellyfinCastStopReporter() {
     ) => {
       // Before the render that names it: an item whose end is the first status heard of it would check the one before.
       noteItem(lastCast.current, status);
+      // A check cancelled before it ran (the session back, the server's address or the account changed) was not made.
+      if (finishedCheck.current.controller?.signal.aborted) {
+        finishedCheck.current = {};
+      }
       const step = finishedCastItemStep(
         status,
         lastCast.current,
@@ -278,10 +282,6 @@ export function JellyfinCastStopReporter() {
       if (event === "started" || event === "resumed") {
         lastCast.current.lost = false;
         cancelPendingReport(currentCastSession()?.device?.deviceId);
-        // A check cancelled here was not made: the status asked again can start it anew.
-        if (finishedCheck.current.controller?.signal.aborted) {
-          finishedCheck.current = {};
-        }
         if (event === "resumed") askStatusAgain("session");
         return;
       }
