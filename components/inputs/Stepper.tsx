@@ -1,7 +1,6 @@
 import React from "react";
-import { TouchableOpacity } from "react-native";
+import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
-import DisabledSetting from "@/components/settings/DisabledSetting";
 
 interface StepperProps {
   value: number;
@@ -27,9 +26,9 @@ export const Stepper: React.FC<StepperProps> = ({
   const isDisabled = disabled === true;
 
   return (
-    <DisabledSetting
-      disabled={isDisabled}
-      showText={false}
+    <View
+      pointerEvents={isDisabled ? "none" : "auto"}
+      style={{ opacity: isDisabled ? 0.5 : 1 }}
       className='flex flex-row items-center'
     >
       <TouchableOpacity
@@ -58,6 +57,6 @@ export const Stepper: React.FC<StepperProps> = ({
       >
         <Text>+</Text>
       </TouchableOpacity>
-    </DisabledSetting>
+    </View>
   );
 };
