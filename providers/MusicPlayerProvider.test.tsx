@@ -3976,6 +3976,25 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     });
   });
 
+  // Seen on an iPhone simulator (06/12): Play 7 s before the end, right after a seek while paused. The heartbeat
+  // refused during the pause held the next one back 10 s, past the end: the server heard no start and no stop.
+  test("a Play right after a paused seek after the end reports its start at once, then its stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+    const stops = reports(STOPPED_URL).length;
+
+    await run((p) => p.setProgress(23));
+    await run((p) => p.reportProgress());
+    await run((p) => p.setIsPlaying(true));
+    await run((p) => p.reportProgress());
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+
+    await queueEnds(30);
+    expect(reports(STOPPED_URL)).toHaveLength(stops + 1);
+  });
+
   test.each([
     // The rest of the queue is still being added behind the track that ended.
     [

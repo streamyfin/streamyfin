@@ -923,11 +923,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const reportPlaybackProgress = useCallback((): boolean => {
     const now = Date.now();
     if (now - lastReportRef.current < PROGRESS_REPORT_INTERVAL) return false;
-    lastReportRef.current = now;
     // After the queue ran out, a heartbeat behind its end is the track played
     // again, not a Play left at the end: the server heard its stop, so it hears
     // a start. The last tick of the end itself is no play: it reports nothing.
-    // Nor is a seek while paused: the start waits for Play.
+    // Nor is a seek while paused: the start waits for Play. A heartbeat refused
+    // here leaves the throttle alone, or a Play within 10 s would lose its start.
     const endedAt = queueEndedAtRef.current;
     if (endedAt !== null) {
       if (
@@ -937,6 +937,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       ) {
         return false;
       }
+      lastReportRef.current = now;
       writeInfoLog(
         `Music: "${state.currentTrack.Name}" played again after the queue ended, start sent at ${state.progress.toFixed(1)} s`,
       );
@@ -947,6 +948,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       );
       return true;
     }
+    lastReportRef.current = now;
     void sendPlaybackProgress();
     return true;
   }, [
