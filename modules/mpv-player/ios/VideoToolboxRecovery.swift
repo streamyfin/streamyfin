@@ -68,7 +68,7 @@ struct VideoToolboxRecovery {
         attemptedWake == nil || (attemptedWake == .pictureInPicture && context == .foreground)
     }
 
-    private static func isVideoToolbox(_ mode: String?) -> Bool {
+    static func isVideoToolbox(_ mode: String?) -> Bool {
         mode == VideoDeinterlace.zeroCopyHwdec || mode == VideoDeinterlace.copyHwdec
     }
 }

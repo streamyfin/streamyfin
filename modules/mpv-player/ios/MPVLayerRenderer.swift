@@ -111,11 +111,10 @@ final class MPVLayerRenderer {
     private var statusObservation: NSKeyValueObservation?
 
     // Display layer recovery (see performDecoderReset)
-    private static let maxDecoderResets = 3
-    private var _decoderResetCount = 0
-    private var decoderResetCount: Int {
-        get { stateQueue.sync { _decoderResetCount } }
-        set { stateQueue.sync(flags: .barrier) { _decoderResetCount = newValue } }
+    private var _decoderResetBudget = DecoderResetBudget()
+    private var decoderResetBudget: DecoderResetBudget {
+        get { stateQueue.sync { _decoderResetBudget } }
+        set { stateQueue.sync(flags: .barrier) { _decoderResetBudget = newValue } }
     }
 
     /// The hwdec mode this renderer was configured with in `start()`. Recovery
@@ -252,32 +251,37 @@ final class MPVLayerRenderer {
     /// layer failed *because* the codec has no hardware decoder on this device
     /// (AV1 on any current Apple TV, for instance), the retry reproduces the
     /// exact failure and the KVO observer fires again — an unbounded loop that
-    /// presents as a permanent hang rather than an error. After
-    /// `maxDecoderResets` consecutive failures we stop retrying and leave mpv
-    /// on software decoding, which at worst plays badly instead of not at all.
-    /// The budget is reset per loaded file in `load()`.
+    /// presents as a permanent hang rather than an error. The last reset of a
+    /// run leaves mpv on software decoding, which at worst plays badly instead
+    /// of not at all, and the run's budget then refuses later failures of the
+    /// file. A run ends once VideoToolbox has decoded for a while, which a
+    /// screen lock in PiP is preceded by (see `DecoderResetBudget`). The budget
+    /// is reset per loaded file in `load()`.
     private func performDecoderReset() {
         guard let handle = mpv else { return }
 
-        let attempt = decoderResetCount + 1
-        guard attempt <= Self.maxDecoderResets else {
+        var budget = decoderResetBudget
+        guard let reset = budget.take(at: ProcessInfo.processInfo.systemUptime) else {
             Logger.shared.log(
-                "Display layer failed again after \(Self.maxDecoderResets) decoder resets; staying on software decoding",
+                "Display layer failed again with the decoder resets spent; staying on software decoding",
                 type: "Warn"
             )
             return
         }
-        decoderResetCount = attempt
+        decoderResetBudget = budget
 
         #if os(iOS)
         videoToolboxRecovery.displayResetStarted(at: ProcessInfo.processInfo.systemUptime)
         #endif
-        print("🔧 Resetting decoder (\(attempt)/\(Self.maxDecoderResets)): status=\(displayLayer.status.rawValue), requiresFlush=\(displayLayer.requiresFlushToResumeDecoding)")
+        Logger.shared.log(
+            "Display layer failed; decoder reset \(reset.attempt)/\(DecoderResetBudget.resetsPerRun)\(reset.isLast ? ", staying on software decoding" : "") (status=\(displayLayer.status.rawValue), requiresFlush=\(displayLayer.requiresFlushToResumeDecoding))",
+            type: "Info"
+        )
         commandSync(handle, ["set", "hwdec", "no"])
 
-        // On the final attempt, stay on software decoding rather than handing
-        // the same unsupported stream back to VideoToolbox one more time.
-        if attempt < Self.maxDecoderResets {
+        // The last reset stays on software decoding rather than handing the
+        // same unsupported stream back to VideoToolbox one more time.
+        if !reset.isLast {
             let mode = VideoDeinterlace.hwdecForReset(configuredHwdec, filterOn: isDeinterlaceFilterOn)
             commandSync(handle, ["set", "hwdec", mode])
         }
@@ -308,7 +312,8 @@ final class MPVLayerRenderer {
     /// Compares against what mpv is doing now instead of keeping a record of what
     /// was asked: the decoder switch reconfigures the video and lands here again,
     /// and a decoder reset restores `configuredHwdec`, in its copying mode while
-    /// the filter is on (`VideoDeinterlace.hwdecForReset`). `hwdec-current` is the
+    /// the filter is on (`VideoDeinterlace.hwdecForReset`), except the last reset
+    /// of a run, which stays on software decoding. `hwdec-current` is the
     /// decoder in use, which differs from `hwdec` when VideoToolbox could not take
     /// a stream and mpv fell back to software. Setting `vf` rebuilds the filter
     /// chain and reconfigures the video too, so it is only set when it changes.
@@ -360,6 +365,14 @@ final class MPVLayerRenderer {
         guard !isStopping, !isLoadPending else { return }
         let active = getStringProperty(handle: handle, name: "hwdec-current")
         videoToolboxRecovery.observe(active: active)
+        if let active {
+            var budget = decoderResetBudget
+            budget.observeDecoder(
+                hardware: VideoToolboxRecovery.isVideoToolbox(active),
+                at: ProcessInfo.processInfo.systemUptime
+            )
+            decoderResetBudget = budget
+        }
         // The layer's failure observer owns recovery if the display itself failed.
         guard active == "no", displayLayer.status != .failed else { return }
 
@@ -791,7 +804,7 @@ final class MPVLayerRenderer {
             self.isLoading = true
             self.isReadyToSeek = false
             // Fresh file, fresh recovery budget (see performDecoderReset)
-            self.decoderResetCount = 0
+            self.decoderResetBudget = DecoderResetBudget()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.delegate?.renderer(self, didChangeLoading: true)
