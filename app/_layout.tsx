@@ -41,6 +41,7 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
+import { useDevClearCacheLink } from "@/utils/devClearCache";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { responseRoute } from "@/utils/notificationRoute";
@@ -322,6 +323,7 @@ function Layout() {
   useNotificationObserver();
   useNotificationActions(queryClient);
   useNotificationSettingsLink();
+  useDevClearCacheLink(queryClient);
   useNativePlayerLogBridge();
 
   const expoPushToken = useNotificationRegistration();

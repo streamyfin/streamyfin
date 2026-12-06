@@ -9,6 +9,7 @@ server log, the session the server records, the receiver on the TV.
 | Path | Holds |
 | --- | --- |
 | `bench/` | Shared tooling: configuration, Jellyfin client, sessions observer, device inventory, Cast sender, Maestro runner, reports |
+| `bench/throttle_proxy.py` | Loopback Jellyfin fixture reverse proxy with switchable `fast`, `login-only`, `slow-wifi` and `remote-wan` loading-proof profiles |
 | `fixtures/` | Shared test data: receiver protocol vectors (replayed by Jest and the Python sender, later by JUnit and XCTest), media cases for the playback matrix |
 | `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`), each with its own README |
 | `reports/` | Local run output, ignored by git |

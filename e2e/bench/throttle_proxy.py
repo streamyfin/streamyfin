@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""Throttling reverse proxy for loopback Jellyfin fixtures.
+
+OS packet shapers do not cover loopback traffic, so loading-proof runs point the app at
+this proxy instead of at the fixture server directly. The proxy can change profile while
+it runs and records enough request metadata to prove that a run really fetched cold.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import signal
+import threading
+import time
+import urllib.parse
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+BODY_CHUNK_SIZE = 8192
+
+LOGIN_ONLY_CONTENT_PATHS = (
+    "/UserViews",
+    "/UserItems/Resume",
+    "/Items/Resume",
+    "/Shows/NextUp",
+    "/Items/Latest",
+    "/Items/Suggestions",
+    "/Items?",
+)
+RESUME_PATHS = (
+    "/UserItems/Resume",
+    "/Items/Resume",
+    "/Shows/NextUp",
+)
+HOP_BY_HOP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+}
+
+PROFILES = {
+    "fast": {
+        "base_delay": 0.0,
+        "resume_extra_delay": 0.0,
+        "image_bps": None,
+    },
+    "login-only": {
+        "base_delay": 0.0,
+        "resume_extra_delay": 0.0,
+        "image_bps": None,
+    },
+    "slow-wifi": {
+        "base_delay": 0.25,
+        "resume_extra_delay": 0.60,
+        "image_bps": 150 * 1024,
+    },
+    "remote-wan": {
+        "base_delay": 0.50,
+        "resume_extra_delay": 1.20,
+        "image_bps": 60 * 1024,
+    },
+}
+
+
+def is_resume_path(path: str) -> bool:
+    return any(part in path for part in RESUME_PATHS)
+
+
+def is_image_path(path: str) -> bool:
+    return "/Images/" in path
+
+
+def is_login_only_content_path(path: str) -> bool:
+    return any(part in path for part in LOGIN_ONLY_CONTENT_PATHS)
+
+
+def request_delay(profile: dict, path: str) -> float:
+    """The latency to apply before forwarding a request under `profile`."""
+    delay = float(profile.get("base_delay") or 0.0)
+    if is_resume_path(path):
+        delay += float(profile.get("resume_extra_delay") or 0.0)
+    return delay
+
+
+def image_chunk_delay(profile: dict, path: str, chunk_size: int) -> float:
+    """How long a chunk of an image body takes at the profile's image bandwidth."""
+    bytes_per_second = profile.get("image_bps")
+    if not bytes_per_second or chunk_size <= 0 or not is_image_path(path):
+        return 0.0
+    return chunk_size / float(bytes_per_second)
+
+
+def categorize_request(path: str) -> str:
+    """The proof category a request belongs to in the `/__stats` counts."""
+    if urllib.parse.urlsplit(path).path.startswith("/__"):
+        return "control"
+    if is_resume_path(path):
+        return "resume"
+    if is_image_path(path):
+        return "image"
+    if is_login_only_content_path(path):
+        return "content"
+    return "other"
+
+
+def strip_hop_by_hop(headers: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Remove hop-by-hop headers, including ones named by the Connection header."""
+    connection_tokens = set()
+    for name, value in headers:
+        if name.lower() == "connection":
+            connection_tokens.update(
+                token.strip().lower()
+                for token in value.split(",")
+                if token.strip()
+            )
+    excluded = HOP_BY_HOP_HEADERS | connection_tokens
+    return [
+        (name, value) for name, value in headers if name.lower() not in excluded
+    ]
+
+
+def response_content_length(headers: list[tuple[str, str]]) -> int | None:
+    values = [value for name, value in headers if name.lower() == "content-length"]
+    if not values:
+        return None
+    try:
+        length = int(values[-1])
+    except ValueError:
+        return None
+    return length if length >= 0 else None
+
+
+class BadRequestError(ValueError):
+    pass
+
+
+class ThrottleProxy:
+    """A running-loopback reverse proxy with a switchable throttling profile."""
+
+    def __init__(
+        self,
+        listen: tuple[str, int],
+        upstream: tuple[str, int],
+        profile: str = "slow-wifi",
+        log_file: str | Path | None = None,
+        profiles: dict | None = None,
+    ):
+        self.profiles = {
+            name: dict(values) for name, values in (profiles or PROFILES).items()
+        }
+        if profile not in self.profiles:
+            raise ValueError(f"unknown throttle profile: {profile}")
+        self.listen_host, self.listen_port = listen
+        self.upstream_host, self.upstream_port = upstream
+        self.log_file = Path(log_file) if log_file is not None else None
+        self._mode = profile
+        self._stats: dict[str, dict[str, int]] = {}
+        self._lock = threading.Lock()
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self._log_handle = None
+
+    @property
+    def mode(self) -> str:
+        with self._lock:
+            return self._mode
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in self.profiles:
+            raise ValueError(f"unknown throttle profile: {mode}")
+        with self._lock:
+            self._mode = mode
+
+    def stats(self) -> dict[str, dict[str, int]]:
+        with self._lock:
+            return {mode: dict(counts) for mode, counts in self._stats.items()}
+
+    def start(self) -> ThrottleProxy:
+        if self._server is not None:
+            return self
+        if self.log_file is not None:
+            self.log_file.parent.mkdir(parents=True, exist_ok=True)
+            self._log_handle = self.log_file.open("a", encoding="utf-8")
+
+        server = ThreadingHTTPServer(
+            (self.listen_host, self.listen_port), ThrottleProxyRequestHandler
+        )
+        server.daemon_threads = True
+        server.throttle_proxy = self
+        self._server = server
+        self.listen_port = int(server.server_address[1])
+        self._thread = threading.Thread(
+            target=server.serve_forever,
+            name="throttle-proxy",
+            daemon=True,
+        )
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        server = self._server
+        thread = self._thread
+        self._server = None
+        self._thread = None
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+        if thread is not None:
+            thread.join(timeout=5)
+        if self._log_handle is not None:
+            self._log_handle.close()
+            self._log_handle = None
+
+    def __enter__(self) -> ThrottleProxy:
+        return self.start()
+
+    def __exit__(self, _exc_type, _exc, _traceback) -> None:
+        self.stop()
+
+    def record_request(
+        self,
+        *,
+        mode: str,
+        method: str,
+        path: str,
+        status: int,
+        byte_count: int,
+        elapsed_ms: float,
+    ) -> None:
+        category = categorize_request(path)
+        with self._lock:
+            mode_stats = self._stats.setdefault(mode, {})
+            mode_stats[category] = mode_stats.get(category, 0) + 1
+            if self._log_handle is not None:
+                entry = {
+                    "timestamp": datetime.now(timezone.utc)
+                    .isoformat()
+                    .replace("+00:00", "Z"),
+                    "mode": mode,
+                    "method": method,
+                    "path": path,
+                    "status": status,
+                    "bytes": byte_count,
+                    "elapsed_ms": round(elapsed_ms, 3),
+                }
+                self._log_handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
+                self._log_handle.flush()
+
+
+class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_args) -> None:
+        pass
+
+    @property
+    def proxy(self) -> ThrottleProxy:
+        return self.server.throttle_proxy
+
+    def _handle(self) -> None:
+        mode = self.proxy.mode
+        start = time.monotonic()
+        status = 0
+        byte_count = 0
+        try:
+            status, byte_count = self._dispatch(mode)
+        except BadRequestError as error:
+            status, byte_count = self._send_json(400, {"error": str(error)})
+        except (BrokenPipeError, ConnectionResetError):
+            status = 0
+        except Exception:
+            try:
+                status, byte_count = self._send_json(500, {"error": "proxy error"})
+            except (BrokenPipeError, ConnectionResetError):
+                status = 0
+        finally:
+            elapsed_ms = (time.monotonic() - start) * 1000
+            self.proxy.record_request(
+                mode=mode,
+                method=self.command,
+                path=self.path,
+                status=status,
+                byte_count=byte_count,
+                elapsed_ms=elapsed_ms,
+            )
+
+    def _dispatch(self, mode: str) -> tuple[int, int]:
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/__profile":
+            return self._handle_profile_control()
+        if path == "/__stats":
+            return self._handle_stats_control()
+
+        profile = self.proxy.profiles[mode]
+        if mode == "login-only" and is_login_only_content_path(self.path):
+            self._read_request_body()
+            return self._send_json(503, {"error": "content blocked in login-only mode"})
+
+        return self._forward_upstream(profile)
+
+    def _handle_profile_control(self) -> tuple[int, int]:
+        self._read_request_body()
+        if self.command == "GET":
+            return self._send_json(200, {"mode": self.proxy.mode})
+        if self.command != "POST":
+            return self._send_json(405, {"error": "method not allowed"})
+
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        mode = query.get("mode", [""])[0]
+        if mode not in self.proxy.profiles:
+            return self._send_json(400, {"error": "unknown mode"})
+        self.proxy.set_mode(mode)
+        return self._send_json(200, {"mode": mode})
+
+    def _handle_stats_control(self) -> tuple[int, int]:
+        self._read_request_body()
+        if self.command != "GET":
+            return self._send_json(405, {"error": "method not allowed"})
+        return self._send_json(
+            200,
+            {"mode": self.proxy.mode, "requests": self.proxy.stats()},
+        )
+
+    def _send_json(self, status: int, payload: dict) -> tuple[int, int]:
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+            return status, len(body)
+        return status, 0
+
+    def _read_request_body(self) -> tuple[bytes, bool]:
+        transfer_encoding = self.headers.get("Transfer-Encoding", "").lower()
+        if "chunked" in transfer_encoding:
+            return self._read_chunked_request_body(), True
+
+        lengths = self.headers.get_all("Content-Length", [])
+        if not lengths:
+            return b"", False
+        if len(set(lengths)) != 1:
+            raise BadRequestError("conflicting Content-Length headers")
+        try:
+            length = int(lengths[0])
+        except ValueError as error:
+            raise BadRequestError("invalid Content-Length header") from error
+        if length < 0:
+            raise BadRequestError("invalid Content-Length header")
+        body = self.rfile.read(length)
+        if len(body) != length:
+            raise BadRequestError("truncated request body")
+        return body, True
+
+    def _read_chunked_request_body(self) -> bytes:
+        body = bytearray()
+        while True:
+            line = self.rfile.readline(65536)
+            if not line:
+                raise BadRequestError("truncated chunked request body")
+            try:
+                size = int(line.split(b";", 1)[0].strip(), 16)
+            except ValueError as error:
+                raise BadRequestError("invalid chunk size") from error
+            if size == 0:
+                while True:
+                    trailer = self.rfile.readline(65536)
+                    if trailer in (b"", b"\n", b"\r\n"):
+                        break
+                return bytes(body)
+            chunk = self.rfile.read(size)
+            if len(chunk) != size:
+                raise BadRequestError("truncated chunk")
+            body.extend(chunk)
+            if self.rfile.read(2) != b"\r\n":
+                raise BadRequestError("invalid chunk terminator")
+
+    def _forward_upstream(self, profile: dict) -> tuple[int, int]:
+        request_body, has_request_body = self._read_request_body()
+        delay = request_delay(profile, self.path)
+        if delay:
+            time.sleep(delay)
+
+        connection = http.client.HTTPConnection(
+            self.proxy.upstream_host,
+            self.proxy.upstream_port,
+            timeout=120,
+        )
+        try:
+            connection.putrequest(
+                self.command,
+                self.path,
+                skip_host=True,
+                skip_accept_encoding=True,
+            )
+            connection.putheader(
+                "Host", f"{self.proxy.upstream_host}:{self.proxy.upstream_port}"
+            )
+            for name, value in strip_hop_by_hop(self.headers.items()):
+                if name.lower() in ("host", "content-length"):
+                    continue
+                connection.putheader(name, value)
+            if has_request_body:
+                connection.putheader("Content-Length", str(len(request_body)))
+            connection.endheaders(request_body if has_request_body else None)
+
+            response = connection.getresponse()
+            return self._send_upstream_response(response, profile)
+        except (OSError, http.client.HTTPException):
+            return self._send_json(502, {"error": "upstream request failed"})
+        finally:
+            connection.close()
+
+    def _send_upstream_response(
+        self,
+        response: http.client.HTTPResponse,
+        profile: dict,
+    ) -> tuple[int, int]:
+        status = response.status
+        headers = response.getheaders()
+        upstream_length = response_content_length(headers)
+        no_body = (
+            self.command == "HEAD"
+            or 100 <= status < 200
+            or status in (204, 304)
+        )
+
+        buffered_body = None
+        if no_body:
+            content_length = upstream_length if self.command == "HEAD" else 0
+            if content_length is None:
+                content_length = 0
+        elif upstream_length is None:
+            buffered_body = response.read()
+            content_length = len(buffered_body)
+        else:
+            content_length = upstream_length
+
+        self.send_response_only(status, response.reason)
+        for name, value in strip_hop_by_hop(headers):
+            if name.lower() == "content-length":
+                continue
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(content_length))
+        self.end_headers()
+
+        if no_body:
+            return status, 0
+        if buffered_body is not None:
+            return status, self._write_body(buffered_body, profile)
+        return status, self._stream_body(response, content_length, profile)
+
+    def _write_body(self, body: bytes, profile: dict) -> int:
+        if not image_chunk_delay(profile, self.path, len(body)):
+            self.wfile.write(body)
+            return len(body)
+
+        total = 0
+        while total < len(body):
+            chunk = body[total : total + BODY_CHUNK_SIZE]
+            self.wfile.write(chunk)
+            self.wfile.flush()
+            total += len(chunk)
+            if total < len(body):
+                delay = image_chunk_delay(profile, self.path, len(chunk))
+                if delay:
+                    time.sleep(delay)
+        return total
+
+    def _stream_body(
+        self,
+        response: http.client.HTTPResponse,
+        content_length: int,
+        profile: dict,
+    ) -> int:
+        total = 0
+        remaining = content_length
+        while remaining > 0:
+            chunk = response.read(min(BODY_CHUNK_SIZE, remaining))
+            if not chunk:
+                break
+            self.wfile.write(chunk)
+            self.wfile.flush()
+            total += len(chunk)
+            remaining -= len(chunk)
+            if remaining > 0:
+                delay = image_chunk_delay(profile, self.path, len(chunk))
+                if delay:
+                    time.sleep(delay)
+        return total
+
+    do_GET = _handle
+    do_POST = _handle
+    do_PUT = _handle
+    do_DELETE = _handle
+    do_HEAD = _handle
+    do_OPTIONS = _handle
+    do_PATCH = _handle
+
+
+def parse_endpoint(value: str) -> tuple[str, int]:
+    host, separator, port_text = value.rpartition(":")
+    if not separator or not host:
+        raise argparse.ArgumentTypeError("expected HOST:PORT")
+    try:
+        port = int(port_text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("expected HOST:PORT") from error
+    if not 0 < port < 65536:
+        raise argparse.ArgumentTypeError("port must be between 1 and 65535")
+    return host, port
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Throttle a loopback Jellyfin fixture through a reverse proxy."
+    )
+    parser.add_argument(
+        "--listen",
+        type=parse_endpoint,
+        default=("127.0.0.1", 18296),
+        metavar="HOST:PORT",
+        help="address the app connects to (default: 127.0.0.1:18296)",
+    )
+    parser.add_argument(
+        "--upstream",
+        type=parse_endpoint,
+        default=("127.0.0.1", 18196),
+        metavar="HOST:PORT",
+        help="fixture server to forward to (default: 127.0.0.1:18196)",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=tuple(PROFILES),
+        default="slow-wifi",
+        help="initial throttling profile (default: slow-wifi)",
+    )
+    parser.add_argument(
+        "--log-file",
+        type=Path,
+        help="append every request to this structured JSONL file",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    stop = threading.Event()
+
+    def request_stop(_signum, _frame) -> None:
+        stop.set()
+
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGTERM, request_stop)
+
+    with ThrottleProxy(
+        args.listen,
+        args.upstream,
+        profile=args.profile,
+        log_file=args.log_file,
+    ) as proxy:
+        print(
+            "throttle proxy listening on "
+            f"{proxy.listen_host}:{proxy.listen_port} -> "
+            f"{proxy.upstream_host}:{proxy.upstream_port} "
+            f"({proxy.mode})",
+            flush=True,
+        )
+        while not stop.wait(0.2):
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

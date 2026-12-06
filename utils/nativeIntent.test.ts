@@ -51,4 +51,31 @@ describe("redirectSystemPath", () => {
     const path = "streamyfin://search?q=trackplayer://notification.click";
     expect(redirectSystemPath({ path, initial: false })).toBe(path);
   });
+
+  describe("the dev cache reset link", () => {
+    const devFlag = __DEV__;
+    const setDev = (value: boolean) => {
+      (globalThis as { __DEV__?: boolean }).__DEV__ = value;
+    };
+
+    beforeEach(() => setDev(true));
+    afterAll(() => setDev(devFlag));
+
+    test("goes nowhere in a dev build, since clearing is an action", () => {
+      for (const path of [
+        "streamyfin://dev/clear-cache",
+        "streamyfin://dev/clear-cache/",
+        "streamyfin://dev/clear-cache?from=test",
+      ]) {
+        expect(redirectSystemPath({ path, initial: true })).toBeNull();
+        expect(redirectSystemPath({ path, initial: false })).toBeNull();
+      }
+    });
+
+    test("passes through outside a dev build, where the action does not exist", () => {
+      setDev(false);
+      const path = "streamyfin://dev/clear-cache";
+      expect(redirectSystemPath({ path, initial: false })).toBe(path);
+    });
+  });
 });

@@ -320,3 +320,21 @@ the bench itself and the shared receiver protocol vectors (`bun run test:unit` a
 and real devices driven from a developer machine. In Maestro flows, always add a `testID`
 to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
 for the full selector rules, commands, private configuration rules, and evidence paths.
+
+### Before/after UI and loading proof
+
+A before/after loading proof is complete only when all four parts are present:
+
+1. **Zero-cache reset before every run.** Clear both `REACT_QUERY_OFFLINE_CACHE` in MMKV
+   and the expo-image disk and memory caches. In a dev build, open
+   `streamyfin://dev/clear-cache`; otherwise verify an empty MMKV snapshot and a wiped
+   image cache before recording.
+2. **Non-loopback throttling for async loading bugs.** Run the Jellyfin fixture behind
+   `python3 e2e/bench/throttle_proxy.py --profile slow-wifi` or `--profile remote-wan`
+   for async, loading and progressive-render bugs. `pfctl` and `dnctl` exclude `lo0`,
+   so OS traffic shaping alone cannot prove loopback behavior.
+3. **BEFORE-first repro gate.** Record the base branch first, and verify from the proxy
+   log or telemetry that the bug actually manifested before recording the AFTER run.
+4. **Machine-readable sidecar proof.** Keep commit SHAs, the proxy profile, the
+   cache-reset check, proxy `/__stats` or JSONL evidence, and `ffprobe` metadata next to
+   the videos, so verification does not rely on ingesting video frames.
