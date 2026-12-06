@@ -13,8 +13,9 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
  * - Untagged files in the same folder are one book, named after the folder.
  * - A file straight in the library's root folder with no album tag is a book
  *   of its own: the root is a shelf, not a book.
- *
- * A book split over disc subfolders (CD1, CD2) stays one book per folder.
+ * - Disc subfolders (CD 1, Disc 2) of a book's folder are that folder: their
+ *   files are one book, disc by disc. Disc folders straight in a root stay a
+ *   book each, as nothing tells which of them go together.
  */
 
 const TICKS_PER_SECOND = 10_000_000;
@@ -190,12 +191,31 @@ export const bookFromParts = (
   };
 };
 
-const groupKey = (item: BaseItemDto, rootIds: ReadonlySet<string>) => {
-  const album = normalize(item.Album);
+const DISC_FOLDER = /^(?:cd|disc|disk)[\s._-]*(\d+)$/i;
+
+/** The disc a folder named like "CD 1" or "Disc2" holds, null for any other. */
+export const discFolderNumber = (folder?: BaseItemDto | null) => {
+  const match = folder?.Name?.trim().match(DISC_FOLDER);
+  return match ? Number(match[1]) : null;
+};
+
+/**
+ * The folder a file's book is in: its own, or for a disc folder of a book's
+ * folder, the book's. With the disc the file is on, from the folder's name.
+ */
+const bookFolderOf = (
+  item: BaseItemDto,
+  folderById: ReadonlyMap<string, BaseItemDto>,
+  rootIds: ReadonlySet<string>,
+): { folderId: string; disc: number | null } => {
   const parentId = item.ParentId ?? "";
-  const atRoot = !parentId || rootIds.has(parentId);
-  if (atRoot && !album) return `item:${item.Id}`;
-  return `folder:${parentId}|${album}`;
+  const parent = folderById.get(parentId);
+  const disc = discFolderNumber(parent);
+  const bookFolderId = parent?.ParentId;
+  if (disc === null || !bookFolderId || rootIds.has(bookFolderId)) {
+    return { folderId: parentId, disc: null };
+  }
+  return { folderId: bookFolderId, disc };
 };
 
 /**
@@ -231,21 +251,25 @@ export const groupAudiobooks = (
   const folderById = new Map(
     folders.filter((f) => f.Id).map((folder) => [folder.Id!, folder]),
   );
-  const groups = new Map<string, BaseItemDto[]>();
+  const groups = new Map<string, { folderId: string; parts: BaseItemDto[] }>();
   for (const item of items) {
     if (item.Type !== "AudioBook" || !item.Id) continue;
-    const key = groupKey(item, rootIds);
+    const album = normalize(item.Album);
+    const atRoot = !item.ParentId || rootIds.has(item.ParentId);
+    const { folderId, disc } = bookFolderOf(item, folderById, rootIds);
+    const key =
+      atRoot && !album ? `item:${item.Id}` : `folder:${folderId}|${album}`;
+    // The disc from the folder orders the parts when no tag numbers it.
+    const part =
+      disc !== null && item.ParentIndexNumber == null
+        ? { ...item, ParentIndexNumber: disc }
+        : item;
     const group = groups.get(key);
-    if (group) group.push(item);
-    else groups.set(key, [item]);
+    if (group) group.parts.push(part);
+    else groups.set(key, { folderId, parts: [part] });
   }
-  return [...groups.values()].map((parts) =>
-    bookFromParts(
-      parts,
-      parts.length > 1 && parts[0].ParentId
-        ? folderById.get(parts[0].ParentId)
-        : null,
-    ),
+  return [...groups.values()].map(({ folderId, parts }) =>
+    bookFromParts(parts, parts.length > 1 ? folderById.get(folderId) : null),
   );
 };
 
@@ -256,7 +280,7 @@ export const groupAudiobooks = (
 export const bookContainingItem = (
   item: BaseItemDto,
   siblings: BaseItemDto[],
-  folder: BaseItemDto | null,
+  folders: BaseItemDto[],
   parentIsRoot: boolean,
 ): Audiobook => {
   const roots = new Set<string>();
@@ -264,7 +288,7 @@ export const bookContainingItem = (
   const candidates = siblings.some((sibling) => sibling.Id === item.Id)
     ? siblings
     : [item, ...siblings];
-  const books = groupAudiobooks(candidates, folder ? [folder] : [], roots);
+  const books = groupAudiobooks(candidates, folders, roots);
   return (
     books.find((book) => book.parts.some((part) => part.Id === item.Id)) ??
     bookFromParts([item])

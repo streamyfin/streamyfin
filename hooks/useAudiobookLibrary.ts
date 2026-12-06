@@ -10,6 +10,7 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import {
   type Audiobook,
   bookContainingItem,
+  discFolderNumber,
   groupAudiobooks,
   libraryRootIds,
   slimBook,
@@ -121,15 +122,31 @@ export const useAudiobook = (itemId: string | undefined) => {
       const parentIsRoot =
         !parent || parent.Type === "CollectionFolder" || !item.ParentId;
       const loneFile = parentIsRoot && !item.Album;
+      // A disc folder (CD 1, CD 2) of a book's folder: the book is that whole
+      // folder, read with its disc folders, as the library groups it.
+      const grandparent = ancestors[1];
+      const discsOf =
+        !parentIsRoot &&
+        discFolderNumber(parent) !== null &&
+        grandparent?.Id &&
+        grandparent.Type !== "CollectionFolder"
+          ? grandparent.Id
+          : null;
+      const folderId = discsOf ?? item.ParentId!;
 
-      const [siblings, folder] = loneFile
+      const [contents, folder] = loneFile
         ? [[item], null]
         : await Promise.all([
             libraryApi
               .getItems({
                 userId,
-                parentId: item.ParentId!,
-                includeItemTypes: ["AudioBook"],
+                parentId: folderId,
+                ...(discsOf
+                  ? {
+                      recursive: true,
+                      includeItemTypes: ["AudioBook", "Folder"],
+                    }
+                  : { includeItemTypes: ["AudioBook"] }),
                 fields: [...AUDIOBOOK_DETAIL_FIELDS],
                 enableImageTypes: ["Primary"],
                 imageTypeLimit: 1,
@@ -138,15 +155,22 @@ export const useAudiobook = (itemId: string | undefined) => {
             parentIsRoot
               ? Promise.resolve(null)
               : libraryApi
-                  .getItem({ itemId: item.ParentId!, userId })
+                  .getItem({ itemId: folderId, userId })
                   .then((response) => response.data),
           ]);
+      const siblings = contents.filter((entry) => entry.Type === "AudioBook");
+      const discFolders = contents.filter((entry) => entry.Type === "Folder");
       // The file itself carries the full fields; the folder listing may not.
       const withDetail = siblings.map((sibling) =>
         sibling.Id === item.Id ? { ...sibling, ...item } : sibling,
       );
       return {
-        book: bookContainingItem(item, withDetail, folder, parentIsRoot),
+        book: bookContainingItem(
+          item,
+          withDetail,
+          folder ? [folder, ...discFolders] : discFolders,
+          parentIsRoot,
+        ),
         libraryId:
           ancestors.find((ancestor) => ancestor.Type === "CollectionFolder")
             ?.Id ?? null,

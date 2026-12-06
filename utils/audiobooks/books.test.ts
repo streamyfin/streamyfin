@@ -139,7 +139,7 @@ describe("grouping a books library", () => {
     const book = bookContainingItem(
       fellowship2,
       [fellowship1, fellowship2],
-      folders[1],
+      [folders[1]],
       false,
     );
     expect(book.parts.map((p) => p.Id)).toEqual([
@@ -154,10 +154,64 @@ describe("grouping a books library", () => {
     const book = bookContainingItem(
       loose,
       [loose, part({ Id: "other", ParentId: ROOT })],
-      null,
+      [],
       true,
     );
     expect(book.parts.map((p) => p.Id)).toEqual(["loose"]);
+  });
+});
+
+// Reported on #2532 (D9): a book ripped into "CD 1" and "CD 2" folders was
+// listed as two books.
+describe("a book in disc folders", () => {
+  const bookFolder: BaseItemDto = {
+    Id: "contes",
+    Type: "Folder",
+    Name: "Contes humoristiques",
+    ParentId: ROOT,
+  };
+  const discs = (parentId: string): BaseItemDto[] => [
+    { Id: "cd1", Type: "Folder", Name: "CD 1", ParentId: parentId },
+    { Id: "cd2", Type: "Folder", Name: "Disc2", ParentId: parentId },
+  ];
+  // Track numbers start over on each disc, which no tag numbers.
+  const parts = [
+    part({ Id: "2-1", Name: "Track 1", IndexNumber: 1, ParentId: "cd2" }),
+    part({ Id: "1-2", Name: "Track 2", IndexNumber: 2, ParentId: "cd1" }),
+    part({ Id: "1-1", Name: "Track 1", IndexNumber: 1, ParentId: "cd1" }),
+    part({ Id: "2-2", Name: "Track 2", IndexNumber: 2, ParentId: "cd2" }),
+  ];
+  const inBookFolder = [bookFolder, ...discs("contes"), ...folders];
+
+  test("is one book, disc by disc, named after its folder", () => {
+    const [book, ...others] = groupAudiobooks(
+      parts,
+      inBookFolder,
+      libraryRootIds(LIBRARY, inBookFolder),
+    );
+
+    expect(others).toEqual([]);
+    expect(book.parts.map((p) => p.Id)).toEqual(["1-1", "1-2", "2-1", "2-2"]);
+    expect(book.title).toBe("Contes humoristiques");
+    expect(book.folderId).toBe("contes");
+  });
+
+  test("is found whole from a part of its second disc", () => {
+    const book = bookContainingItem(parts[0], parts, inBookFolder, false);
+
+    expect(book.parts.map((p) => p.Id)).toEqual(["1-1", "1-2", "2-1", "2-2"]);
+  });
+
+  test("straight in a root folder, each disc stays a book", () => {
+    const atRoot = [...discs(ROOT), ...folders];
+
+    const books = groupAudiobooks(
+      parts,
+      atRoot,
+      libraryRootIds(LIBRARY, atRoot),
+    );
+
+    expect(books.map((book) => book.folderId).sort()).toEqual(["cd1", "cd2"]);
   });
 });
 
