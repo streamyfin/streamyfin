@@ -15,14 +15,17 @@ import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
 } from "@/constants/TVSizes";
+import { clearTvRecommendations } from "@/modules";
 import {
   apiAtom,
   cacheVersionAtom,
   userAtom,
 } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
+import { stubReactNative } from "@/test-utils/reactNative";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
 import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
 import { Home } from "./Home.tv";
 import { resetHomeInitialFocus } from "./useHomeInitialFocus";
@@ -131,9 +134,25 @@ jest.mock("@/hooks/useRemapHiddenLibraries", () => ({
   useRemapHiddenLibraries: () => {},
 }));
 
+jest.mock("@/modules", () => ({
+  clearTvRecommendations: jest.fn(),
+  syncTvRecommendations: jest.fn(),
+}));
+
+jest.mock("@/utils/topshelf/cache", () => ({
+  clearTopShelfCacheSafely: jest.fn(),
+  writeTopShelfPayload: jest.fn(),
+}));
+
 jest.mock("@/utils/tvDiscovery/sync", () => ({
   updateTVDiscovery: jest.fn(),
 }));
+
+stubReactNative({ OS: "ios", isTV: true });
+
+const realUpdateTVDiscovery = jest.requireActual<
+  typeof import("@/utils/tvDiscovery/sync")
+>("@/utils/tvDiscovery/sync").updateTVDiscovery;
 
 // A plain child of Home: it renders exactly when Home does, which makes it
 // the test's measure of Home's own renders.
@@ -213,15 +232,15 @@ const stubServer = (first?: (mock: typeof api.mock) => void) => {
   });
 };
 
+const makeQueryClient = () =>
+  new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+
 const Wrapper = ({ children }: { children: React.ReactNode }) => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-        },
-      }),
-  );
+  const [client] = useState(() => makeQueryClient());
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 };
 
@@ -295,6 +314,8 @@ describe("Home.tv behaviours", () => {
     tvItemActionModalMock.showItemActions.mockClear();
     jest.mocked(prefetchServerImage).mockClear();
     jest.mocked(updateTVDiscovery).mockClear();
+    jest.mocked(clearTopShelfCacheSafely).mockClear();
+    jest.mocked(clearTvRecommendations).mockClear();
     stubServer();
     for (const key of Object.keys(mockCardCommits)) {
       delete mockCardCommits[key];
@@ -302,6 +323,7 @@ describe("Home.tv behaviours", () => {
   });
 
   afterEach(() => {
+    jest.mocked(updateTVDiscovery).mockReset();
     jest.useRealTimers();
   });
 
@@ -334,6 +356,23 @@ describe("Home.tv behaviours", () => {
     await screen.findByText("Resume 0");
 
     expect(hasPreferredFocus(screen.toJSON())).toBe(false);
+  });
+
+  test("reads a plain-array hero cache from before source coverage flags", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    const client = makeQueryClient();
+    client.setQueryData(
+      ["home", "heroItems", "user-1"],
+      items("CachedHero", "Movie"),
+    );
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    await render(<Home />, { wrapper });
+
+    expect(await screen.findByText("CachedHero 0")).toBeTruthy();
+    expect(screen.queryByText("home.continue_watching")).toBeNull();
   });
 
   // The hero can turn up after the rows: empty at launch, then filled by its
@@ -467,6 +506,7 @@ describe("Home.tv behaviours", () => {
 
   test("falls back to Resume row and does not clear TV discovery when both hero endpoints fail", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    jest.mocked(updateTVDiscovery).mockImplementation(realUpdateTVDiscovery);
     const [heroFailed, failHero] = deferred();
     stubServer((mock) =>
       mock.onGet(/fields=Overview/).reply(async () => {
@@ -485,13 +525,64 @@ describe("Home.tv behaviours", () => {
 
     expect(await screen.findByText("Resume 0")).toBeTruthy();
     expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
-    expect(updateTVDiscovery).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        sections: expect.arrayContaining([
-          expect.objectContaining({ items: [] }),
-        ]),
-      }),
+    expect(updateTVDiscovery).not.toHaveBeenCalled();
+    expect(clearTopShelfCacheSafely).not.toHaveBeenCalled();
+    expect(clearTvRecommendations).not.toHaveBeenCalled();
+  });
+
+  test("keeps the Continue Watching shelf when Resume fails but Next Up populates the hero", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    stubServer((mock) => {
+      mock.onGet(/\/UserItems\/Resume.*fields=Overview/).reply(500);
+      mock
+        .onGet(/\/Shows\/NextUp.*fields=Overview/)
+        .reply(200, { Items: items("HeroNextUp", "Episode") });
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText(/HeroNextUp 0/)).toBeTruthy();
+    expect(await screen.findByText("home.continue_watching")).toBeTruthy();
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByText("home.next_up")).toBeNull();
+  });
+
+  test("does not clear TV discovery when Resume fails and Next Up is empty", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    jest.mocked(updateTVDiscovery).mockImplementation(realUpdateTVDiscovery);
+    stubServer((mock) => {
+      mock.onGet(/\/UserItems\/Resume.*fields=Overview/).reply(500);
+      mock.onGet(/\/Shows\/NextUp.*fields=Overview/).reply(200, { Items: [] });
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
+    expect(updateTVDiscovery).not.toHaveBeenCalled();
+    expect(clearTopShelfCacheSafely).not.toHaveBeenCalled();
+    expect(clearTvRecommendations).not.toHaveBeenCalled();
+  });
+
+  test("clears TV discovery when both hero endpoints succeed empty", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    jest.mocked(updateTVDiscovery).mockImplementation(realUpdateTVDiscovery);
+    stubServer((mock) =>
+      mock.onGet(/fields=Overview/).reply(200, { Items: [] }),
     );
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    await screen.findByText("LatestMovie 0");
+    await waitFor(() =>
+      expect(updateTVDiscovery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sections: [expect.objectContaining({ items: [] })],
+        }),
+      ),
+    );
+    expect(clearTopShelfCacheSafely).toHaveBeenCalled();
+    expect(clearTvRecommendations).not.toHaveBeenCalled();
   });
 
   test("falls back to Resume row with initial focus when hero resolves empty", async () => {
@@ -581,6 +672,44 @@ describe("Home.tv behaviours", () => {
       }
     },
   );
+
+  test("keeps a custom resumable Video section visible when the hero is shown", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "Custom Resumable Video",
+            items: {
+              filters: [ItemFilter.IsResumable],
+              includeItemTypes: ["Video"],
+              limit: 10,
+            },
+          },
+          {
+            title: "Custom Resumable Movie Episode",
+            items: {
+              filters: [ItemFilter.IsResumable],
+              includeItemTypes: ["Movie", "Episode"],
+              limit: 10,
+            },
+          },
+          {
+            title: "Custom Resumable Unfiltered",
+            items: { filters: [ItemFilter.IsResumable], limit: 10 },
+          },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    // The hero shows the resumed items itself.
+    await screen.findByText("Resume 0");
+    expect(await screen.findByText("Custom Resumable Video")).toBeTruthy();
+    expect(screen.queryByText("Custom Resumable Movie Episode")).toBeNull();
+    expect(screen.queryByText("Custom Resumable Unfiltered")).toBeNull();
+  });
 
   test("initial focus (hasTVPreferredFocus) is given to the first poster when hero is hidden", async () => {
     withSettings({ showHeroCarousel: false, showHomeBackdrop: true });

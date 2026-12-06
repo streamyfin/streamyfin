@@ -56,17 +56,45 @@ const TOP_PADDING = scaleSize(100);
 // Generous gap between sections for Apple TV+ aesthetic
 const SECTION_GAP = scaleSize(24);
 
-const isHeroDuplicateCustomSection = (section: HomeSection): boolean =>
-  Boolean(
-    section.nextUp ||
-      section.items?.filters?.includes(ItemFilter.IsResumable) ||
-      section.custom?.endpoint?.toLowerCase().includes("/useritems/resume") ||
-      section.custom?.endpoint?.toLowerCase().includes("/shows/nextup"),
-  );
+type HeroQueryResult = {
+  items: BaseItemDto[];
+  hasResume: boolean;
+  hasNextUp: boolean;
+};
+
+const normalizeHeroData = (
+  data: HeroQueryResult | BaseItemDto[] | undefined,
+): HeroQueryResult | undefined => {
+  if (data === undefined) return undefined;
+  if (Array.isArray(data)) {
+    return { items: data, hasResume: true, hasNextUp: true };
+  }
+  return data;
+};
+
+type HeroSource = "resume" | "nextUp" | "both";
+
+const heroDuplicateSource = (
+  section: HomeSection,
+): "resume" | "nextUp" | undefined => {
+  const endpoint = section.custom?.endpoint?.toLowerCase();
+  if (section.nextUp || endpoint?.includes("/shows/nextup")) return "nextUp";
+  if (endpoint?.includes("/useritems/resume")) return "resume";
+  if (section.items?.filters?.includes(ItemFilter.IsResumable)) {
+    const includeItemTypes = section.items.includeItemTypes;
+    if (
+      !includeItemTypes?.length ||
+      includeItemTypes.every((kind) => kind === "Movie" || kind === "Episode")
+    ) {
+      return "resume";
+    }
+  }
+  return undefined;
+};
 
 type InfiniteScrollingCollectionListSection = {
   type: "InfiniteScrollingCollectionList";
-  isHeroDuplicate?: boolean;
+  heroSource?: HeroSource;
   title?: string;
   queryKey: (string | undefined | null)[];
   queryFn: QueryFunction<BaseItemDto[], any, number>;
@@ -142,10 +170,12 @@ export const Home = () => {
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
-  const { data: heroItems, isLoading: heroLoading } = useQuery({
+  const { data: heroData, isLoading: heroLoading } = useQuery({
     queryKey: ["home", "heroItems", user?.Id],
-    queryFn: async () => {
-      if (!api || !user?.Id) return [];
+    queryFn: async (): Promise<HeroQueryResult> => {
+      if (!api || !user?.Id) {
+        return { items: [], hasResume: true, hasNextUp: true };
+      }
 
       const [resumeResponse, nextUpResponse] = await Promise.all([
         getLibraryApi(api)
@@ -170,7 +200,9 @@ export const Home = () => {
           .catch(() => null),
       ]);
 
-      if (!resumeResponse && !nextUpResponse) {
+      const hasResume = resumeResponse !== null;
+      const hasNextUp = nextUpResponse !== null;
+      if (!hasResume && !hasNextUp) {
         throw new Error("Failed to load hero items");
       }
 
@@ -193,25 +225,33 @@ export const Home = () => {
         deduped.push(item);
       }
 
-      return deduped.slice(0, 15);
+      const items = deduped.slice(0, 15);
+      if (deduped.length === 0 && (!hasResume || !hasNextUp)) {
+        throw new Error("Incomplete empty hero response");
+      }
+
+      return { items, hasResume, hasNextUp };
     },
+    select: normalizeHeroData,
     enabled: !!api && !!user?.Id,
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,
   });
+  const heroItems = heroData?.items;
 
   useEffect(() => {
+    if (!heroData) return;
     updateTVDiscovery({
       api,
       sections: [
         {
           title: t("home.continue_and_next_up"),
-          items: heroItems,
+          items: heroData.items,
         },
       ],
       useEpisodeImages: settings?.useEpisodeImagesForNextUp,
     });
-  }, [api, heroItems, t, settings?.useEpisodeImagesForNextUp]);
+  }, [api, heroData, t, settings?.useEpisodeImagesForNextUp]);
 
   const userViews = useMemo(
     () => data?.filter((l) => !settings?.hiddenLibraries?.includes(l.Id!)),
@@ -338,7 +378,7 @@ export const Home = () => {
               return deduplicated.slice(pageParam, pageParam + 10);
             },
             type: "InfiniteScrollingCollectionList",
-            isHeroDuplicate: true,
+            heroSource: "both",
             orientation: "horizontal",
             pageSize: 10,
           },
@@ -358,7 +398,7 @@ export const Home = () => {
                 })
               ).data.Items || [],
             type: "InfiniteScrollingCollectionList",
-            isHeroDuplicate: true,
+            heroSource: "resume",
             orientation: "horizontal",
             pageSize: 10,
           },
@@ -376,14 +416,14 @@ export const Home = () => {
                 })
               ).data.Items || [],
             type: "InfiniteScrollingCollectionList",
-            isHeroDuplicate: true,
+            heroSource: "nextUp",
             orientation: "horizontal",
             pageSize: 10,
           },
         ];
 
     // After Continue watching and Next up: the hero stands in for those two,
-    // and the rows it replaces are dropped by position.
+    // and source-aware filtering drops only the rows its answers cover.
     const upcomingSections: Section[] = settings.showUpcomingOnHome
       ? [
           {
@@ -458,7 +498,7 @@ export const Home = () => {
             pageSize,
           }),
         type: "InfiniteScrollingCollectionList",
-        isHeroDuplicate: isHeroDuplicateCustomSection(section),
+        heroSource: heroDuplicateSource(section),
         orientation: section?.orientation || "vertical",
         pageSize,
       });
@@ -506,14 +546,22 @@ export const Home = () => {
   const rowsTakeInitialFocus =
     takesInitialFocus && initialFocusOwner.current === "rows";
 
-  // Omit the Continue Watching and Next Up rows while the hero slot is active
-  // (loading or populated), plus custom sections duplicating them.
+  // During hero load every duplicate row waits. Once populated, a row is
+  // omitted only when the hero covers the source that row uses.
   const sections = hasCustomSections ? customSections : defaultSections;
-  const renderedSections = useMemo(
-    () =>
-      heroSlotActive ? sections.filter((s) => !s.isHeroDuplicate) : sections,
-    [sections, heroSlotActive],
-  );
+  const renderedSections = useMemo(() => {
+    const isSourceCovered = (source: HeroSource): boolean => {
+      if (!heroSlotActive) return false;
+      if (showHeroSkeleton) return true;
+      if (!heroData) return false;
+      if (source === "resume") return heroData.hasResume;
+      if (source === "nextUp") return heroData.hasNextUp;
+      return heroData.hasResume && heroData.hasNextUp;
+    };
+    return sections.filter(
+      (s) => !s.heroSource || !isSourceCovered(s.heroSource),
+    );
+  }, [sections, heroSlotActive, showHeroSkeleton, heroData]);
 
   // The backdrop holds the focused item, so a focus move re-renders it and
   // nothing else here. With the hero slot active or the backdrop off, steady-
