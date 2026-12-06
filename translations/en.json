@@ -507,25 +507,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Enable Marlin search",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Enter the URL for the Marlin server. The URL should include http or https and optionally the port.",
-          "read_more_about_marlin": "Read more about Marlin.",
-          "save_button": "Save",
-          "toasts": {
-            "saved": "Saved"
-          }
+          "read_more_about_marlin": "Read more about Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Disable Streamystats",
-          "enable_search": "Use for search",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Enter the URL for your Streamystats server. The URL should include http or https and optionally the port.",
           "read_more_about_streamystats": "Read more about Streamystats.",
-          "save": "Save",
-          "features_title": "Features",
           "enable_movie_recommendations": "Movie recommendations",
           "enable_series_recommendations": "Series recommendations",
           "enable_promoted_watchlists": "Promoted watchlists",
@@ -534,7 +526,6 @@
           "recommended_movies": "Recommended movies",
           "recommended_series": "Recommended series",
           "toasts": {
-            "saved": "Saved",
             "refreshed": "Settings refreshed from server",
             "refresh_failed": "Couldn't refresh settings from server",
             "disabled": "Streamystats disabled"
@@ -562,6 +553,9 @@
         "delete_all_downloaded_songs": "Delete all downloaded songs",
         "downloaded_songs_size": "{{size}} downloaded",
         "downloaded_songs_deleted": "Downloaded songs deleted",
+        "clear_cache": "Clear cache",
+        "clear_cache_description": "Posters, backdrops and the colors taken from them load again from the server. Downloads, accounts, settings and history stay.",
+        "cache_cleared": "Cache cleared",
         "clear_all_cache": "Clear all cache",
         "clear_all_cache_confirm": "Clear all cache?",
         "clear_all_cache_confirm_desc": "Are you sure you want to clear all cached data? This will clear all cached images, music files, subtitles, and query caches. Your settings and login session will be kept.",
