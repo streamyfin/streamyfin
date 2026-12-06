@@ -162,6 +162,7 @@ describe("the lock screen's buttons", () => {
       jump,
       nextChapter: jest.fn(),
       previousChapter: jest.fn(),
+      seek: jest.fn(),
     });
     handleAudiobookRemoteJump(-15);
 
@@ -182,6 +183,7 @@ describe("the lock screen's buttons", () => {
       jump: jest.fn(),
       nextChapter,
       previousChapter,
+      seek: jest.fn(),
     });
     handleAudiobookRemoteSkip("next");
     handleAudiobookRemoteSkip("previous");

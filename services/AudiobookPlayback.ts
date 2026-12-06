@@ -194,6 +194,8 @@ export interface AudiobookRemoteHandlers {
   jump: (seconds: number) => void;
   nextChapter: () => void;
   previousChapter: () => void;
+  /** A place in the part playing, in seconds: the lock screen's bar. */
+  seek: (partPosition: number) => void;
 }
 
 let remote: AudiobookRemoteHandlers | null = null;
@@ -213,6 +215,16 @@ export const setAudiobookRemoteHandlers = (
 export const handleAudiobookRemoteJump = (seconds: number) => {
   if (remote) remote.jump(seconds);
   else TrackPlayer?.seekBy(seconds).catch(() => {});
+};
+
+/**
+ * The lock screen's bar dragged while a book plays: through the provider, so
+ * the chapter and an end of chapter timer move with it. Without the provider
+ * it moves in the part the player is on.
+ */
+export const handleAudiobookRemoteSeek = (partPosition: number) => {
+  if (remote) remote.seek(partPosition);
+  else TrackPlayer?.seekTo(partPosition).catch(() => {});
 };
 
 /** Next and previous move by chapter while a book plays. */

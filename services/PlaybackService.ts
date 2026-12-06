@@ -3,6 +3,7 @@ import {
   handleAudiobookPlaybackState,
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
+  handleAudiobookRemoteSeek,
   handleAudiobookRemoteSkip,
   handleAudiobookTrackChanged,
 } from "@/services/AudiobookPlayback";
@@ -45,7 +46,9 @@ export const PlaybackService = async () => {
   );
 
   TrackPlayer.addEventListener(Event.RemoteSeek, (event) =>
-    TrackPlayer.seekTo(event.position),
+    playingBook()
+      ? handleAudiobookRemoteSeek(event.position)
+      : TrackPlayer.seekTo(event.position),
   );
 
   TrackPlayer.addEventListener(Event.RemoteStop, () => TrackPlayer.reset());

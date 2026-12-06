@@ -1617,8 +1617,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
   // ----------------------------------------------------- remote and timer
 
-  const remoteRef = useRef({ skipBy, nextChapter, previousChapter });
-  remoteRef.current = { skipBy, nextChapter, previousChapter };
+  const remoteRef = useRef({ skipBy, nextChapter, previousChapter, seekTo });
+  remoteRef.current = { skipBy, nextChapter, previousChapter, seekTo };
   useEffect(() => {
     setAudiobookRemoteHandlers({
       jump: (seconds) => {
@@ -1629,6 +1629,13 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       },
       previousChapter: () => {
         remoteRef.current.previousChapter();
+      },
+      seek: (partPosition) => {
+        const book = bookRef.current;
+        if (!book) return;
+        remoteRef.current.seekTo(
+          toBookPosition(book, partIndexRef.current, partPosition),
+        );
       },
     });
     return () => setAudiobookRemoteHandlers(null);

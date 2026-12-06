@@ -2,7 +2,10 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
-import { handleAudiobookProgress } from "@/services/AudiobookPlayback";
+import {
+  handleAudiobookProgress,
+  handleAudiobookRemoteSeek,
+} from "@/services/AudiobookPlayback";
 import { claimAudioOwner, getAudioOwner } from "@/services/audioOwner";
 import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -686,6 +689,24 @@ describe("the sleep timer", () => {
     expect(paused).toEqual([
       expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(600.4) }),
     ]);
+  });
+
+  // Reported on #2532 (D14): dragging past the chapter ran the timer out.
+  test("a lock screen seek past the chapter moves the timer on with it", async () => {
+    await mount();
+    await run((p) => p.playBook(twoChapters()));
+    await fire("playback-progress-updated", { position: 30, track: 0 });
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    mockNative.calls = [];
+
+    await act(async () => handleAudiobookRemoteSeek(900));
+    await settle();
+    // The next report, as the playback service and the provider hear it.
+    handleAudiobookProgress({ position: 900.5, track: 0 });
+    await fire("playback-progress-updated", { position: 900.5, track: 0 });
+
+    expect(mockNative.calls).toEqual(["seekTo(900)"]);
+    expect(player.sleepTimer).toEqual({ mode: "chapter" });
   });
 
   // Reported on #2532 (D13): the chapter end was placed by the queue being
