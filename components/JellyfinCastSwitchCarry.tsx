@@ -80,11 +80,14 @@ export function JellyfinCastSwitchCarry() {
     // The client going away clears the status before the end: not the receiver stopping.
     if (!mediaStatus || ending.current) return;
     const state = mediaStatus.playerState;
-    // Played on the next TV, the video is that TV's. Another item playing there (another phone's cast) is not it.
+    // Played on the next TV, the video is that TV's. Another item playing there (another phone's cast) is not it,
+    // unless a Play chosen since put it there: the video then lost the way back to it.
     if (
       state === CastMediaPlayerState.PLAYING &&
-      loading.current?.on === deviceRef.current &&
-      receiverItemId(mediaStatus) === loading.current?.video.request.itemId
+      loading.current &&
+      loading.current.on === deviceRef.current &&
+      (receiverItemId(mediaStatus) === loading.current.video.request.itemId ||
+        !isLatestPlayChoice(loading.current.choice))
     )
       loading.current = null;
     const request =

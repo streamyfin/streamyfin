@@ -406,6 +406,37 @@ test("a Play chosen while the next TV loads wins over the film going back", asyn
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
 
+// Film B played on the next TV while the carried film still loaded there: a second Change carried the film B replaced,
+// which its Play had made stale, and neither film went on (review of #2580). B goes on, as any video playing.
+test("a second Change carries the film a Play put on the next TV over the one still loading", async () => {
+  api.mock.onGet(/\/Items\/film-2/).reply(200, {
+    Id: "film-2",
+    Type: "Movie",
+    MediaType: "Video",
+  });
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  choosePlay();
+  mockCast.mediaStatus = status("playing", "film-2");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: status("playing", "film-2"),
+    });
+  });
+
+  await change({ to: { ...NEXT_TV, deviceId: "third-tv" } });
+
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  const [, play, remote] = mockSend.mock.calls[1];
+  expect(play).toMatchObject({
+    item: expect.objectContaining({ Id: "film-2" }),
+  });
+  expect(remote).toMatchObject({ id: "third-tv" });
+});
+
 // A slow server can still be reading the film when the next TV is lost: the film goes back all the same.
 test.each<[string, LossOrder]>([
   ["the target first", "target first"],
