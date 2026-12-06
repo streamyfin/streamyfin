@@ -32,6 +32,7 @@ import {
   saveSession,
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
+import { editNativeQueue } from "@/utils/music/nativeQueue";
 import {
   AudiobookPlayerProvider,
   useAudiobookPlayer,
@@ -829,6 +830,36 @@ describe("a part cached while the book plays", () => {
 
     expect(ids()).toEqual(["p1", "p2", "p3"]);
     expect(mockNative.queue[1].url).toBe("file:///cache/p2.m4b");
+  });
+
+  // Reported reviewing #2532: the swap waited for its turn on the native
+  // queue while the book went on into that part, then took it out from under
+  // the player.
+  test("a part the book reached while its swap waited plays on untouched", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    let release = () => {};
+    const busy = editNativeQueue(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    await cachedP2();
+    await fire("playback-active-track-changed", {
+      index: 1,
+      lastPosition: HOUR,
+    });
+    mockNative.calls = [];
+    await act(async () => {
+      release();
+      await busy;
+    });
+    await settle();
+
+    expect(mockNative.calls).not.toContain("remove(1)");
+    expect(mockNative.queue[1].url).toContain("/Audio/p2/stream");
   });
 
   test("keeps its stream when the file cannot go in", async () => {

@@ -1721,7 +1721,19 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const seq = loadSeqRef.current;
       await editNativeQueue(async () => {
         if (seq !== loadSeqRef.current || !ownsPlayer()) return;
-        const queue: Track[] = await TrackPlayer.getQueue();
+        const [queue, active]: [Track[], number | undefined] =
+          await Promise.all([
+            TrackPlayer.getQueue(),
+            TrackPlayer.getActiveTrackIndex(),
+          ]);
+        // The book reached the part while the swap waited its turn: taking
+        // it out now would stop it under the player.
+        if (
+          partIndex <= partIndexRef.current ||
+          (active !== undefined && nativeIndex <= active)
+        ) {
+          return;
+        }
         const track = queue[nativeIndex];
         if (!track || track.id !== itemId || track.url.startsWith("file://"))
           return;
