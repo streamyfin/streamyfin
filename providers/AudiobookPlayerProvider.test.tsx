@@ -2,6 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
+import { handleAudiobookProgress } from "@/services/AudiobookPlayback";
 import { claimAudioOwner, getAudioOwner } from "@/services/audioOwner";
 import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -108,17 +109,21 @@ jest.mock(
 
 /** Parts the server gives no stream for. */
 const mockUnavailable = new Set<string>();
+/** Holds every stream read until it settles, to act while a part loads. */
+const mockStreams = { held: null as Promise<void> | null };
 
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
-  getAudioStreamUrl: async (_api: unknown, _userId: string, itemId: string) =>
-    mockUnavailable.has(itemId)
+  getAudioStreamUrl: async (_api: unknown, _userId: string, itemId: string) => {
+    await mockStreams.held;
+    return mockUnavailable.has(itemId)
       ? null
       : {
           url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
           sessionId: `session-${itemId}`,
           mediaSource: { Id: itemId, Container: "m4b" },
           isTranscoding: false,
-        },
+        };
+  },
 }));
 jest.mock("@/providers/AudioStorage", () => {
   const { EventEmitter } = jest.requireActual("eventemitter3");
@@ -209,6 +214,7 @@ beforeEach(() => {
   mockNative.queue = [];
   mockNative.calls = [];
   mockUnavailable.clear();
+  mockStreams.held = null;
   api.mock.reset();
   api.mock.resetHistory();
   api.mock.onPost().reply(204);
@@ -680,6 +686,43 @@ describe("the sleep timer", () => {
     expect(paused).toEqual([
       expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(600.4) }),
     ]);
+  });
+
+  // Reported on #2532 (D13): the chapter end was placed by the queue being
+  // replaced, and that queue's next report ran the timer out.
+  test("the end of chapter timer stays on while a part before loads", async () => {
+    const book = bookFromParts([
+      part("p1"),
+      part("p2", {
+        PlaybackPositionTicks: ticks(60),
+        LastPlayedDate: "2026-11-02T10:00:00Z",
+      }),
+    ]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    let release = () => {};
+    mockStreams.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    mockNative.calls = [];
+
+    // Seeking back into the first part reloads the book from there.
+    let seeking: unknown;
+    await act(async () => {
+      seeking = player.seekTo(120);
+    });
+    await settle();
+    // The queue still playing reports, as the playback service hears it.
+    handleAudiobookProgress({ position: 61, track: 0 });
+    release();
+    await act(async () => {
+      await seeking;
+    });
+    await settle();
+
+    expect(mockNative.calls).not.toContain("pause");
+    expect(player.sleepTimer).toEqual({ mode: "chapter" });
   });
 
   test("skipping to the next chapter moves the timer on with it", async () => {

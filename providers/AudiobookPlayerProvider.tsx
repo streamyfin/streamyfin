@@ -383,11 +383,13 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   // ------------------------------------------------------------ sleep timer
 
   // An end of chapter timer waits for the end of the chapter playing, in the
-  // coordinates the native progress reports use.
+  // coordinates the native progress reports use. None while a load replaces
+  // the queue: those coordinates are the next queue's, and the one still
+  // playing until then would run the timer out.
   const updateSleepChapterEnd = useCallback(() => {
     const book = bookRef.current;
     const chapter = chaptersRef.current[chapterIndexRef.current];
-    if (!book || !chapter) {
+    if (!book || !chapter || !liveRef.current) {
       setSleepChapterEnd(null);
       return;
     }
