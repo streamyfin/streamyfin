@@ -2820,6 +2820,10 @@ const NativePlayerProviderInner: React.FC<{
 
       addNativePlayerListener("onError", (payload) => {
         const session = sessionRef.current;
+        // The error stops the video and its card waits for a tap, with no play
+        // state on iOS or ExoPlayer. A video that plays on is held again by
+        // its next play state.
+        holdInactivity(false);
         logAndCaptureError("NativePlayer playback error", payload.error, {
           container: session?.stream?.mediaSource?.Container,
           transcoding: !!session?.stream?.mediaSource?.TranscodingUrl,

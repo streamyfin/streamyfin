@@ -2515,6 +2515,23 @@ describe("the inactivity sign-out", () => {
     expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
   });
 
+  // A playback error stops the video and leaves its card up until a tap,
+  // without a play state: iOS sends only the error, and ExoPlayer does not
+  // pause. Held on, the TV never signed out while the card waited.
+  test("counts again on a playback error, and is held again when the video plays on", async () => {
+    await mount();
+    await open("item-1");
+    await playState({ isPlaying: true });
+
+    await act(async () =>
+      mockNative.emit("onError", { error: "Decoder failed" }),
+    );
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+
+    await playState({ isPlaying: true });
+    expect(mockInactivity.pauseInactivityTimer).toHaveBeenCalledTimes(2);
+  });
+
   // The final reports can wait for their timeout. Released after them, the
   // count started late, and a JS player that held it meanwhile had it
   // released under its own playback.
