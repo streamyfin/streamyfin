@@ -379,6 +379,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const lastSaveAtRef = useRef(0);
   const lastReportAtRef = useRef(0);
   const pausedAtRef = useRef<number | null>(null);
+  // Moved on by every Pause: a Play still waiting (for the server, a seek)
+  // that sees it moved gives up instead of playing after the Pause.
+  const playIntentRef = useRef(0);
   // The loaded book is finished (played to its end, or marked): saves keep it
   // so until it moves again.
   const finishedRef = useRef(false);
@@ -1169,6 +1172,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const play = useCallback(async () => {
     const book = bookRef.current;
     if (!book || !TrackPlayer) return;
+    const intent = playIntentRef.current;
     const autoRewind = settingsRef.current?.audiobookAutoRewind !== false;
 
     // Another device may have listened since this one paused: its point wins,
@@ -1183,7 +1187,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       pausedFor >= AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS
     ) {
       const ahead = await serverPointAhead(book);
-      if (bookRef.current?.id !== book.id) return;
+      if (bookRef.current?.id !== book.id || playIntentRef.current !== intent)
+        return;
       if (ahead) {
         // A book finished elsewhere starts over.
         const { partIndex, partPosition } = ahead.point.finished
@@ -1216,6 +1221,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     if (autoRewind && pausedAtRef.current !== null) {
       const seconds = autoRewindSeconds(Date.now() - pausedAtRef.current);
       if (seconds > 0) await seekTo(bookPosition() - seconds);
+      if (playIntentRef.current !== intent) return;
     }
     // Refused only when the native player is gone: Play stays to tap again.
     const played = await TrackPlayer.play().then(
@@ -1230,6 +1236,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   }, [bookPosition, loadBook, seekTo, serverPointAhead]);
 
   const pause = useCallback(async () => {
+    // Before the early return: a book still loading can have a Play waiting.
+    playIntentRef.current += 1;
     if (!TrackPlayer || !liveRef.current || !ownsPlayer()) return;
     await TrackPlayer.pause().catch(() => {});
     playingRef.current = false;
@@ -1861,6 +1869,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           return;
         }
         remoteRef.current.play();
+      },
+      // The native pause as before, the state handler saves and reports it;
+      // first, a Play still waiting for the server is called off.
+      pause: () => {
+        playIntentRef.current += 1;
+        TrackPlayer?.pause().catch(() => {});
       },
       stop: () => {
         remoteRef.current.stop();

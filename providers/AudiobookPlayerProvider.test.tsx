@@ -10,6 +10,7 @@ import {
   handleAudiobookPlaybackState,
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
+  handleAudiobookRemotePause,
   handleAudiobookRemotePlay,
   handleAudiobookRemoteSeek,
   handleAudiobookRemoteStop,
@@ -1146,6 +1147,41 @@ describe("resuming where another device listened", () => {
       mockNative.calls = [];
     });
     afterEach(() => now.mockRestore());
+
+    // Reported on #2532 by CodeRabbit: a Pause while Play waited for the
+    // server was undone by that Play once the server answered.
+    test.each([
+      ["the screen's", () => player.pause()],
+      ["the lock screen's", () => handleAudiobookRemotePause()],
+    ])(
+      "%s Pause while Play asks the server keeps the book paused",
+      async (_label, pauseNow) => {
+        let answer = () => {};
+        api.mock.onGet(ITEMS).reply(
+          () =>
+            new Promise((resolve) => {
+              answer = () => resolve([200, { Items: book.parts }]);
+            }),
+        );
+        let playing: Promise<void> = Promise.resolve();
+        await act(async () => {
+          playing = player.play();
+        });
+        await act(async () => {
+          await pauseNow();
+        });
+        mockNative.calls = [];
+
+        await act(async () => {
+          answer();
+          await playing;
+        });
+        await settle();
+
+        expect(mockNative.calls).not.toContain("play");
+        expect(player.isPlaying).toBe(false);
+      },
+    );
 
     test("queueing a book keeps the other device's place the newer", async () => {
       serverHas("p3", 900, -10 * 60_000);

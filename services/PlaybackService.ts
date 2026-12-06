@@ -3,6 +3,7 @@ import {
   handleAudiobookPlaybackState,
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
+  handleAudiobookRemotePause,
   handleAudiobookRemotePlay,
   handleAudiobookRemoteSeek,
   handleAudiobookRemoteSkip,
@@ -25,7 +26,9 @@ export const PlaybackService = async () => {
     playingBook() ? handleAudiobookRemotePlay() : TrackPlayer.play(),
   );
 
-  TrackPlayer.addEventListener(Event.RemotePause, () => TrackPlayer.pause());
+  TrackPlayer.addEventListener(Event.RemotePause, () =>
+    playingBook() ? handleAudiobookRemotePause() : TrackPlayer.pause(),
+  );
 
   // A book's parts are queued natively, so next and previous would jump a
   // whole file: they move by chapter instead.

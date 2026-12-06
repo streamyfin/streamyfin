@@ -25,6 +25,7 @@ import {
   handleAudiobookPlaybackState,
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
+  handleAudiobookRemotePause,
   handleAudiobookRemoteSkip,
   handleAudiobookTrackChanged,
   onSleepTimerExpired,
@@ -174,6 +175,11 @@ describe("the lock screen's buttons", () => {
   test("without the provider a jump moves in the part playing", () => {
     handleAudiobookRemoteJump(30);
     expect(mockSeekBy).toHaveBeenCalledWith(30);
+  });
+
+  test("without the provider a pause pauses the player", () => {
+    handleAudiobookRemotePause();
+    expect(mockPause).toHaveBeenCalledTimes(1);
   });
 
   test("next and previous move by chapter", () => {

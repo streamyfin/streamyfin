@@ -211,6 +211,8 @@ export interface AudiobookRemoteHandlers {
   seek: (partPosition: number) => void;
   /** Play, with the book's rewind after a pause and its check for a newer place. */
   play: () => void;
+  /** Pause, which also calls off a Play still waiting for the server. */
+  pause: () => void;
   /** Stop: the book is saved and lets go of the player. */
   stop: () => void;
 }
@@ -248,6 +250,12 @@ export const handleAudiobookRemoteSeek = (partPosition: number) => {
 export const handleAudiobookRemotePlay = () => {
   if (remote) remote.play();
   else TrackPlayer?.play().catch(() => {});
+};
+
+/** Pause from the lock screen or headphones while a book has the player. */
+export const handleAudiobookRemotePause = () => {
+  if (remote) remote.pause();
+  else TrackPlayer?.pause().catch(() => {});
 };
 
 /**

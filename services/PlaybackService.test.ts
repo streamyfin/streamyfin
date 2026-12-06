@@ -4,6 +4,7 @@ const mockListeners: Record<string, Listener> = {};
 const mockSeekTo = jest.fn(async (_position: number) => {});
 const mockNative = {
   play: jest.fn(async () => {}),
+  pause: jest.fn(async () => {}),
   reset: jest.fn(async () => {}),
   seekBy: jest.fn(async (_seconds: number) => {}),
 };
@@ -17,6 +18,7 @@ jest.mock(
     default: {
       seekTo: (position: number) => mockSeekTo(position),
       play: () => mockNative.play(),
+      pause: () => mockNative.pause(),
       reset: () => mockNative.reset(),
       seekBy: (seconds: number) => mockNative.seekBy(seconds),
       addEventListener: (event: string, listener: Listener) => {
@@ -27,6 +29,7 @@ jest.mock(
     Event: {
       RemoteSeek: "remote-seek",
       RemotePlay: "remote-play",
+      RemotePause: "remote-pause",
       RemoteStop: "remote-stop",
       RemoteJumpForward: "remote-jump-forward",
     },
@@ -50,6 +53,7 @@ const bookHandlers = () => ({
   previousChapter: jest.fn(),
   seek: jest.fn(),
   play: jest.fn(),
+  pause: jest.fn(),
   stop: jest.fn(),
 });
 
@@ -78,6 +82,7 @@ test.each<[AudioOwner, number[], number[]]>([
 // past the book's resume and stop, and jumps reached the book under music.
 test.each<[string, Record<string, unknown>, keyof typeof mockNative, string]>([
   ["remote-play", {}, "play", "play"],
+  ["remote-pause", {}, "pause", "pause"],
   ["remote-stop", {}, "reset", "stop"],
   ["remote-jump-forward", { interval: 30 }, "seekBy", "jump"],
 ])(
