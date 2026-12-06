@@ -1351,10 +1351,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const api = apiRef.current;
       const userId = userIdRef.current;
       removeLocalProgress(accountRef.current, book.id);
-      // The loaded book, finished, starts over: the next save is its start.
+      // The loaded book, finished, starts over, saved there at once: the
+      // session would bring it back at its end after a restart.
       if (bookRef.current?.id === book.id && finishedRef.current) {
         finishedRef.current = false;
         setPosition(0, 0);
+        persist();
       }
       bumpProgressRevision();
       if (!api || !userId) return;
@@ -1372,7 +1374,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       }
       invalidateBooks();
     },
-    [bumpProgressRevision, invalidateBooks, setPosition],
+    [bumpProgressRevision, invalidateBooks, persist, setPosition],
   );
 
   // --------------------------------------------------------------- bookmarks

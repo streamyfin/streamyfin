@@ -15,6 +15,7 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
 import {
   getLocalProgress,
+  loadSession,
   saveSession,
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
@@ -599,6 +600,9 @@ describe("finishing the loaded book", () => {
     await fire("playback-queue-ended", { track: 0, position: HOUR });
 
     await run((p) => p.markUnfinished(book));
+    // Found reviewing the D12 fix: until the next save, the session kept
+    // the end, where a restart brought the book back.
+    expect(loadSession()).toMatchObject({ partIndex: 0, partPosition: 0 });
     await run((p) => p.stop());
 
     expect(saved()).toMatchObject({ finished: false, partPosition: 0 });
