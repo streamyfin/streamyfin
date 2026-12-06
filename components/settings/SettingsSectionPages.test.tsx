@@ -8,12 +8,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import { Image as ExpoImage } from "expo-image";
 import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
 import "@/augmentations/number";
+import { toast } from "sonner-native";
 import { APP_LANGUAGES } from "@/i18n";
+import { fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -315,9 +318,85 @@ describe("the storage page", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves clearing every cache to the TV", () => {
+  it("leaves clearing every cache to the TV, and gives a phone its own", () => {
     expect(rowsOf("storage", "ios")).not.toContain("clear-cache");
     expect(rowsOf("storage", "tvos")).toContain("clear-cache");
+    expect(rowsOf("storage", "ios")).toContain("image-cache");
+    expect(rowsOf("storage", "tvos")).not.toContain("image-cache");
+  });
+});
+
+describe("clearing a phone's cache", () => {
+  const IMAGE = "https://jf.example.com/Items/1/Images/Primary?tag=a";
+  // What useImageColorsReturn keeps for an image it took its colours from.
+  const COLOURS = [`${IMAGE}-primary`, `${IMAGE}-text`];
+  const KEPT: [string, string][] = [
+    ["the settings", SETTINGS_KEY],
+    ["the server", "serverUrl"],
+    ["the session", "token"],
+    ["the account", "user"],
+    ["the other accounts", "previousServers"],
+    ["the downloads", "downloads.v2.json"],
+    ["what the app shows offline", "REACT_QUERY_OFFLINE_CACHE"],
+    ["the music queue", "music_player_queue"],
+    ["an integration's headers", "custom_headers_config_seerr"],
+    ["the intro, seen", "hasShownIntro"],
+  ];
+  const DOWNLOAD = "file:///documents/movie.mp4";
+
+  const clearCache = async () => {
+    for (const [, key] of KEPT) storage.set(key, "kept");
+    for (const key of COLOURS) storage.set(key, "#123456");
+    fakeFiles.clear();
+    fakeFiles.add(DOWNLOAD);
+    await renderPage("storage");
+    await fireEvent.press(screen.getByTestId("setting-image-cache"));
+    await act(async () => {});
+  };
+
+  let disk: jest.SpyInstance;
+  let memory: jest.SpyInstance;
+  beforeEach(() => {
+    disk = jest.spyOn(ExpoImage, "clearDiskCache").mockResolvedValue(true);
+    memory = jest.spyOn(ExpoImage, "clearMemoryCache").mockResolvedValue(true);
+  });
+  afterEach(() => {
+    disk.mockRestore();
+    memory.mockRestore();
+  });
+
+  it("clears the images, on disk and in memory, and the colours taken from them", async () => {
+    await clearCache();
+
+    expect([disk.mock.calls.length, memory.mock.calls.length]).toEqual([1, 1]);
+    expect(COLOURS.filter((key) => storage.contains(key))).toEqual([]);
+    expect(jest.mocked(toast.success)).toHaveBeenCalledWith(
+      en.home.settings.storage.cache_cleared,
+    );
+  });
+
+  it.each(KEPT)("keeps %s", async (_what, key) => {
+    await clearCache();
+
+    expect(storage.getString(key)).toBe("kept");
+  });
+
+  it("deletes no downloaded file, and leaves the music cache alone", async () => {
+    await clearCache();
+
+    expect(fakeFiles.deleted()).toEqual([]);
+    expect(mockDeleteAllFiles).not.toHaveBeenCalled();
+    expect(mockClearMusicCache).not.toHaveBeenCalled();
+    expect(mockClearSongs).not.toHaveBeenCalled();
+  });
+
+  it("says so when the images could not be cleared", async () => {
+    disk.mockRejectedValue(new Error("disk"));
+    await clearCache();
+
+    expect(jest.mocked(toast.error)).toHaveBeenCalledWith(
+      en.home.settings.storage.clear_all_cache_error_desc,
+    );
   });
 });
 

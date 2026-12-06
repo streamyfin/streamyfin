@@ -27,6 +27,7 @@ export type KeylessRowId =
   | "storage-usage"
   | "downloaded-files"
   | "music-cache"
+  | "image-cache"
   | "clear-cache"
   | "logs"
   | "app-version"
@@ -141,12 +142,18 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
     kind: "action",
     platforms: phoneOnly("No music player on TV"),
   },
+  "image-cache": {
+    titleKey: "home.settings.storage.clear_cache",
+    descriptionKey: "home.settings.storage.clear_cache_description",
+    kind: "action",
+    platforms: phoneOnly("The TV clears all its cache at once"),
+  },
   "clear-cache": {
     titleKey: "home.settings.storage.clear_all_cache",
     kind: "action",
     // It keeps a list of the TV's own storage keys; a phone keeps more of its own.
     platforms: tvOnly(
-      "A phone clears its music cache and its downloads, each on its own",
+      "A phone clears its images, its music cache and its downloads, each on its own",
     ),
   },
   logs: {
@@ -536,7 +543,7 @@ export const SETTINGS_LAYOUT: {
               descriptionKey: "home.settings.storage.music_cache_description",
               rows: ["music-cache"],
             },
-            { id: "cache", rows: ["clear-cache"] },
+            { id: "cache", rows: ["image-cache", "clear-cache"] },
           ],
         },
         {

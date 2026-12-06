@@ -7,6 +7,7 @@ import { Colors } from "@/constants/Colors";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useDownload } from "@/providers/DownloadProvider";
+import { clearImageCache } from "@/utils/imageCache";
 import { ActionRow } from "./rows/ActionRow";
 
 /** The space the app and the rest of the device take, as a bar. */
@@ -133,6 +134,36 @@ export const DeleteDownloadedFiles = () => {
       title={t("home.settings.storage.delete_all_downloaded_files")}
       destructive
       onPress={onDeleteClicked}
+    />
+  );
+};
+
+/** The images and the colors taken from them, which load again: nothing to confirm. */
+export const ClearImageCache = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const successHapticFeedback = useHaptic("success");
+  const errorHapticFeedback = useHaptic("error");
+
+  const onPress = async () => {
+    try {
+      await clearImageCache();
+      successHapticFeedback();
+      toast.success(t("home.settings.storage.cache_cleared"));
+    } catch (_e) {
+      errorHapticFeedback();
+      toast.error(t("home.settings.storage.clear_all_cache_error_desc"));
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["appSize"] });
+    }
+  };
+
+  return (
+    <ActionRow
+      id='image-cache'
+      title={t("home.settings.storage.clear_cache")}
+      description={t("home.settings.storage.clear_cache_description")}
+      onPress={onPress}
     />
   );
 };
