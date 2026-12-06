@@ -91,6 +91,7 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import {
   getPlayMethod,
@@ -390,7 +391,8 @@ export default function DirectPlayerPage() {
 
     const ticks = initialPlaybackTicksRef.current;
 
-    if (ticks > 0) {
+    // A channel opens at its live edge, whatever position its route carries.
+    if (ticks > 0 && !isLiveTvItem(item)) {
       videoRef.current.seekTo(ticksToSeconds(ticks));
     }
   }, [tracksReady]);
@@ -891,7 +893,8 @@ export default function DirectPlayerPage() {
       PlayMethod: getPlayMethod(stream, offline),
       PlaySessionId: stream.sessionId,
       IsMuted: isMuted,
-      CanSeek: true,
+      // A channel has nowhere to seek to: other devices offer no bar for it.
+      CanSeek: !isLiveTvItem(item),
       RepeatMode: RepeatMode.RepeatNone,
       PlaybackOrder: PlaybackOrder.Default,
     };
@@ -1109,6 +1112,7 @@ export default function DirectPlayerPage() {
     const source: MpvVideoSource = {
       url: stream.url,
       startPosition: startPos,
+      isLive: isLiveTvItem(item),
       autoplay: true,
       initialAudioId,
       // Pass cache/buffer settings from user preferences
@@ -1168,6 +1172,7 @@ export default function DirectPlayerPage() {
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
     startTicks,
+    item?.Type,
     api?.basePath,
     api?.accessToken,
     audioIndex,
