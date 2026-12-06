@@ -114,6 +114,7 @@ import {
 import {
   isLocalSubtitleIndex,
   localSubtitleIndex,
+  SUBTITLES_OFF,
   toServerSubtitleIndex,
 } from "@/utils/subtitles/subtitleIndex";
 import {
@@ -223,6 +224,7 @@ export default function DirectPlayerPage() {
     bitrateValue: bitrateValueStr,
     offline: offlineStr,
     playbackPosition: playbackPositionFromUrl,
+    subtitlePath,
   } = useLocalSearchParams<{
     itemId: string;
     audioIndex: string;
@@ -232,6 +234,8 @@ export default function DirectPlayerPage() {
     offline: string;
     /** Playback position in ticks. */
     playbackPosition?: string;
+    /** The file of a saved subtitle picked on the item page. */
+    subtitlePath?: string;
   }>();
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
@@ -1740,14 +1744,27 @@ export default function DirectPlayerPage() {
       return;
 
     const preloadLocalSubtitles = async () => {
-      // The one picked on the item page plays; the others wait in the menu.
-      const picked = savedSubtitleFor(itemId, subtitleIndex);
-      for (const saved of savedSubtitleFiles(itemId)) {
-        await videoRef.current?.addSubtitleFile?.(
-          saved.filePath,
-          saved.filePath === picked?.filePath,
+      const files = savedSubtitleFiles(itemId);
+      // The one picked on the item page plays, found by the file the page
+      // showed: a saved file gone since shifts the rows.
+      const picked = savedSubtitleFor(itemId, subtitleIndex, subtitlePath);
+      if (isLocalSubtitleIndex(subtitleIndex)) {
+        // The menu lists today's files. A picked file gone since plays no
+        // subtitle, as in the native player: the track re-apply turns off
+        // whichever file mpv selected.
+        const row = files.findIndex((f) => f.filePath === picked?.filePath);
+        setCurrentSubtitleIndex(
+          row >= 0 ? localSubtitleIndex(row) : SUBTITLES_OFF,
         );
       }
+      // mpv selects a file added with select off too ("cached"): the last one
+      // added plays, so the picked one goes last.
+      for (const saved of files) {
+        if (saved.filePath === picked?.filePath) continue;
+        await videoRef.current?.addSubtitleFile?.(saved.filePath, false);
+      }
+      if (picked)
+        await videoRef.current?.addSubtitleFile?.(picked.filePath, true);
     };
 
     preloadLocalSubtitles();

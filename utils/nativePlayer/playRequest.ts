@@ -43,5 +43,7 @@ export const toDirectPlayerQuery = (req: PlayRequest): string => {
     playbackPosition: req.playbackPositionTicks?.toString() ?? "",
     offline: req.offline ? "true" : "false",
   });
+  // Only a saved subtitle picked on the item page has one.
+  if (req.subtitlePath) queryParams.set("subtitlePath", req.subtitlePath);
   return queryParams.toString();
 };
