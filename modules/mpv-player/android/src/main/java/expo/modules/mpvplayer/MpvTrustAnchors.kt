@@ -53,12 +53,16 @@ internal object MpvTrustAnchors {
     /**
      * Runs [export], then [start] with the file it gave, or null when it
      * threw: a start never posted would hold the mpv ownership until the
-     * process dies.
+     * process dies. Nothing it throws leaves the worker, since an Error
+     * reaching the thread's uncaught handler ends the app; without the file
+     * the check stays on and https fails instead.
      */
-    fun exportThen(export: () -> File?, start: (File?) -> Unit) {
+    fun exportThen(export: () -> File?, warn: (String) -> Unit, start: (File?) -> Unit) {
         var file: File? = null
         try {
             file = export()
+        } catch (t: Throwable) {
+            warn("No CA file for mpv (${t.javaClass.simpleName}: ${t.message}), https streams will not open")
         } finally {
             start(file)
         }

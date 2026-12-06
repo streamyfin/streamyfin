@@ -240,7 +240,7 @@ class MPVLayerRenderer(
                         val state = if (file != null) "ready" else "missing"
                         Log.i(TAG, "CA file for mpv $state in ${SystemClock.elapsedRealtime() - startedAt} ms")
                     }
-                }) { caFile ->
+                }, { Log.w(TAG, it) }) { caFile ->
                     val startAction = Runnable {
                         if (pendingOwnershipToken !== ownershipToken) {
                             MpvOwnership.release(ownershipToken)

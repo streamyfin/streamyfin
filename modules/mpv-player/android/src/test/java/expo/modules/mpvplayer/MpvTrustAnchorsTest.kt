@@ -7,7 +7,6 @@ import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -62,14 +61,16 @@ class MpvTrustAnchorsTest {
     }
 
     // A start that is never posted keeps the mpv ownership until the process dies: every later player stays black.
+    // What the export throws stays on its worker: an Error reaching the thread's uncaught handler ends the app.
     @Test
-    fun startsEvenWhenTheExportDies() {
+    fun startsWithoutTheFileWhenTheExportDies() {
         val started = mutableListOf<File?>()
 
-        assertThrows(OutOfMemoryError::class.java) {
-            MpvTrustAnchors.exportThen({ throw OutOfMemoryError() }, started::add)
+        for (failure in listOf(OutOfMemoryError("pem"), IllegalStateException("no-backup dir"))) {
+            MpvTrustAnchors.exportThen({ throw failure }, warnings::add, started::add)
         }
 
-        assertEquals(listOf<File?>(null), started)
+        assertEquals(listOf<File?>(null, null), started)
+        assertEquals(2, warnings.size)
     }
 }
