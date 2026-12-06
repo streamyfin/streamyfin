@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react-native";
 import { audioStorageEvents } from "@/providers/AudioStorage";
 import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { MusicPlaybackEngine } from "./MusicPlaybackEngine";
 
 const mockContext = {
@@ -219,5 +220,58 @@ describe("a book that takes the player while a handler reads the queue", () => {
 
     expect(mockNative.queue).toEqual(BOOK);
     expect(mockNative.calls).toEqual([]);
+  });
+});
+
+// Reported on #2532 by CodeRabbit: the cached file of the track a change was
+// for went on the track playing once the swap had its turn, another one.
+describe("a cached track's file swapped in on a track change", () => {
+  const REMOTE = [
+    { id: "m0", url: "https://server/m0" },
+    { id: "m1", url: "https://server/m1" },
+  ];
+  beforeEach(() => {
+    claimAudioOwner("music");
+    mockNative.queue = REMOTE.map((track) => ({ ...track }));
+    mockCached.set("m0", "file:///cache/m0");
+  });
+  afterEach(() => {
+    releaseAudioOwner("music");
+  });
+
+  test.each([
+    [
+      "the track it is for",
+      0,
+      [{ id: "m0", url: "file:///cache/m0" }, REMOTE[1]],
+      ["remove", "add", "skip", "play"],
+    ],
+    ["not another one the player moved on to", 1, REMOTE, []],
+  ])("goes on %s", async (_, activeOnTurn, queue, calls) => {
+    // Another edit holds the native queue: the swap waits its turn.
+    let release = () => {};
+    const held = editNativeQueue(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await render(<MusicPlaybackEngine />);
+    let change: Promise<void> | undefined;
+    await act(async () => {
+      change = mockHooks.handlers.get("playback-active-track-changed")?.({
+        track: { id: "m0", url: "https://server/m0" },
+      });
+    });
+
+    mockNative.activeIndex = activeOnTurn;
+    await act(async () => {
+      release();
+      await held;
+      await change;
+    });
+
+    expect(mockNative.queue).toEqual(queue);
+    expect(mockNative.calls).toEqual(calls);
   });
 });

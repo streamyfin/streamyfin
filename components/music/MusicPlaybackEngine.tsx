@@ -120,6 +120,9 @@ export const MusicPlaybackEngine: React.FC = () => {
                     if (currentIndex === undefined || currentIndex < 0) return;
                     const queue = await TrackPlayer.getQueue();
                     const track = queue[currentIndex];
+                    // The player may have moved on while this waited its turn:
+                    // the cached file is this track's, not the one playing now.
+                    if (track?.id !== trackId) return;
                     // Remove and re-add with cached URL
                     if (audiobookOwnsPlayer()) return;
                     await TrackPlayer.remove(currentIndex);
