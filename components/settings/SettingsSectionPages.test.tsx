@@ -365,3 +365,27 @@ describe("the about page", () => {
     check();
   });
 });
+
+// Until the next PR draws Integrations, the Plugins pages stay: nothing moved
+// here may show on them too.
+describe("a row moved to these pages", () => {
+  it.each<[string, () => React.ComponentType, string]>([
+    [
+      "crash reports, from the Plugins page",
+      () => require("./PluginSettings").PluginSettings,
+      en.home.settings.plugins.crash_reports,
+    ],
+    [
+      "the watchlists tab, from the Streamystats page",
+      () =>
+        require("@/app/(auth)/(tabs)/(more)/settings/plugins/streamystats/page")
+          .default,
+      en.home.settings.plugins.streamystats.hide_watchlists_tab,
+    ],
+  ])("leaves %s", async (_what, load, title) => {
+    const Old = load();
+    await render(<Old />, { wrapper: QueryWrapper });
+
+    expect(screen.queryByText(title)).toBeNull();
+  });
+});

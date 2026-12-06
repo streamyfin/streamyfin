@@ -49,9 +49,6 @@ export default function StreamystatsPage() {
   const [promotedWatchlists, setPromotedWatchlists] = useState<boolean>(
     settings?.streamyStatsPromotedWatchlists ?? false,
   );
-  const [hideWatchlistsTab, setHideWatchlistsTab] = useState<boolean>(
-    settings?.hideWatchlistsTab ?? false,
-  );
 
   const isUrlLocked = pluginSettings?.streamyStatsServerUrl?.locked === true;
   const searchLocked = pluginSettings?.searchEngine?.locked === true;
@@ -61,8 +58,6 @@ export default function StreamystatsPage() {
     pluginSettings?.streamyStatsSeriesRecommendations?.locked === true;
   const promotedWatchlistsLocked =
     pluginSettings?.streamyStatsPromotedWatchlists?.locked === true;
-  const hideWatchlistsTabLocked =
-    pluginSettings?.hideWatchlistsTab?.locked === true;
   // The input renders the locked admin URL; enablement must follow the same
   // effective value or every toggle stays disabled until local state syncs.
   const effectiveUrl = isUrlLocked
@@ -88,7 +83,6 @@ export default function StreamystatsPage() {
       streamyStatsMovieRecommendations: movieRecs,
       streamyStatsSeriesRecommendations: seriesRecs,
       streamyStatsPromotedWatchlists: promotedWatchlists,
-      hideWatchlistsTab: hideWatchlistsTab,
     });
     queryClient.invalidateQueries({ queryKey: ["search"] });
     queryClient.invalidateQueries({ queryKey: ["streamystats"] });
@@ -101,7 +95,6 @@ export default function StreamystatsPage() {
     movieRecs,
     seriesRecs,
     promotedWatchlists,
-    hideWatchlistsTab,
     updateSettings,
     queryClient,
     t,
@@ -126,7 +119,6 @@ export default function StreamystatsPage() {
     setMovieRecs(false);
     setSeriesRecs(false);
     setPromotedWatchlists(false);
-    setHideWatchlistsTab(false);
     updateSettings({
       streamyStatsServerUrl: "",
       searchEngine: "Jellyfin",
@@ -273,20 +265,6 @@ export default function StreamystatsPage() {
               }
               onValueChange={setPromotedWatchlists}
               disabled={!isStreamystatsEnabled || promotedWatchlistsLocked}
-            />
-          </ListItem>
-          <ListItem
-            title={t("home.settings.plugins.streamystats.hide_watchlists_tab")}
-            disabledByAdmin={hideWatchlistsTabLocked}
-          >
-            <SettingSwitch
-              value={
-                hideWatchlistsTabLocked
-                  ? (settings?.hideWatchlistsTab ?? false)
-                  : hideWatchlistsTab
-              }
-              onValueChange={setHideWatchlistsTab}
-              disabled={!isStreamystatsEnabled || hideWatchlistsTabLocked}
             />
           </ListItem>
         </ListGroup>
