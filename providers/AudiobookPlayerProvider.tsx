@@ -499,10 +499,14 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       updatedAt: Date.now(),
       finished: options.finished ?? finishedRef.current,
       // What the server has not heard yet: the latest position is all it
-      // needs once it can be told.
+      // needs once it can be told. Online, only while still in that part: the
+      // position written here is another part's once playback moved on, and
+      // the server hears that one live.
       pendingSyncItemId: offlineRef.current
         ? (part?.Id ?? null)
-        : (previous?.pendingSyncItemId ?? null),
+        : previous?.pendingSyncItemId && previous.pendingSyncItemId === part?.Id
+          ? previous.pendingSyncItemId
+          : null,
     });
     saveSession({
       account: accountKey,
@@ -1770,7 +1774,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
               PositionTicks: secondsToTicksExact(entry.partPosition),
             },
           });
-          setLocalProgress(account, { ...entry, pendingSyncItemId: null });
+          // A save made while the request was out is newer: it stays, pending
+          // if it was, for the next time.
+          const now = getLocalProgress(account, entry.bookId);
+          if (now?.updatedAt === entry.updatedAt) {
+            setLocalProgress(account, { ...now, pendingSyncItemId: null });
+          }
         } catch {
           // Tried again the next time the server comes back.
         }

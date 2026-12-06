@@ -13,7 +13,11 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
-import { getLocalProgress, saveSession } from "@/utils/audiobooks/storage";
+import {
+  getLocalProgress,
+  saveSession,
+  setLocalProgress,
+} from "@/utils/audiobooks/storage";
 import {
   AudiobookPlayerProvider,
   useAudiobookPlayer,
@@ -628,6 +632,66 @@ describe("after a restart", () => {
     await mount();
 
     expect(player.book).toBe(null);
+  });
+});
+
+// Reported on #2532 (D16): the sync of positions saved offline overwrote a
+// newer save, and could tell the server one part's position for another.
+describe("positions saved offline", () => {
+  /** A position the server has not heard, in the book's first part. */
+  const savedOffline = {
+    bookId: "p1",
+    partIndex: 0,
+    partPosition: 300,
+    updatedAt: 1,
+    finished: false,
+    pendingSyncItemId: "p1",
+  };
+  const saved = () => getLocalProgress("server:user", "p1");
+  /** How the server answers stop reports; anything else it takes. */
+  const answerStops = (
+    answer: (handler: ReturnType<typeof api.mock.onPost>) => void,
+  ) => {
+    api.mock.resetHandlers();
+    answer(api.mock.onPost(STOP_URL));
+    api.mock.onPost().reply(204);
+  };
+
+  test("a save made while the sync is on its way is kept", async () => {
+    setLocalProgress("server:user", savedOffline);
+    let answer = () => {};
+    answerStops((stops) =>
+      stops.reply(
+        () => new Promise((resolve) => (answer = () => resolve([204]))),
+      ),
+    );
+    await mount();
+
+    setLocalProgress("server:user", {
+      ...savedOffline,
+      partPosition: 900,
+      updatedAt: 2,
+    });
+    await act(async () => answer());
+    await settle();
+
+    expect(reported(STOP_URL)).toEqual(["p1"]);
+    expect(saved()?.partPosition).toBe(900);
+  });
+
+  test("a sync that failed does not follow the book to another part", async () => {
+    setLocalProgress("server:user", savedOffline);
+    answerStops((stops) => stops.networkError());
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+
+    await fire("playback-active-track-changed", {
+      index: 1,
+      lastPosition: HOUR,
+    });
+
+    expect(saved()?.partIndex).toBe(1);
+    expect(saved()?.pendingSyncItemId ?? null).toBe(null);
   });
 });
 
