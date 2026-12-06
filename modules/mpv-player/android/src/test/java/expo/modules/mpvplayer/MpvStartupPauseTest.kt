@@ -67,6 +67,16 @@ class MpvStartupPauseTest {
         assertEquals(emptyList<Boolean>(), mpv)
     }
 
+    @Test fun aCallFromAnotherThreadAfterTheLoadDropsThePostedOne() {
+        startup.started()
+        call(paused = true)
+        startup.loaded({ mainLoop += it }) { mpv += it }
+        call(paused = false) // the caller's autoplay, on the load's thread
+        Thread { call(paused = false) }.apply { start() }.join() // the user presses play elsewhere
+        mainLoop.forEach(Runnable::run)
+        assertEquals(listOf(false, false), mpv)
+    }
+
     @Test fun aNewStartForgetsTheLastOne() {
         startup.started()
         call(paused = true)

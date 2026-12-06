@@ -798,8 +798,9 @@ class MPVLayerRenderer(
             loadGenerations.queue(generation, entryId)
         }
 
-        // Posted: the caller autoplays right after this returns, in the same turn.
-        startupPause.loaded(mainHandler::post) { paused ->
+        // The caller autoplays right after this returns, in the same turn; at the front of the
+        // queue, the held call runs next, before any newer call queued meanwhile.
+        startupPause.loaded(mainHandler::postAtFrontOfQueue) { paused ->
             Log.i(TAG, "Applying the ${if (paused) "pause" else "play"} asked for before the first load")
             mpv?.setPropertyBoolean("pause", paused)
         }

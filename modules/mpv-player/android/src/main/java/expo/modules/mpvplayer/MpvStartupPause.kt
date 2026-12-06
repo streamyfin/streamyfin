@@ -6,30 +6,46 @@ package expo.modules.mpvplayer
  * mpv is created after the CA export, and its owner loads the file once mpv and the surface
  * are both ready, then autoplays in the same main-thread turn. A pause asked for before that,
  * while the export ran or while the surface was gone, had no file to act on and the autoplay
- * undid it. It is held instead, and posted behind the autoplay by the first load.
+ * undid it. It is held instead, and the first load posts it behind the autoplay.
  */
 internal class MpvStartupPause {
     private var beforeFirstLoad = false
     private var held: Boolean? = null
-    // Bumped by every start and stop, so a posted call from an older start is dropped.
+    // Bumped by every start, stop and newer call, so a posted call that is no longer the latest is dropped.
     private var generation = 0L
+    // The thread whose load posted the held call, until that call runs or is dropped.
+    private var loadThread: Thread? = null
 
     /** A new start: calls are held until its first load. */
     @Synchronized fun started() {
         generation++
         held = null
         beforeFirstLoad = true
+        loadThread = null
     }
 
-    /** Keeps [paused] before the first load; false means the call goes to mpv now. */
+    /**
+     * Keeps [paused] before the first load; false means the call goes to mpv now.
+     *
+     * Once the load posted the held call, a call from another thread is newer and drops it. The
+     * load's own thread only makes the caller's autoplay in that time, as the held call is posted
+     * at the front of its queue.
+     */
     @Synchronized fun hold(paused: Boolean): Boolean {
-        if (!beforeFirstLoad) return false
-        held = paused
-        return true
+        if (beforeFirstLoad) {
+            held = paused
+            return true
+        }
+        val waiting = loadThread
+        if (waiting != null && waiting !== Thread.currentThread()) {
+            generation++
+            loadThread = null
+        }
+        return false
     }
 
-    /** The first load since the start: the held call goes to [post], to run after the autoplay. */
-    fun loaded(post: (Runnable) -> Unit, apply: (paused: Boolean) -> Unit) {
+    /** The first load since the start: the held call goes to [postFirst], to run right after the autoplay. */
+    fun loaded(postFirst: (Runnable) -> Unit, apply: (paused: Boolean) -> Unit) {
         val paused: Boolean
         val loadGeneration: Long
         synchronized(this) {
@@ -38,9 +54,15 @@ internal class MpvStartupPause {
             paused = held ?: return
             held = null
             loadGeneration = generation
+            loadThread = Thread.currentThread()
         }
-        post(Runnable {
-            if (synchronized(this) { generation == loadGeneration }) apply(paused)
+        postFirst(Runnable {
+            // Applied under the lock: a newer call from another thread lands before or after, never between.
+            synchronized(this) {
+                if (generation != loadGeneration) return@Runnable
+                loadThread = null
+                apply(paused)
+            }
         })
     }
 
@@ -49,5 +71,6 @@ internal class MpvStartupPause {
         generation++
         held = null
         beforeFirstLoad = false
+        loadThread = null
     }
 }
