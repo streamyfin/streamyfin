@@ -92,6 +92,20 @@ it.each<[SettingKey, unknown]>([
   },
 );
 
+// The server would refuse it anyway: a language can turn the locked switch off.
+it("sends no audio language while the default track is locked", async () => {
+  store.set(pluginSettingsAtom, {
+    playDefaultAudioTrack: { locked: true, value: true },
+  } as never);
+  const { result } = await rowFor("defaultAudioLanguage");
+
+  await act(async () =>
+    result.current.set({ ThreeLetterISOLanguageName: "fra" } as never),
+  );
+
+  expect(updateMediaSettings).not.toHaveBeenCalled();
+});
+
 it("writes nothing while what the row needs is off", async () => {
   store.set(settingsAtom, { ...defaultValues, autoPlayNextEpisode: false });
   const { result } = await rowFor("stillWatchingPreset");

@@ -62,6 +62,18 @@ const writesToProfile = (key: SettingKey): boolean => {
   return !isInternal(entry) && entry.write === "media";
 };
 
+/** What every row of a page reads: the page decides with it which rows show. */
+export const useRowContext = ({
+  syncPlay,
+  serverVersion,
+}: Pick<SettingRowEnv, "syncPlay" | "serverVersion">): RowContext => {
+  const { settings, pluginSettings } = useSettings();
+  return useMemo(
+    () => contextOf(settings, pluginSettings, syncPlay, serverVersion),
+    [settings, pluginSettings, syncPlay, serverVersion],
+  );
+};
+
 /** One settings row, for the phone and the TV alike, and its write. */
 export const useSettingRow = <K extends SettingKey>(
   key: K,
