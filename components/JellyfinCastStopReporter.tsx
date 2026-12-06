@@ -289,6 +289,8 @@ export function JellyfinCastStopReporter() {
       }
       if (event === "suspended" || event === "resuming") {
         lastCast.current.lost = true;
+        // An ask still out belongs to the connection suspended, which answers nothing: the session's return asks anew.
+        askOut = undefined;
         return;
       }
       if (event !== "ended") return;

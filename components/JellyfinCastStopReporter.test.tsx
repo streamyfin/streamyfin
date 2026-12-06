@@ -736,6 +736,38 @@ describe("an end the receiver reported while the app was away", () => {
       });
     });
 
+    // An ask the app sent as it came back can still be out when the session is suspended and comes back: it belongs to
+    // the connection suspended, which answers nothing, and was joined instead of asking the session back (review of
+    // #2580). The end it heard while away stayed "playing".
+    test("asks the session back again over an ask its suspension outlived", async () => {
+      const requestMediaStatus = jest.mocked(CastNative!.requestMediaStatus);
+      const asIs = requestMediaStatus.getMockImplementation()!;
+      const asks: ((
+        status: CastMediaStatus | UnansweredMediaStatus | null,
+      ) => void)[] = [];
+      requestMediaStatus.mockImplementation(
+        () => new Promise((resolve) => asks.push(resolve)),
+      );
+      try {
+        holdReports();
+        await renderReporter();
+        await act(async () => emitAppState("active"));
+        await act(async () => {
+          emitCastSessionEvent(mockCast, "suspended");
+          mockCast.mediaStatus = null;
+          emitCastSessionEvent(mockCast, "resumed");
+        });
+
+        await act(async () => asks[0]({ fresh: false }));
+        await act(async () => asks[1]?.(null));
+
+        expect(requestMediaStatus).toHaveBeenCalledTimes(2);
+        expect(mockReport).toHaveBeenCalledTimes(1);
+      } finally {
+        requestMediaStatus.mockImplementation(asIs);
+      }
+    });
+
     // Android keeps its session in the background and hears the end there: the way back with no suspension is not
     // where an end gets lost.
     test("is not taken from the app's return without a suspension", async () => {
