@@ -509,7 +509,10 @@ export default function DirectPlayerPage() {
   useEffect(() => {
     if (!tracksReady || currentAudioIndex === undefined) return;
     const target = resolveAudioSwitch(trackMediaSource, currentAudioIndex);
-    if (!target.reload) void videoRef.current?.setAudioTrack?.(target.mpvId);
+    // A switch mpv refuses leaves it on the track it plays.
+    if (!target.reload) {
+      videoRef.current?.setAudioTrack?.(target.mpvId).catch(() => {});
+    }
   }, [trackMediaSource]);
   // A transcode carries only the track the server encoded into it, so a
   // track only mpv found falls back to the server's default, in the route

@@ -939,6 +939,23 @@ describe("direct player stop report", () => {
       }
     });
 
+    // A switch mpv refuses is the player's to report: the effect that asked
+    // for it leaves no rejection unhandled, which Jest fails the test on.
+    test("leaves no unhandled rejection when mpv refuses to go back to a track only it found", async () => {
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      mockPlayer.setAudioTrack.mockRejectedValueOnce(new Error("refused"));
+      try {
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
     test("stops reporting the listed audio index once mpv plays a track only it found", async () => {
       mockParams.audioIndex = "1";
       try {
