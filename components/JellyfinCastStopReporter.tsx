@@ -190,17 +190,32 @@ export function JellyfinCastStopReporter() {
     // resumed; an end whose check already started keeps that one. Release builds write no native line: the app's
     // log says what the way back found and heard.
     let mounted = true;
+    // One ask at a time: the SDK replaces a status request still in flight with the next one, which alone hears the
+    // receiver. A way back while one is out joins it, and the session's return makes it the session's.
+    let askOut: { sessionId: string; from: "app" | "session" } | undefined;
     const askStatusAgain = (from: "app" | "session") => {
       const session = currentCastSession();
+      const joins = !!session && askOut?.sessionId === session.id;
+      // A suspended session has no client to answer: its return asks.
+      const waits = from === "app" && !!session && !!lastCast.current.lost;
       if (from === "app" && (session || lastCast.current.deviceName)) {
         const found = !session
           ? "no session"
-          : lastCast.current.lost
-            ? "its session suspended"
-            : "its session";
+          : waits
+            ? "its session suspended, asking once it resumes"
+            : joins
+              ? "its session, its status already asked"
+              : "its session, asking its status";
         writeInfoLog(`Cast: the app came back with ${found}`);
       }
-      if (!session) return;
+      if (!session || waits) return;
+      if (askOut && joins) {
+        if (from === "session") askOut.from = "session";
+        return;
+      }
+      const ask = { sessionId: session.id, from };
+      askOut = ask;
+      const askedAt = Date.now();
       void castClientFor(session)
         .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
         .then((status) => {
@@ -213,12 +228,13 @@ export function JellyfinCastStopReporter() {
             : fresh
               ? `${fresh.playerState} (${fresh.idleReason ?? "none"})`
               : "no answer";
+          // The time tells an ask unanswered at once from one that waited its whole bound.
           writeInfoLog(
-            `Cast: asked the receiver its status again as the ${from} came back: ${heard}`,
+            `Cast: asked the receiver its status again as the ${ask.from} came back: ${heard} in ${Date.now() - askedAt} ms`,
           );
           if (fresh) {
             onStatus(fresh);
-          } else if (!status && from === "session") {
+          } else if (!status && ask.from === "session") {
             // The receiver drops its media session once its item finished; only a session back from its suspension
             // missed that end, the app's return without one hears an end as it comes.
             onStatus(null, lastCast.current.heard);
@@ -226,6 +242,9 @@ export function JellyfinCastStopReporter() {
         })
         .catch((error) => {
           writeErrorLog("Cast: asking the receiver its status again", error);
+        })
+        .finally(() => {
+          if (askOut === ask) askOut = undefined;
         });
     };
     const stopForeground = onAppForeground(() => askStatusAgain("app"));

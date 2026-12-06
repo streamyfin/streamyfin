@@ -1,5 +1,7 @@
 import { act, render } from "@testing-library/react-native";
 import type { CastMediaStatus } from "@/modules/mpv-player/src/cast";
+import type { UnansweredMediaStatus } from "@/modules/mpv-player/src/cast/Cast.types";
+import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import {
   type CastDoubleState,
   castDoubleDevice,
@@ -451,13 +453,19 @@ describe("an end the receiver reported while the app was away", () => {
     await act(async () => {});
   };
 
+  // A suspended session is asked once it is back, not before: it has no client to answer until then.
   test.each([
-    ["its session is back", () => emitCastSessionEvent(mockCast, "resumed")],
-    ["the app is back", () => emitAppState("active")],
+    [
+      "its session is back",
+      () => {
+        emitCastSessionEvent(mockCast, "suspended");
+        emitCastSessionEvent(mockCast, "resumed");
+      },
+    ],
+    ["the app is back, its session kept", () => emitAppState("active")],
   ])("is checked once %s", async (_name, comeBack) => {
     holdReports();
     await renderReporter();
-    await act(async () => emitCastSessionEvent(mockCast, "suspended"));
 
     await act(async () => comeBack());
 
@@ -577,6 +585,63 @@ describe("an end the receiver reported while the app was away", () => {
       },
     );
 
+    // The SDK replaces a status request still in flight with the next one of the same type, which alone hears the
+    // receiver. The session's ask ended unanswered 4 ms after the app's went out, twice, and the app's, which reads no
+    // media as no news, heard it (bench iOS 7, 06/12): the episode stayed "playing". The order of the two varies.
+    describe("asked by both ways back", () => {
+      const requestMediaStatus = jest.mocked(CastNative!.requestMediaStatus);
+      const asIs = requestMediaStatus.getMockImplementation()!;
+      let answer: (status: CastMediaStatus | null) => void;
+
+      beforeEach(() => {
+        let inFlight:
+          | ((status: CastMediaStatus | UnansweredMediaStatus | null) => void)
+          | undefined;
+        requestMediaStatus.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              inFlight?.({ fresh: false });
+              inFlight = resolve;
+            }),
+        );
+        answer = (status) => inFlight?.(status);
+      });
+
+      afterEach(() => {
+        requestMediaStatus.mockImplementation(asIs);
+      });
+
+      test.each([
+        [
+          "the app after its session",
+          () => {
+            emitCastSessionEvent(mockCast, "resumed");
+            emitAppState("active");
+          },
+        ],
+        [
+          "its session after the app",
+          () => {
+            emitAppState("active");
+            emitCastSessionEvent(mockCast, "resumed");
+          },
+        ],
+      ])("asks once and checks the end, %s", async (_name, comeBack) => {
+        holdReports();
+        await renderReporter();
+        await act(async () => {
+          emitCastSessionEvent(mockCast, "suspended");
+          mockCast.mediaStatus = null;
+          comeBack();
+        });
+
+        await act(async () => answer(null));
+
+        expect(requestMediaStatus).toHaveBeenCalledTimes(1);
+        expect(mockReport).toHaveBeenCalledTimes(1);
+      });
+    });
+
     // Android keeps its session in the background and hears the end there: the way back with no suspension is not
     // where an end gets lost.
     test("is not taken from the app's return without a suspension", async () => {
@@ -600,28 +665,30 @@ describe("an end the receiver reported while the app was away", () => {
       },
       [
         "Cast: session resumed",
-        "Cast: asked the receiver its status again as the session came back: no media",
+        expect.stringMatching(
+          /^Cast: asked the receiver its status again as the session came back: no media in \d+ ms$/,
+        ),
       ],
     ],
     [
       "the app's return, its session still suspended",
       () => {
         emitCastSessionEvent(mockCast, "suspended");
-        mockCast.statusRequestAnswered = false;
         emitAppState("active");
       },
       [
         "Cast: session suspended",
-        "Cast: the app came back with its session suspended",
-        "Cast: asked the receiver its status again as the app came back: no answer",
+        "Cast: the app came back with its session suspended, asking once it resumes",
       ],
     ],
     [
       "the app's return, answered with the end",
       () => emitAppState("active"),
       [
-        "Cast: the app came back with its session",
-        "Cast: asked the receiver its status again as the app came back: idle (finished)",
+        "Cast: the app came back with its session, asking its status",
+        expect.stringMatching(
+          /^Cast: asked the receiver its status again as the app came back: idle \(finished\) in \d+ ms$/,
+        ),
       ],
     ],
   ])("logs %s", async (_name, comeBack, lines) => {
