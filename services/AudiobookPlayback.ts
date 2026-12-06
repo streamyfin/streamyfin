@@ -29,6 +29,9 @@ let timer: SleepTimer = SLEEP_TIMER_OFF;
 let playing = false;
 // When the timer last counted, null while paused: a pause stops the clock.
 let lastTickAt: number | null = null;
+// When the player last stopped playing, null while it plays or not heard:
+// the app that joins a book Android played on without it dates the pause.
+let pausedAt: number | null = null;
 let rate = 1;
 // Set while a load replaces the native queue: the book before may play on
 // until then, and its time is not counted against the next one.
@@ -147,7 +150,11 @@ export const handleAudiobookPlaybackState = (isPlaying: boolean) => {
   if (playing === isPlaying) return;
   playing = isPlaying;
   lastTickAt = isPlaying ? Date.now() : null;
+  pausedAt = isPlaying ? null : Date.now();
 };
+
+/** When the player stopped playing, as the playback service heard it. */
+export const getPlayerPausedAt = (): number | null => pausedAt;
 
 /** A native progress report: `track` is the index in the native queue. */
 export const handleAudiobookProgress = (event: {
@@ -291,6 +298,7 @@ export const resetAudiobookPlaybackForTests = () => {
   timer = SLEEP_TIMER_OFF;
   playing = false;
   lastTickAt = null;
+  pausedAt = null;
   rate = 1;
   volumeLowered = false;
   chapterEnd = null;

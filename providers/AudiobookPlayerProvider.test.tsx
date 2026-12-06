@@ -14,6 +14,7 @@ import {
   handleAudiobookRemotePlay,
   handleAudiobookRemoteSeek,
   handleAudiobookRemoteStop,
+  resetAudiobookPlaybackForTests,
 } from "@/services/AudiobookPlayback";
 import {
   claimAudioOwner,
@@ -1365,6 +1366,8 @@ describe("after a restart", () => {
       ids.map((id) => ({ id, url: id, audiobookId }));
 
     beforeEach(() => {
+      // The playback service's module outlives a test: no pause heard yet.
+      resetAudiobookPlaybackForTests();
       jest.replaceProperty(Platform, "OS", "android");
       releaseAudioOwner("music");
       saveSession({
@@ -1467,6 +1470,31 @@ describe("after a restart", () => {
         if (!asks) expect(mockNative.calls).not.toContain("add(p3)");
       },
     );
+
+    // Found reviewing the fix above: dated from the last save, a pause made
+    // in the notification after the book played on without the app counted
+    // from before all that listening, with the longest rewind.
+    test("a book its player paused a moment ago plays on at once", async () => {
+      mockNative.queue = inPlayer(["p1", "p2"]);
+      mockNative.active = { index: 1, position: 120, state: "paused" };
+      setLocalProgress("server:user", {
+        bookId: book.id,
+        partIndex: 1,
+        partPosition: 120,
+        updatedAt: Date.now() - 40 * 60_000,
+      });
+      // The playback service heard it play on, then pause.
+      handleAudiobookPlaybackState(true);
+      handleAudiobookPlaybackState(false);
+      await mount();
+      mockNative.calls = [];
+      api.mock.resetHistory();
+
+      await run((p) => p.play());
+
+      expect(api.mock.history.get ?? []).toHaveLength(0);
+      expect(mockNative.calls).toEqual(["play", "setRate(1)"]);
+    });
 
     test("another book in the player leaves this one paused", async () => {
       mockNative.queue = inPlayer(["x1", "x2"], "other");
