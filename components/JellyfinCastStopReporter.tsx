@@ -18,7 +18,10 @@ import {
   receiverNameFor,
   toReceiverDeviceName,
 } from "@/utils/cast/jellyfinReceiver";
-import { reportOrphanedReceiverStop } from "@/utils/cast/reportOrphanedReceiverStop";
+import {
+  type ReceiverStopStep,
+  reportOrphanedReceiverStop,
+} from "@/utils/cast/reportOrphanedReceiverStop";
 import { logAndCaptureError, writeErrorLog, writeInfoLog } from "@/utils/log";
 import { onAppForeground } from "@/utils/onAppForeground";
 
@@ -32,6 +35,13 @@ interface LastCast {
   // The receiver's last status heard, which a session back from its suspension weighs an empty answer against.
   heard?: CastMediaStatus;
 }
+
+// Two stops for one end read as a double report without the reason the next ones went out.
+const STOP_LOG_SUFFIX: Record<ReceiverStopStep, string> = {
+  first: "",
+  again: ", again after a late report of it",
+  last: ", again once it stayed silent",
+};
 
 /**
  * Mounted once for the whole app: a cast can be stopped from the notification
@@ -135,15 +145,12 @@ export function JellyfinCastStopReporter() {
         signal: controller.signal,
         // A Play on a page during the check that follows would send the resume point from before the cast.
         onFirstCheck: readResumePointsAgain,
+        // Written as it goes through, beside the server's line: the looks after a stop take 20 s.
+        onStop: (which) =>
+          writeInfoLog(
+            `Cast: reported the stop the receiver "${last.deviceName}" could not${STOP_LOG_SUFFIX[which]}`,
+          ),
       })
-        .then((stopped) => {
-          if (stopped) {
-            writeInfoLog(
-              `Cast: reported the stop the receiver "${last.deviceName}" could not`,
-            );
-          }
-          return stopped;
-        })
         .catch((reportError) => {
           logAndCaptureError(
             "Cast: reporting the receiver stop failed",

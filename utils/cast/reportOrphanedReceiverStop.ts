@@ -26,6 +26,9 @@ import { msToTicks } from "@/utils/time";
  * behalf if the server still has it playing.
  */
 
+/** Which stop of a check went through: see `onStop`. */
+export type ReceiverStopStep = "first" | "again" | "last";
+
 export interface EndedReceiverSession {
   api: Api;
   userId: string;
@@ -45,6 +48,11 @@ export interface EndedReceiverSession {
    * done, before that wait.
    */
   onFirstCheck?: () => void;
+  /**
+   * Called as each stop goes through, as the looks that follow a stop take 20 s: "first", then "again" for the
+   * recheck's once a late report played the session on, "last" for the last look's once it stayed silent.
+   */
+  onStop?: (which: ReceiverStopStep) => void;
   /**
    * The item the phone last saw the receiver play, from its media customData.
    * Only that playback gets stopped: anything else on the receiver was started
@@ -195,6 +203,7 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
     ended,
     await findOrphanedReceiverSession(ended),
   );
+  if (reported) ended.onStop?.("first");
   // A receiver that may still play is only stopped once it went quiet: no report of it is left on its way.
   if (!ended.receiverClosed) return reported;
   ended.onFirstCheck?.();
@@ -209,6 +218,7 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
   // would close. Found past the limit, it may even be a new cast of that item:
   // that one is only stopped once it stays silent, below.
   const stoppedAgain = !late() && (await stopSession(ended, again, false));
+  if (stoppedAgain) ended.onStop?.("again");
   if (ended.signal?.aborted) return reported || stoppedAgain;
   // Without the time of its last report, a session that plays on by itself cannot be told from one that reports.
   if (again && !again.LastPlaybackCheckIn) return reported || stoppedAgain;
@@ -237,6 +247,7 @@ const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
       silent ? revived : undefined,
       false,
     );
+    if (stoppedLast) ended.onStop?.("last");
     return reported || stoppedAgain || stoppedLast;
   } catch (error) {
     // The stops that went through stay reported: this last look failing does not undo them.

@@ -175,6 +175,33 @@ test("the pages read the resume point again once the first stop is in, and after
   expect(mockRefreshProgress).toHaveBeenCalledTimes(2);
 });
 
+// The looks after a stop take 20 s: written once they were done, the line came 20 s after the server's stop, which it
+// seemed to follow nothing (Android bench, 06/12). It is written as each stop goes through, saying which.
+test.each([
+  ["first", 'Cast: reported the stop the receiver "Living Room TV" could not'],
+  [
+    "again",
+    'Cast: reported the stop the receiver "Living Room TV" could not, again after a late report of it',
+  ],
+  [
+    "last",
+    'Cast: reported the stop the receiver "Living Room TV" could not, again once it stayed silent',
+  ],
+])("logs the %s stop of a receiver as it goes through", async (which, line) => {
+  mockReport.mockImplementation((input) => {
+    (input as { onStop?: (step: string) => void }).onStop?.(which);
+    return new Promise<boolean>(() => {});
+  });
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+
+  expect(jest.mocked(writeInfoLog).mock.calls).toEqual([[line]]);
+});
+
 test("a stop report that fails still has the pages read the resume point again", async () => {
   mockReport.mockImplementation(async () => {
     throw new Error("offline");
