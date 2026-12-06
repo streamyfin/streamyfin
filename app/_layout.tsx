@@ -41,6 +41,7 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
+import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { responseRoute } from "@/utils/notificationRoute";
@@ -384,11 +385,7 @@ function Layout() {
                                         />
                                         <Stack.Screen
                                           name='(auth)/player'
-                                          options={{
-                                            headerShown: false,
-                                            title: "",
-                                            header: () => null,
-                                          }}
+                                          options={playerRouteOptions()}
                                         />
                                         <Stack.Screen
                                           name='(auth)/now-playing'
