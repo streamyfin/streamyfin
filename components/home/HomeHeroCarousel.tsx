@@ -350,7 +350,7 @@ export const HomeHeroCarousel = () => {
     };
   }, [hiddenSections, hiddenMediaTypes]);
 
-  const { data: entries } = useQuery({
+  const { data: entries, isLoading } = useQuery({
     queryKey: [
       "home",
       "heroCarousel",
@@ -638,13 +638,13 @@ export const HomeHeroCarousel = () => {
   const hasActiveFilters =
     (hiddenSections?.length ?? 0) > 0 || (hiddenMediaTypes?.length ?? 0) > 0;
   if (!isHeroCarouselAvailable() || !showHeroCarousel) return null;
-  if (items.length === 0 && !hasActiveFilters) return null;
+  if (!isLoading && items.length === 0 && !hasActiveFilters) return null;
 
   return (
     <HeroCarouselView
       items={items}
       imageHeaders={imageHeaders}
-      filterSections={filterSections}
+      filterSections={isLoading ? [] : filterSections}
       filterLabel={t("home.hero.filter")}
       maxFontScale={heroCardMaxFontScale(windowWidth)}
       onItemPress={handleItemPress}
