@@ -36,6 +36,17 @@ interface LastCast {
   heard?: CastMediaStatus;
 }
 
+// The item a status names, from the customData the cast handed the receiver.
+const noteItem = (last: LastCast, status: CastMediaStatus | null) => {
+  const customData = status?.mediaInfo?.customData as
+    | { itemId?: string; playSessionId?: string }
+    | undefined;
+  if (customData?.itemId) {
+    last.itemId = customData.itemId;
+    last.playSessionId = customData.playSessionId;
+  }
+};
+
 // Two stops for one end read as a double report without the reason the next ones went out.
 const STOP_LOG_SUFFIX: Record<ReceiverStopStep, string> = {
   first: "",
@@ -77,13 +88,7 @@ export function JellyfinCastStopReporter() {
 
   useEffect(() => {
     if (mediaStatus) lastCast.current.heard = mediaStatus;
-    const customData = mediaStatus?.mediaInfo?.customData as
-      | { itemId?: string; playSessionId?: string }
-      | undefined;
-    if (customData?.itemId) {
-      lastCast.current.itemId = customData.itemId;
-      lastCast.current.playSessionId = customData.playSessionId;
-    }
+    noteItem(lastCast.current, mediaStatus);
   }, [mediaStatus]);
 
   // One report per TV at most: the connection-loss path waits long enough
@@ -168,6 +173,8 @@ export function JellyfinCastStopReporter() {
       status: CastMediaStatus | null,
       heardBeforeReturn?: CastMediaStatus,
     ) => {
+      // Before the render that names it: an item whose end is the first status heard of it would check the one before.
+      noteItem(lastCast.current, status);
       const step = finishedCastItemStep(
         status,
         lastCast.current,

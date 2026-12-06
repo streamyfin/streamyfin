@@ -432,6 +432,33 @@ test("a playback starting again on the receiver cancels the check", async () => 
   expect(pendingSignal(0).aborted).toBe(true);
 });
 
+// An item whose end is the first status heard of it, as a queue that moved on while the session was away: the
+// listener ran before the render that names the item, and checked the one before it (review of #2580).
+test("checks the item its end names, not the one heard before it", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: {
+        ...finishedStatus("idle", "finished"),
+        mediaInfo: {
+          contentId: null,
+          customData: { itemId: "item-2", playSessionId: "ps-2" },
+          metadata: null,
+        },
+      },
+    });
+  });
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+  expect(mockReport.mock.calls[0][0]).toMatchObject({
+    itemId: "item-2",
+    playSessionId: "ps-2",
+  });
+});
+
 test("the end of the cast session takes over the check", async () => {
   holdReports();
   await render(<JellyfinCastStopReporter />);
