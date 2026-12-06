@@ -455,7 +455,12 @@ const PlayerView: React.FC<
             {/* Where the book plays, as on the music player: the output sheet on an iPhone, AirPlay alone on the Mac. */}
             <View style={{ height: 22, justifyContent: "center" }}>
               <OutputButton variant='inline' idleTint='#ffffff' />
-              <MacAirPlayButton />
+              <MacAirPlayButton
+                size={22}
+                scale={1.6}
+                tintColor='#ffffff'
+                activeTintColor={ACCENT}
+              />
             </View>
             <Text className='text-neutral-500 text-[11px]'>
               {t("audiobooks.output")}
