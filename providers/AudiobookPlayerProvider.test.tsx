@@ -591,6 +591,24 @@ describe("the end of a book", () => {
     expect(reported(STOP_URL)).toEqual(["a1"]);
   });
 
+  // Reported on #2532 by CodeRabbit: the last report can come a second before
+  // the end, too early for the timer, and the next book played on past it.
+  test("an end of chapter timer ends with it, and the next book waits", async () => {
+    const first = bookFromParts([part("a1")]);
+    await mount();
+    await run((p) => p.playBook(first));
+    await run((p) => p.addToQueue(bookFromParts([part("b1")])));
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    mockNative.calls = [];
+
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+
+    expect(player.sleepTimer).toEqual({ mode: "off" });
+    expect(player.book?.id).toBe("b1");
+    expect(player.isPlaying).toBe(false);
+    expect(mockNative.calls).not.toContain("play");
+  });
+
   test("play on a finished book starts it over", async () => {
     const book = bookFromParts([part("a1"), part("a2")]);
     await mount();

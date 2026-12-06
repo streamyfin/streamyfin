@@ -1641,6 +1641,10 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       setState((prev) => ({ ...prev, isPlaying: false, isLive: false }));
       bumpProgressRevision();
       invalidateBooks();
+      // An end of chapter timer ends with the book, whose last report may
+      // have come too early for it: the next book waits, paused.
+      const timerEnds = getSleepTimer().mode === "chapter";
+      if (timerEnds) handleAudiobookChapterPlayedOut();
       // On to the next book in the queue, from where it was left.
       const [next, ...rest] = queueRef.current;
       if (next) {
@@ -1650,8 +1654,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           next,
           getLocalProgress(accountRef.current, next.id),
         );
-        if (point.finished) loadBook(next, 0, 0, true);
-        else loadBook(next, point.partIndex, point.partPosition, true);
+        if (point.finished) loadBook(next, 0, 0, !timerEnds);
+        else loadBook(next, point.partIndex, point.partPosition, !timerEnds);
       }
     },
     [
