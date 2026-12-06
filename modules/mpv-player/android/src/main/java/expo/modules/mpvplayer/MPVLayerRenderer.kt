@@ -113,6 +113,13 @@ class MPVLayerRenderer(
     @Volatile private var pendingOwnershipToken: Any? = null
     @Volatile private var activeOwnershipToken: Any? = null
 
+    /**
+     * Set by a preview's embedded view: how it gives mpv up when a player
+     * wants it (it stops this renderer, which hands the token over).
+     * Null for the player screen, whose film is never asked. Read at claim time.
+     */
+    var onPreempted: (() -> Unit)? = null
+
     // This renderer's own mpv handle. Per-instance (not singleton) — each
     // player screen gets a fresh mpv handle and drops the reference on stop.
     // We intentionally do NOT call a destroy() equivalent: libmpv 1.0's
@@ -219,7 +226,7 @@ class MPVLayerRenderer(
         val ownershipToken = Any()
         pendingOwnershipToken = ownershipToken
 
-        MpvOwnership.claim(mpvOwner, ownershipToken) {
+        MpvOwnership.claim(mpvOwner, ownershipToken, onPreempted = onPreempted) {
             val startAction = Runnable {
                 if (pendingOwnershipToken !== ownershipToken) {
                     MpvOwnership.release(ownershipToken)

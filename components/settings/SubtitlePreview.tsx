@@ -35,13 +35,15 @@ export const SubtitlePreview = React.memo(() => {
   const [assetUri, setAssetUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [assetError, setAssetError] = useState(false);
-  const [playerReady, setPlayerReady] = useState(false);
+  // Counts the clip's starts: on Android it gives mpv up to a player and starts
+  // again on a new mpv, which has none of the style set on the old one.
+  const [playerStarts, setPlayerStarts] = useState(0);
   const playerRef = useRef<MpvPlayerViewRef>(null);
 
   const loadAsset = useCallback(async () => {
     setAssetError(false);
     setIsLoading(true);
-    setPlayerReady(false);
+    setPlayerStarts(0);
     try {
       const asset = Asset.fromModule(SAMPLE_VIDEO);
       await asset.downloadAsync();
@@ -60,7 +62,7 @@ export const SubtitlePreview = React.memo(() => {
 
   const applyStyle = useCallback(async () => {
     const player = playerRef.current;
-    if (!player || !playerReady) return;
+    if (!player || playerStarts === 0) return;
 
     const rawOpacity = Number(settings.subtitleBackgroundOpacity ?? 60);
     const opacity = Math.min(
@@ -119,7 +121,7 @@ export const SubtitlePreview = React.memo(() => {
         console.error("Failed to apply subtitle preview style:", error);
       }
     }
-  }, [settings, windowWidth, windowHeight, playerReady, playerRef]);
+  }, [settings, windowWidth, windowHeight, playerStarts, playerRef]);
 
   useEffect(() => {
     applyStyle().catch((err: unknown) =>
@@ -165,6 +167,8 @@ export const SubtitlePreview = React.memo(() => {
         // A silent clip, not the user's media: no audio session, lock screen
         // or picture in picture, which stopped their music on iOS.
         backgroundPlayback={false}
+        // Android: gives mpv up to a player opened over this screen.
+        preview
         source={{
           url: assetUri,
           autoplay: true,
@@ -172,7 +176,7 @@ export const SubtitlePreview = React.memo(() => {
           loop: true,
         }}
         onTracksReady={() => {
-          setPlayerReady(true);
+          setPlayerStarts((starts) => starts + 1);
         }}
       />
     </View>

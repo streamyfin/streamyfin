@@ -79,6 +79,11 @@ class MpvPlayerModule : Module() {
                 view.setBackgroundPlayback(enabled == true)
             }
 
+            // The subtitle preview: gives mpv up to a player (MpvPlayerView.setPreview).
+            Prop("preview") { view: MpvPlayerView, enabled: Boolean? ->
+                view.setPreview(enabled == true)
+            }
+
             // Live TV: no seek from the media session or the notification.
             Prop("liveStream") { view: MpvPlayerView, live: Boolean? ->
                 view.setLiveStream(live == true)
