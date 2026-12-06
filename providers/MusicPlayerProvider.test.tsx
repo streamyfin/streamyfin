@@ -71,6 +71,8 @@ const mockNative = {
   /** How long setupPlayer takes to answer, in milliseconds. */
   setupDelayMs: 0,
   repeatModes: [] as number[],
+  /** The playback speed. Android's reset keeps it, so a book's speed outlives the book. */
+  rate: 1,
   /** The lock screen buttons each updateOptions asked for, in order. */
   options: [] as unknown[][],
   notInitialized: () => new Error("The player is not initialized"),
@@ -116,6 +118,9 @@ jest.mock(
         mockNative.repeatModes.push(mode);
       },
       setVolume: async () => undefined,
+      setRate: async (rate: number) => {
+        mockNative.rate = rate;
+      },
       play: async () => {
         if (!mockNative.initialized) throw mockNative.notInitialized();
         await mockNative.onPlay?.();
@@ -410,6 +415,7 @@ beforeEach(() => {
   mockNative.setupDelayMs = 0;
   mockStream.delayMs = 0;
   mockNative.repeatModes = [];
+  mockNative.rate = 1;
   mockNative.options = [];
   (logAndCaptureError as jest.Mock).mockClear();
   getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
@@ -3800,20 +3806,34 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
     releaseAudioOwner("music");
   });
 
-  test("playing a queue puts music's lock screen buttons back", async () => {
+  /** Music played, then a book took the player at its own speed and stopped. */
+  const stopABookAfterMusic = async () => {
     await mount();
     await run((p) => p.playQueue([TRACK]));
     await act(async () => {
       claimAudioOwner("audiobook");
+      mockNative.rate = 1.5;
       releaseAudioOwner("audiobook");
     });
     mockNative.options = [];
+  };
+
+  test("playing a queue puts music's lock screen buttons back", async () => {
+    await stopABookAfterMusic();
 
     await run((p) => p.playQueue([TRACK]));
 
     expect(mockNative.options.at(-1)).toEqual(
       expect.arrayContaining(["next", "previous"]),
     );
+  });
+
+  test("playing a queue puts the speed back to normal", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.rate).toBe(1);
   });
 
   test("music playing on from itself does not set its buttons again", async () => {

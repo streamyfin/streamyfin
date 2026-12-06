@@ -479,6 +479,16 @@ const toTrackPlayerRepeatMode = (mode: RepeatMode) => {
   }
 };
 
+/**
+ * Puts back what a book changed on the native player: music's buttons, its
+ * repeat mode, and the normal speed, which Android's reset keeps.
+ */
+const restoreMusicPlayer = async (repeatMode: RepeatMode) => {
+  await applyMusicPlayerOptions();
+  await TrackPlayer.setRepeatMode(toTrackPlayerRepeatMode(repeatMode));
+  await TrackPlayer.setRate(1);
+};
+
 // Convert BaseItemDto to TrackPlayer Track
 const itemToTrack = (
   item: BaseItemDto,
@@ -756,10 +766,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   repeatModeRef.current = state.repeatMode;
   const takeOverFromAudiobook = useCallback(async () => {
     if (!claimForMusic()) return;
-    await applyMusicPlayerOptions();
-    await TrackPlayer.setRepeatMode(
-      toTrackPlayerRepeatMode(repeatModeRef.current),
-    );
+    await restoreMusicPlayer(repeatModeRef.current);
   }, []);
 
   // Restore queue on mount (when api is available)
@@ -1284,10 +1291,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         await ensurePlayerReady();
         if (bailIfStale()) return;
         if (tookOver) {
-          await applyMusicPlayerOptions();
-          await TrackPlayer.setRepeatMode(
-            toTrackPlayerRepeatMode(repeatModeRef.current),
-          );
+          await restoreMusicPlayer(repeatModeRef.current);
           if (bailIfStale()) return;
         }
 
