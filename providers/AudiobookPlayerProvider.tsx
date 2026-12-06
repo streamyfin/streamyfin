@@ -856,7 +856,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         // handler loads from it again, and the native indexes stay in order.
         if (!prepared) return;
         const added = await editNativeQueue(async () => {
-          if (stale()) return false;
+          // The queue must end just before this part, or it lands elsewhere.
+          if (stale() || loadedCountRef.current !== i - baseIndexRef.current)
+            return false;
           await TrackPlayer.add(prepared.track);
           return true;
         });
@@ -1702,7 +1704,22 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           return;
         const { headers: _headers, ...rest } = track;
         await TrackPlayer.remove(nativeIndex);
-        await TrackPlayer.add({ ...rest, url }, nativeIndex);
+        try {
+          await TrackPlayer.add({ ...rest, url }, nativeIndex);
+        } catch {
+          // The stream it had goes back in its place.
+          try {
+            await TrackPlayer.add(track, nativeIndex);
+          } catch {
+            // The parts after it moved up a place: the queue ends before it,
+            // and the queue end handler loads on from it.
+            const after = queue
+              .slice(nativeIndex + 1)
+              .map((_, i) => nativeIndex + i);
+            if (after.length > 0) await TrackPlayer.remove(after);
+            loadedCountRef.current = nativeIndex;
+          }
+        }
       }).catch(() => {
         // The stream it had plays instead.
       });

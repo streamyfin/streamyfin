@@ -5,6 +5,7 @@ import type {
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Platform, Text } from "react-native";
+import { audioStorageEvents } from "@/providers/AudioStorage";
 import {
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
@@ -102,9 +103,16 @@ jest.mock(
           mockNative.calls.push("reset");
           mockNative.queue = [];
         },
-        add: async (track: { id: string; url: string }) => {
+        add: async (track: { id: string; url: string }, index?: number) => {
           mockNative.calls.push(`add(${track.id})`);
-          mockNative.queue.push(track);
+          if (
+            mockNative.failing.has("add") ||
+            mockNative.failing.has(`add(${track.url})`)
+          ) {
+            throw new Error("add failed");
+          }
+          if (index === undefined) mockNative.queue.push(track);
+          else mockNative.queue.splice(index, 0, track);
         },
         skip: record("skip"),
         seekBy: record("seekBy"),
@@ -116,7 +124,11 @@ jest.mock(
             : mockNative.queue[mockNative.active.index],
         getProgress: async () => ({ position: mockNative.active.position }),
         getPlaybackState: async () => ({ state: mockNative.active.state }),
-        remove: record("remove"),
+        remove: async (indexes: number | number[]) => {
+          mockNative.calls.push(`remove(${indexes})`);
+          const sorted = [indexes].flat().sort((a, b) => b - a);
+          for (const index of sorted) mockNative.queue.splice(index, 1);
+        },
         addEventListener: (event: string, listener: Listener) => {
           const list = mockNative.listeners.get(event) ?? [];
           list.push(listener);
@@ -146,6 +158,8 @@ const mockUnavailable = new Set<string>();
  */
 const mockStreams = {
   held: null as Promise<void> | null,
+  /** Holds one part's stream read only. */
+  heldPart: null as { itemId: string; until: Promise<void> } | null,
   profiles: [] as unknown[],
 };
 
@@ -158,6 +172,9 @@ jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   ) => {
     mockStreams.profiles.push(profile);
     await mockStreams.held;
+    if (mockStreams.heldPart?.itemId === itemId) {
+      await mockStreams.heldPart.until;
+    }
     return mockUnavailable.has(itemId)
       ? null
       : {
@@ -260,6 +277,7 @@ beforeEach(() => {
   mockNative.failing.clear();
   mockUnavailable.clear();
   mockStreams.held = null;
+  mockStreams.heldPart = null;
   mockStreams.profiles = [];
   api.mock.reset();
   api.mock.resetHistory();
@@ -731,6 +749,79 @@ describe("finishing the loaded book", () => {
     await run((p) => p.stop());
 
     expect(saved()).toMatchObject({ finished: false, partPosition: 0 });
+  });
+});
+
+// Reported on #2532 by CodeRabbit: a part whose cached file failed to go in
+// was left out of the native queue, the parts after it moved up a place, and
+// the player played one part while the book showed and saved another.
+describe("a part cached while the book plays", () => {
+  const book = bookFromParts([part("p1"), part("p2"), part("p3")]);
+  const ids = () => mockNative.queue.map((track) => track.id);
+  const cachedP2 = async () => {
+    await act(async () => {
+      audioStorageEvents.emit("complete", {
+        itemId: "p2",
+        localPath: "/cache/p2.m4b",
+        permanent: false,
+      });
+    });
+    await settle();
+  };
+
+  test("goes in as a file in its own place", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+
+    await cachedP2();
+
+    expect(ids()).toEqual(["p1", "p2", "p3"]);
+    expect(mockNative.queue[1].url).toBe("file:///cache/p2.m4b");
+  });
+
+  test("keeps its stream when the file cannot go in", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    mockNative.failing.add("add(file:///cache/p2.m4b)");
+
+    await cachedP2();
+
+    expect(ids()).toEqual(["p1", "p2", "p3"]);
+    expect(mockNative.queue[1].url).toContain("/Audio/p2/stream");
+  });
+
+  test("when neither goes back in, the queue ends before it and loads on from it", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    mockNative.failing.add("add");
+
+    await cachedP2();
+    expect(ids()).toEqual(["p1"]);
+
+    mockNative.failing.clear();
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+    expect(ids()).toEqual(["p2", "p3"]);
+    expect(player.partIndex).toBe(1);
+  });
+
+  test("a part still on its way when the queue ends before it stays out", async () => {
+    let release = () => {};
+    mockStreams.heldPart = {
+      itemId: "p3",
+      until: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    };
+    await mount();
+    await run((p) => p.playBook(book));
+    mockNative.failing.add("add");
+    await cachedP2();
+    mockNative.failing.clear();
+
+    await act(async () => release());
+    await settle();
+
+    expect(ids()).toEqual(["p1"]);
   });
 });
 
