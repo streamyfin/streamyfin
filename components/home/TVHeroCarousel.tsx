@@ -13,6 +13,7 @@ import {
   Animated,
   Easing,
   FlatList,
+  Platform,
   Pressable,
   useWindowDimensions,
   View,
@@ -26,6 +27,7 @@ import {
   type ScaledTVSizes,
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
+  TVOS_TAB_BAR_TOP_INSET,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -171,9 +173,13 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const effectiveTopInset =
+    Platform.OS === "ios"
+      ? Math.max(insets.top, scaleSize(TVOS_TAB_BAR_TOP_INSET))
+      : insets.top;
   // Extra top padding for tvOS to clear the menu bar
   const tvosTopPadding = scaleSize(145);
-  const heroTopPadding = insets.top + tvosTopPadding;
+  const heroTopPadding = effectiveTopInset + tvosTopPadding;
   // The backdrop fills the whole hero, padding included.
   const heroBoxHeight =
     windowHeight * sizes.padding.heroHeight + heroTopPadding;

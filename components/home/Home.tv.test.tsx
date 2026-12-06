@@ -820,4 +820,34 @@ describe("Home.tv behaviours", () => {
       );
     },
   );
+
+  test("virtualizes vertical sections instead of eagerly mounting all 15 custom rows", async () => {
+    const sections = Array.from({ length: 15 }, (_, index) => ({
+      title: `Custom Section ${index}`,
+      items: { limit: 10 },
+    }));
+    withSettings({
+      showHeroCarousel: false,
+      home: { sections },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    await screen.findByText("Custom Section 0");
+
+    const verticalLists = screen.container.queryAll(
+      (node) =>
+        node.type === "RCTScrollView" &&
+        !node.props.horizontal &&
+        Array.isArray(node.props.data),
+    );
+    expect(verticalLists).toHaveLength(1);
+    expect(verticalLists[0].props.initialNumToRender).toBeLessThanOrEqual(4);
+    expect(verticalLists[0].props.removeClippedSubviews).toBe(false);
+    expect(verticalLists[0].props.data).toHaveLength(15);
+    expect(
+      screen.queryAllByText(/^Custom Section \d+$/).length,
+    ).toBeLessThanOrEqual(4);
+    expect(screen.queryByText("Custom Section 14")).toBeNull();
+  });
 });

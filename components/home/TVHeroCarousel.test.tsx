@@ -9,14 +9,16 @@ import {
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { Animated, Dimensions } from "react-native";
+import * as SafeAreaContext from "react-native-safe-area-context";
 import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
+  TVOS_TAB_BAR_TOP_INSET,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { scaleSize } from "@/utils/scaleSize";
+import * as scaleSizeModule from "@/utils/scaleSize";
 
 stubReactNative({ isTV: true });
 
@@ -179,7 +181,8 @@ describe("TVHeroCarousel", () => {
     const { result } = await renderHook(useScaledTVSizes);
     const heroBoxHeight =
       Dimensions.get("window").height * result.current.padding.heroHeight +
-      scaleSize(145);
+      scaleSizeModule.scaleSize(TVOS_TAB_BAR_TOP_INSET) +
+      scaleSizeModule.scaleSize(145);
     await render(<TVHeroCarouselSkeleton />);
 
     const skeleton = screen.getByTestId("tv-hero-carousel-skeleton");
@@ -187,6 +190,44 @@ describe("TVHeroCarousel", () => {
     expect(skeleton).toHaveProp("focusable", false);
     expect(skeleton.props.hasTVPreferredFocus).toBeUndefined();
     expect(skeleton.children).toHaveLength(0);
+  });
+
+  it("keeps hero height and backdrop URL unchanged when tvOS top inset settles from 60 to 157", async () => {
+    // tvOS runs at 1920x1080 where scaleSize is identity; Jest defaults to a
+    // smaller window that would otherwise shrink the 157pt floor.
+    jest.spyOn(scaleSizeModule, "scaleSize").mockImplementation((size) => size);
+    const insetsSpy = jest
+      .spyOn(SafeAreaContext, "useSafeAreaInsets")
+      .mockReturnValue({ top: 60, right: 0, bottom: 0, left: 0 });
+
+    const { rerender } = await render(
+      <TVHeroCarousel items={[WITH_BACKDROP]} />,
+      { wrapper: Wrapper },
+    );
+
+    const rootBefore = screen.toJSON();
+    expect(rootBefore && !Array.isArray(rootBefore)).toBe(true);
+    const heightBefore =
+      rootBefore && !Array.isArray(rootBefore)
+        ? rootBefore.props.style.height
+        : undefined;
+    const backdropUrlBefore =
+      screen.getByTestId(/\/Images\/Backdrop/).props.testID;
+
+    insetsSpy.mockReturnValue({ top: 157, right: 0, bottom: 0, left: 0 });
+    await rerender(<TVHeroCarousel items={[WITH_BACKDROP]} />);
+
+    const rootAfter = screen.toJSON();
+    expect(rootAfter && !Array.isArray(rootAfter)).toBe(true);
+    const heightAfter =
+      rootAfter && !Array.isArray(rootAfter)
+        ? rootAfter.props.style.height
+        : undefined;
+    expect(heightAfter).toBe(heightBefore);
+    expect(screen.getByTestId(/\/Images\/Backdrop/).props.testID).toBe(
+      backdropUrlBefore,
+    );
+    expect(prefetchServerImage).not.toHaveBeenCalled();
   });
 
   // getItemImageUrl answers null for an item with no image, where the old

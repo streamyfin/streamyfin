@@ -53,6 +53,14 @@ export const TV_BACKDROP_CROSSFADE_MS = 500;
 export const TV_TOP_TAB_BAR_CLEARANCE = 70;
 
 /**
+ * Minimum top safe-area inset on tvOS with native tabs. Before
+ * UITabBarController finishes layout, `useSafeAreaInsets().top` reports only
+ * the 60pt overscan inset instead of 157pt. Flooring to this value prevents a
+ * +97pt vertical layout jump and a second hero backdrop request.
+ */
+export const TVOS_TAB_BAR_TOP_INSET = 157;
+
+/**
  * Base gap/spacing values in pixels.
  */
 export const TVGaps = {

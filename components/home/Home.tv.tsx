@@ -13,12 +13,7 @@ import { hashKey, type QueryFunction, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  ScrollView,
-  type ScrollViewInstance,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
@@ -35,6 +30,7 @@ import {
 } from "@/components/home/TVHomeBackdrop";
 import { useHomeInitialFocus } from "@/components/home/useHomeInitialFocus";
 import { Loader } from "@/components/Loader";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
 import useRouter from "@/hooks/useAppRouter";
@@ -72,6 +68,16 @@ type InfiniteScrollingCollectionListSection = {
 
 type Section = InfiniteScrollingCollectionListSection;
 
+type HomeListItem =
+  | { type: "hero"; key: "tv-hero" }
+  | {
+      type: "section";
+      key: string;
+      section: Section;
+      index: number;
+      showStreamystats: boolean;
+    };
+
 export const Home = () => {
   const typography = useScaledTVTypography();
   const _router = useRouter();
@@ -87,8 +93,11 @@ export const Home = () => {
     useHomeInitialFocus(api?.accessToken) &&
     cacheVersion === firstCacheVersion.current;
   const insets = useSafeAreaInsets();
+  const effectiveTopInset =
+    Platform.OS === "ios"
+      ? Math.max(insets.top, scaleSize(TVOS_TAB_BAR_TOP_INSET))
+      : insets.top;
   const { settings } = useSettings();
-  const scrollRef = useRef<ScrollViewInstance>(null);
   const {
     isConnected,
     serverConnected,
@@ -529,6 +538,128 @@ export const Home = () => {
       ? handlePendingRowFocus
       : undefined;
 
+  // Render Streamystats sections after Recently Added sections. For default
+  // sections, place them before Suggested Movies when present; for custom
+  // sections, place them at the end.
+  const hasSuggestedMovies =
+    !settings?.streamyStatsMovieRecommendations && !settings?.home?.sections;
+  const streamystatsIndex =
+    renderedSections.length - 1 - (hasSuggestedMovies ? 1 : 0);
+  const hasStreamystatsContent = Boolean(
+    settings.streamyStatsMovieRecommendations ||
+      settings.streamyStatsSeriesRecommendations ||
+      settings.streamyStatsPromotedWatchlists,
+  );
+
+  const listItems = useMemo<HomeListItem[]>(() => {
+    const items: HomeListItem[] = [];
+    if (heroSlotActive) {
+      items.push({ type: "hero", key: "tv-hero" });
+    }
+    renderedSections.forEach((section, index) => {
+      items.push({
+        type: "section",
+        key: hashKey(section.queryKey),
+        section,
+        index,
+        showStreamystats: index === streamystatsIndex && hasStreamystatsContent,
+      });
+    });
+    return items;
+  }, [
+    heroSlotActive,
+    renderedSections,
+    streamystatsIndex,
+    hasStreamystatsContent,
+  ]);
+
+  const keyExtractor = useCallback((item: HomeListItem) => item.key, []);
+
+  const renderListItem = useCallback(
+    ({ item }: { item: HomeListItem }) => {
+      if (item.type === "hero") {
+        return (
+          <View style={{ marginBottom: SECTION_GAP }}>
+            {showHero && heroItems ? (
+              <TVHeroCarousel
+                items={heroItems}
+                onItemLongPress={showItemActions}
+                takesInitialFocus={heroTakesInitialFocus}
+              />
+            ) : showHeroSkeleton ? (
+              <TVHeroCarouselSkeleton />
+            ) : null}
+          </View>
+        );
+      }
+
+      if (item.section.type !== "InfiniteScrollingCollectionList") {
+        return null;
+      }
+
+      // First section only gets preferred focus when hero slot is inactive
+      const isFirstSection =
+        rowsTakeInitialFocus && item.index === 0 && !heroSlotActive;
+
+      return (
+        <View style={{ gap: SECTION_GAP, marginBottom: SECTION_GAP }}>
+          <InfiniteScrollingCollectionList
+            title={item.section.title}
+            queryKey={item.section.queryKey}
+            queryFn={item.section.queryFn}
+            orientation={item.section.orientation}
+            displayShowName={true}
+            hideIfEmpty
+            pageSize={item.section.pageSize}
+            isFirstSection={isFirstSection}
+            onItemFocus={onItemFocus}
+            parentId={item.section.parentId}
+            collectionType={item.section.collectionType}
+          />
+          {item.showStreamystats && (
+            <View style={{ gap: SECTION_GAP }}>
+              {settings.streamyStatsMovieRecommendations && (
+                <StreamystatsRecommendations
+                  title={t(
+                    "home.settings.plugins.streamystats.recommended_movies",
+                  )}
+                  type='Movie'
+                  onItemFocus={onItemFocus}
+                />
+              )}
+              {settings.streamyStatsSeriesRecommendations && (
+                <StreamystatsRecommendations
+                  title={t(
+                    "home.settings.plugins.streamystats.recommended_series",
+                  )}
+                  type='Series'
+                  onItemFocus={onItemFocus}
+                />
+              )}
+              {settings.streamyStatsPromotedWatchlists && (
+                <StreamystatsPromotedWatchlists onItemFocus={onItemFocus} />
+              )}
+            </View>
+          )}
+        </View>
+      );
+    },
+    [
+      showHero,
+      heroItems,
+      showHeroSkeleton,
+      showItemActions,
+      heroTakesInitialFocus,
+      rowsTakeInitialFocus,
+      heroSlotActive,
+      onItemFocus,
+      settings.streamyStatsMovieRecommendations,
+      settings.streamyStatsSeriesRecommendations,
+      settings.streamyStatsPromotedWatchlists,
+      t,
+    ],
+  );
+
   if (!isConnected || serverConnected !== true) {
     let title = "";
     let subtitle = "";
@@ -640,104 +771,21 @@ export const Home = () => {
       {/* Dynamic backdrop with crossfade - only shown when hero is disabled */}
       {isBackdropVisible && <TVHomeBackdrop ref={backdropRef} />}
 
-      <ScrollView
-        ref={scrollRef}
+      <FlatList
+        data={listItems}
+        keyExtractor={keyExtractor}
+        renderItem={renderListItem}
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
+        removeClippedSubviews={false}
+        initialNumToRender={heroSlotActive ? 3 : 4}
+        maxToRenderPerBatch={2}
+        windowSize={3}
         contentContainerStyle={{
-          paddingTop: heroSlotActive ? 0 : insets.top + TOP_PADDING,
+          paddingTop: heroSlotActive ? 0 : effectiveTopInset + TOP_PADDING,
           paddingBottom: insets.bottom + 60,
         }}
-      >
-        {/* Hero Carousel - Apple TV+ style featured content */}
-        {showHero && heroItems ? (
-          <TVHeroCarousel
-            items={heroItems}
-            onItemLongPress={showItemActions}
-            takesInitialFocus={heroTakesInitialFocus}
-          />
-        ) : showHeroSkeleton ? (
-          <TVHeroCarouselSkeleton />
-        ) : null}
-
-        <View
-          style={{
-            gap: SECTION_GAP,
-            paddingTop: heroSlotActive ? SECTION_GAP : 0,
-          }}
-        >
-          {/* Skip first section (Continue Watching) when hero is shown since hero displays that content */}
-          {renderedSections.map((section, index) => {
-            // Render Streamystats sections after Recently Added sections
-            // For default sections: place after Recently Added, before Suggested Movies (if present)
-            // For custom sections: place at the very end
-            const hasSuggestedMovies =
-              !settings?.streamyStatsMovieRecommendations &&
-              !settings?.home?.sections;
-            const displayedSectionsLength = renderedSections.length;
-            const streamystatsIndex =
-              displayedSectionsLength - 1 - (hasSuggestedMovies ? 1 : 0);
-            const hasStreamystatsContent =
-              settings.streamyStatsMovieRecommendations ||
-              settings.streamyStatsSeriesRecommendations ||
-              settings.streamyStatsPromotedWatchlists;
-            const streamystatsSections =
-              index === streamystatsIndex && hasStreamystatsContent ? (
-                <View key='streamystats-sections' style={{ gap: SECTION_GAP }}>
-                  {settings.streamyStatsMovieRecommendations && (
-                    <StreamystatsRecommendations
-                      title={t(
-                        "home.settings.plugins.streamystats.recommended_movies",
-                      )}
-                      type='Movie'
-                      onItemFocus={onItemFocus}
-                    />
-                  )}
-                  {settings.streamyStatsSeriesRecommendations && (
-                    <StreamystatsRecommendations
-                      title={t(
-                        "home.settings.plugins.streamystats.recommended_series",
-                      )}
-                      type='Series'
-                      onItemFocus={onItemFocus}
-                    />
-                  )}
-                  {settings.streamyStatsPromotedWatchlists && (
-                    <StreamystatsPromotedWatchlists onItemFocus={onItemFocus} />
-                  )}
-                </View>
-              ) : null;
-
-            if (section.type === "InfiniteScrollingCollectionList") {
-              // First section only gets preferred focus when hero slot is inactive
-              const isFirstSection =
-                rowsTakeInitialFocus && index === 0 && !heroSlotActive;
-              return (
-                <View
-                  key={hashKey(section.queryKey)}
-                  style={{ gap: SECTION_GAP }}
-                >
-                  <InfiniteScrollingCollectionList
-                    title={section.title}
-                    queryKey={section.queryKey}
-                    queryFn={section.queryFn}
-                    orientation={section.orientation}
-                    displayShowName={true}
-                    hideIfEmpty
-                    pageSize={section.pageSize}
-                    isFirstSection={isFirstSection}
-                    onItemFocus={onItemFocus}
-                    parentId={section.parentId}
-                    collectionType={section.collectionType}
-                  />
-                  {streamystatsSections}
-                </View>
-              );
-            }
-            return null;
-          })}
-        </View>
-      </ScrollView>
+      />
     </View>
   );
 };
