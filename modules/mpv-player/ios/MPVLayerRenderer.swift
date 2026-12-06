@@ -143,8 +143,8 @@ final class MPVLayerRenderer {
     private var activeLoadGeneration: UInt = 0
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
     private var skippedReplacedFileUpdates = 0
-    /// Last `deinterlace-active` state written to the log, read and written on `queue`.
-    private var lastLoggedDeinterlaceActive: Bool?
+    /// `Deinterlace on/off` lines already written for this file, read and written on `queue`.
+    private var deinterlaceLog = DeinterlaceLog()
 
     /// From load() until mpv starts that file, time-pos, duration and the
     /// paused clock still describe the file being replaced. Kept out of the
@@ -863,7 +863,8 @@ final class MPVLayerRenderer {
             ("sid", MPV_FORMAT_STRING),
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
-            ("current-ao", MPV_FORMAT_STRING)
+            ("current-ao", MPV_FORMAT_STRING),
+            ("deinterlace-active", MPV_FORMAT_FLAG)
         ]
         for (name, format) in properties {
             mpv_observe_property(handle, 0, name, format)
@@ -952,10 +953,9 @@ final class MPVLayerRenderer {
 
         case MPV_EVENT_VIDEO_RECONFIG:
             applySubtitleLayout()
-            logDeinterlaceActive()
+            logDeinterlaceActive(atReconfig: true)
         case MPV_EVENT_START_FILE:
-            // A new file reports its first state again, even if it matches the last one.
-            lastLoggedDeinterlaceActive = nil
+            deinterlaceLog.fileStarted()
             let entryId = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
             // A load whose reply named no entry falls back to order, so it
             // still becomes current instead of holding every position back.
@@ -1215,6 +1215,8 @@ final class MPVLayerRenderer {
                     self.delegate?.renderer(self, didSelectAudioOutput: aoName)
                 }
             }
+        case "deinterlace-active":
+            logDeinterlaceActive(atReconfig: false)
         default:
             break
         }
@@ -1361,16 +1363,19 @@ final class MPVLayerRenderer {
     }
 
     /// Logs whether mpv's `deinterlace=auto` is acting on the video, once per
-    /// change, so a log about combing or stutter says if the filter was on.
-    /// Event handlers only, on `queue`.
-    private func logDeinterlaceActive() {
+    /// change (see `DeinterlaceLog`). Event handlers only, on `queue`.
+    private func logDeinterlaceActive(atReconfig: Bool) {
         guard let handle = mpv else { return }
         var flag: Int32 = 0
+        // Unavailable between files, when mpv has no video chain.
         guard getProperty(handle: handle, name: "deinterlace-active", format: MPV_FORMAT_FLAG, value: &flag) >= 0 else { return }
         let active = flag != 0
-        guard active != lastLoggedDeinterlaceActive else { return }
-        lastLoggedDeinterlaceActive = active
-        Logger.shared.log("Deinterlace \(active ? "on" : "off")", type: "Info")
+        let line = atReconfig
+            ? deinterlaceLog.lineAtReconfig(active: active)
+            : deinterlaceLog.lineAtPropertyChange(active: active)
+        if let line {
+            Logger.shared.log(line, type: "Info")
+        }
     }
 
     private func applySubtitleLayout() {
