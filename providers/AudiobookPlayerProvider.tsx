@@ -1074,7 +1074,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   // ----------------------------------------------------------------- actions
 
   const seekTo = useCallback(
-    async (position: number) => {
+    async (position: number, { picked = true }: { picked?: boolean } = {}) => {
       const book = bookRef.current;
       if (!book || !TrackPlayer) return;
       const duration = bookDuration(book);
@@ -1082,7 +1082,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const { partIndex, partPosition } = locateBookPosition(book, target);
       // Kept until the server hears this device: the place picked wins over
       // another device's on resume, however near the last one told.
-      const pickedAt = Date.now();
+      const pickedAt = picked ? Date.now() : undefined;
       // A place asked for (a chapter, a bookmark, a skip) is where play
       // starts: the rewind after a pause is for picking up where it stopped.
       pausedAtRef.current = null;
@@ -1241,7 +1241,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
     if (autoRewind && pausedAtRef.current !== null) {
       const seconds = autoRewindSeconds(Date.now() - pausedAtRef.current);
-      if (seconds > 0) await seekTo(bookPosition() - seconds);
+      if (seconds > 0) {
+        await seekTo(bookPosition() - seconds, { picked: false });
+      }
       if (playIntentRef.current !== intent) return;
     }
     // Refused only when the native player is gone: Play stays to tap again.

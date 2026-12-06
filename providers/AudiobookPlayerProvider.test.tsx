@@ -1106,6 +1106,10 @@ describe("resuming where another device listened", () => {
     expect(mockNative.calls).toContain("play");
     // Where it paused, less the rewind after a quarter of an hour.
     expect(position).toBe(200 - autoRewindSeconds(15 * 60_000));
+    // The rewind is no place the listener picked.
+    expect(getLocalProgress("server:user", book.id)?.pickedAt ?? null).toBe(
+      null,
+    );
   });
 
   // Reported on #2532 by CodeRabbit: Jellyfin 10.11 dates a part when its
