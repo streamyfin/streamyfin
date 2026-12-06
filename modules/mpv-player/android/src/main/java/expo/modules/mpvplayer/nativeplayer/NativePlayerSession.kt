@@ -354,6 +354,11 @@ class NativePlayerSession(
             val h = bottom - top
             if (w > 0 && h > 0 && (w != (oldRight - oldLeft) || h != (oldBottom - oldTop))) {
                 updateSurfaceGeometry(w, h)
+                // The window grows out of where the picture is: a rotation moves it. Not in the
+                // window, where the layout is the window's own size.
+                val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    hostActivity?.isInPictureInPictureMode == true
+                if (!inPip) updatePiPParams(viewModel.isPlaying)
             }
         }
 

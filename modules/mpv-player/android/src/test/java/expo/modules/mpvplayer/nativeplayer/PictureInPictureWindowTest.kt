@@ -1,8 +1,13 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.util.Rational
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import expo.modules.kotlin.Promise
 import org.junit.After
@@ -33,6 +38,8 @@ class PictureInPictureWindowTest {
 
         /** The system merges each set into the last, a field left unset keeps its value. */
         val aspectRatio: Rational? get() = params.mapNotNull { it.aspectRatio }.lastOrNull()
+
+        val sourceRectHint: Rect? get() = params.mapNotNull { it.sourceRectHint }.lastOrNull()
     }
 
     private val promise = object : Promise {
@@ -56,24 +63,48 @@ class PictureInPictureWindowTest {
         PlayerTestLooper.releaseFrames()
     }
 
+    private fun config(
+        videoWidth: Int?,
+        videoHeight: Int?,
+        url: String = "http://127.0.0.1:9/Videos/item/stream.mkv",
+    ) = PlayerPresentConfigRecord().apply {
+        // ExoPlayer: mpv's native library does not load on the JVM.
+        engine = "exoplayer"
+        // Nothing listens on the discard port: the load never gets media, which these tests do not need.
+        stream = StreamConfigRecord().apply {
+            this.url = url
+            this.videoWidth = videoWidth
+            this.videoHeight = videoHeight
+        }
+        metadata = MetadataRecord().apply { itemId = "episode" }
+    }
+
     private fun present(videoWidth: Int?, videoHeight: Int?): Pair<NativePlayerSession, RecordingActivity> {
         val activity = Robolectric.buildActivity(RecordingActivity::class.java).setup().get()
         shadowOf(activity.packageManager).setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
         val session = NativePlayerSession(emit = { _, _ -> }, onTornDown = {}, presenterProvider = { activity })
         sessions += session
-        session.present(PlayerPresentConfigRecord().apply {
-            // ExoPlayer: mpv's native library does not load on the JVM.
-            engine = "exoplayer"
-            // Nothing listens on the discard port: the load never gets media, which these tests do not need.
-            stream = StreamConfigRecord().apply {
-                url = "http://127.0.0.1:9/Videos/item/stream.mkv"
-                this.videoWidth = videoWidth
-                this.videoHeight = videoHeight
-            }
-            metadata = MetadataRecord().apply { itemId = "episode" }
-        }, promise)
+        session.present(config(videoWidth, videoHeight), promise)
         PlayerTestLooper.run()
         return session to activity
+    }
+
+    /** The player's own view: the parent of its video surface. */
+    private fun playerView(activity: Activity): View {
+        fun surface(view: View): SurfaceView? = when (view) {
+            is SurfaceView -> view
+            is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { surface(view.getChildAt(it)) }
+            else -> null
+        }
+        return surface(activity.window.decorView)!!.parent as View
+    }
+
+    /** Where a 16:9 picture sits in the player's view at this size, in window coordinates. */
+    private fun pictureIn(view: View, width: Int, height: Int): Rect {
+        val hint = pictureInPictureGeometry(1920, 1080, width, height).sourceRectHint!!
+        val origin = IntArray(2).also { view.getLocationInWindow(it) }
+        hint.offset(origin[0], origin[1])
+        return hint
     }
 
     @Test
@@ -91,5 +122,57 @@ class PictureInPictureWindowTest {
         session.viewModel.onVideoDimensionsChanged(1440, 1080)
 
         assertEquals(Rational(4, 3), activity.aspectRatio)
+    }
+
+    // A rotation lays the player out again once the video's size is known: the window grew out of
+    // where the picture was before it.
+    @Test
+    fun theWindowGrowsFromThePictureAfterARotation() {
+        val (_, activity) = present(videoWidth = 1920, videoHeight = 1080)
+        val view = playerView(activity)
+
+        view.layout(0, 0, 1080, 1920)
+
+        assertEquals(pictureIn(view, 1080, 1920), activity.sourceRectHint)
+    }
+
+    // In the window the player is laid out at the window's size: a hint taken from that layout
+    // would grow the next window out of a thumbnail.
+    @Test
+    fun aLayoutInTheWindowLeavesItsHintAlone() {
+        val (_, activity) = present(videoWidth = 1920, videoHeight = 1080)
+        val view = playerView(activity)
+        view.layout(0, 0, 1080, 1920)
+        activity.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+        val sets = activity.params.size
+
+        view.layout(0, 0, 320, 180)
+
+        assertEquals(sets, activity.params.size)
+    }
+
+    // An audio or subtitle change loads the same stream again, without a size when its media
+    // source had none. The engine skips a load of the stream it already plays, so no size comes
+    // back from the decoder: the window went back to 16:9.
+    @Test
+    fun theWindowKeepsTheDecodersShapeWhenTheSameStreamLoadsAgain() {
+        val (session, activity) = present(videoWidth = null, videoHeight = null)
+        session.viewModel.onVideoDimensionsChanged(1440, 1080)
+
+        session.load(config(videoWidth = null, videoHeight = null))
+        PlayerTestLooper.run()
+
+        assertEquals(Rational(4, 3), activity.aspectRatio)
+    }
+
+    @Test
+    fun anotherStreamDropsTheShapeOfTheLastOne() {
+        val (session, activity) = present(videoWidth = null, videoHeight = null)
+        session.viewModel.onVideoDimensionsChanged(1440, 1080)
+
+        session.load(config(videoWidth = null, videoHeight = null, url = "http://127.0.0.1:9/Videos/other/stream.mkv"))
+        PlayerTestLooper.run()
+
+        assertEquals(Rational(16, 9), activity.aspectRatio)
     }
 }

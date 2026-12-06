@@ -490,6 +490,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
         currentItemId = newItemId
         metadata = config.metadata
+        val previousUrl = sourceUrl
         sourceUrl = config.stream.url
         chapters = config.chapters.sortedBy { it.startSec }
         segments = config.segments
@@ -508,8 +509,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         subtitleScaleLocked = config.subtitleStyle?.scaleLocked ?: false
         subtitlesAtTop = config.subtitleStyle?.alignY == "top"
         subtitleMarginY = config.subtitleStyle?.marginY
-        subtitleVideoWidth = config.stream.videoWidth ?: 0
-        subtitleVideoHeight = config.stream.videoHeight ?: 0
+        // The engine skips a load of the stream it plays (an audio or subtitle change), so the
+        // decoder reports no size again: keep the one it gave for that stream.
+        val sameStream = previousUrl == config.stream.url
+        subtitleVideoWidth = config.stream.videoWidth ?: if (sameStream) subtitleVideoWidth else 0
+        subtitleVideoHeight = config.stream.videoHeight ?: if (sameStream) subtitleVideoHeight else 0
         onVideoDimensionsSync?.invoke()
 
         val startPos = config.stream.startPositionSec ?: 0.0
