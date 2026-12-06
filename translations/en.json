@@ -169,9 +169,6 @@
         "switch_user": "Switch user on this server",
         "current": "current"
       },
-      "categories": {
-        "title": "Categories"
-      },
       "remote_quality": {
         "title": "Remote playback quality",
         "description": "The quality a receiver plays at. The quality chosen on an item page applies to this device only.",
@@ -247,6 +244,10 @@
         "user": "User",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Hidden",
+        "copy_token": "Copy token",
+        "token_copied": "Token copied",
+        "token_copy_failed": "The token could not be copied",
         "app_version": "App version"
       },
       "quick_connect": {
@@ -1525,7 +1526,6 @@
     "open_settings": "Open Settings"
   },
   "pairing": {
-    "pair_with_phone": "Pair with phone",
     "pair_with_phone_title": "Log in on TV",
     "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
     "code_expired": "This code has expired.",

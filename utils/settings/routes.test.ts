@@ -98,13 +98,13 @@ describe("the links to the settings", () => {
     expect(opens(href)).toBe(true);
   });
 
-  it.each(SETTINGS_LAYOUT.sections.flatMap((section) => section.pages))(
-    "the $id page is at /settings/$id",
-    (page) => {
-      expect(settingsPageRoute(page.id)).toBe(`/settings/${page.id}`);
-      expect(opens(settingsPageRoute(page.id))).toBe(true);
-    },
-  );
+  it.each([
+    ...SETTINGS_LAYOUT.sections.flatMap((section) => section.pages),
+    SETTINGS_LAYOUT.account,
+  ])("the $id page is at /settings/$id", (page) => {
+    expect(settingsPageRoute(page.id)).toBe(`/settings/${page.id}`);
+    expect(opens(settingsPageRoute(page.id))).toBe(true);
+  });
 
   // #1664's leftover: no layout page leads to it.
   it("keeps no orphan page under the settings", () => {
