@@ -537,9 +537,11 @@ export async function downloadTrack(
 ): Promise<void> {
   const { permanent, kind = "song" } = options;
 
-  // Skip if already downloading
+  // Skip if already downloading, unless a user download asks for an item the
+  // look-ahead cache is fetching: that download would end in the cache only.
   if (isDownloading(itemId)) {
-    return;
+    if (!permanent || isPermanentDownloading(itemId)) return;
+    cancelDownload(itemId);
   }
 
   // Skip if already permanently downloaded
