@@ -7,12 +7,14 @@ import {
   chapterDisplayTitle,
   chapterIndexAt,
   groupAudiobooks,
+  lacksPartDetail,
   libraryRootIds,
   locateBookPosition,
   naturalCompare,
   slimPart,
   sortParts,
   toBookPosition,
+  withPartDetail,
 } from "./books";
 
 const HOUR = 3600;
@@ -324,6 +326,34 @@ describe("part order", () => {
     ]);
     expect(sorted.map((p) => p.Id)).toEqual(["a", "b"]);
   });
+});
+
+// Reported on #2532 by CodeRabbit: equal parts kept the order they came in,
+// which differs between a library list and a book's detail, and the same book
+// then had another first part, so another id.
+test("parts alike but for their id come in the same order either way", () => {
+  const one = part({ Id: "one", Name: "Part" });
+  const two = part({ Id: "two", Name: "Part" });
+
+  expect(sortParts([one, two]).map((p) => p.Id)).toEqual(["one", "two"]);
+  expect(sortParts([two, one]).map((p) => p.Id)).toEqual(["one", "two"]);
+});
+
+// Reported on #2532 by CodeRabbit: a part the server left out of a detail
+// read was taken as read, and never read again.
+test("a part left out of a detail read is still to read", () => {
+  const book = bookFromParts([
+    part({ Id: "read", Name: "1" }),
+    part({ Id: "left-out", Name: "2" }),
+  ]);
+
+  const detailed = withPartDetail(book, [
+    { Id: "read", Name: "1", Chapters: [] },
+  ]);
+
+  expect(detailed.parts[0].Chapters).toEqual([]);
+  expect(detailed.parts[1].Chapters).toBeUndefined();
+  expect(lacksPartDetail(detailed)).toBe(true);
 });
 
 describe("positions in a book of several parts", () => {

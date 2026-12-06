@@ -94,7 +94,13 @@ export const sortParts = (parts: BaseItemDto[]): BaseItemDto[] => {
       const track = (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0);
       if (track !== 0) return track;
     }
-    return naturalCompare(partName(a), partName(b));
+    const name = naturalCompare(partName(a), partName(b));
+    if (name !== 0) return name;
+    // Alike otherwise: the same order whatever order they came in, or the
+    // book's first part, and so its id, would differ from list to detail.
+    const left = a.Id ?? "";
+    const right = b.Id ?? "";
+    return left < right ? -1 : left > right ? 1 : 0;
   });
 };
 
@@ -316,11 +322,13 @@ export const withPartDetail = (
   );
   const parts = book.parts.map((part) => {
     const read = part.Id ? byId.get(part.Id) : undefined;
+    // Left out by the server: still to read, the next time.
+    if (!read) return part;
     // Read once, even when the server knows no chapter.
     return {
       ...part,
       ...read,
-      Chapters: read?.Chapters ?? part.Chapters ?? [],
+      Chapters: read.Chapters ?? part.Chapters ?? [],
     };
   });
   const authors = authorsOf(parts);
