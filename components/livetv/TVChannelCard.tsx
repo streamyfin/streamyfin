@@ -81,6 +81,8 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
               ]}
             >
               <Text
+                adjustsFontSizeToFit
+                numberOfLines={1}
                 style={[
                   styles.numberText,
                   {
@@ -169,7 +171,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   numberText: {
+    width: "100%",
     fontWeight: "bold",
+    textAlign: "center",
   },
   channelName: {
     fontWeight: "600",

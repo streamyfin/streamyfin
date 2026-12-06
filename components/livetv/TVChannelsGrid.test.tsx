@@ -39,6 +39,7 @@ test("requests and mounts only the selected page of a large channel lineup", asy
           (_, i) => ({
             Id: `channel-${start + i}`,
             Name: `Fixture channel ${start + i}`,
+            ChannelNumber: start + i === 0 ? "1993" : undefined,
             Type: "TvChannel",
           }),
         ),
@@ -69,6 +70,8 @@ test("requests and mounts only the selected page of a large channel lineup", asy
   expect(screen.getAllByText(/^Fixture channel /)).toHaveLength(
     TV_CHANNEL_GRID_PAGE_SIZE,
   );
+  expect(screen.getByText("1993")).toHaveProp("adjustsFontSizeToFit", true);
+  expect(screen.getByText("1993")).toHaveProp("numberOfLines", 1);
 
   await fireEvent.press(screen.getByText("live_tv.next"));
   const secondPageChannel = await screen.findByText(

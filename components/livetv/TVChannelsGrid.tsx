@@ -4,7 +4,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  TVFocusGuideView,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { TVButton } from "@/components/tv/TVButton";
@@ -26,6 +33,7 @@ export const TVChannelsGrid: React.FC = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const [page, setPage] = useState(1);
+  const [prevButtonRef, setPrevButtonRef] = useState<ViewInstance | null>(null);
   const startIndex = (page - 1) * TV_CHANNEL_GRID_PAGE_SIZE;
 
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
@@ -86,6 +94,7 @@ export const TVChannelsGrid: React.FC = () => {
           <TVGuidePageNavigation
             currentPage={page}
             totalPages={Math.max(page, totalPages)}
+            prevButtonRefSetter={setPrevButtonRef}
             onPrevious={() => {
               if (!isPlaceholderData) setPage(Math.max(1, page - 1));
             }}
@@ -94,6 +103,12 @@ export const TVChannelsGrid: React.FC = () => {
             }}
           />
         </View>
+      )}
+      {prevButtonRef && (
+        <TVFocusGuideView
+          destinations={[prevButtonRef]}
+          style={styles.pageControlsFocusGuide}
+        />
       )}
       {isLoading || isPlaceholderData ? (
         <View style={styles.loadingContainer}>
@@ -141,6 +156,10 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     paddingTop: 24,
+  },
+  pageControlsFocusGuide: {
+    height: 1,
+    width: "100%",
   },
   grid: {
     flexDirection: "row",
