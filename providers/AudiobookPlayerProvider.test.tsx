@@ -7,7 +7,10 @@ import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
 import {
   handleAudiobookProgress,
+  handleAudiobookRemoteJump,
+  handleAudiobookRemotePlay,
   handleAudiobookRemoteSeek,
+  handleAudiobookRemoteStop,
 } from "@/services/AudiobookPlayback";
 import { claimAudioOwner, getAudioOwner } from "@/services/audioOwner";
 import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
@@ -95,6 +98,7 @@ jest.mock(
           mockNative.queue.push(track);
         },
         skip: record("skip"),
+        seekBy: record("seekBy"),
         getQueue: async () => [...mockNative.queue],
         remove: record("remove"),
         addEventListener: (event: string, listener: Listener) => {
@@ -463,10 +467,15 @@ describe("resuming after a pause", () => {
     expect(mockNative.calls).toContain("play");
   });
 
-  test("play steps back by the pause's length", async () => {
+  // Reported on #2532 by CodeRabbit: the lock screen's play went straight
+  // to the native player, past the rewind.
+  test.each([
+    ["in the app", (p: Player) => p.play()],
+    ["from the lock screen", () => handleAudiobookRemotePlay()],
+  ])("play %s steps back by the pause's length", async (_label, action) => {
     await pausedFifteenMinutes(book);
 
-    await run((p) => p.play());
+    await run(action);
 
     expect(seeks()).toEqual(["seekTo(885)"]);
   });
@@ -736,6 +745,51 @@ describe("the lock screen's bar", () => {
 
 // Reported on #2532 (E1): a book still loaded here resumed from this device's
 // point, over a later listen on another device, and sent the server back.
+// Reported on #2532 by CodeRabbit: the lock screen's stop emptied the native
+// queue under a book still loaded, and its jumps moved a book only restored
+// here instead of the player.
+describe("the lock screen's buttons", () => {
+  const book = bookFromParts([part("p1"), part("p2")]);
+
+  test("stop saves the book and lets the player go; it plays again from there", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 200, track: 0 });
+
+    await act(async () => handleAudiobookRemoteStop());
+    await settle();
+
+    expect(mockNative.calls).toContain("reset");
+    expect(reported(STOP_URL)).toEqual(["p1"]);
+    expect(player.book).toBe(null);
+    expect(getAudioOwner()).toBe(null);
+
+    mockNative.calls = [];
+    await run((p) => p.playBook(book));
+    expect(mockNative.calls).toEqual(
+      expect.arrayContaining(["add(p1)", "seekTo(200)", "play"]),
+    );
+  });
+
+  test("a jump on a book only restored here moves the player", async () => {
+    saveSession({
+      account: "server:user",
+      book,
+      partIndex: 0,
+      partPosition: 300,
+      queue: [],
+    });
+    await mount();
+    claimAudioOwner("audiobook");
+
+    await act(async () => handleAudiobookRemoteJump(30));
+    await settle();
+
+    expect(mockNative.calls).toEqual(["seekBy(30)"]);
+    expect(position).toBe(300);
+  });
+});
+
 describe("resuming where another device listened", () => {
   const ITEMS = /^https:\/\/jellyfin\.example\.com\/Items\?/;
   const book = bookFromParts(

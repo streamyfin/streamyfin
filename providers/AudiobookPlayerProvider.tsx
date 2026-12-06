@@ -1733,12 +1733,43 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
   // ----------------------------------------------------- remote and timer
 
-  const remoteRef = useRef({ skipBy, nextChapter, previousChapter, seekTo });
-  remoteRef.current = { skipBy, nextChapter, previousChapter, seekTo };
+  const remoteRef = useRef({
+    skipBy,
+    nextChapter,
+    previousChapter,
+    seekTo,
+    play,
+    stop,
+  });
+  remoteRef.current = {
+    skipBy,
+    nextChapter,
+    previousChapter,
+    seekTo,
+    play,
+    stop,
+  };
   useEffect(() => {
     setAudiobookRemoteHandlers({
       jump: (seconds) => {
+        // As for the bar below: a book with no queue of its own yet.
+        if (!bookRef.current || !liveRef.current || !ownsPlayer()) {
+          TrackPlayer?.seekBy(seconds).catch(() => {});
+          return;
+        }
         remoteRef.current.skipBy(seconds);
+      },
+      // Through the book's play: its rewind after a pause, and its check for
+      // a newer place on another device.
+      play: () => {
+        if (!bookRef.current) {
+          TrackPlayer?.play().catch(() => {});
+          return;
+        }
+        remoteRef.current.play();
+      },
+      stop: () => {
+        remoteRef.current.stop();
       },
       nextChapter: () => {
         remoteRef.current.nextChapter();

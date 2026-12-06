@@ -3,8 +3,10 @@ import {
   handleAudiobookPlaybackState,
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
+  handleAudiobookRemotePlay,
   handleAudiobookRemoteSeek,
   handleAudiobookRemoteSkip,
+  handleAudiobookRemoteStop,
   handleAudiobookTrackChanged,
 } from "@/services/AudiobookPlayback";
 import { getAudioOwner } from "@/services/audioOwner";
@@ -19,7 +21,9 @@ const PLAYING = State?.Playing ?? "playing";
 const playingBook = () => getAudioOwner() === "audiobook";
 
 export const PlaybackService = async () => {
-  TrackPlayer.addEventListener(Event.RemotePlay, () => TrackPlayer.play());
+  TrackPlayer.addEventListener(Event.RemotePlay, () =>
+    playingBook() ? handleAudiobookRemotePlay() : TrackPlayer.play(),
+  );
 
   TrackPlayer.addEventListener(Event.RemotePause, () => TrackPlayer.pause());
 
@@ -37,12 +41,17 @@ export const PlaybackService = async () => {
       : TrackPlayer.skipToPrevious(),
   );
 
+  // Jumps are a book's buttons; a jump that reaches music moves its track.
   TrackPlayer.addEventListener(Event.RemoteJumpForward, (event) =>
-    handleAudiobookRemoteJump(event.interval),
+    playingBook()
+      ? handleAudiobookRemoteJump(event.interval)
+      : TrackPlayer.seekBy(event.interval),
   );
 
   TrackPlayer.addEventListener(Event.RemoteJumpBackward, (event) =>
-    handleAudiobookRemoteJump(-event.interval),
+    playingBook()
+      ? handleAudiobookRemoteJump(-event.interval)
+      : TrackPlayer.seekBy(-event.interval),
   );
 
   TrackPlayer.addEventListener(Event.RemoteSeek, (event) =>
@@ -51,7 +60,9 @@ export const PlaybackService = async () => {
       : TrackPlayer.seekTo(event.position),
   );
 
-  TrackPlayer.addEventListener(Event.RemoteStop, () => TrackPlayer.reset());
+  TrackPlayer.addEventListener(Event.RemoteStop, () =>
+    playingBook() ? handleAudiobookRemoteStop() : TrackPlayer.reset(),
+  );
 
   // Volume normalization is driven from here and not from a component: this
   // service lives as long as the player, and Android keeps playing the queue

@@ -1,7 +1,12 @@
-type Listener = (event: { position: number }) => unknown;
+type Listener = (event: { position?: number; interval?: number }) => unknown;
 
 const mockListeners: Record<string, Listener> = {};
 const mockSeekTo = jest.fn(async (_position: number) => {});
+const mockNative = {
+  play: jest.fn(async () => {}),
+  reset: jest.fn(async () => {}),
+  seekBy: jest.fn(async (_seconds: number) => {}),
+};
 
 // Virtual: the package is installed from git without its built entry point,
 // which Metro never needs and Jest cannot resolve.
@@ -11,12 +16,20 @@ jest.mock(
     __esModule: true,
     default: {
       seekTo: (position: number) => mockSeekTo(position),
+      play: () => mockNative.play(),
+      reset: () => mockNative.reset(),
+      seekBy: (seconds: number) => mockNative.seekBy(seconds),
       addEventListener: (event: string, listener: Listener) => {
         mockListeners[event] = listener;
         return { remove: () => {} };
       },
     },
-    Event: { RemoteSeek: "remote-seek" },
+    Event: {
+      RemoteSeek: "remote-seek",
+      RemotePlay: "remote-play",
+      RemoteStop: "remote-stop",
+      RemoteJumpForward: "remote-jump-forward",
+    },
     State: { Playing: "playing" },
   }),
   { virtual: true },
@@ -26,7 +39,19 @@ import { setAudiobookRemoteHandlers } from "@/services/AudiobookPlayback";
 import { type AudioOwner, claimAudioOwner } from "@/services/audioOwner";
 import { PlaybackService } from "@/services/PlaybackService";
 
-beforeEach(() => mockSeekTo.mockClear());
+beforeEach(() => {
+  mockSeekTo.mockClear();
+  for (const call of Object.values(mockNative)) call.mockClear();
+});
+
+const bookHandlers = () => ({
+  jump: jest.fn(),
+  nextChapter: jest.fn(),
+  previousChapter: jest.fn(),
+  seek: jest.fn(),
+  play: jest.fn(),
+  stop: jest.fn(),
+});
 
 // Reported on #2532 (D14): dragging the lock screen's bar went straight to
 // the native player, past the book's chapter end and its sleep timer.
@@ -36,13 +61,9 @@ test.each<[AudioOwner, number[], number[]]>([
 ])(
   "a lock screen seek while %s plays",
   async (owner, bookSeeks, nativeSeeks) => {
-    const seek = jest.fn();
-    setAudiobookRemoteHandlers({
-      jump: jest.fn(),
-      nextChapter: jest.fn(),
-      previousChapter: jest.fn(),
-      seek,
-    });
+    const handlers = bookHandlers();
+    const { seek } = handlers;
+    setAudiobookRemoteHandlers(handlers);
     claimAudioOwner(owner);
     await PlaybackService();
 
@@ -50,5 +71,28 @@ test.each<[AudioOwner, number[], number[]]>([
 
     expect(seek.mock.calls.flat()).toEqual(bookSeeks);
     expect(mockSeekTo.mock.calls.flat()).toEqual(nativeSeeks);
+  },
+);
+
+// Reported on #2532 by CodeRabbit: play and stop went to the native player
+// past the book's resume and stop, and jumps reached the book under music.
+test.each<[string, Record<string, unknown>, keyof typeof mockNative, string]>([
+  ["remote-play", {}, "play", "play"],
+  ["remote-stop", {}, "reset", "stop"],
+  ["remote-jump-forward", { interval: 30 }, "seekBy", "jump"],
+])(
+  "%s goes to the book while one plays, to the player under music",
+  async (event, payload, native, handler) => {
+    const handlers = bookHandlers();
+    setAudiobookRemoteHandlers(handlers);
+    await PlaybackService();
+
+    claimAudioOwner("audiobook");
+    mockListeners[event](payload);
+    claimAudioOwner("music");
+    mockListeners[event](payload);
+
+    expect(handlers[handler as keyof typeof handlers]).toHaveBeenCalledTimes(1);
+    expect(mockNative[native]).toHaveBeenCalledTimes(1);
   },
 );

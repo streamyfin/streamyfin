@@ -196,6 +196,10 @@ export interface AudiobookRemoteHandlers {
   previousChapter: () => void;
   /** A place in the part playing, in seconds: the lock screen's bar. */
   seek: (partPosition: number) => void;
+  /** Play, with the book's rewind after a pause and its check for a newer place. */
+  play: () => void;
+  /** Stop: the book is saved and lets go of the player. */
+  stop: () => void;
 }
 
 let remote: AudiobookRemoteHandlers | null = null;
@@ -225,6 +229,21 @@ export const handleAudiobookRemoteJump = (seconds: number) => {
 export const handleAudiobookRemoteSeek = (partPosition: number) => {
   if (remote) remote.seek(partPosition);
   else TrackPlayer?.seekTo(partPosition).catch(() => {});
+};
+
+/** Play from the lock screen or headphones while a book has the player. */
+export const handleAudiobookRemotePlay = () => {
+  if (remote) remote.play();
+  else TrackPlayer?.play().catch(() => {});
+};
+
+/**
+ * Stop from the lock screen or the notification while a book has the player:
+ * through the provider, or the book would stay loaded with an empty queue.
+ */
+export const handleAudiobookRemoteStop = () => {
+  if (remote) remote.stop();
+  else TrackPlayer?.reset().catch(() => {});
 };
 
 /** Next and previous move by chapter while a book plays. */
