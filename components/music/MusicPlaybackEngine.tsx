@@ -64,12 +64,14 @@ const MusicPlaybackPolling: React.FC = () => {
     if (position < lastReportedProgressRef.current) {
       lastReportedProgressRef.current = position;
     }
+    // Counted from a heartbeat that went out: the provider drops one that
+    // comes too soon after the last, and the next read offers it again.
     if (
       Math.floor(position) - Math.floor(lastReportedProgressRef.current) >=
-      10
+        10 &&
+      reportProgress()
     ) {
       lastReportedProgressRef.current = position;
-      reportProgress();
     }
   }, [position, reportProgress]);
 

@@ -81,13 +81,34 @@ describe("MusicPlaybackEngine", () => {
   // track by itself, no heartbeat went out for it, since its position stayed
   // behind the last one reported, and the server kept the track before.
   test("counts the heartbeat's 10 s again once the position goes back", async () => {
-    const reportProgress = jest.fn();
+    const reportProgress = jest.fn().mockReturnValue(true);
     mockContext.reportProgress = reportProgress;
     mockContext.isPlayerReady = true;
     const screen = await render(<MusicPlaybackEngine />);
 
     // One track to 29 s, then the next one from its start.
     for (const position of [10, 20, 29, 1, 11]) {
+      mockHooks.useProgress.mockReturnValue({ position, duration: 30 });
+      await screen.rerender(<MusicPlaybackEngine />);
+    }
+
+    expect(reportProgress).toHaveBeenCalledTimes(3);
+  });
+
+  // Seen on an Android emulator (06/12, once in three): the provider dropped a
+  // heartbeat that came 9.9 s after the last one, the engine counted it as
+  // sent all the same, and the next one waited past the end of the track.
+  test("offers a dropped heartbeat again at the next read", async () => {
+    const reportProgress = jest
+      .fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    mockContext.reportProgress = reportProgress;
+    mockContext.isPlayerReady = true;
+    const screen = await render(<MusicPlaybackEngine />);
+
+    for (const position of [10, 20, 21, 29]) {
       mockHooks.useProgress.mockReturnValue({ position, duration: 30 });
       await screen.rerender(<MusicPlaybackEngine />);
     }

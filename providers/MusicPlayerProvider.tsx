@@ -183,7 +183,8 @@ interface MusicPlayerContextType extends MusicPlayerState {
   setProgress: (progress: number) => void;
   setDuration: (duration: number) => void;
   setIsPlaying: (isPlaying: boolean) => void;
-  reportProgress: () => void;
+  /** Offers a heartbeat; says whether it went out. */
+  reportProgress: () => boolean;
   onTrackEnd: () => void;
   syncFromTrackPlayer: () => void;
 
@@ -260,7 +261,7 @@ const TVMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     setProgress: noop,
     setDuration: noop,
     setIsPlaying: noop,
-    reportProgress: noop,
+    reportProgress: () => false,
     onTrackEnd: noop,
     syncFromTrackPlayer: noop,
     triggerLookahead: noop,
@@ -917,10 +918,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   ]);
 
   // The heartbeat. Its throttle counts heartbeats only: a mode change reported
-  // in between must not push the next one back.
-  const reportPlaybackProgress = useCallback(async () => {
+  // in between must not push the next one back. It says whether the heartbeat
+  // went out, so the engine counts its next 10 s from one that did.
+  const reportPlaybackProgress = useCallback((): boolean => {
     const now = Date.now();
-    if (now - lastReportRef.current < PROGRESS_REPORT_INTERVAL) return;
+    if (now - lastReportRef.current < PROGRESS_REPORT_INTERVAL) return false;
     lastReportRef.current = now;
     // After the queue ran out, a heartbeat behind its end is the track played
     // again, not a Play left at the end: the server heard its stop, so it hears
@@ -931,19 +933,20 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         !state.currentTrack ||
         state.progress > endedAt - MUSIC_REPLAY_MIN_BEHIND_END_SECONDS
       ) {
-        return;
+        return false;
       }
       writeInfoLog(
         `Music: "${state.currentTrack.Name}" played again after the queue ended, start sent at ${state.progress.toFixed(1)} s`,
       );
-      await reportPlaybackStart(
+      void reportPlaybackStart(
         state.currentTrack,
         state.playSessionId,
         state.progress,
       );
-      return;
+      return true;
     }
-    await sendPlaybackProgress();
+    void sendPlaybackProgress();
+    return true;
   }, [
     sendPlaybackProgress,
     reportPlaybackStart,
