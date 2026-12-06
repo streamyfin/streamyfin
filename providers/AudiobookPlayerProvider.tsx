@@ -23,6 +23,7 @@ import {
   AUDIOBOOK_CHAPTER_RESTART_SECONDS,
   AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS,
   AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
+  AUDIOBOOK_PART_END_MARGIN_SECONDS,
   AUDIOBOOK_PROGRESS_EVENT_INTERVAL_SECONDS,
   DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
   DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
@@ -345,6 +346,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const chaptersRef = useRef<AudiobookChapter[]>([]);
   const partIndexRef = useRef(0);
   const partPositionRef = useRef(0);
+  // The file's own length as the player last told it, for the part it told.
+  const nativeDurationRef = useRef<{
+    partIndex: number;
+    seconds: number;
+  } | null>(null);
   const baseIndexRef = useRef(0);
   const loadedCountRef = useRef(0);
   const liveRef = useRef(false);
@@ -811,6 +817,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       chaptersRef.current = chapters;
       liveRef.current = false;
       chapterIndexRef.current = -1;
+      nativeDurationRef.current = null;
       setState((prev) => ({
         ...prev,
         book,
@@ -1447,14 +1454,19 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const book = bookRef.current;
       if (!book || !liveRef.current || !ownsPlayer()) return;
       // Only the end of the part playing, not a queue emptied by a reset.
-      const partDuration = ticksToSecondsExact(
-        book.parts[partIndexRef.current]?.RunTimeTicks,
-      );
+      // The file's length when the player told it: the server's run time can
+      // be off by more than the margin (a VBR mp3, a transcoded part).
+      const told = nativeDurationRef.current;
+      const partDuration =
+        told?.partIndex === partIndexRef.current && told.seconds > 0
+          ? told.seconds
+          : ticksToSecondsExact(book.parts[partIndexRef.current]?.RunTimeTicks);
       const nativeIndex = partIndexRef.current - baseIndexRef.current;
       if (event.track !== undefined && event.track !== nativeIndex) return;
       if (
         partDuration > 0 &&
-        (event.position ?? partPositionRef.current) < partDuration - 5
+        (event.position ?? partPositionRef.current) <
+          partDuration - AUDIOBOOK_PART_END_MARGIN_SECONDS
       ) {
         return;
       }
@@ -1502,7 +1514,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   );
 
   const onProgress = useCallback(
-    (event: { position: number; track?: number }) => {
+    (event: { position: number; duration?: number; track?: number }) => {
       const book = bookRef.current;
       if (!book || !liveRef.current || !ownsPlayer()) return;
       const partIndex =
@@ -1511,6 +1523,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           : partIndexRef.current;
       // A part change is the track change handler's to report.
       if (partIndex !== partIndexRef.current) return;
+      if (event.duration) {
+        nativeDurationRef.current = { partIndex, seconds: event.duration };
+      }
       setPosition(partIndex, event.position, true);
       const now = Date.now();
       if (now - lastSaveAtRef.current >= AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS) {
@@ -1587,7 +1602,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       ),
       TrackPlayer.addEventListener(
         TrackPlayerEvent.PlaybackProgressUpdated,
-        (event: { position: number; track?: number }) =>
+        (event: { position: number; duration?: number; track?: number }) =>
           handlersRef.current.onProgress(event),
       ),
       TrackPlayer.addEventListener(

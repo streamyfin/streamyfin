@@ -65,6 +65,12 @@ export const AUDIOBOOK_AUTO_REWIND_STEPS: readonly {
  */
 export const AUDIOBOOK_CHAPTER_RESTART_SECONDS = 3;
 
+/**
+ * How close to its length a part's queue has to end to count as the part's
+ * end, in seconds: a reset empties the queue too, anywhere in the part.
+ */
+export const AUDIOBOOK_PART_END_MARGIN_SECONDS = 5;
+
 /** How often the position is written to the device while a book plays. */
 export const AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS = 5_000;
 

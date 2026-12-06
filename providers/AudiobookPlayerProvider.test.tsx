@@ -499,6 +499,24 @@ describe("the end of a book", () => {
     expect(mockNative.calls).not.toContain("seekTo(3600)");
   });
 
+  // Reported on #2532 (D15): a file a little shorter than the server's run
+  // time (a VBR mp3, a transcoded part) never finished the book.
+  test("a file shorter than the server says still ends the book", async () => {
+    const book = bookFromParts([part("a1")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    // The player knows the file's own length.
+    await fire("playback-progress-updated", {
+      position: HOUR - 21,
+      duration: HOUR - 20,
+      track: 0,
+    });
+
+    await fire("playback-queue-ended", { track: 0, position: HOUR - 20 });
+
+    expect(getLocalProgress("server:user", "a1")?.finished).toBe(true);
+  });
+
   // A reset empties the native queue too: only the end of the part counts.
   test("a queue emptied far from the part's end is not the end", async () => {
     const book = bookFromParts([part("a1")]);
