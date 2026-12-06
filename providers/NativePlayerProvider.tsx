@@ -630,6 +630,8 @@ const NativePlayerProviderInner: React.FC<{
           isPlaying: session?.isPlaying ?? false,
           isReady: !!session && !session.awaitingLoad && session.isReady,
           isBuffering: session?.isBuffering ?? false,
+          // The native player leaves a Seek on a channel unapplied.
+          canSeek: !isLiveTvItem(session?.item),
         };
       },
       pause: async () => {
@@ -3032,6 +3034,9 @@ const NativePlayerProviderInner: React.FC<{
             void sync.requestStop().catch(() => {});
             return;
           case "Seek": {
+            // A channel has nowhere to seek to, and the group's Seek would
+            // reach every member.
+            if (isLiveTvItem(session.item)) return;
             const ticks = Number(args?.SeekPositionTicks);
             if (Number.isFinite(ticks))
               void sync.requestSeek(ticks).catch(() => {});

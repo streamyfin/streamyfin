@@ -475,8 +475,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun apply(config: PlayerPresentConfigRecord) {
-        updateSyncPlay(config.syncPlay)
+        // Before the group: a change of group syncs the play state, and the picture in picture
+        // window's buttons read the stream's seek on that sync.
         isLive = config.stream.isLive
+        updateSyncPlay(config.syncPlay)
         val newItemId = config.metadata?.itemId
         if (newItemId == null || newItemId != currentItemId) {
             countdownCanceled = false

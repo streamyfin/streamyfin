@@ -361,6 +361,24 @@ class LiveStreamTest {
         assertTrue(viewModel.canChangeSpeed)
     }
 
+    // A remote Play can load a channel over a film along with a change of SyncPlay group. The
+    // group change syncs the play state first, and the session rebuilds the picture in picture
+    // window's buttons on that sync: read before the stream turned live, they kept the film's skips.
+    @Test
+    fun aChannelLoadedWithAGroupChangeIsLiveWhenThePlayStateSyncs() {
+        val viewModel = player(live = false)
+        viewModel.prepareForReload()
+        val liveAtEachSync = mutableListOf<Boolean>()
+        viewModel.onPlaybackStateSync = { liveAtEachSync += viewModel.isLive }
+
+        viewModel.apply(config(live = true).apply {
+            syncPlay = SyncPlayStateRecord().apply { groupId = "group" }
+        })
+
+        assertTrue(liveAtEachSync.isNotEmpty())
+        assertEquals(listOf(true), liveAtEachSync.distinct())
+    }
+
     // The session sets the saved speed on every load, a channel's included.
     @Test
     fun aChannelLoadedOverAFasterFilmPlaysAtNormalSpeed() {

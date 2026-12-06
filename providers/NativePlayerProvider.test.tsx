@@ -291,8 +291,16 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 const mockUpdateSettings = () => undefined;
 const mockT = (key: string) => key;
 const mockNoop = () => undefined;
+/** What the provider listens to on the socket, by message type. */
+const mockSocketHandlers = new Map<string, (data: unknown) => void>();
 const mockSocket = {
-  subscribe: () => mockNoop,
+  subscribe: (type: string, handler: (data: unknown) => void) => {
+    mockSocketHandlers.set(type, handler);
+    return () => {
+      if (mockSocketHandlers.get(type) === handler)
+        mockSocketHandlers.delete(type);
+    };
+  },
   clearLastMessage: mockNoop,
   retainInBackground: () => mockNoop,
 };
@@ -305,6 +313,7 @@ const mockSyncPlay = {
   resolveVideos: async () => [],
   registerPlayer: () => mockNoop,
   notifyBuffering: mockNoop,
+  requestSeek: jest.fn(async (_ticks: number) => undefined),
 };
 const mockDownloads = {
   getDownloadedItemById: () => undefined,
@@ -1817,6 +1826,47 @@ describe("a Live TV stream", () => {
       "live-play-session-1",
       "live-play-session-1",
     ]);
+  });
+
+  /** A remote control's Seek, as the server relays it to this device. */
+  const remoteSeek = (ticks: number) =>
+    act(async () =>
+      mockSocketHandlers.get("Playstate")?.({
+        Command: "Seek",
+        SeekPositionTicks: ticks,
+      }),
+    );
+
+  // A remote control that does not know the stream is live shows a seek bar:
+  // in a group its Seek would go to every member, and none of them can apply
+  // it to a channel.
+  test("in a SyncPlay group, does not pass a remote Seek on to the group", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+
+    mockSyncPlay.enabled = true;
+    try {
+      await remoteSeek(600_000_000);
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+
+    expect(mockSyncPlay.requestSeek).not.toHaveBeenCalled();
+  });
+
+  test("in a SyncPlay group, a film still passes a remote Seek on", async () => {
+    await mount();
+    await open("item-1");
+
+    mockSyncPlay.enabled = true;
+    try {
+      await remoteSeek(600_000_000);
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+
+    expect(mockSyncPlay.requestSeek).toHaveBeenCalledWith(600_000_000);
   });
 
   // Other devices offer a seek bar on a session the server says can seek,

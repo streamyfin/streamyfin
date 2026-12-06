@@ -391,7 +391,8 @@ export default function DirectPlayerPage() {
 
     const ticks = initialPlaybackTicksRef.current;
 
-    if (ticks > 0) {
+    // A channel opens at its live edge, whatever position its route carries.
+    if (ticks > 0 && !isLiveTvItem(item)) {
       videoRef.current.seekTo(ticksToSeconds(ticks));
     }
   }, [tracksReady]);
