@@ -101,7 +101,7 @@ To access the Streamyfin beta, you need to subscribe to the Member tier (or high
 
 ## 🙌 Contributing
 
-Read the [contribution guide](./CONTRIBUTING.md) for how to report issues, discuss changes, and submit a pull request.
+We welcome contributions that help improve Streamyfin, whether that's a bug fix, a new feature, or a better bug report. For major changes or new features, open an issue or chat with us on [Discord](https://discord.streamyfin.app) first so we can talk through the idea before you write the code. See the [contribution guide](./CONTRIBUTING.md) to get set up and open a pull request.
 
 ## 🌍 Translations
 
