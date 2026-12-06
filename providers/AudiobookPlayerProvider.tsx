@@ -2012,7 +2012,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         loadedCountRef.current = queue.length;
         liveRef.current = true;
         playingRef.current = playing;
-        pausedAtRef.current = playing ? null : Date.now();
+        // Paused before the app came back: from the last save at the latest,
+        // so Play still asks the server after a long pause. Unknown: it asks.
+        pausedAtRef.current = playing
+          ? null
+          : (getLocalProgress(account, book.id)?.updatedAt ?? null);
         setState((prev) => ({
           ...prev,
           isLive: true,

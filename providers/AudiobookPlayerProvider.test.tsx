@@ -1289,6 +1289,55 @@ describe("after a restart", () => {
       expect(player.isLive).toBe(false);
     });
 
+    // Reported on #2532 by CodeRabbit: the join dated the pause from the
+    // moment the app came back, so Play skipped asking the server.
+    test.each([
+      ["half an hour ago", 30, ["add(p3)", "seekTo(900)", "play"], 1],
+      ["a moment ago", 0, ["play"], 0],
+    ])(
+      "a book paused in it %s, Play asks the server as for a pause here",
+      async (_label, minutesAgo, expected, asks) => {
+        const ITEMS = /^https:\/\/jellyfin\.example\.com\/Items\?/;
+        mockNative.queue = inPlayer(["p1", "p2"]);
+        mockNative.active = { index: 1, position: 120, state: "paused" };
+        setLocalProgress("server:user", {
+          bookId: book.id,
+          partIndex: 1,
+          partPosition: 120,
+          updatedAt: Date.now() - minutesAgo * 60_000,
+        });
+        // Another device went on to p3 ten minutes ago.
+        api.mock.onGet(ITEMS).reply(200, {
+          Items: book.parts.map((item) =>
+            item.Id === "p3"
+              ? {
+                  ...item,
+                  UserData: {
+                    PlaybackPositionTicks: ticks(900),
+                    LastPlayedDate: new Date(
+                      Date.now() - 10 * 60_000,
+                    ).toISOString(),
+                  },
+                }
+              : item,
+          ),
+        });
+        await mount();
+        expect(player.isLive).toBe(true);
+        mockNative.calls = [];
+        api.mock.resetHistory();
+
+        await run((p) => p.play());
+
+        const asked = (api.mock.history.get ?? []).filter((request) =>
+          ITEMS.test(request.url ?? ""),
+        );
+        expect(asked).toHaveLength(asks);
+        expect(mockNative.calls).toEqual(expect.arrayContaining(expected));
+        if (!asks) expect(mockNative.calls).not.toContain("add(p3)");
+      },
+    );
+
     test("another book in the player leaves this one paused", async () => {
       mockNative.queue = inPlayer(["x1", "x2"], "other");
 
