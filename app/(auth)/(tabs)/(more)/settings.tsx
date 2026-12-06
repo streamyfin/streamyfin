@@ -82,42 +82,42 @@ function SettingsMobile() {
         <View className='mb-4'>
           <ListGroup title={t("home.settings.categories.title")}>
             <ListItem
-              onPress={() => router.push("/settings/playback/page")}
+              onPress={() => router.push("/settings/playback")}
               showArrow
               title={t("home.settings.pages.playback")}
             />
             <ListItem
-              onPress={() => router.push("/settings/gestures/page")}
+              onPress={() => router.push("/settings/gestures")}
               showArrow
               title={t("home.settings.pages.gestures")}
             />
             <ListItem
-              onPress={() => router.push("/settings/quality/page")}
+              onPress={() => router.push("/settings/quality")}
               showArrow
               title={t("home.settings.quality.title")}
             />
             <ListItem
-              onPress={() => router.push("/settings/audio-subtitles/page")}
+              onPress={() => router.push("/settings/audio-subtitles")}
               showArrow
               title={t("home.settings.audio_subtitles.title")}
             />
             <ListItem
-              onPress={() => router.push("/settings/segment-skip/page")}
+              onPress={() => router.push("/settings/segment-skip")}
               showArrow
               title={t("home.settings.pages.segment_skip")}
             />
             <ListItem
-              onPress={() => router.push("/settings/music/page")}
+              onPress={() => router.push("/settings/music")}
               showArrow
               title={t("home.settings.music.title")}
             />
             <ListItem
-              onPress={() => router.push("/settings/home/page")}
+              onPress={() => router.push("/settings/home")}
               showArrow
               title={t("home.settings.pages.home")}
             />
             <ListItem
-              onPress={() => router.push("/settings/interface/page")}
+              onPress={() => router.push("/settings/interface")}
               showArrow
               title={t("home.settings.pages.interface")}
             />
@@ -132,38 +132,38 @@ function SettingsMobile() {
             {/* The Live Activity is all it holds, and only an iPhone has one. */}
             {rowsOf("downloads", platformFamilyOf(Platform)).length > 0 && (
               <ListItem
-                onPress={() => router.push("/settings/downloads/page")}
+                onPress={() => router.push("/settings/downloads")}
                 showArrow
                 title={t("home.settings.pages.downloads")}
               />
             )}
             <ListItem
-              onPress={() => router.push("/settings/network/page")}
+              onPress={() => router.push("/settings/network")}
               showArrow
               title={t("home.settings.network.title")}
             />
             <ListItem
-              onPress={() => router.push("/settings/integrations/page")}
+              onPress={() => router.push("/settings/integrations")}
               showArrow
               title={t("home.settings.pages.integrations")}
             />
             <ListItem
-              onPress={() => router.push("/settings/video-player/page")}
+              onPress={() => router.push("/settings/video-player")}
               showArrow
               title={t("home.settings.video_player.title")}
             />
             <ListItem
-              onPress={() => router.push("/settings/storage/page")}
+              onPress={() => router.push("/settings/storage")}
               showArrow
               title={t("home.settings.pages.storage")}
             />
             <ListItem
-              onPress={() => router.push("/settings/logs/page")}
+              onPress={() => router.push("/settings/logs")}
               showArrow
               title={t("home.settings.pages.logs")}
             />
             <ListItem
-              onPress={() => router.push("/settings/about/page")}
+              onPress={() => router.push("/settings/about")}
               showArrow
               title={t("home.settings.pages.about")}
             />

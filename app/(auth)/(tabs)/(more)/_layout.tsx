@@ -93,7 +93,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/playback/page'
+        name='settings/playback/index'
         options={{
           title: t("home.settings.pages.playback"),
           headerShown: !Platform.isTV,
@@ -103,7 +103,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/gestures/page'
+        name='settings/gestures/index'
         options={{
           title: t("home.settings.pages.gestures"),
           headerShown: !Platform.isTV,
@@ -113,7 +113,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/quality/page'
+        name='settings/quality/index'
         options={{
           title: t("home.settings.quality.title"),
           headerShown: !Platform.isTV,
@@ -123,7 +123,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/audio-subtitles/page'
+        name='settings/audio-subtitles/index'
         options={{
           title: t("home.settings.audio_subtitles.title"),
           headerShown: !Platform.isTV,
@@ -133,7 +133,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/segment-skip/page'
+        name='settings/segment-skip/index'
         options={{
           title: t("home.settings.other.segment_skip_settings"),
           headerShown: !Platform.isTV,
@@ -143,7 +143,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/home/page'
+        name='settings/home/index'
         options={{
           title: t("home.settings.pages.home"),
           headerShown: !Platform.isTV,
@@ -153,7 +153,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/interface/page'
+        name='settings/interface/index'
         options={{
           title: t("home.settings.pages.interface"),
           headerShown: !Platform.isTV,
@@ -163,7 +163,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/downloads/page'
+        name='settings/downloads/index'
         options={{
           title: t("home.settings.pages.downloads"),
           headerShown: !Platform.isTV,
@@ -173,7 +173,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/music/page'
+        name='settings/music/index'
         options={{
           title: t("home.settings.music.title"),
           headerShown: !Platform.isTV,
@@ -183,7 +183,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/video-player/page'
+        name='settings/video-player/index'
         options={{
           title: t("home.settings.video_player.title"),
           headerShown: !Platform.isTV,
@@ -193,7 +193,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/integrations/page'
+        name='settings/integrations/index'
         options={{
           title: t("home.settings.pages.integrations"),
           headerShown: !Platform.isTV,
@@ -203,7 +203,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/storage/page'
+        name='settings/storage/index'
         options={{
           title: t("home.settings.pages.storage"),
           headerShown: !Platform.isTV,
@@ -213,7 +213,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/logs/page'
+        name='settings/logs/index'
         options={{
           title: t("home.settings.pages.logs"),
           headerShown: !Platform.isTV,
@@ -223,7 +223,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/logs/viewer/page'
+        name='settings/logs/viewer/index'
         options={{
           title: t("home.settings.logs.logs_title"),
           headerShown: !Platform.isTV,
@@ -233,7 +233,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/about/page'
+        name='settings/about/index'
         options={{
           title: t("home.settings.pages.about"),
           headerShown: !Platform.isTV,
@@ -243,7 +243,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/network/page'
+        name='settings/network/index'
         options={{
           title: t("home.settings.network.title"),
           headerShown: !Platform.isTV,
@@ -253,7 +253,7 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/notifications/page'
+        name='settings/notifications/index'
         options={{
           title: t("home.settings.notifications.title"),
           headerShown: !Platform.isTV,

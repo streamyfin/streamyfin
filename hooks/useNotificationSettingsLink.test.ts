@@ -35,7 +35,7 @@ describe("the link from the iOS Settings", () => {
 
     await renderHook(() => useNotificationSettingsLink());
 
-    expect(mockPush).toHaveBeenCalledWith("/settings/notifications/page");
+    expect(mockPush).toHaveBeenCalledWith("/settings/notifications");
   });
 
   test("opens it when tapped while the app runs", async () => {

@@ -434,13 +434,13 @@ it("keeps the mention inside its row", async () => {
 describe("rows without a setting", () => {
   it("opens its screen from a link row, and says what it holds", async () => {
     await render(
-      <LinkRow id='logs' title='Logs' value='12' href='/settings/logs/page' />,
+      <LinkRow id='logs' title='Logs' value='12' href='/settings/logs' />,
     );
     const link = screen.getByRole("button", { name: "Logs" });
 
     await fireEvent.press(link);
 
-    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/page");
+    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs");
     expect(link.props.accessibilityValue).toEqual({ text: "12" });
   });
 

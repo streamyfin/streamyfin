@@ -48,14 +48,14 @@ describe("Settings, Log in on TV", () => {
 // Until the settings home is drawn from the layout, it leads to each page.
 describe("Settings, the pages", () => {
   it.each([
-    ["home.settings.pages.home", "/settings/home/page"],
-    ["home.settings.pages.interface", "/settings/interface/page"],
-    ["home.settings.pages.downloads", "/settings/downloads/page"],
-    ["home.settings.network.title", "/settings/network/page"],
-    ["home.settings.pages.integrations", "/settings/integrations/page"],
-    ["home.settings.pages.storage", "/settings/storage/page"],
-    ["home.settings.pages.logs", "/settings/logs/page"],
-    ["home.settings.pages.about", "/settings/about/page"],
+    ["home.settings.pages.home", "/settings/home"],
+    ["home.settings.pages.interface", "/settings/interface"],
+    ["home.settings.pages.downloads", "/settings/downloads"],
+    ["home.settings.network.title", "/settings/network"],
+    ["home.settings.pages.integrations", "/settings/integrations"],
+    ["home.settings.pages.storage", "/settings/storage"],
+    ["home.settings.pages.logs", "/settings/logs"],
+    ["home.settings.pages.about", "/settings/about"],
   ])("leads to %s", async (title, route) => {
     await render(<Settings />);
 
