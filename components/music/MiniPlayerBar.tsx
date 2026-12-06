@@ -252,6 +252,14 @@ export const MiniPlayerBar: React.FC = () => {
               onPress={handleNext}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               style={styles.controlButton}
+              accessibilityRole='button'
+              accessibilityLabel={
+                book
+                  ? t("audiobooks.skip_back_seconds", {
+                      seconds: skipBackSeconds,
+                    })
+                  : t("music.next_track")
+              }
             >
               {book ? (
                 <MaterialCommunityIcons

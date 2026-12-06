@@ -1327,6 +1327,7 @@
     "queue_empty": "Queue is empty",
     "playing_from_queue": "Playing from queue",
     "up_next": "Up next",
+    "next_track": "Next track",
     "now_playing": "Now playing",
     "missing_library_id": "Missing music library id.",
     "tabs": {
