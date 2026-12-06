@@ -61,4 +61,23 @@ class BackgroundPausePolicyTest {
     fun expandingThePictureInPictureWindowPlaysOn() = assertFalse(
         shouldPauseOnPictureInPictureEnd(inPictureInPicture = false, activityStopped = false, dismissing = false)
     )
+
+    private fun recover(intendedPlay: Boolean, enginePaused: Boolean) =
+        shouldPlayAfterResumeRecovery(intendedPlay, enginePaused)
+
+    // The autoplay set the intent to play, then the pause held through startup paused the engine:
+    // waking the screen must not play the video the user paused.
+    @Test
+    fun aPauseHeldThroughStartupStaysPausedAfterRecovery() =
+        assertFalse(recover(intendedPlay = true, enginePaused = true))
+
+    @Test
+    fun playbackPlaysOnAfterRecovery() = assertTrue(recover(intendedPlay = true, enginePaused = false))
+
+    // A pause the engine has not reported yet counts all the same.
+    @Test
+    fun aPauseStaysPausedAfterRecovery() {
+        assertFalse(recover(intendedPlay = false, enginePaused = true))
+        assertFalse(recover(intendedPlay = false, enginePaused = false))
+    }
 }

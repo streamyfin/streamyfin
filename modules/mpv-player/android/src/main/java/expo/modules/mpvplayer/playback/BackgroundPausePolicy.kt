@@ -28,3 +28,12 @@ internal fun shouldPauseOnPictureInPictureEnd(
     activityStopped: Boolean,
     dismissing: Boolean,
 ): Boolean = !inPictureInPicture && activityStopped && !dismissing
+
+/**
+ * Whether the resume recovery plays the video on. The player's intent alone can be stale: a
+ * pause held through startup reaches the engine after the autoplay set that intent to play.
+ */
+internal fun shouldPlayAfterResumeRecovery(
+    intendedPlay: Boolean,
+    enginePaused: Boolean,
+): Boolean = intendedPlay && !enginePaused

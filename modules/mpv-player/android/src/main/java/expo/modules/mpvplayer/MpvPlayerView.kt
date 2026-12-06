@@ -2,6 +2,7 @@ package expo.modules.mpvplayer
 
 import expo.modules.mpvplayer.playback.shouldPauseOnPictureInPictureEnd
 import expo.modules.mpvplayer.playback.shouldPauseOnActivityStop
+import expo.modules.mpvplayer.playback.shouldPlayAfterResumeRecovery
 import android.os.PowerManager
 import android.app.Activity
 import android.app.Application
@@ -71,6 +72,10 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     private var cachedPosition: Double = 0.0
     private var cachedDuration: Double = 0.0
     private var intendedPlayState: Boolean = false
+    // What the resume recovery follows: a pause held through startup reaches mpv after the
+    // autoplay set intendedPlayState to play (see MpvStartupPause).
+    private val playsOnAfterRecovery: Boolean
+        get() = shouldPlayAfterResumeRecovery(intendedPlayState, renderer?.isPausedState == true)
     private var surfaceReady: Boolean = false
     private var pendingConfig: VideoLoadConfig? = null
     private var rendererStarted: Boolean = false
@@ -707,15 +712,16 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         // audio can keep playing while the video track is dead (vid=no).
         val surface = surfaceView.holder.surface?.takeIf { it.isValid }
         val videoBroken = renderer?.isVideoOutputBroken() ?: false
-        if (intendedPlayState && !videoBroken) {
+        val playing = playsOnAfterRecovery
+        if (playing && !videoBroken) {
             Log.i(TAG, "[Recover] onResume recovery — playing and pipeline healthy, skipping")
             return
         }
         Log.i(
             TAG,
-            "[Recover] onResume recovery — paused=${!intendedPlayState}, videoBroken=$videoBroken, surfaceValid=${surface != null}"
+            "[Recover] onResume recovery — paused=${!playing}, videoBroken=$videoBroken, surfaceValid=${surface != null}"
         )
-        renderer?.playbackResumeIntent = intendedPlayState
+        renderer?.playbackResumeIntent = playing
         renderer?.recoverVideoOutput(surface)
     }
 
@@ -747,7 +753,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
                 }
                 Log.i(
                     TAG,
-                    "[Recover] onActivityResumed — host resumed, hasMedia=${currentUrl != null}, pip=${pipController?.isPictureInPictureActive()}, paused=${!intendedPlayState}"
+                    "[Recover] onActivityResumed — host resumed, hasMedia=${currentUrl != null}, pip=${pipController?.isPictureInPictureActive()}, paused=${!playsOnAfterRecovery}"
                 )
                 // Only recover when there's loaded media and we're not in PiP.
                 // Playing-but-broken is filtered inside runResumeRecovery via
