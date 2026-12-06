@@ -1,4 +1,7 @@
-import { AUDIOBOOK_SERVER_AHEAD_MARGIN_MS } from "@/constants/Audiobooks";
+import {
+  AUDIOBOOK_SERVER_AHEAD_MARGIN_MS,
+  AUDIOBOOK_SERVER_FURTHER_MARGIN_SECONDS,
+} from "@/constants/Audiobooks";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import {
   bookDuration,
@@ -20,6 +23,8 @@ export interface LocalBookProgress {
    * Holds the id of the part the position is in.
    */
   pendingSyncItemId?: string | null;
+  /** The place the server last heard from this device, null when none. */
+  told?: { partIndex: number; partPosition: number } | null;
 }
 
 export interface ResumePoint {
@@ -108,14 +113,38 @@ export const serverResumePoint = (book: Audiobook): ResumePoint => {
   return { partIndex: lastIndex, partPosition: 0, finished: false, at: lastAt };
 };
 
+const positionOf = (book: Audiobook, point: ResumePoint) =>
+  point.finished
+    ? bookDuration(book)
+    : toBookPosition(book, point.partIndex, point.partPosition);
+
 /**
  * Whether the server's point is another device's, written after this device
  * saved its own: its own report lands a moment after the save, so the server
- * has to be ahead by more than that.
+ * has to be ahead by more than that. Jellyfin 10.11 dates a part only when
+ * its playback starts, so another device listening on in a part it started
+ * earlier also counts once the server's point is clearly elsewhere than where
+ * this device last told it, unless this device has a position the server has
+ * not heard yet.
  */
-export const isServerAhead = (server: ResumePoint, local: LocalBookProgress) =>
-  server.at !== null &&
-  server.at > local.updatedAt + AUDIOBOOK_SERVER_AHEAD_MARGIN_MS;
+export const isServerAhead = (
+  book: Audiobook,
+  server: ResumePoint,
+  local: LocalBookProgress,
+) => {
+  if (
+    server.at !== null &&
+    server.at > local.updatedAt + AUDIOBOOK_SERVER_AHEAD_MARGIN_MS
+  ) {
+    return true;
+  }
+  if (!local.told || local.pendingSyncItemId || local.finished) return false;
+  const told = { ...local.told, finished: false, at: null };
+  return (
+    Math.abs(positionOf(book, server) - positionOf(book, told)) >
+    AUDIOBOOK_SERVER_FURTHER_MARGIN_SECONDS
+  );
+};
 
 /**
  * Where to go on: the newer of the server's point and this device's. The
@@ -128,7 +157,7 @@ export const resolveResumePoint = (
 ): ResumePoint => {
   const server = serverResumePoint(book);
   if (!local || local.bookId !== book.id) return server;
-  if (isServerAhead(server, local)) return server;
+  if (isServerAhead(book, server, local)) return server;
   const lastPart = Math.max(book.parts.length - 1, 0);
   return {
     partIndex: Math.min(Math.max(local.partIndex, 0), lastPart),

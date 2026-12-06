@@ -869,6 +869,22 @@ describe("resuming where another device listened", () => {
     expect(position).toBe(200);
   });
 
+  // Reported on #2532 by CodeRabbit: Jellyfin 10.11 dates a part when its
+  // playback starts only.
+  test("another device listening on in a part it started earlier wins", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await run((p) => p.pause());
+    serverHas("p1", 1800, -10 * 60_000);
+    mockNative.calls = [];
+
+    await run((p) => p.play());
+
+    expect(mockNative.calls).toEqual(
+      expect.arrayContaining(["add(p1)", "seekTo(1800)", "play"]),
+    );
+  });
+
   // Reported on #2532 by CodeRabbit: a local write that is not listening
   // made this device's old place look newer than another device's.
   describe("paused here half an hour ago, another device listened since", () => {

@@ -84,6 +84,16 @@ export const AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS = 5_000;
 export const AUDIOBOOK_SERVER_AHEAD_MARGIN_MS = 60_000;
 
 /**
+ * How far the server's point has to be from where this device last told it
+ * to count as another device's when its date cannot tell (Jellyfin 10.11
+ * dates a part only when its playback starts), in seconds. Past the server's
+ * own rounding: under 5 minutes into a part it keeps no position
+ * (MinAudiobookResume), within the last 5 it counts the part played and its
+ * point moves on to the next one (MaxAudiobookResume).
+ */
+export const AUDIOBOOK_SERVER_FURTHER_MARGIN_SECONDS = 6 * 60;
+
+/**
  * How long resuming a paused book waits for the server's point before it goes
  * on from this device's, in ms.
  */

@@ -530,6 +530,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         partPosition: partPositionRef.current,
         updatedAt: Date.now(),
         finished: options.finished ?? finishedRef.current,
+        told: previous?.told ?? null,
         // What the server has not heard yet: the latest position is all it
         // needs once it can be told. Online, only while still in that part: the
         // position written here is another part's once playback moved on, and
@@ -549,11 +550,27 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
   // --------------------------------------------------------------- reporting
 
+  /** Keeps the place the server last heard from this device, for resume. */
+  const noteTold = useCallback(
+    (bookId: string, partIndex: number, partPosition: number) => {
+      const account = accountRef.current;
+      const saved = getLocalProgress(account, bookId);
+      if (saved) {
+        setLocalProgress(account, {
+          ...saved,
+          told: { partIndex, partPosition },
+        });
+      }
+    },
+    [],
+  );
+
   const reportStart = useCallback(
     async (partIndex: number, positionSeconds: number, paused: boolean) => {
       const api = apiRef.current;
-      const part = bookRef.current?.parts[partIndex];
-      if (!api || !part?.Id || offlineRef.current) return;
+      const book = bookRef.current;
+      const part = book?.parts[partIndex];
+      if (!api || !book || !part?.Id || offlineRef.current) return;
       const session = sessionsRef.current[part.Id];
       lastReportAtRef.current = Date.now();
       try {
@@ -568,41 +585,50 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
             PlayMethod: session?.method ?? "DirectStream",
           },
         });
+        noteTold(book.id, partIndex, positionSeconds);
       } catch {
         // A report the server missed: the next one carries the position.
       }
     },
-    [],
+    [noteTold],
   );
 
-  const reportProgress = useCallback(async (paused: boolean) => {
-    const api = apiRef.current;
-    const part = bookRef.current?.parts[partIndexRef.current];
-    if (!api || !part?.Id || offlineRef.current) return;
-    const session = sessionsRef.current[part.Id];
-    lastReportAtRef.current = Date.now();
-    try {
-      await getSessionApi(api).reportPlaybackProgress({
-        playbackProgressInfo: {
-          ItemId: part.Id,
-          PlaySessionId: session?.sessionId ?? undefined,
-          PositionTicks: secondsToTicksExact(partPositionRef.current),
-          CanSeek: true,
-          IsPaused: paused,
-          IsMuted: false,
-          PlayMethod: session?.method ?? "DirectStream",
-        },
-      });
-    } catch {
-      // As above.
-    }
-  }, []);
+  const reportProgress = useCallback(
+    async (paused: boolean) => {
+      const api = apiRef.current;
+      const book = bookRef.current;
+      const partIndex = partIndexRef.current;
+      const partPosition = partPositionRef.current;
+      const part = book?.parts[partIndex];
+      if (!api || !book || !part?.Id || offlineRef.current) return;
+      const session = sessionsRef.current[part.Id];
+      lastReportAtRef.current = Date.now();
+      try {
+        await getSessionApi(api).reportPlaybackProgress({
+          playbackProgressInfo: {
+            ItemId: part.Id,
+            PlaySessionId: session?.sessionId ?? undefined,
+            PositionTicks: secondsToTicksExact(partPosition),
+            CanSeek: true,
+            IsPaused: paused,
+            IsMuted: false,
+            PlayMethod: session?.method ?? "DirectStream",
+          },
+        });
+        noteTold(book.id, partIndex, partPosition);
+      } catch {
+        // As above.
+      }
+    },
+    [noteTold],
+  );
 
   const reportStop = useCallback(
     async (partIndex: number, positionSeconds: number) => {
       const api = apiRef.current;
-      const part = bookRef.current?.parts[partIndex];
-      if (!api || !part?.Id || offlineRef.current) return;
+      const book = bookRef.current;
+      const part = book?.parts[partIndex];
+      if (!api || !book || !part?.Id || offlineRef.current) return;
       const session = sessionsRef.current[part.Id];
       try {
         await getSessionApi(api).reportPlaybackStopped({
@@ -612,11 +638,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
             PositionTicks: secondsToTicksExact(positionSeconds),
           },
         });
+        noteTold(book.id, partIndex, positionSeconds);
       } catch {
         // The device copy keeps the position.
       }
     },
-    [],
+    [noteTold],
   );
 
   // ------------------------------------------------------------ native player
@@ -811,9 +838,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     clearTimeout(timer);
     if (!fresh) return null;
     const point = serverResumePoint(fresh);
-    // A seek made while the server was asked is newer than its answer.
-    const now = getLocalProgress(account, book.id) ?? local;
-    return isServerAhead(point, now) ? { book: fresh, point } : null;
+    // A move made here while the server was asked is newer than its answer.
+    if (getLocalProgress(account, book.id)?.updatedAt !== local.updatedAt) {
+      return null;
+    }
+    return isServerAhead(fresh, point, local) ? { book: fresh, point } : null;
   }, []);
 
   /** Queues the parts after `fromIndex` behind it, one network round trip each. */
@@ -1932,7 +1961,14 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           }
           const now = getLocalProgress(account, entry.bookId);
           if (now?.updatedAt === entry.updatedAt) {
-            setLocalProgress(account, { ...now, pendingSyncItemId: null });
+            setLocalProgress(account, {
+              ...now,
+              pendingSyncItemId: null,
+              told: {
+                partIndex: entry.partIndex,
+                partPosition: entry.partPosition,
+              },
+            });
             break;
           }
           entry = now;

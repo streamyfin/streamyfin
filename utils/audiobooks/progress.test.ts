@@ -130,6 +130,63 @@ describe("the newer of the device and the server", () => {
     expect(point).toMatchObject({ partIndex: 1, partPosition: 640 });
   });
 
+  // Reported on #2532 by CodeRabbit: Jellyfin 10.11 dates a part when its
+  // playback starts only, so another device listening on in a part it started
+  // before this device's save looked older than that save.
+  describe("on a server that dates a part only when it starts (10.11)", () => {
+    // Saved after the other device's start, and told to the server.
+    const saved = {
+      bookId: book.id,
+      partIndex: 1,
+      partPosition: 300,
+      updatedAt: Date.parse("2026-11-02T10:30:00Z"),
+      told: { partIndex: 1, partPosition: 300 },
+    };
+    const further = (seconds: number) =>
+      threeParts(
+        {},
+        {
+          PlaybackPositionTicks: ticks(300 + seconds),
+          LastPlayedDate: "2026-11-02T10:00:00Z",
+        },
+      );
+
+    test("a place moved past the server's own rounding wins", () => {
+      expect(resolveResumePoint(further(30 * 60), saved)).toMatchObject({
+        partIndex: 1,
+        partPosition: 300 + 30 * 60,
+      });
+    });
+
+    test.each([
+      ["a few minutes further", further(4 * 60), saved],
+      [
+        "further, with a position saved offline",
+        further(30 * 60),
+        { ...saved, pendingSyncItemId: "p2" },
+      ],
+      // A chapter picked here after a restart: the server still has where
+      // this device left it.
+      [
+        "where this device told it",
+        further(0),
+        {
+          ...saved,
+          partPosition: 3000,
+          told: { partIndex: 1, partPosition: 300 },
+        },
+      ],
+    ])(
+      "this device's place wins when the server is %s",
+      (_l, server, local) => {
+        expect(resolveResumePoint(server, local)).toMatchObject({
+          partIndex: local.partIndex,
+          partPosition: local.partPosition,
+        });
+      },
+    );
+  });
+
   test("a device position for a part the book no longer has is clamped", () => {
     const point = resolveResumePoint(threeParts(), {
       bookId: "p1",
