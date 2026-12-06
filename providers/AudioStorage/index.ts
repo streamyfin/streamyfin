@@ -70,6 +70,12 @@ const downloadingItems = new Set<string>();
 // Track permanent downloads separately for UI indicator
 const permanentDownloadingItems = new Set<string>();
 
+// Starts waiting for their task id from native, by item; settles either way.
+const pendingStarts = new Map<string, Promise<void>>();
+
+// User downloads under way, by item, until their download has started.
+const permanentRequests = new Map<string, Promise<void>>();
+
 // Cached index (loaded from storage on init)
 let storageIndex: AudioStorageIndex | null = null;
 
@@ -530,10 +536,26 @@ export function isCached(itemId: string | undefined): boolean {
  * @param url - Stream URL to download from
  * @param options - Download options (permanent: true for user downloads, false for cache)
  */
-export async function downloadTrack(
+export function downloadTrack(
   itemId: string,
   url: string,
   options: DownloadOptions = { permanent: false },
+): Promise<void> {
+  if (!options.permanent) return startTrackDownload(itemId, url, options);
+  // A second user download of the item joins the first.
+  const running = permanentRequests.get(itemId);
+  if (running) return running;
+  const request = startTrackDownload(itemId, url, options).finally(() => {
+    permanentRequests.delete(itemId);
+  });
+  permanentRequests.set(itemId, request);
+  return request;
+}
+
+async function startTrackDownload(
+  itemId: string,
+  url: string,
+  options: DownloadOptions,
 ): Promise<void> {
   const { permanent, kind = "song" } = options;
 
@@ -541,6 +563,8 @@ export async function downloadTrack(
   // look-ahead cache is fetching: that download would end in the cache only.
   if (isDownloading(itemId)) {
     if (!permanent || isPermanentDownloading(itemId)) return;
+    // Its task id comes with the native answer: a cancel before finds none.
+    await pendingStarts.get(itemId);
     cancelDownload(itemId);
   }
 
@@ -591,18 +615,28 @@ export async function downloadTrack(
     if (permanent) {
       permanentDownloadingItems.add(itemId);
     }
-    const taskId = await BackgroundDownloader.startDownload(
+    const start = BackgroundDownloader.startDownload(
       url,
       destinationPath,
       undefined,
       options.headers,
     );
+    pendingStarts.set(
+      itemId,
+      start.then(
+        () => {},
+        () => {},
+      ),
+    );
+    const taskId = await start;
+    pendingStarts.delete(itemId);
     activeDownloads.set(taskId, { itemId, permanent, kind });
     console.log(
       `[AudioStorage] Download started with taskId=${taskId}, tracking ${activeDownloads.size} downloads`,
     );
   } catch (error) {
     console.error(`[AudioStorage] Failed to start download:`, error);
+    pendingStarts.delete(itemId);
     downloadingItems.delete(itemId);
     permanentDownloadingItems.delete(itemId);
   }

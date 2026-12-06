@@ -136,6 +136,32 @@ describe("downloading a track the cache is fetching", () => {
     expect(isPermanentDownloading("cached-then-kept")).toBe(true);
   });
 
+  // Reported on #2532 by CodeRabbit: with the cache's start still waiting for
+  // its task id, the cancel found nothing and both downloads ran.
+  it("waits for the cache's start to cancel it, and runs one permanent download", async () => {
+    let started = (_taskId: number) => {};
+    mockStartDownload
+      .mockImplementationOnce(
+        () =>
+          new Promise<number>((resolve) => {
+            started = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(42);
+    const url = "https://jellyfin.example/Audio/stream";
+
+    const cache = downloadTrack("cache-starting", url, { permanent: false });
+    await Promise.resolve();
+    const kept = downloadTrack("cache-starting", url, { permanent: true });
+    const keptAgain = downloadTrack("cache-starting", url, { permanent: true });
+    started(41);
+    await Promise.all([cache, kept, keptAgain]);
+
+    expect(mockCancelDownload.mock.calls).toEqual([[41]]);
+    expect(mockStartDownload).toHaveBeenCalledTimes(2);
+    expect(isPermanentDownloading("cache-starting")).toBe(true);
+  });
+
   it("lets a download already permanent run on alone", async () => {
     await destinationOf("kept-twice", "mp3");
     await destinationOf("kept-twice", "mp3");
