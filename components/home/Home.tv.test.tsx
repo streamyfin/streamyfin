@@ -14,10 +14,15 @@ import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
 } from "@/constants/TVSizes";
-import { apiAtom, cacheVersionAtom } from "@/providers/JellyfinProvider";
+import {
+  apiAtom,
+  cacheVersionAtom,
+  userAtom,
+} from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
 import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
 import { Home } from "./Home.tv";
 import { resetHomeInitialFocus } from "./useHomeInitialFocus";
 
@@ -126,7 +131,7 @@ jest.mock("@/hooks/useRemapHiddenLibraries", () => ({
 }));
 
 jest.mock("@/utils/tvDiscovery/sync", () => ({
-  updateTVDiscovery: () => {},
+  updateTVDiscovery: jest.fn(),
 }));
 
 // A plain child of Home: it renders exactly when Home does, which makes it
@@ -254,6 +259,7 @@ describe("Home.tv behaviours", () => {
     mockPush.mockClear();
     tvItemActionModalMock.showItemActions.mockClear();
     jest.mocked(prefetchServerImage).mockClear();
+    jest.mocked(updateTVDiscovery).mockClear();
     stubServer();
     for (const key of Object.keys(mockCardCommits)) {
       delete mockCardCommits[key];
@@ -319,9 +325,9 @@ describe("Home.tv behaviours", () => {
     expect(hasPreferredFocus(screen.toJSON())).toBe(false);
   });
 
-  // The hero's answer can come after the rows'. The rows wait for it: had the
-  // first row taken the focus, the hero would have replaced that row and left
-  // the focus on nothing.
+  // The hero's answer can come after the rows'. The hero skeleton reserves the
+  // slot while pending so the rows wait without jumping, then the hero takes
+  // initial focus once it answers.
   test("the hero takes the initial focus when it answers after the rows", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
     let answerHero!: () => void;
@@ -335,16 +341,210 @@ describe("Home.tv behaviours", () => {
       }),
     );
     await render(<Home />, { wrapper: Wrapper });
-    await screen.findByText("Resume 0");
+    await screen.findByText("LatestMovie 0");
+    expect(screen.getByTestId("tv-hero-carousel-skeleton")).toBeTruthy();
+    expect(screen.queryByText("Resume 0")).toBeNull();
     expect(hasPreferredFocus(screen.toJSON())).toBe(false);
 
     await act(async () => {
       answerHero();
     });
-    await waitFor(() => expect(screen.queryByText("Resume 0")).toBeNull());
-
+    await waitFor(() =>
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+    );
+    expect(screen.queryByText("Resume 0")).toBeNull();
     expect(hasPreferredFocus(screen.toJSON())).toBe(true);
   });
+
+  // With no signed-in user yet, the queries are disabled rather than loading:
+  // nothing is pending and nothing is fetching, so heroLoading is false.
+  // Settling then would lock in "rows" before the hero ever starts, and the
+  // hero that arrives with the user could never take the initial focus.
+  test("initial focus does not settle before the user is ready", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    stubServer();
+    const store = getDefaultStore();
+    store.set(userAtom, null);
+    try {
+      await render(<Home />, { wrapper: Wrapper });
+
+      await act(async () => {
+        store.set(userAtom, { Id: "user-1" });
+      });
+
+      // The hero shows the Resume items.
+      await screen.findByText("Resume 0");
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
+    } finally {
+      await act(async () => {
+        store.set(userAtom, { Id: "user-1" });
+      });
+    }
+
+    // The focused node belongs to the hero (a Resume item), not to the first
+    // row (LatestMovie-0 is the first card once Resume/NextUp are folded
+    // into the hero).
+    type Node = ReturnType<typeof screen.toJSON>;
+    const findPreferred = (node: Node | string): Node | null => {
+      if (!node || typeof node === "string") return null;
+      if (Array.isArray(node)) {
+        for (const child of node) {
+          const found = findPreferred(child);
+          if (found) return found;
+        }
+        return null;
+      }
+      if (node.props?.hasTVPreferredFocus === true) return node;
+      for (const child of node.children ?? []) {
+        const found = findPreferred(child as Node | string);
+        if (found) return found;
+      }
+      return null;
+    };
+    const testIds = (node: Node | string): string[] => {
+      if (!node || typeof node === "string") return [];
+      if (Array.isArray(node)) return node.flatMap(testIds);
+      const own =
+        typeof node.props?.testID === "string" ? [node.props.testID] : [];
+      return [
+        ...own,
+        ...(node.children ?? []).flatMap((c) => testIds(c as Node | string)),
+      ];
+    };
+    const preferred = findPreferred(screen.toJSON());
+    expect(preferred).not.toBeNull();
+    expect(testIds(preferred).join(" ")).toMatch(/\/Items\/Resume-0\//);
+  });
+
+  test("late hero does not steal focus after user focuses a shelf card while loading", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    let answerHero!: () => void;
+    const heroAnswered = new Promise<void>((resolve) => {
+      answerHero = resolve;
+    });
+    stubServer((mock) =>
+      mock.onGet(/fields=Overview/).reply(async () => {
+        await heroAnswered;
+        return [200, { Items: items("Hero", "Movie") }];
+      }),
+    );
+    await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("LatestMovie 0");
+    expect(screen.getByTestId("tv-hero-carousel-skeleton")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent(card("LatestMovie-0"), "focus");
+    });
+
+    await act(async () => {
+      answerHero();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+    );
+    expect(await screen.findByText("Hero 0")).toBeTruthy();
+    expect(hasPreferredFocus(screen.toJSON())).toBe(false);
+  });
+
+  test("hero still renders Resume items when NextUp fails", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    stubServer((mock) => {
+      mock.onGet(/\/Shows\/NextUp.*fields=Overview/).reply(500);
+      mock
+        .onGet(/\/UserItems\/Resume.*fields=Overview/)
+        .reply(200, { Items: items("HeroResume", "Movie") });
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("HeroResume 0")).toBeTruthy();
+    expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
+    expect(screen.queryByText("home.continue_watching")).toBeNull();
+  });
+
+  test("falls back to Resume row and does not clear TV discovery when both hero endpoints fail", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    let failHero!: () => void;
+    const heroFailed = new Promise<void>((resolve) => {
+      failHero = resolve;
+    });
+    stubServer((mock) =>
+      mock.onGet(/fields=Overview/).reply(async () => {
+        await heroFailed;
+        return [500];
+      }),
+    );
+
+    await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("LatestMovie 0");
+    expect(screen.getByTestId("tv-hero-carousel-skeleton")).toBeTruthy();
+
+    await act(async () => {
+      failHero();
+    });
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
+    expect(updateTVDiscovery).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        sections: expect.arrayContaining([
+          expect.objectContaining({ items: [] }),
+        ]),
+      }),
+    );
+  });
+
+  test("falls back to Resume row with initial focus when hero resolves empty", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    let answerHero!: () => void;
+    const heroAnswered = new Promise<void>((resolve) => {
+      answerHero = resolve;
+    });
+    stubServer((mock) =>
+      mock.onGet(/fields=Overview/).reply(async () => {
+        await heroAnswered;
+        return [200, { Items: [] }];
+      }),
+    );
+
+    await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("LatestMovie 0");
+    expect(screen.getByTestId("tv-hero-carousel-skeleton")).toBeTruthy();
+    expect(screen.queryByText("Resume 0")).toBeNull();
+
+    await act(async () => {
+      answerHero();
+    });
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
+    expect(hasPreferredFocus(screen.toJSON())).toBe(true);
+  });
+
+  test.each([false, true])(
+    "custom Home sections are not sliced when hero is shown (mergeNextUpAndContinueWatching=%s)",
+    async (mergeNextUpAndContinueWatching) => {
+      withSettings({
+        showHeroCarousel: true,
+        mergeNextUpAndContinueWatching,
+        home: {
+          sections: [
+            { title: "Custom Section One", items: { limit: 10 } },
+            { title: "Custom Section Two", items: { limit: 10 } },
+          ],
+        },
+      });
+
+      await render(<Home />, { wrapper: Wrapper });
+
+      await waitFor(() =>
+        expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+      );
+      expect(await screen.findByText("Custom Section One")).toBeTruthy();
+      expect(await screen.findByText("Custom Section Two")).toBeTruthy();
+      expect(await screen.findAllByText("CustomItem 0")).toHaveLength(2);
+    },
+  );
 
   test("initial focus (hasTVPreferredFocus) is given to the first poster when hero is hidden", async () => {
     withSettings({ showHeroCarousel: false, showHomeBackdrop: true });

@@ -9,7 +9,7 @@ import {
   getSuggestionApi,
   getUserViewApi,
 } from "@jellyfin/sdk/lib/utils/api";
-import { type QueryFunction, useQuery } from "@tanstack/react-query";
+import { hashKey, type QueryFunction, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,7 +25,10 @@ import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { StreamystatsPromotedWatchlists } from "@/components/home/StreamystatsPromotedWatchlists.tv";
 import { StreamystatsRecommendations } from "@/components/home/StreamystatsRecommendations.tv";
-import { TVHeroCarousel } from "@/components/home/TVHeroCarousel";
+import {
+  TVHeroCarousel,
+  TVHeroCarouselSkeleton,
+} from "@/components/home/TVHeroCarousel";
 import {
   TVHomeBackdrop,
   type TVHomeBackdropRef,
@@ -123,32 +126,44 @@ export const Home = () => {
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
-  const { data: heroItems, isPending: heroPending } = useQuery({
+  const {
+    data: heroItems,
+    isPending: heroPending,
+    isFetching: heroFetching,
+  } = useQuery({
     queryKey: ["home", "heroItems", user?.Id],
     queryFn: async () => {
       if (!api || !user?.Id) return [];
 
       const [resumeResponse, nextUpResponse] = await Promise.all([
-        getLibraryApi(api).getResumeItems({
-          userId: user.Id,
-          enableImageTypes: ["Primary", "Backdrop", "Thumb"],
-          includeItemTypes: ["Movie", "Episode"],
-          fields: ["Overview"],
-          startIndex: 0,
-          limit: 10,
-        }),
-        getShowApi(api).getNextUp({
-          userId: user.Id,
-          startIndex: 0,
-          limit: 10,
-          fields: ["Overview"],
-          enableImageTypes: ["Primary", "Backdrop", "Thumb"],
-          enableResumable: false,
-        }),
+        getLibraryApi(api)
+          .getResumeItems({
+            userId: user.Id,
+            enableImageTypes: ["Primary", "Backdrop", "Thumb"],
+            includeItemTypes: ["Movie", "Episode"],
+            fields: ["Overview"],
+            startIndex: 0,
+            limit: 10,
+          })
+          .catch(() => null),
+        getShowApi(api)
+          .getNextUp({
+            userId: user.Id,
+            startIndex: 0,
+            limit: 10,
+            fields: ["Overview"],
+            enableImageTypes: ["Primary", "Backdrop", "Thumb"],
+            enableResumable: false,
+          })
+          .catch(() => null),
       ]);
 
-      const resumeItems = resumeResponse.data.Items || [];
-      const nextUpItems = nextUpResponse.data.Items || [];
+      if (!resumeResponse && !nextUpResponse) {
+        throw new Error("Failed to load hero items");
+      }
+
+      const resumeItems = resumeResponse?.data.Items || [];
+      const nextUpItems = nextUpResponse?.data.Items || [];
 
       // Combine, sort by recent activity, and dedupe
       const combined = [...resumeItems, ...nextUpItems];
@@ -435,49 +450,84 @@ export const Home = () => {
     return ss;
   }, [api, user?.Id, settings?.home?.sections, t]);
 
-  const sections = settings?.home?.sections ? customSections : defaultSections;
+  const hasCustomSections = Boolean(settings?.home?.sections);
 
-  // Determine if hero should be shown (separate setting from backdrop)
-  // We need this early to calculate which sections will actually be rendered
-  const showHero = useMemo(() => {
-    return heroItems && heroItems.length > 0 && settings.showHeroCarousel;
-  }, [heroItems, settings.showHeroCarousel]);
+  const heroLoading = heroPending && heroFetching;
+  const showHero = Boolean(
+    heroItems && heroItems.length > 0 && settings.showHeroCarousel,
+  );
+  const showHeroSkeleton = Boolean(
+    !showHero && settings.showHeroCarousel && heroLoading,
+  );
+  const heroSlotActive = showHero || showHeroSkeleton;
 
   // One piece of content takes the initial focus: the hero when it has items,
   // the first row otherwise. It is settled once the hero has answered, so the
   // rows do not take it first and lose it to a hero that turns up later (its
-  // refetch), which asked for it again even with the user on the tab bar.
-  const initialFocusOwner = useRef<"hero" | "rows" | null>(null);
+  // refetch), which asked for it again even with the user on the tab bar. If
+  // the user focused a row card while the hero was still loading, neither the
+  // hero nor the first row may steal focus afterward.
+  const userFocusedDuringHeroWaitRef = useRef(false);
+  const initialFocusOwner = useRef<"hero" | "rows" | "none" | null>(null);
+  const canSettleInitialFocus =
+    Boolean(isConnected) &&
+    serverConnected === true &&
+    !e1 &&
+    !l1 &&
+    Boolean(api && user?.Id);
   if (
     initialFocusOwner.current === null &&
-    (!settings.showHeroCarousel || !heroPending)
+    canSettleInitialFocus &&
+    (!settings.showHeroCarousel || !heroLoading)
   ) {
-    initialFocusOwner.current = showHero ? "hero" : "rows";
+    if (userFocusedDuringHeroWaitRef.current) {
+      initialFocusOwner.current = "none";
+    } else {
+      initialFocusOwner.current = showHero ? "hero" : "rows";
+    }
   }
   const heroTakesInitialFocus =
     takesInitialFocus && initialFocusOwner.current === "hero";
   const rowsTakeInitialFocus =
     takesInitialFocus && initialFocusOwner.current === "rows";
 
-  // Get sections that will actually be rendered (accounting for hero slicing)
-  // When hero is shown, skip the first sections since hero already displays that content
-  // - If mergeNextUpAndContinueWatching: skip 1 section (combined Continue & Next Up)
-  // - Otherwise: skip 2 sections (separate Continue Watching + Next Up)
+  // Omit built-in Continue Watching and Next Up rows while the hero slot is
+  // active (loading or populated). Never slice custom sections.
   const renderedSections = useMemo(() => {
-    if (!showHero) return sections;
+    if (hasCustomSections) return customSections;
+    if (!heroSlotActive) return defaultSections;
     const sectionsToSkip = settings.mergeNextUpAndContinueWatching ? 1 : 2;
-    return sections.slice(sectionsToSkip);
-  }, [sections, showHero, settings.mergeNextUpAndContinueWatching]);
+    return defaultSections.slice(sectionsToSkip);
+  }, [
+    hasCustomSections,
+    customSections,
+    defaultSections,
+    heroSlotActive,
+    settings.mergeNextUpAndContinueWatching,
+  ]);
 
   // The backdrop holds the focused item, so a focus move re-renders it and
-  // nothing else here. With the hero shown or the backdrop off, the rows get
-  // no focus handler at all and a focus move does no backdrop work.
-  const isBackdropVisible = Boolean(!showHero && settings.showHomeBackdrop);
+  // nothing else here. With the hero slot active or the backdrop off, steady-
+  // state row focus gets no handler and does no backdrop work. While waiting
+  // for initial hero load, a temporary handler records user navigation so a
+  // late hero does not steal focus.
+  const isBackdropVisible = Boolean(
+    !heroSlotActive && settings.showHomeBackdrop,
+  );
   const backdropRef = useRef<TVHomeBackdropRef>(null);
   const handleItemFocus = useCallback((item: BaseItemDto) => {
     backdropRef.current?.handleItemFocus(item);
   }, []);
-  const onItemFocus = isBackdropVisible ? handleItemFocus : undefined;
+  const handlePendingRowFocus = useCallback(() => {
+    userFocusedDuringHeroWaitRef.current = true;
+  }, []);
+  const onItemFocus = isBackdropVisible
+    ? handleItemFocus
+    : initialFocusOwner.current === null &&
+        takesInitialFocus &&
+        showHeroSkeleton
+      ? handlePendingRowFocus
+      : undefined;
 
   if (!isConnected || serverConnected !== true) {
     let title = "";
@@ -595,23 +645,25 @@ export const Home = () => {
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingTop: showHero ? 0 : insets.top + TOP_PADDING,
+          paddingTop: heroSlotActive ? 0 : insets.top + TOP_PADDING,
           paddingBottom: insets.bottom + 60,
         }}
       >
         {/* Hero Carousel - Apple TV+ style featured content */}
-        {showHero && heroItems && (
+        {showHero && heroItems ? (
           <TVHeroCarousel
             items={heroItems}
             onItemLongPress={showItemActions}
             takesInitialFocus={heroTakesInitialFocus}
           />
-        )}
+        ) : showHeroSkeleton ? (
+          <TVHeroCarouselSkeleton />
+        ) : null}
 
         <View
           style={{
             gap: SECTION_GAP,
-            paddingTop: showHero ? SECTION_GAP : 0,
+            paddingTop: heroSlotActive ? SECTION_GAP : 0,
           }}
         >
           {/* Skip first section (Continue Watching) when hero is shown since hero displays that content */}
@@ -657,11 +709,14 @@ export const Home = () => {
               ) : null;
 
             if (section.type === "InfiniteScrollingCollectionList") {
-              // First section only gets preferred focus if hero is not shown
+              // First section only gets preferred focus when hero slot is inactive
               const isFirstSection =
-                rowsTakeInitialFocus && index === 0 && !showHero;
+                rowsTakeInitialFocus && index === 0 && !heroSlotActive;
               return (
-                <View key={index} style={{ gap: SECTION_GAP }}>
+                <View
+                  key={hashKey(section.queryKey)}
+                  style={{ gap: SECTION_GAP }}
+                >
                   <InfiniteScrollingCollectionList
                     title={section.title}
                     queryKey={section.queryKey}
