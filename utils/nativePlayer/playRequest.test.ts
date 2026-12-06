@@ -37,4 +37,27 @@ describe("toDirectPlayerQuery", () => {
       ),
     ).toBe("11580000000");
   });
+
+  // A subtitle saved on the TV is passed by its file as well as its row: the
+  // row's position shifts when another saved file goes away.
+  test("passes the file of a saved subtitle through", () => {
+    const query = toDirectPlayerQuery({
+      itemId: "a",
+      offline: false,
+      subtitleIndex: -101,
+      subtitlePath: "file:///cache/streamyfin-subtitles/a_de.srt",
+    });
+
+    expect(new URLSearchParams(query).get("subtitlePath")).toBe(
+      "file:///cache/streamyfin-subtitles/a_de.srt",
+    );
+  });
+
+  test("leaves the file out for a request that names none", () => {
+    expect(
+      new URLSearchParams(
+        toDirectPlayerQuery({ itemId: "a", offline: false }),
+      ).has("subtitlePath"),
+    ).toBe(false);
+  });
 });

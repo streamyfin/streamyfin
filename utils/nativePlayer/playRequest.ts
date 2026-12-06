@@ -9,6 +9,12 @@ export interface PlayRequest {
   itemId: string;
   audioIndex?: number;
   subtitleIndex?: number;
+  /**
+   * A subtitle saved on this device picked on the item page: its file, the
+   * one the page showed. Its sidecar index alone points at a position, which
+   * shifts when a saved file goes away.
+   */
+  subtitlePath?: string;
   mediaSourceId?: string;
   /** Missing means the default quality, from the settings. */
   bitrateValue?: BitrateRequest;
@@ -37,5 +43,7 @@ export const toDirectPlayerQuery = (req: PlayRequest): string => {
     playbackPosition: req.playbackPositionTicks?.toString() ?? "",
     offline: req.offline ? "true" : "false",
   });
+  // Only a saved subtitle picked on the item page has one.
+  if (req.subtitlePath) queryParams.set("subtitlePath", req.subtitlePath);
   return queryParams.toString();
 };
