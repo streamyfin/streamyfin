@@ -1,0 +1,62 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const source = (file: string) =>
+  readFileSync(join(__dirname, "../ios", file), "utf8");
+
+// The JS config has said which stream is a channel since the Android fix, and
+// iOS dropped it: a channel opened as a film, with start=0 (a seek the stream
+// cannot do), a bar over the few seconds read so far, skip buttons and the
+// saved speed. This Swift only runs inside the app; the start option itself is
+// checked by tests/native/MPVStartOptionTests.swift.
+describe("iOS player on a Live TV channel", () => {
+  test.each([
+    [
+      "the config record reads it from JS",
+      "NativePlayer/PlayerConfig.swift",
+      /@Field var isLive: Bool = false/,
+    ],
+    [
+      "the JS player's view reads it from its source",
+      "MpvPlayerModule.swift",
+      /config\.isLive = \(source\["isLive"\] as\? Bool\) \?\? false/,
+    ],
+    [
+      "the load config gets it",
+      "NativePlayer/PlayerConfig.swift",
+      /config\.isLive = isLive/,
+    ],
+    [
+      "the engine hands it to the renderer",
+      "PlayerEngine.swift",
+      /isLive: config\.isLive,\s*loadGeneration/,
+    ],
+    [
+      "mpv opens it with no start",
+      "MPVLayerRenderer.swift",
+      /value: mpvStartOption\(startPosition: startPosition, isLive: isLive\)/,
+    ],
+    [
+      "the lock screen shows it as live",
+      "MPVNowPlayingManager.swift",
+      /MPNowPlayingInfoPropertyIsLiveStream: true/,
+    ],
+    [
+      "the picture in picture window drops its skip buttons",
+      "PiPController.swift",
+      /requiresLinearPlayback = live/,
+    ],
+    [
+      "no seek reaches it",
+      "NativePlayer/PlayerViewModel.swift",
+      /func seek\(to target: Double\) \{\s*(\/\/.*\s*)*guard target\.isFinite, !isLive else/,
+    ],
+    [
+      "it plays at 1x, and the engine's and the group's rules still apply",
+      "NativePlayer/PlayerViewModel.swift",
+      /var canChangeSpeed: Bool \{\s*capabilities\.speed && !isSyncPlayActive && !isLive\s*\}/,
+    ],
+  ])("%s", (_why, file, pattern) => {
+    expect(source(file)).toMatch(pattern);
+  });
+});
