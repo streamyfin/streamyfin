@@ -250,7 +250,10 @@ describe("the account", () => {
 
     await fireEvent.press(screen.getByTestId("setting-copy-token"));
 
-    expect(setStringAsync).toHaveBeenCalledWith(TOKEN);
+    expect(setStringAsync).toHaveBeenCalledWith(TOKEN, {
+      // Android 13 and up preview the clipboard and keyboards offer it: not this.
+      android: { isSensitive: true },
+    });
     expect(toast.success).toHaveBeenCalledWith(
       "home.settings.user_info.token_copied",
     );

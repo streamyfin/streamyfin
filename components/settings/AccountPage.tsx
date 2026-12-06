@@ -33,7 +33,11 @@ const AccountInfo = () => {
     if (!requireOptionalNativeModule("ExpoClipboard")) return;
     try {
       const Clipboard: typeof import("expo-clipboard") = require("expo-clipboard");
-      await Clipboard.setStringAsync(token);
+      await Clipboard.setStringAsync(token, {
+        // Android 13 and up would draw it in the clipboard preview, and
+        // keyboards would offer it in their suggestions.
+        android: { isSensitive: true },
+      });
       toast.success(t("home.settings.user_info.token_copied"));
     } catch {
       // The error is not logged: it could quote what it was handed.
