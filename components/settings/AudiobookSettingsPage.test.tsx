@@ -137,4 +137,43 @@ describe("AudiobookSettingsPage", () => {
     ]);
     expect(screen.getByText("0 books")).toBeTruthy();
   });
+
+  // Reported on #2532 by CodeRabbit.
+  const confirmDelete = async () => {
+    const alert = jest.spyOn(Alert, "alert");
+    await fireEvent.press(screen.getByText("Delete downloaded audiobooks"));
+    const buttons = (alert.mock.calls[0]?.[2] ?? []) as AlertButton[];
+    await act(async () => {
+      await buttons
+        .find((button) => button.style === "destructive")
+        ?.onPress?.();
+    });
+  };
+
+  it("deletes nothing for a user it cannot tie to a server", async () => {
+    getDefaultStore().set(userAtom, { Id: "user" });
+    registerDownloadedBook(book("mine"));
+    registerDownloadedBook(book("theirs", "other-server"));
+    await render(<AudiobookSettingsPage />);
+
+    expect(screen.getByText("0 books")).toBeTruthy();
+    await confirmDelete();
+
+    expect(mockDeleteBookDownload).not.toHaveBeenCalled();
+    expect(getDownloadedBooks(null)).toHaveLength(2);
+  });
+
+  it("counts what is left when a deletion fails", async () => {
+    registerDownloadedBook(book("bad"));
+    registerDownloadedBook(book("good"));
+    mockDeleteBookDownload.mockImplementationOnce(async () => {
+      throw new Error("in use");
+    });
+    await render(<AudiobookSettingsPage />);
+
+    await confirmDelete();
+
+    expect(mockDeleteBookDownload).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("1 book")).toBeTruthy();
+  });
 });

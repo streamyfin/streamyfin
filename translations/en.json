@@ -1490,7 +1490,8 @@
       "cache_next_part": "Cache the next part",
       "delete_downloads": "Delete downloaded audiobooks",
       "delete_downloads_confirm": "Delete every downloaded audiobook from this device?",
-      "downloads_deleted": "Downloaded audiobooks deleted"
+      "downloads_deleted": "Downloaded audiobooks deleted",
+      "delete_downloads_failed": "Some downloaded audiobooks could not be deleted"
     }
   },
   "watchlists": {

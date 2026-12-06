@@ -21,6 +21,7 @@ import { type Settings, useSettings } from "@/utils/atoms/settings";
 import { deleteBookDownload } from "@/utils/audiobooks/downloads";
 import { formatRate } from "@/utils/audiobooks/format";
 import { getDownloadedBooks } from "@/utils/audiobooks/storage";
+import { logAndCaptureError } from "@/utils/log";
 
 type NumberSetting =
   | "audiobookSkipBackSeconds"
@@ -38,8 +39,10 @@ export default function AudiobookSettingsPage() {
   const { settings, updateSettings, pluginSettings } = useSettings();
   const user = useAtomValue(userAtom);
   const successHaptic = useHaptic("success");
-  const [downloadedCount, setDownloadedCount] = useState(
-    () => getDownloadedBooks(user?.ServerId).length,
+  // Without a server id every server's books would be this one's.
+  const serverId = user?.ServerId;
+  const [downloadedCount, setDownloadedCount] = useState(() =>
+    serverId ? getDownloadedBooks(serverId).length : 0,
   );
 
   const dropdown = useCallback(
@@ -94,17 +97,32 @@ export default function AudiobookSettingsPage() {
           text: t("common.delete"),
           style: "destructive",
           onPress: async () => {
-            for (const entry of getDownloadedBooks(user?.ServerId)) {
-              await deleteBookDownload(entry.book);
+            if (!serverId) return;
+            let failed = false;
+            for (const entry of getDownloadedBooks(serverId)) {
+              try {
+                await deleteBookDownload(entry.book);
+              } catch (error) {
+                failed = true;
+                logAndCaptureError(
+                  "Deleting an audiobook download failed",
+                  error,
+                );
+              }
             }
-            setDownloadedCount(0);
+            // What is left, failed or downloaded meanwhile, stays counted.
+            setDownloadedCount(getDownloadedBooks(serverId).length);
+            if (failed) {
+              toast.error(t("audiobooks.settings.delete_downloads_failed"));
+              return;
+            }
             successHaptic();
             toast.success(t("audiobooks.settings.downloads_deleted"));
           },
         },
       ],
     );
-  }, [t, user?.ServerId, successHaptic]);
+  }, [t, serverId, successHaptic]);
 
   const rateLabel = useMemo(() => (value: number) => formatRate(value), []);
 
