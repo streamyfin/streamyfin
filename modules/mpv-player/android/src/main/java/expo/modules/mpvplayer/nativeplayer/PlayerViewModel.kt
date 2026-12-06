@@ -1533,6 +1533,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
             showStillWatching = true
             // The media session and its locks follow the play state.
             onPlaybackStateSync?.invoke()
+            // JS too: it holds the inactivity sign-out while a video plays. mpv pauses itself at
+            // the end of a file and says so, ExoPlayer does not.
+            emit?.invoke("onPlaybackStateChange", mapOf("isPaused" to true, "isPlaying" to false))
         } else {
             emit?.invoke("onPlaybackEnded", mapOf("positionSec" to displayPosition))
             onDismissRequested?.invoke("playbackEnded")
