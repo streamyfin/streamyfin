@@ -17,6 +17,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import {
+  AudiobookSleepMenu,
+  AudiobookSpeedMenu,
+} from "@/components/audiobooks/AudiobookPlayerMenus";
+import {
   type AudiobookPlayerTab,
   type AudiobookPlayerTabItem,
   AudiobookPlayerTabs,
@@ -30,10 +34,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { AudioStats } from "@/components/music/AudioStats";
 import { MacAirPlayButton } from "@/components/music/MacAirPlayButton";
-import { PlatformDropdown } from "@/components/PlatformDropdown";
 import {
-  AUDIOBOOK_PLAYBACK_RATES,
-  AUDIOBOOK_SLEEP_TIMER_MINUTES,
   DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
   DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
 } from "@/constants/Audiobooks";
@@ -53,14 +54,9 @@ import {
 import {
   formatBookLength,
   formatClock,
-  formatRate,
   formatTimeLeft,
 } from "@/utils/audiobooks/format";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
-import {
-  SLEEP_TIMER_OFF,
-  sleepTimerForMinutes,
-} from "@/utils/audiobooks/sleepTimer";
 
 const ACCENT = "#a78bfa";
 
@@ -188,61 +184,6 @@ const PlayerView: React.FC<
   const chapterLeft = Math.max(rangeEnd - position, 0) / rate;
   const bookLeft = Math.max(duration - position, 0) / rate;
   const percent = duration > 0 ? Math.round((position / duration) * 100) : 0;
-
-  const speedGroups = useMemo(
-    () => [
-      {
-        options: AUDIOBOOK_PLAYBACK_RATES.map((value) => ({
-          type: "radio" as const,
-          label: formatRate(value),
-          value: String(value),
-          selected: value === rate,
-          onPress: () => player.setRate(value),
-        })),
-      },
-    ],
-    [rate, player.setRate],
-  );
-
-  const sleep = player.sleepTimer;
-  const sleepGroups = useMemo(
-    () => [
-      {
-        options: [
-          {
-            type: "radio" as const,
-            label: t("audiobooks.sleep.off"),
-            value: "off",
-            selected: sleep.mode === "off",
-            onPress: () => player.setSleepTimer(SLEEP_TIMER_OFF),
-          },
-          ...AUDIOBOOK_SLEEP_TIMER_MINUTES.map((minutes) => ({
-            type: "radio" as const,
-            label: t("audiobooks.sleep.minutes", { count: minutes }),
-            value: String(minutes),
-            selected:
-              sleep.mode === "duration" && sleep.totalMs === minutes * 60_000,
-            onPress: () => player.setSleepTimer(sleepTimerForMinutes(minutes)),
-          })),
-          {
-            type: "radio" as const,
-            label: t("audiobooks.sleep.end_of_chapter"),
-            value: "chapter",
-            selected: sleep.mode === "chapter",
-            onPress: () => player.setSleepTimer({ mode: "chapter" }),
-          },
-        ],
-      },
-    ],
-    [sleep, player.setSleepTimer, t],
-  );
-
-  const sleepLabel =
-    sleep.mode === "duration"
-      ? formatClock(sleep.remainingMs / 1000)
-      : sleep.mode === "chapter"
-        ? t("audiobooks.sleep.chapter_short")
-        : t("audiobooks.sleep.title");
 
   const onBookmark = useCallback(() => {
     const bookmark = player.addBookmark();
@@ -405,38 +346,11 @@ const PlayerView: React.FC<
       </View>
 
       <View className='flex-row items-center justify-around mb-10'>
-        <PlatformDropdown
-          title={t("playback_speed.title")}
-          groups={speedGroups}
-          trigger={
-            <View className='items-center px-2 py-1'>
-              <Text className='text-white text-base font-semibold'>
-                {formatRate(rate)}
-              </Text>
-              <Text className='text-neutral-500 text-[11px]'>
-                {t("playback_speed.speed")}
-              </Text>
-            </View>
-          }
-        />
-        <PlatformDropdown
-          title={t("audiobooks.sleep.title")}
-          groups={sleepGroups}
-          trigger={
-            <View className='items-center px-2 py-1'>
-              <MaterialCommunityIcons
-                name={sleep.mode === "off" ? "power-sleep" : "sleep"}
-                size={22}
-                color={sleep.mode === "off" ? "white" : ACCENT}
-              />
-              <Text
-                className='text-[11px]'
-                style={{ color: sleep.mode === "off" ? "#737373" : ACCENT }}
-              >
-                {sleepLabel}
-              </Text>
-            </View>
-          }
+        <AudiobookSpeedMenu rate={rate} onSelect={player.setRate} />
+        <AudiobookSleepMenu
+          timer={player.sleepTimer}
+          onSelect={player.setSleepTimer}
+          accent={ACCENT}
         />
         <TouchableOpacity
           onPress={onBookmark}
