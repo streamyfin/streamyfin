@@ -59,6 +59,8 @@ export interface MediaPreferences {
   cultures: CultureDto[];
   /** The server is new enough to resolve the original-language audio track. */
   supportsOriginalAudioLanguage: boolean;
+  /** The Jellyfin server's version, null until it answered. */
+  serverVersion: string | null;
   /** Every query the audio-language controls depend on has answered. */
   isReady: boolean;
 }
@@ -68,7 +70,7 @@ export interface MediaPreferences {
  * profile: seeds the local copy from the server on mount, and mirrors local
  * edits back.
  *
- * Shared by the mobile settings screens (via MediaProvider) and the TV settings
+ * Shared by the mobile settings pages (one per page, in SettingsPage) and the TV settings
  * screen, which has no provider of its own — without a single owner the two
  * platforms drift, which is exactly how an Apple TV ends up resolving tracks
  * from a preference the phone had already set on the server.
@@ -353,6 +355,7 @@ export function useMediaPreferences(): MediaPreferences {
     user,
     cultures,
     supportsOriginalAudioLanguage: supportsOriginalLanguage,
+    serverVersion: serverInfo?.Version ?? null,
     isReady,
   };
 }

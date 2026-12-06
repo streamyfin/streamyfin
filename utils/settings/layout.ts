@@ -17,6 +17,9 @@ import type {
 } from "./types";
 
 export type KeylessRowId =
+  | "last-measure"
+  | "measure-now"
+  | "subtitle-preview"
   | "custom-headers"
   | "local-network"
   | "server-notifications"
@@ -78,6 +81,21 @@ const phoneOnly = (why: string): ShownOn => ({
 });
 
 export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
+  "last-measure": {
+    titleKey: "home.settings.quality.last_measure",
+    kind: "custom",
+    platforms: EVERYWHERE,
+  },
+  "measure-now": {
+    titleKey: "home.settings.quality.measure_now",
+    kind: "action",
+    platforms: EVERYWHERE,
+  },
+  "subtitle-preview": {
+    titleKey: "home.settings.subtitles.preview_title",
+    kind: "custom",
+    platforms: phoneOnly("No subtitle preview in the TV settings"),
+  },
   "custom-headers": {
     titleKey: "custom_headers.title",
     descriptionKey: "custom_headers.description",
@@ -236,6 +254,8 @@ export const SETTINGS_LAYOUT: {
                 "autoBitrateTtlMinutes",
                 "autoBitrateInNetworkMin",
                 "autoBitrateAdapt",
+                "last-measure",
+                "measure-now",
               ],
             },
             { id: "remote", rows: ["remotePlaybackQuality"] },
@@ -272,6 +292,7 @@ export const SETTINGS_LAYOUT: {
               descriptionKey:
                 "home.settings.subtitles.subtitle_appearance_hint",
               rows: [
+                "subtitle-preview",
                 "subtitleSize",
                 "subtitleMarginY",
                 "subtitleAlignX",
@@ -286,6 +307,7 @@ export const SETTINGS_LAYOUT: {
             {
               id: "opensubtitles",
               titleKey: "home.settings.subtitles.opensubtitles_title",
+              descriptionKey: "home.settings.subtitles.opensubtitles_get_key",
               rows: ["openSubtitlesEnabled", "openSubtitlesApiKey"],
             },
           ],

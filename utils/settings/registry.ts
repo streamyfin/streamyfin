@@ -85,6 +85,18 @@ const SEGMENT_SKIP = selectOf<SegmentSkipMode>()([
   { value: "auto", labelKey: "home.settings.other.segment_skip_auto" },
 ]);
 
+// The inactivity timeout already names these durations: "1 hour", not "60 min".
+const AUTO_BITRATE_TTL_LABELS: Record<
+  (typeof AUTO_BITRATE_TTL_CHOICES)[number],
+  string
+> = {
+  15: "home.settings.security.inactivity_timeout.15_minutes",
+  30: "home.settings.security.inactivity_timeout.30_minutes",
+  60: "home.settings.security.inactivity_timeout.1_hour",
+  240: "home.settings.security.inactivity_timeout.4_hours",
+  1440: "home.settings.security.inactivity_timeout.24_hours",
+};
+
 const SWITCH = { kind: "switch" } as const;
 
 const MPV_ONLY = { kind: "engine", is: "mpv" } as const;
@@ -371,7 +383,10 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: BITRATE_DETECTION_TTL_MS / 60_000,
     control: {
       kind: "select",
-      options: AUTO_BITRATE_TTL_CHOICES.map((value) => ({ value })),
+      options: AUTO_BITRATE_TTL_CHOICES.map((value) => ({
+        value,
+        labelKey: AUTO_BITRATE_TTL_LABELS[value],
+      })),
       unit: "minutes",
     },
     titleKey: "home.settings.quality.remeasure_after",
@@ -1126,6 +1141,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       { values: [1], reason: "ExoPlayer ships for Android TV only" },
     ),
     titleKey: "home.settings.video_player.title",
+    descriptionKey: "home.settings.video_player.native_note",
     variants: {
       androidtv: {
         titleKey: "home.settings.video_player.engine",

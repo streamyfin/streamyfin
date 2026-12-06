@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
+import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import {
@@ -22,6 +23,7 @@ import type {
 import type { OptionSources } from "./rows/options";
 import { SettingRowView } from "./rows/SettingRowView";
 import { SettingsGroup } from "./rows/SettingsGroup";
+import { cultureChoices } from "./sources";
 
 const PAGES: readonly LayoutPage[] = [
   ...SETTINGS_LAYOUT.sections.flatMap((section) => section.pages),
@@ -56,25 +58,81 @@ const NO_PROFILE_WRITER: SettingRowEnv["updateMediaSettings"] = () => {
   throw new Error("This settings page has no Jellyfin profile writer.");
 };
 
+/** A piece that draws its own group, which the page does not put in a second card. */
+const OWN_GROUP: ReadonlySet<string> = new Set<CustomControl>([
+  "remotePlaybackQuality",
+]);
+
+const drawsOwnGroup = (row: string): boolean => {
+  const custom = customOf(row);
+  return custom !== null && OWN_GROUP.has(custom);
+};
+
+type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
+
+interface PageProps {
+  readonly page: PageId;
+  readonly sources?: OptionSources;
+  readonly pieces?: Pieces;
+}
+
+/** What only the Jellyfin profile gives a page: its writer, the server, the languages. */
+interface Profile {
+  readonly updateMediaSettings: SettingRowEnv["updateMediaSettings"];
+  readonly serverVersion: string | null;
+  readonly loading?: SettingRowEnv["loading"];
+  readonly sources?: OptionSources;
+}
+
+const NO_PROFILE: Profile = {
+  updateMediaSettings: NO_PROFILE_WRITER,
+  serverVersion: null,
+};
+
+/**
+ * The page's one Jellyfin profile writer: each call seeds the profile from
+ * the server and runs its own queries, so a page mounts it once, here.
+ */
+const ProfilePage = (props: PageProps) => {
+  const { t } = useTranslation();
+  const { updateMediaSettings, serverVersion, cultures, isReady } =
+    useMediaPreferences();
+  const profile = useMemo<Profile>(
+    () => ({
+      updateMediaSettings,
+      serverVersion,
+      // The writer drops a language picked before the server's list and version answered.
+      loading: isReady ? undefined : new Set(["defaultAudioLanguage"]),
+      sources: { cultures: cultureChoices(cultures, t) },
+    }),
+    [updateMediaSettings, serverVersion, cultures, isReady, t],
+  );
+  return <PageBody {...props} profile={profile} />;
+};
+
 /**
  * A settings page of the phone, drawn from the layout: its groups in order,
  * each with the rows this platform shows, the space between two groups the
  * same everywhere. A group whose rows all hide is left out.
  *
- * The page knows once what each row needs (SyncPlay, the server), and hands
- * over what only it can build: the choices of a source, and the pieces drawn
- * by hand, rows without a setting included. It refuses to draw a row it was
- * not given, rather than lose it in silence.
+ * The page knows once what each row needs (SyncPlay, the server, the Jellyfin
+ * profile), and is handed what only its screen can build: the choices of a
+ * source, and the pieces drawn by hand, rows without a setting included. It
+ * refuses to draw a row it was not given, rather than lose it in silence.
  */
-export const SettingsPage = ({
+export const SettingsPage = (props: PageProps) =>
+  writesToProfile(props.page, platformFamilyOf(Platform)) ? (
+    <ProfilePage {...props} />
+  ) : (
+    <PageBody {...props} profile={NO_PROFILE} />
+  );
+
+const PageBody = ({
   page,
-  sources,
+  sources: given,
   pieces,
-}: {
-  readonly page: PageId;
-  readonly sources?: OptionSources;
-  readonly pieces?: Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
-}) => {
+  profile,
+}: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { available: syncPlay } = useSyncPlay();
@@ -82,20 +140,17 @@ export const SettingsPage = ({
   const env: SettingRowEnv = useMemo(
     () => ({
       syncPlay,
-      serverVersion: null,
-      updateMediaSettings: NO_PROFILE_WRITER,
+      serverVersion: profile.serverVersion,
+      updateMediaSettings: profile.updateMediaSettings,
+      loading: profile.loading,
     }),
-    [syncPlay],
+    [syncPlay, profile],
+  );
+  const sources = useMemo(
+    () => ({ ...given, ...profile.sources }),
+    [given, profile.sources],
   );
   const context = useRowContext(env);
-
-  // The six profile settings go to the server through one writer per page,
-  // useMediaPreferences, which this page does not mount yet.
-  if (writesToProfile(page, platform)) {
-    throw new Error(
-      `The ${page} page writes to the Jellyfin profile: give it the page's one useMediaPreferences writer first.`,
-    );
-  }
 
   const shown = new Set(rowsOf(page, platform));
   const groups = pageOf(page)
@@ -130,34 +185,44 @@ export const SettingsPage = ({
         gap: SETTINGS_GROUP_GAP,
       }}
     >
-      {groups.map(({ group, rows }) => (
-        <SettingsGroup
-          key={group.id}
-          id={group.id}
-          title={group.titleKey ? t(group.titleKey) : group.name}
-          footer={group.descriptionKey ? t(group.descriptionKey) : undefined}
-        >
-          {rows.map((row) => {
-            const key = settingRowKey(row);
-            const custom = customOf(row);
-            if (key === null || custom !== null) {
+      {groups.map(({ group, rows }) =>
+        rows.every(drawsOwnGroup) ? (
+          <Fragment key={group.id}>
+            {rows.map((row) => (
+              <Fragment key={row}>
+                {pieceOf(customOf(row) as CustomControl)}
+              </Fragment>
+            ))}
+          </Fragment>
+        ) : (
+          <SettingsGroup
+            key={group.id}
+            id={group.id}
+            title={group.titleKey ? t(group.titleKey) : group.name}
+            footer={group.descriptionKey ? t(group.descriptionKey) : undefined}
+          >
+            {rows.map((row) => {
+              const key = settingRowKey(row);
+              const custom = customOf(row);
+              if (key === null || custom !== null) {
+                return (
+                  <Fragment key={row}>
+                    {pieceOf(custom ?? (row as KeylessRowId))}
+                  </Fragment>
+                );
+              }
               return (
-                <Fragment key={row}>
-                  {pieceOf(custom ?? (row as KeylessRowId))}
-                </Fragment>
+                <SettingRowView
+                  key={row}
+                  settingKey={key}
+                  env={env}
+                  sources={sources}
+                />
               );
-            }
-            return (
-              <SettingRowView
-                key={row}
-                settingKey={key}
-                env={env}
-                sources={sources}
-              />
-            );
-          })}
-        </SettingsGroup>
-      ))}
+            })}
+          </SettingsGroup>
+        ),
+      )}
     </ScrollView>
   );
 };

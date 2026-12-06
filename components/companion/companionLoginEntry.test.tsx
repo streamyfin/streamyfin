@@ -27,6 +27,9 @@ jest.mock("@/components/settings/QuickConnect", () => ({
 jest.mock("@/components/settings/StorageSettings", () => ({
   StorageSettings: () => null,
 }));
+jest.mock("@/components/settings/MusicCacheSettings", () => ({
+  MusicCacheSettings: () => null,
+}));
 jest.mock("@/components/settings/UserInfo", () => ({ UserInfo: () => null }));
 // The Notifications row asks the server's plugin first: here no plugin
 // answers, as on a server whose plugin does not serve the routes.
