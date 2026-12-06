@@ -49,6 +49,11 @@ const mockNative = {
   pendingDismisses: [] as Array<() => void>,
   /** load rejects with the player still up, as a native throw mid-swap does. */
   refuseLoad: false,
+  /**
+   * presentPlayer rejects PRESENT_CANCELLED with the session already gone, as
+   * Android does for a player ended before its setup reached the main thread.
+   */
+  cancelPresentation: false,
   emit<K extends keyof NativePlayerEvents>(
     event: K,
     payload: Parameters<NativePlayerEvents[K]>[0],
@@ -71,6 +76,12 @@ jest.mock("@/modules/mpv-player", () => {
     },
     presentNativePlayer: async (config: MockConfig) => {
       mockNative.presented.push(config.stream.url);
+      if (mockNative.cancelPresentation) {
+        throw Object.assign(
+          new Error("The player ended before it was presented"),
+          { code: "PRESENT_CANCELLED" },
+        );
+      }
       if (mockNative.session) {
         throw new Error(
           "PlayerAlreadyPresentedException: A native player is already presented; call load() to swap the stream instead",
@@ -565,6 +576,7 @@ beforeEach(() => {
   mockNative.holdDismiss = false;
   mockNative.pendingDismisses = [];
   mockNative.refuseLoad = false;
+  mockNative.cancelPresentation = false;
   mockNegotiation.held = false;
   mockNegotiation.waiting = [];
   mockNegotiation.count = 0;
@@ -990,6 +1002,52 @@ describe("a play overtaken before it took the player", () => {
     expect(mockNative.presented).toEqual([
       expect.stringContaining("/Videos/item-3/"),
     ]);
+  });
+});
+
+// Android: a remote Stop, or the activity going away, ends a player whose
+// setup still waits for the main thread. presentPlayer then rejects
+// PRESENT_CANCELLED, and the rejection reaches JS before the onDismiss of the
+// same dismissal (NativePlayerSession.kt posts it after the setup).
+describe("a player ended before it was presented", () => {
+  test("is a close, not a decline: its caller opens no JS player", async () => {
+    await mount();
+    mockNative.cancelPresentation = true;
+
+    let presented: boolean | undefined;
+    await act(async () => {
+      presented = await play("item-1");
+    });
+
+    expect(presented).toBe(true);
+    expect(log.logAndCaptureError).not.toHaveBeenCalled();
+  });
+
+  test("leaves no session: the late onDismiss reports nothing, the next play presents", async () => {
+    await mount();
+    mockNative.cancelPresentation = true;
+    await act(async () => {
+      await play("item-1");
+    });
+    mockNative.cancelPresentation = false;
+    await act(async () =>
+      mockNative.emit("onDismiss", {
+        positionSec: 0,
+        durationSec: 0,
+        reason: "programmatic",
+      }),
+    );
+    await settle();
+
+    await act(async () => {
+      await expect(play("item-3")).resolves.toBe(true);
+    });
+
+    expect(mockNative.presented).toEqual([
+      expect.stringContaining("/Videos/item-1/"),
+      expect.stringContaining("/Videos/item-3/"),
+    ]);
+    expect(serverReports()).toEqual(["start play-session-2"]);
   });
 });
 

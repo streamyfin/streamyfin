@@ -1565,12 +1565,18 @@ const NativePlayerProviderInner: React.FC<{
           await presentNativePlayer(built.config);
         }
       } catch (error) {
+        const cancelled =
+          (error as { code?: string } | null)?.code === "PRESENT_CANCELLED";
         if (String(error).includes("NoActivePlayerException")) {
           // The user dismissed the player while the replace negotiation was
           // still in flight — a routine race, recovered below.
           writeErrorLog("NativePlayer load raced dismissal", {
             replace: !!options.replace,
           });
+        } else if (cancelled) {
+          // Ended before it was presented, a routine race as well: its
+          // onDismiss is still on the way.
+          writeErrorLog("NativePlayer present raced dismissal");
         } else {
           logAndCaptureError("NativePlayer present/load failed", error, {
             replace: !!options.replace,
@@ -1580,6 +1586,7 @@ const NativePlayerProviderInner: React.FC<{
           sessionIsCurrent: sessionRef.current === session,
           swapped: swapIn,
           playerPresented: isNativePlayerPresented(),
+          cancelled,
         });
         if (outcome === "restore") {
           // The swap failed with the player still up on the old stream: its
@@ -1603,7 +1610,7 @@ const NativePlayerProviderInner: React.FC<{
           setIsActive(false);
           revalidateProgressCache();
           unlockOrientation();
-        } else if (outcome === "unpresented") {
+        } else if (outcome === "unpresented" || outcome === "cancelled") {
           // Only a new player goes unpresented, with no session left behind:
           // a request whose own player closed has none to restore.
           releaseLiveStream(session);
@@ -1611,11 +1618,15 @@ const NativePlayerProviderInner: React.FC<{
           unlockOrientation();
         }
         // "closed": onDismiss or a newer request already moved sessionRef and
-        // released this session's stream. Both it and "player-gone" resolve
-        // true: the player was closed under this request or a newer request
-        // took it, and a false return would send the caller to the JS player
-        // for an item the user just closed.
-        return outcome === "closed" || outcome === "player-gone";
+        // released this session's stream. It, "player-gone" and "cancelled"
+        // resolve true: the player was closed under this request or a newer
+        // request took it, and a false return would send the caller to the JS
+        // player for an item the user just closed.
+        return (
+          outcome === "closed" ||
+          outcome === "player-gone" ||
+          outcome === "cancelled"
+        );
       }
 
       // The player can go away while the native call is in flight (a close

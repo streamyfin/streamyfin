@@ -40,6 +40,19 @@ describe("resolveFailedPresentation", () => {
     ).toBe("player-gone");
   });
 
+  // Android: a Stop, or the activity going away, ended the player before its
+  // setup ran. The user closed it: no other player may open it instead.
+  test("closes a first presentation the native side cancelled", () => {
+    expect(
+      resolveFailedPresentation({
+        sessionIsCurrent: true,
+        swapped: false,
+        playerPresented: false,
+        cancelled: true,
+      }),
+    ).toBe("cancelled");
+  });
+
   test("unpresents a first presentation that failed", () => {
     expect(
       resolveFailedPresentation({
