@@ -122,10 +122,6 @@ final class MPVLayerRenderer {
     /// software-decode never gets silently promoted back to VideoToolbox.
     private var configuredHwdec = "videotoolbox"
 
-    /// Whether the deinterlacing filter is in mpv's `vf` chain. Only touched on
-    /// `queue`, by the mpv event handlers (see `updateDeinterlace`).
-    private var isDeinterlaceFilterOn = false
-
     #if os(iOS)
     /// Mutated only on the mpv queue.
     private var videoToolboxRecovery = VideoToolboxRecovery()
@@ -151,6 +147,8 @@ final class MPVLayerRenderer {
     private var activeLoadGeneration: UInt = 0
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
     private var skippedReplacedFileUpdates = 0
+    /// `Deinterlace on/off` lines already written for this file, read and written on `queue`.
+    private var deinterlaceLog = DeinterlaceLog()
 
     /// From load() until mpv starts that file, time-pos, duration and the
     /// paused clock still describe the file being replaced. Kept out of the
@@ -282,67 +280,8 @@ final class MPVLayerRenderer {
         // The last reset stays on software decoding rather than handing the
         // same unsupported stream back to VideoToolbox one more time.
         if !reset.isLast {
-            let mode = VideoDeinterlace.hwdecForReset(configuredHwdec, filterOn: isDeinterlaceFilterOn)
-            commandSync(handle, ["set", "hwdec", mode])
+            commandSync(handle, ["set", "hwdec", configuredHwdec])
         }
-    }
-
-    /// Clears what `updateDeinterlace` set for the previous file, as a new file
-    /// starts. The filter chain and decoder mode outlive a `loadfile`, and a filter
-    /// left in place meets the next file's VideoToolbox frames, which it cannot
-    /// take: mpv fails the chain and drops it with errors before the next
-    /// reconfigure turns it off.
-    private func resetDeinterlace(_ handle: OpaquePointer) {
-        if isDeinterlaceFilterOn {
-            isDeinterlaceFilterOn = false
-            commandSync(handle, ["set", "vf", ""])
-        }
-        if let hwdec = VideoDeinterlace.hwdecBeforeLoad(
-            requested: getStringProperty(handle: handle, name: "hwdec"),
-            configured: configuredHwdec
-        ) {
-            commandSync(handle, ["set", "hwdec", hwdec])
-        }
-    }
-
-    /// Runs the deinterlacing filter for standard definition video only. The filter
-    /// needs software frames, so VideoToolbox decodes in its copying mode for it,
-    /// which is not worth it for anything larger (see `VideoDeinterlace`).
-    ///
-    /// Compares against what mpv is doing now instead of keeping a record of what
-    /// was asked: the decoder switch reconfigures the video and lands here again,
-    /// and a decoder reset restores `configuredHwdec`, in its copying mode while
-    /// the filter is on (`VideoDeinterlace.hwdecForReset`), except the last reset
-    /// of a run, which stays on software decoding. `hwdec-current` is the
-    /// decoder in use, which differs from `hwdec` when VideoToolbox could not take
-    /// a stream and mpv fell back to software. Setting `vf` rebuilds the filter
-    /// chain and reconfigures the video too, so it is only set when it changes.
-    private func updateDeinterlace() {
-        guard let handle = mpv else { return }
-        var height: Int64 = 0
-        guard getProperty(handle: handle, name: "video-params/h", format: MPV_FORMAT_INT64, value: &height) >= 0
-        else { return }
-
-        let plan = VideoDeinterlace.plan(
-            height: Int(height),
-            configured: configuredHwdec,
-            active: getStringProperty(handle: handle, name: "hwdec-current")
-        )
-        let switchDecoder = {
-            guard let hwdec = plan.hwdec else { return }
-            Logger.shared.log("Deinterlace decoder \(hwdec) at \(height) lines", type: "Info")
-            self.commandSync(handle, ["set", "hwdec", hwdec])
-        }
-        // The filter cannot take VideoToolbox frames, and mpv drops it for good if
-        // one reaches it. Going on, leave zero-copy first; going off, remove the
-        // filter first.
-        if plan.filterOn { switchDecoder() }
-        if plan.filterOn != isDeinterlaceFilterOn {
-            isDeinterlaceFilterOn = plan.filterOn
-            Logger.shared.log("Deinterlace \(plan.filterOn ? "on" : "off") at \(height) lines", type: "Info")
-            commandSync(handle, ["set", "vf", plan.filterOn ? VideoDeinterlace.filter : ""])
-        }
-        if !plan.filterOn { switchDecoder() }
     }
 
     #if os(iOS)
@@ -384,7 +323,6 @@ final class MPVLayerRenderer {
               let mode = videoToolboxRecovery.retryMode(
                 requested: getStringProperty(handle: handle, name: "hwdec"),
                 active: active,
-                deinterlacing: isDeinterlaceFilterOn,
                 at: ProcessInfo.processInfo.systemUptime
               )
         else { return }
@@ -474,6 +412,10 @@ final class MPVLayerRenderer {
         checkError(mpv_set_option_string(handle, "hwdec", configuredHwdec))
         checkError(mpv_set_option_string(handle, "hwdec-codecs", "all"))
         checkError(mpv_set_option_string(handle, "hwdec-software-fallback", "yes"))
+        // The avfoundation output draws decoder frames as they come, so interlaced video
+        // combs. mpv's own filter chain runs in front of the output and, in auto mode,
+        // only touches frames flagged interlaced. It downloads VideoToolbox frames itself.
+        checkError(mpv_set_option_string(handle, "deinterlace", "auto"))
 
         // HDR passthrough - signal content colorspace to display system
         // This prevents tone-mapping and allows HDR content to pass through
@@ -984,7 +926,8 @@ final class MPVLayerRenderer {
             ("sid", MPV_FORMAT_STRING),
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
-            ("current-ao", MPV_FORMAT_STRING)
+            ("current-ao", MPV_FORMAT_STRING),
+            ("deinterlace-active", MPV_FORMAT_FLAG)
         ]
         #if os(iOS)
         mpv_observe_property(handle, 0, "hwdec-current", MPV_FORMAT_STRING)
@@ -1076,19 +1019,12 @@ final class MPVLayerRenderer {
 
         case MPV_EVENT_VIDEO_RECONFIG:
             applySubtitleLayout()
-            #if os(iOS)
-            // Not on tvOS until it has been tried there.
-            updateDeinterlace()
-            #endif
+            logDeinterlaceActive(atReconfig: true)
         case MPV_EVENT_START_FILE:
             #if os(iOS)
             videoToolboxRecovery = VideoToolboxRecovery()
-            // Here and not in load(): the file being replaced still reconfigures
-            // on its way out, with its own height, and would put the filter back.
-            if let handle = mpv {
-                resetDeinterlace(handle)
-            }
             #endif
+            deinterlaceLog.fileStarted()
             let entryId = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
             // A load whose reply named no entry falls back to order, so it
             // still becomes current instead of holding every position back.
@@ -1178,8 +1114,6 @@ final class MPVLayerRenderer {
             isSeeking = false
             #if os(iOS)
             // The decoder in use may not be known yet at the first reconfigure.
-            // Safe to repeat: it only acts when the plan differs from what mpv runs.
-            updateDeinterlace()
             // Successive files can report the same hwdec-current without a
             // property change. Sample the active decoder for each new file.
             if let handle = mpv {
@@ -1370,6 +1304,8 @@ final class MPVLayerRenderer {
                     self.delegate?.renderer(self, didSelectAudioOutput: aoName)
                 }
             }
+        case "deinterlace-active":
+            logDeinterlaceActive(atReconfig: false)
         default:
             break
         }
@@ -1512,6 +1448,22 @@ final class MPVLayerRenderer {
             self.subtitleViewport = viewport
             self.subtitleFill = fill
             self.applySubtitleLayout()
+        }
+    }
+
+    /// Logs whether mpv's `deinterlace=auto` is acting on the video, once per
+    /// change (see `DeinterlaceLog`). Event handlers only, on `queue`.
+    private func logDeinterlaceActive(atReconfig: Bool) {
+        guard let handle = mpv else { return }
+        var flag: Int32 = 0
+        // Unavailable between files, when mpv has no video chain.
+        guard getProperty(handle: handle, name: "deinterlace-active", format: MPV_FORMAT_FLAG, value: &flag) >= 0 else { return }
+        let active = flag != 0
+        let line = atReconfig
+            ? deinterlaceLog.lineAtReconfig(active: active)
+            : deinterlaceLog.lineAtPropertyChange(active: active)
+        if let line {
+            Logger.shared.log(line, type: "Info")
         }
     }
 

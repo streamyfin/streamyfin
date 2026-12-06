@@ -52,7 +52,7 @@ struct VideoToolboxRecovery {
     }
 
     mutating func retryMode(
-        requested: String?, active: String?, deinterlacing: Bool = false, at now: TimeInterval
+        requested: String?, active: String?, at now: TimeInterval
     ) -> String? {
         guard let wake = pendingWake, let deadline = wake.deadline, now <= deadline,
               active == "no", let requested, Self.isVideoToolbox(requested)
@@ -60,7 +60,7 @@ struct VideoToolboxRecovery {
 
         pendingWake = nil
         attemptedWake = wake.context
-        return VideoDeinterlace.hwdecForReset(requested, filterOn: deinterlacing)
+        return requested
     }
 
     private func canRetry(in context: Wake) -> Bool {
@@ -69,6 +69,6 @@ struct VideoToolboxRecovery {
     }
 
     static func isVideoToolbox(_ mode: String?) -> Bool {
-        mode == VideoDeinterlace.zeroCopyHwdec || mode == VideoDeinterlace.copyHwdec
+        mode == "videotoolbox"
     }
 }

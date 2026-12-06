@@ -1,8 +1,7 @@
 @main
 enum VideoToolboxRecoveryTests {
     static func main() {
-        let hardware = VideoDeinterlace.zeroCopyHwdec
-        let copying = VideoDeinterlace.copyHwdec
+        let hardware = "videotoolbox"
         let software = "no"
         var recovery = VideoToolboxRecovery()
 
@@ -24,15 +23,15 @@ enum VideoToolboxRecoveryTests {
         precondition(recovery.retryMode(requested: hardware, active: software, at: 2) == nil,
                      "Duplicate foreground events must not keep retrying a failed recovery")
 
-        recovery.observe(active: copying)
+        recovery.observe(active: hardware)
         recovery.wake(.pictureInPicture, at: 3)
-        precondition(recovery.retryMode(requested: copying, active: software, at: 3) != nil,
-                     "Successful recovery rearms the retry and supports deinterlacing")
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 3) != nil,
+                     "Successful recovery rearms the retry")
         recovery.wake(.pictureInPicture, at: 4)
-        precondition(recovery.retryMode(requested: copying, active: software, at: 4) == nil,
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 4) == nil,
                      "Duplicate background PiP events do not retry")
         recovery.wake(.foreground, at: 4)
-        precondition(recovery.retryMode(requested: copying, active: software, at: 4) != nil,
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 4) != nil,
                      "An early PiP retry must not consume the foreground retry")
 
         recovery.observe(active: hardware)
@@ -57,8 +56,8 @@ enum VideoToolboxRecoveryTests {
         precondition(recovery.retryMode(requested: hardware, active: software, at: 60) == nil,
                      "Do not reset the decoder while waiting for the user to resume")
         recovery.playbackPauseChanged(false, at: 60)
-        precondition(recovery.retryMode(requested: hardware, active: software, deinterlacing: true, at: 61) == copying,
-                     "A paused wake survives until resume and keeps the deinterlace filter compatible")
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 61) == hardware,
+                     "A paused wake survives until resume")
 
         recovery.observe(active: hardware)
         recovery.wake(.pictureInPicture, at: 70)
