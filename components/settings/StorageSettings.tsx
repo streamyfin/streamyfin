@@ -1,22 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useDownload } from "@/providers/DownloadProvider";
-import { ListGroup } from "../list/ListGroup";
-import { ListItem } from "../list/ListItem";
+import { ActionRow } from "./rows/ActionRow";
 
-export const StorageSettings = () => {
-  const { deleteAllFiles, appSizeUsage } = useDownload();
+/** The space the app and the rest of the device take, as a bar. */
+export const StorageUsage = () => {
+  const { appSizeUsage } = useDownload();
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const confirmDelete = useConfirmDelete();
-  const successHapticFeedback = useHaptic("success");
-  const errorHapticFeedback = useHaptic("error");
 
   const { data: size } = useQuery({
     queryKey: ["appSize"],
@@ -34,34 +30,12 @@ export const StorageSettings = () => {
     refetchInterval: 10 * 1000,
   });
 
-  const onDeleteClicked = () => {
-    confirmDelete({
-      title: t("home.settings.storage.delete_all_downloaded_files_confirm"),
-      message: t(
-        "home.settings.storage.delete_all_downloaded_files_confirm_desc",
-      ),
-      onConfirm: async () => {
-        try {
-          await deleteAllFiles();
-          successHapticFeedback();
-        } catch (_e) {
-          errorHapticFeedback();
-          toast.error(t("home.settings.toasts.error_deleting_files"));
-        } finally {
-          // Reflect the freed space immediately instead of waiting for
-          // the next poll.
-          queryClient.invalidateQueries({ queryKey: ["appSize"] });
-        }
-      },
-    });
-  };
-
   const calculatePercentage = (value: number, total: number) => {
     return ((value / total) * 100).toFixed(2);
   };
 
   return (
-    <View>
+    <View testID='setting-row-storage-usage' className='p-4'>
       <View className='flex flex-col gap-y-1'>
         <View className='flex flex-row items-center justify-between'>
           <Text className=''>{t("home.settings.storage.storage_title")}</Text>
@@ -118,15 +92,47 @@ export const StorageSettings = () => {
           )}
         </View>
       </View>
-      {!Platform.isTV && (
-        <ListGroup className='mt-4'>
-          <ListItem
-            textColor='red'
-            onPress={onDeleteClicked}
-            title={t("home.settings.storage.delete_all_downloaded_files")}
-          />
-        </ListGroup>
-      )}
     </View>
+  );
+};
+
+/** Every downloaded file, after the user confirms. */
+export const DeleteDownloadedFiles = () => {
+  const { deleteAllFiles } = useDownload();
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const confirmDelete = useConfirmDelete();
+  const successHapticFeedback = useHaptic("success");
+  const errorHapticFeedback = useHaptic("error");
+
+  const onDeleteClicked = () => {
+    confirmDelete({
+      title: t("home.settings.storage.delete_all_downloaded_files_confirm"),
+      message: t(
+        "home.settings.storage.delete_all_downloaded_files_confirm_desc",
+      ),
+      onConfirm: async () => {
+        try {
+          await deleteAllFiles();
+          successHapticFeedback();
+        } catch (_e) {
+          errorHapticFeedback();
+          toast.error(t("home.settings.toasts.error_deleting_files"));
+        } finally {
+          // Reflect the freed space immediately instead of waiting for
+          // the next poll.
+          queryClient.invalidateQueries({ queryKey: ["appSize"] });
+        }
+      },
+    });
+  };
+
+  return (
+    <ActionRow
+      id='downloaded-files'
+      title={t("home.settings.storage.delete_all_downloaded_files")}
+      destructive
+      onPress={onDeleteClicked}
+    />
   );
 };

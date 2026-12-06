@@ -82,6 +82,7 @@ const WAITS_ON: Partial<Record<SettingKey, string>> = {
   subtitleBackground: "home.settings.disabled_reasons.subtitle_background_off",
   audioLookaheadEnabled: "home.settings.disabled_reasons.lookahead_off",
   streamyStatsServerUrl: "home.settings.disabled_reasons.no_streamystats_url",
+  showHeroCarousel: "home.settings.disabled_reasons.hero_carousel_off",
 };
 
 /**

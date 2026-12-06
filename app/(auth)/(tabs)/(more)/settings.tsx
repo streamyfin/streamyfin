@@ -8,15 +8,14 @@ import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import { ListGroup } from "@/components/list/ListGroup";
 import { ListItem } from "@/components/list/ListItem";
-import { AppLanguageSelector } from "@/components/settings/AppLanguageSelector";
-import { MusicCacheSettings } from "@/components/settings/MusicCacheSettings";
 import { QuickConnect } from "@/components/settings/QuickConnect";
-import { StorageSettings } from "@/components/settings/StorageSettings";
 import { UserInfo } from "@/components/settings/UserInfo";
 import { NOTIFICATIONS_SETTINGS_ROUTE } from "@/constants/Notifications";
 import useRouter from "@/hooks/useAppRouter";
 import { useMyNotifications } from "@/hooks/useMyNotifications";
 import { useJellyfin, userAtom } from "@/providers/JellyfinProvider";
+import { rowsOf } from "@/utils/settings/layout";
+import { platformFamilyOf } from "@/utils/settings/rowModel";
 
 // TV-specific settings component
 const SettingsTV = Platform.isTV ? require("./settings.tv").default : null;
@@ -81,10 +80,6 @@ function SettingsMobile() {
         </View>
 
         <View className='mb-4'>
-          <AppLanguageSelector />
-        </View>
-
-        <View className='mb-4'>
           <ListGroup title={t("home.settings.categories.title")}>
             <ListItem
               onPress={() => router.push("/settings/playback/page")}
@@ -111,6 +106,21 @@ function SettingsMobile() {
               showArrow
               title={t("home.settings.pages.segment_skip")}
             />
+            <ListItem
+              onPress={() => router.push("/settings/music/page")}
+              showArrow
+              title={t("home.settings.music.title")}
+            />
+            <ListItem
+              onPress={() => router.push("/settings/home/page")}
+              showArrow
+              title={t("home.settings.pages.home")}
+            />
+            <ListItem
+              onPress={() => router.push("/settings/interface/page")}
+              showArrow
+              title={t("home.settings.pages.interface")}
+            />
             {/* Only once the server's plugin answered: an older one has no such screen. */}
             {notificationsSupported && notifications !== undefined && (
               <ListItem
@@ -119,25 +129,18 @@ function SettingsMobile() {
                 title={t("home.settings.notifications.title")}
               />
             )}
-            <ListItem
-              onPress={() => router.push("/settings/music/page")}
-              showArrow
-              title={t("home.settings.music.title")}
-            />
-            <ListItem
-              onPress={() => router.push("/settings/appearance/page")}
-              showArrow
-              title={t("home.settings.appearance.title")}
-            />
+            {/* The Live Activity is all it holds, and only an iPhone has one. */}
+            {rowsOf("downloads", platformFamilyOf(Platform)).length > 0 && (
+              <ListItem
+                onPress={() => router.push("/settings/downloads/page")}
+                showArrow
+                title={t("home.settings.pages.downloads")}
+              />
+            )}
             <ListItem
               onPress={() => router.push("/settings/plugins/page")}
               showArrow
               title={t("home.settings.plugins.plugins_title")}
-            />
-            <ListItem
-              onPress={() => router.push("/settings/intro/page")}
-              showArrow
-              title={t("home.settings.intro.title")}
             />
             <ListItem
               onPress={() => router.push("/settings/network/page")}
@@ -150,15 +153,22 @@ function SettingsMobile() {
               title={t("home.settings.video_player.title")}
             />
             <ListItem
+              onPress={() => router.push("/settings/storage/page")}
+              showArrow
+              title={t("home.settings.pages.storage")}
+            />
+            <ListItem
               onPress={() => router.push("/settings/logs/page")}
               showArrow
-              title={t("home.settings.logs.logs_title")}
+              title={t("home.settings.pages.logs")}
+            />
+            <ListItem
+              onPress={() => router.push("/settings/about/page")}
+              showArrow
+              title={t("home.settings.pages.about")}
             />
           </ListGroup>
         </View>
-
-        <StorageSettings />
-        <MusicCacheSettings />
       </View>
     </ScrollView>
   );
