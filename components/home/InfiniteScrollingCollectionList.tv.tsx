@@ -201,10 +201,10 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
   const getItemLayout = useCallback(
     (_data: ArrayLike<BaseItemDto> | null | undefined, index: number) => ({
       length: stride,
-      offset: stride * index,
+      offset: sizes.padding.horizontal + stride * index,
       index,
     }),
-    [stride],
+    [sizes.padding.horizontal, stride],
   );
 
   const handleItemPress = useCallback(

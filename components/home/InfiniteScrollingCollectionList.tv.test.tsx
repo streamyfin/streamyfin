@@ -72,7 +72,12 @@ const computeExpectedLayout = async (
     4,
     Math.ceil((TV_WINDOW.width - sizes.padding.horizontal) / stride) + 1,
   );
-  return { itemWidth, stride, visibleCardCount };
+  return {
+    itemWidth,
+    paddingHorizontal: sizes.padding.horizontal,
+    stride,
+    visibleCardCount,
+  };
 };
 
 describe("InfiniteScrollingCollectionList (TV)", () => {
@@ -98,7 +103,7 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
     render(ui, { wrapper: JotaiQueryWrapper });
 
   it("sizes FlatList initial batching and getItemLayout for a 1920pt vertical portrait row", async () => {
-    const { stride, visibleCardCount } =
+    const { paddingHorizontal, stride, visibleCardCount } =
       await computeExpectedLayout("vertical");
     expect(visibleCardCount).toBeGreaterThanOrEqual(8);
 
@@ -127,14 +132,14 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
     for (const index of [0, 1, 5, visibleCardCount]) {
       expect(lastFlatListProps?.getItemLayout?.(items, index)).toEqual({
         length: stride,
-        offset: stride * index,
+        offset: paddingHorizontal + stride * index,
         index,
       });
     }
   });
 
   it("sizes FlatList initial batching and getItemLayout for a 1920pt horizontal landscape row", async () => {
-    const { stride, visibleCardCount } =
+    const { paddingHorizontal, stride, visibleCardCount } =
       await computeExpectedLayout("horizontal");
     expect(visibleCardCount).toBeGreaterThanOrEqual(6);
 
@@ -158,7 +163,7 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
     for (const index of [0, 1, 4, visibleCardCount]) {
       expect(lastFlatListProps?.getItemLayout?.(items, index)).toEqual({
         length: stride,
-        offset: stride * index,
+        offset: paddingHorizontal + stride * index,
         index,
       });
     }
