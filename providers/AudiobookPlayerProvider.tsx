@@ -1914,6 +1914,67 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     clearPlayer(true);
   }, [account, clearPlayer]);
 
+  /** Takes over a native queue of `book` that played on without the app. */
+  const joinSurvivingQueue = useCallback(
+    async (book: Audiobook, account: string) => {
+      if (!TrackPlayer) return;
+      try {
+        await ensureTrackPlayerSetup();
+        const active = await TrackPlayer.getActiveTrack();
+        if (active?.audiobookId !== book.id) return;
+        const [queue, activeIndex, progress, playback] = await Promise.all([
+          TrackPlayer.getQueue(),
+          TrackPlayer.getActiveTrackIndex(),
+          TrackPlayer.getProgress(),
+          TrackPlayer.getPlaybackState(),
+        ]);
+        // Something else took over during the reads: a load, music, a logout.
+        if (
+          bookRef.current?.id !== book.id ||
+          liveRef.current ||
+          accountRef.current !== account ||
+          getAudioOwner() === "music"
+        ) {
+          return;
+        }
+        const baseIndex = book.parts.findIndex((p) => p.Id === queue[0]?.id);
+        // The parts in order from there, as a load queues them.
+        const inOrder =
+          baseIndex >= 0 &&
+          queue.every(
+            (track: Track, i: number) =>
+              track.audiobookId === book.id &&
+              track.id === book.parts[baseIndex + i]?.Id,
+          );
+        if (!inOrder || activeIndex === undefined) return;
+        const partIndex = baseIndex + activeIndex;
+        const playing =
+          playback?.state === TrackPlayerState?.Playing ||
+          playback?.state === TrackPlayerState?.Buffering ||
+          playback?.state === TrackPlayerState?.Loading;
+        claimAudioOwner("audiobook");
+        baseIndexRef.current = baseIndex;
+        loadedCountRef.current = queue.length;
+        liveRef.current = true;
+        playingRef.current = playing;
+        pausedAtRef.current = playing ? null : Date.now();
+        setState((prev) => ({
+          ...prev,
+          isLive: true,
+          isPlaying: playing,
+          partIndex,
+        }));
+        setPosition(partIndex, progress?.position ?? 0);
+        updateSleepChapterEnd();
+        // Music may have put its own buttons on while the player was set up.
+        await applyAudiobookPlayerOptions();
+      } catch {
+        // The book stays restored paused: Play loads it again.
+      }
+    },
+    [applyAudiobookPlayerOptions, setPosition, updateSleepChapterEnd],
+  );
+
   // The book that was loaded when the app closed comes back paused.
   useEffect(() => {
     if (!account || restoredForRef.current === account) return;
@@ -1939,7 +2000,10 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       isFinished: finishedRef.current,
     }));
     setPosition(session.partIndex, session.partPosition);
-  }, [account, setPosition]);
+    // Android's service outlives the app and can still play this book: the
+    // app joins it where it is, or its Play would restart the queue behind.
+    if (Platform.OS === "android") joinSurvivingQueue(session.book, account);
+  }, [account, setPosition, joinSurvivingQueue]);
 
   // Positions saved while offline go to the server once it is reachable.
   useEffect(() => {

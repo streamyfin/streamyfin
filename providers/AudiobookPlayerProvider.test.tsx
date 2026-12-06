@@ -4,7 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import { Text } from "react-native";
+import { Platform, Text } from "react-native";
 import {
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
@@ -12,7 +12,11 @@ import {
   handleAudiobookRemoteSeek,
   handleAudiobookRemoteStop,
 } from "@/services/AudiobookPlayback";
-import { claimAudioOwner, getAudioOwner } from "@/services/audioOwner";
+import {
+  claimAudioOwner,
+  getAudioOwner,
+  releaseAudioOwner,
+} from "@/services/audioOwner";
 import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -35,7 +39,9 @@ type Listener = (event: Record<string, unknown>) => void;
 
 /** The native player: its queue, every call that changes it, and its listeners. */
 const mockNative = {
-  queue: [] as { id: string; url: string }[],
+  queue: [] as { id: string; url: string; audiobookId?: string }[],
+  /** What the player plays when the app starts, as a service left it. */
+  active: { index: undefined as number | undefined, position: 0, state: "" },
   calls: [] as string[],
   listeners: new Map<string, Listener[]>(),
   /** Calls that reject, by name. */
@@ -103,6 +109,13 @@ jest.mock(
         skip: record("skip"),
         seekBy: record("seekBy"),
         getQueue: async () => [...mockNative.queue],
+        getActiveTrackIndex: async () => mockNative.active.index,
+        getActiveTrack: async () =>
+          mockNative.active.index === undefined
+            ? undefined
+            : mockNative.queue[mockNative.active.index],
+        getProgress: async () => ({ position: mockNative.active.position }),
+        getPlaybackState: async () => ({ state: mockNative.active.state }),
         remove: record("remove"),
         addEventListener: (event: string, listener: Listener) => {
           const list = mockNative.listeners.get(event) ?? [];
@@ -242,6 +255,7 @@ beforeEach(() => {
   clearMmkv();
   resetTrackPlayerSetupForTests();
   mockNative.queue = [];
+  mockNative.active = { index: undefined, position: 0, state: "" };
   mockNative.calls = [];
   mockNative.failing.clear();
   mockUnavailable.clear();
@@ -1008,6 +1022,61 @@ describe("after a restart", () => {
     expect(mockNative.calls).toEqual(
       expect.arrayContaining(["reset", "add(p2)", "seekTo(300)", "play"]),
     );
+  });
+
+  // Reported on #2532 by CodeRabbit: Android's service plays on past the app,
+  // which came back paused, ignored the player, and restarted it on Play.
+  describe("with the book still playing in Android's service", () => {
+    const book = bookFromParts([part("p1"), part("p2"), part("p3")]);
+    const inPlayer = (ids: string[], audiobookId = book.id) =>
+      ids.map((id) => ({ id, url: id, audiobookId }));
+
+    beforeEach(() => {
+      jest.replaceProperty(Platform, "OS", "android");
+      releaseAudioOwner("music");
+      saveSession({
+        account: "server:user",
+        book,
+        partIndex: 0,
+        partPosition: 300,
+        queue: [],
+      });
+      mockNative.active = { index: 1, position: 120, state: "playing" };
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    test("the app joins it where it plays", async () => {
+      mockNative.queue = inPlayer(["p1", "p2"]);
+
+      await mount();
+
+      expect(player.isLive).toBe(true);
+      expect(player.isPlaying).toBe(true);
+      expect(player.partIndex).toBe(1);
+      expect(position).toBe(HOUR + 120);
+      expect(getAudioOwner()).toBe("audiobook");
+      expect(mockNative.calls).not.toContain("reset");
+
+      await fire("playback-progress-updated", { position: 200, track: 1 });
+      expect(position).toBe(HOUR + 200);
+      mockNative.calls = [];
+      await run((p) => p.pause());
+      expect(mockNative.calls).toContain("pause");
+      expect(mockNative.calls).not.toContain("reset");
+    });
+
+    test("another book in the player leaves this one paused", async () => {
+      mockNative.queue = inPlayer(["x1", "x2"], "other");
+
+      await mount();
+
+      expect(player.isLive).toBe(false);
+      expect(player.partIndex).toBe(0);
+      expect(position).toBe(300);
+      expect(getAudioOwner()).toBe(null);
+    });
   });
 
   test("another account's book does not come back", async () => {

@@ -3849,6 +3849,18 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
     expect(mockNative.rate).toBe(1);
   });
 
+  // Reported on #2532 by CodeRabbit: on Android a book the service played on
+  // is joined at launch, and music's own setup then put its buttons over it.
+  test("a queue restored while a book holds the player leaves the book's buttons", async () => {
+    persistQueue(ALBUM, 2);
+    claimAudioOwner("audiobook");
+
+    await mount();
+
+    expect(mockNative.initialized).toBe(true);
+    expect(mockNative.options).toEqual([]);
+  });
+
   test("music playing on from itself does not set its buttons again", async () => {
     await mount();
     await run((p) => p.playQueue([TRACK]));

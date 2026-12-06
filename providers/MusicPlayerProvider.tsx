@@ -712,7 +712,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       await initAudioStorage();
       // Shared with the audiobook player, see services/trackPlayerSetup.ts.
       await ensureTrackPlayerSetup();
-      await applyMusicPlayerOptions();
+      // A book the service played on may hold the player already: its buttons
+      // stay, and music puts its own back when it takes the player.
+      if (getAudioOwner() !== "audiobook") await applyMusicPlayerOptions();
       playerReadyRef.current = true;
       setIsPlayerReady(true);
     })().catch((error) => {
