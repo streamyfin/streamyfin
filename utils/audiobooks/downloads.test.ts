@@ -12,6 +12,8 @@ const mockFiles = {
   downloading: new Set<string>(),
   /** Parts the server only streams by transcoding. */
   transcoded: new Set<string>(),
+  /** What happens while a part's stream is asked for. */
+  onStream: null as ((id: string) => void) | null,
 };
 
 jest.mock("@/providers/AudioStorage", () => ({
@@ -30,12 +32,15 @@ jest.mock("@/providers/AudioStorage", () => ({
   },
 }));
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
-  getAudioStreamUrl: async (_api: unknown, _user: string, itemId: string) => ({
-    url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
-    sessionId: null,
-    mediaSource: { Id: itemId, Container: "mp3" },
-    isTranscoding: mockFiles.transcoded.has(itemId),
-  }),
+  getAudioStreamUrl: async (_api: unknown, _user: string, itemId: string) => {
+    mockFiles.onStream?.(itemId);
+    return {
+      url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
+      sessionId: null,
+      mediaSource: { Id: itemId, Container: "mp3" },
+      isTranscoding: mockFiles.transcoded.has(itemId),
+    };
+  },
 }));
 
 // The SDK puts the query in the URL.
@@ -56,6 +61,7 @@ beforeEach(() => {
   mockFiles.permanent.clear();
   mockFiles.downloading.clear();
   mockFiles.transcoded.clear();
+  mockFiles.onStream = null;
   api.mock.reset();
   api.mock.resetHistory();
 });
@@ -146,5 +152,18 @@ describe("a book of which nothing came down", () => {
     end();
 
     expect(getDownloadedBook(book.id)?.book.id).toBe(book.id);
+  });
+
+  // Found reviewing the D8 fix: the parts after the failed one had not
+  // started yet, so the book looked empty.
+  test("stays listed when a part fails before the next one started", async () => {
+    mockFiles.onStream = (id) => {
+      if (id === "p2") fail("p1");
+    };
+
+    await download();
+
+    expect(getDownloadedBook(book.id)?.book.id).toBe(book.id);
+    expect(mockFiles.downloading.has("p2")).toBe(true);
   });
 });

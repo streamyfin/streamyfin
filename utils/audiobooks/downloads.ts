@@ -69,10 +69,15 @@ const nothingOfBookLeft = (book: Audiobook, leaving?: string) =>
       (!isPermanentlyDownloaded(part.Id) && !isPermanentDownloading(part.Id)),
   );
 
+// Books downloadBook is still starting: a part failing then leaves the parts
+// after it to come, the end of downloadBook judges what is left.
+const startingBooks = new Set<string>();
+
 // The last part of a book failing leaves nothing of it: the storage tells of
 // the failure before it lets go of the part, hence `leaving`.
 audioStorageEvents.on("error", ({ itemId }) => {
   for (const { book } of getDownloadedBooks(null)) {
+    if (startingBooks.has(book.id)) continue;
     const holdsPart = book.parts.some((part) => part.Id === itemId);
     if (holdsPart && nothingOfBookLeft(book, itemId)) {
       unregisterDownloadedBook(book.id);
@@ -98,25 +103,31 @@ export const downloadBook = async (
   registerDownloadedBook(detailed);
   let started = 0;
   let unavailable = 0;
-  for (const part of book.parts) {
-    if (!part.Id) continue;
-    if (isPermanentlyDownloaded(part.Id) || isPermanentDownloading(part.Id)) {
-      continue;
+  startingBooks.add(book.id);
+  try {
+    for (const part of book.parts) {
+      if (!part.Id) continue;
+      if (isPermanentlyDownloaded(part.Id) || isPermanentDownloading(part.Id)) {
+        continue;
+      }
+      const stream = await getAudioStreamUrl(api, userId, part.Id);
+      if (!stream?.url || stream.isTranscoding) {
+        unavailable += 1;
+        continue;
+      }
+      await downloadTrack(part.Id, stream.url, {
+        permanent: true,
+        kind: "audiobook",
+        container: audiobookFileExtension(stream.mediaSource?.Container),
+        headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
+      });
+      started += 1;
     }
-    const stream = await getAudioStreamUrl(api, userId, part.Id);
-    if (!stream?.url || stream.isTranscoding) {
-      unavailable += 1;
-      continue;
-    }
-    await downloadTrack(part.Id, stream.url, {
-      permanent: true,
-      kind: "audiobook",
-      container: audiobookFileExtension(stream.mediaSource?.Container),
-      headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
-    });
-    started += 1;
+  } finally {
+    startingBooks.delete(book.id);
   }
-  // Every part refused (an Ogg book on iOS only transcodes) or failed to start.
+  // Every part refused (an Ogg book on iOS only transcodes), failed to start,
+  // or failed while the others were starting.
   if (nothingOfBookLeft(book)) unregisterDownloadedBook(book.id);
   return { started, unavailable };
 };
