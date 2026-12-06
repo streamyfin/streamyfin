@@ -111,11 +111,10 @@ final class MPVLayerRenderer {
     private var statusObservation: NSKeyValueObservation?
 
     // Display layer recovery (see performDecoderReset)
-    private static let maxDecoderResets = 3
-    private var _decoderResetCount = 0
-    private var decoderResetCount: Int {
-        get { stateQueue.sync { _decoderResetCount } }
-        set { stateQueue.sync(flags: .barrier) { _decoderResetCount = newValue } }
+    private var _decoderResetBudget = DecoderResetBudget()
+    private var decoderResetBudget: DecoderResetBudget {
+        get { stateQueue.sync { _decoderResetBudget } }
+        set { stateQueue.sync(flags: .barrier) { _decoderResetBudget = newValue } }
     }
 
     /// The hwdec mode this renderer was configured with in `start()`. Recovery
@@ -126,6 +125,11 @@ final class MPVLayerRenderer {
     /// Whether the deinterlacing filter is in mpv's `vf` chain. Only touched on
     /// `queue`, by the mpv event handlers (see `updateDeinterlace`).
     private var isDeinterlaceFilterOn = false
+
+    #if os(iOS)
+    /// Mutated only on the mpv queue.
+    private var videoToolboxRecovery = VideoToolboxRecovery()
+    #endif
 
     weak var delegate: MPVLayerRendererDelegate?
     
@@ -233,6 +237,8 @@ final class MPVLayerRenderer {
             if layer.status == .failed {
                 print("🔧 Display layer failed - auto-resetting decoder")
                 self.queue.async {
+                    // The layer may already have recovered before the queued reset runs.
+                    guard self.displayLayer.status == .failed else { return }
                     self.performDecoderReset()
                 }
             }
@@ -245,43 +251,42 @@ final class MPVLayerRenderer {
     /// layer failed *because* the codec has no hardware decoder on this device
     /// (AV1 on any current Apple TV, for instance), the retry reproduces the
     /// exact failure and the KVO observer fires again — an unbounded loop that
-    /// presents as a permanent hang rather than an error. After
-    /// `maxDecoderResets` consecutive failures we stop retrying and leave mpv
-    /// on software decoding, which at worst plays badly instead of not at all.
-    /// The budget is reset per loaded file in `load()`.
+    /// presents as a permanent hang rather than an error. The last reset of a
+    /// run leaves mpv on software decoding, which at worst plays badly instead
+    /// of not at all, and the run's budget then refuses later failures of the
+    /// file. A run ends once VideoToolbox has decoded for a while, which a
+    /// screen lock in PiP is preceded by (see `DecoderResetBudget`). The budget
+    /// is reset per loaded file in `load()`.
     private func performDecoderReset() {
         guard let handle = mpv else { return }
 
-        let attempt = decoderResetCount + 1
-        guard attempt <= Self.maxDecoderResets else {
+        var budget = decoderResetBudget
+        guard let reset = budget.take(at: ProcessInfo.processInfo.systemUptime) else {
             Logger.shared.log(
-                "Display layer failed again after \(Self.maxDecoderResets) decoder resets; staying on software decoding",
+                "Display layer failed again with the decoder resets spent; staying on software decoding",
                 type: "Warn"
             )
             return
         }
-        decoderResetCount = attempt
+        decoderResetBudget = budget
 
-        print("🔧 Resetting decoder (\(attempt)/\(Self.maxDecoderResets)): status=\(displayLayer.status.rawValue), requiresFlush=\(displayLayer.requiresFlushToResumeDecoding)")
+        #if os(iOS)
+        videoToolboxRecovery.displayResetStarted(at: ProcessInfo.processInfo.systemUptime)
+        #endif
+        Logger.shared.log(
+            "Display layer failed; decoder reset \(reset.attempt)/\(DecoderResetBudget.resetsPerRun)\(reset.isLast ? ", staying on software decoding" : "") (status=\(displayLayer.status.rawValue), requiresFlush=\(displayLayer.requiresFlushToResumeDecoding))",
+            type: "Info"
+        )
         commandSync(handle, ["set", "hwdec", "no"])
 
-        // On the final attempt, stay on software decoding rather than handing
-        // the same unsupported stream back to VideoToolbox one more time.
-        if attempt < Self.maxDecoderResets {
-            commandSync(handle, ["set", "hwdec", configuredHwdec])
+        // The last reset stays on software decoding rather than handing the
+        // same unsupported stream back to VideoToolbox one more time.
+        if !reset.isLast {
+            let mode = VideoDeinterlace.hwdecForReset(configuredHwdec, filterOn: isDeinterlaceFilterOn)
+            commandSync(handle, ["set", "hwdec", mode])
         }
     }
 
-    /// Runs the deinterlacing filter for standard definition video only. The filter
-    /// needs software frames, so VideoToolbox decodes in its copying mode for it,
-    /// which is not worth it for anything larger (see `VideoDeinterlace`).
-    ///
-    /// Compares against what mpv is doing now instead of keeping a record of what
-    /// was asked: the decoder switch reconfigures the video and lands here again,
-    /// and a decoder reset restores `configuredHwdec`. `hwdec-current` is the
-    /// decoder in use, which differs from `hwdec` when VideoToolbox could not take
-    /// a stream and mpv fell back to software. Setting `vf` rebuilds the filter
-    /// chain and reconfigures the video too, so it is only set when it changes.
     /// Clears what `updateDeinterlace` set for the previous file, as a new file
     /// starts. The filter chain and decoder mode outlive a `loadfile`, and a filter
     /// left in place meets the next file's VideoToolbox frames, which it cannot
@@ -300,6 +305,18 @@ final class MPVLayerRenderer {
         }
     }
 
+    /// Runs the deinterlacing filter for standard definition video only. The filter
+    /// needs software frames, so VideoToolbox decodes in its copying mode for it,
+    /// which is not worth it for anything larger (see `VideoDeinterlace`).
+    ///
+    /// Compares against what mpv is doing now instead of keeping a record of what
+    /// was asked: the decoder switch reconfigures the video and lands here again,
+    /// and a decoder reset restores `configuredHwdec`, in its copying mode while
+    /// the filter is on (`VideoDeinterlace.hwdecForReset`), except the last reset
+    /// of a run, which stays on software decoding. `hwdec-current` is the
+    /// decoder in use, which differs from `hwdec` when VideoToolbox could not take
+    /// a stream and mpv fell back to software. Setting `vf` rebuilds the filter
+    /// chain and reconfigures the video too, so it is only set when it changes.
     private func updateDeinterlace() {
         guard let handle = mpv else { return }
         var height: Int64 = 0
@@ -329,6 +346,56 @@ final class MPVLayerRenderer {
     }
 
     #if os(iOS)
+    func retryVideoToolboxAfterWake(_ context: VideoToolboxRecovery.Wake) {
+        queue.async { [weak self] in
+            guard let self, !self.isStopping, !self.isLoadPending, let handle = self.mpv else { return }
+            var paused: Int32 = 0
+            guard self.getProperty(handle: handle, name: "pause", format: MPV_FORMAT_FLAG, value: &paused) >= 0
+            else { return }
+            self.videoToolboxRecovery.wake(context, at: ProcessInfo.processInfo.systemUptime, paused: paused != 0)
+            self.refreshVideoToolboxRecovery(handle)
+        }
+    }
+
+    func cancelVideoToolboxWakeRetry(_ context: VideoToolboxRecovery.Wake) {
+        queue.async { [weak self] in self?.videoToolboxRecovery.cancelWake(context) }
+    }
+
+    private func refreshVideoToolboxRecovery(_ handle: OpaquePointer) {
+        guard !isStopping, !isLoadPending else { return }
+        let active = getStringProperty(handle: handle, name: "hwdec-current")
+        videoToolboxRecovery.observe(active: active)
+        if let active {
+            var budget = decoderResetBudget
+            budget.observeDecoder(
+                hardware: VideoToolboxRecovery.isVideoToolbox(active),
+                at: ProcessInfo.processInfo.systemUptime
+            )
+            decoderResetBudget = budget
+        }
+        // The layer's failure observer owns recovery if the display itself failed.
+        guard active == "no", displayLayer.status != .failed else { return }
+
+        // mpv seeks to rebuild the decoder's reference frames. Leave non-seekable
+        // streams, such as some Live TV sources, on mpv's software fallback.
+        var seekable: Int32 = 0
+        guard getProperty(handle: handle, name: "seekable", format: MPV_FORMAT_FLAG, value: &seekable) >= 0,
+              seekable != 0,
+              let mode = videoToolboxRecovery.retryMode(
+                requested: getStringProperty(handle: handle, name: "hwdec"),
+                active: active,
+                deinterlacing: isDeinterlaceFilterOn,
+                at: ProcessInfo.processInfo.systemUptime
+              )
+        else { return }
+
+        Logger.shared.log("VideoToolbox: retrying after iOS playback resumed", type: "Info")
+        // mpv's fallback leaves the requested hwdec unchanged. Toggle it so
+        // mpv reinitializes the decoder, with software fallback still enabled.
+        commandSync(handle, ["set", "hwdec", "no"])
+        commandSync(handle, ["set", "hwdec", mode])
+    }
+
     /// SpringBoard can leave mpv's OSD stale even when video resumes.
     func restoreSubtitlesAfterForeground() {
         guard isRunning, !isStopping, let expectedHandle = mpv else { return }
@@ -737,7 +804,7 @@ final class MPVLayerRenderer {
             self.isLoading = true
             self.isReadyToSeek = false
             // Fresh file, fresh recovery budget (see performDecoderReset)
-            self.decoderResetCount = 0
+            self.decoderResetBudget = DecoderResetBudget()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.delegate?.renderer(self, didChangeLoading: true)
@@ -919,6 +986,9 @@ final class MPVLayerRenderer {
             ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
             ("current-ao", MPV_FORMAT_STRING)
         ]
+        #if os(iOS)
+        mpv_observe_property(handle, 0, "hwdec-current", MPV_FORMAT_STRING)
+        #endif
         for (name, format) in properties {
             mpv_observe_property(handle, 0, name, format)
         }
@@ -1012,6 +1082,7 @@ final class MPVLayerRenderer {
             #endif
         case MPV_EVENT_START_FILE:
             #if os(iOS)
+            videoToolboxRecovery = VideoToolboxRecovery()
             // Here and not in load(): the file being replaced still reconfigures
             // on its way out, with its own height, and would put the filter back.
             if let handle = mpv {
@@ -1109,6 +1180,11 @@ final class MPVLayerRenderer {
             // The decoder in use may not be known yet at the first reconfigure.
             // Safe to repeat: it only acts when the plan differs from what mpv runs.
             updateDeinterlace()
+            // Successive files can report the same hwdec-current without a
+            // property change. Sample the active decoder for each new file.
+            if let handle = mpv {
+                refreshVideoToolboxRecovery(handle)
+            }
             #endif
             let generation = activeLoadGeneration
             DispatchQueue.main.async { [weak self] in
@@ -1176,6 +1252,10 @@ final class MPVLayerRenderer {
     private func refreshProperty(named name: String, event: mpv_event) {
         guard let handle = mpv else { return }
         switch name {
+        #if os(iOS)
+        case "hwdec-current":
+            refreshVideoToolboxRecovery(handle)
+        #endif
         case "duration":
             guard !isLoadPending else {
                 skippedReplacedFileUpdates += 1
@@ -1223,6 +1303,14 @@ final class MPVLayerRenderer {
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_FLAG, value: &flag)
             if status >= 0 {
                 let newPaused = flag != 0
+                #if os(iOS)
+                // A wake can sample a pause that mpv coalesces with resume.
+                // Recovery needs the current value even when the cache agrees.
+                videoToolboxRecovery.playbackPauseChanged(newPaused, at: ProcessInfo.processInfo.systemUptime)
+                if !newPaused {
+                    refreshVideoToolboxRecovery(handle)
+                }
+                #endif
                 if newPaused != isPaused {
                     isPaused = newPaused
                     // The playing clock is reported only once per second and
