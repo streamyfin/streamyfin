@@ -32,7 +32,11 @@ import { type DownloadedItem } from "@/providers/Downloads/types";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { userAtom } from "@/utils/atoms/api";
 import { queueAtom } from "@/utils/atoms/queue";
-import { getDownloadedBooks } from "@/utils/audiobooks/storage";
+import {
+  accountKeyFor,
+  downloadedBookFor,
+  getDownloadedBooks,
+} from "@/utils/audiobooks/storage";
 import { writeToLog } from "@/utils/log";
 
 /** Room under each card for its two text lines and the file size. */
@@ -290,12 +294,15 @@ export default function DownloadsPage() {
   // Books are stored apart from video, in the audio storage music uses, and
   // their list is no React state: the revision follows it.
   const downloadedBooksRevision = useDownloadedBooksRevision();
+  const account = accountKeyFor(user);
   const downloadedBooks = useMemo(
     () =>
       Platform.isTV
         ? []
-        : getDownloadedBooks(user?.ServerId).map((entry) => entry.book),
-    [user?.ServerId, downloadedBooksRevision],
+        : getDownloadedBooks(user?.ServerId).map((entry) =>
+            downloadedBookFor(entry, account),
+          ),
+    [user?.ServerId, account, downloadedBooksRevision],
   );
 
   return (

@@ -11,6 +11,7 @@ import { type Audiobook, partDurations } from "@/utils/audiobooks/books";
 import { withBookDetail } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
 import {
+  accountKeyFor,
   getDownloadedBooks,
   notifyDownloadedBooksChanged,
   registerDownloadedBook,
@@ -157,7 +158,11 @@ const startBook = async (
   // an answer the files still come down, the book with what it has.
   const detailed = await withBookDetail(api, userId, book).catch(() => book);
   if (start.stopped) return { started, unavailable, failed };
-  registerDownloadedBook(detailed, libraryId);
+  // The parts' play state is this account's, the files every account's.
+  registerDownloadedBook(detailed, {
+    libraryId,
+    account: accountKeyFor({ Id: userId, ServerId: book.serverId }),
+  });
   for (const part of book.parts) {
     if (!part.Id) continue;
     if (isPermanentlyDownloaded(part.Id) || isPermanentDownloading(part.Id)) {

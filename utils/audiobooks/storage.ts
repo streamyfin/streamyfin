@@ -154,13 +154,22 @@ export interface DownloadedBook {
   downloadedAt: number;
   /** The library it was downloaded from; absent when that was not known. */
   libraryId?: string;
+  /**
+   * The account that downloaded it (`serverId:userId`): the parts' play state
+   * is that account's. Absent on books downloaded before it was kept.
+   */
+  account?: string;
 }
+
+const isOptionalString = (value: unknown) =>
+  value === undefined || typeof value === "string";
 
 const isDownloadedBook = (value: unknown): value is DownloadedBook =>
   isRecord(value) &&
   isBook(value.book) &&
   typeof value.downloadedAt === "number" &&
-  (value.libraryId === undefined || typeof value.libraryId === "string");
+  isOptionalString(value.libraryId) &&
+  isOptionalString(value.account);
 
 const allDownloadedBooks = (): Record<string, DownloadedBook> => {
   const all = readJson(AUDIOBOOK_DOWNLOADS_KEY);
@@ -190,6 +199,22 @@ export const getDownloadedBooks = (
 export const getDownloadedBook = (bookId: string): DownloadedBook | null =>
   allDownloadedBooks()[bookId] ?? null;
 
+/**
+ * The downloaded book as `account` may see it: the files are shared by the
+ * server's accounts, the play state kept in them is the downloader's. Another
+ * account gets the book without it, and resumes from its own progress.
+ */
+export const downloadedBookFor = (
+  entry: DownloadedBook,
+  account: string | null,
+): Audiobook =>
+  !entry.account || entry.account === account
+    ? entry.book
+    : {
+        ...entry.book,
+        parts: entry.book.parts.map(({ UserData: _, ...part }) => part),
+      };
+
 // The list is no React state: screens listen for its changes, and read the
 // revision to know a list they hold is old.
 const downloadedBooksListeners = new Set<() => void>();
@@ -210,8 +235,14 @@ export const notifyDownloadedBooksChanged = () => {
   for (const listener of [...downloadedBooksListeners]) listener();
 };
 
-/** Lists the book; a start that knows no library keeps the one listed. */
-export const registerDownloadedBook = (book: Audiobook, libraryId?: string) => {
+/**
+ * Lists the book, for the library and the account it is downloaded for. A
+ * start that knows no library keeps the one listed.
+ */
+export const registerDownloadedBook = (
+  book: Audiobook,
+  { libraryId, account }: { libraryId?: string; account?: string | null } = {},
+) => {
   const all = allDownloadedBooks();
   const library = libraryId ?? all[book.id]?.libraryId;
   writeJson(AUDIOBOOK_DOWNLOADS_KEY, {
@@ -220,6 +251,7 @@ export const registerDownloadedBook = (book: Audiobook, libraryId?: string) => {
       book: slimBook(book),
       downloadedAt: all[book.id]?.downloadedAt ?? Date.now(),
       ...(library ? { libraryId: library } : {}),
+      ...(account ? { account } : {}),
     },
   });
   notifyDownloadedBooksChanged();

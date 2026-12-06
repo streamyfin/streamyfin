@@ -107,6 +107,8 @@ describe("downloading a book from a library list", () => {
     await downloadBook(api, "user", bookFromParts([part("p1")]), "library");
 
     expect(getDownloadedBook("p1")?.libraryId).toBe("library");
+    // Its play state is that account's: another one is not served it.
+    expect(getDownloadedBook("p1")?.account).toBe("server:user");
   });
 
   test("still downloads when the server cannot tell more", async () => {

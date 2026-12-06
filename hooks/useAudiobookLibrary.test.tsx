@@ -163,8 +163,10 @@ test("offline, a library lists its own downloaded books", async () => {
     bookFromParts([
       { Id: id, Name: id, Type: "AudioBook", ServerId: "server" },
     ]);
-  registerDownloadedBook(downloaded("mine"), "library");
-  registerDownloadedBook(downloaded("theirs"), "other-library");
+  registerDownloadedBook(downloaded("mine"), { libraryId: "library" });
+  registerDownloadedBook(downloaded("theirs"), {
+    libraryId: "other-library",
+  });
 
   const { result } = await renderHook(() => useAudiobookLibrary("library"), {
     wrapper: QueryWrapper,
@@ -207,4 +209,44 @@ test("a library's places are read from the device once", async () => {
   expect(reads).toHaveLength(1);
   expect(result.current.get("b2")?.listened).toBe(60);
   read.mockRestore();
+});
+
+// Reported on #2532 by CodeRabbit: offline, a shared download gave a second
+// account the first one's place in the book.
+describe("offline, a book another account downloaded", () => {
+  const shared = bookFromParts([
+    {
+      Id: "shared",
+      Name: "shared",
+      Type: "AudioBook",
+      ServerId: "server",
+      UserData: { Key: "k", Played: true },
+    },
+  ]);
+  beforeEach(() => {
+    mockNetwork.isConnected = false;
+    getDefaultStore().set(userAtom, { Id: "second", ServerId: "server" });
+    registerDownloadedBook(shared, { account: "server:first" });
+  });
+  afterEach(() => {
+    unregisterDownloadedBook("shared");
+    mockNetwork.isConnected = true;
+  });
+
+  test("lists without the other account's play state", async () => {
+    const { result } = await renderHook(() => useAudiobookLibrary("library"), {
+      wrapper: QueryWrapper,
+    });
+
+    expect(result.current.books[0].parts[0].UserData).toBeUndefined();
+  });
+
+  test("opens without the other account's play state", async () => {
+    const { result } = await renderHook(() => useAudiobook("shared"), {
+      wrapper: QueryWrapper,
+    });
+
+    expect(result.current.book?.id).toBe("shared");
+    expect(result.current.book?.parts[0].UserData).toBeUndefined();
+  });
 });

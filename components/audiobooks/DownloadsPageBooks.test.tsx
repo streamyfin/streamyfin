@@ -23,7 +23,12 @@ jest.mock("@/components/audiobooks/DownloadedAudiobooksRow", () => {
   const { Text } = jest.requireActual("react-native");
   return {
     DownloadedAudiobooksRow: ({ books }: { books: Audiobook[] }) =>
-      books.map((book) => <Text key={book.id}>{book.id}</Text>),
+      books.map((book) => (
+        <Text key={book.id}>
+          {book.id}
+          {book.parts[0].UserData?.Played ? " played" : ""}
+        </Text>
+      )),
   };
 });
 
@@ -43,4 +48,27 @@ test("the downloaded books follow a book that comes or goes", async () => {
 
   await act(async () => unregisterDownloadedBook("b"));
   expect(screen.queryByText("b")).toBeNull();
+});
+
+// Reported on #2532 by CodeRabbit: a second account of the server was shown a
+// shared download with the first one's place in it.
+test("a book another account downloaded shows without its play state", async () => {
+  getDefaultStore().set(userAtom, { Id: "second", ServerId: "server" });
+  registerDownloadedBook(
+    bookFromParts([
+      {
+        Id: "shared",
+        Name: "shared",
+        Type: "AudioBook",
+        ServerId: "server",
+        UserData: { Key: "k", Played: true },
+      },
+    ]),
+    { account: "server:first" },
+  );
+
+  await render(<DownloadsPage />);
+
+  expect(screen.getByText("shared")).toBeTruthy();
+  unregisterDownloadedBook("shared");
 });

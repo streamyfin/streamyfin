@@ -5,6 +5,7 @@ import { bookFromParts } from "./books";
 import {
   accountKeyFor,
   addBookmark,
+  downloadedBookFor,
   getBookmarks,
   getDownloadedBooks,
   getLocalProgress,
@@ -120,8 +121,8 @@ describe("downloaded books", () => {
   // Reported on #2532 by CodeRabbit: offline, a library listed the books
   // downloaded from every library of the server.
   test("are those of the library asked for, and those of an unknown one", () => {
-    registerDownloadedBook(book("a"), "A");
-    registerDownloadedBook(book("b"), "B");
+    registerDownloadedBook(book("a"), { libraryId: "A" });
+    registerDownloadedBook(book("b"), { libraryId: "B" });
     registerDownloadedBook(book("unknown"));
     // Started again from where the library is not known, it keeps its own.
     registerDownloadedBook(book("a"));
@@ -131,6 +132,50 @@ describe("downloaded books", () => {
         .map((entry) => entry.book.id)
         .sort(),
     ).toEqual(["a", "unknown"]);
+  });
+
+  // Reported on #2532 by CodeRabbit: offline, a second account of the server
+  // resumed a shared download where the first one was, or found it finished.
+  test.each([
+    ["the account that downloaded it", "server:u1", true],
+    ["another account", "server:u2", false],
+    ["no account", null, false],
+  ])("keep their play state for %s only", (_, reader, kept) => {
+    const played = bookFromParts([
+      {
+        Id: "p",
+        Name: "p",
+        Type: "AudioBook",
+        ServerId: "server",
+        UserData: {
+          Key: "k",
+          Played: true,
+          PlaybackPositionTicks: 600_000_000,
+        },
+      },
+    ]);
+    registerDownloadedBook(played, { account: "server:u1" });
+
+    const entry = getDownloadedBooks("server")[0];
+    expect(!!downloadedBookFor(entry, reader).parts[0].UserData).toBe(kept);
+  });
+
+  test("keep their play state when who downloaded them is not known", () => {
+    registerDownloadedBook(
+      bookFromParts([
+        {
+          Id: "p",
+          Name: "p",
+          Type: "AudioBook",
+          UserData: { Key: "k", Played: true },
+        },
+      ]),
+    );
+
+    const entry = getDownloadedBooks(null)[0];
+    expect(
+      downloadedBookFor(entry, "server:u2").parts[0].UserData?.Played,
+    ).toBe(true);
   });
 
   // Reported on #2532 by CodeRabbit: screens read the list once and kept a

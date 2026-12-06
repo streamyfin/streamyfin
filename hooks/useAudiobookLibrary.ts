@@ -27,6 +27,7 @@ import {
 } from "@/utils/audiobooks/progress";
 import {
   accountKeyFor,
+  downloadedBookFor,
   getAllLocalProgress,
   getDownloadedBook,
   getDownloadedBooks,
@@ -79,14 +80,15 @@ export const useAudiobookLibrary = (libraryId: string | undefined) => {
   });
 
   const booksRevision = useDownloadedBooksRevision();
+  const account = accountKeyFor(user);
   const downloaded = useMemo(
     () =>
       isOffline
-        ? getDownloadedBooks(user?.ServerId, libraryId).map(
-            (entry) => entry.book,
+        ? getDownloadedBooks(user?.ServerId, libraryId).map((entry) =>
+            downloadedBookFor(entry, account),
           )
         : [],
-    [isOffline, user?.ServerId, libraryId, booksRevision],
+    [isOffline, user?.ServerId, libraryId, account, booksRevision],
   );
 
   return {
@@ -106,7 +108,10 @@ export const useAudiobook = (itemId: string | undefined) => {
   const user = useAtomValue(userAtom);
   const { isConnected, serverConnected } = useNetworkStatus();
   const isOffline = !isConnected || serverConnected === false;
-  const downloaded = itemId ? getDownloadedBook(itemId)?.book : undefined;
+  const entry = itemId ? getDownloadedBook(itemId) : null;
+  const downloaded = entry
+    ? downloadedBookFor(entry, accountKeyFor(user))
+    : undefined;
 
   const query = useQuery({
     queryKey: ["audiobooks", "book", itemId, user?.Id],
