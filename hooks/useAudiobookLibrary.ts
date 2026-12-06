@@ -133,31 +133,43 @@ export const useAudiobook = (itemId: string | undefined) => {
           ? grandparent.Id
           : null;
       const folderId = discsOf ?? item.ParentId!;
+      // A book's folder is read with its subfolders, to find its discs; a
+      // library's root is a shelf of books, its folders are other books.
+      const readFolder = (recursive: boolean) =>
+        libraryApi
+          .getItems({
+            userId,
+            parentId: folderId,
+            ...(recursive ? { recursive: true } : {}),
+            includeItemTypes: parentIsRoot
+              ? ["AudioBook"]
+              : ["AudioBook", "Folder"],
+            fields: [...AUDIOBOOK_DETAIL_FIELDS],
+            enableImageTypes: ["Primary"],
+            imageTypeLimit: 1,
+          })
+          .then((response) => response.data.Items ?? []);
 
-      const [contents, folder] = loneFile
+      const [listed, folder] = loneFile
         ? [[item], null]
         : await Promise.all([
-            libraryApi
-              .getItems({
-                userId,
-                parentId: folderId,
-                ...(discsOf
-                  ? {
-                      recursive: true,
-                      includeItemTypes: ["AudioBook", "Folder"],
-                    }
-                  : { includeItemTypes: ["AudioBook"] }),
-                fields: [...AUDIOBOOK_DETAIL_FIELDS],
-                enableImageTypes: ["Primary"],
-                imageTypeLimit: 1,
-              })
-              .then((response) => response.data.Items ?? []),
+            readFolder(!!discsOf),
             parentIsRoot
               ? Promise.resolve(null)
               : libraryApi
                   .getItem({ itemId: folderId, userId })
                   .then((response) => response.data),
           ]);
+      // Files of the book's own next to its disc folders (an intro, then
+      // CD 1 and CD 2): the discs are read too, as the library groups them.
+      const contents =
+        !discsOf &&
+        listed.some(
+          (entry) =>
+            entry.Type === "Folder" && discFolderNumber(entry) !== null,
+        )
+          ? await readFolder(true)
+          : listed;
       const siblings = contents.filter((entry) => entry.Type === "AudioBook");
       const discFolders = contents.filter((entry) => entry.Type === "Folder");
       // The file itself carries the full fields; the folder listing may not.

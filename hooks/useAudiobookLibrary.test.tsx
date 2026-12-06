@@ -57,7 +57,10 @@ const serve = (items: BaseItemDto[]) => {
       (query.get("recursive") === "true" &&
         !!byId.get(item.ParentId ?? "") &&
         under(byId.get(item.ParentId ?? "")!));
-    return [200, { Items: items.filter(under) }];
+    const types = query.getAll("includeItemTypes");
+    const typed = (item: BaseItemDto) =>
+      types.length === 0 || types.includes(item.Type ?? "");
+    return [200, { Items: items.filter(under).filter(typed) }];
   });
   getDefaultStore().set(apiAtom, api);
   getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
@@ -88,4 +91,28 @@ test("a book's page holds every disc of the book", async () => {
     "2-2",
   ]);
   expect(result.current.book?.title).toBe("Contes humoristiques");
+});
+
+// Found reviewing the D9 fix: with a file of its own before the discs (an
+// intro), the book is that file's, and its page read the folder alone.
+test("a book's page holds its own files and its discs", async () => {
+  serve([
+    folder("bookx", "Book X", "root"),
+    folder("cd1", "CD 1", "bookx"),
+    folder("cd2", "CD 2", "bookx"),
+    track("intro", "bookx", 0),
+    track("1-1", "cd1", 1),
+    track("2-1", "cd2", 1),
+  ]);
+
+  const { result } = await renderHook(() => useAudiobook("intro"), {
+    wrapper: QueryWrapper,
+  });
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.book?.parts.map((part) => part.Id)).toEqual([
+    "intro",
+    "1-1",
+    "2-1",
+  ]);
 });
