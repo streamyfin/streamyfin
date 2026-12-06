@@ -1958,6 +1958,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const joinSurvivingQueue = useCallback(
     async (book: Audiobook, account: string) => {
       if (!TrackPlayer) return;
+      // A load started meanwhile (Play pressed) owns the book from then on.
+      const seq = loadSeqRef.current;
       try {
         await ensureTrackPlayerSetup();
         const active = await TrackPlayer.getActiveTrack();
@@ -1970,6 +1972,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         ]);
         // Something else took over during the reads: a load, music, a logout.
         if (
+          seq !== loadSeqRef.current ||
           bookRef.current?.id !== book.id ||
           liveRef.current ||
           accountRef.current !== account ||

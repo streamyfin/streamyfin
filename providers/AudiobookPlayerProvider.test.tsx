@@ -49,6 +49,8 @@ const mockNative = {
   listeners: new Map<string, Listener[]>(),
   /** Calls that reject, by name. */
   failing: new Set<string>(),
+  /** Holds the playback state read until it settles. */
+  heldState: null as Promise<void> | null,
 };
 
 // The package is installed from git with `main` pointing at a build output it
@@ -125,7 +127,10 @@ jest.mock(
             ? undefined
             : mockNative.queue[mockNative.active.index],
         getProgress: async () => ({ position: mockNative.active.position }),
-        getPlaybackState: async () => ({ state: mockNative.active.state }),
+        getPlaybackState: async () => {
+          await mockNative.heldState;
+          return { state: mockNative.active.state };
+        },
         remove: async (indexes: number | number[]) => {
           mockNative.calls.push(`remove(${indexes})`);
           const sorted = [indexes].flat().sort((a, b) => b - a);
@@ -277,6 +282,7 @@ beforeEach(() => {
   mockNative.active = { index: undefined, position: 0, state: "" };
   mockNative.calls = [];
   mockNative.failing.clear();
+  mockNative.heldState = null;
   mockUnavailable.clear();
   mockStreams.held = null;
   mockStreams.heldPart = null;
@@ -1231,6 +1237,25 @@ describe("after a restart", () => {
       await run((p) => p.pause());
       expect(mockNative.calls).toContain("pause");
       expect(mockNative.calls).not.toContain("reset");
+    });
+
+    // Reported reviewing #2532: Play pressed while the app was joining the
+    // service's queue loaded the book, and the join then took over from that
+    // load: a load that failed left the book live on an empty player.
+    test("a Play pressed while the app joins it leaves the book to that load", async () => {
+      mockNative.queue = inPlayer(["p1", "p2"]);
+      let release = () => {};
+      mockNative.heldState = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      mockUnavailable.add("p1");
+      await mount();
+
+      await run((p) => p.play());
+      await act(async () => release());
+      await settle();
+
+      expect(player.isLive).toBe(false);
     });
 
     test("another book in the player leaves this one paused", async () => {
