@@ -1,7 +1,9 @@
+import * as Sentry from "@sentry/react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { setStringAsync } from "expo-clipboard";
 import { toast } from "sonner-native";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { sentryScope } from "@/test-utils/sentry";
 import { appRouter } from "@/test-utils/stubModules";
 import * as log from "@/utils/log";
 import { AccountSettingsPage } from "./AccountPage";
@@ -85,17 +87,39 @@ const shownPages = () =>
   screen
     .queryAllByTestId(/^setting-row-page-/)
     .map((row) => String(row.props.testID).replace("setting-row-page-", ""));
-/** Everything drawn, and everything that reached a log, a toast or the console. */
-const written = (consoleCalls: jest.SpyInstance[]) =>
-  JSON.stringify([
-    screen.toJSON(),
-    ...Object.values(log)
-      .filter(jest.isMockFunction)
-      .map((fn) => fn.mock.calls),
-    jest.mocked(toast.success).mock.calls,
-    jest.mocked(toast.error).mock.calls,
-    ...consoleCalls.map((spy) => spy.mock.calls),
-  ]);
+// Every run of four characters of the token: a leaked start, middle or end
+// gives the token away as surely as the whole of it.
+const TOKEN_PIECES = Array.from({ length: TOKEN.length - 3 }, (_, at) =>
+  TOKEN.slice(at, at + 4),
+);
+/**
+ * The pieces of the token found in everything drawn, and in every call to a
+ * log, a toast, Sentry or the console.
+ */
+const leakedPieces = () => {
+  const written = JSON.stringify(
+    [
+      screen.toJSON(),
+      ...[
+        ...Object.values(log),
+        toast,
+        ...Object.values(toast),
+        ...Object.values(Sentry),
+        ...Object.values(sentryScope),
+        ...consoleSpies,
+      ]
+        .filter(jest.isMockFunction)
+        .map((fn) => fn.mock.calls),
+    ],
+    // An error's message and stack are not enumerable: spelled out, or an
+    // error that quotes the token would stringify to {}.
+    (_key, value) =>
+      value instanceof Error
+        ? { message: value.message, stack: value.stack, cause: value.cause }
+        : value,
+  );
+  return TOKEN_PIECES.filter((piece) => written.includes(piece));
+};
 
 // A build that ships the clipboard's native module: the page probes for it.
 const nativeModules = (
@@ -108,17 +132,22 @@ afterAll(() => {
   delete nativeModules.ExpoClipboard;
 });
 
-let consoleCalls: jest.SpyInstance[] = [];
+// Every method of the console, trace, table and group included.
+const CONSOLE_METHODS = Object.keys(console).filter(
+  (name) =>
+    /^[a-z]/.test(name) && typeof console[name as keyof Console] === "function",
+) as (keyof Console)[];
+let consoleSpies: jest.SpyInstance[] = [];
 beforeEach(() => {
   stubReactNative({ OS: "ios" });
   mockNotifications = { supported: true, mine: {} };
   jest.mocked(setStringAsync).mockImplementation(async () => true);
-  consoleCalls = (["log", "info", "warn", "error", "debug"] as const).map(
-    (level) => jest.spyOn(console, level),
+  consoleSpies = CONSOLE_METHODS.map((name) =>
+    jest.spyOn(console, name as never),
   );
 });
 afterEach(() => {
-  for (const spy of consoleCalls) spy.mockRestore();
+  jest.restoreAllMocks();
 });
 
 describe("the settings home", () => {
@@ -194,7 +223,7 @@ describe("the settings home", () => {
     ]) {
       expect([gone, screen.queryByText(gone)]).toEqual([gone, null]);
     }
-    expect(written(consoleCalls)).not.toContain(TOKEN);
+    expect(leakedPieces()).toEqual([]);
   });
 });
 
@@ -209,12 +238,11 @@ describe("the account", () => {
     expect(rowValue("server")).toBe("https://jellyfin.example.com");
   });
 
-  it("keeps the token hidden, its end included", async () => {
+  it("keeps every part of the token hidden", async () => {
     await render(<AccountSettingsPage />);
 
     expect(rowValue("token")).toBe("home.settings.user_info.token_hidden");
-    expect(written(consoleCalls)).not.toContain(TOKEN);
-    expect(written(consoleCalls)).not.toContain(TOKEN.slice(-4));
+    expect(leakedPieces()).toEqual([]);
   });
 
   it("copies the token without showing or logging it", async () => {
@@ -226,7 +254,7 @@ describe("the account", () => {
     expect(toast.success).toHaveBeenCalledWith(
       "home.settings.user_info.token_copied",
     );
-    expect(written(consoleCalls)).not.toContain(TOKEN);
+    expect(leakedPieces()).toEqual([]);
   });
 
   it("says so when the copy fails, still without the token", async () => {
@@ -241,7 +269,7 @@ describe("the account", () => {
     expect(toast.error).toHaveBeenCalledWith(
       "home.settings.user_info.token_copy_failed",
     );
-    expect(written(consoleCalls)).not.toContain(TOKEN);
+    expect(leakedPieces()).toEqual([]);
   });
 
   it("holds Quick Connect", async () => {
