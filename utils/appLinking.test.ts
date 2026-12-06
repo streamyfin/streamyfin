@@ -174,3 +174,21 @@ describe("the app's own links", () => {
     expect(landing(linking, launchedWith).at(-1)?.name).toBe("topshelf/item");
   });
 });
+
+// #2494: the link an admin sends to onboard a user. It reaches the login
+// screen with the address whole, even unencoded, port and path included.
+describe("a login link", () => {
+  test("opens the login screen with the server it names", () => {
+    const routes = landing(
+      appLinking(),
+      "streamyfin://login?server=https://jellyfin.example.com:8096/jf",
+    );
+
+    expect(routes.at(-1)).toEqual(
+      expect.objectContaining({
+        name: "login",
+        params: { server: "https://jellyfin.example.com:8096/jf" },
+      }),
+    );
+  });
+});
