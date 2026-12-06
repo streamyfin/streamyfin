@@ -375,6 +375,10 @@ export default function DirectPlayerPage() {
     subtitleDelayItemRef.current = itemId;
     setSubtitleDelay(0);
   }, [itemId]);
+  // Read when a reload is built: the TV subtitle sheet applies a pick with the
+  // callbacks it was opened with, older than a delay changed in the sheet.
+  const subtitleDelayRef = useRef(subtitleDelay);
+  subtitleDelayRef.current = subtitleDelay;
   const handleSubtitleDelayChange = useCallback(async (seconds: number) => {
     setSubtitleDelay(seconds);
     await videoRef.current?.setSubtitleDelay?.(seconds);
@@ -1354,7 +1358,7 @@ export default function DirectPlayerPage() {
           mediaSourceId: stream?.mediaSource?.Id ?? "",
           bitrateValue: effectiveBitrateValue.toString(),
           playbackPosition: getSessionPositionTicks().toString(),
-          ...subtitleDelayQuery(subtitleDelay),
+          ...subtitleDelayQuery(subtitleDelayRef.current),
         }).toString();
         // Destroy the current mpv instance BEFORE navigating, same rationale as
         // goToNextItem/goToPreviousItem: Expo Router briefly holds two players
@@ -1372,7 +1376,6 @@ export default function DirectPlayerPage() {
       item?.Id,
       currentSubtitleIndex,
       effectiveBitrateValue,
-      subtitleDelay,
       router,
       getSessionPositionTicks,
     ],
@@ -1419,7 +1422,7 @@ export default function DirectPlayerPage() {
         mediaSourceId: stream?.mediaSource?.Id ?? "",
         bitrateValue: params.bitrateValue ?? effectiveBitrateValue.toString(),
         playbackPosition: getSessionPositionTicks().toString(),
-        ...subtitleDelayQuery(subtitleDelay),
+        ...subtitleDelayQuery(subtitleDelayRef.current),
       }).toString();
       // Destroy the current mpv instance before re-navigating, same rationale as
       // goToNextItem: Expo Router briefly holds two players during the
@@ -1433,7 +1436,6 @@ export default function DirectPlayerPage() {
       currentSubtitleIndex,
       stream?.mediaSource?.Id,
       effectiveBitrateValue,
-      subtitleDelay,
       router,
       getSessionPositionTicks,
     ],

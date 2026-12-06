@@ -1228,6 +1228,32 @@ describe("direct player subtitle delay", () => {
     },
   );
 
+  // The TV subtitle sheet keeps the callbacks it was opened with and applies a
+  // pick after it closes, so a delay changed in the sheet meanwhile must still
+  // ride the reload those older callbacks start.
+  test.each([
+    [
+      "subtitle",
+      (props: ControlsProps | null) => props?.onSubtitleIndexChange?.(3),
+    ],
+    [
+      "transcoded audio track",
+      (props: ControlsProps | null) => props?.onAudioIndexChange?.(2),
+    ],
+  ])(
+    "carries a delay picked after the TV controls took their %s callback",
+    async (_change, reload) => {
+      stubReactNative({ isTV: true });
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      await openPlayer();
+      const retained = mockControlsProps;
+      await pickDelay(-0.5);
+      await act(async () => reload(retained));
+
+      expect(restartParam("subtitleDelay")).toBe("-0.5");
+    },
+  );
+
   test("gives a reloaded item the delay its route carries", async () => {
     mockParams.subtitleDelay = "-0.5";
     await openPlayer();
