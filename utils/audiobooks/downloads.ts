@@ -1,5 +1,6 @@
 import type { Api } from "@jellyfin/sdk";
 import {
+  audioStorageEvents,
   cancelDownload,
   deleteTrack,
   downloadTrack,
@@ -10,6 +11,7 @@ import { type Audiobook, partDurations } from "@/utils/audiobooks/books";
 import { withBookDetail } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
 import {
+  getDownloadedBooks,
   registerDownloadedBook,
   unregisterDownloadedBook,
 } from "@/utils/audiobooks/storage";
@@ -56,6 +58,28 @@ export const bookDownloadProgress = (
   return Math.min(done, 1);
 };
 
+/**
+ * Whether no part of the book is on the device or on its way, but for
+ * `leaving`, a part whose download is ending. The book is then no download.
+ */
+const nothingOfBookLeft = (book: Audiobook, leaving?: string) =>
+  book.parts.every(
+    (part) =>
+      part.Id === leaving ||
+      (!isPermanentlyDownloaded(part.Id) && !isPermanentDownloading(part.Id)),
+  );
+
+// The last part of a book failing leaves nothing of it: the storage tells of
+// the failure before it lets go of the part, hence `leaving`.
+audioStorageEvents.on("error", ({ itemId }) => {
+  for (const { book } of getDownloadedBooks(null)) {
+    const holdsPart = book.parts.some((part) => part.Id === itemId);
+    if (holdsPart && nothingOfBookLeft(book, itemId)) {
+      unregisterDownloadedBook(book.id);
+    }
+  }
+});
+
 export interface BookDownloadResult {
   /** Parts handed to the downloader. */
   started: number;
@@ -92,6 +116,8 @@ export const downloadBook = async (
     });
     started += 1;
   }
+  // Every part refused (an Ogg book on iOS only transcodes) or failed to start.
+  if (nothingOfBookLeft(book)) unregisterDownloadedBook(book.id);
   return { started, unavailable };
 };
 
@@ -99,6 +125,8 @@ export const cancelBookDownload = (book: Audiobook) => {
   for (const part of book.parts) {
     if (part.Id && isPermanentDownloading(part.Id)) cancelDownload(part.Id);
   }
+  // Parts already down keep the book listed, so they can be deleted.
+  if (nothingOfBookLeft(book)) unregisterDownloadedBook(book.id);
 };
 
 export const deleteBookDownload = async (book: Audiobook) => {

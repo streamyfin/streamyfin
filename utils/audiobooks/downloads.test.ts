@@ -1,17 +1,21 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { audioStorageEvents } from "@/providers/AudioStorage";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { bookFromParts } from "@/utils/audiobooks/books";
-import { downloadBook } from "@/utils/audiobooks/downloads";
+import { cancelBookDownload, downloadBook } from "@/utils/audiobooks/downloads";
 import { getDownloadedBook } from "@/utils/audiobooks/storage";
 
 /** The audio storage: which parts are on the device, which are coming. */
 const mockFiles = {
   permanent: new Set<string>(),
   downloading: new Set<string>(),
+  /** Parts the server only streams by transcoding. */
+  transcoded: new Set<string>(),
 };
 
 jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: new (jest.requireActual("eventemitter3").EventEmitter)(),
   isPermanentlyDownloaded: (id?: string) => !!id && mockFiles.permanent.has(id),
   isPermanentDownloading: (id?: string) =>
     !!id && mockFiles.downloading.has(id),
@@ -30,7 +34,7 @@ jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
     url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
     sessionId: null,
     mediaSource: { Id: itemId, Container: "mp3" },
-    isTranscoding: false,
+    isTranscoding: mockFiles.transcoded.has(itemId),
   }),
 }));
 
@@ -51,6 +55,7 @@ beforeEach(() => {
   clearMmkv();
   mockFiles.permanent.clear();
   mockFiles.downloading.clear();
+  mockFiles.transcoded.clear();
   api.mock.reset();
   api.mock.resetHistory();
 });
@@ -87,5 +92,59 @@ describe("downloading a book from a library list", () => {
 
     expect(getDownloadedBook("p1")?.book.id).toBe("p1");
     expect(mockFiles.downloading.has("p1")).toBe(true);
+  });
+});
+
+// Reported on #2532 (D8): a book of which nothing came down stayed listed as
+// downloaded, offline and in the downloads.
+describe("a book of which nothing came down", () => {
+  const book = bookFromParts([part("p1"), part("p2")]);
+  const download = () => downloadBook(api, "user", book);
+  /** A part's download failing: the storage tells of it before letting go. */
+  const fail = (id: string) => {
+    audioStorageEvents.emit("error", { itemId: id, error: "network" });
+    mockFiles.downloading.delete(id);
+  };
+
+  test.each([
+    [
+      "the server only transcodes it",
+      async () => {
+        mockFiles.transcoded.add("p1");
+        mockFiles.transcoded.add("p2");
+        await download();
+      },
+    ],
+    [
+      "its download is cancelled",
+      async () => {
+        await download();
+        cancelBookDownload(book);
+      },
+    ],
+    [
+      "every part failed",
+      async () => {
+        await download();
+        fail("p1");
+        fail("p2");
+      },
+    ],
+  ])("is not listed when %s", async (_, happen) => {
+    await happen();
+
+    expect(getDownloadedBook(book.id)).toBeNull();
+  });
+
+  test.each([
+    ["cancelled", () => cancelBookDownload(book)],
+    ["failed", () => fail("p2")],
+  ])("stays listed with a part on the phone, the rest %s", async (_, end) => {
+    mockFiles.permanent.add("p1");
+    await download();
+
+    end();
+
+    expect(getDownloadedBook(book.id)?.book.id).toBe(book.id);
   });
 });
