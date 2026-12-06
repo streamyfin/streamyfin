@@ -6,6 +6,7 @@ import { bookFromParts } from "@/utils/audiobooks/books";
 import {
   bookDownloadProgress,
   cancelBookDownload,
+  deleteBookDownload,
   downloadBook,
 } from "@/utils/audiobooks/downloads";
 import { getDownloadedBook } from "@/utils/audiobooks/storage";
@@ -17,7 +18,7 @@ const mockFiles = {
   /** Parts the server only streams by transcoding. */
   transcoded: new Set<string>(),
   /** What happens while a part's stream is asked for. */
-  onStream: null as ((id: string) => void) | null,
+  onStream: null as ((id: string) => void | Promise<void>) | null,
 };
 
 jest.mock("@/providers/AudioStorage", () => ({
@@ -37,7 +38,7 @@ jest.mock("@/providers/AudioStorage", () => ({
 }));
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async (_api: unknown, _user: string, itemId: string) => {
-    mockFiles.onStream?.(itemId);
+    await mockFiles.onStream?.(itemId);
     return {
       url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
       sessionId: null,
@@ -193,5 +194,71 @@ describe("how much of a book is on the device", () => {
     mockFiles.permanent.add("long");
 
     expect(bookDownloadProgress(book, {})).toBeCloseTo(0.75);
+  });
+});
+
+// Reported on #2532 by CodeRabbit: a book cancelled or deleted while its parts
+// were still asked for went on downloading them, with no book to show them;
+// and a second start of the same book could leave its parts unlisted.
+describe("a book stopped while its download starts", () => {
+  const book = bookFromParts([part("p1"), part("p2")]);
+
+  test.each([
+    ["cancelled", () => cancelBookDownload(book)],
+    ["deleted", () => void deleteBookDownload(book)],
+  ])("%s, it downloads nothing more and is not listed", async (_, stop) => {
+    mockFiles.onStream = (id) => {
+      if (id === "p1") stop();
+    };
+
+    await downloadBook(api, "user", book);
+
+    expect([...mockFiles.downloading]).toEqual([]);
+    expect(getDownloadedBook(book.id)).toBe(null);
+  });
+
+  test("cancelled and started again at once, the new start keeps it listed", async () => {
+    let resumeFirst = () => {};
+    let asked = 0;
+    let again: Promise<unknown> = Promise.resolve();
+    mockFiles.onStream = (id) => {
+      asked += 1;
+      if (asked === 1) {
+        cancelBookDownload(book);
+        again = downloadBook(api, "user", book);
+        return new Promise<void>((resolve) => {
+          resumeFirst = resolve;
+        });
+      }
+      // The new start listed the book and asks for its first part: the
+      // cancelled one ends now.
+      if (id === "p1") {
+        resumeFirst();
+        return new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    };
+
+    await downloadBook(api, "user", book);
+    await again;
+
+    expect([...mockFiles.downloading]).toEqual(["p1", "p2"]);
+    expect(getDownloadedBook(book.id)?.book.id).toBe(book.id);
+  });
+
+  test("started twice at once, it starts each part once", async () => {
+    const asked: string[] = [];
+    mockFiles.onStream = (id) => {
+      asked.push(id);
+    };
+
+    const [first, second] = await Promise.all([
+      downloadBook(api, "user", book),
+      downloadBook(api, "user", book),
+    ]);
+
+    expect(asked).toEqual(["p1", "p2"]);
+    expect(first).toEqual({ started: 2, unavailable: 0 });
+    expect(second).toEqual(first);
+    expect(getDownloadedBook(book.id)?.book.id).toBe(book.id);
   });
 });

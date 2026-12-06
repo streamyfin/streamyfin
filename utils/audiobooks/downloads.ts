@@ -77,9 +77,15 @@ const nothingOfBookLeft = (book: Audiobook, leaving?: string) =>
       (!isPermanentlyDownloaded(part.Id) && !isPermanentDownloading(part.Id)),
   );
 
+interface BookStart {
+  done: Promise<BookDownloadResult>;
+  /** Set by a cancel or a delete: no part starts after it. */
+  stopped: boolean;
+}
+
 // Books downloadBook is still starting: a part failing then leaves the parts
 // after it to come, the end of downloadBook judges what is left.
-const startingBooks = new Set<string>();
+const startingBooks = new Map<string, BookStart>();
 
 // The last part of a book failing leaves nothing of it: the storage tells of
 // the failure before it lets go of the part, hence `leaving`.
@@ -100,47 +106,77 @@ export interface BookDownloadResult {
   unavailable: number;
 }
 
-export const downloadBook = async (
+/** Downloads every part of the book not on the device yet, and lists it. */
+export const downloadBook = (
   api: Api,
   userId: string,
   book: Audiobook,
 ): Promise<BookDownloadResult> => {
+  // A second start while the first runs joins it: two would each list the
+  // book, and the first to end could let it go under the other.
+  const running = startingBooks.get(book.id);
+  if (running && !running.stopped) return running.done;
+  const start: BookStart = {
+    done: Promise.resolve({ started: 0, unavailable: 0 }),
+    stopped: false,
+  };
+  start.done = startBook(api, userId, book, start).finally(() => {
+    if (startingBooks.get(book.id) === start) startingBooks.delete(book.id);
+  });
+  startingBooks.set(book.id, start);
+  return start.done;
+};
+
+const startBook = async (
+  api: Api,
+  userId: string,
+  book: Audiobook,
+  start: BookStart,
+): Promise<BookDownloadResult> => {
+  let started = 0;
+  let unavailable = 0;
   // The copy kept for offline needs the chapters a list leaves out. Without
   // an answer the files still come down, the book with what it has.
   const detailed = await withBookDetail(api, userId, book).catch(() => book);
+  if (start.stopped) return { started, unavailable };
   registerDownloadedBook(detailed);
-  let started = 0;
-  let unavailable = 0;
-  startingBooks.add(book.id);
-  try {
-    for (const part of book.parts) {
-      if (!part.Id) continue;
-      if (isPermanentlyDownloaded(part.Id) || isPermanentDownloading(part.Id)) {
-        continue;
-      }
-      const stream = await getAudioStreamUrl(api, userId, part.Id);
-      if (!stream?.url || stream.isTranscoding) {
-        unavailable += 1;
-        continue;
-      }
-      await downloadTrack(part.Id, stream.url, {
-        permanent: true,
-        kind: "audiobook",
-        container: audiobookFileExtension(stream.mediaSource?.Container),
-        headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
-      });
-      started += 1;
+  for (const part of book.parts) {
+    if (!part.Id) continue;
+    if (isPermanentlyDownloaded(part.Id) || isPermanentDownloading(part.Id)) {
+      continue;
     }
-  } finally {
-    startingBooks.delete(book.id);
+    const stream = await getAudioStreamUrl(api, userId, part.Id);
+    // Cancelled or deleted while the part was asked for: none starts.
+    if (start.stopped) break;
+    if (!stream?.url || stream.isTranscoding) {
+      unavailable += 1;
+      continue;
+    }
+    await downloadTrack(part.Id, stream.url, {
+      permanent: true,
+      kind: "audiobook",
+      container: audiobookFileExtension(stream.mediaSource?.Container),
+      headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
+    });
+    if (start.stopped) {
+      // Stopped while this one was starting: the cancel missed it.
+      cancelDownload(part.Id);
+      break;
+    }
+    started += 1;
   }
   // Every part refused (an Ogg book on iOS only transcodes), failed to start,
-  // or failed while the others were starting.
-  if (nothingOfBookLeft(book)) unregisterDownloadedBook(book.id);
+  // failed while the others were starting, or the book was stopped. Not
+  // when a newer start of the book took over: it lists the book.
+  if (startingBooks.get(book.id) === start && nothingOfBookLeft(book)) {
+    unregisterDownloadedBook(book.id);
+  }
   return { started, unavailable };
 };
 
 export const cancelBookDownload = (book: Audiobook) => {
+  const starting = startingBooks.get(book.id);
+  if (starting) starting.stopped = true;
   for (const part of book.parts) {
     if (part.Id && isPermanentDownloading(part.Id)) cancelDownload(part.Id);
   }
