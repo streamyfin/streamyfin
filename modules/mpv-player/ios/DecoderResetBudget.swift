@@ -27,16 +27,37 @@ struct DecoderResetBudget {
 
     private var runResets = 0
     private var fileResets = 0
+    /// Hardware decoding time banked by stretches that a pause cut short.
+    private var hardwareTime: TimeInterval = 0
+    /// Start of the stretch of hardware decoding that is running now. Nil while
+    /// paused: a decoder that sits idle for a minute has not proven it works.
     private var hardwareSince: TimeInterval?
+    private var onHardware = false
+    private var paused = false
     private var settled = false
 
     /// Called with each sample of the decoder in use.
     mutating func observeDecoder(hardware: Bool, at now: TimeInterval) {
         if hardware {
-            if hardwareSince == nil { hardwareSince = now }
+            if !onHardware, !paused { hardwareSince = now }
+            onHardware = true
         } else {
             settle(at: now)
+            onHardware = false
             hardwareSince = nil
+            hardwareTime = 0
+        }
+    }
+
+    /// Paused time does not count towards `settledDecoding`.
+    mutating func playbackPauseChanged(_ paused: Bool, at now: TimeInterval) {
+        guard paused != self.paused else { return }
+        self.paused = paused
+        if paused {
+            if let hardwareSince { hardwareTime += now - hardwareSince }
+            hardwareSince = nil
+        } else if onHardware {
+            hardwareSince = now
         }
     }
 
@@ -48,6 +69,8 @@ struct DecoderResetBudget {
         runResets += 1
         fileResets += 1
         hardwareSince = nil
+        hardwareTime = 0
+        onHardware = false
         settled = false
         return Reset(
             attempt: runResets,
@@ -56,7 +79,8 @@ struct DecoderResetBudget {
     }
 
     private mutating func settle(at now: TimeInterval) {
-        if let hardwareSince, now - hardwareSince >= Self.settledDecoding {
+        let running = hardwareSince.map { now - $0 } ?? 0
+        if hardwareTime + running >= Self.settledDecoding {
             settled = true
         }
     }

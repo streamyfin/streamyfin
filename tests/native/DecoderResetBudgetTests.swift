@@ -37,6 +37,20 @@ enum DecoderResetBudgetTests {
         precondition(budget.take(at: 20 + settled - 1)?.attempt == 2,
                      "A shorter stretch of VideoToolbox does not end the run")
 
+        // Paused time proves nothing about the decoder: only the time it ran counts.
+        budget = DecoderResetBudget()
+        _ = budget.take(at: 0)
+        budget.observeDecoder(hardware: true, at: 1)
+        budget.playbackPauseChanged(true, at: 2)
+        budget.playbackPauseChanged(false, at: 20)
+        precondition(budget.take(at: 21)?.attempt == 2,
+                     "A long pause between two failures does not end the run")
+        budget.observeDecoder(hardware: true, at: 22)
+        budget.playbackPauseChanged(true, at: 25)
+        budget.playbackPauseChanged(false, at: 60)
+        precondition(budget.take(at: 60 + settled - 3)?.attempt == 1,
+                     "Time playing on either side of a pause adds up to a settled run")
+
         budget = DecoderResetBudget()
         budget.observeDecoder(hardware: true, at: 0)
         _ = budget.take(at: 100)

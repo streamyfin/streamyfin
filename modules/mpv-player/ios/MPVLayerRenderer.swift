@@ -1240,7 +1240,11 @@ final class MPVLayerRenderer {
                 #if os(iOS)
                 // A wake can sample a pause that mpv coalesces with resume.
                 // Recovery needs the current value even when the cache agrees.
-                videoToolboxRecovery.playbackPauseChanged(newPaused, at: ProcessInfo.processInfo.systemUptime)
+                let pausedAt = ProcessInfo.processInfo.systemUptime
+                videoToolboxRecovery.playbackPauseChanged(newPaused, at: pausedAt)
+                var budget = decoderResetBudget
+                budget.playbackPauseChanged(newPaused, at: pausedAt)
+                decoderResetBudget = budget
                 if !newPaused {
                     refreshVideoToolboxRecovery(handle)
                 }
