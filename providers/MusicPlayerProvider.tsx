@@ -927,10 +927,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     // After the queue ran out, a heartbeat behind its end is the track played
     // again, not a Play left at the end: the server heard its stop, so it hears
     // a start. The last tick of the end itself is no play: it reports nothing.
+    // Nor is a seek while paused: the start waits for Play.
     const endedAt = queueEndedAtRef.current;
     if (endedAt !== null) {
       if (
         !state.currentTrack ||
+        !state.isPlaying ||
         state.progress > endedAt - MUSIC_REPLAY_MIN_BEHIND_END_SECONDS
       ) {
         return false;
@@ -951,6 +953,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     sendPlaybackProgress,
     reportPlaybackStart,
     state.currentTrack,
+    state.isPlaying,
     state.playSessionId,
     state.progress,
   ]);

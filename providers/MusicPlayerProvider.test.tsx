@@ -3950,6 +3950,32 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(STOPPED_URL)).toHaveLength(2);
   });
 
+  // A seek while paused after the end is no play: a start would list the phone playing while it is paused.
+  test("a paused seek after the end reports no start, and Play then reports it", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+
+    await run((p) => p.setProgress(10));
+    await run((p) => p.reportProgress());
+    expect(reports(START_URL)).toHaveLength(starts);
+
+    await run((p) => p.setIsPlaying(true));
+    const realNow = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(realNow + 10_000);
+    try {
+      await run((p) => p.reportProgress());
+    } finally {
+      now.mockRestore();
+    }
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({
+      ItemId: "t4",
+      IsPaused: false,
+    });
+  });
+
   test.each([
     // The rest of the queue is still being added behind the track that ended.
     [
