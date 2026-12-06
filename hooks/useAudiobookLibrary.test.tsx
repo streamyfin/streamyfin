@@ -173,8 +173,11 @@ test("offline, a library lists its own downloaded books", async () => {
   });
 
   expect(result.current.books.map((b) => b.id)).toEqual(["mine"]);
-  unregisterDownloadedBook("mine");
-  unregisterDownloadedBook("theirs");
+  // Still mounted: the removals update the hook.
+  await act(async () => {
+    unregisterDownloadedBook("mine");
+    unregisterDownloadedBook("theirs");
+  });
   mockNetwork.isConnected = true;
 });
 
@@ -228,8 +231,9 @@ describe("offline, a book another account downloaded", () => {
     getDefaultStore().set(userAtom, { Id: "second", ServerId: "server" });
     registerDownloadedBook(shared, { account: "server:first" });
   });
-  afterEach(() => {
-    unregisterDownloadedBook("shared");
+  afterEach(async () => {
+    // Before the hook unmounts: the removal updates it.
+    await act(async () => unregisterDownloadedBook("shared"));
     mockNetwork.isConnected = true;
   });
 
