@@ -1,6 +1,10 @@
 import { EventEmitter } from "eventemitter3";
 import { Platform } from "react-native";
-import { getAudioOwner, onAudioOwnerChange } from "@/services/audioOwner";
+import {
+  getAudioOwner,
+  onAudioOwnerChange,
+  releaseAudioOwner,
+} from "@/services/audioOwner";
 import {
   SLEEP_TIMER_OFF,
   type SleepTimer,
@@ -263,8 +267,15 @@ export const handleAudiobookRemotePause = () => {
  * through the provider, or the book would stay loaded with an empty queue.
  */
 export const handleAudiobookRemoteStop = () => {
-  if (remote) remote.stop();
-  else TrackPlayer?.reset().catch(() => {});
+  if (remote) {
+    remote.stop();
+    return;
+  }
+  // As the provider's stop: the timer would pause the next book, and the
+  // player would stay the book's for buttons pressed under music.
+  cancelSleepTimer();
+  releaseAudioOwner("audiobook");
+  TrackPlayer?.reset().catch(() => {});
 };
 
 /** Next and previous move by chapter while a book plays. */

@@ -1,6 +1,7 @@
 const mockPause = jest.fn(async () => {});
 const mockSetVolume = jest.fn(async (_volume: number) => {});
 const mockSeekBy = jest.fn(async (_offset: number) => {});
+const mockReset = jest.fn(async () => {});
 
 // Virtual: the package is installed from git without its built entry point,
 // which Metro never needs and Jest cannot resolve.
@@ -12,6 +13,7 @@ jest.mock(
       pause: () => mockPause(),
       setVolume: (volume: number) => mockSetVolume(volume),
       seekBy: (offset: number) => mockSeekBy(offset),
+      reset: () => mockReset(),
     },
   }),
   { virtual: true },
@@ -27,6 +29,7 @@ import {
   handleAudiobookRemoteJump,
   handleAudiobookRemotePause,
   handleAudiobookRemoteSkip,
+  handleAudiobookRemoteStop,
   handleAudiobookTrackChanged,
   onSleepTimerExpired,
   resetAudiobookPlaybackForTests,
@@ -34,7 +37,11 @@ import {
   setSleepChapterEnd,
   setSleepTimer,
 } from "./AudiobookPlayback";
-import { claimAudioOwner, releaseAudioOwner } from "./audioOwner";
+import {
+  claimAudioOwner,
+  getAudioOwner,
+  releaseAudioOwner,
+} from "./audioOwner";
 
 let now = 1_000_000;
 
@@ -180,6 +187,18 @@ describe("the lock screen's buttons", () => {
   test("without the provider a pause pauses the player", () => {
     handleAudiobookRemotePause();
     expect(mockPause).toHaveBeenCalledTimes(1);
+  });
+
+  // Reported on #2532 by CodeRabbit: the book's timer stayed armed and the
+  // player stayed the book's, so a later book was paused by that timer.
+  test("without the provider a stop lets go of the book and its timer", () => {
+    setSleepTimer(sleepTimerForMinutes(15));
+
+    handleAudiobookRemoteStop();
+
+    expect(mockReset).toHaveBeenCalledTimes(1);
+    expect(getSleepTimer().mode).toBe("off");
+    expect(getAudioOwner()).toBe(null);
   });
 
   test("next and previous move by chapter", () => {
