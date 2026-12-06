@@ -1,4 +1,7 @@
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemDto,
+  DeviceProfile,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
@@ -117,11 +120,23 @@ jest.mock(
 
 /** Parts the server gives no stream for. */
 const mockUnavailable = new Set<string>();
-/** Holds every stream read until it settles, to act while a part loads. */
-const mockStreams = { held: null as Promise<void> | null };
+/**
+ * Holds every stream read until it settles, to act while a part loads; keeps
+ * the device profile each read asked with.
+ */
+const mockStreams = {
+  held: null as Promise<void> | null,
+  profiles: [] as unknown[],
+};
 
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
-  getAudioStreamUrl: async (_api: unknown, _userId: string, itemId: string) => {
+  getAudioStreamUrl: async (
+    _api: unknown,
+    _userId: string,
+    itemId: string,
+    profile?: unknown,
+  ) => {
+    mockStreams.profiles.push(profile);
     await mockStreams.held;
     return mockUnavailable.has(itemId)
       ? null
@@ -223,6 +238,7 @@ beforeEach(() => {
   mockNative.calls = [];
   mockUnavailable.clear();
   mockStreams.held = null;
+  mockStreams.profiles = [];
   api.mock.reset();
   api.mock.resetHistory();
   api.mock.onPost().reply(204);
@@ -264,6 +280,21 @@ describe("playing a book", () => {
     expect(player.partIndex).toBe(1);
     expect(position).toBe(HOUR + 600);
     expect(reported(START_URL)).toEqual(["p2"]);
+  });
+
+  // AVPlayer plays a progressive transcode at 1x only (jest-expo runs as iOS).
+  test("asks for its parts with a profile that transcodes over HLS", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+
+    const protocols = mockStreams.profiles.map(
+      (profile) =>
+        (profile as DeviceProfile | undefined)?.TranscodingProfiles?.find(
+          (transcode) => transcode.Type === "Audio",
+        )?.Protocol,
+    );
+    expect(protocols.length).toBeGreaterThan(0);
+    expect(new Set(protocols)).toEqual(new Set(["hls"]));
   });
 
   test("tells how the part playing plays, the next one once it plays", async () => {

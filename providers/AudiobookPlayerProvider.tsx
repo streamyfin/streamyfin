@@ -103,6 +103,7 @@ import { markExpectedError } from "@/utils/errors";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
+import { audiobookTrackPlayerProfile } from "@/utils/profiles/trackplayer";
 
 // The native module does not exist on TV, where audiobooks are not offered.
 const TrackPlayer = Platform.isTV
@@ -681,7 +682,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         };
       }
       if (!api || !userId || offlineRef.current) return null;
-      const stream = await getAudioStreamUrl(api, userId, part.Id);
+      const stream = await getAudioStreamUrl(
+        api,
+        userId,
+        part.Id,
+        audiobookTrackPlayerProfile,
+      );
       if (!stream) {
         // The server did not answer: a file cached since is still good.
         const fallback = getLocalPath(part.Id);
@@ -714,7 +720,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       if (!api || !userId || !next?.Id || offlineRef.current) return;
       if (getLocalPath(next.Id) || isDownloading(next.Id)) return;
       try {
-        const stream = await getAudioStreamUrl(api, userId, next.Id);
+        const stream = await getAudioStreamUrl(
+          api,
+          userId,
+          next.Id,
+          audiobookTrackPlayerProfile,
+        );
         // A live transcode is no file to keep.
         if (!stream || stream.isTranscoding) return;
         const size = stream.mediaSource?.Size ?? 0;

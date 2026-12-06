@@ -16,6 +16,12 @@ import { getSubtitleProfiles } from "./subtitles";
 export interface TrackPlayerProfileOptions {
   /** Target platform */
   platform?: PlatformType;
+  /**
+   * For a book's parts, which play at the book's own speed: AVPlayer plays a
+   * progressive mp3 transcode at 1x only, with no length and nothing to seek
+   * in, so iOS asks for HLS instead.
+   */
+  audiobook?: boolean;
 }
 
 /**
@@ -79,18 +85,34 @@ export const generateTrackPlayerProfile = (
     CodecProfiles: [getCodecProfile(platform)],
     DirectPlayProfiles: [getDirectPlayProfile(platform)],
     TranscodingProfiles: [
-      {
-        Type: MediaTypes.Audio,
-        Context: "Streaming",
-        Protocol: "http",
-        Container: "mp3",
-        AudioCodec: "mp3",
-        MaxAudioChannels: "2",
-      },
+      options.audiobook && platform === "ios"
+        ? {
+            Type: MediaTypes.Audio,
+            Context: "Streaming",
+            Protocol: "hls",
+            Container: "mp4",
+            AudioCodec: "aac",
+            MaxAudioChannels: "2",
+            MinSegments: 1,
+            BreakOnNonKeyFrames: true,
+          }
+        : {
+            Type: MediaTypes.Audio,
+            Context: "Streaming",
+            Protocol: "http",
+            Container: "mp3",
+            AudioCodec: "mp3",
+            MaxAudioChannels: "2",
+          },
     ],
     SubtitleProfiles: getSubtitleProfiles({ target: "music" }),
   };
 };
+
+/** The profile a book's parts are streamed with. */
+export const audiobookTrackPlayerProfile = generateTrackPlayerProfile({
+  audiobook: true,
+});
 
 // Default export for convenience
 export default generateTrackPlayerProfile();
