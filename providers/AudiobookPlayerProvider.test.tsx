@@ -38,6 +38,8 @@ const mockNative = {
   queue: [] as { id: string; url: string }[],
   calls: [] as string[],
   listeners: new Map<string, Listener[]>(),
+  /** Calls that reject, by name. */
+  failing: new Set<string>(),
 };
 
 // The package is installed from git with `main` pointing at a build output it
@@ -53,6 +55,7 @@ jest.mock(
             ? `${name}(${args.join(",")})`
             : name,
         );
+        if (mockNative.failing.has(name)) throw new Error(`${name} failed`);
       };
     return {
       __esModule: true,
@@ -240,6 +243,7 @@ beforeEach(() => {
   resetTrackPlayerSetupForTests();
   mockNative.queue = [];
   mockNative.calls = [];
+  mockNative.failing.clear();
   mockUnavailable.clear();
   mockStreams.held = null;
   mockStreams.profiles = [];
@@ -353,6 +357,33 @@ describe("playing a book", () => {
     ).toEqual(expect.arrayContaining(["reset", "add(p1)", "seekTo(120)"]));
     expect(mockNative.queue.map((track) => track.id)).toEqual(["p1", "p2"]);
     expect(player.partIndex).toBe(0);
+  });
+
+  // Reported on #2532 by CodeRabbit: a refused native call was taken for
+  // one that worked.
+  test("a part the player refuses to skip to leaves the book where it was", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+    await fire("playback-progress-updated", { position: 200, track: 0 });
+    mockNative.failing.add("skip");
+    api.mock.resetHistory();
+
+    await run((p) => p.seekTo(HOUR + 100));
+
+    expect(player.partIndex).toBe(0);
+    expect(position).toBe(200);
+    expect(reported(START_URL)).toEqual([]);
+  });
+
+  test("a play the player refuses leaves Play to tap again", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+    await run((p) => p.pause());
+    mockNative.failing.add("play");
+
+    await run((p) => p.play());
+
+    expect(player.isPlaying).toBe(false);
   });
 
   test("skipping within the part playing only seeks", async () => {

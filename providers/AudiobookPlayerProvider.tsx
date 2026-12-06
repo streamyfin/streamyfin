@@ -1075,10 +1075,18 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         const previousIndex = partIndexRef.current;
         const previousPosition = partPositionRef.current;
         setPosition(partIndex, partPosition);
-        reportStop(previousIndex, previousPosition);
-        await editNativeQueue(() =>
+        const skipped = await editNativeQueue(() =>
           TrackPlayer.skip(nativeIndex, partPosition),
-        ).catch(() => {});
+        ).then(
+          () => true,
+          () => false,
+        );
+        // Refused: the player stays on the part it plays, and so does the book.
+        if (!skipped) {
+          setPosition(previousIndex, previousPosition);
+          return;
+        }
+        reportStop(previousIndex, previousPosition);
         // The new item may come up at the default speed.
         if (rateRef.current !== 1) TrackPlayer.setRate(rateRef.current);
         reportStart(partIndex, partPosition, !playingRef.current);
@@ -1194,8 +1202,13 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const seconds = autoRewindSeconds(Date.now() - pausedAtRef.current);
       if (seconds > 0) await seekTo(bookPosition() - seconds);
     }
+    // Refused only when the native player is gone: Play stays to tap again.
+    const played = await TrackPlayer.play().then(
+      () => true,
+      () => false,
+    );
+    if (!played) return;
     pausedAtRef.current = null;
-    await TrackPlayer.play().catch(() => {});
     await TrackPlayer.setRate(rateRef.current).catch(() => {});
     playingRef.current = true;
     setState((prev) => ({ ...prev, isPlaying: true }));
