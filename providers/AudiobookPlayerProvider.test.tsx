@@ -1,0 +1,1095 @@
+import type {
+  BaseItemDto,
+  DeviceProfile,
+} from "@jellyfin/sdk/lib/generated-client/models";
+import { act, render } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
+import { Text } from "react-native";
+import {
+  handleAudiobookProgress,
+  handleAudiobookRemoteSeek,
+} from "@/services/AudiobookPlayback";
+import { claimAudioOwner, getAudioOwner } from "@/services/audioOwner";
+import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
+import {
+  getLocalProgress,
+  loadSession,
+  saveSession,
+  setLocalProgress,
+} from "@/utils/audiobooks/storage";
+import {
+  AudiobookPlayerProvider,
+  useAudiobookPlayer,
+  useAudiobookProgress,
+} from "./AudiobookPlayerProvider";
+
+type Listener = (event: Record<string, unknown>) => void;
+
+/** The native player: its queue, every call that changes it, and its listeners. */
+const mockNative = {
+  queue: [] as { id: string; url: string }[],
+  calls: [] as string[],
+  listeners: new Map<string, Listener[]>(),
+};
+
+// The package is installed from git with `main` pointing at a build output it
+// does not ship, so only Metro (through the `react-native` field) resolves it.
+jest.mock(
+  "react-native-track-player",
+  () => {
+    const record =
+      (name: string) =>
+      async (...args: unknown[]) => {
+        mockNative.calls.push(
+          args.length && typeof args[0] !== "object"
+            ? `${name}(${args.join(",")})`
+            : name,
+        );
+      };
+    return {
+      __esModule: true,
+      Capability: {
+        Play: 0,
+        Pause: 1,
+        Stop: 2,
+        SeekTo: 3,
+        JumpForward: 4,
+        JumpBackward: 5,
+      },
+      RepeatMode: { Off: 0, Track: 1, Queue: 2 },
+      PitchAlgorithm: { Voice: 2 },
+      State: {
+        Playing: "playing",
+        Paused: "paused",
+        Buffering: "buffering",
+        Loading: "loading",
+      },
+      Event: {
+        PlaybackActiveTrackChanged: "playback-active-track-changed",
+        PlaybackState: "playback-state",
+        PlaybackQueueEnded: "playback-queue-ended",
+        PlaybackProgressUpdated: "playback-progress-updated",
+        PlaybackError: "playback-error",
+      },
+      default: {
+        setupPlayer: record("setupPlayer"),
+        updateOptions: async () => undefined,
+        setRepeatMode: record("setRepeatMode"),
+        setVolume: async () => undefined,
+        play: record("play"),
+        pause: record("pause"),
+        setRate: record("setRate"),
+        seekTo: record("seekTo"),
+        updateMetadataForTrack: async () => undefined,
+        reset: async () => {
+          mockNative.calls.push("reset");
+          mockNative.queue = [];
+        },
+        add: async (track: { id: string; url: string }) => {
+          mockNative.calls.push(`add(${track.id})`);
+          mockNative.queue.push(track);
+        },
+        skip: record("skip"),
+        getQueue: async () => [...mockNative.queue],
+        remove: record("remove"),
+        addEventListener: (event: string, listener: Listener) => {
+          const list = mockNative.listeners.get(event) ?? [];
+          list.push(listener);
+          mockNative.listeners.set(event, list);
+          return {
+            remove: () => {
+              mockNative.listeners.set(
+                event,
+                (mockNative.listeners.get(event) ?? []).filter(
+                  (l) => l !== listener,
+                ),
+              );
+            },
+          };
+        },
+      },
+    };
+  },
+  { virtual: true },
+);
+
+/** Parts the server gives no stream for. */
+const mockUnavailable = new Set<string>();
+/**
+ * Holds every stream read until it settles, to act while a part loads; keeps
+ * the device profile each read asked with.
+ */
+const mockStreams = {
+  held: null as Promise<void> | null,
+  profiles: [] as unknown[],
+};
+
+jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
+  getAudioStreamUrl: async (
+    _api: unknown,
+    _userId: string,
+    itemId: string,
+    profile?: unknown,
+  ) => {
+    mockStreams.profiles.push(profile);
+    await mockStreams.held;
+    return mockUnavailable.has(itemId)
+      ? null
+      : {
+          url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
+          sessionId: `session-${itemId}`,
+          mediaSource: { Id: itemId, Container: "m4b" },
+          isTranscoding: false,
+        };
+  },
+}));
+jest.mock("@/providers/AudioStorage", () => {
+  const { EventEmitter } = jest.requireActual("eventemitter3");
+  return {
+    audioStorageEvents: new EventEmitter(),
+    initAudioStorage: async () => undefined,
+    getLocalPath: () => null,
+    isDownloading: () => false,
+    downloadTrack: async () => undefined,
+  };
+});
+jest.mock("@/providers/NetworkStatusProvider", () => ({
+  useNetworkStatus: () => ({ isConnected: true, serverConnected: true }),
+}));
+
+const HOUR = 3600;
+const ticks = (seconds: number) => seconds * 10_000_000;
+
+const part = (
+  id: string,
+  userData: Partial<NonNullable<BaseItemDto["UserData"]>> = {},
+): BaseItemDto => ({
+  Id: id,
+  Name: id,
+  Type: "AudioBook",
+  ServerId: "server",
+  ParentId: "folder",
+  RunTimeTicks: ticks(HOUR),
+  UserData: { Key: id, ...userData },
+});
+
+const api = makeApi();
+const START_URL = "https://jellyfin.example.com/Sessions/Playing";
+const STOP_URL = "https://jellyfin.example.com/Sessions/Playing/Stopped";
+const PROGRESS_URL = "https://jellyfin.example.com/Sessions/Playing/Progress";
+
+const fire = async (event: string, payload: Record<string, unknown>) => {
+  await act(async () => {
+    for (const listener of mockNative.listeners.get(event) ?? []) {
+      listener(payload);
+    }
+  });
+  await settle();
+};
+
+const settle = async () => {
+  for (let i = 0; i < 20; i++) {
+    await act(async () => {});
+  }
+};
+
+type Player = ReturnType<typeof useAudiobookPlayer>;
+let player: Player;
+let position = 0;
+
+const Probe = () => {
+  player = useAudiobookPlayer();
+  position = useAudiobookProgress().position;
+  return <Text>{player.book?.title ?? "none"}</Text>;
+};
+
+const mount = async () => {
+  await render(
+    <QueryWrapper>
+      <AudiobookPlayerProvider>
+        <Probe />
+      </AudiobookPlayerProvider>
+    </QueryWrapper>,
+  );
+  await settle();
+};
+
+const run = async (action: (player: Player) => unknown) => {
+  await act(async () => {
+    await action(player);
+  });
+  await settle();
+};
+
+const reported = (url: string) =>
+  (api.mock.history.post ?? [])
+    .filter((request) => request.url === url)
+    .map((request) => JSON.parse(request.data).ItemId);
+
+beforeEach(() => {
+  clearMmkv();
+  resetTrackPlayerSetupForTests();
+  mockNative.queue = [];
+  mockNative.calls = [];
+  mockUnavailable.clear();
+  mockStreams.held = null;
+  mockStreams.profiles = [];
+  api.mock.reset();
+  api.mock.resetHistory();
+  api.mock.onPost().reply(204);
+  getDefaultStore().set(apiAtom, api);
+  getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
+});
+
+afterEach(() => {
+  // A fresh owner for the next test.
+  claimAudioOwner("music");
+});
+
+describe("playing a book", () => {
+  test("starts where the server has it and queues the parts after", async () => {
+    const book = bookFromParts([
+      part("p1", { Played: true, LastPlayedDate: "2026-11-01T10:00:00Z" }),
+      part("p2", {
+        PlaybackPositionTicks: ticks(600),
+        LastPlayedDate: "2026-11-02T10:00:00Z",
+      }),
+      part("p3"),
+    ]);
+    await mount();
+    await run((p) => p.playBook(book));
+
+    expect(mockNative.calls).toEqual(
+      expect.arrayContaining([
+        "reset",
+        "add(p2)",
+        "seekTo(600)",
+        "play",
+        "setRate(1)",
+        "add(p3)",
+      ]),
+    );
+    expect(mockNative.queue.map((track) => track.id)).toEqual(["p2", "p3"]);
+    expect(getAudioOwner()).toBe("audiobook");
+    expect(player.isLive).toBe(true);
+    expect(player.partIndex).toBe(1);
+    expect(position).toBe(HOUR + 600);
+    expect(reported(START_URL)).toEqual(["p2"]);
+  });
+
+  // AVPlayer plays a progressive transcode at 1x only (jest-expo runs as iOS).
+  test("asks for its parts with a profile that transcodes over HLS", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+
+    const protocols = mockStreams.profiles.map(
+      (profile) =>
+        (profile as DeviceProfile | undefined)?.TranscodingProfiles?.find(
+          (transcode) => transcode.Type === "Audio",
+        )?.Protocol,
+    );
+    expect(protocols.length).toBeGreaterThan(0);
+    expect(new Set(protocols)).toEqual(new Set(["hls"]));
+  });
+
+  test("tells how the part playing plays, the next one once it plays", async () => {
+    const book = bookFromParts([part("p1"), part("p2")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    expect(player.partMedia).toEqual({
+      mediaSource: { Id: "p1", Container: "m4b" },
+      method: "DirectStream",
+    });
+
+    await fire("playback-active-track-changed", {
+      index: 1,
+      lastPosition: HOUR,
+    });
+
+    expect(player.partMedia?.mediaSource?.Id).toBe("p2");
+  });
+
+  test("a part ending reports it and starts the next", async () => {
+    const book = bookFromParts([part("p1"), part("p2")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    api.mock.resetHistory();
+
+    await fire("playback-active-track-changed", {
+      index: 1,
+      lastPosition: HOUR,
+    });
+
+    expect(reported(STOP_URL)).toEqual(["p1"]);
+    expect(reported(START_URL)).toEqual(["p2"]);
+    expect(player.partIndex).toBe(1);
+  });
+
+  test("seeking back before the part it started on reloads from there", async () => {
+    const book = bookFromParts([
+      part("p1"),
+      part("p2", {
+        PlaybackPositionTicks: ticks(60),
+        LastPlayedDate: "2026-11-02T10:00:00Z",
+      }),
+    ]);
+    await mount();
+    await run((p) => p.playBook(book));
+    mockNative.calls = [];
+
+    await run((p) => p.seekTo(120));
+
+    expect(
+      mockNative.calls.filter((call) => !call.startsWith("setRepeatMode")),
+    ).toEqual(expect.arrayContaining(["reset", "add(p1)", "seekTo(120)"]));
+    expect(mockNative.queue.map((track) => track.id)).toEqual(["p1", "p2"]);
+    expect(player.partIndex).toBe(0);
+  });
+
+  test("skipping within the part playing only seeks", async () => {
+    const book = bookFromParts([part("p1")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 100, track: 0 });
+    mockNative.calls = [];
+
+    await run((p) => p.skipBy(-15));
+
+    expect(mockNative.calls).toEqual(["seekTo(85)"]);
+  });
+});
+
+// Reported on #2532 (D1): the library list asks for no chapters, so a book
+// played from a card's menu had one chapter, and no author from People.
+describe("a book from a library list", () => {
+  // The SDK puts the query in the URL.
+  const ITEMS = /^https:\/\/jellyfin\.example\.com\/Items\?/;
+  const twoChapters = [
+    { Name: "One", StartPositionTicks: 0 },
+    { Name: "Two", StartPositionTicks: ticks(600) },
+  ];
+  const itemRequests = () =>
+    (api.mock.history.get ?? []).filter((request) =>
+      ITEMS.test(request.url ?? ""),
+    );
+
+  test("reads its chapters and people before it plays", async () => {
+    api.mock.onGet(ITEMS).reply(200, {
+      Items: [
+        {
+          ...part("p1"),
+          Chapters: twoChapters,
+          People: [{ Name: "Jules Verne", Type: "Author" }],
+        },
+      ],
+    });
+    await mount();
+
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+
+    expect(player.chapters.map((chapter) => chapter.title)).toEqual([
+      "One",
+      "Two",
+    ]);
+    expect(player.book?.authors).toEqual(["Jules Verne"]);
+    expect(itemRequests()[0]?.url).toContain("ids=p1");
+  });
+
+  test("plays with what it has when the server cannot tell more", async () => {
+    api.mock.onGet(ITEMS).networkError();
+    await mount();
+
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+
+    expect(player.isLive).toBe(true);
+    expect(player.chapters).toHaveLength(1);
+  });
+
+  test("a book read with its chapters is not read again", async () => {
+    await mount();
+
+    await run((p) =>
+      p.playBook(bookFromParts([{ ...part("p1"), Chapters: twoChapters }])),
+    );
+
+    expect(itemRequests()).toEqual([]);
+    expect(player.chapters).toHaveLength(2);
+  });
+});
+
+// Reported on #2532 (D11): a chapter or a bookmark tapped on the loaded book,
+// paused for a while, started 5 to 30 seconds early, in the chapter before.
+describe("resuming after a pause", () => {
+  const seeks = () => mockNative.calls.filter((c) => c.startsWith("seekTo"));
+  const book = bookFromParts([{ ...part("p1"), Chapters: [] }]);
+
+  const pausedFifteenMinutes = async (book: Audiobook) => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 900, track: 0 });
+    await run((p) => p.pause());
+    const now = Date.now();
+    jest.spyOn(Date, "now").mockReturnValue(now + 15 * 60_000);
+    mockNative.calls = [];
+  };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    [
+      "tapped on the book's page",
+      (p: Player) => p.playBook(book, { position: 600 }),
+    ],
+    [
+      "picked in the player, then played",
+      async (p: Player) => {
+        await p.seekTo(600);
+        await p.play();
+      },
+    ],
+  ])("a chapter %s starts at the chapter", async (_label, action) => {
+    await pausedFifteenMinutes(book);
+
+    await run(action);
+
+    expect(seeks()).toEqual(["seekTo(600)"]);
+    expect(mockNative.calls).toContain("play");
+  });
+
+  test("play steps back by the pause's length", async () => {
+    await pausedFifteenMinutes(book);
+
+    await run((p) => p.play());
+
+    expect(seeks()).toEqual(["seekTo(885)"]);
+  });
+});
+
+// Reported on #2532 (D10): a book that failed to load left what played before
+// it playing, music or another book, with nothing left in the app to pause it.
+describe("a book that fails to load", () => {
+  test.each([
+    [
+      "music",
+      async () => {
+        mockNative.queue = [{ id: "song", url: "song" }];
+      },
+    ],
+    ["another book", () => run((p) => p.playBook(bookFromParts([part("a1")])))],
+  ])("stops %s, and play tries the book again", async (_label, before) => {
+    await mount();
+    await before();
+    mockUnavailable.add("b1");
+
+    await run((p) => p.playBook(bookFromParts([part("b1")])));
+
+    expect(mockNative.queue).toEqual([]);
+    expect(player.isPlaying).toBe(false);
+
+    mockUnavailable.delete("b1");
+    await run((p) => p.togglePlayPause());
+
+    expect(mockNative.queue.map((track) => track.id)).toEqual(["b1"]);
+  });
+});
+
+describe("the end of a book", () => {
+  test("plays the next book in the queue", async () => {
+    const first = bookFromParts([part("a1")]);
+    const second = bookFromParts([part("b1")]);
+    await mount();
+    await run((p) => p.playBook(first));
+    await run((p) => p.addToQueue(second));
+    expect(player.queue.map((book) => book.id)).toEqual(["b1"]);
+
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+
+    expect(player.book?.id).toBe("b1");
+    expect(player.queue).toEqual([]);
+    expect(getLocalProgress("server:user", "a1")?.finished).toBe(true);
+    // Its end is told once, not again by the next book's load.
+    expect(reported(STOP_URL)).toEqual(["a1"]);
+  });
+
+  test("play on a finished book starts it over", async () => {
+    const book = bookFromParts([part("a1"), part("a2")]);
+    await mount();
+    await run((p) => p.playBook(book, { position: HOUR + 10 }));
+    // Loaded from the second part, which is the native queue's first track.
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+    expect(player.isLive).toBe(false);
+    mockNative.calls = [];
+
+    await run((p) => p.play());
+
+    expect(mockNative.calls).toEqual(
+      expect.arrayContaining(["reset", "add(a1)", "play"]),
+    );
+    expect(mockNative.calls).not.toContain("seekTo(3600)");
+  });
+
+  // Reported on #2532 (D15): a file a little shorter than the server's run
+  // time (a VBR mp3, a transcoded part) never finished the book.
+  test("a file shorter than the server says still ends the book", async () => {
+    const book = bookFromParts([part("a1")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    // The player knows the file's own length.
+    await fire("playback-progress-updated", {
+      position: HOUR - 21,
+      duration: HOUR - 20,
+      track: 0,
+    });
+
+    await fire("playback-queue-ended", { track: 0, position: HOUR - 20 });
+
+    expect(getLocalProgress("server:user", "a1")?.finished).toBe(true);
+  });
+
+  // A reset empties the native queue too: only the end of the part counts.
+  test("a queue emptied far from the part's end is not the end", async () => {
+    const book = bookFromParts([part("a1")]);
+    await mount();
+    await run((p) => p.playBook(book));
+
+    await fire("playback-queue-ended", { track: 0, position: 12 });
+
+    expect(getLocalProgress("server:user", "a1")?.finished).toBe(false);
+  });
+});
+
+// Reported on #2532 (D12): the loaded book marked finished, or played to its
+// end, went back to unfinished with the next save: a progress tick, a pause,
+// closing the player. Marked unfinished, it stayed at its end.
+describe("finishing the loaded book", () => {
+  const book = bookFromParts([{ ...part("a1"), Chapters: [] }]);
+  const saved = () => getLocalProgress("server:user", "a1");
+
+  const playing = async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 1200, track: 0 });
+  };
+
+  test("marked finished while it plays, it stops and stays finished", async () => {
+    await playing();
+
+    await run((p) => p.markFinished(book));
+    await fire("playback-progress-updated", { position: 1210, track: 0 });
+    await run((p) => p.pause());
+    await run((p) => p.stop());
+
+    expect(mockNative.calls).toContain("reset");
+    expect(saved()).toMatchObject({ finished: true, partPosition: HOUR });
+  });
+
+  // Found reviewing the D12 fix: the load went on and played the book.
+  test("marked finished while it loads, it does not play", async () => {
+    await mount();
+    let release = () => {};
+    mockStreams.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    let loading: unknown;
+    await act(async () => {
+      loading = player.playBook(book);
+    });
+    await settle();
+
+    await run((p) => p.markFinished(book));
+    release();
+    await act(async () => {
+      await loading;
+    });
+    await settle();
+    await fire("playback-progress-updated", { position: 5, track: 0 });
+
+    expect(mockNative.calls).not.toContain("play");
+    expect(player.isLive).toBe(false);
+    expect(player.isLoading).toBe(false);
+    expect(saved()).toMatchObject({ finished: true, partPosition: HOUR });
+  });
+
+  test("played to its end, it stays finished once closed", async () => {
+    await playing();
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+
+    await run((p) => p.stop());
+
+    expect(saved()?.finished).toBe(true);
+  });
+
+  // Reported on #2532 (E3): the page, the player and the menu showed the
+  // loaded book, finished, as one still in progress.
+  test.each([
+    ["marked finished", () => run((p) => p.markFinished(book))],
+    [
+      "played to its end",
+      () => fire("playback-queue-ended", { track: 0, position: HOUR }),
+    ],
+  ])("%s, it shows as finished until it plays again", async (_label, end) => {
+    await playing();
+
+    await end();
+    expect(player.isFinished).toBe(true);
+    await run((p) => p.play());
+
+    expect(player.isFinished).toBe(false);
+  });
+
+  test("brought back after a restart, it still shows as finished", async () => {
+    saveSession({
+      account: "server:user",
+      book,
+      partIndex: 0,
+      partPosition: HOUR,
+      queue: [],
+    });
+    setLocalProgress("server:user", {
+      bookId: "a1",
+      partIndex: 0,
+      partPosition: HOUR,
+      updatedAt: Date.now(),
+      finished: true,
+    });
+
+    await mount();
+
+    expect(player.isFinished).toBe(true);
+  });
+
+  test("marked unfinished after its end, it starts from the beginning", async () => {
+    await playing();
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+
+    await run((p) => p.markUnfinished(book));
+    expect(player.isFinished).toBe(false);
+    // Found reviewing the D12 fix: until the next save, the session kept
+    // the end, where a restart brought the book back.
+    expect(loadSession()).toMatchObject({ partIndex: 0, partPosition: 0 });
+    await run((p) => p.stop());
+
+    expect(saved()).toMatchObject({ finished: false, partPosition: 0 });
+  });
+});
+
+describe("sharing the native player with music", () => {
+  test("music taking over lets the book go and keeps its place", async () => {
+    const book = bookFromParts([part("p1")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 900, track: 0 });
+    mockNative.calls = [];
+
+    await act(async () => {
+      claimAudioOwner("music");
+    });
+    await settle();
+
+    expect(player.book).toBe(null);
+    expect(getLocalProgress("server:user", "p1")?.partPosition).toBe(900);
+    // The player is music's now: nothing of the book touches it.
+    expect(mockNative.calls).toEqual([]);
+  });
+});
+
+// Found reviewing the D14 fix, which sends the bar through the provider.
+describe("the lock screen's bar", () => {
+  test("moves the player when the book it plays is not loaded here", async () => {
+    saveSession({
+      account: "server:user",
+      book: bookFromParts([part("p1"), part("p2")]),
+      partIndex: 1,
+      partPosition: 300,
+      queue: [],
+    });
+    await mount();
+    // The playback service still plays the book.
+    claimAudioOwner("audiobook");
+
+    await act(async () => handleAudiobookRemoteSeek(120));
+    await settle();
+
+    expect(mockNative.calls).toEqual(["seekTo(120)"]);
+  });
+
+  test("stays in the part when its file runs past the server's length", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+    await fire("playback-progress-updated", { position: HOUR - 10, track: 0 });
+    mockNative.calls = [];
+
+    await act(async () => handleAudiobookRemoteSeek(HOUR + 5));
+    await settle();
+
+    expect(mockNative.calls).toEqual([`seekTo(${HOUR - 1})`]);
+    expect(player.partIndex).toBe(0);
+  });
+});
+
+// Reported on #2532 (E1): a book still loaded here resumed from this device's
+// point, over a later listen on another device, and sent the server back.
+describe("resuming where another device listened", () => {
+  const ITEMS = /^https:\/\/jellyfin\.example\.com\/Items\?/;
+  const book = bookFromParts(
+    ["p1", "p2", "p3"].map((id) => ({ ...part(id), Chapters: [] })),
+  );
+  const serverHas = (id: string, seconds: number, msAfterNow: number) =>
+    api.mock.onGet(ITEMS).reply(200, {
+      Items: book.parts.map((item) =>
+        item.Id === id
+          ? {
+              ...item,
+              UserData: {
+                PlaybackPositionTicks: ticks(seconds),
+                LastPlayedDate: new Date(Date.now() + msAfterNow).toISOString(),
+              },
+            }
+          : item,
+      ),
+    });
+
+  test.each([
+    [
+      "loaded and paused here",
+      async () => {
+        await mount();
+        await run((p) => p.playBook(book));
+        await run((p) => p.pause());
+      },
+    ],
+    [
+      "back after a restart",
+      async () => {
+        saveSession({
+          account: "server:user",
+          book,
+          partIndex: 0,
+          partPosition: 300,
+          queue: [],
+        });
+        setLocalProgress("server:user", {
+          bookId: book.id,
+          partIndex: 0,
+          partPosition: 300,
+          updatedAt: Date.now(),
+        });
+        await mount();
+      },
+    ],
+  ])("a book %s goes on from there", async (_label, setUp) => {
+    await setUp();
+    serverHas("p3", 900, 10 * 60_000);
+    mockNative.calls = [];
+    api.mock.resetHistory();
+
+    await run((p) => p.play());
+
+    expect(mockNative.calls).toEqual(
+      expect.arrayContaining(["add(p3)", "seekTo(900)", "play"]),
+    );
+    expect(player.partIndex).toBe(2);
+    expect(reported(START_URL)).toEqual(["p3"]);
+  });
+
+  test("its own pause, heard a moment later, does not send it back", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 200, track: 0 });
+    await run((p) => p.pause());
+    // The server keeps no position under five minutes into a part.
+    serverHas("p1", 0, 1_000);
+    mockNative.calls = [];
+
+    await run((p) => p.play());
+
+    expect(mockNative.calls).not.toContain("reset");
+    expect(mockNative.calls).toContain("play");
+    expect(position).toBe(200);
+  });
+});
+
+describe("after a restart", () => {
+  test("the book comes back paused and plays from where it was", async () => {
+    const book = bookFromParts([part("p1"), part("p2")]);
+    saveSession({
+      account: "server:user",
+      book,
+      partIndex: 1,
+      partPosition: 300,
+      queue: [],
+    });
+    await mount();
+
+    expect(player.book?.id).toBe("p1");
+    expect(player.isLive).toBe(false);
+    expect(mockNative.calls).toEqual([]);
+
+    await run((p) => p.play());
+
+    expect(mockNative.calls).toEqual(
+      expect.arrayContaining(["reset", "add(p2)", "seekTo(300)", "play"]),
+    );
+  });
+
+  test("another account's book does not come back", async () => {
+    saveSession({
+      account: "server:someone-else",
+      book: bookFromParts([part("p1")]),
+      partIndex: 0,
+      partPosition: 300,
+      queue: [],
+    });
+    await mount();
+
+    expect(player.book).toBe(null);
+  });
+});
+
+// Reported on #2532 (D16): the sync of positions saved offline overwrote a
+// newer save, and could tell the server one part's position for another.
+describe("positions saved offline", () => {
+  /** A position the server has not heard, in the book's first part. */
+  const savedOffline = {
+    bookId: "p1",
+    partIndex: 0,
+    partPosition: 300,
+    updatedAt: 1,
+    finished: false,
+    pendingSyncItemId: "p1",
+  };
+  const saved = () => getLocalProgress("server:user", "p1");
+  /** How the server answers stop reports; anything else it takes. */
+  const answerStops = (
+    answer: (handler: ReturnType<typeof api.mock.onPost>) => void,
+  ) => {
+    api.mock.resetHandlers();
+    answer(api.mock.onPost(STOP_URL));
+    api.mock.onPost().reply(204);
+  };
+
+  // Kept since D16; found reviewing it: left pending online, it went to the
+  // server at the next reconnection, over what another device had played.
+  test("a save made while the sync is on its way is kept, and told in turn", async () => {
+    setLocalProgress("server:user", savedOffline);
+    let answer = () => {};
+    answerStops((stops) =>
+      stops.replyOnce(
+        () => new Promise((resolve) => (answer = () => resolve([204]))),
+      ),
+    );
+    await mount();
+
+    setLocalProgress("server:user", {
+      ...savedOffline,
+      partPosition: 900,
+      updatedAt: 2,
+    });
+    await act(async () => answer());
+    await settle();
+
+    const told = (api.mock.history.post ?? [])
+      .filter((request) => request.url === STOP_URL)
+      .map((request) => JSON.parse(request.data));
+    expect(told).toEqual([
+      expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(300) }),
+      expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(900) }),
+    ]);
+    expect(saved()).toMatchObject({
+      partPosition: 900,
+      pendingSyncItemId: null,
+    });
+  });
+
+  test("saves that keep coming during the sync wait for the next one", async () => {
+    setLocalProgress("server:user", savedOffline);
+    let updatedAt = 1;
+    answerStops((stops) =>
+      stops.reply(() => {
+        updatedAt += 1;
+        setLocalProgress("server:user", { ...savedOffline, updatedAt });
+        return [204];
+      }),
+    );
+    await mount();
+
+    expect(reported(STOP_URL)).toEqual(["p1", "p1", "p1"]);
+    expect(saved()?.pendingSyncItemId).toBe("p1");
+  });
+
+  test("a sync that failed does not follow the book to another part", async () => {
+    setLocalProgress("server:user", savedOffline);
+    answerStops((stops) => stops.networkError());
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+
+    await fire("playback-active-track-changed", {
+      index: 1,
+      lastPosition: HOUR,
+    });
+
+    expect(saved()?.partIndex).toBe(1);
+    expect(saved()?.pendingSyncItemId ?? null).toBe(null);
+  });
+});
+
+describe("the sleep timer", () => {
+  /** One file of two chapters, the second at ten minutes. */
+  const twoChapters = () =>
+    bookFromParts([
+      {
+        ...part("p1"),
+        Chapters: [
+          { Name: "One", StartPositionTicks: 0 },
+          { Name: "Two", StartPositionTicks: ticks(600) },
+        ],
+      },
+    ]);
+
+  test("the end of chapter timer waits for the chapter playing", async () => {
+    const book = twoChapters();
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 30, track: 0 });
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+
+    expect(player.sleepTimer).toEqual({ mode: "chapter" });
+    await run((p) => p.setSleepTimer({ mode: "off" }));
+    expect(player.sleepTimer).toEqual({ mode: "off" });
+  });
+
+  // Reported on #2532: a book of mp3 files played on past the timer. Here
+  // only the provider hears the track change, as when it hears it first.
+  test("the end of chapter timer pauses when a file of its own ends", async () => {
+    const book = bookFromParts([part("p1"), part("p2")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    mockNative.calls = [];
+
+    await fire("playback-active-track-changed", {
+      index: 1,
+      lastPosition: HOUR,
+    });
+
+    expect(mockNative.calls).toContain("pause");
+    expect(player.sleepTimer).toEqual({ mode: "off" });
+  });
+
+  test("the end of chapter timer pauses as playback leaves the chapter", async () => {
+    const book = twoChapters();
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 30, track: 0 });
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    mockNative.calls = [];
+
+    await fire("playback-progress-updated", { position: 600.4, track: 0 });
+
+    expect(mockNative.calls).toContain("pause");
+    expect(player.sleepTimer).toEqual({ mode: "off" });
+  });
+
+  // Reported on #2532 (D5): the server went on showing the book as playing.
+  test("the timer's pause is told to the server", async () => {
+    await mount();
+    await run((p) => p.playBook(twoChapters()));
+    await fire("playback-progress-updated", { position: 30, track: 0 });
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    api.mock.resetHistory();
+
+    await fire("playback-progress-updated", { position: 600.4, track: 0 });
+    // The native player tells of the pause the timer asked for.
+    await fire("playback-state", { state: "paused" });
+
+    const paused = (api.mock.history.post ?? [])
+      .filter((request) => request.url === PROGRESS_URL)
+      .map((request) => JSON.parse(request.data))
+      .filter((report) => report.IsPaused);
+    expect(paused).toEqual([
+      expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(600.4) }),
+    ]);
+  });
+
+  // Reported on #2532 (D14): dragging past the chapter ran the timer out.
+  test("a lock screen seek past the chapter moves the timer on with it", async () => {
+    await mount();
+    await run((p) => p.playBook(twoChapters()));
+    await fire("playback-progress-updated", { position: 30, track: 0 });
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    mockNative.calls = [];
+
+    await act(async () => handleAudiobookRemoteSeek(900));
+    await settle();
+    // The next report, as the playback service and the provider hear it.
+    handleAudiobookProgress({ position: 900.5, track: 0 });
+    await fire("playback-progress-updated", { position: 900.5, track: 0 });
+
+    expect(mockNative.calls).toEqual(["seekTo(900)"]);
+    expect(player.sleepTimer).toEqual({ mode: "chapter" });
+  });
+
+  // Reported on #2532 (D13): the chapter end was placed by the queue being
+  // replaced, and that queue's next report ran the timer out.
+  test("the end of chapter timer stays on while a part before loads", async () => {
+    const book = bookFromParts([
+      part("p1"),
+      part("p2", {
+        PlaybackPositionTicks: ticks(60),
+        LastPlayedDate: "2026-11-02T10:00:00Z",
+      }),
+    ]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    let release = () => {};
+    mockStreams.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    mockNative.calls = [];
+
+    // Seeking back into the first part reloads the book from there.
+    let seeking: unknown;
+    await act(async () => {
+      seeking = player.seekTo(120);
+    });
+    await settle();
+    // The queue still playing reports, as the playback service hears it.
+    handleAudiobookProgress({ position: 61, track: 0 });
+    release();
+    await act(async () => {
+      await seeking;
+    });
+    await settle();
+
+    expect(mockNative.calls).not.toContain("pause");
+    expect(player.sleepTimer).toEqual({ mode: "chapter" });
+  });
+
+  test("skipping to the next chapter moves the timer on with it", async () => {
+    const book = bookFromParts([part("p1"), part("p2"), part("p3")]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await run((p) => p.setSleepTimer({ mode: "chapter" }));
+    mockNative.calls = [];
+
+    api.mock.resetHistory();
+    await run((p) => p.nextChapter());
+    // The skip's own track change comes after.
+    await fire("playback-active-track-changed", { index: 1, lastPosition: 5 });
+
+    expect(mockNative.calls).toContain("skip(1,0)");
+    expect(mockNative.calls).not.toContain("pause");
+    expect(player.sleepTimer).toEqual({ mode: "chapter" });
+    // The part change is told to the server once.
+    expect(reported(STOP_URL)).toEqual(["p1"]);
+    expect(reported(START_URL)).toEqual(["p2"]);
+  });
+});

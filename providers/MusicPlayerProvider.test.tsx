@@ -12,6 +12,8 @@ import {
   type RemoteTarget,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import { userAtom } from "@/providers/JellyfinProvider";
+import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import {
   type CastDoubleState,
   createCastDoubleState,
@@ -69,6 +71,10 @@ const mockNative = {
   /** How long setupPlayer takes to answer, in milliseconds. */
   setupDelayMs: 0,
   repeatModes: [] as number[],
+  /** The playback speed. Android's reset keeps it, so a book's speed outlives the book. */
+  rate: 1,
+  /** The lock screen buttons each updateOptions asked for, in order. */
+  options: [] as unknown[][],
   notInitialized: () => new Error("The player is not initialized"),
 };
 
@@ -78,7 +84,16 @@ jest.mock(
   "react-native-track-player",
   () => ({
     __esModule: true,
-    Capability: {},
+    Capability: {
+      Play: "play",
+      Pause: "pause",
+      Stop: "stop",
+      SeekTo: "seek",
+      SkipToNext: "next",
+      SkipToPrevious: "previous",
+      JumpForward: "jump-forward",
+      JumpBackward: "jump-backward",
+    },
     RepeatMode: { Off: 0, Track: 1, Queue: 2 },
     default: {
       setupPlayer: async () => {
@@ -96,11 +111,16 @@ jest.mock(
         if (mockNative.setupError) throw mockNative.setupError;
         mockNative.initialized = true;
       },
-      updateOptions: async () => undefined,
+      updateOptions: async (options: { capabilities?: unknown[] }) => {
+        mockNative.options.push(options.capabilities ?? []);
+      },
       setRepeatMode: async (mode: number) => {
         mockNative.repeatModes.push(mode);
       },
       setVolume: async () => undefined,
+      setRate: async (rate: number) => {
+        mockNative.rate = rate;
+      },
       play: async () => {
         if (!mockNative.initialized) throw mockNative.notInitialized();
         await mockNative.onPlay?.();
@@ -372,6 +392,8 @@ const startPlaying = async () => {
 
 beforeEach(() => {
   clearMmkv();
+  // Each test starts with a native player that was never set up.
+  resetTrackPlayerSetupForTests();
   mockLocalPaths.clear();
   mockHandlers.clear();
   mockHeldStreams.clear();
@@ -393,6 +415,8 @@ beforeEach(() => {
   mockNative.setupDelayMs = 0;
   mockStream.delayMs = 0;
   mockNative.repeatModes = [];
+  mockNative.rate = 1;
+  mockNative.options = [];
   (logAndCaptureError as jest.Mock).mockClear();
   getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
   api.mock.reset();
@@ -3770,4 +3794,68 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
       expect(reports(PROGRESS_URL)).toHaveLength(before);
     },
   );
+});
+
+// Reported on #2532 (D3): a stopped book gives the player up to no one, and
+// music only put its own buttons back when it took the player from a book, so
+// the lock screen kept the book's jumps, which do nothing for a song.
+describe("MusicPlayerProvider after an audiobook stopped", () => {
+  // The owner is module state: the next spec starts from music's.
+  afterEach(() => {
+    claimAudioOwner("music");
+    releaseAudioOwner("music");
+  });
+
+  /** Music played, then a book took the player at its own speed and stopped. */
+  const stopABookAfterMusic = async () => {
+    await mount();
+    await run((p) => p.playQueue([TRACK]));
+    await act(async () => {
+      claimAudioOwner("audiobook");
+      mockNative.rate = 1.5;
+      releaseAudioOwner("audiobook");
+    });
+    mockNative.options = [];
+  };
+
+  test("playing a queue puts music's lock screen buttons back", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.options.at(-1)).toEqual(
+      expect.arrayContaining(["next", "previous"]),
+    );
+  });
+
+  test("playing a queue puts the speed back to normal", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.rate).toBe(1);
+  });
+
+  // Found reviewing the D3 and D4 fixes: only the first of two quick starts
+  // saw the book, and the newer one, the one that goes on, had nothing to undo.
+  test("two quick starts still put music's buttons and speed back", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => Promise.all([p.playQueue([TRACK]), p.playQueue(ALBUM)]));
+
+    expect(mockNative.options.at(-1)).toEqual(
+      expect.arrayContaining(["next", "previous"]),
+    );
+    expect(mockNative.rate).toBe(1);
+  });
+
+  test("music playing on from itself does not set its buttons again", async () => {
+    await mount();
+    await run((p) => p.playQueue([TRACK]));
+    mockNative.options = [];
+
+    await run((p) => p.playQueue(ALBUM));
+
+    expect(mockNative.options).toEqual([]);
+  });
 });
