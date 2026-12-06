@@ -54,20 +54,22 @@ disposable scratch worktree (`git worktree add --detach "$(mktemp -d)/pr-<PR>"
 
 **Branch review** (no PR number given):
 
-- Honor an explicit base or range the user named first: record its two endpoints as
-  `<base>` and `<head>` (`HEAD~3..HEAD~1` gives `HEAD~3` and `HEAD~1`). Otherwise, when `gh` is
-  available and authenticated, run
+- Honor an explicit base or range the user named first: keep it as typed in `<range>`
+  (`HEAD~3..HEAD~1`), so `..` and `...` keep the meaning the user gave them. Otherwise,
+  when `gh` is available and authenticated, run
   `gh pr view --json number,baseRefName,baseRefOid,headRefOid` on the current branch;
   when an open PR matches `HEAD`, offer to review that PR, or review locally.
 - With no PR and no named base, fetch `<remote>/develop` and record
-  `git rev-parse FETCH_HEAD` as `<base>`, with `<head>` as `HEAD`. When the current branch is `develop`, or
-  is 0 commits ahead of `<base>` with a clean tree, ask for a PR number or a
-  target range.
+  `git rev-parse FETCH_HEAD` as `<base>`, and use `<base>...HEAD` as `<range>`. When the
+  current branch is `develop`, or is 0 commits ahead of `<base>` with a clean tree, ask
+  for a PR number or a target range.
 - When the working tree is dirty, do not hard-abort: tell the user which paths are
-  dirty and review the committed `<base>...<head>` diff, noting uncommitted work is
-  excluded. When the user asks to include working-tree changes, also review
-  `git diff <base>` (staged and unstaged changes to tracked files) and read each path
-  from `git ls-files --others --exclude-standard` (untracked files).
+  dirty and review the committed `<range>` diff, noting uncommitted work is excluded.
+  When the user asks to include working-tree changes, also review `git diff HEAD`
+  (staged and unstaged changes to tracked files, separate from the committed range) and
+  read each path from `git ls-files --others --exclude-standard` (untracked files).
+  Local checks run on the committed head only, so list those changes under
+  Verification gaps as unchecked.
 - Inspect directly in a clean linked worktree when read-only; local checks follow
   [Checks](#checks).
 
@@ -80,7 +82,7 @@ connector, and record evidence you could not read under Verification gaps.
    of truth for the stack, the commands and the conventions.
 2. **Gather the claim, diff, comments and CI.** The diff comes from local git:
    `git diff <baseRefOid>...<headRefOid>` and
-   `git diff --name-only <baseRefOid>...<headRefOid>` for PRs, `git diff <base>...<head>`
+   `git diff --name-only <baseRefOid>...<headRefOid>` for PRs, `git diff <range>`
    for branches, plus the working-tree commands from Branch review when the user asked
    for them. Never live `gh pr diff`, which races pushes and truncates past 300
    files. Reuse the `gh pr view` output from Context acquisition; for a PR, run the
@@ -90,14 +92,21 @@ connector, and record evidence you could not read under Verification gaps.
    gh api --paginate repos/streamyfin/streamyfin/issues/<PR>/comments
    gh api --paginate repos/streamyfin/streamyfin/pulls/<PR>/reviews
    gh api graphql --paginate -F n=<PR> -f query='query($n:Int!,$endCursor:String){repository(owner:"streamyfin",name:"streamyfin"){pullRequest(number:$n){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated path line comments(first:50){totalCount nodes{author{login} body}}}}}}}'
+   ```
+
+   Run the CI reads in sequence, so the second `headRefOid` read follows the checks:
+
+   ```bash
+   gh pr view <PR> -R streamyfin/streamyfin --json headRefOid
    gh pr checks <PR> -R streamyfin/streamyfin
+   gh pr view <PR> -R streamyfin/streamyfin --json headRefOid
    ```
 
    `gh pr checks` exits `8` when checks are pending and `1` when any check failed; treat
-   both as data, not command errors. `gh pr checks` reads the PR's current head, so
-   compare `headRefOid` from a fresh `gh pr view <PR> -R streamyfin/streamyfin --json
-   headRefOid` with the pinned one. When they differ, report the CI status as unknown for
-   the reviewed head and name the commit the checks covered. To know whether a CI job tested `headRefOid` or the
+   both as data, not command errors. `gh pr checks` reads the PR's current head, so the
+   check results count for the reviewed head only when both `headRefOid` reads equal the
+   pinned one. Otherwise report the CI status as unknown and name the commit the checks
+   may have covered. To know whether a CI job tested `headRefOid` or the
    PR merge commit, check the workflow file's `actions/checkout` `ref:`
    (`.github/workflows/perf.yml`, `.github/workflows/native-tests.yml` and
    `.github/workflows/plugin-parity.yml` test the merge commit). Expand CodeRabbit's
