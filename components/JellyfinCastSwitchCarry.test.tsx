@@ -383,7 +383,8 @@ test("a next TV lost while it plays another item sends the film back to the TV l
   expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
 });
 
-// A Play chosen while the next TV loads the film wins over it: that TV lost then, the film does not go back.
+// A Play chosen while the next TV loads the film wins over it: that TV lost then, the film does not go back, nor does
+// the app, which would have nothing to take there (review of #2580).
 test("a Play chosen while the next TV loads wins over the film going back", async () => {
   jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
   await start();
@@ -397,12 +398,38 @@ test("a Play chosen while the next TV loads wins over the film going back", asyn
   choosePlay();
   now += 3_000;
   await act(async () => loseNextTv("target first"));
+  expect(mockCast.connectRequests).toEqual([]);
+  expect(Alert.alert).not.toHaveBeenCalled();
   await act(async () => {
     setCastSession(mockCast, "session-back", castDoubleDevice());
     emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
     emitRemoteTarget(mockCast, castDoubleTarget("connected"));
   });
 
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+// The same Play once its film plays on the next TV: that TV lost within the bound of a load is a TV lost, not a
+// Change that failed (review of #2580).
+test("a next TV lost once a Play chosen there plays another film does not go back", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  choosePlay();
+  mockCast.mediaStatus = status("playing", "film-2");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: status("playing", "film-2"),
+    });
+  });
+  now += 3_000;
+  await act(async () => loseNextTv("target first"));
+
+  expect(mockCast.connectRequests).toEqual([]);
+  expect(Alert.alert).not.toHaveBeenCalled();
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
 

@@ -5,6 +5,7 @@ import {
   type RemoteTarget,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast";
+import { choosePlay, currentPlayChoice } from "./playTarget";
 import {
   currentSwitchBack,
   markSwitchCarried,
@@ -248,9 +249,17 @@ test("a next TV lost while it loads goes back to the TV left, once, and says so"
   });
 });
 
-// A next TV that played and drops later was lost (correctifs 6): the user hears so, and nothing goes back.
+// A next TV that played and drops later was lost (correctifs 6): the user hears so, and nothing goes back. A Play
+// chosen since the carry won over it (review of #2580): the TV left has nothing to go back with either.
 test.each([
   ["once it played", () => media("playing")],
+  [
+    "once a Play chosen since plays another item",
+    () => {
+      choosePlay();
+      media("playing", "film-2");
+    },
+  ],
   [
     "past the bound of a load",
     () => {
@@ -261,7 +270,7 @@ test.each([
 ])("a next TV lost %s does not go back", (_name, meanwhile) => {
   watch();
   change();
-  markSwitchCarried(CARRIED);
+  markSwitchCarried(CARRIED, currentPlayChoice());
   publish(on("connected", BEDROOM));
   meanwhile();
   publish(failed(BEDROOM));

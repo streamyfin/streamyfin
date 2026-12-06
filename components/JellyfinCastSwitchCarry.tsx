@@ -307,7 +307,7 @@ export function JellyfinCastSwitchCarry() {
       if (!video?.deviceId || target.state === "none") return;
       const onLeft =
         target.state === "connected" && target.target?.id === video.deviceId;
-      markSwitchCarried(video.request.itemId);
+      markSwitchCarried(video.request.itemId, choice);
       void carry(video, choice, Date.now(), !onLeft);
     });
     return () => {

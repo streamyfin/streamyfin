@@ -10,16 +10,20 @@ import {
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { receiverItemId } from "@/utils/cast/jellyfinReceiver";
+import { isLatestPlayChoice } from "@/utils/cast/playTarget";
 
-/** What a switch carrier took to the next TV: the item, which may be unknown. */
-type Carried = { itemId: string | null };
+/**
+ * What a switch carrier took to the next TV: the item, which may be unknown, and the play choice it goes with when it
+ * has one, which a Play chosen since wins over.
+ */
+type Carried = { itemId: string | null; choice?: number };
 
 /** The TV left connected again, or null once the way back failed too. */
 type WayBack = Promise<RemoteTargetState | null>;
 
 let inFlight: (() => WayBack | null) | null = null;
 let latest: (() => WayBack | null) | null = null;
-let carrying: ((itemId: string | null) => void) | null = null;
+let carrying: ((carried: Carried) => void) | null = null;
 
 /** The way back of a failed Change on its way, or null when there is none. */
 export const switchBackInFlight = (): WayBack | null => inFlight?.() ?? null;
@@ -33,10 +37,12 @@ export const currentSwitchBack = (): WayBack | null => latest?.() ?? null;
 /**
  * A switch carrier took what the TV left played, for the Change on its way. Only then does a next TV lost while it
  * loads undo the Change: with nothing carried, it is a TV lost. `itemId` is the item carried, which the next TV takes
- * the Change with once it plays it.
+ * the Change with once it plays it; `choice` the play choice the carry goes with, which a Play chosen since wins over.
  */
-export const markSwitchCarried = (itemId: string | null | undefined): void =>
-  carrying?.(itemId ?? null);
+export const markSwitchCarried = (
+  itemId: string | null | undefined,
+  choice?: number,
+): void => carrying?.({ itemId: itemId ?? null, choice });
 
 /**
  * "Change" in the output sheet ends the session on the TV left before the next one starts
@@ -141,6 +147,9 @@ export const watchSwitchBack = ({
       !!left && state.error !== null && state.failedTarget?.id === asked;
     const lostLoading =
       !!loading?.carried &&
+      // A Play chosen since the carry won over what it took: the TV left has nothing to go back with.
+      (loading.carried.choice === undefined ||
+        isLatestPlayChoice(loading.carried.choice)) &&
       state.error !== null &&
       state.failedTarget?.id === loading.on &&
       Date.now() <= loading.until;
@@ -175,9 +184,9 @@ export const watchSwitchBack = ({
   inFlight = current;
   const last = () => back?.done ?? returned?.done ?? null;
   latest = last;
-  const carry = (itemId: string | null) => {
-    if (loading) loading.carried = { itemId };
-    else taken = { itemId };
+  const carry = (carried: Carried) => {
+    if (loading) loading.carried = carried;
+    else taken = carried;
   };
   carrying = carry;
   const subscription = listen(follow);
