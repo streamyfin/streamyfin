@@ -86,9 +86,9 @@ def is_login_only_content_path(path: str) -> bool:
 
 def request_delay(profile: dict, path: str) -> float:
     """The latency to apply before forwarding a request under `profile`."""
-    delay = float(profile.get("base_delay") or 0.0)
+    delay = float(profile.get("base_delay", 0.0))
     if is_resume_path(path):
-        delay += float(profile.get("resume_extra_delay") or 0.0)
+        delay += float(profile.get("resume_extra_delay", 0.0))
     return delay
 
 
@@ -438,9 +438,9 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
 
         buffered_body = None
         if no_body:
-            content_length = upstream_length if self.command == "HEAD" else 0
-            if content_length is None:
-                content_length = 0
+            content_length = (
+                (upstream_length or 0) if self.command == "HEAD" else 0
+            )
         elif upstream_length is None:
             buffered_body = response.read()
             content_length = len(buffered_body)
@@ -458,43 +458,36 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
         if no_body:
             return status, 0
         if buffered_body is not None:
-            return status, self._write_body(buffered_body, profile)
-        return status, self._stream_body(response, content_length, profile)
+            chunks = (
+                buffered_body[i : i + BODY_CHUNK_SIZE]
+                for i in range(0, len(buffered_body), BODY_CHUNK_SIZE)
+            )
+            return status, self._write_paced_chunks(
+                chunks, len(buffered_body), profile
+            )
+        return status, self._write_paced_chunks(
+            self._read_chunks(response, content_length), content_length, profile
+        )
 
-    def _write_body(self, body: bytes, profile: dict) -> int:
-        if not image_chunk_delay(profile, self.path, len(body)):
-            self.wfile.write(body)
-            return len(body)
-
-        total = 0
-        while total < len(body):
-            chunk = body[total : total + BODY_CHUNK_SIZE]
-            self.wfile.write(chunk)
-            self.wfile.flush()
-            total += len(chunk)
-            if total < len(body):
-                delay = image_chunk_delay(profile, self.path, len(chunk))
-                if delay:
-                    time.sleep(delay)
-        return total
-
-    def _stream_body(
-        self,
-        response: http.client.HTTPResponse,
-        content_length: int,
-        profile: dict,
-    ) -> int:
-        total = 0
+    @staticmethod
+    def _read_chunks(response: http.client.HTTPResponse, content_length: int):
         remaining = content_length
         while remaining > 0:
             chunk = response.read(min(BODY_CHUNK_SIZE, remaining))
             if not chunk:
                 break
-            self.wfile.write(chunk)
-            self.wfile.flush()
-            total += len(chunk)
             remaining -= len(chunk)
-            if remaining > 0:
+            yield chunk
+
+    def _write_paced_chunks(self, chunks, total_length: int, profile: dict) -> int:
+        paced = image_chunk_delay(profile, self.path, BODY_CHUNK_SIZE) > 0
+        total = 0
+        for chunk in chunks:
+            self.wfile.write(chunk)
+            if paced:
+                self.wfile.flush()
+            total += len(chunk)
+            if total < total_length:
                 delay = image_chunk_delay(profile, self.path, len(chunk))
                 if delay:
                     time.sleep(delay)

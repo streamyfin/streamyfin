@@ -200,29 +200,25 @@ describe("TVHeroCarousel", () => {
       .spyOn(SafeAreaContext, "useSafeAreaInsets")
       .mockReturnValue({ top: 60, right: 0, bottom: 0, left: 0 });
 
+    const rootHeight = () => {
+      const root = screen.toJSON();
+      return root && !Array.isArray(root) ? root.props.style.height : undefined;
+    };
+
     const { rerender } = await render(
       <TVHeroCarousel items={[WITH_BACKDROP]} />,
       { wrapper: Wrapper },
     );
 
-    const rootBefore = screen.toJSON();
-    expect(rootBefore && !Array.isArray(rootBefore)).toBe(true);
-    const heightBefore =
-      rootBefore && !Array.isArray(rootBefore)
-        ? rootBefore.props.style.height
-        : undefined;
+    const heightBefore = rootHeight();
+    expect(heightBefore).not.toBeUndefined();
     const backdropUrlBefore =
       screen.getByTestId(/\/Images\/Backdrop/).props.testID;
 
     insetsSpy.mockReturnValue({ top: 157, right: 0, bottom: 0, left: 0 });
     await rerender(<TVHeroCarousel items={[WITH_BACKDROP]} />);
 
-    const rootAfter = screen.toJSON();
-    expect(rootAfter && !Array.isArray(rootAfter)).toBe(true);
-    const heightAfter =
-      rootAfter && !Array.isArray(rootAfter)
-        ? rootAfter.props.style.height
-        : undefined;
+    const heightAfter = rootHeight();
     expect(heightAfter).toBe(heightBefore);
     expect(screen.getByTestId(/\/Images\/Backdrop/).props.testID).toBe(
       backdropUrlBefore,

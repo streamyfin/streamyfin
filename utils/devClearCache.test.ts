@@ -58,12 +58,13 @@ describe("isDevClearCacheLink", () => {
       `${DEV_LINK}?from=test`,
       "STREAMYFIN://dev/clear-cache",
     ]) {
-      expect(isDevClearCacheLink(url, true)).toBe(true);
+      expect(isDevClearCacheLink(url)).toBe(true);
     }
   });
 
   test("does not match outside a dev build", () => {
-    expect(isDevClearCacheLink(DEV_LINK, false)).toBe(false);
+    setDev(false);
+    expect(isDevClearCacheLink(DEV_LINK)).toBe(false);
   });
 
   test("does not match other or partial links", () => {
@@ -74,7 +75,7 @@ describe("isDevClearCacheLink", () => {
       "streamyfin://dev/other",
       "streamyfin://topshelf/item?id=1",
     ]) {
-      expect(isDevClearCacheLink(url, true)).toBe(false);
+      expect(isDevClearCacheLink(url)).toBe(false);
     }
   });
 });

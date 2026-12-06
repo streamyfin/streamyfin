@@ -7,13 +7,8 @@ import { storage } from "@/utils/mmkv";
 export const DEV_CLEAR_CACHE_LINK =
   /^streamyfin:\/\/dev\/clear-cache(?:\/|\?|$)/i;
 
-export const isDevClearCacheLink = (
-  url: string | null | undefined,
-  isDev = __DEV__,
-): boolean => {
-  if (!isDev || typeof url !== "string") return false;
-  return DEV_CLEAR_CACHE_LINK.test(url);
-};
+export const isDevClearCacheLink = (url: string | null | undefined): boolean =>
+  __DEV__ && typeof url === "string" && DEV_CLEAR_CACHE_LINK.test(url);
 
 /**
  * Empties the caches that make a loading-proof run warm: the persisted React
@@ -25,8 +20,7 @@ export const clearDevAppCaches = async (
 ): Promise<void> => {
   storage.remove("REACT_QUERY_OFFLINE_CACHE");
   queryClient.clear();
-  await Image.clearDiskCache();
-  await Image.clearMemoryCache();
+  await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]);
   console.log("[DEV-CACHE] cleared react-query and image caches");
 };
 

@@ -314,7 +314,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
             paddingVertical: sizes.gaps.small,
           }}
         >
-          {Array.from({ length: visibleCardCount }, (_, i) => i).map((i) => (
+          {Array.from({ length: visibleCardCount }, (_, i) => (
             <View key={i} style={{ width: itemWidth }}>
               <View
                 style={{

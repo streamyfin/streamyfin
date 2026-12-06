@@ -252,6 +252,40 @@ const hasPreferredFocus = (node: unknown): boolean => {
   );
 };
 
+type JsonNode = ReturnType<typeof screen.toJSON>;
+
+/** Every rendered node asking for the TV focus. */
+const findNodesWithPreferredFocus = (node: JsonNode | string): any[] => {
+  if (!node || typeof node === "string") return [];
+  if (Array.isArray(node)) {
+    return node.flatMap(findNodesWithPreferredFocus);
+  }
+  const self = node.props?.hasTVPreferredFocus === true ? [node] : [];
+  const children = (node.children ?? []).flatMap((c) =>
+    findNodesWithPreferredFocus(c as JsonNode | string),
+  );
+  return [...self, ...children];
+};
+
+/** All testIDs on a node and its descendants. */
+const testIds = (node: JsonNode | string): string[] => {
+  if (!node || typeof node === "string") return [];
+  if (Array.isArray(node)) return node.flatMap(testIds);
+  const own = typeof node.props?.testID === "string" ? [node.props.testID] : [];
+  return [
+    ...own,
+    ...(node.children ?? []).flatMap((c) => testIds(c as JsonNode | string)),
+  ];
+};
+
+const deferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return [promise, resolve] as const;
+};
+
 describe("Home.tv behaviours", () => {
   beforeEach(() => {
     // Each test is a new launch: its first Home may take the initial focus.
@@ -331,10 +365,7 @@ describe("Home.tv behaviours", () => {
   // initial focus once it answers.
   test("the hero takes the initial focus when it answers after the rows", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
-    let answerHero!: () => void;
-    const heroAnswered = new Promise<void>((resolve) => {
-      answerHero = resolve;
-    });
+    const [heroAnswered, answerHero] = deferred();
     stubServer((mock) =>
       mock.onGet(/fields=Overview/).reply(async () => {
         await heroAnswered;
@@ -365,6 +396,7 @@ describe("Home.tv behaviours", () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
     stubServer();
     const store = getDefaultStore();
+    const previousUser = store.get(userAtom);
     store.set(userAtom, null);
     try {
       await render(<Home />, { wrapper: Wrapper });
@@ -378,51 +410,21 @@ describe("Home.tv behaviours", () => {
       expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
     } finally {
       await act(async () => {
-        store.set(userAtom, { Id: "user-1" });
+        store.set(userAtom, previousUser);
       });
     }
 
     // The focused node belongs to the hero (a Resume item), not to the first
     // row (LatestMovie-0 is the first card once Resume/NextUp are folded
     // into the hero).
-    type Node = ReturnType<typeof screen.toJSON>;
-    const findPreferred = (node: Node | string): Node | null => {
-      if (!node || typeof node === "string") return null;
-      if (Array.isArray(node)) {
-        for (const child of node) {
-          const found = findPreferred(child);
-          if (found) return found;
-        }
-        return null;
-      }
-      if (node.props?.hasTVPreferredFocus === true) return node;
-      for (const child of node.children ?? []) {
-        const found = findPreferred(child as Node | string);
-        if (found) return found;
-      }
-      return null;
-    };
-    const testIds = (node: Node | string): string[] => {
-      if (!node || typeof node === "string") return [];
-      if (Array.isArray(node)) return node.flatMap(testIds);
-      const own =
-        typeof node.props?.testID === "string" ? [node.props.testID] : [];
-      return [
-        ...own,
-        ...(node.children ?? []).flatMap((c) => testIds(c as Node | string)),
-      ];
-    };
-    const preferred = findPreferred(screen.toJSON());
+    const preferred = findNodesWithPreferredFocus(screen.toJSON())[0];
     expect(preferred).not.toBeNull();
     expect(testIds(preferred).join(" ")).toMatch(/\/Items\/Resume-0\//);
   });
 
   test("late hero does not steal focus after user focuses a shelf card while loading", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
-    let answerHero!: () => void;
-    const heroAnswered = new Promise<void>((resolve) => {
-      answerHero = resolve;
-    });
+    const [heroAnswered, answerHero] = deferred();
     stubServer((mock) =>
       mock.onGet(/fields=Overview/).reply(async () => {
         await heroAnswered;
@@ -465,10 +467,7 @@ describe("Home.tv behaviours", () => {
 
   test("falls back to Resume row and does not clear TV discovery when both hero endpoints fail", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
-    let failHero!: () => void;
-    const heroFailed = new Promise<void>((resolve) => {
-      failHero = resolve;
-    });
+    const [heroFailed, failHero] = deferred();
     stubServer((mock) =>
       mock.onGet(/fields=Overview/).reply(async () => {
         await heroFailed;
@@ -497,10 +496,7 @@ describe("Home.tv behaviours", () => {
 
   test("falls back to Resume row with initial focus when hero resolves empty", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
-    let answerHero!: () => void;
-    const heroAnswered = new Promise<void>((resolve) => {
-      answerHero = resolve;
-    });
+    const [heroAnswered, answerHero] = deferred();
     stubServer((mock) =>
       mock.onGet(/fields=Overview/).reply(async () => {
         await heroAnswered;
@@ -593,32 +589,9 @@ describe("Home.tv behaviours", () => {
 
     await screen.findByText("Resume 0");
 
-    type Node = ReturnType<typeof screen.toJSON>;
-    const findNodesWithPreferredFocus = (node: Node | string): any[] => {
-      if (!node || typeof node === "string") return [];
-      if (Array.isArray(node)) {
-        return node.flatMap(findNodesWithPreferredFocus);
-      }
-      const self = node.props?.hasTVPreferredFocus === true ? [node] : [];
-      const children = (node.children ?? []).flatMap((c) =>
-        findNodesWithPreferredFocus(c as Node | string),
-      );
-      return [...self, ...children];
-    };
-
     const preferredNodes = findNodesWithPreferredFocus(screen.toJSON());
     expect(preferredNodes).toHaveLength(1);
     // And it is the first card of the first row, not any one card.
-    const testIds = (node: Node | string): string[] => {
-      if (!node || typeof node === "string") return [];
-      if (Array.isArray(node)) return node.flatMap(testIds);
-      const own =
-        typeof node.props?.testID === "string" ? [node.props.testID] : [];
-      return [
-        ...own,
-        ...(node.children ?? []).flatMap((c) => testIds(c as Node | string)),
-      ];
-    };
     expect(testIds(preferredNodes[0]).join(" ")).toMatch(
       /\/Items\/Resume-0\/Images\//,
     );

@@ -1,9 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, renderHook, screen } from "@testing-library/react-native";
 import { Provider as JotaiProvider } from "jotai";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Dimensions, FlatList, type FlatListProps } from "react-native";
+import { makeItems } from "@/test-utils/baseItems";
+import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 const TV_WINDOW = { width: 1920, height: 1080, scale: 1, fontScale: 1 };
@@ -46,23 +47,6 @@ const { useScaledTVPosterSizes, useScaledTVSizes } =
 const { InfiniteScrollingCollectionList } =
   require("./InfiniteScrollingCollectionList.tv") as typeof import("./InfiniteScrollingCollectionList.tv");
 
-const makeItems = (count: number): BaseItemDto[] =>
-  Array.from({ length: count }, (_, i) => ({
-    Id: `item-${i}`,
-    Name: `Item ${i}`,
-    Type: "Movie",
-  }));
-
-const createClient = () =>
-  new QueryClient({
-    defaultOptions: {
-      queries: {
-        gcTime: Number.POSITIVE_INFINITY,
-        retry: false,
-      },
-    },
-  });
-
 const computeExpectedLayout = async (
   orientation: "horizontal" | "vertical",
 ) => {
@@ -92,7 +76,6 @@ const computeExpectedLayout = async (
 };
 
 describe("InfiniteScrollingCollectionList (TV)", () => {
-  let activeClient: QueryClient | null = null;
   let lastFlatListProps: FlatListProps<BaseItemDto> | null = null;
 
   beforeEach(() => {
@@ -109,25 +92,17 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
-    activeClient?.clear();
-    activeClient = null;
   });
 
-  const renderShelf = async (ui: ReactNode) => {
-    activeClient = createClient();
-    return render(
-      <JotaiProvider>
-        <QueryClientProvider client={activeClient}>{ui}</QueryClientProvider>
-      </JotaiProvider>,
-    );
-  };
+  const renderShelf = (ui: ReactElement) =>
+    render(ui, { wrapper: JotaiQueryWrapper });
 
   it("sizes FlatList initial batching and getItemLayout for a 1920pt vertical portrait row", async () => {
     const { stride, visibleCardCount } =
       await computeExpectedLayout("vertical");
     expect(visibleCardCount).toBeGreaterThanOrEqual(8);
 
-    const items = makeItems(20);
+    const items = makeItems(20, "Item");
     await renderShelf(
       <InfiniteScrollingCollectionList
         title='Recently Added Movies'
@@ -163,7 +138,7 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
       await computeExpectedLayout("horizontal");
     expect(visibleCardCount).toBeGreaterThanOrEqual(6);
 
-    const items = makeItems(20);
+    const items = makeItems(20, "Item");
     await renderShelf(
       <InfiniteScrollingCollectionList
         title='Continue Watching'
@@ -210,7 +185,7 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
   // ListFooterComponent so cards 4..9 mounted in reverse order.
   it("mounts the full visible row left-to-right in a single initial pass", async () => {
     const { visibleCardCount } = await computeExpectedLayout("vertical");
-    const items = makeItems(20);
+    const items = makeItems(20, "Item");
 
     await renderShelf(
       <InfiniteScrollingCollectionList
@@ -225,7 +200,7 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
 
     const expectedIds = Array.from(
       { length: visibleCardCount },
-      (_, i) => `item-${i}`,
+      (_, i) => `Item-${i}`,
     );
     expect(mockMountedIds.slice(0, visibleCardCount)).toEqual(expectedIds);
     for (let i = 0; i < visibleCardCount; i += 1) {

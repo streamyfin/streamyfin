@@ -142,11 +142,7 @@ export const Home = () => {
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
-  const {
-    data: heroItems,
-    isPending: heroPending,
-    isFetching: heroFetching,
-  } = useQuery({
+  const { data: heroItems, isLoading: heroLoading } = useQuery({
     queryKey: ["home", "heroItems", user?.Id],
     queryFn: async () => {
       if (!api || !user?.Id) return [];
@@ -342,6 +338,7 @@ export const Home = () => {
               return deduplicated.slice(pageParam, pageParam + 10);
             },
             type: "InfiniteScrollingCollectionList",
+            isHeroDuplicate: true,
             orientation: "horizontal",
             pageSize: 10,
           },
@@ -361,6 +358,7 @@ export const Home = () => {
                 })
               ).data.Items || [],
             type: "InfiniteScrollingCollectionList",
+            isHeroDuplicate: true,
             orientation: "horizontal",
             pageSize: 10,
           },
@@ -378,6 +376,7 @@ export const Home = () => {
                 })
               ).data.Items || [],
             type: "InfiniteScrollingCollectionList",
+            isHeroDuplicate: true,
             orientation: "horizontal",
             pageSize: 10,
           },
@@ -469,7 +468,6 @@ export const Home = () => {
 
   const hasCustomSections = Boolean(settings?.home?.sections);
 
-  const heroLoading = heroPending && heroFetching;
   const showHero = Boolean(
     heroItems && heroItems.length > 0 && settings.showHeroCarousel,
   );
@@ -508,23 +506,14 @@ export const Home = () => {
   const rowsTakeInitialFocus =
     takesInitialFocus && initialFocusOwner.current === "rows";
 
-  // Omit built-in Continue Watching and Next Up rows while the hero slot is
-  // active (loading or populated), plus custom sections duplicating them.
-  const renderedSections = useMemo(() => {
-    if (hasCustomSections) {
-      if (!heroSlotActive) return customSections;
-      return customSections.filter((s) => !s.isHeroDuplicate);
-    }
-    if (!heroSlotActive) return defaultSections;
-    const sectionsToSkip = settings.mergeNextUpAndContinueWatching ? 1 : 2;
-    return defaultSections.slice(sectionsToSkip);
-  }, [
-    hasCustomSections,
-    customSections,
-    defaultSections,
-    heroSlotActive,
-    settings.mergeNextUpAndContinueWatching,
-  ]);
+  // Omit the Continue Watching and Next Up rows while the hero slot is active
+  // (loading or populated), plus custom sections duplicating them.
+  const sections = hasCustomSections ? customSections : defaultSections;
+  const renderedSections = useMemo(
+    () =>
+      heroSlotActive ? sections.filter((s) => !s.isHeroDuplicate) : sections,
+    [sections, heroSlotActive],
+  );
 
   // The backdrop holds the focused item, so a focus move re-renders it and
   // nothing else here. With the hero slot active or the backdrop off, steady-
@@ -541,13 +530,16 @@ export const Home = () => {
   const handlePendingRowFocus = useCallback(() => {
     userFocusedDuringHeroWaitRef.current = true;
   }, []);
-  const onItemFocus = isBackdropVisible
-    ? handleItemFocus
-    : initialFocusOwner.current === null &&
-        takesInitialFocus &&
-        showHeroSkeleton
-      ? handlePendingRowFocus
-      : undefined;
+  let onItemFocus: ((item: BaseItemDto) => void) | undefined;
+  if (isBackdropVisible) {
+    onItemFocus = handleItemFocus;
+  } else if (
+    initialFocusOwner.current === null &&
+    takesInitialFocus &&
+    showHeroSkeleton
+  ) {
+    onItemFocus = handlePendingRowFocus;
+  }
 
   // Render Streamystats sections after Recently Added sections. For default
   // sections, place them before Suggested Movies when present; for custom
@@ -602,10 +594,6 @@ export const Home = () => {
             ) : null}
           </View>
         );
-      }
-
-      if (item.section.type !== "InfiniteScrollingCollectionList") {
-        return null;
       }
 
       // First section only gets preferred focus when hero slot is inactive
