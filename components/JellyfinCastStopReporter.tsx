@@ -29,6 +29,8 @@ interface LastCast {
   playSessionId?: string;
   // The session lost its TV: a stop asked since may never have reached it.
   lost?: boolean;
+  // The receiver's last status heard, which a session back from its suspension weighs an empty answer against.
+  heard?: CastMediaStatus;
 }
 
 /**
@@ -64,6 +66,7 @@ export function JellyfinCastStopReporter() {
   }, [castDevice]);
 
   useEffect(() => {
+    if (mediaStatus) lastCast.current.heard = mediaStatus;
     const customData = mediaStatus?.mediaInfo?.customData as
       | { itemId?: string; playSessionId?: string }
       | undefined;
@@ -154,11 +157,15 @@ export function JellyfinCastStopReporter() {
 
     // The receiver's own stop of its last item does not reach the server (see finishedCastItemStep): the phone
     // checks for it while the session goes on, the end of the session cancelling that check for its own.
-    const onStatus = (status: CastMediaStatus | null) => {
+    const onStatus = (
+      status: CastMediaStatus | null,
+      heardBeforeReturn?: CastMediaStatus,
+    ) => {
       const step = finishedCastItemStep(
         status,
         lastCast.current,
         finishedCheck.current.key,
+        heardBeforeReturn,
       );
       if (step.action === "none") return;
       finishedCheck.current.controller?.abort();
@@ -180,26 +187,57 @@ export function JellyfinCastStopReporter() {
 
     // iOS suspends the session in the background: an end the receiver reports then reaches no one, and is not told
     // again once the session is back. The receiver is asked on the way back, the app in the foreground or its session
-    // resumed; an end whose check already started keeps that one.
+    // resumed; an end whose check already started keeps that one. Release builds write no native line: the app's
+    // log says what the way back found and heard.
     let mounted = true;
-    const askStatusAgain = () => {
+    const askStatusAgain = (from: "app" | "session") => {
       const session = currentCastSession();
+      if (from === "app" && (session || lastCast.current.deviceName)) {
+        const found = !session
+          ? "no session"
+          : lastCast.current.lost
+            ? "its session suspended"
+            : "its session";
+        writeInfoLog(`Cast: the app came back with ${found}`);
+      }
       if (!session) return;
       void castClientFor(session)
         .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
         .then((status) => {
+          if (!mounted) return;
           // Unanswered, the record is the report held from before: no news.
-          if (mounted && status && "playerState" in status && status.fresh) {
-            onStatus(status);
+          const fresh =
+            status && "playerState" in status && status.fresh ? status : null;
+          const heard = !status
+            ? "no media"
+            : fresh
+              ? `${fresh.playerState} (${fresh.idleReason ?? "none"})`
+              : "no answer";
+          writeInfoLog(
+            `Cast: asked the receiver its status again as the ${from} came back: ${heard}`,
+          );
+          if (fresh) {
+            onStatus(fresh);
+          } else if (!status && from === "session") {
+            // The receiver drops its media session once its item finished; only a session back from its suspension
+            // missed that end, the app's return without one hears an end as it comes.
+            onStatus(null, lastCast.current.heard);
           }
         })
         .catch((error) => {
           writeErrorLog("Cast: asking the receiver its status again", error);
         });
     };
-    const stopForeground = onAppForeground(askStatusAgain);
+    const stopForeground = onAppForeground(() => askStatusAgain("app"));
 
     const subscription = onCastSessionEvent(({ event, error, withoutStop }) => {
+      if (
+        event === "suspended" ||
+        event === "resuming" ||
+        event === "resumed"
+      ) {
+        writeInfoLog(`Cast: session ${event}`);
+      }
       // A new cast on the same TV must not be stopped by a check left over from
       // the previous session. A switch starts the next TV's session right after
       // the end of the one left, whose check goes on: the session names its
@@ -211,7 +249,7 @@ export function JellyfinCastStopReporter() {
         if (finishedCheck.current.controller?.signal.aborted) {
           finishedCheck.current = {};
         }
-        if (event === "resumed") askStatusAgain();
+        if (event === "resumed") askStatusAgain("session");
         return;
       }
       if (event === "suspended" || event === "resuming") {

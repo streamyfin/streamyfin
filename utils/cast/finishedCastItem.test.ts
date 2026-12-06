@@ -68,3 +68,36 @@ test.each(["loading", "buffering", "playing", "paused"] as const)(
     });
   },
 );
+
+// A session back from its suspension heard nothing the receiver said meanwhile, and the receiver drops its media
+// session once its item finished: an answer with no media, the item last heard under way or finished, is that end.
+test.each([
+  ["playing", status("playing")],
+  ["loading", status("loading")],
+  ["buffering", status("buffering")],
+  ["paused", status("paused")],
+  ["finished", status("idle", "finished")],
+])(
+  "checks the server on no media after a return, the item last heard %s",
+  (_name, heardBefore) => {
+    expect(finishedCastItemStep(null, item, undefined, heardBefore)).toEqual({
+      action: "check",
+      key: "ps-1",
+    });
+  },
+);
+
+test.each([
+  ["stopped", status("idle", "cancelled"), undefined],
+  ["failed", status("idle", "error"), undefined],
+  ["nothing", undefined, undefined],
+  // The end heard before the suspension was checked then.
+  ["finished, its end checked", status("idle", "finished"), "ps-1"],
+])(
+  "leaves the check as it is on no media after a return, the item last heard %s",
+  (_name, heardBefore, checkedKey) => {
+    expect(finishedCastItemStep(null, item, checkedKey, heardBefore)).toEqual({
+      action: "none",
+    });
+  },
+);

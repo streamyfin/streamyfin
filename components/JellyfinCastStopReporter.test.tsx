@@ -10,6 +10,7 @@ import {
   setCastSession,
 } from "@/test-utils/cast";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import { writeInfoLog } from "@/utils/log";
 import { JellyfinCastStopReporter } from "./JellyfinCastStopReporter";
 
 let mockCast: CastDoubleState = createCastDoubleState();
@@ -503,5 +504,137 @@ describe("an end the receiver reported while the app was away", () => {
     await act(async () => emitAppState("active"));
 
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  // The real receiver drops its media session once its item finished: the session back from its suspension can only
+  // hear that it has no media. The episode stayed "playing" on the server until the next Play (K1, app in the
+  // background, bench iOS 6, 06/12, twice).
+  describe("once the receiver dropped its media session", () => {
+    beforeEach(() => {
+      mockCast.freshMediaStatus = null;
+    });
+
+    // The session's new client holds nothing until the receiver answers.
+    const sessionComesBack = () => {
+      emitCastSessionEvent(mockCast, "suspended");
+      mockCast.mediaStatus = null;
+      emitCastSessionEvent(mockCast, "resumed");
+    };
+
+    test("is checked once its session is back", async () => {
+      holdReports();
+      await renderReporter();
+
+      await act(async () => sessionComesBack());
+
+      expect(mockReport).toHaveBeenCalledTimes(1);
+      expect(mockReport.mock.calls[0][0]).toMatchObject({
+        deviceName: "Living Room TV",
+        receiverClosed: false,
+        itemId: "item-1",
+        playSessionId: "ps-1",
+      });
+    });
+
+    // In the foreground the end is heard as it comes: its stop goes out once (bench iOS 6, the witness).
+    test("is not checked again once its stop went out", async () => {
+      await renderReporter();
+      await act(async () => finishItem());
+
+      await act(async () => sessionComesBack());
+
+      expect(mockReport).toHaveBeenCalledTimes(1);
+    });
+
+    test("is checked again once the session's return cancelled its check", async () => {
+      holdReports();
+      await renderReporter();
+      await act(async () => finishItem());
+
+      await act(async () => sessionComesBack());
+
+      expect(pendingSignal(0).aborted).toBe(true);
+      expect(mockReport).toHaveBeenCalledTimes(2);
+      expect(pendingSignal(1).aborted).toBe(false);
+    });
+
+    // A queue going on, or a Play sent as the session came back: the next item loads after the answer.
+    test.each(["loading", "playing"] as const)(
+      "a playback %s after the answer cancels the check",
+      async (playerState) => {
+        holdReports();
+        await renderReporter();
+        await act(async () => sessionComesBack());
+
+        await act(async () => {
+          emitCastEvent(mockCast, "onMediaStatusChanged", {
+            status: finishedStatus(playerState),
+          });
+        });
+
+        expect(mockReport).toHaveBeenCalledTimes(1);
+        expect(pendingSignal(0).aborted).toBe(true);
+      },
+    );
+
+    // Android keeps its session in the background and hears the end there: the way back with no suspension is not
+    // where an end gets lost.
+    test("is not taken from the app's return without a suspension", async () => {
+      await renderReporter();
+      mockCast.mediaStatus = null;
+
+      await act(async () => emitAppState("active"));
+
+      expect(mockReport).not.toHaveBeenCalled();
+    });
+  });
+
+  // Release builds write no native line: the app's own log says what the way back found and heard.
+  test.each([
+    [
+      "the session's return, answered with no media",
+      () => {
+        mockCast.freshMediaStatus = null;
+        mockCast.mediaStatus = null;
+        emitCastSessionEvent(mockCast, "resumed");
+      },
+      [
+        "Cast: session resumed",
+        "Cast: asked the receiver its status again as the session came back: no media",
+      ],
+    ],
+    [
+      "the app's return, its session still suspended",
+      () => {
+        emitCastSessionEvent(mockCast, "suspended");
+        mockCast.statusRequestAnswered = false;
+        emitAppState("active");
+      },
+      [
+        "Cast: session suspended",
+        "Cast: the app came back with its session suspended",
+        "Cast: asked the receiver its status again as the app came back: no answer",
+      ],
+    ],
+    [
+      "the app's return, answered with the end",
+      () => emitAppState("active"),
+      [
+        "Cast: the app came back with its session",
+        "Cast: asked the receiver its status again as the app came back: idle (finished)",
+      ],
+    ],
+  ])("logs %s", async (_name, comeBack, lines) => {
+    holdReports();
+    await renderReporter();
+
+    await act(async () => comeBack());
+
+    expect(
+      jest
+        .mocked(writeInfoLog)
+        .mock.calls.map(([line]) => line)
+        .filter((line) => !line.includes("finished its item")),
+    ).toEqual(lines);
   });
 });
