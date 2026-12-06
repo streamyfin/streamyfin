@@ -836,32 +836,44 @@ describe("a part cached while the book plays", () => {
   // Reported reviewing #2532: the swap waited for its turn on the native
   // queue while the book went on into that part, then took it out from under
   // the player.
-  test("a part the book reached while its swap waited plays on untouched", async () => {
-    await mount();
-    await run((p) => p.playBook(book));
-    let release = () => {};
-    const busy = editNativeQueue(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
+  // Reported on #2532 by CodeRabbit: the player can be on the part before
+  // its track change reaches the provider.
+  test.each([
+    ["the provider heard it got there", true],
+    ["the player got there before the provider heard it", false],
+  ])(
+    "a part the book reached while its swap waited plays on untouched, %s",
+    async (_label, heardFirst) => {
+      await mount();
+      await run((p) => p.playBook(book));
+      let release = () => {};
+      const busy = editNativeQueue(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+      const reach = () =>
+        fire("playback-active-track-changed", {
+          index: 1,
+          lastPosition: HOUR,
+        });
 
-    await cachedP2();
-    await fire("playback-active-track-changed", {
-      index: 1,
-      lastPosition: HOUR,
-    });
-    mockNative.calls = [];
-    await act(async () => {
-      release();
-      await busy;
-    });
-    await settle();
+      await cachedP2();
+      if (heardFirst) await reach();
+      else mockNative.active.index = 1;
+      mockNative.calls = [];
+      await act(async () => {
+        release();
+        await busy;
+      });
+      await settle();
+      if (!heardFirst) await reach();
 
-    expect(mockNative.calls).not.toContain("remove(1)");
-    expect(mockNative.queue[1].url).toContain("/Audio/p2/stream");
-  });
+      expect(mockNative.calls).not.toContain("remove(1)");
+      expect(mockNative.queue[1].url).toContain("/Audio/p2/stream");
+    },
+  );
 
   test("keeps its stream when the file cannot go in", async () => {
     await mount();
