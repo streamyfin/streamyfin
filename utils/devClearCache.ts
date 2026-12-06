@@ -1,6 +1,10 @@
-import type { QueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useIsRestoring,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { storage } from "@/utils/mmkv";
 
@@ -17,29 +21,67 @@ export const isDevClearCacheLink = (url: string | null | undefined): boolean =>
  */
 export const clearDevAppCaches = async (
   queryClient: QueryClient,
-): Promise<void> => {
+): Promise<boolean> => {
   storage.remove("REACT_QUERY_OFFLINE_CACHE");
   queryClient.clear();
-  await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]);
-  console.log("[DEV-CACHE] cleared react-query and image caches");
+
+  try {
+    const [diskCleared, memoryCleared] = await Promise.all([
+      Image.clearDiskCache(),
+      Image.clearMemoryCache(),
+    ]);
+    if (diskCleared === true && memoryCleared === true) {
+      console.log("[DEV-CACHE] cleared react-query and image caches");
+      return true;
+    }
+    console.warn("[DEV-CACHE] failed to clear image caches", {
+      diskCleared,
+      memoryCleared,
+    });
+    return false;
+  } catch (error) {
+    console.warn("[DEV-CACHE] failed to clear image caches", error);
+    return false;
+  }
 };
 
 /**
  * Clears the proof caches when a dev build is opened with
- * streamyfin://dev/clear-cache.
+ * streamyfin://dev/clear-cache, waiting for any in-flight cache restore to
+ * settle so old queries cannot re-hydrate after clearing.
  */
 export const useDevClearCacheLink = (queryClient: QueryClient): void => {
+  const isRestoring = useIsRestoring();
+  const [pendingClears, setPendingClears] = useState(0);
+
   useEffect(() => {
     if (!__DEV__) return;
 
-    const clearIfDevLink = (url: string | null | undefined) => {
-      if (isDevClearCacheLink(url)) void clearDevAppCaches(queryClient);
+    let active = true;
+    const queueIfDevLink = (url: string | null | undefined) => {
+      if (active && isDevClearCacheLink(url)) {
+        setPendingClears((count) => count + 1);
+      }
     };
 
-    void Linking.getInitialURL().then(clearIfDevLink);
+    void Linking.getInitialURL().then(queueIfDevLink);
     const subscription = Linking.addEventListener("url", ({ url }) => {
-      clearIfDevLink(url);
+      queueIfDevLink(url);
     });
-    return () => subscription.remove();
-  }, [queryClient]);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pendingClears === 0 || isRestoring) return;
+    setPendingClears(0);
+    void clearDevAppCaches(queryClient);
+  }, [pendingClears, isRestoring, queryClient]);
+};
+
+export const DevClearCacheListener = (): null => {
+  useDevClearCacheLink(useQueryClient());
+  return null;
 };

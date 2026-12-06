@@ -1,11 +1,23 @@
-import { QueryClient } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react-native";
+import { dehydrate, QueryClient } from "@tanstack/react-query";
+import {
+  type PersistedClient,
+  type Persister,
+  PersistQueryClientProvider,
+} from "@tanstack/react-query-persist-client";
+import {
+  act,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react-native";
 import { Image } from "expo-image";
+import { createElement } from "react";
 import { Linking } from "react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { storage } from "@/utils/mmkv";
 import {
   clearDevAppCaches,
+  DevClearCacheListener,
   isDevClearCacheLink,
   useDevClearCacheLink,
 } from "./devClearCache";
@@ -84,6 +96,7 @@ describe("clearDevAppCaches", () => {
   beforeEach(() => {
     clearMmkv();
     jest.spyOn(console, "log").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
     mockDiskCache.mockResolvedValue(true);
     mockMemoryCache.mockResolvedValue(true);
   });
@@ -98,8 +111,9 @@ describe("clearDevAppCaches", () => {
     const client = queryClient();
     const clear = jest.spyOn(client, "clear");
 
-    await clearDevAppCaches(client);
+    const cleared = await clearDevAppCaches(client);
 
+    expect(cleared).toBe(true);
     expect(storage.contains("REACT_QUERY_OFFLINE_CACHE")).toBe(false);
     expect(storage.getString("serverUrl")).toBe(
       "https://jellyfin.example.test",
@@ -110,6 +124,50 @@ describe("clearDevAppCaches", () => {
     expect(console.log).toHaveBeenCalledWith(
       "[DEV-CACHE] cleared react-query and image caches",
     );
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  test("warns and returns false when disk cache clearing returns false", async () => {
+    mockDiskCache.mockResolvedValue(false);
+    const client = queryClient();
+
+    const cleared = await clearDevAppCaches(client);
+
+    expect(cleared).toBe(false);
+    expect(console.warn).toHaveBeenCalledWith(
+      "[DEV-CACHE] failed to clear image caches",
+      { diskCleared: false, memoryCleared: true },
+    );
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  test("warns and returns false when memory cache clearing returns false", async () => {
+    mockMemoryCache.mockResolvedValue(false);
+    const client = queryClient();
+
+    const cleared = await clearDevAppCaches(client);
+
+    expect(cleared).toBe(false);
+    expect(console.warn).toHaveBeenCalledWith(
+      "[DEV-CACHE] failed to clear image caches",
+      { diskCleared: true, memoryCleared: false },
+    );
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  test("warns and returns false without throwing when image cache clearing rejects", async () => {
+    const error = new Error("native cache failure");
+    mockDiskCache.mockRejectedValue(error);
+    const client = queryClient();
+
+    const cleared = await clearDevAppCaches(client);
+
+    expect(cleared).toBe(false);
+    expect(console.warn).toHaveBeenCalledWith(
+      "[DEV-CACHE] failed to clear image caches",
+      error,
+    );
+    expect(console.log).not.toHaveBeenCalled();
   });
 });
 
@@ -118,6 +176,7 @@ describe("useDevClearCacheLink", () => {
     setDev(true);
     clearMmkv();
     jest.spyOn(console, "log").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
     mockDiskCache.mockResolvedValue(true);
     mockMemoryCache.mockResolvedValue(true);
   });
@@ -175,5 +234,55 @@ describe("useDevClearCacheLink", () => {
 
     expect(getInitialURL).not.toHaveBeenCalled();
     expect(addEventListener).not.toHaveBeenCalled();
+  });
+
+  test("waits for PersistQueryClientProvider restore before clearing on cold launch", async () => {
+    mockLinking(DEV_LINK);
+    storage.set("REACT_QUERY_OFFLINE_CACHE", "persisted-queries");
+
+    const seeded = queryClient();
+    seeded.setQueryData(["home", "sections"], ["Resume", "Latest"]);
+    const snapshot: PersistedClient = {
+      timestamp: Date.now(),
+      buster: "",
+      clientState: dehydrate(seeded),
+    };
+
+    let resolveRestore!: (value: PersistedClient | undefined) => void;
+    const restorePromise = new Promise<PersistedClient | undefined>(
+      (resolve) => {
+        resolveRestore = resolve;
+      },
+    );
+    const persister: Persister = {
+      persistClient: jest.fn(),
+      restoreClient: () => restorePromise,
+      removeClient: jest.fn(),
+    };
+
+    const client = queryClient();
+    await render(
+      createElement(
+        PersistQueryClientProvider,
+        { client, persistOptions: { persister } },
+        createElement(DevClearCacheListener),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockDiskCache).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveRestore(snapshot);
+      await restorePromise;
+    });
+
+    await waitFor(() => expect(mockDiskCache).toHaveBeenCalledTimes(1));
+    expect(mockMemoryCache).toHaveBeenCalledTimes(1);
+    expect(storage.contains("REACT_QUERY_OFFLINE_CACHE")).toBe(false);
+    expect(client.getQueryData(["home", "sections"])).toBeUndefined();
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
   });
 });
