@@ -68,7 +68,12 @@ test("content clears the Android TV bar and Apple TV's floored inset", async () 
   ).toBe(120 - TV_TOP_TAB_BAR_CLEARANCE);
 
   jest.replaceProperty(Platform, "OS", "ios");
-  expect(
-    (await renderHook(() => useTVBelowTabBarContentTop(120))).result.current,
-  ).toBe(scaleSize(TVOS_TAB_BAR_TOP_INSET) + 120);
+  const isTVSpy = jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+  try {
+    expect(
+      (await renderHook(() => useTVBelowTabBarContentTop(120))).result.current,
+    ).toBe(scaleSize(TVOS_TAB_BAR_TOP_INSET) + 120);
+  } finally {
+    isTVSpy.mockRestore();
+  }
 });

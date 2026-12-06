@@ -13,6 +13,6 @@ import { scaleSize } from "@/utils/scaleSize";
  */
 export function useTVTopInset(): number {
   const insets = useSafeAreaInsets();
-  if (Platform.OS !== "ios") return insets.top;
+  if (!Platform.isTV || Platform.OS !== "ios") return insets.top;
   return Math.max(insets.top, scaleSize(TVOS_TAB_BAR_TOP_INSET));
 }

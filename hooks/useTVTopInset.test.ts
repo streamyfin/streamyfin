@@ -44,3 +44,13 @@ test.each([20, 0])(
     expect(await renderedTopInset()).toBe(topInset);
   },
 );
+
+test.each([47, 0])(
+  "leaves a non-TV iOS inset of %i unchanged",
+  async (topInset) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    mockTopInset = topInset;
+
+    expect(await renderedTopInset()).toBe(topInset);
+  },
+);
