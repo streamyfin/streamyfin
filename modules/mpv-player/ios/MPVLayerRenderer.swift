@@ -283,16 +283,6 @@ final class MPVLayerRenderer {
         }
     }
 
-    /// Runs the deinterlacing filter for standard definition video only. The filter
-    /// needs software frames, so VideoToolbox decodes in its copying mode for it,
-    /// which is not worth it for anything larger (see `VideoDeinterlace`).
-    ///
-    /// Compares against what mpv is doing now instead of keeping a record of what
-    /// was asked: the decoder switch reconfigures the video and lands here again,
-    /// and a decoder reset restores `configuredHwdec`. `hwdec-current` is the
-    /// decoder in use, which differs from `hwdec` when VideoToolbox could not take
-    /// a stream and mpv fell back to software. Setting `vf` rebuilds the filter
-    /// chain and reconfigures the video too, so it is only set when it changes.
     /// Clears what `updateDeinterlace` set for the previous file, as a new file
     /// starts. The filter chain and decoder mode outlive a `loadfile`, and a filter
     /// left in place meets the next file's VideoToolbox frames, which it cannot
@@ -311,6 +301,17 @@ final class MPVLayerRenderer {
         }
     }
 
+    /// Runs the deinterlacing filter for standard definition video only. The filter
+    /// needs software frames, so VideoToolbox decodes in its copying mode for it,
+    /// which is not worth it for anything larger (see `VideoDeinterlace`).
+    ///
+    /// Compares against what mpv is doing now instead of keeping a record of what
+    /// was asked: the decoder switch reconfigures the video and lands here again,
+    /// and a decoder reset restores `configuredHwdec`, in its copying mode while
+    /// the filter is on (`VideoDeinterlace.hwdecForReset`). `hwdec-current` is the
+    /// decoder in use, which differs from `hwdec` when VideoToolbox could not take
+    /// a stream and mpv fell back to software. Setting `vf` rebuilds the filter
+    /// chain and reconfigures the video too, so it is only set when it changes.
     private func updateDeinterlace() {
         guard let handle = mpv else { return }
         var height: Int64 = 0
