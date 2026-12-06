@@ -13,12 +13,10 @@ import {
   Animated,
   Easing,
   FlatList,
-  Platform,
   Pressable,
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ProgressBar } from "@/components/common/ProgressBar";
 import { Image, prefetchServerImage } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -27,11 +25,11 @@ import {
   type ScaledTVSizes,
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
-  TVOS_TAB_BAR_TOP_INSET,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useTVTopInset } from "@/hooks/useTVTopInset";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   getItemImageUrl,
@@ -171,15 +169,11 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 );
 
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
-  const insets = useSafeAreaInsets();
+  const topInset = useTVTopInset();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const effectiveTopInset =
-    Platform.OS === "ios"
-      ? Math.max(insets.top, scaleSize(TVOS_TAB_BAR_TOP_INSET))
-      : insets.top;
   // Extra top padding for tvOS to clear the menu bar
   const tvosTopPadding = scaleSize(145);
-  const heroTopPadding = effectiveTopInset + tvosTopPadding;
+  const heroTopPadding = topInset + tvosTopPadding;
   // The backdrop fills the whole hero, padding included.
   const heroBoxHeight =
     windowHeight * sizes.padding.heroHeight + heroTopPadding;

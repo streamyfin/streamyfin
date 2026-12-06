@@ -14,7 +14,7 @@ import { hashKey, type QueryFunction, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, FlatList, Platform, View } from "react-native";
+import { ActivityIndicator, FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
@@ -31,7 +31,6 @@ import {
 } from "@/components/home/TVHomeBackdrop";
 import { useHomeInitialFocus } from "@/components/home/useHomeInitialFocus";
 import { Loader } from "@/components/Loader";
-import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
 import useRouter from "@/hooks/useAppRouter";
@@ -40,6 +39,7 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useTVTopInset } from "@/hooks/useTVTopInset";
 import { fetchUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 import {
   apiAtom,
@@ -103,10 +103,7 @@ export const Home = () => {
     useHomeInitialFocus(api?.accessToken) &&
     cacheVersion === firstCacheVersion.current;
   const insets = useSafeAreaInsets();
-  const effectiveTopInset =
-    Platform.OS === "ios"
-      ? Math.max(insets.top, scaleSize(TVOS_TAB_BAR_TOP_INSET))
-      : insets.top;
+  const topInset = useTVTopInset();
   const { settings } = useSettings();
   const {
     isConnected,
@@ -796,7 +793,7 @@ export const Home = () => {
         maxToRenderPerBatch={2}
         windowSize={3}
         contentContainerStyle={{
-          paddingTop: heroSlotActive ? 0 : effectiveTopInset + TOP_PADDING,
+          paddingTop: heroSlotActive ? 0 : topInset + TOP_PADDING,
           paddingBottom: insets.bottom + 60,
         }}
       />
