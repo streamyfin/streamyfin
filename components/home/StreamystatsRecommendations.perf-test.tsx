@@ -6,7 +6,8 @@ import { StreamystatsRecommendations } from "@/components/home/StreamystatsRecom
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock("@/utils/atoms/settings", () =>
   jest
@@ -52,10 +53,13 @@ describe("Streamystats Recommendations Performance", () => {
   });
 
   test("a recommendations row loads its ids, then its items", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(
       <StreamystatsRecommendations title='Recommended' type='Movie' />,
       {
-        wrapper: QueryWrapper,
+        wrapper: Wrapper,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           await screen.findAllByText("Recommended 0");
           await act(async () => {

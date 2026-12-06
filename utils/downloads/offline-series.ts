@@ -78,22 +78,25 @@ export function buildOfflineSeasons(
   seriesId: string,
 ): BaseItemDto[] {
   const episodes = getDownloadedEpisodesForSeries(downloadedItems, seriesId);
-  const seasonNumbers = getDownloadedSeasonNumbers(downloadedItems, seriesId);
+  const seen = new Set<number>();
+  const seasons: BaseItemDto[] = [];
 
-  return seasonNumbers.map((seasonNum) => {
-    const firstEpisode = episodes.find(
-      (ep) => ep.ParentIndexNumber === seasonNum,
-    );
-    return {
+  for (const episode of episodes) {
+    const seasonNum = episode.ParentIndexNumber;
+    if (seasonNum == null || seen.has(seasonNum)) continue;
+    seen.add(seasonNum);
+    seasons.push({
       Id: `offline-season-${seasonNum}`,
       IndexNumber: seasonNum,
       // The pages name a season without one at render time (seasonLabel), in
       // the app's language: written here, it would outlive a language change in
       // the seasons query's cache.
-      Name: firstEpisode?.SeasonName,
+      Name: episode.SeasonName,
       SeriesId: seriesId,
-    } as BaseItemDto;
-  });
+    } as BaseItemDto);
+  }
+
+  return seasons;
 }
 
 /**

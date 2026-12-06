@@ -79,7 +79,7 @@ jobs:
 
       - name: 📦 Install dependencies
         if: steps.latest.outputs.tag != steps.latest.outputs.pinned
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: 🧬 Regenerate the types
         if: steps.latest.outputs.tag != steps.latest.outputs.pinned
