@@ -10,6 +10,15 @@ import { MAX_BITRATE_KEY } from "@/constants/Bitrate";
 export const PROGRESS_REPORT_INTERVAL = 10_000;
 
 /**
+ * How far behind where a music queue ended, in seconds, a heartbeat must be to
+ * count as its last track played again. The music engine reads the position
+ * once a second, so the last reads of the track's end land within two seconds
+ * of it and are no replay; a replay's first heartbeat comes 10 s after it went
+ * back.
+ */
+export const MUSIC_REPLAY_MIN_BEHIND_END_SECONDS = 2;
+
+/**
  * Most items one Play All or Shuffle on a library page may queue. Every queued
  * item carries its media sources, which the players read to pick the audio
  * and subtitle tracks of the next one, so the request that builds the queue

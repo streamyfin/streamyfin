@@ -125,7 +125,11 @@ import {
   fromNativeQualityIndex,
 } from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
-import { chooseRemotePlay } from "@/utils/cast/playTarget";
+import {
+  chooseRemotePlay,
+  currentPlayChoice,
+  isLatestPlayChoice,
+} from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
@@ -2862,6 +2866,8 @@ const NativePlayerProviderInner: React.FC<{
           }
           // A later hand-off, to another receiver say, owns the player once it starts.
           const handOff = ++handOffCountRef.current;
+          // The session the load goes to: sendToReceiver reads this one before it awaits, and sends to no other.
+          const castAtSend = currentCastSession();
           void sendToReceiver(
             { api: currentApi, userId, store, t },
             resolveCastHandOff(session, positionSec),
@@ -2900,9 +2906,9 @@ const NativePlayerProviderInner: React.FC<{
                 void nativePlayerPlay();
                 return;
               case "stopReceiver": {
-                const cast = currentCastSession();
-                if (cast)
-                  void castClientFor(cast)
+                // Its client acts on nothing once another session is current: a TV picked meanwhile is the user's.
+                if (castAtSend)
+                  void castClientFor(castAtSend)
                     .stop()
                     .catch(() => {});
                 return;
@@ -2978,13 +2984,25 @@ const NativePlayerProviderInner: React.FC<{
         }
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
+        // A play chosen after this one, here or remotely, owns playback.
+        const choice = currentPlayChoice();
         void (async () => {
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented = useNative && (await presentFromRequest(req));
           if (!presented) {
-            // Never stack the JS route under a still-presented native player
-            // (e.g. a config-build failure left the old session playing).
+            // A player still on its session declined it: refused now, or
+            // closing that player a moment later would open the item.
+            if (sessionRef.current && isNativePlayerPresented()) return;
+            const token = playRequestTokenRef.current;
+            // iOS keeps a closing player presented through its fade-out, so
+            // wait it out first, as a native present does.
+            await waitForClosingNativePlayer();
+            if (!isLatestPlayChoice(choice)) return;
+            // A native player asked for since owns playback too: a SyncPlay
+            // group start presents one with no play choice.
+            if (token !== playRequestTokenRef.current) return;
+            // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
             router.push(
               `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,

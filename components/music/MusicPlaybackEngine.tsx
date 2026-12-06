@@ -59,12 +59,19 @@ const MusicPlaybackPolling: React.FC = () => {
 
   // Report progress every ~10 seconds
   useEffect(() => {
+    // A position behind the last report is the next track, a replay or a seek
+    // back: count from there, or no heartbeat goes out until it passes it.
+    if (position < lastReportedProgressRef.current) {
+      lastReportedProgressRef.current = position;
+    }
+    // Counted from a heartbeat that went out: the provider drops one that
+    // comes too soon after the last, and the next read offers it again.
     if (
       Math.floor(position) - Math.floor(lastReportedProgressRef.current) >=
-      10
+        10 &&
+      reportProgress()
     ) {
       lastReportedProgressRef.current = position;
-      reportProgress();
     }
   }, [position, reportProgress]);
 
