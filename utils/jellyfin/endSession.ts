@@ -2,7 +2,10 @@ import type { Jellyfin } from "@jellyfin/sdk";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import axios from "axios";
 import { SIGN_OUT_SESSION_END_TIMEOUT_MS } from "@/constants/Jellyfin";
-import { normalizeHttpBaseUrl } from "@/utils/customHeaders";
+import {
+  getJellyfinHeaders,
+  normalizeHttpBaseUrl,
+} from "@/utils/customHeaders";
 import { createApiWithCustomHeaders } from "@/utils/jellyfin/createApi";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import {
@@ -16,6 +19,11 @@ interface SessionToEnd {
   serverUrl: string;
   token: string;
   userId?: string;
+  /**
+   * The server's proxy headers, read before they are deleted along with the
+   * server: the request otherwise reads them as it goes out.
+   */
+  headers?: Record<string, string>;
 }
 
 // The session ends still on their way, by address: a sign-in waits for those
@@ -92,6 +100,7 @@ export async function endSessionOnServer({
   serverUrl,
   token,
   userId,
+  headers,
 }: SessionToEnd): Promise<void> {
   try {
     if (userId && (await savedAccountSignsInWith(userId, token))) return;
@@ -101,6 +110,7 @@ export async function endSessionOnServer({
     const api = createApiWithCustomHeaders(jellyfin, serverUrl, token);
     await getSessionApi(api).reportSessionEnded({
       timeout: SIGN_OUT_SESSION_END_TIMEOUT_MS,
+      headers,
     });
     writeInfoLog("Ended the session on the server");
   } catch (error) {
@@ -131,7 +141,10 @@ export function endSessionOnServerAfter(
   session: SessionToEnd,
 ): void {
   const addresses = addressesOf(session.serverUrl);
-  const end = () => endSessionOnServer(session);
+  // Read as it is filed: the server can be removed before the end goes, its
+  // proxy headers with it, and a gateway in front of it refuses the end then.
+  const headers = session.headers ?? getJellyfinHeaders(session.serverUrl);
+  const end = () => endSessionOnServer({ ...session, headers });
   const settled = Promise.all([
     ...addresses.map((address) => ending.get(address)),
     after.then(end, end),
@@ -150,7 +163,15 @@ export function endSessionOnServerAfter(
  * included, waits for an end still on its way there, which would end the
  * session it opens as well.
  */
-export const sessionEndsSettled = (serverUrl: string): Promise<void> =>
-  Promise.all(
-    addressesOf(serverUrl).map((address) => ending.get(address)),
-  ).then(() => undefined);
+export async function sessionEndsSettled(serverUrl: string): Promise<void> {
+  // Read again after each wait: an end filed meanwhile takes the place of the
+  // one waited for, and would otherwise go out after the sign-in.
+  for (;;) {
+    const pending = addressesOf(serverUrl).flatMap((address) => {
+      const end = ending.get(address);
+      return end ? [end] : [];
+    });
+    if (pending.length === 0) return;
+    await Promise.all(pending);
+  }
+}

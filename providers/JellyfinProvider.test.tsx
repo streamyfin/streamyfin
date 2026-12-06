@@ -2,12 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react-native";
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 import MockAdapter from "axios-mock-adapter";
+import * as SecureStore from "expo-secure-store";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { SIGN_OUT_SESSION_END_TIMEOUT_MS } from "@/constants/Jellyfin";
 import { PUSH_DEVICE_PATH } from "@/constants/Notifications";
 import { clearMmkv } from "@/test-utils/mmkv";
-import { clearSecureStore } from "@/test-utils/secureStore";
+import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
 import * as endSession from "@/utils/jellyfin/endSession";
 import { sessionEndsSettled } from "@/utils/jellyfin/endSession";
 import * as legacyServerAddress from "@/utils/jellyfin/legacyServerAddress";
@@ -15,13 +16,20 @@ import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
   addServerToList,
+  credentialKey,
   getAccountCredential,
   getPreviousServers,
   saveAccountCredential,
+  updateServerCustomHeaders,
   updateServerLocalConfig,
 } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
-import { JellyfinProvider, useJellyfin } from "./JellyfinProvider";
+import {
+  apiAtom,
+  JellyfinProvider,
+  useJellyfin,
+  userAtom,
+} from "./JellyfinProvider";
 
 // The provider's own decisions stay real; what it reads settings and Seerr
 // through is replaced, as neither has a say in a sign-out.
@@ -59,6 +67,10 @@ const USER = { Id: "user-1", Name: "alice", ServerId: "server-1" };
 const LOCAL_SERVER = "http://192.168.1.10:8096";
 const OTHER_TOKEN = "fedcba9876543210fedcba9876543210";
 const OTHER_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+// What a password sign-in of OTHER_USER gets when it does not reuse its token.
+const FRESH_TOKEN = "00112233445566778899aabbccddeeff";
+const THIRD_TOKEN = "ffeeddccbbaa99887766554433221100";
+const THIRD_USER = { Id: "user-3", Name: "carol", ServerId: "server-1" };
 const OTHER_SERVER = "https://other.example.com";
 // The same server under the prefix older versions served it on.
 const LEGACY_SERVER = `${SERVER}/emby`;
@@ -129,6 +141,10 @@ const renderProvider = async () => {
       provider().login(username, password),
     initiateQuickConnect: () => provider().initiateQuickConnect(),
     stopQuickConnectPolling: () => provider().stopQuickConnectPolling(),
+    removeSavedCredential: (serverUrl: string, userId: string) =>
+      provider().removeSavedCredential(serverUrl, userId),
+    removeSavedServer: (serverUrl: string) =>
+      provider().removeSavedServer(serverUrl),
   };
 };
 
@@ -622,6 +638,580 @@ describe("JellyfinProvider sign-out", () => {
       await signInWaits(signIn(provider), SERVER, opens);
       expect(migrated).toHaveBeenCalled();
     });
+  });
+});
+
+// Switching account on the TV, from the settings: the session signed in now
+// gives way to another account saved on the same server.
+// The end of a session, held until the test answers it.
+const holdTheEnd = () => {
+  const end = held<[number]>([204]);
+  server.onPost(`${SERVER}/Sessions/Logout`).reply(() => end.answered);
+  return end;
+};
+
+describe("JellyfinProvider account switch", () => {
+  const signedInWithAnotherAccountSaved = async () => {
+    signedInAtLaunch();
+    await saveAccount({
+      token: OTHER_TOKEN,
+      userId: OTHER_USER.Id,
+      username: OTHER_USER.Name,
+    });
+    server
+      .onGet(`${SERVER}/Users/Me`)
+      .reply((config) => [
+        200,
+        tokenOf(config) === OTHER_TOKEN ? OTHER_USER : USER,
+      ]);
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(200, { AccessToken: OTHER_TOKEN, User: OTHER_USER });
+    const provider = await renderProvider();
+    await waitFor(() => expect(store.get(apiAtom)?.accessToken).toBe(TOKEN));
+    return provider;
+  };
+
+  it.each([
+    [
+      "a saved account",
+      (p: Provider) => p.loginWithSavedCredential(SERVER, OTHER_USER.Id),
+    ],
+    [
+      "an account that asks for its password",
+      (p: Provider) => p.loginWithPassword(SERVER, OTHER_USER.Name, "secret"),
+    ],
+  ])(
+    "ends the session it leaves for %s, so its token stops working",
+    async (_case, switchAccount) => {
+      const provider = await signedInWithAnotherAccountSaved();
+
+      await act(() => switchAccount(provider));
+
+      expect(storage.getString("token")).toBe(OTHER_TOKEN);
+      await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+      expect(tokenOf(sessionEnds()[0])).toBe(TOKEN);
+    },
+  );
+
+  // The server ends every session of the device when it ends one, the next
+  // account's included if it were live already.
+  it("puts the next account live only once the session it leaves has ended", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const end = holdTheEnd();
+
+    const switched = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    expect(storage.getString("token")).toBe(TOKEN);
+
+    end.answer();
+    await act(() => switched);
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+  });
+
+  // The TV settings leave the sign-out open while the switch waits for that
+  // end: the next account must not come in behind the sign-out.
+  it.each([
+    [
+      "a saved account",
+      (p: Provider) => p.loginWithSavedCredential(SERVER, OTHER_USER.Id),
+      [TOKEN, TOKEN],
+    ],
+    [
+      "an account that asks for its password",
+      (p: Provider) => p.loginWithPassword(SERVER, OTHER_USER.Name, "secret"),
+      // The token the password just got goes unused, so it is ended as well.
+      [TOKEN, TOKEN, FRESH_TOKEN],
+    ],
+  ])(
+    "stays signed out when the user signs out while switching to %s",
+    async (_case, switchAccount, ended) => {
+      const provider = await signedInWithAnotherAccountSaved();
+      server
+        .onPost(`${SERVER}/Users/AuthenticateByName`)
+        .reply(200, { AccessToken: FRESH_TOKEN, User: OTHER_USER });
+      const end = holdTheEnd();
+
+      const switched = switchAccount(provider);
+      await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+      await signOut(provider.logout);
+      end.answer();
+      await act(() => switched);
+      await act(() => sessionEndsSettled(SERVER));
+
+      expect(storage.getString("token")).toBeUndefined();
+      expect(store.get(apiAtom)).toBeNull();
+      expect(sessionEnds().map(tokenOf)).toEqual(ended);
+    },
+  );
+
+  // Nothing shows the wait on the TV, so the user can open the switch again
+  // and pick another account while the first one's token is being checked.
+  it.each<[string, [number, unknown?], number, string]>([
+    ["the account picked last", [200, THIRD_USER], 2, THIRD_TOKEN],
+    // Refused, the later pick never goes in: the first one does, rather than
+    // the session both of them left.
+    [
+      "the first account when the one picked last is refused",
+      [401],
+      1,
+      OTHER_TOKEN,
+    ],
+  ])(
+    "puts %s live when it was picked during the first switch",
+    async (_case, thirdReply, ends, live) => {
+      const provider = await signedInWithAnotherAccountSaved();
+      await saveAccount({
+        token: THIRD_TOKEN,
+        userId: THIRD_USER.Id,
+        username: THIRD_USER.Name,
+      });
+      const users = new Map([
+        [TOKEN, USER],
+        [OTHER_TOKEN, OTHER_USER],
+      ]);
+      const checks = held(null);
+      server.onGet(`${SERVER}/Users/Me`).reply(async (config) => {
+        await checks.answered;
+        const token = tokenOf(config) ?? "";
+        return token === THIRD_TOKEN ? thirdReply : [200, users.get(token)];
+      });
+      const end = holdTheEnd();
+      const checked = (request: Sent) =>
+        sentTo("/Users/Me")(request) && tokenOf(request) !== TOKEN;
+
+      const first = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+      const second = provider
+        .loginWithSavedCredential(SERVER, THIRD_USER.Id)
+        .catch(() => {});
+      await waitFor(() => expect(requests(checked)).toHaveLength(2));
+      checks.answer();
+      await waitFor(() => expect(sessionEnds()).toHaveLength(ends));
+      end.answer();
+      await act(() => Promise.all([first, second]));
+
+      expect(storage.getString("token")).toBe(live);
+    },
+  );
+
+  // The first pick can come back first from the wait and go in, the later
+  // one then replaces it: the token a password just got must end as well.
+  it("ends the session of an account picked first that went in during the wait", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    await saveAccount({
+      token: OTHER_TOKEN,
+      userId: OTHER_USER.Id,
+      username: OTHER_USER.Name,
+      securityType: "password",
+    });
+    await saveAccount({
+      token: THIRD_TOKEN,
+      userId: THIRD_USER.Id,
+      username: THIRD_USER.Name,
+    });
+    server
+      .onGet(`${SERVER}/Users/Me`)
+      .reply((config) => [
+        200,
+        tokenOf(config) === THIRD_TOKEN ? THIRD_USER : USER,
+      ]);
+    const password = held<[number, unknown]>([
+      200,
+      { AccessToken: FRESH_TOKEN, User: OTHER_USER },
+    ]);
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(() => password.answered);
+    // Each end of the session left answered on its own, so the first pick,
+    // whose end is filed last, comes back from the wait first.
+    const ends = [held<[number]>([204]), held<[number]>([204])];
+    let filed = 0;
+    server
+      .onPost(`${SERVER}/Sessions/Logout`)
+      .reply(() => (filed < ends.length ? ends[filed++].answered : [204]));
+
+    const first = provider.loginWithPassword(SERVER, OTHER_USER.Name, "secret");
+    await waitFor(() => expect(requests(byPassword)).toHaveLength(1));
+    const second = provider.loginWithSavedCredential(SERVER, THIRD_USER.Id);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    password.answer();
+    await waitFor(() => expect(sessionEnds()).toHaveLength(2));
+    ends[0].answer();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    ends[1].answer();
+    await act(() => Promise.all([first, second]));
+    await act(() => sessionEndsSettled(SERVER));
+
+    expect(storage.getString("token")).toBe(THIRD_TOKEN);
+    expect(sessionEnds().map(tokenOf)).toContain(FRESH_TOKEN);
+  });
+
+  // The later pick can be in before the first one's token is even checked:
+  // the session the first one would leave is then the one the user wants.
+  it("leaves alone the account picked after it when that one is already in", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const check = held<[number, typeof OTHER_USER]>([200, OTHER_USER]);
+    server
+      .onGet(`${SERVER}/Users/Me`)
+      .reply((config) =>
+        tokenOf(config) === OTHER_TOKEN ? check.answered : [200, USER],
+      );
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(200, { AccessToken: THIRD_TOKEN, User: THIRD_USER });
+
+    const first = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(requests(withSavedToken)).toHaveLength(1));
+    await act(() =>
+      provider.loginWithPassword(SERVER, THIRD_USER.Name, "secret"),
+    );
+    check.answer();
+    await act(() => first);
+    await act(() => sessionEndsSettled(SERVER));
+
+    expect(storage.getString("token")).toBe(THIRD_TOKEN);
+    expect(sessionEnds().map(tokenOf)).toEqual([TOKEN]);
+  });
+
+  // Once its end lands, the session left answers 401 to the requests it still
+  // had out, which is not the session the user is in expiring.
+  it("keeps the next account signed in when the session it left answers 401", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const leftApi = store.get(apiAtom);
+    if (!leftApi) throw new Error("no session at launch");
+    const refusals: Array<() => void> = [];
+    server.onGet(`${SERVER}/Items`).reply(() => {
+      const refusal = held<[number]>([401]);
+      refusals.push(refusal.answer);
+      return refusal.answered;
+    });
+    const end = holdTheEnd();
+    const users: Array<string | undefined> = [];
+    const unsubscribe = store.sub(userAtom, () =>
+      users.push(store.get(userAtom)?.Id),
+    );
+
+    // Out before the switch, answered while the end is on its way and after
+    // the next account is in.
+    const duringEnd = leftApi.axiosInstance
+      .get(`${SERVER}/Items`)
+      .catch(() => {});
+    const afterSwitch = leftApi.axiosInstance
+      .get(`${SERVER}/Items`)
+      .catch(() => {});
+    await waitFor(() => expect(refusals).toHaveLength(2));
+    const switched = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    refusals[0]();
+    await act(() => duringEnd);
+    end.answer();
+    await act(() => switched);
+    refusals[1]();
+    await act(() => afterSwitch);
+    unsubscribe();
+
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+    expect(store.get(userAtom)?.Id).toBe(OTHER_USER.Id);
+    expect(users).not.toContain(undefined);
+  });
+
+  it("keeps the next account signed in when the session signed out of answers 401", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const leftApi = store.get(apiAtom);
+    if (!leftApi) throw new Error("no session at launch");
+    const refusal = held<[number]>([401]);
+    let sent = false;
+    server.onGet(`${SERVER}/Items`).reply(() => {
+      sent = true;
+      return refusal.answered;
+    });
+
+    const late = leftApi.axiosInstance.get(`${SERVER}/Items`).catch(() => {});
+    await waitFor(() => expect(sent).toBe(true));
+    await signOut(provider.logout);
+    await act(() => provider.loginWithSavedCredential(SERVER, OTHER_USER.Id));
+    refusal.answer();
+    await act(() => late);
+
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+  });
+
+  // The app moves the session to the local address when the network changes,
+  // which rebuilds its api on the same token, the one the switch leaves.
+  it("keeps the next account signed in when the address moved during the switch", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    const leftApi = store.get(apiAtom);
+    if (!leftApi) throw new Error("no session at launch");
+    const refusal = held<[number]>([401]);
+    let sent = false;
+    server.onGet(`${SERVER}/Items`).reply(() => {
+      sent = true;
+      return refusal.answered;
+    });
+    const end = holdTheEnd();
+
+    const late = leftApi.axiosInstance.get(`${SERVER}/Items`).catch(() => {});
+    await waitFor(() => expect(sent).toBe(true));
+    const switched = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    await act(() => provider.switchServerUrl(LOCAL_SERVER));
+    end.answer();
+    await act(() => switched);
+    refusal.answer();
+    await act(() => late);
+
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+    expect(store.get(userAtom)?.Id).toBe(OTHER_USER.Id);
+  });
+
+  // A saved account keeps its token through the switch, so coming back to it
+  // puts that very token back in use, where a 401 is an expiry again.
+  it("signs out of an account switched back to when its token is refused", async () => {
+    await saveAccount();
+    const provider = await signedInWithAnotherAccountSaved();
+    await act(() => provider.loginWithSavedCredential(SERVER, OTHER_USER.Id));
+    await act(() => provider.loginWithSavedCredential(SERVER, USER.Id));
+    expect(storage.getString("token")).toBe(TOKEN);
+    server.onGet(`${SERVER}/Items`).reply(401);
+
+    await act(async () => {
+      await store
+        .get(apiAtom)
+        ?.axiosInstance.get(`${SERVER}/Items`)
+        .catch(() => {});
+    });
+
+    await waitFor(() => expect(storage.getString("token")).toBeUndefined());
+  });
+
+  it("keeps the token of a saved account it switches away from", async () => {
+    await saveAccount();
+    const provider = await signedInWithAnotherAccountSaved();
+
+    await act(() => provider.loginWithSavedCredential(SERVER, OTHER_USER.Id));
+    await act(() => sessionEndsSettled(SERVER));
+
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+    expect(sessionEnds()).toHaveLength(0);
+  });
+
+  it("leaves the session alone when the switch fails", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    server
+      .onGet(`${SERVER}/Users/Me`)
+      .reply((config) =>
+        tokenOf(config) === OTHER_TOKEN ? [401] : [200, USER],
+      );
+
+    await act(() =>
+      expect(
+        provider.loginWithSavedCredential(SERVER, OTHER_USER.Id),
+      ).rejects.toThrow(),
+    );
+    await act(() => sessionEndsSettled(SERVER));
+
+    expect(storage.getString("token")).toBe(TOKEN);
+    expect(sessionEnds()).toHaveLength(0);
+  });
+});
+
+// Removing a saved account or a whole server, from the login screen.
+describe("JellyfinProvider saved account removal", () => {
+  // The store outlives a test: the session the previous one left would pass
+  // here for the one running now, which the removal keeps.
+  beforeEach(() => {
+    store.set(apiAtom, null);
+    store.set(userAtom, null);
+  });
+
+  const saveOtherAccount = () =>
+    saveAccount({
+      token: OTHER_TOKEN,
+      userId: OTHER_USER.Id,
+      username: OTHER_USER.Name,
+    });
+
+  it("ends the session of a saved account the user removes", async () => {
+    await saveAccount();
+    // A device's keychain takes its time to let go, and until it has, the
+    // account still signs in with the token, which the end then keeps.
+    jest
+      .spyOn(SecureStore, "deleteItemAsync")
+      .mockImplementation(async (key) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        secureStoreValues.delete(key);
+      });
+    const provider = await renderProvider();
+
+    await act(() => provider.removeSavedCredential(SERVER, USER.Id));
+
+    expect(await getAccountCredential(SERVER, USER.Id)).toBeNull();
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    expect(tokenOf(sessionEnds()[0])).toBe(TOKEN);
+  });
+
+  // Removing the server deletes its proxy headers, and a gateway in front of
+  // it refuses a request without them.
+  it("ends the session of every account of a server the user removes, through its gateway", async () => {
+    await saveAccount();
+    await saveOtherAccount();
+    updateServerCustomHeaders(SERVER, [
+      {
+        key: "CF-Access-Client-Secret",
+        value: "gateway-secret",
+        enabled: true,
+      },
+    ]);
+    const provider = await renderProvider();
+
+    await act(() => provider.removeSavedServer(SERVER));
+
+    expect(getPreviousServers()).toEqual([]);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(2));
+    expect(sessionEnds().map(tokenOf).sort()).toEqual(
+      [TOKEN, OTHER_TOKEN].sort(),
+    );
+    for (const end of sessionEnds()) {
+      expect(
+        (end.headers as Record<string, unknown>)?.["CF-Access-Client-Secret"],
+      ).toBe("gateway-secret");
+    }
+  });
+
+  it.each([
+    [
+      "an account",
+      (p: Provider) => p.removeSavedCredential(SERVER, USER.Id),
+      () => getPreviousServers()[0]?.accounts,
+    ],
+    [
+      "a server",
+      (p: Provider) => p.removeSavedServer(SERVER),
+      () => getPreviousServers(),
+    ],
+  ])(
+    "still removes %s whose token the keychain will not hand over",
+    async (_case, remove, left) => {
+      await saveAccount();
+      jest
+        .spyOn(SecureStore, "getItemAsync")
+        .mockRejectedValueOnce(new Error("User interaction is not allowed"));
+      const provider = await renderProvider();
+
+      await act(() => remove(provider));
+
+      expect(left()).toEqual([]);
+    },
+  );
+
+  it("ends the sessions of a removed server whose other account the keychain will not hand over", async () => {
+    await saveAccount();
+    await saveOtherAccount();
+    const unreadable = credentialKey(SERVER, OTHER_USER.Id);
+    const read = SecureStore.getItemAsync;
+    jest
+      .spyOn(SecureStore, "getItemAsync")
+      .mockImplementation((key, options) =>
+        key === unreadable
+          ? Promise.reject(new Error("User interaction is not allowed"))
+          : read(key, options),
+      );
+    const provider = await renderProvider();
+
+    await act(() => provider.removeSavedServer(SERVER));
+
+    expect(getPreviousServers()).toEqual([]);
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    expect(tokenOf(sessionEnds()[0])).toBe(TOKEN);
+  });
+
+  // A sign-out's end waits for the push row to go, and the server can be
+  // removed meanwhile, its proxy headers with it.
+  it("sends an end through the gateway of a server removed before it went", async () => {
+    signedInAtLaunch();
+    addServerToList(SERVER);
+    updateServerCustomHeaders(SERVER, [
+      {
+        key: "CF-Access-Client-Secret",
+        value: "gateway-secret",
+        enabled: true,
+      },
+    ]);
+    const pushRow = held<[number]>([204]);
+    server
+      .onDelete(new RegExp(`${PUSH_DEVICE_PATH}/`))
+      .reply(() => pushRow.answered);
+    const provider = await renderProvider();
+    await waitFor(() => expect(store.get(apiAtom)?.accessToken).toBe(TOKEN));
+
+    await signOut(provider.logout);
+    await act(() => provider.removeSavedServer(SERVER));
+    pushRow.answer();
+
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    expect(
+      (sessionEnds()[0].headers as Record<string, unknown>)?.[
+        "CF-Access-Client-Secret"
+      ],
+    ).toBe("gateway-secret");
+  });
+
+  it("lets a saved account wait for the end of one removed while its token was checked", async () => {
+    await saveAccount();
+    await saveOtherAccount();
+    const check = held<[number, typeof OTHER_USER]>([200, OTHER_USER]);
+    server.onGet(`${SERVER}/Users/Me`).reply(() => check.answered);
+    const end = holdTheEnd();
+    const provider = await renderProvider();
+
+    const signedIn = provider.loginWithSavedCredential(SERVER, OTHER_USER.Id);
+    await waitFor(() => expect(requests(withSavedToken)).toHaveLength(1));
+    await act(() => provider.removeSavedCredential(SERVER, USER.Id));
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+    check.answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(storage.getString("token")).toBeUndefined();
+
+    end.answer();
+    await act(() => signedIn);
+    expect(storage.getString("token")).toBe(OTHER_TOKEN);
+  });
+
+  it("keeps the token the current session runs on", async () => {
+    signedInAtLaunch();
+    await saveAccount();
+    const provider = await renderProvider();
+    await waitFor(() => expect(store.get(apiAtom)?.accessToken).toBe(TOKEN));
+
+    await act(() => provider.removeSavedCredential(SERVER, USER.Id));
+    await act(() => sessionEndsSettled(SERVER));
+
+    expect(sessionEnds()).toHaveLength(0);
+    expect(storage.getString("token")).toBe(TOKEN);
+  });
+
+  // A forgotten PIN removes the account and opens the sign-in form at once:
+  // the server would end the new session along with the old one.
+  it("lets a sign-in wait for the end of an account just removed", async () => {
+    await saveAccount();
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(200, { AccessToken: OTHER_TOKEN, User: USER });
+    const end = holdTheEnd();
+    const provider = await renderProvider();
+    await act(() => provider.removeSavedCredential(SERVER, USER.Id));
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+
+    await provider.selectServer(SERVER);
+    const signedIn = provider.signIn(USER.Name, "secret");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests(byPassword)).toHaveLength(0);
+
+    end.answer();
+    await act(async () => {
+      await signedIn;
+    });
+    expect(requests(byPassword)).toHaveLength(1);
   });
 });
 
