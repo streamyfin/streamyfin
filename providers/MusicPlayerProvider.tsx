@@ -24,7 +24,10 @@ import {
   DEFAULT_MUSIC_NORMALIZATION_MODE,
   PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS,
 } from "@/constants/Music";
-import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
+import {
+  MUSIC_REPLAY_MIN_BEHIND_END_SECONDS,
+  PROGRESS_REPORT_INTERVAL,
+} from "@/constants/Playback";
 import { useMusicCast } from "@/hooks/useMusicCast";
 import {
   type MusicCastRemoteView,
@@ -844,8 +847,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // or the queue leaving for the receiver. A skip reports the track it leaves stopped, and the next one's heartbeats
   // keep the session listed. A downloaded track plays in such a session too, without a play session id.
   const phoneSessionOpenRef = useRef(false);
-  // Set when the queue ran out and its stop went out, until the next start.
-  const queueEndedRef = useRef(false);
+  // Where the queue ran out, once its session ended there, until the next start.
+  const queueEndedAtRef = useRef<number | null>(null);
+  // The last progress report, until the server answered it.
+  const progressInFlightRef = useRef<Promise<unknown>>(Promise.resolve());
   const reportPlaybackStart = useCallback(
     async (
       track: BaseItemDto,
@@ -855,7 +860,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     ) => {
       if (!api || !user?.Id || !track.Id) return;
       phoneSessionOpenRef.current = true;
-      queueEndedRef.current = false;
+      queueEndedAtRef.current = null;
 
       try {
         await getSessionApi(api).reportPlaybackStart({
@@ -884,7 +889,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (!api || !user?.Id || !state.currentTrack?.Id) return;
 
     try {
-      await getSessionApi(api).reportPlaybackProgress({
+      const request = getSessionApi(api).reportPlaybackProgress({
         playbackProgressInfo: {
           ItemId: state.currentTrack.Id,
           PlaySessionId: state.playSessionId || undefined,
@@ -897,6 +902,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           ...playbackModesRef.current,
         },
       });
+      progressInFlightRef.current = request.catch(() => {});
+      await request;
     } catch {
       // Silently fail
     }
@@ -915,9 +922,17 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const now = Date.now();
     if (now - lastReportRef.current < PROGRESS_REPORT_INTERVAL) return;
     lastReportRef.current = now;
-    // A heartbeat after the queue ran out is its track played again, not a
-    // Play left at the end: the server heard its stop, so it hears a start.
-    if (queueEndedRef.current && state.currentTrack) {
+    // After the queue ran out, a heartbeat behind its end is the track played
+    // again, not a Play left at the end: the server heard its stop, so it hears
+    // a start. The last tick of the end itself is no play: it reports nothing.
+    const endedAt = queueEndedAtRef.current;
+    if (endedAt !== null) {
+      if (
+        !state.currentTrack ||
+        state.progress > endedAt - MUSIC_REPLAY_MIN_BEHIND_END_SECONDS
+      ) {
+        return;
+      }
       writeInfoLog(
         `Music: "${state.currentTrack.Name}" played again after the queue ended, start sent at ${state.progress.toFixed(1)} s`,
       );
@@ -2693,18 +2708,30 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (!TrackPlayer || !phoneSessionOpenRef.current || !state.currentTrack) {
       return;
     }
+    // Closed at once: the pause of the end, or the position's last tick, sent
+    // during the waits below would reach the server after the stop and list
+    // the phone again (Android emulator, 06/12).
+    phoneSessionOpenRef.current = false;
+    queueEndedAtRef.current = positionSeconds;
+    const generation = sessionGenerationRef.current;
+    const startSequence = startSequenceRef.current;
     const queueGeneration = queueGenerationRef.current;
+    // A stop or a new queue during a wait reports what it ends itself.
+    const superseded = () =>
+      generation !== sessionGenerationRef.current ||
+      startSequence !== startSequenceRef.current ||
+      queueGeneration !== queueGenerationRef.current;
     const nativeQueue: Track[] = await TrackPlayer.getQueue();
-    // A stop, a new queue or another end may have come during the read.
-    if (
-      nativeQueue.length < state.queue.length ||
-      queueGeneration !== queueGenerationRef.current ||
-      !phoneSessionOpenRef.current
-    ) {
+    if (superseded()) return;
+    if (nativeQueue.length < state.queue.length) {
+      phoneSessionOpenRef.current = true;
+      queueEndedAtRef.current = null;
       return;
     }
-    phoneSessionOpenRef.current = false;
-    queueEndedRef.current = true;
+    // A report already on its way lands first: after the stop, it would list
+    // the phone again.
+    await progressInFlightRef.current;
+    if (superseded()) return;
     const track = state.currentTrack;
     const sessionId = state.playSessionId;
     writeInfoLog(

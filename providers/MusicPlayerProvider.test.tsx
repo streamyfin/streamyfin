@@ -3861,6 +3861,67 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(STOPPED_URL)).toHaveLength(1);
   });
 
+  // Seen on an Android emulator (06/12, once in four): the pause of the end reached the server 3 ms after the stop,
+  // and the server listed the phone paused on the last track again, for good.
+  test("a pause on its way as the queue ends reaches the server before the stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerPause = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPause = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    await run((p) => p.setIsPlaying(false));
+
+    await act(async () => {
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    expect(reports(STOPPED_URL)).toHaveLength(0);
+
+    await act(async () => answerPause());
+    await settle();
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
+  test("a pause or the position's last tick as the queue ends reports nothing after the stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await run((p) => p.setProgress(30));
+    const progress = reports(PROGRESS_URL).length;
+    const starts = reports(START_URL).length;
+    let releaseRead = () => {};
+    mockNative.afterQueueRead = () =>
+      new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+
+    await act(async () => {
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    // The native player's pause lands while the end reads the queue.
+    await run((p) => p.setIsPlaying(false));
+    mockNative.afterQueueRead = undefined;
+    await act(async () => releaseRead());
+    await settle();
+    // The heartbeat of the position at the end comes after.
+    await run((p) => p.reportProgress());
+
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+    expect(reports(PROGRESS_URL)).toHaveLength(progress);
+    expect(reports(START_URL)).toHaveLength(starts);
+  });
+
   // Seen on an iPhone simulator (06/12): the track played again after the end, and the server heard nothing of it.
   // Its heartbeats would list the phone with no start, and its next end would report no stop.
   test("a track played again after the end reports a start, then its stop at the next end", async () => {
