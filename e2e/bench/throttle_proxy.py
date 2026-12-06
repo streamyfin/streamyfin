@@ -11,7 +11,9 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import selectors
 import signal
+import socket
 import threading
 import time
 import urllib.parse
@@ -47,6 +49,7 @@ HOP_BY_HOP_HEADERS = {
     "transfer-encoding",
     "upgrade",
 }
+REDACTED_QUERY_PARAMS = {"apikey", "api_key", "token", "access_token"}
 
 PROFILES = {
     "fast": {
@@ -113,6 +116,35 @@ def categorize_request(path: str) -> str:
     return "other"
 
 
+def redact_path(path: str) -> str:
+    """Replace credential query parameter values with REDACTED while preserving order."""
+    parts = urllib.parse.urlsplit(path)
+    if not parts.query:
+        return path
+    params = [
+        (key, "REDACTED" if key.lower() in REDACTED_QUERY_PARAMS else value)
+        for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    ]
+    return urllib.parse.urlunsplit(
+        parts._replace(query=urllib.parse.urlencode(params))
+    )
+
+
+def is_websocket_upgrade(headers) -> bool:
+    """Return True when headers request an HTTP/1.1 WebSocket upgrade."""
+    upgrade = (headers.get("Upgrade") or "").strip().lower()
+    if upgrade != "websocket":
+        return False
+    if hasattr(headers, "get_all"):
+        connection = ",".join(headers.get_all("Connection") or [])
+    else:
+        connection = headers.get("Connection") or ""
+    tokens = {
+        token.strip().lower() for token in connection.split(",") if token.strip()
+    }
+    return "upgrade" in tokens
+
+
 def strip_hop_by_hop(headers: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """Remove hop-by-hop headers, including ones named by the Connection header."""
     connection_tokens = set()
@@ -141,6 +173,10 @@ def response_content_length(headers: list[tuple[str, str]]) -> int | None:
 
 
 class BadRequestError(ValueError):
+    pass
+
+
+class IncompleteUpstreamResponseError(OSError):
     pass
 
 
@@ -237,7 +273,8 @@ class ThrottleProxy:
         byte_count: int,
         elapsed_ms: float,
     ) -> None:
-        category = categorize_request(path)
+        safe_path = redact_path(path)
+        category = categorize_request(safe_path)
         with self._lock:
             mode_stats = self._stats.setdefault(mode, {})
             mode_stats[category] = mode_stats.get(category, 0) + 1
@@ -248,7 +285,7 @@ class ThrottleProxy:
                     .replace("+00:00", "Z"),
                     "mode": mode,
                     "method": method,
-                    "path": path,
+                    "path": safe_path,
                     "status": status,
                     "bytes": byte_count,
                     "elapsed_ms": round(elapsed_ms, 3),
@@ -302,6 +339,8 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             return self._handle_stats_control()
 
         profile = self.proxy.profiles[mode]
+        if is_websocket_upgrade(self.headers):
+            return self._handle_websocket_upgrade(profile)
         if mode == "login-only" and is_login_only_content_path(self.path):
             self._read_request_body()
             return self._send_json(503, {"error": "content blocked in login-only mode"})
@@ -386,6 +425,101 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             if self.rfile.read(2) != b"\r\n":
                 raise BadRequestError("invalid chunk terminator")
 
+    def _handle_websocket_upgrade(self, profile: dict) -> tuple[int, int]:
+        delay = request_delay(profile, self.path)
+        if delay:
+            time.sleep(delay)
+
+        upstream_sock: socket.socket | None = None
+        handshake_sent = False
+        status = 0
+        relayed_bytes = 0
+        try:
+            upstream_sock = socket.create_connection(
+                (self.proxy.upstream_host, self.proxy.upstream_port),
+                timeout=120,
+            )
+            lines = [
+                f"{self.command} {self.path} HTTP/1.1",
+                f"Host: {self.proxy.upstream_host}:{self.proxy.upstream_port}",
+            ]
+            for name, value in self.headers.items():
+                if name.lower() == "host":
+                    continue
+                lines.append(f"{name}: {value}")
+            request_bytes = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+            upstream_sock.sendall(request_bytes)
+
+            response_buf = bytearray()
+            header_end = -1
+            while header_end == -1:
+                chunk = upstream_sock.recv(BODY_CHUNK_SIZE)
+                if not chunk:
+                    break
+                response_buf.extend(chunk)
+                header_end = response_buf.find(b"\r\n\r\n")
+                if len(response_buf) > 65536 and header_end == -1:
+                    raise OSError("upstream websocket handshake headers too large")
+            if header_end == -1:
+                raise OSError("incomplete upstream websocket handshake")
+
+            status_line = (
+                bytes(response_buf[:header_end])
+                .split(b"\r\n", 1)[0]
+                .decode("latin-1", errors="replace")
+            )
+            parts = status_line.split(" ", 2)
+            try:
+                status = int(parts[1]) if len(parts) >= 2 else 0
+            except ValueError:
+                status = 0
+
+            self.close_connection = True
+            self.connection.sendall(response_buf)
+            handshake_sent = True
+            relayed_bytes = len(response_buf) - (header_end + 4)
+
+            if status == 101:
+                relayed_bytes += self._relay_sockets(self.connection, upstream_sock)
+            return status, relayed_bytes
+        except OSError:
+            self.close_connection = True
+            if handshake_sent:
+                return status, relayed_bytes
+            return self._send_json(502, {"error": "upstream request failed"})
+        finally:
+            if upstream_sock is not None:
+                upstream_sock.close()
+
+    @staticmethod
+    def _relay_sockets(
+        client_sock: socket.socket,
+        upstream_sock: socket.socket,
+    ) -> int:
+        total = 0
+        with selectors.DefaultSelector() as selector:
+            selector.register(client_sock, selectors.EVENT_READ, upstream_sock)
+            selector.register(upstream_sock, selectors.EVENT_READ, client_sock)
+            while True:
+                events = selector.select(timeout=120)
+                if not events:
+                    break
+                for key, _mask in events:
+                    src = key.fileobj
+                    dst = key.data
+                    try:
+                        data = src.recv(BODY_CHUNK_SIZE)
+                    except OSError:
+                        return total
+                    if not data:
+                        return total
+                    try:
+                        dst.sendall(data)
+                    except OSError:
+                        return total
+                    total += len(data)
+        return total
+
     def _forward_upstream(self, profile: dict) -> tuple[int, int]:
         request_body, has_request_body = self._read_request_body()
         delay = request_delay(profile, self.path)
@@ -397,6 +531,7 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             self.proxy.upstream_port,
             timeout=120,
         )
+        state = {"headers_sent": False, "status": 0, "bytes_written": 0}
         try:
             connection.putrequest(
                 self.command,
@@ -416,8 +551,11 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             connection.endheaders(request_body if has_request_body else None)
 
             response = connection.getresponse()
-            return self._send_upstream_response(response, profile)
+            return self._send_upstream_response(response, profile, state)
         except (OSError, http.client.HTTPException):
+            if state["headers_sent"]:
+                self.close_connection = True
+                return state["status"], state["bytes_written"]
             return self._send_json(502, {"error": "upstream request failed"})
         finally:
             connection.close()
@@ -426,6 +564,7 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
         self,
         response: http.client.HTTPResponse,
         profile: dict,
+        state: dict | None = None,
     ) -> tuple[int, int]:
         status = response.status
         headers = response.getheaders()
@@ -447,6 +586,8 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
         else:
             content_length = upstream_length
 
+        if state is not None:
+            state["status"] = status
         self.send_response_only(status, response.reason)
         for name, value in strip_hop_by_hop(headers):
             if name.lower() == "content-length":
@@ -454,6 +595,8 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.send_header("Content-Length", str(content_length))
         self.end_headers()
+        if state is not None:
+            state["headers_sent"] = True
 
         if no_body:
             return status, 0
@@ -463,10 +606,10 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
                 for i in range(0, len(buffered_body), BODY_CHUNK_SIZE)
             )
             return status, self._write_paced_chunks(
-                chunks, len(buffered_body), profile
+                chunks, len(buffered_body), profile, state
             )
         return status, self._write_paced_chunks(
-            self._read_chunks(response, content_length), content_length, profile
+            self._read_chunks(response, content_length), content_length, profile, state
         )
 
     @staticmethod
@@ -479,7 +622,9 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             remaining -= len(chunk)
             yield chunk
 
-    def _write_paced_chunks(self, chunks, total_length: int, profile: dict) -> int:
+    def _write_paced_chunks(
+        self, chunks, total_length: int, profile: dict, state: dict | None = None
+    ) -> int:
         paced = image_chunk_delay(profile, self.path, BODY_CHUNK_SIZE) > 0
         total = 0
         for chunk in chunks:
@@ -487,10 +632,16 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             if paced:
                 self.wfile.flush()
             total += len(chunk)
+            if state is not None:
+                state["bytes_written"] = total
             if total < total_length:
                 delay = image_chunk_delay(profile, self.path, len(chunk))
                 if delay:
                     time.sleep(delay)
+        if total_length > 0 and total < total_length:
+            raise IncompleteUpstreamResponseError(
+                f"upstream truncated response: got {total} of {total_length} bytes"
+            )
         return total
 
     do_GET = _handle
