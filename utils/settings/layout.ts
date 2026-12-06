@@ -307,6 +307,7 @@ export const SETTINGS_LAYOUT: {
             {
               id: "opensubtitles",
               titleKey: "home.settings.subtitles.opensubtitles_title",
+              descriptionKey: "home.settings.subtitles.opensubtitles_get_key",
               rows: ["openSubtitlesEnabled", "openSubtitlesApiKey"],
             },
           ],

@@ -578,14 +578,17 @@ describe("the audio and subtitles page", () => {
     ).toBeTruthy();
   });
 
-  // Moved from the plugins page, next to its key.
-  it("holds the OpenSubtitles switch", async () => {
+  // Moved from the plugins page, next to its key. The old screen said where
+  // to get a key under the field; the group's footer says it now.
+  it("holds the OpenSubtitles switch and says where to get a key", async () => {
     await renderPage("audio-subtitles");
 
+    const group = within(screen.getByTestId("settings-group-opensubtitles"));
     expect(
-      within(screen.getByTestId("settings-group-opensubtitles")).getByText(
-        en.home.settings.plugins.opensubtitles_enabled,
-      ),
+      group.getByText(en.home.settings.plugins.opensubtitles_enabled),
+    ).toBeTruthy();
+    expect(
+      group.getByText(en.home.settings.subtitles.opensubtitles_get_key),
     ).toBeTruthy();
   });
 });

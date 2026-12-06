@@ -200,7 +200,7 @@
         {
           "id": "opensubtitles",
           "title": "OpenSubtitles",
-          "description": null,
+          "description": "Get your free API key at opensubtitles.com/en/consumers",
           "settings": [
             "openSubtitlesEnabled",
             "openSubtitlesApiKey"
