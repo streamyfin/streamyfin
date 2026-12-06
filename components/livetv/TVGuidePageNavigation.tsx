@@ -1,10 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Animated,
   Pressable,
   StyleSheet,
+  TVFocusGuideView,
   View,
   type ViewInstance,
 } from "react-native";
@@ -18,6 +19,7 @@ interface TVGuidePageNavigationProps {
   onPrevious: () => void;
   onNext: () => void;
   disabled?: boolean;
+  extendFocusArea?: boolean;
   prevButtonRefSetter?: (ref: ViewInstance | null) => void;
 }
 
@@ -98,10 +100,17 @@ export const TVGuidePageNavigation: React.FC<TVGuidePageNavigationProps> = ({
   onPrevious,
   onNext,
   disabled = false,
+  extendFocusArea = false,
   prevButtonRefSetter,
 }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
+  const [nextButtonRef, setNextButtonRef] = useState<ViewInstance | null>(null);
+  const pageText = (
+    <Text style={[styles.pageText, { fontSize: typography.callout }]}>
+      {t("live_tv.page_of", { current: currentPage, total: totalPages })}
+    </Text>
+  );
 
   return (
     <View style={styles.container}>
@@ -121,12 +130,21 @@ export const TVGuidePageNavigation: React.FC<TVGuidePageNavigationProps> = ({
           label={t("live_tv.next")}
           isDisabled={currentPage >= totalPages}
           disabled={disabled}
+          refSetter={extendFocusArea ? setNextButtonRef : undefined}
         />
       </View>
 
-      <Text style={[styles.pageText, { fontSize: typography.callout }]}>
-        {t("live_tv.page_of", { current: currentPage, total: totalPages })}
-      </Text>
+      {/* Keep the guide beside the buttons so Down can leave the paging row. */}
+      {extendFocusArea && nextButtonRef && !disabled ? (
+        <TVFocusGuideView
+          destinations={[nextButtonRef]}
+          style={styles.pageTextFocusArea}
+        >
+          {pageText}
+        </TVFocusGuideView>
+      ) : (
+        pageText
+      )}
     </View>
   );
 };
@@ -153,6 +171,12 @@ const styles = StyleSheet.create({
   },
   navButtonText: {
     fontWeight: "600",
+  },
+  pageTextFocusArea: {
+    flex: 1,
+    alignSelf: "stretch",
+    alignItems: "flex-end",
+    justifyContent: "center",
   },
   pageText: {
     color: "rgba(255, 255, 255, 0.6)",
