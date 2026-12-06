@@ -166,6 +166,8 @@ class MPVLayerRenderer(
     @Volatile private var activeSeekReportRequestId: Long? = null
     // Which file the position values belong to; see MpvLoadGenerations.
     private val loadGenerations = MpvLoadGenerations()
+    // A play or pause asked for before the first load; see MpvStartupPause.
+    private val startupPause = MpvStartupPause()
     // Event thread: position updates dropped while a load waited for its file.
     private var skippedReplacedFileUpdates = 0
     // libmpv can announce one EOF through both the property and END_FILE.
@@ -220,6 +222,7 @@ class MPVLayerRenderer(
         onStarted: () -> Unit,
     ) {
         if (isRunning || pendingOwnershipToken != null) return
+        startupPause.started()
         val mpvOwner = when (owner) {
             PlayerEngine.Owner.EMBEDDED_VIEW -> MpvOwnership.Owner.EMBEDDED_VIEW
             PlayerEngine.Owner.NATIVE_SESSION -> MpvOwnership.Owner.NATIVE_SESSION
@@ -431,6 +434,7 @@ class MPVLayerRenderer(
 
     override fun stop() {
         invalidateSeekReports()
+        startupPause.clear()
         // Released by the teardown below, once mpv no longer renders into it.
         val sink = offscreenSink
         offscreenSink = null
@@ -793,6 +797,12 @@ class MPVLayerRenderer(
             if (entryId == null) Log.w(TAG, "No playlist entry id after loadfile; its start is matched by order")
             loadGenerations.queue(generation, entryId)
         }
+
+        // Posted: the caller autoplays right after this returns, in the same turn.
+        startupPause.loaded(mainHandler::post) { paused ->
+            Log.i(TAG, "Applying the ${if (paused) "pause" else "play"} asked for before the first load")
+            mpv?.setPropertyBoolean("pause", paused)
+        }
     }
 
     /**
@@ -863,11 +873,20 @@ class MPVLayerRenderer(
     // MARK: - Playback Controls
     
     override fun play() {
+        if (holdBeforeFirstLoad(paused = false)) return
         mpv?.setPropertyBoolean("pause", false)
     }
     
     override fun pause() {
+        if (holdBeforeFirstLoad(paused = true)) return
         mpv?.setPropertyBoolean("pause", true)
+    }
+
+    // Until the first load there is no file for the call to act on; see MpvStartupPause.
+    private fun holdBeforeFirstLoad(paused: Boolean): Boolean {
+        if (!startupPause.hold(paused)) return false
+        Log.i(TAG, "${if (paused) "Pause" else "Play"} asked for before the first load: held")
+        return true
     }
     
     override fun togglePause() {
