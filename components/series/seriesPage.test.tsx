@@ -29,6 +29,14 @@ jest.mock("@/hooks/useShuffleQueue", () => ({
   playableQueueItems: () => [],
   useShuffleQueue: () => ({ startShuffle: () => {} }),
 }));
+// The trailer hook reaches the native player module.
+jest.mock("@/hooks/useTrailers", () => ({
+  useTrailers: () => ({
+    trailers: [],
+    playTrailer: () => {},
+    isDiscovering: false,
+  }),
+}));
 jest.mock("@/components/ParallaxPage", () => {
   const { View: MockView } = jest.requireActual("react-native");
   return {

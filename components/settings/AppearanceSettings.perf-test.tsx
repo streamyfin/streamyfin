@@ -4,6 +4,11 @@ import AppearancePage from "@/app/(auth)/(tabs)/(more)/settings/appearance/page"
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
+jest.mock(
+  "@/providers/GlobalModalProvider",
+  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
+);
+
 describe("Settings Performance", () => {
   test("toggling a setting re-renders the appearance page", async () => {
     const { Wrapper } = createPerfWrapper();
