@@ -218,15 +218,13 @@ public class CastModule: Module {
     // receiver answered that one.
     AsyncFunction("requestMediaStatus") { (sessionId: String, timeoutMs: Double, promise: Promise) in
       guard let client = self.ownSession(sessionId)?.remoteMediaClient else {
-        promise.resolve(nil)
+        promise.resolve(CastMapping.requestedStatus(nil, answered: false))
         return
       }
       let answer = StatusRequest { [weak self] request, answered in
         self?.statusRequests.removeAll { $0 === request }
         let now = self?.ownSession(sessionId)?.remoteMediaClient
-        guard var record = Self.mediaStatusRecord(now) else { return promise.resolve(nil) }
-        record["fresh"] = answered && now === client
-        promise.resolve(record)
+        promise.resolve(CastMapping.requestedStatus(Self.mediaStatusRecord(now), answered: answered && now === client))
       }
       self.statusRequests.append(answer)
       client.requestStatus().delegate = answer

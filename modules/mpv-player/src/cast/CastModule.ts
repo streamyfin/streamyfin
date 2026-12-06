@@ -8,6 +8,7 @@ import type {
   OutputPickerOptions,
   PlayServicesStateValue,
   RemoteTargetState,
+  UnansweredMediaStatus,
 } from "./Cast.types";
 
 export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
@@ -49,7 +50,7 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   requestMediaStatus(
     sessionId: string,
     timeoutMs: number,
-  ): Promise<CastMediaStatus | null>;
+  ): Promise<CastMediaStatus | UnansweredMediaStatus | null>;
   play(sessionId?: string): Promise<void>;
   pause(sessionId?: string): Promise<void>;
   stop(sessionId?: string): Promise<void>;
