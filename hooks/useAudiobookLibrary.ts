@@ -3,7 +3,11 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
-import { AUDIOBOOK_LIBRARY_PAGE_SIZE } from "@/constants/Audiobooks";
+import {
+  AUDIOBOOK_DETAIL_FIELDS,
+  AUDIOBOOK_LIBRARY_PAGE_SIZE,
+  AUDIOBOOK_LIST_FIELDS,
+} from "@/constants/Audiobooks";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -15,10 +19,6 @@ import {
   libraryRootIds,
   slimBook,
 } from "@/utils/audiobooks/books";
-import {
-  AUDIOBOOK_DETAIL_FIELDS,
-  AUDIOBOOK_LIST_FIELDS,
-} from "@/utils/audiobooks/detail";
 import {
   bookProgress,
   type ResumePoint,

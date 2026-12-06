@@ -1,3 +1,5 @@
+import type { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
+
 /**
  * Audiobook player policy. The player runs on the same native audio player as
  * music (react-native-track-player), see providers/AudiobookPlayerProvider.tsx.
@@ -86,6 +88,23 @@ export const AUDIOBOOK_SYNC_MAX_SENDS = 3;
  * its files have to be grouped into books before anything can be listed.
  */
 export const AUDIOBOOK_LIBRARY_PAGE_SIZE = 500;
+
+/** The list fields: enough to group files into books and show them. */
+export const AUDIOBOOK_LIST_FIELDS: ItemFields[] = [
+  "ParentId",
+  "SortName",
+  "DateCreated",
+  "Genres",
+];
+
+/** The detail fields: chapters, people, the description and the files too. */
+export const AUDIOBOOK_DETAIL_FIELDS: ItemFields[] = [
+  ...AUDIOBOOK_LIST_FIELDS,
+  "Chapters",
+  "People",
+  "Overview",
+  "MediaSources",
+];
 
 /**
  * How many files of a book one request reads the detail of. Each id puts 37

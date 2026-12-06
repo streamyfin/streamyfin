@@ -1,29 +1,14 @@
 import type { Api } from "@jellyfin/sdk";
-import type { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { AUDIOBOOK_DETAIL_BATCH_SIZE } from "@/constants/Audiobooks";
+import {
+  AUDIOBOOK_DETAIL_BATCH_SIZE,
+  AUDIOBOOK_DETAIL_FIELDS,
+} from "@/constants/Audiobooks";
 import {
   type Audiobook,
   lacksPartDetail,
   withPartDetail,
 } from "@/utils/audiobooks/books";
-
-/** The list fields: enough to group files into books and show them. */
-export const AUDIOBOOK_LIST_FIELDS: ItemFields[] = [
-  "ParentId",
-  "SortName",
-  "DateCreated",
-  "Genres",
-];
-
-/** The detail fields: chapters, people, the description and the files too. */
-export const AUDIOBOOK_DETAIL_FIELDS: ItemFields[] = [
-  ...AUDIOBOOK_LIST_FIELDS,
-  "Chapters",
-  "People",
-  "Overview",
-  "MediaSources",
-];
 
 /**
  * The book with its chapters and people, read from the server when it came
