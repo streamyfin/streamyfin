@@ -777,6 +777,15 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       let book = requested;
       const seq = ++loadSeqRef.current;
       const stale = () => seq !== loadSeqRef.current;
+      // Music, or the book before, let go of its state when this load claimed
+      // the player: what it left playing must not play on out of reach.
+      const failed = () => {
+        playingRef.current = false;
+        setState((prev) => ({ ...prev, isLoading: false, isPlaying: false }));
+        if (ownsPlayer()) {
+          editNativeQueue(() => TrackPlayer.reset()).catch(() => {});
+        }
+      };
 
       // Leaving a book, or a part of this one: the server hears where.
       const previous = bookRef.current;
@@ -836,7 +845,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         const prepared = await preparePart(book, partIndex);
         if (stale()) return;
         if (!prepared) {
-          setState((prev) => ({ ...prev, isLoading: false }));
+          failed();
           toast.error(
             i18next.t(
               offlineRef.current
@@ -900,7 +909,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
             ? markExpectedError(error)
             : error,
         );
-        if (!stale()) setState((prev) => ({ ...prev, isLoading: false }));
+        if (!stale()) failed();
       }
     },
     [

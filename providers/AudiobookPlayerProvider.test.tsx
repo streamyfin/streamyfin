@@ -106,17 +106,19 @@ jest.mock(
   { virtual: true },
 );
 
+/** Parts the server gives no stream for. */
+const mockUnavailable = new Set<string>();
+
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
-  getAudioStreamUrl: async (
-    _api: unknown,
-    _userId: string,
-    itemId: string,
-  ) => ({
-    url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
-    sessionId: `session-${itemId}`,
-    mediaSource: { Id: itemId, Container: "m4b" },
-    isTranscoding: false,
-  }),
+  getAudioStreamUrl: async (_api: unknown, _userId: string, itemId: string) =>
+    mockUnavailable.has(itemId)
+      ? null
+      : {
+          url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
+          sessionId: `session-${itemId}`,
+          mediaSource: { Id: itemId, Container: "m4b" },
+          isTranscoding: false,
+        },
 }));
 jest.mock("@/providers/AudioStorage", () => {
   const { EventEmitter } = jest.requireActual("eventemitter3");
@@ -205,6 +207,7 @@ beforeEach(() => {
   resetTrackPlayerSetupForTests();
   mockNative.queue = [];
   mockNative.calls = [];
+  mockUnavailable.clear();
   api.mock.reset();
   api.mock.resetHistory();
   api.mock.onPost().reply(204);
@@ -370,6 +373,34 @@ describe("a book from a library list", () => {
 
     expect(itemRequests()).toEqual([]);
     expect(player.chapters).toHaveLength(2);
+  });
+});
+
+// Reported on #2532 (D10): a book that failed to load left what played before
+// it playing, music or another book, with nothing left in the app to pause it.
+describe("a book that fails to load", () => {
+  test.each([
+    [
+      "music",
+      async () => {
+        mockNative.queue = [{ id: "song", url: "song" }];
+      },
+    ],
+    ["another book", () => run((p) => p.playBook(bookFromParts([part("a1")])))],
+  ])("stops %s, and play tries the book again", async (_label, before) => {
+    await mount();
+    await before();
+    mockUnavailable.add("b1");
+
+    await run((p) => p.playBook(bookFromParts([part("b1")])));
+
+    expect(mockNative.queue).toEqual([]);
+    expect(player.isPlaying).toBe(false);
+
+    mockUnavailable.delete("b1");
+    await run((p) => p.togglePlayPause());
+
+    expect(mockNative.queue.map((track) => track.id)).toEqual(["b1"]);
   });
 });
 
