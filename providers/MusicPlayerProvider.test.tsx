@@ -26,7 +26,7 @@ import { JELLYFIN_CAST_NAMESPACE } from "@/utils/cast/jellyfinReceiver";
 import { holdForTarget } from "@/utils/cast/playTarget";
 import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
-import { logAndCaptureError } from "@/utils/log";
+import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
@@ -70,6 +70,8 @@ const mockNative = {
   setupDelayMs: 0,
   repeatModes: [] as number[],
   notInitialized: () => new Error("The player is not initialized"),
+  /** What the app listens to on the native player, by event name. */
+  listeners: new Map<string, (event: unknown) => unknown>(),
 };
 
 // The package is installed from git with `main` pointing at a build output it
@@ -79,8 +81,16 @@ jest.mock(
   () => ({
     __esModule: true,
     Capability: {},
+    Event: { PlaybackQueueEnded: "playback-queue-ended" },
     RepeatMode: { Off: 0, Track: 1, Queue: 2 },
     default: {
+      addEventListener: (
+        name: string,
+        listener: (event: unknown) => unknown,
+      ) => {
+        mockNative.listeners.set(name, listener);
+        return { remove: () => mockNative.listeners.delete(name) };
+      },
       setupPlayer: async () => {
         mockNative.calls.push("setupPlayer");
         await (mockNative.setupDelayMs
@@ -362,6 +372,22 @@ const settleRequests = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+
+/**
+ * The native player running out of tracks: it pauses on the last one, says so
+ * with this event alone (no track change follows), and its state turns paused.
+ */
+const queueEnds = async (position = 30) => {
+  await act(async () => {
+    mockNative.playing = false;
+    await mockNative.listeners.get("playback-queue-ended")?.({
+      track: mockNative.activeIndex,
+      position,
+    });
+  });
+  await settle();
+  await run((p) => p.setIsPlaying(false));
+};
 
 /** Mounts the player with one track playing and its start reported. */
 const startPlaying = async () => {
@@ -3770,4 +3796,109 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
       expect(reports(PROGRESS_URL)).toHaveLength(before);
     },
   );
+});
+
+describe("MusicPlayerProvider at the end of a queue played on the phone", () => {
+  // Seen on an Android emulator (05/12) and an iPhone simulator (06/12): the last track ended, no stop went out, and
+  // the server listed the phone paused on it for good. The web client reports the stop there.
+  test.each([
+    ["streamed queue", async () => run((p) => p.playQueue(ALBUM, 4))],
+    [
+      "downloaded track",
+      async () => {
+        mockLocalPaths.set("t4", "file:///music/t4.flac");
+        await run((p) => p.playQueue(ALBUM, 4));
+      },
+    ],
+    [
+      "shuffled queue",
+      async () => {
+        await run((p) => p.toggleShuffle());
+        await run((p) => p.playQueue(ALBUM, 2));
+      },
+    ],
+  ])("the end of a %s reports its stop once", async (_, start) => {
+    await mount();
+    await start();
+    // The native player reaches its last track, and the app follows it.
+    mockNative.activeIndex = mockNative.queue.length - 1;
+    await run((p) => p.syncFromTrackPlayer());
+    const lastId = nativeActiveId();
+    const progressBefore = reports(PROGRESS_URL).length;
+
+    await queueEnds(30);
+
+    expect(reports(STOPPED_URL)).toEqual([
+      expect.objectContaining({ ItemId: lastId, PositionTicks: 300_000_000 }),
+    ]);
+    // The pause that follows is no longer that session's: reported, it would list the phone again.
+    expect(reports(PROGRESS_URL)).toHaveLength(progressBefore);
+    expect(writeInfoLog).toHaveBeenCalledWith(
+      expect.stringContaining("Music: the queue ended on the phone"),
+    );
+
+    // Another end, then the mini player closed: the session already ended.
+    await queueEnds(30);
+    await run((p) => p.stop());
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
+  test.each([
+    // The rest of the queue is still being added behind the track that ended.
+    [
+      "the native queue still loads",
+      async () => {
+        holdStreams("t1");
+        await run((p) => p.playQueue(ALBUM, 0));
+      },
+    ],
+    // The receiver plays the queue and reports its own stop.
+    [
+      "the queue plays on the receiver",
+      async () => {
+        await run((p) => p.playQueue(ALBUM, 4));
+        await connectCast();
+        await settle();
+        await receiverLoads("t4");
+      },
+    ],
+  ])("an end while %s reports no stop", async (_, start) => {
+    await mount();
+    await start();
+    const stopsBefore = reports(STOPPED_URL).length;
+
+    await queueEnds(30);
+
+    expect(reports(STOPPED_URL)).toHaveLength(stopsBefore);
+    await releaseStreams();
+  });
+
+  // A pause the user makes, a track change and the wrap of a repeated queue go on in the same session.
+  test.each([
+    ["a pause", async () => run((p) => p.togglePlayPause())],
+    [
+      "the next track",
+      async () => {
+        mockNative.activeIndex = 1;
+        await run((p) => p.syncFromTrackPlayer());
+      },
+    ],
+    [
+      "a repeated queue's wrap",
+      async () => {
+        await run((p) => p.setRepeatMode("all"));
+        mockNative.activeIndex = 4;
+        await run((p) => p.syncFromTrackPlayer());
+        mockNative.activeIndex = 0;
+        await run((p) => p.syncFromTrackPlayer());
+      },
+    ],
+  ])("%s reports no stop", async (_, step) => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+
+    await step();
+
+    expect(reports(STOPPED_URL)).toHaveLength(0);
+  });
 });

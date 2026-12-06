@@ -64,7 +64,7 @@ import {
   toJellyfinRepeatMode,
   toPlaybackOrder,
 } from "@/utils/jellyfin/playbackModes";
-import { logAndCaptureError } from "@/utils/log";
+import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
   editNativeQueue,
@@ -87,6 +87,7 @@ const TrackPlayerModule = Platform.isTV
 // Extract types and enums from the module (only available on non-TV)
 const Capability = TrackPlayerModule?.Capability;
 const TPRepeatMode = TrackPlayerModule?.RepeatMode;
+const TPEvent = TrackPlayerModule?.Event;
 type Track = NonNullable<typeof TrackPlayerModule>["Track"];
 type Progress = NonNullable<typeof TrackPlayerModule>["Progress"];
 
@@ -2658,6 +2659,51 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }));
     }
   }, [state.queue]);
+
+  // The native player pauses on its last track when the queue runs out, and
+  // says so with this event alone: no track change follows, so onTrackEnd
+  // never hears of it. The phone's session ends there, as on the web client,
+  // or the server lists the phone paused on that track for good. A native
+  // queue shorter than the one on screen is still being loaded, and goes on.
+  const endPhoneSessionAtQueueEnd = async (positionSeconds: number) => {
+    if (!TrackPlayer || !phoneSessionOpenRef.current || !state.currentTrack) {
+      return;
+    }
+    const queueGeneration = queueGenerationRef.current;
+    const nativeQueue: Track[] = await TrackPlayer.getQueue();
+    // A stop, a new queue or another end may have come during the read.
+    if (
+      nativeQueue.length < state.queue.length ||
+      queueGeneration !== queueGenerationRef.current ||
+      !phoneSessionOpenRef.current
+    ) {
+      return;
+    }
+    phoneSessionOpenRef.current = false;
+    const track = state.currentTrack;
+    const sessionId = state.playSessionId;
+    writeInfoLog(
+      `Music: the queue ended on the phone, stop sent for "${track.Name}" at ${positionSeconds.toFixed(1)} s`,
+    );
+    reportPlaybackStopped(track, positionSeconds * 10000000, sessionId);
+    // Closing the player afterwards finds no session to report again.
+    if (!sessionId) return;
+    setState((prev) =>
+      prev.playSessionId === sessionId
+        ? { ...prev, playSessionId: null }
+        : prev,
+    );
+  };
+  const queueEndRef = useRef(endPhoneSessionAtQueueEnd);
+  queueEndRef.current = endPhoneSessionAtQueueEnd;
+  useEffect(() => {
+    if (!TrackPlayer || !TPEvent) return;
+    const subscription = TrackPlayer.addEventListener(
+      TPEvent.PlaybackQueueEnded,
+      ({ position }: { position: number }) => queueEndRef.current(position),
+    );
+    return () => subscription.remove();
+  }, []);
 
   // Called by playback engine when track ends
   const onTrackEnd = useCallback(() => {
