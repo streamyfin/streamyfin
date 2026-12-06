@@ -3,6 +3,7 @@ import type {
   BaseItemDto,
   BaseItemKind,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   getLibraryApi,
   getShowApi,
@@ -45,7 +46,7 @@ import {
   cacheVersionAtom,
   userAtom,
 } from "@/providers/JellyfinProvider";
-import { useSettings } from "@/utils/atoms/settings";
+import { type HomeSection, useSettings } from "@/utils/atoms/settings";
 import { fetchCustomHomeSection } from "@/utils/customHomeSection";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
@@ -55,8 +56,17 @@ const TOP_PADDING = scaleSize(100);
 // Generous gap between sections for Apple TV+ aesthetic
 const SECTION_GAP = scaleSize(24);
 
+const isHeroDuplicateCustomSection = (section: HomeSection): boolean =>
+  Boolean(
+    section.nextUp ||
+      section.items?.filters?.includes(ItemFilter.IsResumable) ||
+      section.custom?.endpoint?.toLowerCase().includes("/useritems/resume") ||
+      section.custom?.endpoint?.toLowerCase().includes("/shows/nextup"),
+  );
+
 type InfiniteScrollingCollectionListSection = {
   type: "InfiniteScrollingCollectionList";
+  isHeroDuplicate?: boolean;
   title?: string;
   queryKey: (string | undefined | null)[];
   queryFn: QueryFunction<BaseItemDto[], any, number>;
@@ -452,6 +462,7 @@ export const Home = () => {
             pageSize,
           }),
         type: "InfiniteScrollingCollectionList",
+        isHeroDuplicate: isHeroDuplicateCustomSection(section),
         orientation: section?.orientation || "vertical",
         pageSize,
       });
@@ -501,9 +512,12 @@ export const Home = () => {
     takesInitialFocus && initialFocusOwner.current === "rows";
 
   // Omit built-in Continue Watching and Next Up rows while the hero slot is
-  // active (loading or populated). Never slice custom sections.
+  // active (loading or populated), plus custom sections duplicating them.
   const renderedSections = useMemo(() => {
-    if (hasCustomSections) return customSections;
+    if (hasCustomSections) {
+      if (!heroSlotActive) return customSections;
+      return customSections.filter((s) => !s.isHeroDuplicate);
+    }
     if (!heroSlotActive) return defaultSections;
     const sectionsToSkip = settings.mergeNextUpAndContinueWatching ? 1 : 2;
     return defaultSections.slice(sectionsToSkip);

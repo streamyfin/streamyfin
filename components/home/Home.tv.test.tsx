@@ -1,4 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -543,6 +544,45 @@ describe("Home.tv behaviours", () => {
       expect(await screen.findByText("Custom Section One")).toBeTruthy();
       expect(await screen.findByText("Custom Section Two")).toBeTruthy();
       expect(await screen.findAllByText("CustomItem 0")).toHaveLength(2);
+    },
+  );
+
+  // Custom sections that duplicate the hero (Continue Watching via a
+  // resumable filter, Next Up, or a custom resume/nextup endpoint) would show
+  // the same items the hero features, so they are omitted while the hero
+  // slot is active — other custom sections still render.
+  test.each([true, false])(
+    "custom hero-duplicate rows are omitted only while the hero is shown (showHeroCarousel=%s)",
+    async (showHeroCarousel) => {
+      withSettings({
+        showHeroCarousel,
+        home: {
+          sections: [
+            {
+              title: "Custom Continue Watching",
+              items: { filters: [ItemFilter.IsResumable], limit: 10 },
+            },
+            { title: "Custom Next Up", nextUp: { limit: 10 } },
+            { title: "Custom Section", items: { limit: 10 } },
+          ],
+        },
+      });
+
+      await render(<Home />, { wrapper: Wrapper });
+
+      await waitFor(() =>
+        expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+      );
+      expect(await screen.findByText("Custom Section")).toBeTruthy();
+      if (showHeroCarousel) {
+        expect(screen.queryByText("Custom Continue Watching")).toBeNull();
+        expect(screen.queryByText("Custom Next Up")).toBeNull();
+      } else {
+        expect(
+          await screen.findByText("Custom Continue Watching"),
+        ).toBeTruthy();
+        expect(await screen.findByText("Custom Next Up")).toBeTruthy();
+      }
     },
   );
 
