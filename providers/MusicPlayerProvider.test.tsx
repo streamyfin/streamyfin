@@ -3931,6 +3931,31 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
     expect(mockNative.playing).toBe(false);
   });
 
+  // Reported reviewing #2532: a second start, quick behind the first, found
+  // the book's buttons already put back and did not stop the book's parts
+  // when it failed in turn.
+  test("a second quick music start that fails stops the book too", async () => {
+    await mount();
+    await act(async () => {
+      claimAudioOwner("audiobook");
+    });
+    mockNative.queue = [{ id: "b0", url: "https://server/b0" } as NativeTrack];
+    mockNative.activeIndex = 0;
+    mockNative.playing = true;
+    holdStreams(ALBUM[0].Id!);
+    mockStream.missing.add(TRACK.Id!);
+
+    await act(async () => {
+      player.playQueue([ALBUM[0]]);
+    });
+    await settle();
+    await run((p) => p.playQueue([TRACK]));
+    await releaseStreams();
+
+    expect(mockNative.queue).toEqual([]);
+    expect(mockNative.playing).toBe(false);
+  });
+
   // Reported on #2532 by CodeRabbit: a stop while music's player setup was
   // still running reset the player once it ended, a book's queue loaded in
   // between with it.

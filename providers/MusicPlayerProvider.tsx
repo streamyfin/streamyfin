@@ -658,6 +658,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The start still on its way to playing on the phone, if any: a jump shows
   // the same spinner, so isLoading cannot tell them apart.
   const phoneStartRef = useRef<number | null>(null);
+  // A book's parts, left on the native player once music took it from the
+  // book, until music's own reset drops them: a start that fails before then
+  // stops them, or they play on with no controls in the app.
+  const bookPartsOnPlayerRef = useRef(false);
 
   // Set once jumpToIndex has loaded a track ahead of the background load. From
   // then on that load can no longer append: it has to place each track, and
@@ -774,6 +778,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   repeatModeRef.current = state.repeatMode;
   const takeOverFromAudiobook = useCallback(async () => {
     if (!claimForMusic()) return;
+    bookPartsOnPlayerRef.current = true;
     await restoreMusicPlayer(repeatModeRef.current);
   }, []);
 
@@ -861,6 +866,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     () =>
       onAudioOwnerChange((next) => {
         if (next !== "audiobook") return;
+        // The queue is the book's own again.
+        bookPartsOnPlayerRef.current = false;
         sessionGenerationRef.current += 1;
         reportStopForOwnerChangeRef.current();
         clearPersistedQueue();
@@ -1294,6 +1301,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // Claimed before the first wait: an audiobook lets go of the native
       // player at once, so nothing of it acts on this queue.
       const tookOver = claimForMusic();
+      if (tookOver) bookPartsOnPlayerRef.current = true;
 
       phoneStartRef.current = startSequence;
       try {
@@ -1313,13 +1321,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
         if (!targetTrackResult) {
           clearOwnLoading();
-          // The book let go of the player for this start: its parts would
-          // play on with no controls in the app. Stopped, unless a book took
-          // the player back meanwhile.
-          if (tookOver) {
+          // The book let go of the player for this start or one before it:
+          // its parts would play on with no controls in the app. Stopped,
+          // unless a book took the player back meanwhile.
+          if (bookPartsOnPlayerRef.current) {
             await editNativeQueue(async () => {
               if (isStale() || getAudioOwner() !== "music") return;
               await TrackPlayer.reset();
+              bookPartsOnPlayerRef.current = false;
             });
           }
           return;
@@ -1335,6 +1344,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           // stops instead of adding its tracks to this one.
           queueGenerationRef.current += 1;
           await TrackPlayer.reset();
+          bookPartsOnPlayerRef.current = false;
           if (isStale()) return false;
           // Before the first sample: the track change event that also sets
           // the volume reaches JS only once the track is already loading.
@@ -1986,6 +1996,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // The native queue is dropped: a background load still adding to it stops.
       queueGenerationRef.current += 1;
       await TrackPlayer.reset();
+      bookPartsOnPlayerRef.current = false;
       if (isStale()) return;
       setMusicNormalizationTrack(track);
       await TrackPlayer.add(track);
