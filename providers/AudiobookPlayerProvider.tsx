@@ -360,6 +360,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const lastSaveAtRef = useRef(0);
   const lastReportAtRef = useRef(0);
   const pausedAtRef = useRef<number | null>(null);
+  // The loaded book is finished (played to its end, or marked): saves keep it
+  // so until it moves again.
+  const finishedRef = useRef(false);
   const restoredForRef = useRef<string | null>(null);
   const previousAccountRef = useRef<string | null>(null);
 
@@ -486,7 +489,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       partIndex: partIndexRef.current,
       partPosition: partPositionRef.current,
       updatedAt: Date.now(),
-      finished: options.finished ?? false,
+      finished: options.finished ?? finishedRef.current,
       // What the server has not heard yet: the latest position is all it
       // needs once it can be told.
       pendingSyncItemId: offlineRef.current
@@ -796,6 +799,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
       // Music lets go at once (MusicPlayerProvider listens for this).
       claimAudioOwner("audiobook");
+      finishedRef.current = false;
 
       const chapters =
         previous?.id === book.id && chaptersRef.current.length > 0
@@ -940,6 +944,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       // A place asked for (a chapter, a bookmark, a skip) is where play
       // starts: the rewind after a pause is for picking up where it stopped.
       pausedAtRef.current = null;
+      finishedRef.current = false;
 
       // A restored book is only on screen: move it there, play loads it.
       if (!liveRef.current || !ownsPlayer()) {
@@ -1178,6 +1183,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     chapterIndexRef.current = -1;
     sessionsRef.current = {};
     pausedAtRef.current = null;
+    finishedRef.current = false;
     setState((prev) => ({
       ...initialState,
       rate: prev.rate,
@@ -1272,13 +1278,30 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const api = apiRef.current;
       const userId = userIdRef.current;
       const lastIndex = book.parts.length - 1;
-      setLocalProgress(accountRef.current, {
-        bookId: book.id,
-        partIndex: lastIndex,
-        partPosition: ticksToSecondsExact(book.parts[lastIndex]?.RunTimeTicks),
-        updatedAt: Date.now(),
-        finished: true,
-      });
+      const end = ticksToSecondsExact(book.parts[lastIndex]?.RunTimeTicks);
+      if (bookRef.current?.id === book.id) {
+        // The loaded book ends here, as if played out: nothing of it plays on,
+        // the lock screen included, and the saves after keep it finished.
+        if (liveRef.current && ownsPlayer()) {
+          reportStop(partIndexRef.current, partPositionRef.current);
+          editNativeQueue(() => TrackPlayer.reset()).catch(() => {});
+        }
+        liveRef.current = false;
+        playingRef.current = false;
+        pausedAtRef.current = null;
+        finishedRef.current = true;
+        setState((prev) => ({ ...prev, isPlaying: false, isLive: false }));
+        setPosition(lastIndex, end);
+        persist();
+      } else {
+        setLocalProgress(accountRef.current, {
+          bookId: book.id,
+          partIndex: lastIndex,
+          partPosition: end,
+          updatedAt: Date.now(),
+          finished: true,
+        });
+      }
       bumpProgressRevision();
       if (!api || !userId) return;
       try {
@@ -1296,7 +1319,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       }
       invalidateBooks();
     },
-    [bumpProgressRevision, invalidateBooks],
+    [bumpProgressRevision, invalidateBooks, persist, reportStop, setPosition],
   );
 
   const markUnfinished = useCallback(
@@ -1304,6 +1327,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const api = apiRef.current;
       const userId = userIdRef.current;
       removeLocalProgress(accountRef.current, book.id);
+      // The loaded book, finished, starts over: the next save is its start.
+      if (bookRef.current?.id === book.id && finishedRef.current) {
+        finishedRef.current = false;
+        setPosition(0, 0);
+      }
       bumpProgressRevision();
       if (!api || !userId) return;
       try {
@@ -1320,7 +1348,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       }
       invalidateBooks();
     },
-    [bumpProgressRevision, invalidateBooks],
+    [bumpProgressRevision, invalidateBooks, setPosition],
   );
 
   // --------------------------------------------------------------- bookmarks
@@ -1439,7 +1467,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       reportStop(lastIndex, duration);
       partPositionRef.current = duration;
       setPosition(lastIndex, duration);
-      persist({ finished: true });
+      finishedRef.current = true;
+      persist();
       // Nothing is left in the native queue. Not live, so neither loading the
       // next book nor play() reports or saves this one again as unfinished.
       liveRef.current = false;
@@ -1680,6 +1709,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     queueRef.current = session.queue;
     liveRef.current = false;
     chapterIndexRef.current = -1;
+    finishedRef.current =
+      getLocalProgress(account, session.book.id)?.finished ?? false;
     setState((prev) => ({
       ...prev,
       book: session.book,

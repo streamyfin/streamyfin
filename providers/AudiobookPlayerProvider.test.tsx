@@ -501,6 +501,51 @@ describe("the end of a book", () => {
   });
 });
 
+// Reported on #2532 (D12): the loaded book marked finished, or played to its
+// end, went back to unfinished with the next save: a progress tick, a pause,
+// closing the player. Marked unfinished, it stayed at its end.
+describe("finishing the loaded book", () => {
+  const book = bookFromParts([{ ...part("a1"), Chapters: [] }]);
+  const saved = () => getLocalProgress("server:user", "a1");
+
+  const playing = async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 1200, track: 0 });
+  };
+
+  test("marked finished while it plays, it stops and stays finished", async () => {
+    await playing();
+
+    await run((p) => p.markFinished(book));
+    await fire("playback-progress-updated", { position: 1210, track: 0 });
+    await run((p) => p.pause());
+    await run((p) => p.stop());
+
+    expect(mockNative.calls).toContain("reset");
+    expect(saved()).toMatchObject({ finished: true, partPosition: HOUR });
+  });
+
+  test("played to its end, it stays finished once closed", async () => {
+    await playing();
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+
+    await run((p) => p.stop());
+
+    expect(saved()?.finished).toBe(true);
+  });
+
+  test("marked unfinished after its end, it starts from the beginning", async () => {
+    await playing();
+    await fire("playback-queue-ended", { track: 0, position: HOUR });
+
+    await run((p) => p.markUnfinished(book));
+    await run((p) => p.stop());
+
+    expect(saved()).toMatchObject({ finished: false, partPosition: 0 });
+  });
+});
+
 describe("sharing the native player with music", () => {
   test("music taking over lets the book go and keeps its place", async () => {
     const book = bookFromParts([part("p1")]);
