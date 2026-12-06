@@ -33,6 +33,9 @@ export const useAudiobookOptions = (libraryId?: string) => {
   const user = useAtomValue(userAtom);
   const { showActionSheetWithOptions } = useActionSheet();
   const player = useAudiobookPlayer();
+  // The server's download permission, as for videos: a book downloads by
+  // static stream, which the server does not check against it.
+  const canDownload = user?.Policy?.EnableContentDownloading === true;
 
   return useCallback(
     (book: Audiobook, state: { finished?: boolean } = {}) => {
@@ -82,7 +85,13 @@ export const useAudiobookOptions = (libraryId?: string) => {
           },
         });
       }
-      if (status !== "done" && status !== "downloading" && api && user?.Id) {
+      if (
+        canDownload &&
+        status !== "done" &&
+        status !== "downloading" &&
+        api &&
+        user?.Id
+      ) {
         options.push({
           label: t("audiobooks.download"),
           run: () => {
@@ -133,6 +142,15 @@ export const useAudiobookOptions = (libraryId?: string) => {
         },
       );
     },
-    [t, router, api, user?.Id, showActionSheetWithOptions, player, libraryId],
+    [
+      t,
+      router,
+      api,
+      user?.Id,
+      canDownload,
+      showActionSheetWithOptions,
+      player,
+      libraryId,
+    ],
   );
 };

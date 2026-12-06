@@ -240,38 +240,44 @@ export default function AudiobookScreen() {
             </>
           )}
         </TouchableOpacity>
-        <TouchableOpacity
-          onPress={onDownload}
-          className='bg-neutral-800 rounded-full items-center justify-center'
-          style={{ width: 50, height: 50 }}
-          accessibilityRole='button'
-          accessibilityLabel={
-            download.status === "done"
-              ? t("audiobooks.delete_download")
-              : t("audiobooks.download")
-          }
-        >
-          {download.status === "downloading" ? (
-            <View className='items-center'>
-              <ActivityIndicator size='small' color='white' />
-              {download.progress > 0 && (
-                <Text className='text-[9px] text-neutral-300'>
-                  {Math.round(download.progress * 100)}%
-                </Text>
-              )}
-            </View>
-          ) : (
-            <Ionicons
-              name={
-                download.status === "done"
-                  ? "checkmark-circle"
-                  : "arrow-down-circle-outline"
-              }
-              size={24}
-              color={download.status === "done" ? "#22c55e" : "white"}
-            />
-          )}
-        </TouchableOpacity>
+        {/* Without the server's download permission, only a book already
+            on the phone keeps its button, to delete it. */}
+        {(download.canDownload ||
+          download.status === "done" ||
+          download.status === "downloading") && (
+          <TouchableOpacity
+            onPress={onDownload}
+            className='bg-neutral-800 rounded-full items-center justify-center'
+            style={{ width: 50, height: 50 }}
+            accessibilityRole='button'
+            accessibilityLabel={
+              download.status === "done"
+                ? t("audiobooks.delete_download")
+                : t("audiobooks.download")
+            }
+          >
+            {download.status === "downloading" ? (
+              <View className='items-center'>
+                <ActivityIndicator size='small' color='white' />
+                {download.progress > 0 && (
+                  <Text className='text-[9px] text-neutral-300'>
+                    {Math.round(download.progress * 100)}%
+                  </Text>
+                )}
+              </View>
+            ) : (
+              <Ionicons
+                name={
+                  download.status === "done"
+                    ? "checkmark-circle"
+                    : "arrow-down-circle-outline"
+                }
+                size={24}
+                color={download.status === "done" ? "#22c55e" : "white"}
+              />
+            )}
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           onPress={() => showOptions(book, { finished })}
           className='bg-neutral-800 rounded-full items-center justify-center'

@@ -24,6 +24,8 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
   const [revision, setRevision] = useState(0);
   const [partProgress, setPartProgress] = useState<Record<string, number>>({});
   const [isStarting, setIsStarting] = useState(false);
+  // The server's download permission, as for videos.
+  const canDownload = user?.Policy?.EnableContentDownloading === true;
 
   const partIds = useMemo(
     () => new Set((book?.parts ?? []).map((part) => part.Id).filter(Boolean)),
@@ -67,7 +69,7 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
   );
 
   const download = useCallback(async (): Promise<BookDownloadResult | null> => {
-    if (!book || !api || !user?.Id) return null;
+    if (!book || !api || !user?.Id || !canDownload) return null;
     setIsStarting(true);
     try {
       return await downloadBook(api, user.Id, book);
@@ -79,7 +81,7 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
       setIsStarting(false);
       setRevision((value) => value + 1);
     }
-  }, [api, user?.Id, book]);
+  }, [api, user?.Id, book, canDownload]);
 
   const remove = useCallback(async () => {
     if (!book) return;
@@ -90,6 +92,7 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
 
   return {
     status: isStarting && status === "none" ? "downloading" : status,
+    canDownload,
     progress,
     download,
     remove,
