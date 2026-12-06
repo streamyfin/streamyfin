@@ -1,16 +1,19 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
+import { TVButton } from "@/components/tv/TVButton";
+import { TV_CHANNEL_GRID_PAGE_SIZE } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { TVChannelCard } from "./TVChannelCard";
+import { TVGuidePageNavigation } from "./TVGuidePageNavigation";
 
 const HORIZONTAL_PADDING = 60;
 const GRID_GAP = 16;
@@ -22,26 +25,36 @@ export const TVChannelsGrid: React.FC = () => {
   const playMedia = usePlayMedia();
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
+  const [page, setPage] = useState(1);
+  const startIndex = (page - 1) * TV_CHANNEL_GRID_PAGE_SIZE;
 
-  // Fetch all channels
-  const { data: channelsData, isLoading } = useQuery({
-    queryKey: ["livetv", "channels-grid", "all"],
-    queryFn: async () => {
+  const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
+    queryKey: ["livetv", "channels-grid", api?.basePath, user?.Id, page],
+    queryFn: async ({ signal }) => {
       if (!api || !user?.Id) return null;
-      const res = await getLiveTvApi(api).getLiveTvChannels({
-        enableFavoriteSorting: true,
-        userId: user.Id,
-        addCurrentProgram: false,
-        enableUserData: false,
-        enableImageTypes: ["Primary"],
-      });
+      const res = await getLiveTvApi(api).getLiveTvChannels(
+        {
+          startIndex,
+          limit: TV_CHANNEL_GRID_PAGE_SIZE,
+          enableFavoriteSorting: true,
+          userId: user.Id,
+          addCurrentProgram: false,
+          enableUserData: false,
+          enableImageTypes: ["Primary"],
+        },
+        { signal },
+      );
       return res.data;
     },
     enabled: !!api && !!user?.Id,
+    placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
 
-  const channels = channelsData?.Items ?? [];
+  const channels = data?.Items ?? [];
+  const totalPages = Math.ceil(
+    (data?.TotalRecordCount ?? channels.length) / TV_CHANNEL_GRID_PAGE_SIZE,
+  );
 
   const handleChannelPress = useCallback(
     (channel: BaseItemDto) => {
@@ -51,49 +64,74 @@ export const TVChannelsGrid: React.FC = () => {
     [playMedia],
   );
 
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size='large' color='#FFFFFF' />
-      </View>
-    );
-  }
-
-  if (channels.length === 0) {
+  if (isError) {
     return (
       <View style={styles.emptyContainer}>
-        <Text style={[styles.emptyText, { fontSize: typography.body }]}>
-          {t("live_tv.no_channels")}
-        </Text>
+        <TVButton variant='secondary' onPress={() => void refetch()}>
+          <Text style={{ fontSize: typography.body }}>{t("home.retry")}</Text>
+        </TVButton>
       </View>
     );
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[
-        styles.contentContainer,
-        {
-          paddingLeft: insets.left + HORIZONTAL_PADDING,
-          paddingRight: insets.right + HORIZONTAL_PADDING,
-          paddingBottom: insets.bottom + 60,
-        },
-      ]}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.grid}>
-        {channels.map((channel, index) => (
-          <TVChannelCard
-            key={channel.Id ?? index}
-            channel={channel}
-            api={api}
-            onPress={() => handleChannelPress(channel)}
-            // No hasTVPreferredFocus - tab buttons handle initial focus
+    <View style={styles.container}>
+      {(totalPages > 1 || page > 1) && (
+        <View
+          style={{
+            marginLeft: insets.left + HORIZONTAL_PADDING,
+            marginRight: insets.right + HORIZONTAL_PADDING,
+          }}
+        >
+          <TVGuidePageNavigation
+            currentPage={page}
+            totalPages={Math.max(page, totalPages)}
+            onPrevious={() => {
+              if (!isPlaceholderData) setPage(Math.max(1, page - 1));
+            }}
+            onNext={() => {
+              if (!isPlaceholderData && page < totalPages) setPage(page + 1);
+            }}
           />
-        ))}
-      </View>
-    </ScrollView>
+        </View>
+      )}
+      {isLoading || isPlaceholderData ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size='large' color='#FFFFFF' />
+        </View>
+      ) : channels.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Text style={[styles.emptyText, { fontSize: typography.body }]}>
+            {t("live_tv.no_channels")}
+          </Text>
+        </View>
+      ) : (
+        <ScrollView
+          key={page}
+          style={styles.container}
+          contentContainerStyle={[
+            styles.contentContainer,
+            {
+              paddingLeft: insets.left + HORIZONTAL_PADDING,
+              paddingRight: insets.right + HORIZONTAL_PADDING,
+              paddingBottom: insets.bottom + 60,
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.grid}>
+            {channels.map((channel, index) => (
+              <TVChannelCard
+                key={channel.Id ?? index}
+                channel={channel}
+                api={api}
+                onPress={() => handleChannelPress(channel)}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      )}
+    </View>
   );
 };
 

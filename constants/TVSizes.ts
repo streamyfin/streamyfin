@@ -34,6 +34,8 @@ export const TVPosterSizes = {
  */
 export const TV_GRID_LOAD_MORE_DISTANCE = 600;
 
+export const TV_CHANNEL_GRID_PAGE_SIZE = 24;
+
 /**
  * How long, in milliseconds, focus rests on a TV Home item before the backdrop
  * and the hero switch to its art, so moving along a row does not load the art
