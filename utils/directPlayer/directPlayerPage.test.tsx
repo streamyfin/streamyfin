@@ -30,6 +30,7 @@ const mockParams = {
   bitrateValue: "",
   offline: "false",
   playbackPosition: String(RESUME_TICKS),
+  subtitleDelay: "",
 };
 type MockRemoval = (options: {
   data: { action: { type: string } };
@@ -338,13 +339,14 @@ const announcePlaying = async () => {
   });
 };
 
-/** The position a handler asked the route to restart the player from. */
-const restartPosition = () => {
+/** A param of the route a handler asked to restart the player on. */
+const restartParam = (name: string) => {
   const [href] = mockRouter.replace.mock.calls[0];
-  return new URLSearchParams(String(href).split("?")[1]).get(
-    "playbackPosition",
-  );
+  return new URLSearchParams(String(href).split("?")[1]).get(name);
 };
+
+/** The position a handler asked the route to restart the player from. */
+const restartPosition = () => restartParam("playbackPosition");
 
 const progressEvent = (position: number) =>
   ({
@@ -1145,22 +1147,45 @@ describe("direct player subtitle delay", () => {
   beforeEach(() => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockControlsProps = null;
+    mockPlayerMounts = 0;
     api.mock.reset();
-    api.mock.onGet(/\/Items\/item-1/).reply(200, {
-      Id: "item-1",
-      Type: "Movie",
-      RunTimeTicks: RUNTIME_TICKS,
-    });
+    for (const id of ["item-1", "item-2"]) {
+      api.mock.onGet(new RegExp(`/Items/${id}`)).reply(200, {
+        Id: id,
+        Type: "Episode",
+        RunTimeTicks: RUNTIME_TICKS,
+      });
+    }
     api.mock.onPost(/\/Sessions\/Playing/).reply(204);
   });
 
   afterEach(async () => {
+    const sessions = new Set(
+      startReports().map((request) => JSON.parse(request.data).PlaySessionId),
+    ).size;
     screen.unmount();
-    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    await waitFor(() => expect(stopReports()).toHaveLength(sessions));
     stubReactNative();
     mockPlayerType = "mpv";
+    mockTranscodingUrl = undefined;
+    mockParams.itemId = "item-1";
+    mockParams.playbackPosition = String(RESUME_TICKS);
+    mockParams.subtitleDelay = "";
     jest.restoreAllMocks();
   });
+
+  /** What the native view sends once MPV has listed the tracks of a file. */
+  const announceTracks = async () => {
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+  };
+
+  const pickDelay = async (seconds: number) => {
+    await act(async () => mockControlsProps?.onSubtitleDelayChange?.(seconds));
+  };
 
   // Both menus were there, the page never wired them: a delay picked on
   // either screen never reached MPV.
@@ -1180,6 +1205,64 @@ describe("direct player subtitle delay", () => {
       expect(mockControlsProps?.subtitleDelay).toBe(0);
     },
   );
+
+  // The native player keeps the delay while the same item reloads, for a
+  // track or a quality the server has to stream again, and so must this one:
+  // the reload is a new page and a new MPV.
+  test.each([
+    ["quality", () => mockControlsProps?.onBitrateChange?.(4_000_000)],
+    [
+      "transcoded audio track",
+      () => mockControlsProps?.onAudioIndexChange?.(2),
+    ],
+  ])(
+    "carries the delay into the stream a %s change asks for",
+    async (_change, reload) => {
+      stubReactNative({ isTV: true });
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      await openPlayer();
+      await pickDelay(-0.5);
+      await act(async () => reload());
+
+      expect(restartParam("subtitleDelay")).toBe("-0.5");
+    },
+  );
+
+  test("gives a reloaded item the delay its route carries", async () => {
+    mockParams.subtitleDelay = "-0.5";
+    await openPlayer();
+    await announceTracks();
+
+    expect(mockPlayer.setSubtitleDelay).toHaveBeenLastCalledWith(-0.5);
+    expect(mockControlsProps?.subtitleDelay).toBe(-0.5);
+  });
+
+  // A switch can keep this page and mount a new MPV for the stream, which
+  // starts without the delay the menu still shows.
+  test("gives the delay to each new MPV of the same item", async () => {
+    await openPlayer();
+    await pickDelay(1);
+    mockPlayer.setSubtitleDelay.mockClear();
+    await announceTracks();
+
+    expect(mockPlayer.setSubtitleDelay).toHaveBeenLastCalledWith(1);
+  });
+
+  // The native player starts every other item at no delay.
+  test("starts the next item at no delay when the page stays", async () => {
+    await openPlayer();
+    await pickDelay(-0.5);
+
+    mockParams.itemId = "item-2";
+    mockParams.playbackPosition = "";
+    await screen.rerender(<DirectPlayerPage />);
+    await waitFor(() => expect(mockPlayerMounts).toBe(2));
+    await waitFor(() => expect(startReports()).toHaveLength(2));
+    await announceTracks();
+
+    expect(mockControlsProps?.subtitleDelay).toBe(0);
+    expect(mockPlayer.setSubtitleDelay).toHaveBeenLastCalledWith(0);
+  });
 
   // ExoPlayer (Android TV) has no subtitle delay: the menu would do nothing.
   // The native player hides it on that engine too.
