@@ -844,6 +844,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // or the queue leaving for the receiver. A skip reports the track it leaves stopped, and the next one's heartbeats
   // keep the session listed. A downloaded track plays in such a session too, without a play session id.
   const phoneSessionOpenRef = useRef(false);
+  // Set when the queue ran out and its stop went out, until the next start.
+  const queueEndedRef = useRef(false);
   const reportPlaybackStart = useCallback(
     async (
       track: BaseItemDto,
@@ -853,6 +855,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     ) => {
       if (!api || !user?.Id || !track.Id) return;
       phoneSessionOpenRef.current = true;
+      queueEndedRef.current = false;
 
       try {
         await getSessionApi(api).reportPlaybackStart({
@@ -912,8 +915,27 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const now = Date.now();
     if (now - lastReportRef.current < PROGRESS_REPORT_INTERVAL) return;
     lastReportRef.current = now;
+    // A heartbeat after the queue ran out is its track played again, not a
+    // Play left at the end: the server heard its stop, so it hears a start.
+    if (queueEndedRef.current && state.currentTrack) {
+      writeInfoLog(
+        `Music: "${state.currentTrack.Name}" played again after the queue ended, start sent at ${state.progress.toFixed(1)} s`,
+      );
+      await reportPlaybackStart(
+        state.currentTrack,
+        state.playSessionId,
+        state.progress,
+      );
+      return;
+    }
     await sendPlaybackProgress();
-  }, [sendPlaybackProgress]);
+  }, [
+    sendPlaybackProgress,
+    reportPlaybackStart,
+    state.currentTrack,
+    state.playSessionId,
+    state.progress,
+  ]);
 
   // A repeat or shuffle change is reported at once, whoever made it: a remote
   // control that just sent the command would otherwise keep showing the old
@@ -2682,6 +2704,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       return;
     }
     phoneSessionOpenRef.current = false;
+    queueEndedRef.current = true;
     const track = state.currentTrack;
     const sessionId = state.playSessionId;
     writeInfoLog(

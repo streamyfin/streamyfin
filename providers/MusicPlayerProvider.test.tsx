@@ -3861,6 +3861,34 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(STOPPED_URL)).toHaveLength(1);
   });
 
+  // Seen on an iPhone simulator (06/12): the track played again after the end, and the server heard nothing of it.
+  // Its heartbeats would list the phone with no start, and its next end would report no stop.
+  test("a track played again after the end reports a start, then its stop at the next end", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+
+    // A Play that leaves the native player at its end plays nothing.
+    await run((p) => p.setIsPlaying(true));
+    expect(reports(START_URL)).toHaveLength(starts);
+
+    // Played again, its first heartbeat comes 10 s in.
+    await run((p) => p.setProgress(10));
+    await run((p) => p.reportProgress());
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({
+      ItemId: "t4",
+      PositionTicks: 100_000_000,
+    });
+    expect(writeInfoLog).toHaveBeenCalledWith(
+      expect.stringContaining("played again after the queue ended"),
+    );
+
+    await queueEnds(30);
+    expect(reports(STOPPED_URL)).toHaveLength(2);
+  });
+
   test.each([
     // The rest of the queue is still being added behind the track that ended.
     [
