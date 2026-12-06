@@ -681,6 +681,29 @@ describe("finishing the loaded book", () => {
     expect(saved()).toMatchObject({ finished: true, partPosition: HOUR });
   });
 
+  // Reported on #2532 by CodeRabbit: Jellyfin keeps a part's date when it is
+  // marked played without one, and an earlier part played last made another
+  // device resume the finished book at the part after it.
+  test("each part is marked played later than the one before", async () => {
+    const parts = bookFromParts([part("m1"), part("m2"), part("m3")]);
+    await mount();
+
+    await run((p) => p.markFinished(parts));
+
+    const marked = (api.mock.history.post ?? [])
+      .filter((request) => request.url?.includes("/UserPlayedItems/"))
+      .map((request) => {
+        const url = new URL(request.url ?? "", "https://jellyfin.example.com");
+        return {
+          id: url.pathname.split("/").at(-1),
+          at: Date.parse(url.searchParams.get("datePlayed") ?? ""),
+        };
+      });
+    expect(marked.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    expect(marked[0].at).toBeLessThan(marked[1].at);
+    expect(marked[1].at).toBeLessThan(marked[2].at);
+  });
+
   // Found reviewing the D12 fix: the load went on and played the book.
   test("marked finished while it loads, it does not play", async () => {
     await mount();

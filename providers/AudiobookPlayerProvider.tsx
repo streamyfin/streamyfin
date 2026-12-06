@@ -1463,11 +1463,15 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       bumpProgressRevision();
       if (!api || !userId) return;
       try {
-        for (const part of book.parts) {
+        // Dated in part order: without a date the server keeps a part's own,
+        // and the part dated last is where other devices resume.
+        const markedAt = Date.now();
+        for (const [index, part] of book.parts.entries()) {
           if (part.Id) {
             await getUserDataApi(api).markPlayedItem({
               itemId: part.Id,
               userId,
+              datePlayed: new Date(markedAt + index).toISOString(),
             });
           }
         }
