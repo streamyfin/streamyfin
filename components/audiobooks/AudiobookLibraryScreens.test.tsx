@@ -22,6 +22,8 @@ const mockParams: { current: Record<string, string> } = {
 jest.mock("@/hooks/useAudiobookLibrary", () => ({
   useAudiobook: (itemId?: string) => ({
     libraryId: itemId === "from-downloads" ? "book-library" : null,
+    isLoading: itemId === "still-loading",
+    isError: itemId === "not-found",
   }),
   useAudiobookLibrary: (libraryId?: string) => {
     mockLibrary.askedFor.push(libraryId);
@@ -49,6 +51,10 @@ jest.mock("@/components/PlatformDropdown", () => ({
 jest.mock("@/components/audiobooks/AudiobookCard", () => ({
   AudiobookCard: () => null,
 }));
+jest.mock("@/components/Loader", () => {
+  const { Text } = jest.requireActual("react-native");
+  return { Loader: () => <Text>loading</Text> };
+});
 jest.mock("@/providers/AudiobookPlayerProvider", () => ({
   useAudiobookPlayer: () => ({ book: null, isFinished: false }),
 }));
@@ -136,4 +142,44 @@ test("the Downloaded row reads the device's downloads once", async () => {
   read.mockRestore();
   unregisterDownloadedBook("b2");
   mockLibrary.books = [];
+});
+
+// Reported reviewing #2532: opened from a downloaded book, the author's page
+// said the author had no books while it found the book's library, and when
+// it could not.
+describe("an author's page opened from a book with no library", () => {
+  afterEach(() => {
+    mockParams.current = { author: "Someone", libraryId: "library" };
+  });
+
+  test.each([
+    ["while the book is read", "still-loading", "loading"],
+    [
+      "when the book cannot be read",
+      "not-found",
+      "audiobooks.failed_to_load_library",
+    ],
+  ])("tells it %s", async (_, bookId, shown) => {
+    mockLibrary.isError = false;
+    mockParams.current = { author: "Someone", bookId };
+
+    await render(<AudiobookAuthorScreen />);
+
+    expect(screen.getByText(shown)).toBeTruthy();
+    expect(screen.queryByText("audiobooks.no_books")).toBeNull();
+  });
+
+  test("reads the library the book was downloaded from", async () => {
+    mockLibrary.isError = false;
+    registerDownloadedBook(
+      bookFromParts([{ Id: "kept", Name: "kept", Type: "AudioBook" }]),
+      { libraryId: "stored-library" },
+    );
+    mockParams.current = { author: "Someone", bookId: "kept" };
+
+    await render(<AudiobookAuthorScreen />);
+
+    expect(mockLibrary.askedFor.at(-1)).toBe("stored-library");
+    unregisterDownloadedBook("kept");
+  });
 });

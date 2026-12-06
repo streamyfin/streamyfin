@@ -13,6 +13,7 @@ import {
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
 import { booksByAuthor } from "@/utils/audiobooks/listing";
+import { getDownloadedBook } from "@/utils/audiobooks/storage";
 
 const MIN_CARD_WIDTH = 120;
 const GRID_PADDING = 16;
@@ -29,14 +30,28 @@ export default function AudiobookAuthorScreen() {
     libraryId?: string;
     bookId?: string;
   }>();
-  // Opened from a book with no library (a downloaded one): the book's own.
-  const fromBook = useAudiobook(routeLibraryId ? undefined : bookId);
-  const libraryId = routeLibraryId ?? fromBook.libraryId ?? undefined;
+  // Opened from a book with no library (a downloaded one): the library it
+  // was downloaded from, else the book's own, read from the server.
+  const storedLibraryId =
+    !routeLibraryId && bookId
+      ? getDownloadedBook(bookId)?.libraryId
+      : undefined;
+  const fromBook = useAudiobook(
+    routeLibraryId || storedLibraryId ? undefined : bookId,
+  );
+  const libraryId =
+    routeLibraryId ?? storedLibraryId ?? fromBook.libraryId ?? undefined;
+  // A book read without a library found in it fails to show its author's.
+  const libraryFailed =
+    !libraryId && (fromBook.isError || (!!bookId && fromBook.isSuccess));
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
-  const { books, isLoading, isError } = useAudiobookLibrary(libraryId);
+  const library = useAudiobookLibrary(libraryId);
+  const { books } = library;
+  const isLoading = library.isLoading || (!libraryId && fromBook.isLoading);
+  const isError = library.isError || libraryFailed;
   const shown = useMemo(
     () =>
       author
