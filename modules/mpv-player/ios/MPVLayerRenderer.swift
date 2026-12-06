@@ -17,6 +17,8 @@ protocol MPVLayerRendererDelegate: AnyObject {
     /// Fired only for a genuine end-of-file (MPV_END_FILE_REASON_EOF) — never
     /// for stop/quit during teardown, which would emit spurious end events.
     func rendererDidReachEnd(_ renderer: MPVLayerRenderer)
+    /// mpv gave up on the file of the load `loadGeneration` names (see `MpvLoadFailure`).
+    func renderer(_ renderer: MPVLayerRenderer, didFailToLoad message: String, loadGeneration: UInt)
 }
 
 /// MPV player using vo_avfoundation for video output.
@@ -1126,15 +1128,33 @@ final class MPVLayerRenderer {
                 }
             }
         case MPV_EVENT_END_FILE:
-            // Only a real EOF counts as "playback ended". The other reasons
-            // (stop, quit, error, redirect) fire during teardown and stream
-            // replacement, where an end event would incorrectly trigger the
-            // native player's auto-advance/auto-close.
-            if let endFile = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee,
-               endFile.reason == MPV_END_FILE_REASON_EOF {
+            guard let endFile = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee else { break }
+            // Only a real EOF counts as "playback ended". Stop, quit and
+            // redirect fire during teardown and stream replacement, where an
+            // end event would incorrectly trigger the native player's
+            // auto-advance/auto-close.
+            if endFile.reason == MPV_END_FILE_REASON_EOF {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.delegate?.rendererDidReachEnd(self)
+                }
+            } else if MpvLoadFailure.isFailure(
+                endedWithError: endFile.reason == MPV_END_FILE_REASON_ERROR,
+                activeGeneration: activeLoadGeneration,
+                latestGeneration: latestLoadGeneration
+            ) {
+                // A file mpv could not open (401, 404, server gone) otherwise
+                // left the spinner up with no error.
+                Logger.shared.log(
+                    "mpv dropped the file it was loading: \(String(cString: mpv_error_string(endFile.error)))",
+                    type: "Error"
+                )
+                let generation = activeLoadGeneration
+                isLoading = false
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.delegate?.renderer(self, didChangeLoading: false)
+                    self.delegate?.renderer(self, didFailToLoad: MpvLoadFailure.message, loadGeneration: generation)
                 }
             }
 

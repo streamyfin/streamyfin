@@ -18,30 +18,54 @@ internal class MpvLoadGenerations {
     // Loads whose file mpv has not started yet, oldest first: entry id (null
     // when it could not be read) to generation.
     private val pending = ArrayDeque<Pair<Long?, Long>>()
-    // The entry mpv last started, for a start that beats load() to recording its entry.
-    private var startedEntryId: Long? = null
     @Volatile private var requested = 0L
+    // The load() between begin() and queue() on the main thread; 0 for none.
+    private var underWay = 0L
     @Volatile private var active = 0L
+    // The generation whose file mpv started and has not dropped since; 0 for none.
+    private var started = 0L
 
     /** Main thread, as load() starts. */
-    fun begin(): Long = synchronized(lock) { ++requested }
+    fun begin(): Long = synchronized(lock) { (++requested).also { underWay = it } }
 
     /** Main thread, once loadfile has made the playlist entry of [generation]. */
     fun queue(generation: Long, entryId: Long?) {
         synchronized(lock) {
+            underWay = 0L
+            // Its file already started, before this call (onStartFile).
+            if (generation == active) return@synchronized
             pending.addLast(entryId to generation)
-            if (entryId != null && entryId == startedEntryId) activateAt(pending.lastIndex)
         }
     }
 
     /**
      * Event thread, at MPV_EVENT_START_FILE, with the entry mpv is playing:
-     * null once a newer load has taken it out of the playlist. Returns whether
-     * a load became current.
+     * null once mpv no longer plays the file that started, because a newer
+     * load took it out of the playlist or because mpv already dropped it. A
+     * 401 is answered in a few ms, before the event thread reads the playlist.
+     * Returns whether a load became current.
      */
     fun onStartFile(entryId: Long?): Boolean = synchronized(lock) {
-        startedEntryId = entryId
-        if (entryId == null) return@synchronized false
+        // No load waiting: no other file was due to start, so this is the file
+        // of the load() still on its way to queue(). Made current now, so that
+        // the idle of a drop that also beats queue() is reported.
+        if (pending.isEmpty() && underWay != 0L) {
+            active = underWay
+            started = underWay
+            return@synchronized true
+        }
+        if (entryId == null) {
+            // With the latest load the only one waiting, no other file can have
+            // started: the dropped file was its own, and onIdle reports it.
+            // A newer load waiting, or begun, means it replaced that file. With
+            // an older load still waiting, the start may be that load's file,
+            // replaced: not a drop either, so a fast failure right after a load
+            // whose file never started still spins (libmpv 1.0 tells them apart
+            // by nothing).
+            if (pending.size != 1 || pending.first().second != requested) return@synchronized false
+            activateAt(0)
+            return@synchronized true
+        }
         // A load whose entry id could not be read falls back to order, so it
         // still becomes current instead of holding every position back.
         val index = pending.indexOfFirst { it.first == entryId }.takeIf { it >= 0 }
@@ -53,16 +77,37 @@ internal class MpvLoadGenerations {
 
     private fun activateAt(index: Int) {
         active = pending[index].second
+        started = active
         // The loads queued before it were replaced before mpv got to their file.
         repeat(index + 1) { pending.removeFirst() }
+    }
+
+    /**
+     * Event thread, at MPV_EVENT_IDLE: the latest load's generation when mpv
+     * dropped its file, once, else null.
+     *
+     * mpv goes idle only when nothing is left to play. With keep-open=always
+     * the end of a file pauses instead, and the idle of the stop load() sends
+     * comes before the new file starts. So mpv going idle once the latest
+     * load's file started means it gave that file up: it could not open it,
+     * or found nothing to play in it. libmpv 1.0 passes no END_FILE reason,
+     * and libmpv 1.1 sends END_FILE elsewhere: the idle shows a failed load
+     * under both. mpv marks MPV_EVENT_IDLE deprecated but still sends it to
+     * every client in 0.41 and 0.42; check it again on an mpv upgrade.
+     */
+    fun onIdle(): Long? = synchronized(lock) {
+        val dropped = started.takeIf { it != 0L && it == requested }
+        started = 0L
+        dropped
     }
 
     /** Teardown: nothing is current until the next load's file starts. */
     fun reset() {
         synchronized(lock) {
             pending.clear()
-            startedEntryId = null
+            underWay = 0L
             active = 0
+            started = 0L
         }
     }
 

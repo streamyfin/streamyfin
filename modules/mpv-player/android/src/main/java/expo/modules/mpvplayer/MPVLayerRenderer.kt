@@ -56,7 +56,10 @@ class MPVLayerRenderer(
     
     companion object {
         private const val TAG = "MPVLayerRenderer"
-        
+
+        // Shown under the player's own "Playback error" title, like ExoPlayer's messages.
+        internal const val LOAD_FAILED_ERROR = "mpv could not load the media"
+
         // Property observation format types
         const val MPV_FORMAT_NONE = 0
         const val MPV_FORMAT_STRING = 1
@@ -66,7 +69,7 @@ class MPVLayerRenderer(
         const val MPV_FORMAT_DOUBLE = 5
         const val MPV_FORMAT_NODE = 6
 
-        // One worker for every renderer: only one player is alive at a time,
+        // One worker for every renderer: only one player renders at a time,
         // and a daemon thread never keeps the process from exiting.
         private val surfaceSizeExecutor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "mpv-surface-size").apply { isDaemon = true }
@@ -114,11 +117,10 @@ class MPVLayerRenderer(
     @Volatile private var activeOwnershipToken: Any? = null
 
     // This renderer's own mpv handle. Per-instance (not singleton) — each
-    // player screen gets a fresh mpv handle and drops the reference on stop.
-    // We intentionally do NOT call a destroy() equivalent: libmpv 1.0's
-    // nativeDestroy has an internal use-after-free we can't fix from Kotlin,
-    // so we mirror Findroid and let the JVM GC + native finalization path
-    // reclaim resources. Only one player is alive at a time in this app.
+    // player screen gets a fresh mpv handle, which stop() hands to the
+    // teardown thread to stop and destroy (tearDownMpv). Only one player
+    // renders at a time; the next one can start while the last handle is
+    // still being destroyed on its own thread.
     @Volatile private var mpv: MPVLib? = null
 
     /** Retained across mpv re-creation; see setMute. */
@@ -243,7 +245,7 @@ class MPVLayerRenderer(
     ) {
         try {
             // Per-instance handle — see class-level comment. Each player gets
-            // its own mpv; we drop the reference in stop().
+            // its own mpv; stop() destroys it.
             val mpv = MPVLib.create(context)
             this.mpv = mpv
             mpv.addObserver(this)
@@ -451,45 +453,20 @@ class MPVLayerRenderer(
         // decoder — synchronous JNI work that can block for hundreds of ms
         // on TV hardware. Running it on the main thread produced a visible
         // delay/stutter between pressing "exit" and the confirm alert
-        // appearing. The local `m` keeps the MPVLib instance alive for the
-        // lifetime of this thread even though we've already nulled `mpv`.
+        // appearing. The thread owns `m` from here: `mpv` is already null, so
+        // nothing on the main thread reaches the handle it destroys.
         Thread {
-            // Drop force-window BEFORE issuing stop. With keep-open=always +
-            // force-window=yes, mpv tears down the decoder at stop time but
-            // tries to keep the VO alive — which fires an internal
-            // video-reconfig. On libmpv 1.0's gpu-next/android backend that
-            // reconfig path crashes with "Missing surface pointer" because we
-            // detach the Surface below before mpv's worker reaches the
-            // reconfig step (command() is async). Setting force-window=no
-            // first makes mpv tear VO down cleanly instead of attempting a
-            // doomed re-init, eliminating the fatal VO error and the
-            // "playback won't restart" aftermath.
-            try {
-                m.setOptionString("force-window", "no")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error clearing force-window: ${e.message}")
-            }
-            try {
-                // Stop playback — flushes demuxer queue and signals MediaCodec
-                // to release its hardware decoders. This is the bulk of what
-                // we can reclaim without calling destroy().
-                m.command(arrayOf("stop"))
-            } catch (e: Exception) {
-                Log.e(TAG, "Error stopping mpv playback: ${e.message}")
-            }
-            try {
-                m.removeObserver(this)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error removing mpv observer: ${e.message}")
-            }
-            try {
-                m.detachSurface()
-            } catch (e: Exception) {
-                Log.e(TAG, "Error detaching mpv surface: ${e.message}")
-            } finally {
-                sink?.release()
-                activeToken?.let(MpvOwnership::release)
-            }
+            val startedAt = System.nanoTime()
+            tearDownMpv(
+                handle = m,
+                observer = this,
+                release = {
+                    sink?.release()
+                    activeToken?.let(MpvOwnership::release)
+                },
+                logError = { Log.e(TAG, it) },
+            )
+            Log.i(TAG, "mpv torn down and destroyed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
         }.also { it.isDaemon = true }.start()
     }
     
@@ -774,7 +751,8 @@ class MPVLayerRenderer(
     }
 
     /**
-     * The playlist entry mpv is playing, or null once a newer load took it out of the playlist.
+     * The playlist entry mpv is playing, or null once a newer load took it out of the playlist
+     * or mpv already dropped the file (see MpvLoadGenerations.onStartFile).
      *
      * Read when the start event is handled, because this binding passes no event data. If the
      * event thread is held up until mpv has already started a replacement, the read names the
@@ -1474,6 +1452,20 @@ class MPVLayerRenderer(
                 val eof = mpv?.getPropertyBoolean("eof-reached") ?: false
                 if (eof) {
                     notifyPlaybackEnd()
+                }
+            }
+            MPVLib.MPV_EVENT_IDLE -> {
+                // A failed load (401, 404, server gone) otherwise left the
+                // spinner up with no error; see MpvLoadGenerations.onIdle.
+                val generation = loadGenerations.onIdle() ?: return
+                if (!isRunning) return
+                Log.w(TAG, "mpv dropped the file it was loading")
+                mainHandler.post {
+                    // On the main thread, so a load() landing in between keeps its own loading state.
+                    if (!isRunning || !loadGenerations.isLatest(generation)) return@post
+                    _isLoading = false
+                    delegate?.onLoadingChanged(false)
+                    delegate?.onError(LOAD_FAILED_ERROR)
                 }
             }
             MPVLib.MPV_EVENT_SHUTDOWN -> {
