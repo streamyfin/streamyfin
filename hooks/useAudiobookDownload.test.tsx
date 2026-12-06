@@ -11,8 +11,9 @@ jest.mock("@/providers/AudioStorage", () => {
   const { EventEmitter } = jest.requireActual("eventemitter3");
   return { audioStorageEvents: new EventEmitter() };
 });
+const mockStatus = { current: "none" };
 jest.mock("@/utils/audiobooks/downloads", () => ({
-  bookDownloadStatus: () => "none",
+  bookDownloadStatus: () => mockStatus.current,
   bookDownloadProgress: () => 0,
   deleteBookDownload: jest.fn(),
   downloadBook: jest.fn(async () => ({ unavailable: 0 })),
@@ -48,3 +49,53 @@ test.each([
     expect(result.current.canDownload).toBe(offered);
   },
 );
+
+describe("starting a download", () => {
+  beforeEach(() => {
+    mockStatus.current = "none";
+    getDefaultStore().set(apiAtom, makeApi());
+    getDefaultStore().set(userAtom, {
+      Id: "user",
+      Policy: { EnableContentDownloading: true },
+    } as UserDto);
+  });
+
+  // Reported on #2532 by CodeRabbit: a book partly down read "partial" while
+  // its download started, and a second tap started it again.
+  test("a book partly down reads downloading while it starts", async () => {
+    mockStatus.current = "partial";
+    let finish = () => {};
+    (downloadBook as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ started: 1, unavailable: 0, failed: 0 });
+        }),
+    );
+    const { result } = await renderHook(() => useAudiobookDownload(book));
+
+    let started: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      started = result.current.download();
+    });
+    expect(result.current.status).toBe("downloading");
+    await act(async () => {
+      finish();
+      await started;
+    });
+    expect(result.current.status).toBe("partial");
+  });
+
+  // Reported on #2532 by CodeRabbit: a start that failed returned nothing,
+  // and the page said nothing.
+  test("a start that fails tells it failed", async () => {
+    (downloadBook as jest.Mock).mockRejectedValueOnce(new Error("storage"));
+    const { result } = await renderHook(() => useAudiobookDownload(book));
+
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.download();
+    });
+
+    expect(outcome).toEqual({ started: 0, unavailable: 0, failed: 1 });
+  });
+});

@@ -4,6 +4,7 @@ import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { bookFromParts } from "@/utils/audiobooks/books";
 import {
+  bookDownloadError,
   bookDownloadProgress,
   cancelBookDownload,
   deleteBookDownload,
@@ -17,6 +18,8 @@ const mockFiles = {
   downloading: new Set<string>(),
   /** Parts the server only streams by transcoding. */
   transcoded: new Set<string>(),
+  /** Parts the server gives no answer for. */
+  unanswered: new Set<string>(),
   /** What happens while a part's stream is asked for. */
   onStream: null as ((id: string) => void | Promise<void>) | null,
 };
@@ -39,6 +42,7 @@ jest.mock("@/providers/AudioStorage", () => ({
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async (_api: unknown, _user: string, itemId: string) => {
     await mockFiles.onStream?.(itemId);
+    if (mockFiles.unanswered.has(itemId)) return null;
     return {
       url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
       sessionId: null,
@@ -66,6 +70,7 @@ beforeEach(() => {
   mockFiles.permanent.clear();
   mockFiles.downloading.clear();
   mockFiles.transcoded.clear();
+  mockFiles.unanswered.clear();
   mockFiles.onStream = null;
   api.mock.reset();
   api.mock.resetHistory();
@@ -257,8 +262,37 @@ describe("a book stopped while its download starts", () => {
     ]);
 
     expect(asked).toEqual(["p1", "p2"]);
-    expect(first).toEqual({ started: 2, unavailable: 0 });
+    expect(first).toEqual({ started: 2, unavailable: 0, failed: 0 });
     expect(second).toEqual(first);
     expect(getDownloadedBook(book.id)?.book.id).toBe(book.id);
+  });
+});
+
+// Reported on #2532 by CodeRabbit: a part the server did not answer for was
+// said to need transcoding, and a start that failed said nothing.
+describe("what a download start tells", () => {
+  const book = bookFromParts([part("p1"), part("p2"), part("p3")]);
+
+  test("a part with no answer failed; one only transcoded is unavailable", async () => {
+    mockFiles.unanswered.add("p2");
+    mockFiles.transcoded.add("p3");
+
+    const result = await downloadBook(api, "user", book);
+
+    expect(result).toEqual({ started: 1, unavailable: 1, failed: 1 });
+  });
+
+  test.each([
+    [
+      { started: 1, unavailable: 1, failed: 1 },
+      "home.downloads.toasts.download_failed",
+    ],
+    [
+      { started: 1, unavailable: 1, failed: 0 },
+      "audiobooks.download_unavailable",
+    ],
+    [{ started: 2, unavailable: 0, failed: 0 }, null],
+  ])("%j says %s", (result, key) => {
+    expect(bookDownloadError(result)).toBe(key);
   });
 });

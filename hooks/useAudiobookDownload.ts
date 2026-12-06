@@ -74,9 +74,9 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
     try {
       return await downloadBook(api, user.Id, book);
     } catch (error) {
-      // The button stops spinning and nothing is stored when this fails.
+      // The button stops spinning, and the page says the start failed.
       logAndCaptureError("Starting an audiobook download failed", error);
-      return null;
+      return { started: 0, unavailable: 0, failed: 1 };
     } finally {
       setIsStarting(false);
       setRevision((value) => value + 1);
@@ -91,7 +91,8 @@ export const useAudiobookDownload = (book: Audiobook | null | undefined) => {
   }, [book]);
 
   return {
-    status: isStarting && status === "none" ? "downloading" : status,
+    // A start under way reads as one, or a second tap would start it again.
+    status: isStarting ? "downloading" : status,
     canDownload,
     progress,
     download,

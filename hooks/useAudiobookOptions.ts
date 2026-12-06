@@ -8,6 +8,7 @@ import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import {
+  bookDownloadError,
   bookDownloadStatus,
   cancelBookDownload,
   deleteBookDownload,
@@ -96,10 +97,9 @@ export const useAudiobookOptions = (libraryId?: string) => {
           label: t("audiobooks.download"),
           run: () => {
             downloadBook(api, user.Id!, book)
-              .then(({ unavailable }) => {
-                if (unavailable > 0) {
-                  toast.error(t("audiobooks.download_unavailable"));
-                }
+              .then((result) => {
+                const error = bookDownloadError(result);
+                if (error) toast.error(t(error));
               })
               .catch((error) =>
                 logAndCaptureError(

@@ -33,6 +33,7 @@ import {
   chapterDisplayTitle,
   chapterIndexAt,
 } from "@/utils/audiobooks/books";
+import { bookDownloadError } from "@/utils/audiobooks/downloads";
 import {
   formatBookLength,
   formatClock,
@@ -116,9 +117,8 @@ export default function AudiobookScreen() {
     }
     if (download.status === "downloading") return;
     download.download().then((result) => {
-      if (result && result.unavailable > 0) {
-        toast.error(t("audiobooks.download_unavailable"));
-      }
+      const error = result && bookDownloadError(result);
+      if (error) toast.error(t(error));
     });
   }, [book, download, t]);
 

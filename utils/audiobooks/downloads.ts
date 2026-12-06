@@ -104,7 +104,18 @@ export interface BookDownloadResult {
   started: number;
   /** Parts the server would only transcode: a live transcode is no file. */
   unavailable: number;
+  /** Parts the server gave no stream for: a later try may get them. */
+  failed: number;
 }
+
+/** The translation key a download start's result is told with, if any. */
+export const bookDownloadError = (
+  result: BookDownloadResult,
+): string | null => {
+  if (result.failed > 0) return "home.downloads.toasts.download_failed";
+  if (result.unavailable > 0) return "audiobooks.download_unavailable";
+  return null;
+};
 
 /** Downloads every part of the book not on the device yet, and lists it. */
 export const downloadBook = (
@@ -117,7 +128,7 @@ export const downloadBook = (
   const running = startingBooks.get(book.id);
   if (running && !running.stopped) return running.done;
   const start: BookStart = {
-    done: Promise.resolve({ started: 0, unavailable: 0 }),
+    done: Promise.resolve({ started: 0, unavailable: 0, failed: 0 }),
     stopped: false,
   };
   start.done = startBook(api, userId, book, start).finally(() => {
@@ -135,10 +146,11 @@ const startBook = async (
 ): Promise<BookDownloadResult> => {
   let started = 0;
   let unavailable = 0;
+  let failed = 0;
   // The copy kept for offline needs the chapters a list leaves out. Without
   // an answer the files still come down, the book with what it has.
   const detailed = await withBookDetail(api, userId, book).catch(() => book);
-  if (start.stopped) return { started, unavailable };
+  if (start.stopped) return { started, unavailable, failed };
   registerDownloadedBook(detailed);
   for (const part of book.parts) {
     if (!part.Id) continue;
@@ -148,7 +160,11 @@ const startBook = async (
     const stream = await getAudioStreamUrl(api, userId, part.Id);
     // Cancelled or deleted while the part was asked for: none starts.
     if (start.stopped) break;
-    if (!stream?.url || stream.isTranscoding) {
+    if (!stream?.url) {
+      failed += 1;
+      continue;
+    }
+    if (stream.isTranscoding) {
       unavailable += 1;
       continue;
     }
@@ -171,7 +187,7 @@ const startBook = async (
   if (startingBooks.get(book.id) === start && nothingOfBookLeft(book)) {
     unregisterDownloadedBook(book.id);
   }
-  return { started, unavailable };
+  return { started, unavailable, failed };
 };
 
 export const cancelBookDownload = (book: Audiobook) => {
