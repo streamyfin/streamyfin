@@ -7,6 +7,7 @@ import i18next from "i18next";
 import type { NativePlayerStrings } from "@/modules/mpv-player";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
+import { stubReactNative } from "@/test-utils/reactNative";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { buildNativePlayerConfig } from "./buildNativePlayerConfig";
@@ -716,5 +717,17 @@ describe("the native player's audio only mode", () => {
     expect(await audioOnly(undefined)).toBe(true);
     expect(await audioOnly(true)).toBe(true);
     expect(await audioOnly(false)).toBe(false);
+  });
+
+  // The setting's row shows on phones only, so on TV its default (on) would
+  // suspend the video whenever the surface goes, with no way to turn it off.
+  test("is never asked for on TV, where the setting has no row", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    try {
+      expect(await audioOnly(undefined)).toBe(false);
+      expect(await audioOnly(true)).toBe(false);
+    } finally {
+      stubReactNative();
+    }
   });
 });

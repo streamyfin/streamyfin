@@ -893,6 +893,19 @@ describe("direct player stop report", () => {
     });
   });
 
+  // The setting's row shows on phones only, so on TV its default (on) would
+  // suspend the video whenever the surface goes, with no way to turn it off.
+  test("never asks for audio only on TV, where the setting has no row", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    try {
+      await openPlayer();
+    } finally {
+      stubReactNative();
+    }
+
+    expect(mockPlayerProps?.source?.audioOnlyWhenHidden).toBe(false);
+  });
+
   test("reports 0 for an item that starts at the beginning", async () => {
     mockParams.playbackPosition = "0";
     try {

@@ -674,7 +674,10 @@ export async function buildNativePlayerConfig(params: {
         settings.matchRefreshRate === true
           ? (videoStream?.RealFrameRate ?? undefined)
           : undefined,
-      audioOnlyWhenHidden: settings.audioOnlyWhenScreenOff !== false,
+      // The setting's row shows on phones only: on TV its default would apply
+      // with no way to turn it off.
+      audioOnlyWhenHidden:
+        !Platform.isTV && settings.audioOnlyWhenScreenOff !== false,
     },
     // Same source of truth as the device profile above: the engine the
     // chrome must decode with. Ignored by iOS's mpv-only chrome.

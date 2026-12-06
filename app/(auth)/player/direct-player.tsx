@@ -1120,7 +1120,10 @@ export default function DirectPlayerPage() {
       },
       // Pass VO driver setting (Android only)
       voDriver: settings.mpvVoDriver,
-      audioOnlyWhenHidden: settings.audioOnlyWhenScreenOff !== false,
+      // The setting's row shows on phones only: on TV its default would apply
+      // with no way to turn it off.
+      audioOnlyWhenHidden:
+        !Platform.isTV && settings.audioOnlyWhenScreenOff !== false,
     };
 
     // Add external subtitles only for online playback
