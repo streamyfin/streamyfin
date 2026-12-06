@@ -42,7 +42,8 @@ enum VideoToolboxRecoveryTests {
         precondition(recovery.retryMode(requested: hardware, active: software, at: 30) == nil,
                      "An old wake must not trigger recovery on an unrelated fallback")
         recovery.wake(.foreground, at: 30)
-        recovery.cancelWake()
+        // The app cancels with the foreground context from willResignActive.
+        recovery.cancelWake(.foreground)
         precondition(recovery.retryMode(requested: hardware, active: software, at: 30) == nil,
                      "Leaving the foreground cancels the pending wake")
 
@@ -64,8 +65,11 @@ enum VideoToolboxRecoveryTests {
         recovery.displayResetStarted(at: 71)
         precondition(recovery.retryMode(requested: hardware, active: software, at: 71) == nil,
                      "The display layer reset already handled this PiP wake")
-        recovery.wake(.foreground, at: 72)
-        precondition(recovery.retryMode(requested: hardware, active: software, at: 72) != nil,
+        recovery.wake(.pictureInPicture, at: 72)
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 72) == nil,
+                     "The display layer reset counts as the PiP attempt")
+        recovery.wake(.foreground, at: 73)
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 73) != nil,
                      "A failed display recovery in PiP still allows a foreground retry")
 
         recovery.observe(active: hardware)
@@ -82,6 +86,20 @@ enum VideoToolboxRecoveryTests {
         recovery.playbackPauseChanged(false, at: 130)
         precondition(recovery.retryMode(requested: hardware, active: software, at: 131) == nil,
                      "Hidden PiP must not keep an old recovery armed")
+
+        recovery.observe(active: hardware)
+        recovery.wake(.pictureInPicture, at: 140)
+        recovery.displayResetStarted(at: 150)
+        recovery.wake(.pictureInPicture, at: 151)
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 151) != nil,
+                     "A display reset after the wake window does not count as the PiP attempt")
+
+        recovery.observe(active: hardware)
+        recovery.wake(.pictureInPicture, at: 160, paused: true)
+        recovery.displayResetStarted(at: 200)
+        recovery.wake(.pictureInPicture, at: 201)
+        precondition(recovery.retryMode(requested: hardware, active: software, at: 201) == nil,
+                     "A display reset while a paused wake waits counts as the PiP attempt")
 
         print("VideoToolboxRecoveryTests passed")
     }

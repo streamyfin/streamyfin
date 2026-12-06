@@ -28,8 +28,8 @@ struct VideoToolboxRecovery {
         pendingWake = (context, paused ? nil : now + Self.fallbackWindow)
     }
 
-    mutating func cancelWake(_ context: Wake? = nil) {
-        if context == nil || pendingWake?.context == context {
+    mutating func cancelWake(_ context: Wake) {
+        if pendingWake?.context == context {
             pendingWake = nil
         }
     }
