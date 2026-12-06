@@ -511,7 +511,8 @@ export type NativePlayerEvents = {
    */
   onCastHandOffRequested: (payload: {
     positionSec: number;
-    itemId?: string;
+    /** Left out when the player knows none, which Android sent as null before. */
+    itemId?: string | null;
     wasPlaying?: boolean;
   }) => void;
 };

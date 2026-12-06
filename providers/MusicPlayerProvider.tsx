@@ -51,7 +51,7 @@ import {
   setMusicNormalizationTrack,
 } from "@/services/MusicNormalization";
 import { settingsAtom } from "@/utils/atoms/settings";
-import { queueWindow } from "@/utils/cast/jellyfinReceiver";
+import { queueWindow, receiverItemId } from "@/utils/cast/jellyfinReceiver";
 import { isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { markSwitchCarried, switchBackInFlight } from "@/utils/cast/switchBack";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
@@ -1364,10 +1364,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     view: MusicCastRemoteView;
     until: number;
   } | null>(null);
-  // Played there, the queue is the next TV's: a later Change from it carries what it plays, not this.
+  // Played there, the queue is the next TV's: a later Change from it carries what it plays, not this. Another item
+  // playing there (another phone's cast) is not the track carried.
   useEffect(() => {
     const subscription = onCastMediaStatusChanged((status) => {
-      if (status?.playerState === CastMediaPlayerState.PLAYING)
+      if (
+        status?.playerState === CastMediaPlayerState.PLAYING &&
+        receiverItemId(status) === loadingCarryRef.current?.view.currentTrack.Id
+      )
         loadingCarryRef.current = null;
     });
     return () => subscription.remove();
@@ -1598,7 +1602,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         view: carry,
         until: Date.now() + SWITCH_LOAD_WINDOW_MS,
       };
-      markSwitchCarried();
+      markSwitchCarried(carry.currentTrack.Id);
       // No press asked for the receiver's controls: the user stays on the sheet or the player.
       void castOnReceiver(carry.queue, carry.queueIndex, {
         startSeconds: carry.progress,

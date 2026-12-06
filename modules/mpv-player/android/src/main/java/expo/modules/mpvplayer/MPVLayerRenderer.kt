@@ -5,6 +5,7 @@ import android.content.res.AssetManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import android.view.Surface
@@ -86,6 +87,11 @@ class MPVLayerRenderer(
         // and each track switch costs a seek: only a real lock or background
         // gets there.
         const val AUDIO_ONLY_DELAY_MS = 3_000L
+
+        // One writer for the CA file, off the main thread; see start().
+        private val caFileExecutor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "mpv-ca-file").apply { isDaemon = true }
+        }
     }
 
     private fun isTvDevice(): Boolean {
@@ -128,12 +134,14 @@ class MPVLayerRenderer(
     @Volatile private var pendingOwnershipToken: Any? = null
     @Volatile private var activeOwnershipToken: Any? = null
 
-    // This renderer's own mpv handle. Per-instance (not singleton) — each
+    // This renderer's own mpv handle. Per-instance (not singleton): each
     // player screen gets a fresh mpv handle and drops the reference on stop.
     // We intentionally do NOT call a destroy() equivalent: libmpv 1.0's
-    // nativeDestroy has an internal use-after-free we can't fix from Kotlin,
-    // so we mirror Findroid and let the JVM GC + native finalization path
-    // reclaim resources. Only one player is alive at a time in this app.
+    // nativeDestroy had an internal use-after-free we can't fix from Kotlin,
+    // and 1.1.0 only made destroy() idempotent. The native side keeps a global
+    // reference to the handle until destroy(), so it is never collected and
+    // stays allocated until the process exits. Only one player is alive at a
+    // time in this app.
     @Volatile private var mpv: MPVLib? = null
 
     /** Retained across mpv re-creation; see setMute. */
@@ -173,6 +181,12 @@ class MPVLayerRenderer(
     @Volatile private var activeSeekReportRequestId: Long? = null
     // Which file the position values belong to; see MpvLoadGenerations.
     private val loadGenerations = MpvLoadGenerations()
+    // A play or pause asked for before the first load; see MpvStartupPause.
+    private val startupPause = MpvStartupPause()
+
+    /** Whether the last play or pause sent to mpv was a pause; [isPausedState] follows mpv's events, later. */
+    val lastRequestPaused: Boolean
+        get() = startupPause.lastRequestPaused == true
     // Event thread: position updates dropped while a load waited for its file.
     private var skippedReplacedFileUpdates = 0
     // libmpv can announce one EOF through both the property and END_FILE.
@@ -227,6 +241,7 @@ class MPVLayerRenderer(
         onStarted: () -> Unit,
     ) {
         if (isRunning || pendingOwnershipToken != null) return
+        startupPause.started()
         val mpvOwner = when (owner) {
             PlayerEngine.Owner.EMBEDDED_VIEW -> MpvOwnership.Owner.EMBEDDED_VIEW
             PlayerEngine.Owner.NATIVE_SESSION -> MpvOwnership.Owner.NATIVE_SESSION
@@ -235,25 +250,37 @@ class MPVLayerRenderer(
         pendingOwnershipToken = ownershipToken
 
         MpvOwnership.claim(mpvOwner, ownershipToken) {
-            val startAction = Runnable {
-                if (pendingOwnershipToken !== ownershipToken) {
-                    MpvOwnership.release(ownershipToken)
-                    return@Runnable
+            // Reading the CA store parses every certificate, so it runs off
+            // the main thread, and before mpv exists: no https open beats it.
+            caFileExecutor.execute {
+                MpvTrustAnchors.exportThen({
+                    val startedAt = SystemClock.elapsedRealtime()
+                    MpvTrustAnchors.write(
+                        context.noBackupFilesDir,
+                        MpvTrustAnchors::androidCertificates,
+                    ) { Log.w(TAG, it) }.also { file ->
+                        val state = if (file != null) "ready" else "missing"
+                        Log.i(TAG, "CA file for mpv $state in ${SystemClock.elapsedRealtime() - startedAt} ms")
+                    }
+                }, { Log.w(TAG, it) }) { caFile ->
+                    val startAction = Runnable {
+                        if (pendingOwnershipToken !== ownershipToken) {
+                            MpvOwnership.release(ownershipToken)
+                            return@Runnable
+                        }
+                        pendingOwnershipToken = null
+                        activeOwnershipToken = ownershipToken
+                        startOwned(mpvOwner, caFile?.path, onStarted)
+                    }
+                    mainHandler.post(startAction)
                 }
-                pendingOwnershipToken = null
-                activeOwnershipToken = ownershipToken
-                startOwned(mpvOwner, onStarted)
-            }
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                startAction.run()
-            } else {
-                mainHandler.post(startAction)
             }
         }
     }
 
     private fun startOwned(
         owner: MpvOwnership.Owner,
+        caFile: String?,
         onStarted: () -> Unit,
     ) {
         try {
@@ -288,6 +315,8 @@ class MPVLayerRenderer(
 
             mpv?.setOptionString("config", "yes")
             mpv?.setOptionString("config-dir", mpvDir.path)
+
+            applyMpvTlsOptions(caFile, mpv::setOptionString) { Log.w(TAG, it) }
             
             // Configure mpv options before initialization (based on Findroid)
             mpv?.setOptionString("vo", voDriver)
@@ -426,6 +455,7 @@ class MPVLayerRenderer(
         invalidateSeekReports()
         mainHandler.removeCallbacks(enterAudioOnlyRunnable)
         videoTrack.endForNextFile(null)
+        startupPause.clear()
         // Released by the teardown below, once mpv no longer renders into it.
         val sink = offscreenSink
         offscreenSink = null
@@ -860,6 +890,13 @@ class MPVLayerRenderer(
             if (entryId == null) Log.w(TAG, "No playlist entry id after loadfile; its start is matched by order")
             loadGenerations.queue(generation, entryId)
         }
+
+        // The caller autoplays right after this returns, in the same turn; at the front of the
+        // queue, the held call runs next, before any newer call queued meanwhile.
+        startupPause.loaded(mainHandler::postAtFrontOfQueue) { paused ->
+            Log.i(TAG, "Applying the ${if (paused) "pause" else "play"} asked for before the first load")
+            mpv?.setPropertyBoolean("pause", paused)
+        }
     }
 
     /**
@@ -931,11 +968,20 @@ class MPVLayerRenderer(
     // MARK: - Playback Controls
     
     override fun play() {
+        if (holdBeforeFirstLoad(paused = false)) return
         mpv?.setPropertyBoolean("pause", false)
     }
     
     override fun pause() {
+        if (holdBeforeFirstLoad(paused = true)) return
         mpv?.setPropertyBoolean("pause", true)
+    }
+
+    // Until the first load there is no file for the call to act on; see MpvStartupPause.
+    private fun holdBeforeFirstLoad(paused: Boolean): Boolean {
+        if (!startupPause.hold(paused)) return false
+        Log.i(TAG, "${if (paused) "Pause" else "Play"} asked for before the first load: held")
+        return true
     }
     
     override fun togglePause() {
@@ -1565,7 +1611,7 @@ class MPVLayerRenderer(
                 }
             }
             MPVLib.MPV_EVENT_END_FILE -> {
-                Log.i(TAG, "Playback ended (MPV_EVENT_END_FILE)")
+                Log.i(TAG, "File ended, stopped or failed (MPV_EVENT_END_FILE)")
                 val eof = mpv?.getPropertyBoolean("eof-reached") ?: false
                 if (eof) {
                     notifyPlaybackEnd()
