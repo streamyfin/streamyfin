@@ -61,7 +61,7 @@ Everything else is up to the scenario. Native modules only one feature uses, lik
 ```tsx
 import { fireEvent, screen } from "@testing-library/react-native";
 import { measureRenders } from "reassure";
-import HomePage from "@/app/(auth)/(tabs)/(more)/settings/home/page";
+import HomePage from "@/app/(auth)/(tabs)/(more)/settings/home/index";
 
 test("toggling a setting re-renders the home settings page", async () => {
   await measureRenders(<HomePage />, {

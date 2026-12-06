@@ -439,7 +439,7 @@ describe("the logs page", () => {
 
     await fireEvent.press(screen.getByTestId("setting-logs"));
 
-    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/viewer/page");
+    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/viewer");
   });
 });
 
@@ -508,7 +508,7 @@ describe("the integrations page", () => {
     "plugins/kefinTweaks/page.tsx",
   ])("takes the place of the Plugins screen %s", (screenFile) => {
     expect(existsSync(join(SETTINGS_SCREENS, screenFile))).toBe(false);
-    expect(existsSync(join(SETTINGS_SCREENS, "integrations/page.tsx"))).toBe(
+    expect(existsSync(join(SETTINGS_SCREENS, "integrations/index.tsx"))).toBe(
       true,
     );
   });

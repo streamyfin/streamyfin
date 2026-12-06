@@ -104,7 +104,7 @@ describe("tab routes", () => {
       ["/watchlists", "watchlists/index"],
       ["/sessions", "sessions/index"],
       ["/settings", "settings"],
-      ["/settings/logs/page", "settings/logs/page"],
+      ["/settings/logs", "settings/logs/index"],
       ["/companion-login", "companion-login"],
     ]) {
       expect(landing(pathname, IN("(home)"))).toEqual({
