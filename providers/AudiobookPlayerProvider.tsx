@@ -25,6 +25,7 @@ import {
   AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
   AUDIOBOOK_PART_END_MARGIN_SECONDS,
   AUDIOBOOK_PROGRESS_EVENT_INTERVAL_SECONDS,
+  AUDIOBOOK_SYNC_MAX_SENDS,
   DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
   DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
   DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
@@ -1788,22 +1789,34 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     );
     if (pending.length === 0) return;
     (async () => {
-      for (const entry of pending) {
-        try {
-          await getSessionApi(api).reportPlaybackStopped({
-            playbackStopInfo: {
-              ItemId: entry.pendingSyncItemId!,
-              PositionTicks: secondsToTicksExact(entry.partPosition),
-            },
-          });
-          // A save made while the request was out is newer: it stays, pending
-          // if it was, for the next time.
+      for (const first of pending) {
+        // A save made while a request was out is newer: it is sent in turn,
+        // still pending only if the book stayed in that part. Left pending
+        // online, it would go out at the next reconnection, over what another
+        // device played since.
+        let entry: typeof first | null = first;
+        for (
+          let sends = 0;
+          entry?.pendingSyncItemId && sends < AUDIOBOOK_SYNC_MAX_SENDS;
+          sends += 1
+        ) {
+          try {
+            await getSessionApi(api).reportPlaybackStopped({
+              playbackStopInfo: {
+                ItemId: entry.pendingSyncItemId,
+                PositionTicks: secondsToTicksExact(entry.partPosition),
+              },
+            });
+          } catch {
+            // Tried again the next time the server comes back.
+            break;
+          }
           const now = getLocalProgress(account, entry.bookId);
           if (now?.updatedAt === entry.updatedAt) {
             setLocalProgress(account, { ...now, pendingSyncItemId: null });
+            break;
           }
-        } catch {
-          // Tried again the next time the server comes back.
+          entry = now;
         }
       }
       invalidateBooks();

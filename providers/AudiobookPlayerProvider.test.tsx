@@ -718,11 +718,13 @@ describe("positions saved offline", () => {
     api.mock.onPost().reply(204);
   };
 
-  test("a save made while the sync is on its way is kept", async () => {
+  // Kept since D16; found reviewing it: left pending online, it went to the
+  // server at the next reconnection, over what another device had played.
+  test("a save made while the sync is on its way is kept, and told in turn", async () => {
     setLocalProgress("server:user", savedOffline);
     let answer = () => {};
     answerStops((stops) =>
-      stops.reply(
+      stops.replyOnce(
         () => new Promise((resolve) => (answer = () => resolve([204]))),
       ),
     );
@@ -736,8 +738,33 @@ describe("positions saved offline", () => {
     await act(async () => answer());
     await settle();
 
-    expect(reported(STOP_URL)).toEqual(["p1"]);
-    expect(saved()?.partPosition).toBe(900);
+    const told = (api.mock.history.post ?? [])
+      .filter((request) => request.url === STOP_URL)
+      .map((request) => JSON.parse(request.data));
+    expect(told).toEqual([
+      expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(300) }),
+      expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(900) }),
+    ]);
+    expect(saved()).toMatchObject({
+      partPosition: 900,
+      pendingSyncItemId: null,
+    });
+  });
+
+  test("saves that keep coming during the sync wait for the next one", async () => {
+    setLocalProgress("server:user", savedOffline);
+    let updatedAt = 1;
+    answerStops((stops) =>
+      stops.reply(() => {
+        updatedAt += 1;
+        setLocalProgress("server:user", { ...savedOffline, updatedAt });
+        return [204];
+      }),
+    );
+    await mount();
+
+    expect(reported(STOP_URL)).toEqual(["p1", "p1", "p1"]);
+    expect(saved()?.pendingSyncItemId).toBe("p1");
   });
 
   test("a sync that failed does not follow the book to another part", async () => {

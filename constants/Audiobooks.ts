@@ -75,6 +75,13 @@ export const AUDIOBOOK_PART_END_MARGIN_SECONDS = 5;
 export const AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS = 5_000;
 
 /**
+ * How many positions of one book a sync of the ones saved offline sends: the
+ * first, then those saved while it was on its way. What is left waits for
+ * the next sync.
+ */
+export const AUDIOBOOK_SYNC_MAX_SENDS = 3;
+
+/**
  * Library items asked for per request. A books library is read whole, since
  * its files have to be grouped into books before anything can be listed.
  */
