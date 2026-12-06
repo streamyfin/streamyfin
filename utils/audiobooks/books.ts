@@ -374,17 +374,18 @@ export const locateBookPosition = (
 ): { partIndex: number; partPosition: number } => {
   const durations = partDurations(book);
   if (durations.length === 0) return { partIndex: 0, partPosition: 0 };
-  let remaining = Math.max(bookPosition, 0);
-  for (let i = 0; i < durations.length; i++) {
-    if (remaining < durations[i] || i === durations.length - 1) {
-      return {
-        partIndex: i,
-        partPosition: Math.min(remaining, durations[i]),
-      };
-    }
-    remaining -= durations[i];
+  const offsets = partOffsets(book);
+  const position = Math.max(bookPosition, 0);
+  // Against the same running sums chapters start at: subtracting the lengths
+  // one by one drifts, and a part's first chapter landed on the part before.
+  let partIndex = 0;
+  while (partIndex < offsets.length - 1 && position >= offsets[partIndex + 1]) {
+    partIndex++;
   }
-  return { partIndex: 0, partPosition: 0 };
+  return {
+    partIndex,
+    partPosition: Math.min(position - offsets[partIndex], durations[partIndex]),
+  };
 };
 
 /**

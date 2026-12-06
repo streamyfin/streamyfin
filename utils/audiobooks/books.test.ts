@@ -357,6 +357,26 @@ describe("positions in a book of several parts", () => {
       partPosition: 0,
     });
   });
+
+  // Run times of a real eight part book: summed in floating point, the start
+  // of a later part came out a hair before the end of the part before it.
+  test("each part's chapter starts at the start of that part", () => {
+    const runTimes = [
+      363813150, 5631695240, 4049763270, 6795755100, 6716342860, 691649890,
+      2345868480, 320783670,
+    ];
+    const eightParts = bookFromParts(
+      runTimes.map((RunTimeTicks, i) =>
+        part({ Id: `part-${i}`, Name: `${i}`, RunTimeTicks }),
+      ),
+    );
+    const located = buildChapters(eightParts).map((chapter) =>
+      locateBookPosition(eightParts, chapter.start),
+    );
+    expect(located).toEqual(
+      runTimes.map((_, partIndex) => ({ partIndex, partPosition: 0 })),
+    );
+  });
 });
 
 describe("chapters", () => {
