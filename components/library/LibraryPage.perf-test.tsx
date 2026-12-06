@@ -1,14 +1,13 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { act, screen } from "@testing-library/react-native";
-import { createStore, getDefaultStore, Provider as JotaiProvider } from "jotai";
-import { type ReactNode, useState } from "react";
+import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import LibraryPage from "@/app/(auth)/(tabs)/(libraries)/[libraryId]";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { reachListEnd } from "@/test-utils/lists";
-import { usePerfQueryClient } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   genreFilterAtom,
   SortByOption,
@@ -31,9 +30,12 @@ jest.mock("@/hooks/useLibraryPlayQueue", () => ({
     isStarting: false,
   }),
 }));
-jest.mock("@/hooks/useTVItemActionModal", () => ({
-  useTVItemActionModal: () => ({ showItemActions: () => {} }),
-}));
+jest.mock(
+  "@/hooks/useTVItemActionModal",
+  () =>
+    jest.requireActual("@/test-utils/tvItemActionModal")
+      .tvItemActionModalModule,
+);
 jest.mock("@/hooks/useTVLibrarySheet", () => ({
   useTVLibrarySheet: () => ({ openSheet: () => {} }),
 }));
@@ -81,45 +83,30 @@ const stubServer = () => {
   });
 };
 
-let activeStore: ReturnType<typeof createStore>;
-
-const Wrapper = ({ children }: { children: ReactNode }) => {
-  const [store] = useState(() => {
-    const s = createStore();
-    activeStore = s;
-    return s;
-  });
-  const client = usePerfQueryClient();
-
-  return (
-    <JotaiProvider store={store}>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    </JotaiProvider>
-  );
-};
-
 describe("LibraryPage Performance", () => {
   beforeEach(() => {
     stubServer();
   });
 
   test("the library grid loads and responds to filter and page changes", async () => {
+    const { Wrapper, getStore } = createPerfWrapper();
+
     await measureRenders(<LibraryPage />, {
       wrapper: Wrapper,
-      beforeEach: stubServer,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         // Wait for initial page to mount and load
         await screen.findByText("Movie 0");
 
         // 1. Change sort atom
         await act(async () => {
-          activeStore.set(sortByAtom, [SortByOption.DateCreated]);
+          getStore().set(sortByAtom, [SortByOption.DateCreated]);
         });
         await screen.findByText("Movie 0");
 
         // 2. Toggle one genre filter atom
         await act(async () => {
-          activeStore.set(genreFilterAtom, ["Action"]);
+          getStore().set(genreFilterAtom, ["Action"]);
         });
         await screen.findByText("Movie 0");
 
