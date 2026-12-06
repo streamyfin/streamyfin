@@ -67,9 +67,7 @@ const OWN_GROUP: ReadonlySet<CustomControl | KeylessRowId> = new Set<
 const pieceNameOf = (row: string): CustomControl | KeylessRowId =>
   customOf(row) ?? (row as KeylessRowId);
 
-const drawsOwnGroup = (row: string): boolean =>
-  (settingRowKey(row as never) === null || customOf(row) !== null) &&
-  OWN_GROUP.has(pieceNameOf(row));
+const drawsOwnGroup = (row: string): boolean => OWN_GROUP.has(pieceNameOf(row));
 
 type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
 
