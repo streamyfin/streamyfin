@@ -2239,10 +2239,16 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (getAudioOwner() !== "audiobook") {
       try {
         if (playerReadyRef.current) await TrackPlayer.reset();
-        // A reattach still in flight ends with a live service: reset behind it.
+        // A reattach still in flight ends with a live service: reset behind
+        // it, in turn with a book's load, and not once a book took the player.
         else
           playerSetupRef.current
-            ?.then(() => TrackPlayer.reset())
+            ?.then(() =>
+              editNativeQueue(async () => {
+                if (getAudioOwner() === "audiobook") return;
+                await TrackPlayer.reset();
+              }),
+            )
             .catch(() => {});
       } finally {
         // Even a failed reset must not leave a queue that restores on next launch.

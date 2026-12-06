@@ -30,6 +30,7 @@ import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
+import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
 
@@ -3928,6 +3929,36 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
 
     expect(mockNative.queue).toEqual([]);
     expect(mockNative.playing).toBe(false);
+  });
+
+  // Reported on #2532 by CodeRabbit: a stop while music's player setup was
+  // still running reset the player once it ended, a book's queue loaded in
+  // between with it.
+  test("a stop during music's setup leaves a book loaded meanwhile", async () => {
+    await mount();
+    let finishSetup = () => {};
+    mockNative.onOptions = () =>
+      new Promise<void>((resolve) => {
+        mockNative.onOptions = undefined;
+        finishSetup = resolve;
+      });
+    await act(async () => {
+      player.playQueue([TRACK]);
+    });
+    await run((p) => p.stop());
+
+    await act(async () => {
+      claimAudioOwner("audiobook");
+      await editNativeQueue(async () => {
+        mockNative.queue = [
+          { id: "b0", url: "https://server/b0" } as NativeTrack,
+        ];
+      });
+    });
+    await act(async () => finishSetup());
+    await settle();
+
+    expect(mockNative.queue.map((track) => track.id)).toEqual(["b0"]);
   });
 
   test("music playing on from itself does not set its buttons again", async () => {
