@@ -161,6 +161,8 @@ export function JellyfinCastStopReporter() {
             "Cast: reporting the receiver stop failed",
             reportError,
           );
+          // A check that failed was not made: the end heard again can start it anew.
+          controller.abort();
           return false;
         })
         .finally(() => pendingReports.current.delete(pending));

@@ -418,6 +418,23 @@ test("checks the end of a playback once", async () => {
   expect(mockReport).toHaveBeenCalledTimes(1);
 });
 
+// A check the server failed (unreachable, an error) was not made: the end sent again starts it anew, where it was taken
+// for checked and the server kept the item playing (review of #2580).
+test("checks an end again once its check failed", async () => {
+  holdReports();
+  mockReport.mockImplementationOnce(async () => {
+    throw new Error("offline");
+  });
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+  await act(async () => finishItem());
+
+  await act(async () => finishItem());
+
+  expect(mockReport).toHaveBeenCalledTimes(2);
+  expect(pendingSignal(1).aborted).toBe(false);
+});
+
 // The next item of a queue, or the episode the player starts after its countdown, loads on the same receiver.
 test("a playback starting again on the receiver cancels the check", async () => {
   holdReports();
