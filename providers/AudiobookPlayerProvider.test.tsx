@@ -1303,6 +1303,56 @@ describe("after a restart", () => {
     );
   });
 
+  // Found reviewing the fix for a Pause while Play waits for the server: a
+  // Pause while Play loads the book was undone by that load.
+  test.each([
+    ["the screen's", () => player.pause()],
+    ["the lock screen's", () => handleAudiobookRemotePause()],
+  ])(
+    "%s Pause while Play loads the book leaves it loaded and paused",
+    async (_label, pauseNow) => {
+      const book = bookFromParts([part("p1"), part("p2")]);
+      saveSession({
+        account: "server:user",
+        book,
+        partIndex: 1,
+        partPosition: 300,
+        queue: [],
+      });
+      await mount();
+      // Another edit holds the native queue: the load waits its turn.
+      let release = () => {};
+      const busy = editNativeQueue(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+      let playing: Promise<void> = Promise.resolve();
+      await act(async () => {
+        playing = player.play();
+      });
+      await act(async () => {
+        await pauseNow();
+      });
+      mockNative.calls = [];
+
+      await act(async () => {
+        release();
+        await busy;
+        await playing;
+      });
+      await settle();
+
+      expect(mockNative.calls).toEqual(
+        expect.arrayContaining(["reset", "add(p2)", "seekTo(300)"]),
+      );
+      expect(mockNative.calls).not.toContain("play");
+      expect(player.isLive).toBe(true);
+      expect(player.isPlaying).toBe(false);
+    },
+  );
+
   // Reported on #2532 by CodeRabbit: Android's service plays on past the app,
   // which came back paused, ignored the player, and restarted it on Play.
   describe("with the book still playing in Android's service", () => {

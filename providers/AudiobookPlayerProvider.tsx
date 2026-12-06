@@ -909,6 +909,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     ) => {
       if (!TrackPlayer || requested.parts.length === 0) return;
       let book = requested;
+      // A Pause while the book loads: it loads paused.
+      const intent = playIntentRef.current;
+      let playing = autoplay;
       const seq = ++loadSeqRef.current;
       const stale = () => seq !== loadSeqRef.current;
       // Music, or the book before, let go of its state when this load claimed
@@ -1000,7 +1003,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           if (stale()) return false;
           await TrackPlayer.add(prepared.track);
           if (partPosition > 0) await TrackPlayer.seekTo(partPosition);
-          if (autoplay) await TrackPlayer.play();
+          playing = autoplay && playIntentRef.current === intent;
+          if (playing) await TrackPlayer.play();
           // After play: AVPlayer's play() puts the rate back to 1.
           await TrackPlayer.setRate(rateRef.current);
           return !stale();
@@ -1021,18 +1025,18 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         loadedCountRef.current = 1;
         liveRef.current = true;
         holdSleepTimer(false);
-        playingRef.current = autoplay;
-        pausedAtRef.current = autoplay ? null : Date.now();
+        playingRef.current = playing;
+        pausedAtRef.current = playing ? null : Date.now();
         setState((prev) => ({
           ...prev,
           isLoading: false,
           isLive: true,
-          isPlaying: autoplay,
+          isPlaying: playing,
           partMedia: partMediaAt(partIndex),
         }));
         updateSleepChapterEnd();
         showChapterOnLockScreen();
-        reportStart(partIndex, partPosition, !autoplay);
+        reportStart(partIndex, partPosition, !playing);
         persist();
         bumpProgressRevision();
 
