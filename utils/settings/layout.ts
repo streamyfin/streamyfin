@@ -23,6 +23,12 @@ export type KeylessRowId =
   | "current-server"
   | "custom-headers"
   | "local-network"
+  | "streamystats-docs"
+  | "streamystats-disable"
+  | "streamystats-headers"
+  | "marlin-docs"
+  | "marlin-headers"
+  | "refresh-plugin-settings"
   | "server-notifications"
   | "storage-usage"
   | "downloaded-files"
@@ -120,6 +126,38 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
     titleKey: "home.settings.network.local_network",
     kind: "link",
     platforms: phoneOnly("A TV does not move between networks"),
+  },
+  "streamystats-docs": {
+    titleKey: "home.settings.plugins.streamystats.read_more_about_streamystats",
+    kind: "link",
+    platforms: phoneOnly("A TV has no browser to open it in"),
+  },
+  "streamystats-disable": {
+    titleKey: "home.settings.plugins.streamystats.disable_streamystats",
+    kind: "action",
+    platforms: EVERYWHERE,
+  },
+  "streamystats-headers": {
+    titleKey: "custom_headers.title",
+    descriptionKey: "custom_headers.integration_description",
+    kind: "custom",
+    platforms: EVERYWHERE,
+  },
+  "marlin-docs": {
+    titleKey: "home.settings.plugins.marlin_search.read_more_about_marlin",
+    kind: "link",
+    platforms: phoneOnly("A TV has no browser to open it in"),
+  },
+  "marlin-headers": {
+    titleKey: "custom_headers.title",
+    descriptionKey: "custom_headers.integration_description",
+    kind: "custom",
+    platforms: EVERYWHERE,
+  },
+  "refresh-plugin-settings": {
+    titleKey: "home.settings.plugins.streamystats.refresh_from_server",
+    kind: "action",
+    platforms: EVERYWHERE,
   },
   "server-notifications": {
     titleKey: "home.settings.notifications.title",
@@ -472,18 +510,24 @@ export const SETTINGS_LAYOUT: {
             {
               id: "streamystats",
               name: "Streamystats",
+              descriptionKey:
+                "home.settings.plugins.streamystats.home_sections_hint",
               rows: [
                 "streamyStatsServerUrl",
                 "streamyStatsMovieRecommendations",
                 "streamyStatsSeriesRecommendations",
                 "streamyStatsPromotedWatchlists",
+                "streamystats-docs",
+                "streamystats-disable",
               ],
             },
+            { id: "streamystats-headers", rows: ["streamystats-headers"] },
             {
               id: "search",
               name: "Marlin",
-              rows: ["marlinServerUrl", "searchEngine"],
+              rows: ["marlinServerUrl", "searchEngine", "marlin-docs"],
             },
+            { id: "marlin-headers", rows: ["marlin-headers"] },
             {
               id: "kefintweaks",
               name: "KefinTweaks",
@@ -494,6 +538,7 @@ export const SETTINGS_LAYOUT: {
               name: "Wikidata",
               rows: ["wikidataAwardsEnabled"],
             },
+            { id: "plugin", rows: ["refresh-plugin-settings"] },
           ],
         },
       ],

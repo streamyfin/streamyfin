@@ -202,7 +202,7 @@ export const SeerrSettings = () => {
       <View>
         {seerrUser ? (
           <>
-            <ListGroup title={"Seerr"}>
+            <ListGroup>
               <ListItem
                 title={t("home.settings.plugins.seerr.total_media_requests")}
                 value={seerrUser?.requestCount?.toString()}

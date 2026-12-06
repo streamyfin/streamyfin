@@ -402,13 +402,19 @@
         {
           "id": "streamystats",
           "title": "Streamystats",
-          "description": null,
+          "description": "Show personalized recommendations and promoted watchlists from Streamystats on the home page.",
           "settings": [
             "streamyStatsServerUrl",
             "streamyStatsMovieRecommendations",
             "streamyStatsSeriesRecommendations",
             "streamyStatsPromotedWatchlists"
           ]
+        },
+        {
+          "id": "streamystats-headers",
+          "title": null,
+          "description": null,
+          "settings": []
         },
         {
           "id": "search",
@@ -418,6 +424,12 @@
             "marlinServerUrl",
             "searchEngine"
           ]
+        },
+        {
+          "id": "marlin-headers",
+          "title": null,
+          "description": null,
+          "settings": []
         },
         {
           "id": "kefintweaks",
@@ -434,6 +446,12 @@
           "settings": [
             "wikidataAwardsEnabled"
           ]
+        },
+        {
+          "id": "plugin",
+          "title": null,
+          "description": null,
+          "settings": []
         }
       ]
     },

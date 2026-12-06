@@ -1,6 +1,6 @@
-import { Fragment, type ReactNode, useMemo } from "react";
+import { type ComponentType, Fragment, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, ScrollView } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
@@ -19,10 +19,12 @@ import type {
   CustomControl,
   PageId,
   PlatformFamily,
+  SettingKey,
 } from "@/utils/settings/types";
 import type { OptionSources } from "./rows/options";
 import { SettingRowView } from "./rows/SettingRowView";
-import { SettingsGroup } from "./rows/SettingsGroup";
+import { GroupFooter, GroupHeader, SettingsGroup } from "./rows/SettingsGroup";
+import type { TextRowProps } from "./rows/TextRow";
 import { cultureChoices } from "./sources";
 
 const PAGES: readonly LayoutPage[] = [
@@ -61,7 +63,13 @@ const NO_PROFILE_WRITER: SettingRowEnv["updateMediaSettings"] = () => {
 /** A piece that draws its own group, which the page does not put in a second card. */
 const OWN_GROUP: ReadonlySet<CustomControl | KeylessRowId> = new Set<
   CustomControl | KeylessRowId
->(["remotePlaybackQuality", "custom-headers", "local-network"]);
+>([
+  "remotePlaybackQuality",
+  "custom-headers",
+  "local-network",
+  "streamystats-headers",
+  "marlin-headers",
+]);
 
 /** The piece a row is drawn by: its custom control, or the row itself. */
 const pieceNameOf = (row: string): CustomControl | KeylessRowId =>
@@ -75,6 +83,16 @@ interface PageProps {
   readonly page: PageId;
   readonly sources?: OptionSources;
   readonly pieces?: Pieces;
+  /**
+   * A group drawn whole by one piece, its cards included: its settings are
+   * written by a form of their own (Seerr writes its address once the server
+   * answered). The page keeps the group's title and footer.
+   */
+  readonly groupPieces?: Readonly<Record<string, ReactNode>>;
+  /** The field a text setting types in, when the page writes it its own way. */
+  readonly textFields?: Partial<
+    Record<SettingKey, ComponentType<TextRowProps>>
+  >;
 }
 
 /** What only the Jellyfin profile gives a page: its writer, the server, the languages. */
@@ -132,6 +150,8 @@ const PageBody = ({
   page,
   sources: given,
   pieces,
+  groupPieces,
+  textFields,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
@@ -186,8 +206,22 @@ const PageBody = ({
         gap: SETTINGS_GROUP_GAP,
       }}
     >
-      {groups.map(({ group, rows }) =>
-        rows.every(drawsOwnGroup) ? (
+      {groups.map(({ group, rows }) => {
+        const title = group.titleKey ? t(group.titleKey) : group.name;
+        const footer = group.descriptionKey
+          ? t(group.descriptionKey)
+          : undefined;
+        const groupPiece = groupPieces?.[group.id];
+        if (groupPiece !== undefined) {
+          return (
+            <View key={group.id} testID={`settings-group-${group.id}`}>
+              {title ? <GroupHeader text={title} /> : null}
+              {groupPiece}
+              {footer ? <GroupFooter text={footer} /> : null}
+            </View>
+          );
+        }
+        return rows.every(drawsOwnGroup) ? (
           <Fragment key={group.id}>
             {rows.map((row) => (
               <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
@@ -197,8 +231,8 @@ const PageBody = ({
           <SettingsGroup
             key={group.id}
             id={group.id}
-            title={group.titleKey ? t(group.titleKey) : group.name}
-            footer={group.descriptionKey ? t(group.descriptionKey) : undefined}
+            title={title}
+            footer={footer}
           >
             {rows.map((row) => {
               const key = settingRowKey(row);
@@ -213,12 +247,13 @@ const PageBody = ({
                   settingKey={key}
                   env={env}
                   sources={sources}
+                  textField={textFields?.[key]}
                 />
               );
             })}
           </SettingsGroup>
-        ),
-      )}
+        );
+      })}
     </ScrollView>
   );
 };
