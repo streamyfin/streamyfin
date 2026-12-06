@@ -3,7 +3,11 @@ import { audioStorageEvents } from "@/providers/AudioStorage";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { bookFromParts } from "@/utils/audiobooks/books";
-import { cancelBookDownload, downloadBook } from "@/utils/audiobooks/downloads";
+import {
+  bookDownloadProgress,
+  cancelBookDownload,
+  downloadBook,
+} from "@/utils/audiobooks/downloads";
 import { getDownloadedBook } from "@/utils/audiobooks/storage";
 
 /** The audio storage: which parts are on the device, which are coming. */
@@ -165,5 +169,29 @@ describe("a book of which nothing came down", () => {
 
     expect(getDownloadedBook(book.id)?.book.id).toBe(book.id);
     expect(mockFiles.downloading.has("p2")).toBe(true);
+  });
+});
+
+// Reported on #2532 by CodeRabbit: a part with no run time weighed nothing,
+// and a book with only that part left read as all on the device.
+describe("how much of a book is on the device", () => {
+  test("a part with no run time weighs as the others do on average", () => {
+    const book = bookFromParts([
+      part("timed"),
+      { ...part("untimed"), RunTimeTicks: undefined },
+    ]);
+    mockFiles.permanent.add("timed");
+
+    expect(bookDownloadProgress(book, {})).toBeCloseTo(0.5);
+  });
+
+  test("parts of known lengths weigh by their length", () => {
+    const book = bookFromParts([
+      part("long"),
+      { ...part("short"), RunTimeTicks: 12_000_000_000 },
+    ]);
+    mockFiles.permanent.add("long");
+
+    expect(bookDownloadProgress(book, {})).toBeCloseTo(0.75);
   });
 });

@@ -43,13 +43,21 @@ export const bookDownloadProgress = (
   book: Audiobook,
   partProgress: Record<string, number>,
 ): number => {
-  const durations = partDurations(book);
-  const total = durations.reduce((sum, duration) => sum + duration, 0);
   if (book.parts.length === 0) return 0;
+  // A part without a run time weighs as the known ones do on average, and
+  // every part alike when none is known.
+  const known = partDurations(book).filter((duration) => duration > 0);
+  const average =
+    known.length > 0
+      ? known.reduce((sum, duration) => sum + duration, 0) / known.length
+      : 1;
+  const durations = partDurations(book).map((duration) =>
+    duration > 0 ? duration : average,
+  );
+  const total = durations.reduce((sum, duration) => sum + duration, 0);
   let done = 0;
   book.parts.forEach((part, index) => {
-    // Parts without a run time count as equal shares.
-    const weight = total > 0 ? durations[index] / total : 1 / book.parts.length;
+    const weight = durations[index] / total;
     const share = isPermanentlyDownloaded(part.Id)
       ? 1
       : Math.min(Math.max(partProgress[part.Id ?? ""] ?? 0, 0), 1);
