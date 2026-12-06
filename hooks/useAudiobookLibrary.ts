@@ -1,7 +1,4 @@
-import type {
-  BaseItemDto,
-  ItemFields,
-} from "@jellyfin/sdk/lib/generated-client/models";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
@@ -18,6 +15,10 @@ import {
   slimBook,
 } from "@/utils/audiobooks/books";
 import {
+  AUDIOBOOK_DETAIL_FIELDS,
+  AUDIOBOOK_LIST_FIELDS,
+} from "@/utils/audiobooks/detail";
+import {
   bookProgress,
   type ResumePoint,
   resolveResumePoint,
@@ -28,23 +29,6 @@ import {
   getDownloadedBooks,
   getLocalProgress,
 } from "@/utils/audiobooks/storage";
-
-/** The list fields: enough to group files into books and show them. */
-const LIST_FIELDS: ItemFields[] = [
-  "ParentId",
-  "SortName",
-  "DateCreated",
-  "Genres",
-];
-
-/** The detail fields: chapters, people, the description and the files too. */
-const DETAIL_FIELDS: ItemFields[] = [
-  ...LIST_FIELDS,
-  "Chapters",
-  "People",
-  "Overview",
-  "MediaSources",
-];
 
 /**
  * Every book in a books library. The library is read whole: its files have to
@@ -67,7 +51,7 @@ export const useAudiobookLibrary = (libraryId: string | undefined) => {
           parentId: libraryId,
           recursive: true,
           includeItemTypes: ["AudioBook", "Folder"],
-          fields: [...LIST_FIELDS],
+          fields: [...AUDIOBOOK_LIST_FIELDS],
           enableImageTypes: ["Primary"],
           imageTypeLimit: 1,
           sortBy: ["SortName"],
@@ -146,7 +130,7 @@ export const useAudiobook = (itemId: string | undefined) => {
                 userId,
                 parentId: item.ParentId!,
                 includeItemTypes: ["AudioBook"],
-                fields: [...DETAIL_FIELDS],
+                fields: [...AUDIOBOOK_DETAIL_FIELDS],
                 enableImageTypes: ["Primary"],
                 imageTypeLimit: 1,
               })

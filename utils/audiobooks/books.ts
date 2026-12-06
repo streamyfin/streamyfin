@@ -271,6 +271,45 @@ export const bookContainingItem = (
   );
 };
 
+/**
+ * Whether a book came from a library list: the list leaves out the parts'
+ * chapters and people, which cost the server a read per file.
+ */
+export const lacksPartDetail = (book: Audiobook): boolean =>
+  book.parts.some((part) => part.Chapters === undefined);
+
+/**
+ * The book with its parts read again with their detail. The grouping, the
+ * title and the cover stay; the people and the description come from the
+ * detail. A part the server left out keeps what it had.
+ */
+export const withPartDetail = (
+  book: Audiobook,
+  detail: BaseItemDto[],
+): Audiobook => {
+  const byId = new Map(
+    detail.filter((item) => item.Id).map((item) => [item.Id!, item]),
+  );
+  const parts = book.parts.map((part) => {
+    const read = part.Id ? byId.get(part.Id) : undefined;
+    // Read once, even when the server knows no chapter.
+    return {
+      ...part,
+      ...read,
+      Chapters: read?.Chapters ?? part.Chapters ?? [],
+    };
+  });
+  const authors = authorsOf(parts);
+  const narrators = narratorsOf(parts);
+  return {
+    ...book,
+    parts,
+    authors: authors.length > 0 ? authors : book.authors,
+    narrators: narrators.length > 0 ? narrators : book.narrators,
+    overview: parts.find((part) => part.Overview)?.Overview ?? book.overview,
+  };
+};
+
 /** Each part's length in seconds, from the server's run time. */
 export const partDurations = (book: Audiobook): number[] =>
   book.parts.map((part) => ticksToSecondsExact(part.RunTimeTicks));

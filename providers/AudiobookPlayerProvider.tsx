@@ -65,12 +65,14 @@ import {
   buildChapters,
   chapterDisplayTitle,
   chapterIndexAt,
+  lacksPartDetail,
   locateBookPosition,
   partOffsets,
   secondsToTicksExact,
   ticksToSecondsExact,
   toBookPosition,
 } from "@/utils/audiobooks/books";
+import { withBookDetail } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
 import { resolveResumePoint } from "@/utils/audiobooks/progress";
@@ -716,6 +718,19 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     [],
   );
 
+  /** A list's book with its chapters and people, null when they cannot be read. */
+  const readBookDetail = useCallback(async (book: Audiobook) => {
+    const api = apiRef.current;
+    const userId = userIdRef.current;
+    if (!api || !userId || offlineRef.current) return null;
+    try {
+      return await withBookDetail(api, userId, book);
+    } catch {
+      // It plays with what the list had: one chapter per file.
+      return null;
+    }
+  }, []);
+
   /** Queues the parts after `fromIndex` behind it, one network round trip each. */
   const appendFollowingParts = useCallback(
     async (book: Audiobook, fromIndex: number, seq: number) => {
@@ -752,12 +767,13 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
    */
   const loadBook = useCallback(
     async (
-      book: Audiobook,
+      requested: Audiobook,
       partIndex: number,
       partPosition: number,
       autoplay: boolean,
     ) => {
-      if (!TrackPlayer || book.parts.length === 0) return;
+      if (!TrackPlayer || requested.parts.length === 0) return;
+      let book = requested;
       const seq = ++loadSeqRef.current;
       const stale = () => seq !== loadSeqRef.current;
 
@@ -795,6 +811,26 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         if (stale()) return;
         await applyAudiobookPlayerOptions();
         if (stale()) return;
+
+        // A book from a library list has no chapters or people yet: read them
+        // before the lock screen and the sleep timer need them.
+        if (lacksPartDetail(book)) {
+          const detailed = await readBookDetail(book);
+          if (stale()) return;
+          if (detailed) {
+            const detailChapters = buildChapters(detailed);
+            book = detailed;
+            bookRef.current = detailed;
+            chaptersRef.current = detailChapters;
+            chapterIndexRef.current = -1;
+            setState((prev) => ({
+              ...prev,
+              book: detailed,
+              chapters: detailChapters,
+            }));
+            setPosition(partIndex, partPosition);
+          }
+        }
 
         const prepared = await preparePart(book, partIndex);
         if (stale()) return;
@@ -873,6 +909,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       cacheNextPart,
       persist,
       preparePart,
+      readBookDetail,
       reportStart,
       reportStop,
       setPosition,

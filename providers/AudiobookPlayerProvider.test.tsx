@@ -315,6 +315,64 @@ describe("playing a book", () => {
   });
 });
 
+// Reported on #2532 (D1): the library list asks for no chapters, so a book
+// played from a card's menu had one chapter, and no author from People.
+describe("a book from a library list", () => {
+  // The SDK puts the query in the URL.
+  const ITEMS = /^https:\/\/jellyfin\.example\.com\/Items\?/;
+  const twoChapters = [
+    { Name: "One", StartPositionTicks: 0 },
+    { Name: "Two", StartPositionTicks: ticks(600) },
+  ];
+  const itemRequests = () =>
+    (api.mock.history.get ?? []).filter((request) =>
+      ITEMS.test(request.url ?? ""),
+    );
+
+  test("reads its chapters and people before it plays", async () => {
+    api.mock.onGet(ITEMS).reply(200, {
+      Items: [
+        {
+          ...part("p1"),
+          Chapters: twoChapters,
+          People: [{ Name: "Jules Verne", Type: "Author" }],
+        },
+      ],
+    });
+    await mount();
+
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+
+    expect(player.chapters.map((chapter) => chapter.title)).toEqual([
+      "One",
+      "Two",
+    ]);
+    expect(player.book?.authors).toEqual(["Jules Verne"]);
+    expect(itemRequests()[0]?.url).toContain("ids=p1");
+  });
+
+  test("plays with what it has when the server cannot tell more", async () => {
+    api.mock.onGet(ITEMS).networkError();
+    await mount();
+
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+
+    expect(player.isLive).toBe(true);
+    expect(player.chapters).toHaveLength(1);
+  });
+
+  test("a book read with its chapters is not read again", async () => {
+    await mount();
+
+    await run((p) =>
+      p.playBook(bookFromParts([{ ...part("p1"), Chapters: twoChapters }])),
+    );
+
+    expect(itemRequests()).toEqual([]);
+    expect(player.chapters).toHaveLength(2);
+  });
+});
+
 describe("the end of a book", () => {
   test("plays the next book in the queue", async () => {
     const first = bookFromParts([part("a1")]);

@@ -7,6 +7,7 @@ import {
   isPermanentlyDownloaded,
 } from "@/providers/AudioStorage";
 import { type Audiobook, partDurations } from "@/utils/audiobooks/books";
+import { withBookDetail } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
 import {
   registerDownloadedBook,
@@ -67,7 +68,10 @@ export const downloadBook = async (
   userId: string,
   book: Audiobook,
 ): Promise<BookDownloadResult> => {
-  registerDownloadedBook(book);
+  // The copy kept for offline needs the chapters a list leaves out. Without
+  // an answer the files still come down, the book with what it has.
+  const detailed = await withBookDetail(api, userId, book).catch(() => book);
+  registerDownloadedBook(detailed);
   let started = 0;
   let unavailable = 0;
   for (const part of book.parts) {
