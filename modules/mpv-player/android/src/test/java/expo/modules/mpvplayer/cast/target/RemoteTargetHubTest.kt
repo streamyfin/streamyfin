@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.cast.target
 
+import expo.modules.mpvplayer.cast.engine.ManualScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -520,5 +521,111 @@ class RemoteTargetHubTest {
         assertEquals(1, second.starts)
         assertEquals(RemoteTargetSnapshot.NONE, hub.snapshot)
         assertEquals(listOf(RemoteTargetSnapshot.NONE), listener.targets)
+    }
+
+    private fun bounded(port: FakeTargetPort, hub: RemoteTargetHub = RemoteTargetHub().also { it.install(port) }) =
+        ManualScheduler().also { hub.schedule = it.schedule } to hub
+
+    // A connection the SDK leaves without an answer read Connecting for good: a TV gone at the touch (bench, 02/12).
+    // Past the bound the hub gives it up, the port's end and the cause landing as one change, so a Play waiting on
+    // the connection reads the cause and not a cancel.
+    @Test
+    fun aConnectionWithNoAnswerIsGivenUpWithItsCause() {
+        val port = FakeTargetPort(known = listOf(livingRoom), endsOnDisconnect = true)
+        val (scheduler, hub) = bounded(port)
+        val listener = Recording()
+        hub.addListener(listener)
+
+        hub.connect(livingRoom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS / 2)
+        // The SDK saying it starts is no answer: the bound still counts from the request.
+        port.emit("starting", livingRoom)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS / 2 - 1)
+        assertEquals(TargetPhase.CONNECTING, hub.snapshot.phase)
+        scheduler.advance(1)
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+        assertEquals(RemoteTargetHub.CONNECT_TIMED_OUT, hub.snapshot.error)
+        assertEquals(RemoteTarget.cast(livingRoom), hub.snapshot.failedTarget)
+        assertEquals(listOf(TargetPhase.CONNECTING, TargetPhase.NONE), listener.targets.map { it.phase })
+    }
+
+    // The bench case: the switch ended the session it left, and the TV it went to never answered.
+    @Test
+    fun aSwitchWithNoAnswerAfterTheOldEndIsGivenUp() {
+        val port = FakeTargetPort(known = listOf(livingRoom, bedroom), endsOnDisconnect = true)
+        val (scheduler, hub) = bounded(port, connected(port))
+
+        hub.connect(bedroom.id)
+        port.emit("ended", livingRoom, "Cast session status code 2155 (2155)")
+        assertEquals(TargetPhase.CONNECTING, hub.snapshot.phase)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS)
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+        assertEquals(RemoteTargetHub.CONNECT_TIMED_OUT, hub.snapshot.error)
+        assertEquals(RemoteTarget.cast(bedroom), hub.snapshot.failedTarget)
+    }
+
+    // A session the SDK already holds ends in its own time, or not at all: the hub says no TV only once that end came.
+    @Test
+    fun aGiveUpThePortDoesNotEndAtOnceFollowsThePort() {
+        val port = FakeTargetPort(known = listOf(livingRoom))
+        val (scheduler, hub) = bounded(port)
+
+        hub.connect(livingRoom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS)
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(TargetPhase.CONNECTING, hub.snapshot.phase)
+        assertNull(hub.snapshot.error)
+        port.emit("ended", livingRoom)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+    }
+
+    // Each request gets the whole bound: a TV asked while another still connects is not cut short by the first's.
+    @Test
+    fun aRequestWhileAnotherConnectsRestartsTheBound() {
+        val port = FakeTargetPort(known = listOf(livingRoom, bedroom), endsOnDisconnect = true)
+        val (scheduler, hub) = bounded(port)
+
+        hub.connect(livingRoom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS - 5_000)
+        hub.connect(bedroom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS - 1)
+        assertTrue(port.disconnects.isEmpty())
+        scheduler.advance(1)
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+    }
+
+    @Test
+    fun aSlowConnectionThatComesInTimeIsLeftAlone() {
+        val port = FakeTargetPort(known = listOf(livingRoom), endsOnDisconnect = true)
+        val (scheduler, hub) = bounded(port)
+
+        hub.connect(livingRoom.id)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS - 1)
+        port.emit("started", livingRoom)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS)
+
+        assertTrue(port.disconnects.isEmpty())
+        assertEquals(TargetPhase.CONNECTED, hub.snapshot.phase)
+        assertEquals(0, scheduler.pending)
+    }
+
+    // A suspended session is the SDK's to bring back or end: it ends one itself 26 to 28 s after a TV is unplugged.
+    @Test
+    fun aSessionReconnectingIsLeftToTheSdk() {
+        val port = FakeTargetPort(known = listOf(livingRoom), endsOnDisconnect = true)
+        val (scheduler, hub) = bounded(port, connected(port))
+
+        port.emit("suspended", livingRoom)
+        scheduler.advance(RemoteTargetConstants.CONNECT_TIMEOUT_MS * 2)
+
+        assertTrue(port.disconnects.isEmpty())
+        assertTrue(hub.snapshot.reconnecting)
     }
 }

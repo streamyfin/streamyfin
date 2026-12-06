@@ -16,6 +16,10 @@ import type {
   NativePlayerTrackMenus,
   NativePlayerTrickplay,
 } from "@/modules/mpv-player";
+import {
+  isCastAvailable,
+  type OutputPickerStrings,
+} from "@/modules/mpv-player/src/cast";
 // The TV-safe wrapper, NOT expo-screen-orientation directly: the native
 // module is absent from TV binaries and a top-level value import crashes on
 // launch (the type-only import above is erased at build time).
@@ -68,7 +72,7 @@ import {
 } from "@/utils/subtitles/trackMenu";
 import { ticksToSeconds } from "@/utils/time";
 import { getTrickplayInfo, trickplaySheetUrl } from "@/utils/trickplay";
-import { prefetchExternalSubtitles } from "./externalSubtitles";
+import { linkCachedSubtitleDeliveryUrls } from "./externalSubtitles";
 import type { PlayRequest } from "./playRequest";
 import { resolveTrackIndexes } from "./resolveTrackIndexes";
 
@@ -104,6 +108,14 @@ export interface NativePlayerSessionSeed {
   subtitleIndex: number;
   startTicks: number;
   playMethod: PlayMethod;
+  /**
+   * ExoPlayer sidecars the config could not deliver, stream index → remote
+   * URL (empty for mpv and offline). The coordinator fetches them after the
+   * player is up and side-loads each into the running session; a retry after
+   * a miss needs the URL, which the config has stripped from the stream by
+   * then.
+   */
+  subtitleDelivery: { remoteUrls: Record<number, string> };
 }
 
 /** Localized labels for the native UI, built once per present. */
@@ -138,6 +150,7 @@ export const buildNativePlayerStrings = (
   quality: t("player.menu.quality"),
   subtitleSize: t("player.menu.subtitle_scale"),
   zoomToFill: t("player.zoom_to_fill"),
+  pictureInPicture: t("player.picture_in_picture"),
   subtitleSync: t("player.subtitle_sync"),
   audioSync: t("player.audio_sync"),
   volumeBoost: t("player.volume_boost"),
@@ -151,6 +164,11 @@ export const buildNativePlayerStrings = (
   searchFailed: t("player.search_failed"),
   noSubtitlesFound: t("player.no_subtitles_found"),
   nowPlaying: t("player.now_playing"),
+  // The Cast button reads as the header's: its name, then whether a receiver is connected.
+  castButton: t("accessibility.cast_button"),
+  castConnected: t("accessibility.cast_connected"),
+  castNotConnected: t("accessibility.cast_not_connected"),
+  castConnecting: t("cast.output.connecting"),
   unlock: t("player.unlock"),
   stillWatching: t("player.still_watching"),
   continueWatching: t("player.continue_watching"),
@@ -434,6 +452,8 @@ export async function buildNativePlayerConfig(params: {
   qualityLabel: (bitrate: Bitrate) => string;
   /** Skip the item refetch when the caller already has it (episode switch). */
   item?: BaseItemDto;
+  /** The output sheet's texts, for the player's Cast button. */
+  outputPickerStrings?: Partial<OutputPickerStrings>;
   /**
    * The cap of a re-negotiation of the same item at the same quality (a
    * track change): the stream it replaces was asked at it, and measuring Auto
@@ -500,6 +520,9 @@ export async function buildNativePlayerConfig(params: {
   // 2. Stream (offline: local file; online: PlaybackInfo negotiation with the
   // mpv device profile — the native player renders through the MPV engine)
   let stream: NativePlayerStreamSeed;
+  // ExoPlayer sidecars the config could not deliver from the cache, index →
+  // remote URL. Empty for mpv, which fetches its own sidecars, and offline.
+  let subtitleRemoteUrls: Record<number, string> = {};
   let maxStreamingBitrate: number | undefined;
   if (offline && downloadedItem) {
     stream = {
@@ -539,25 +562,28 @@ export async function buildNativePlayerConfig(params: {
       requiredHttpHeaders: res.requiredHttpHeaders,
     };
 
-    // ExoPlayer only: prefetch the sidecar subtitles onto disk and point their
-    // DeliveryUrl at the local files before the config is built. A sidecar
-    // Exo fetches itself over a slow path wedges its pipeline, observed as a
-    // minutes-long next-episode stall behind a reverse proxy. mpv opens each
-    // sidecar on a thread of its own with its core unlocked (sub-add), so a
-    // slow one delays only that track: it keeps fetching them itself and
-    // starts without this wait. Budgeted, the session's subtitle first.
+    // ExoPlayer only: a sidecar it fetches itself over a slow path wedges its
+    // pipeline, observed as a minutes-long next-episode stall behind a reverse
+    // proxy. Link the sidecars already in the cache (the next-episode warm's
+    // carry) synchronously, strip every remote URL so none can reach the
+    // engine, and hand the rest to the coordinator as a background plan — it
+    // fetches after the player is up and side-loads each into the running
+    // session. This used to run the whole prefetch inline, which put up to the
+    // entire budget between the play tap and the player appearing. mpv opens
+    // each sidecar on a thread of its own with its core unlocked (sub-add), so
+    // a slow one delays only that track: it keeps fetching them itself and
+    // needs none of this.
     if (engine === "exoplayer") {
       try {
-        await prefetchExternalSubtitles({
+        subtitleRemoteUrls = linkCachedSubtitleDeliveryUrls({
           mediaSource: res.mediaSource,
           item,
           api,
-          preferredIndex: subtitleIndex,
         });
       } catch (error) {
         // Subtitles are optional: an unexpected failure here plays the stream
-        // with whatever URLs the sidecars have, rather than not at all.
-        logAndCaptureError("NativePlayer subtitle prefetch failed", error, {
+        // without sidecars, rather than not at all.
+        logAndCaptureError("NativePlayer subtitle linking failed", error, {
           itemId: item.Id,
         });
       }
@@ -610,6 +636,11 @@ export async function buildNativePlayerConfig(params: {
     );
     if (Object.keys(withLanguage).length > 0) headers = withLanguage;
   }
+
+  // The Cast button hands the video off to a receiver: online, where Cast and the output sheet exist (the module
+  // answers unavailable on a TV and a Mac). Not tied to SyncPlay: the player hides it while it plays for a group, and
+  // shows it once the group is left, which this config, built once, could not follow.
+  const castAllowed = !offline && isCastAvailable();
 
   const config: NativePlayerConfig = {
     stream: {
@@ -741,6 +772,8 @@ export async function buildNativePlayerConfig(params: {
         return ISO_639_2_T_TO_B[raw] ?? raw;
       })(),
       strings,
+      allowCast: castAllowed,
+      outputPickerStrings: castAllowed ? params.outputPickerStrings : undefined,
     },
   };
 
@@ -758,6 +791,7 @@ export async function buildNativePlayerConfig(params: {
       subtitleIndex,
       startTicks,
       playMethod,
+      subtitleDelivery: { remoteUrls: subtitleRemoteUrls },
     },
   };
 }

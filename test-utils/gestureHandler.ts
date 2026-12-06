@@ -1,7 +1,10 @@
 import { View } from "react-native";
 
 const pan = {
+  activeOffsetX: () => pan,
   activeOffsetY: () => pan,
+  failOffsetY: () => pan,
+  onBegin: () => pan,
   onUpdate: () => pan,
   onEnd: () => pan,
 };

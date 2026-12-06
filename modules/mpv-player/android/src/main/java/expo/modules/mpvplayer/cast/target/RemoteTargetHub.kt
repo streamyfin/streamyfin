@@ -40,6 +40,14 @@ class RemoteTargetHub {
 
     var log: (String) -> Unit = {}
 
+    /** The main loop's timers, set at install; without them a connection has no bound. */
+    var schedule: ((Long, () -> Unit) -> (() -> Unit))? = null
+    // The receiver whose connection the bound watches, and how to call the bound off.
+    private var boundFor: String? = null
+    private var cancelBound: (() -> Unit)? = null
+    // While the hub gives a connection up, the port's end waits for the cause, so both land as one change.
+    private var givingUp = false
+
     /** The same port again does nothing, so every JS reload can install it. */
     fun install(port: TargetPort) {
         if (port === this.port) return
@@ -49,7 +57,8 @@ class RemoteTargetHub {
         machine = RemoteTargetMachine()
         publish()
         updateDevices(emptyList())
-        // The devices come from discovery, as before the hub: a port lists none until it is asked to look.
+        // The hub lists only what the port reports: the Android port lists none until it is asked to look, the
+        // iOS port reports the SDK's list from its start.
         port.start(eventsFor(port))
         if (discoveryOwners.isNotEmpty()) port.startDiscovery()
     }
@@ -74,6 +83,9 @@ class RemoteTargetHub {
         if (held && !machine.isSwitching) return true
         // Announced before the port is asked: its first event can come back inside connect.
         if (machine.connectRequested(device)) publish()
+        // Each request gets the whole bound: one made while another receiver still connects restarts it.
+        boundFor = null
+        boundConnection(machine.snapshot)
         // While another device is connected, the port ends that session before this one starts: the
         // Android SDK does it on route selection, the iOS port asks for it.
         port.connect(device)
@@ -102,6 +114,9 @@ class RemoteTargetHub {
     fun clearFailure() {
         if (machine.clearFailure()) publish()
     }
+
+    /** Whether the receiver plays something, from each media status: an end once it plays nothing is no failure. */
+    fun mediaChanged(playing: Boolean) = machine.mediaChanged(playing)
 
     /** [owner] names who asks ([APP_DISCOVERY], [PROBE_DISCOVERY]); asking twice still takes one stop. */
     fun startDiscovery(owner: String) {
@@ -144,10 +159,44 @@ class RemoteTargetHub {
     }
 
     private fun publish() {
+        if (givingUp) return
         val next = machine.snapshot
+        boundConnection(next)
         if (next == snapshot) return
         snapshot = next
         listeners.toList().forEach { it.targetChanged(next) }
+    }
+
+    // A connection the SDK leaves without an answer read Connecting for good: a TV gone at the touch (bench, 02/12). The
+    // bound runs from the request, or from the end a switch waited for, until the state leaves Connecting; a session
+    // reconnecting is the SDK's own to bring back or end.
+    private fun boundConnection(next: RemoteTargetSnapshot) {
+        val target = next.target?.takeIf { next.phase == TargetPhase.CONNECTING && !next.reconnecting }
+        if (target?.id == boundFor) return
+        cancelBound?.invoke()
+        cancelBound = null
+        boundFor = target?.id
+        if (target == null) return
+        cancelBound = schedule?.invoke(RemoteTargetConstants.CONNECT_TIMEOUT_MS) { giveUp(target) }
+    }
+
+    // Ended with a stop, so a launch that comes up later closes at once: nothing plays on that TV behind the phone.
+    private fun giveUp(target: RemoteTarget) {
+        cancelBound = null
+        boundFor = null
+        log("Cast session startFailed: $CONNECT_TIMED_OUT")
+        givingUp = true
+        try {
+            disconnect(stopPlayback = true)
+        } finally {
+            givingUp = false
+        }
+        // A session the SDK already held ends in its own time, or not at all: only an end the port gave at once makes
+        // this a failure, otherwise the state follows the port's events.
+        if (machine.snapshot.phase == TargetPhase.NONE) {
+            machine.sessionEvent("startFailed", TargetDevice(target.id, target.name), CONNECT_TIMED_OUT)
+        }
+        publish()
     }
 
     private fun updateDevices(next: List<TargetDevice>) {
@@ -167,5 +216,8 @@ class RemoteTargetHub {
 
         /** The output sheet's, while it is open. */
         const val SHEET_DISCOVERY = "sheet"
+
+        /** The cause of a connection given up for want of an answer; the sheet reads it as a failed connection. */
+        const val CONNECT_TIMED_OUT = "The receiver never answered the connection"
     }
 }
