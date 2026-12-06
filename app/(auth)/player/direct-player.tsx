@@ -355,6 +355,19 @@ export default function DirectPlayerPage() {
     [item, settings, updateSettings],
   );
 
+  // Seconds, mpv's sub-delay: positive shows the subtitles later.
+  const [subtitleDelay, setSubtitleDelay] = useState(0);
+  const handleSubtitleDelayChange = useCallback(async (seconds: number) => {
+    setSubtitleDelay(seconds);
+    await videoRef.current?.setSubtitleDelay?.(seconds);
+  }, []);
+  // ExoPlayer has no subtitle delay, so its menus leave the entry out, as the
+  // native player does on that engine.
+  const onSubtitleDelayChange =
+    getActivePlayerType(settings) === "mpv"
+      ? handleSubtitleDelayChange
+      : undefined;
+
   const handleHoldSpeedStart = useCallback(async () => {
     if (speedBeforeHoldRef.current !== null) return;
     speedBeforeHoldRef.current = currentPlaybackSpeed;
@@ -1911,6 +1924,8 @@ export default function DirectPlayerPage() {
                   onBitrateChange={handleBitrateChange}
                   isMuted={isMuted}
                   onToggleMute={toggleMute}
+                  subtitleDelay={subtitleDelay}
+                  onSubtitleDelayChange={onSubtitleDelayChange}
                   previousItem={previousItem}
                   nextItem={nextItem}
                   goToPreviousItem={goToPreviousItem}
@@ -1948,6 +1963,8 @@ export default function DirectPlayerPage() {
                   downloadedFiles={downloadedFiles}
                   playbackSpeed={currentPlaybackSpeed}
                   setPlaybackSpeed={handleSetPlaybackSpeed}
+                  subtitleDelay={subtitleDelay}
+                  onSubtitleDelayChange={onSubtitleDelayChange}
                   onHoldSpeedStart={handleHoldSpeedStart}
                   onHoldSpeedEnd={handleHoldSpeedEnd}
                   showTechnicalInfo={showTechnicalInfo}

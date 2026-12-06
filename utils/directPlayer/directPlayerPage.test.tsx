@@ -56,6 +56,7 @@ const mockPlayer = {
   ]),
   setSubtitleTrack: jest.fn(async (_id: number) => {}),
   disableSubtitles: jest.fn(async () => {}),
+  setSubtitleDelay: jest.fn(async (_seconds: number) => {}),
 };
 let mockPlayerProps: MpvPlayerViewProps | null = null;
 /** How many MPV views have mounted: each one loads its source from scratch. */
@@ -68,6 +69,8 @@ type ControlsProps = {
   onAudioIndexChange?: (index: number) => void;
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
+  subtitleDelay?: number;
+  onSubtitleDelayChange?: (seconds: number) => void;
 };
 let mockControlsProps: ControlsProps | null = null;
 /** What the page does when the seeking flag changes, to run by hand: the
@@ -184,8 +187,10 @@ jest.mock("@/modules/system-volume", () => ({
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "12.0.0",
 }));
+/** The engine the settings pick, MPV unless a test opts into ExoPlayer. */
+let mockPlayerType: "mpv" | "exoplayer" = "mpv";
 jest.mock("@/utils/atoms/settings", () => ({
-  getActivePlayerType: () => "mpv",
+  getActivePlayerType: () => mockPlayerType,
   useSettings: () => ({ settings: mockSettings, updateSettings: mockNoop }),
 }));
 jest.mock("@/utils/atoms/downloadedSubtitles", () => ({
@@ -1133,6 +1138,58 @@ describe("direct player quality", () => {
     expect(
       new URLSearchParams(String(href).split("?")[1]).get("bitrateValue"),
     ).toBe("max");
+  });
+});
+
+describe("direct player subtitle delay", () => {
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockControlsProps = null;
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Movie",
+      RunTimeTicks: RUNTIME_TICKS,
+    });
+    api.mock.onPost(/\/Sessions\/Playing/).reply(204);
+  });
+
+  afterEach(async () => {
+    screen.unmount();
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    stubReactNative();
+    mockPlayerType = "mpv";
+    jest.restoreAllMocks();
+  });
+
+  // Both menus were there, the page never wired them: a delay picked on
+  // either screen never reached MPV.
+  test.each([
+    ["a phone", false],
+    ["TV", true],
+  ])(
+    "hands the delay picked on %s to the player, back to zero included",
+    async (_screen, isTV) => {
+      stubReactNative({ isTV });
+      await openPlayer();
+      await act(async () => mockControlsProps?.onSubtitleDelayChange?.(-0.5));
+      expect(mockControlsProps?.subtitleDelay).toBe(-0.5);
+      await act(async () => mockControlsProps?.onSubtitleDelayChange?.(0));
+
+      expect(mockPlayer.setSubtitleDelay.mock.calls).toEqual([[-0.5], [0]]);
+      expect(mockControlsProps?.subtitleDelay).toBe(0);
+    },
+  );
+
+  // ExoPlayer (Android TV) has no subtitle delay: the menu would do nothing.
+  // The native player hides it on that engine too.
+  test("offers no delay when ExoPlayer plays", async () => {
+    stubReactNative({ isTV: true });
+    mockPlayerType = "exoplayer";
+    await openPlayer();
+
+    expect(mockControlsProps).not.toBeNull();
+    expect(mockControlsProps?.onSubtitleDelayChange).toBeUndefined();
   });
 });
 
