@@ -15,6 +15,13 @@ internal class MpvStartupPause {
     private var generation = 0L
     // The thread whose load posted the held call, until that call runs or is dropped.
     private var loadThread: Thread? = null
+    // The last call that reached mpv, the held one once applied. Set on the calling thread, unlike
+    // mpv's pause property, which its event thread reports later.
+    private var lastRequest: Boolean? = null
+
+    /** Whether the last call that reached mpv was a pause; null when none did since the stop. */
+    val lastRequestPaused: Boolean?
+        @Synchronized get() = lastRequest
 
     /** A new start: calls are held until its first load. */
     @Synchronized fun started() {
@@ -22,6 +29,7 @@ internal class MpvStartupPause {
         held = null
         beforeFirstLoad = true
         loadThread = null
+        lastRequest = null
     }
 
     /**
@@ -41,6 +49,7 @@ internal class MpvStartupPause {
             generation++
             loadThread = null
         }
+        lastRequest = paused
         return false
     }
 
@@ -61,6 +70,7 @@ internal class MpvStartupPause {
             synchronized(this) {
                 if (generation != loadGeneration) return@Runnable
                 loadThread = null
+                lastRequest = paused
                 apply(paused)
             }
         })
@@ -72,5 +82,6 @@ internal class MpvStartupPause {
         held = null
         beforeFirstLoad = false
         loadThread = null
+        lastRequest = null
     }
 }

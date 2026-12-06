@@ -31,9 +31,10 @@ internal fun shouldPauseOnPictureInPictureEnd(
 
 /**
  * Whether the resume recovery plays the video on. The player's intent alone can be stale: a
- * pause held through startup reaches the engine after the autoplay set that intent to play.
+ * pause held through startup reaches the engine after the autoplay set that intent to play. The
+ * engine's last request is read, not the pause it reports, which can lag a newer call.
  */
 internal fun shouldPlayAfterResumeRecovery(
     intendedPlay: Boolean,
-    enginePaused: Boolean,
-): Boolean = intendedPlay && !enginePaused
+    lastRequestPaused: Boolean,
+): Boolean = intendedPlay && !lastRequestPaused

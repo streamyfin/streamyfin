@@ -75,7 +75,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     // What the resume recovery follows: a pause held through startup reaches mpv after the
     // autoplay set intendedPlayState to play (see MpvStartupPause).
     private val playsOnAfterRecovery: Boolean
-        get() = shouldPlayAfterResumeRecovery(intendedPlayState, renderer?.isPausedState == true)
+        get() = shouldPlayAfterResumeRecovery(intendedPlayState, renderer?.lastRequestPaused == true)
     private var surfaceReady: Boolean = false
     private var pendingConfig: VideoLoadConfig? = null
     private var rendererStarted: Boolean = false

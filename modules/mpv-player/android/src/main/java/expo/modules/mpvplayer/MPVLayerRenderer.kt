@@ -168,6 +168,10 @@ class MPVLayerRenderer(
     private val loadGenerations = MpvLoadGenerations()
     // A play or pause asked for before the first load; see MpvStartupPause.
     private val startupPause = MpvStartupPause()
+
+    /** Whether the last play or pause sent to mpv was a pause; [isPausedState] follows mpv's events, later. */
+    val lastRequestPaused: Boolean
+        get() = startupPause.lastRequestPaused == true
     // Event thread: position updates dropped while a load waited for its file.
     private var skippedReplacedFileUpdates = 0
     // libmpv can announce one EOF through both the property and END_FILE.

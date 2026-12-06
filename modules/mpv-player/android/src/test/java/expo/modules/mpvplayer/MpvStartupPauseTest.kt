@@ -84,4 +84,30 @@ class MpvStartupPauseTest {
         loadWithAutoplay()
         assertEquals(listOf(false), mpv)
     }
+
+    // Read by the resume recovery: known on the calling thread at once, unlike mpv's pause events.
+    @Test fun theReplayedPauseIsTheLastRequest() {
+        startup.started()
+        call(paused = true)
+        loadWithAutoplay()
+        assertEquals(true, startup.lastRequestPaused)
+        call(paused = false)
+        assertEquals(false, startup.lastRequestPaused)
+    }
+
+    @Test fun aDroppedHeldCallIsNotTheLastRequest() {
+        startup.started()
+        call(paused = true)
+        startup.loaded({ mainLoop += it }) { mpv += it }
+        call(paused = false)
+        Thread { call(paused = false) }.apply { start() }.join()
+        mainLoop.forEach(Runnable::run)
+        assertEquals(false, startup.lastRequestPaused)
+    }
+
+    @Test fun aStopForgetsTheLastRequest() {
+        call(paused = true)
+        startup.clear()
+        assertNull(startup.lastRequestPaused)
+    }
 }
