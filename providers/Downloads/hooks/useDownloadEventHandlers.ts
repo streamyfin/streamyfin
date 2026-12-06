@@ -2,7 +2,10 @@ import { File } from "expo-file-system";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
-import { DOWNLOAD_FAILURE_TOAST_DURATION_MS } from "@/constants/Downloads";
+import {
+  DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+  FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS,
+} from "@/constants/Downloads";
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
@@ -33,7 +36,7 @@ import type { JobStatus } from "../types";
 import { filePathToUri, getDownloadToastId } from "../utils";
 import {
   addSpeedDataPoint,
-  calculateWeightedSpeed,
+  calculateSpeed,
   clearSpeedData,
 } from "./useDownloadSpeedCalculator";
 
@@ -124,7 +127,7 @@ export function useDownloadEventHandlers({
 
         // Add data point and calculate speed (validation happens inside)
         addSpeedDataPoint(processId, event.bytesWritten);
-        const speed = calculateWeightedSpeed(processId);
+        const speed = calculateSpeed(processId);
 
         // Determine if transcoding based on whether server provides total size
         const isTranscoding = !(
@@ -332,7 +335,7 @@ export function useDownloadEventHandlers({
         // Remove process after short delay
         setTimeout(() => {
           removeProcess(itemId);
-        }, 3000);
+        }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
       },
     );
 

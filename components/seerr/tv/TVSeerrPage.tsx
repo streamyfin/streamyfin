@@ -2,16 +2,25 @@ import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import { useLocalSearchParams } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import { useIsFocused, useLocalSearchParams, useSegments } from "expo-router";
+import { useAtomValue } from "jotai";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   Animated,
-  Dimensions,
+  Platform,
   Pressable,
   ScrollView,
   TVFocusGuideView,
+  useWindowDimensions,
   View,
+  type ViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
@@ -25,16 +34,26 @@ import { TVSeerrSeasons } from "@/components/seerr/tv/TVSeerrSeasons";
 import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
+import {
+  TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
+  TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
+  TV_DETAIL_POSTER_WIDTH_RATIO,
+} from "@/constants/TVDetailLayout";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { BACKGROUND_IMAGE_TRANSITION_DURATION } from "@/constants/Values";
+import { BACKGROUND_IMAGE_TRANSITION } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
 import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { useTVSeasonSelectModal } from "@/hooks/useTVSeasonSelectModal";
+import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
+import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
+import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
+import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
-import { seasonsWithStatus } from "@/utils/seerr/seasons";
+import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
 import type {
   MediaRequest,
   MediaRequestBody,
@@ -43,13 +62,7 @@ import type {
   TvDetails,
   TvResult,
 } from "@/utils/seerr/types";
-import {
-  MediaRequestStatus,
-  MediaStatus,
-  MediaType,
-} from "@/utils/seerr/types";
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+import { MediaRequestStatus, MediaType } from "@/utils/seerr/types";
 
 // Cast card component
 interface TVCastCardProps {
@@ -61,7 +74,7 @@ interface TVCastCardProps {
   };
   imageProxy: (path: string, size?: string) => string;
   onPress: () => void;
-  refSetter?: (ref: View | null) => void;
+  refSetter?: (ref: ViewInstance | null) => void;
 }
 
 const TVCastCard: React.FC<TVCastCardProps> = ({
@@ -163,23 +176,21 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
 export const TVSeerrPage: React.FC = () => {
   const typography = useScaledTVTypography();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const params = useLocalSearchParams();
   const { t } = useTranslation();
   const router = useRouter();
+  const segments = useSegments();
+  const from = seerrTabGroupOrHome(segments as string[]);
 
   const {
     mediaTitle: titleParam,
     releaseYear: yearParam,
     posterSrc,
     mediaType,
+    autoRequest,
     ...result
-  } = params as unknown as {
-    mediaTitle: string;
-    releaseYear: number;
-    canRequest: string;
-    posterSrc: string;
-    mediaType: MediaType;
-  } & Partial<MovieResult | TvResult | MovieDetails | TvDetails>;
+  } = params as unknown as SeerrDetailRouteParams;
 
   const {
     seerrApi,
@@ -194,15 +205,18 @@ export const TVSeerrPage: React.FC = () => {
   const { showIssueModal } = useTVIssueModal();
 
   // Refs for TVFocusGuideView destinations (useState triggers re-render when set)
-  const [playButtonRef, setPlayButtonRef] = useState<View | null>(null);
-  const [firstCastCardRef, setFirstCastCardRef] = useState<View | null>(null);
-  const [firstSeasonCardRef, setFirstSeasonCardRef] = useState<View | null>(
+  const [playButtonRef, setPlayButtonRef] = useState<ViewInstance | null>(null);
+  const [firstCastCardRef, setFirstCastCardRef] = useState<ViewInstance | null>(
     null,
   );
+  const [firstSeasonCardRef, setFirstSeasonCardRef] =
+    useState<ViewInstance | null>(null);
 
   const {
     data: details,
+    isError,
     isFetching,
+    isFetchedAfterMount,
     isLoading,
     refetch,
   } = useQuery({
@@ -223,8 +237,12 @@ export const TVSeerrPage: React.FC = () => {
   const releaseYear = getYear(details) || yearParam;
 
   // Request, or Seerr's Request more, by the phone's own rule.
-  const { hasAdvancedRequestPermission, requestMore, offersRequest } =
-    useSeerrRequestOffer(details, mediaType);
+  const {
+    hasAdvancedRequestPermission,
+    requestMore,
+    offersRequest,
+    isSettingsLoading,
+  } = useSeerrRequestOffer(details, mediaType);
 
   const canManageRequests = useMemo(() => {
     if (!seerrUser) return false;
@@ -236,20 +254,6 @@ export const TVSeerrPage: React.FC = () => {
       (r: MediaRequest) => r.status === MediaRequestStatus.PENDING,
     );
   }, [details]);
-
-  // Get seasons with status for TV shows
-  const seasons = useMemo(
-    () =>
-      details && mediaType === MediaType.TV
-        ? seasonsWithStatus(details as TvDetails)
-        : [],
-    [details, mediaType],
-  );
-
-  const _allSeasonsAvailable = useMemo(
-    () => seasons.every((season) => season.status === MediaStatus.AVAILABLE),
-    [seasons],
-  );
 
   // Get cast
   const cast = useMemo(() => {
@@ -389,23 +393,65 @@ export const TVSeerrPage: React.FC = () => {
     ],
   );
 
+  const isFocused = useIsFocused();
+  useSeerrAutoRequest({
+    enabled: autoRequest === "true" && mediaType === MediaType.TV,
+    isFocused,
+    isFetchedAfterMount,
+    // offersRequest reads the specials off until the public settings answer.
+    isFetching: isFetching || isSettingsLoading,
+    isError,
+    offersRequest,
+    refetch,
+    onOpen: handleOpenSeasonSelectModal,
+  });
+
+  // Android TV restores focus to nothing when a modal route closes. The row
+  // remounts once the modal is gone — hasTVPreferredFocus is only reliably
+  // honored at mount, so a remount pulls the focus where a requestTVFocus on
+  // an existing view is refused. The atom is the open→closed signal, but a
+  // modal's close() nulls it before router.back(), while its focus trap is
+  // still mounted — so the remount also waits for the screen's focus, which
+  // only lands once the pop has finished.
+  const seasonModalOpen = useAtomValue(tvSeasonSelectModalAtom) !== null;
+  const requestModalOpen = useAtomValue(tvRequestModalAtom) !== null;
+  const issueModalOpen = useAtomValue(tvIssueModalAtom) !== null;
+  const modalOpen = seasonModalOpen || requestModalOpen || issueModalOpen;
+  const modalWasOpenRef = useRef(false);
+  const [focusEpoch, setFocusEpoch] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    if (modalOpen) {
+      modalWasOpenRef.current = true;
+      return;
+    }
+    if (!modalWasOpenRef.current || !isFocused) return;
+    // Not before the idle task runs: a blur in between cancels it, and the
+    // focus that comes back must schedule one again.
+    const task = requestIdleCallback(() => {
+      modalWasOpenRef.current = false;
+      setFocusEpoch((epoch) => epoch + 1);
+    });
+    return () => cancelIdleCallback(task);
+  }, [isFocused, modalOpen]);
+
   const handlePlay = useCallback(() => {
     const jellyfinMediaId = details?.mediaInfo?.jellyfinMediaId;
     if (!jellyfinMediaId) return;
     router.push({
       pathname:
         mediaType === MediaType.MOVIE
-          ? "/(auth)/(tabs)/(search)/items/page"
-          : "/(auth)/(tabs)/(search)/series/[id]",
+          ? `/(auth)/(tabs)/${from}/items/page`
+          : `/(auth)/(tabs)/${from}/series/[id]`,
       params: { id: jellyfinMediaId },
     });
-  }, [details, mediaType, router]);
+  }, [details, mediaType, router, from]);
 
   const handleCastPress = useCallback(
     (personId: number) => {
-      router.push(`/(auth)/seerr/person/${personId}` as any);
+      router.push(`/(auth)/(tabs)/${from}/seerr/person/${personId}` as any);
     },
-    [router],
+    [router, from],
   );
 
   const hasJellyfinMedia = !!details?.mediaInfo?.jellyfinMediaId;
@@ -448,7 +494,7 @@ export const TVSeerrPage: React.FC = () => {
             style={{ width: "100%", height: "100%" }}
             contentFit='cover'
             cachePolicy='memory-disk'
-            transition={BACKGROUND_IMAGE_TRANSITION_DURATION}
+            transition={BACKGROUND_IMAGE_TRANSITION}
           />
         ) : (
           <View style={{ flex: 1, backgroundColor: "#1a1a1a" }} />
@@ -494,13 +540,13 @@ export const TVSeerrPage: React.FC = () => {
         <View
           style={{
             flexDirection: "row",
-            minHeight: SCREEN_HEIGHT * 0.45,
+            minHeight: windowHeight * TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
           }}
         >
           {/* Left side - Poster */}
           <View
             style={{
-              width: SCREEN_WIDTH * 0.22,
+              width: windowWidth * TV_DETAIL_POSTER_WIDTH_RATIO,
               marginRight: 50,
             }}
           >
@@ -594,7 +640,7 @@ export const TVSeerrPage: React.FC = () => {
                 style={{
                   borderRadius: 8,
                   overflow: "hidden",
-                  maxWidth: SCREEN_WIDTH * 0.45,
+                  maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
                   marginBottom: 32,
                 }}
               >
@@ -618,8 +664,10 @@ export const TVSeerrPage: React.FC = () => {
               </BlurView>
             )}
 
-            {/* Action buttons */}
+            {/* Action buttons. Keyed by focusEpoch so a closed modal can
+                remount the row and let preferred focus land natively. */}
             <View
+              key={focusEpoch}
               style={{
                 flexDirection: "row",
                 gap: 16,
@@ -786,7 +834,7 @@ export const TVSeerrPage: React.FC = () => {
             destinations={[firstSeasonCardRef]}
             style={{
               height: 1,
-              width: SCREEN_WIDTH,
+              width: windowWidth,
               marginLeft: -(insets.left + 80),
             }}
           />
@@ -796,7 +844,7 @@ export const TVSeerrPage: React.FC = () => {
             destinations={[playButtonRef]}
             style={{
               height: 1,
-              width: SCREEN_WIDTH,
+              width: windowWidth,
               marginLeft: -(insets.left + 80),
             }}
           />
@@ -835,7 +883,7 @@ export const TVSeerrPage: React.FC = () => {
                 destinations={[firstCastCardRef]}
                 style={{
                   height: 1,
-                  width: SCREEN_WIDTH,
+                  width: windowWidth,
                   marginLeft: -(insets.left + 80),
                 }}
               />
@@ -847,7 +895,7 @@ export const TVSeerrPage: React.FC = () => {
                 destinations={[playButtonRef]}
                 style={{
                   height: 1,
-                  width: SCREEN_WIDTH,
+                  width: windowWidth,
                   marginLeft: -(insets.left + 80),
                 }}
               />

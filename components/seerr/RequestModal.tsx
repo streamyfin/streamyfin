@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { forwardRef, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Platform,
   Pressable,
   useWindowDimensions,
   View,
@@ -29,6 +30,7 @@ import {
   requestTagIds,
   requestTagsLabel,
 } from "@/utils/seerr/requests";
+import { rootFolderLabel } from "@/utils/seerr/rootFolder";
 import type {
   MediaRequestBody,
   MediaType,
@@ -221,13 +223,9 @@ const RequestModal = forwardRef<
       });
     }, [requestBody?.seasons]);
 
-    // freeSpace is optional on a root folder the service hasn't scanned yet.
-    const pathTitleExtractor = (item: RootFolder) =>
-      `${item.path}${item.freeSpace ? ` (${item.freeSpace.bytesToReadable()})` : ""}`;
-
     // The service's active directory may not match any root folder (changed
     // or removed server-side), so `defaultFolder` — despite its type — can be
-    // undefined and must never be handed to pathTitleExtractor unchecked.
+    // undefined and must never be handed to rootFolderLabel unchecked.
     const selectedFolder: RootFolder | undefined = useMemo(
       () =>
         defaultServiceDetails?.rootFolders.find(
@@ -269,7 +267,7 @@ const RequestModal = forwardRef<
           options:
             defaultServiceDetails?.rootFolders.map((folder) => ({
               type: "radio" as const,
-              label: pathTitleExtractor(folder),
+              label: rootFolderLabel(folder),
               value: folder.id.toString(),
               selected:
                 (requestOverrides.rootFolder || defaultFolder?.path) ===
@@ -376,9 +374,12 @@ const RequestModal = forwardRef<
     const requestLabel = isSeries ? seriesLabel : t("seerr.request_button");
     const requestDisabled = isSeries && seriesBlocked;
 
+    // iOS groups the sheet by default, hiding its controls from the accessibility tree.
+    // https://reactnative.dev/docs/accessibility#accessible
     return (
       <BottomSheetModal
         ref={ref}
+        accessible={Platform.OS === "ios" && !Platform.isTV ? false : undefined}
         enableDynamicSizing
         enableDismissOnClose
         onDismiss={handleDismiss}
@@ -527,7 +528,7 @@ const RequestModal = forwardRef<
                         <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
                           <Text numberOfLines={1}>
                             {selectedFolder
-                              ? pathTitleExtractor(selectedFolder)
+                              ? rootFolderLabel(selectedFolder)
                               : "—"}
                           </Text>
                         </View>

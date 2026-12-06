@@ -44,9 +44,7 @@ struct PlayerControlsRootView: View {
 			// gesture surface — controls layered above receive their own
 			// touches first, so drags here only start on empty video area.
 			tapSurface(size: size)
-				.gesture(
-					surfaceDragGesture(size: size, bottomSafeAreaInset: bottomSafeAreaInset)
-				)
+				.gesture(surfaceDragGesture(size: size))
 				.gesture(holdSpeedGesture)
 
 			if viewModel.controlsVisible {
@@ -56,7 +54,12 @@ struct PlayerControlsRootView: View {
 				// and must cover the play/skip buttons in landscape, not duck
 				// under them. Hit-testing is unaffected — the layer's empty
 				// middle isn't tappable.
-				topChrome(compact: size.width < 500)
+				topChrome(
+					compact: size.width < 500,
+					// The fold makes room for the Cast button: without it the row fits.
+					foldsPictureInPicture: size.width < PlayerTopBar.pictureInPictureFoldWidth
+						&& viewModel.capabilities.cast && !viewModel.isSyncPlayActive
+				)
 					.transition(.opacity)
 					.zIndex(1)
 			}
@@ -158,7 +161,7 @@ struct PlayerControlsRootView: View {
 				.transition(.opacity)
 			}
 
-			if viewModel.showTechnicalInfo {
+			if viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo {
 				VStack {
 					HStack {
 						TechnicalInfoOverlay(viewModel: viewModel)
@@ -241,6 +244,19 @@ struct PlayerControlsRootView: View {
 			)
 		) { _ in
 			viewModel.endHoldSpeed()
+			// A drag the system cancels never reaches onEnded either: undo
+			// what it started, or the next drag keeps its axis (and could
+			// seek although that swipe is off) or stays ignored.
+			if dragAxis == .horizontal { viewModel.cancelScrub() }
+			if dragAxis == .vertical {
+				if dragOnLeftHalf {
+					viewModel.brightnessController.isUserInteracting = false
+				} else {
+					viewModel.volumeController.isUserInteracting = false
+				}
+			}
+			dragAxis = nil
+			dragSuppressed = false
 		}
 		.sheet(isPresented: $viewModel.showEpisodeList) {
 			EpisodeListView(viewModel: viewModel)
@@ -306,7 +322,7 @@ struct PlayerControlsRootView: View {
 	/// chapter haptics and pause-while-scrubbing come along). Vertical drag =
 	/// brightness on the left half, volume on the right (JS GestureOverlay
 	/// parity), with the edge pills transiently revealed as feedback.
-	private func surfaceDragGesture(size: CGSize, bottomSafeAreaInset: CGFloat) -> some Gesture {
+	private func surfaceDragGesture(size: CGSize) -> some Gesture {
 		DragGesture(minimumDistance: 12)
 			.onChanged { value in
 				guard !viewModel.controlsLocked,
@@ -314,10 +330,12 @@ struct PlayerControlsRootView: View {
 					viewModel.errorMessage == nil
 				else { return }
 
-				// iOS briefly delivers a home-indicator swipe before taking
-				// ownership. Ignore the sequence before it changes player state.
-				if bottomSafeAreaInset > 0,
-					value.startLocation.y >= size.height - bottomSafeAreaInset {
+				// iOS briefly delivers an edge swipe (Notification Centre,
+				// Control Centre, the home indicator) before taking ownership.
+				// Ignore the sequence before it changes player state.
+				if surfaceDragStartsAtScreenEdge(
+					startY: value.startLocation.y, surfaceHeight: size.height
+				) {
 					return
 				}
 
@@ -340,7 +358,18 @@ struct PlayerControlsRootView: View {
 				}
 
 				if dragAxis == nil {
-					if abs(value.translation.width) >= abs(value.translation.height) {
+					let horizontal = abs(value.translation.width) >= abs(value.translation.height)
+					let onLeftHalf = value.startLocation.x < size.width / 2
+					let allowed = horizontal
+						? viewModel.horizontalSwipeSeekEnabled
+						: (onLeftHalf ? viewModel.brightnessSwipeEnabled : viewModel.volumeSwipeEnabled)
+					// A drag whose gesture is switched off does nothing until the
+					// finger lifts, rather than switching axis or side mid-drag.
+					if !allowed {
+						dragSuppressed = true
+						return
+					}
+					if horizontal {
 						dragAxis = .horizontal
 						if viewModel.duration > 0 {
 							viewModel.showControls()
@@ -349,10 +378,12 @@ struct PlayerControlsRootView: View {
 						}
 					} else {
 						dragAxis = .vertical
-						dragOnLeftHalf = value.startLocation.x < size.width / 2
+						dragOnLeftHalf = onLeftHalf
 						if dragOnLeftHalf {
+							// First: starting the interaction reads the screen's brightness. An engine with no
+							// screen here leaves no brightness to drive.
+							viewModel.brightnessController.isUserInteracting = viewModel.capabilities.brightness
 							dragStartLevel = viewModel.brightnessController.brightness
-							viewModel.brightnessController.isUserInteracting = true
 						} else {
 							dragStartLevel = viewModel.volumeController.volume
 							viewModel.volumeController.isUserInteracting = true
@@ -369,8 +400,10 @@ struct PlayerControlsRootView: View {
 				case .vertical:
 					let level = dragStartLevel - value.translation.height / verticalDragRange
 					if dragOnLeftHalf {
-						viewModel.brightnessController.setBrightness(level)
-						viewModel.revealBrightnessSliderTransiently()
+						if viewModel.capabilities.brightness {
+							viewModel.brightnessController.setBrightness(level)
+							viewModel.revealBrightnessSliderTransiently()
+						}
 					} else {
 						viewModel.volumeController.setVolume(level)
 						viewModel.revealVolumeSliderTransiently()
@@ -418,9 +451,9 @@ struct PlayerControlsRootView: View {
 		viewModel.scheduleAutoHide()
 	}
 
-	private func topChrome(compact: Bool) -> some View {
+	private func topChrome(compact: Bool, foldsPictureInPicture: Bool) -> some View {
 		VStack(spacing: 0) {
-			PlayerTopBar(viewModel: viewModel, compact: compact)
+			PlayerTopBar(viewModel: viewModel, compact: compact, foldsPictureInPicture: foldsPictureInPicture)
 			Spacer()
 		}
 		.padding(.horizontal, 24)
@@ -428,7 +461,7 @@ struct PlayerControlsRootView: View {
 	}
 
 	private var brightnessSliderVisible: Bool {
-		viewModel.showBrightnessSlider
+		viewModel.showBrightnessSlider && viewModel.capabilities.brightness
 			&& (viewModel.controlsVisible || viewModel.brightnessSliderRevealed)
 	}
 

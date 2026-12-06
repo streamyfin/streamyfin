@@ -16,6 +16,7 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
+  type ScrollViewInstance,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -75,6 +76,9 @@ type MediaListSectionType = {
 
 type Section = InfiniteScrollingCollectionListSection | MediaListSectionType;
 
+const sectionKey = (queryKey: (string | undefined | null)[]) =>
+  queryKey.join("-");
+
 const HomeMobile = () => {
   const router = useRouter();
   const { t } = useTranslation();
@@ -84,7 +88,7 @@ const HomeMobile = () => {
   const [loading, setLoading] = useState(false);
   const { settings, refreshStreamyfinPluginSettings } = useSettings();
   const navigation = useNavigation();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const { downloadedItems, cleanCacheDirectory } = useDownload();
   const prevIsConnected = useRef<boolean | null>(false);
   const {
@@ -467,7 +471,7 @@ const HomeMobile = () => {
   const highPrioritySectionKeys = useMemo(() => {
     return sections
       .filter((s) => s.priority === 1)
-      .map((s) => s.queryKey.join("-"));
+      .map((s) => sectionKey(s.queryKey));
   }, [sections]);
 
   const allHighPriorityLoaded = useMemo(() => {
@@ -476,8 +480,11 @@ const HomeMobile = () => {
 
   const markSectionLoaded = useCallback(
     (queryKey: (string | undefined | null)[]) => {
-      const key = queryKey.join("-");
-      setLoadedSections((prev) => new Set(prev).add(key));
+      const key = sectionKey(queryKey);
+      setLoadedSections((prev) => {
+        if (prev.has(key)) return prev;
+        return new Set(prev).add(key);
+      });
     },
     [],
   );
@@ -636,7 +643,10 @@ const HomeMobile = () => {
                 }
               : undefined;
             return (
-              <View key={index} className='flex flex-col space-y-4'>
+              <View
+                key={sectionKey(section.queryKey)}
+                className='flex flex-col space-y-4'
+              >
                 <InfiniteScrollingCollectionList
                   title={section.title}
                   queryKey={section.queryKey}
@@ -659,7 +669,10 @@ const HomeMobile = () => {
           }
           if (section.type === "MediaListSection") {
             return (
-              <View key={index} className='flex flex-col space-y-4'>
+              <View
+                key={sectionKey(section.queryKey)}
+                className='flex flex-col space-y-4'
+              >
                 <MediaListSection
                   queryKey={section.queryKey}
                   queryFn={section.queryFn}

@@ -5,7 +5,6 @@ import type {
 import { File, Paths } from "expo-file-system";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import DeviceInfo from "react-native-device-info";
 import { toast } from "sonner-native";
 import type { Bitrate } from "@/components/BitrateSelector";
 import useImageStorage from "@/hooks/useImageStorage";
@@ -36,6 +35,7 @@ import {
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
 import { generateFilename, getDownloadToastId, uriToFilePath } from "../utils";
+import { clearSpeedData } from "./useDownloadSpeedCalculator";
 
 /**
  * Starts that have not finished handing their download to native yet, by item id.
@@ -144,7 +144,7 @@ export function useDownloadOperations({
           itemId: item.Id,
           deviceId,
           progress: 0,
-          status: "downloading",
+          status: "queued",
           timestamp: new Date(),
           mediaSource: additionalAssets.updatedMediaSource,
           maxBitrate,
@@ -274,6 +274,17 @@ export function useDownloadOperations({
             status: "downloading",
             taskId,
           });
+          setProcesses((prev) =>
+            prev.map((p) =>
+              p.id === processId && p.status === "queued"
+                ? {
+                    ...p,
+                    status: "downloading",
+                    startTime: p.startTime ?? new Date(),
+                  }
+                : p,
+            ),
+          );
         }
 
         toast.success(
@@ -338,6 +349,7 @@ export function useDownloadOperations({
 
       removePendingDownload(id);
       removeProcess(id);
+      clearSpeedData(id);
 
       // The record knows which files the enqueue step wrote. A start cancelled before it saved
       // one is cleaned up here as well, not when it resumes: by then the same names may belong
@@ -473,15 +485,11 @@ export function useDownloadOperations({
       }
     }
 
+    // The volume that holds Documents, where downloads are written.
     try {
-      const [freeDiskStorage, totalDiskCapacity] = await Promise.all([
-        DeviceInfo.getFreeDiskStorage(),
-        DeviceInfo.getTotalDiskCapacity(),
-      ]);
-
       return {
-        total: totalDiskCapacity,
-        remaining: freeDiskStorage,
+        total: Paths.totalDiskSpace,
+        remaining: Paths.availableDiskSpace,
         appSize: totalSize,
       };
     } catch (error) {

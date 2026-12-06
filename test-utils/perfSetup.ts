@@ -6,6 +6,19 @@
  * declares the mocks that are its own, and the app's own components render
  * for real so that their cost is measured.
  */
+import { configure } from "reassure";
+
+/** Measured iterations per Reassure scenario. */
+const PERF_RUNS = 8;
+/** Warmup iterations before measurements start so V8 JIT and lazy caches settle. */
+const PERF_WARMUP_RUNS = 2;
+
+configure({
+  runs: PERF_RUNS,
+  warmupRuns: PERF_WARMUP_RUNS,
+  testingLibrary: "react-native",
+});
+
 // FlashList measures natively; its Jest setup stubs the measurements.
 require("@shopify/flash-list/jestSetup");
 // The app's own i18n, so a translated string costs what it costs in the app.
@@ -16,10 +29,6 @@ beforeAll(() => {
   require("@/i18n");
 });
 
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
 // Loading the real module logs an Expo Go push warning on import.
 jest.mock("expo-notifications", () => ({
   scheduleNotificationAsync: jest.fn(),
@@ -31,14 +40,16 @@ jest.mock(
   "react-native-safe-area-context",
   () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
 );
+// MMKV is native. `jest.perf.config.js` maps none of the unit doubles, so this
+// is the scenarios' only one, on the PR and on the baseline alike.
+jest.mock(
+  "react-native-mmkv",
+  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
+);
 jest.mock(
   "react-native-reanimated",
   () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
 );
-jest.mock("react-native-device-info", () => ({
-  getFreeDiskStorage: async () => 10_000_000_000,
-  getTotalDiskCapacity: async () => 64_000_000_000,
-}));
 jest.mock("@gorhom/bottom-sheet", () =>
   jest.requireActual("@gorhom/bottom-sheet/mock"),
 );

@@ -71,18 +71,69 @@ describe.each([
   });
 });
 
-// Mods run in reverse order of registration. Registered after
-// react-native-google-cast, the edit ran before that plugin wrote the cast
-// options and found nothing to change, so iOS kept the TV playing again
-// without any build error.
-test("edits the iOS cast options after the Cast plugin has written them", () => {
-  const names = resolvedPlugins(false).map((plugin) =>
-    Array.isArray(plugin) ? plugin[0] : plugin,
-  );
-  const edit = names.indexOf("./plugins/withCastStopReceiverOnEnd.ts");
+/** The ProGuard rules the resolved config adds to a release build. */
+const extraProguardRules = (tv: boolean): string[] =>
+  resolvedPlugins(tv)
+    .filter(
+      (
+        plugin,
+      ): plugin is [string, { android?: { extraProguardRules?: string } }] =>
+        Array.isArray(plugin) && plugin[0] === "expo-build-properties",
+    )
+    .flatMap(([, options]) =>
+      (options?.android?.extraProguardRules ?? "").split("\n"),
+    );
 
-  expect(edit).toBeGreaterThanOrEqual(0);
-  expect(edit).toBeLessThan(names.indexOf("react-native-google-cast"));
+// With R8 on, Media3's exceptions are renamed, so the class name the players
+// add to a playback error's message came out as a letter or two in the logs
+// and in Sentry, which maps stack traces back but not message text.
+test.each([
+  ["phone", false],
+  ["TV", true],
+] as const)(
+  "keeps the class names of exceptions in a %s release build",
+  (_, tv) => {
+    expect(extraProguardRules(tv)).toContain(
+      "-keepnames class * extends java.lang.Throwable",
+    );
+  },
+);
+
+// AGP 9 runs R8 in full mode, which drops the constructor of a class a library
+// keeps without naming its members. Room's database and the input merger of
+// every one-time WorkManager request are created by reflection: without them
+// WorkManager failed at startup, and every background task run failed.
+test.each([
+  ["phone", false],
+  ["TV", true],
+] as const)(
+  "keeps the constructors WorkManager creates by reflection in a %s release build",
+  (_, tv) => {
+    expect(extraProguardRules(tv)).toEqual(
+      expect.arrayContaining([
+        "-keep class * extends androidx.room.RoomDatabase { <init>(); }",
+        "-keep class * extends androidx.work.InputMerger { <init>(); }",
+      ]),
+    );
+  },
+);
+
+// The Cast SDK is configured by the native module itself; the plugin only
+// writes what the module reads at launch (the receiver id, the Bonjour
+// services), and TV builds carry no Cast at all.
+test("registers the Cast plugin with the Jellyfin receiver on phone builds only", () => {
+  const phone = resolvedPlugins(false).find(
+    (plugin) => Array.isArray(plugin) && plugin[0] === "./plugins/withCast.ts",
+  );
+
+  expect(phone).toEqual([
+    "./plugins/withCast.ts",
+    { receiverAppId: "F007D354" },
+  ]);
+  expect(resolvedPlugins(false).flat()).not.toContain(
+    "react-native-google-cast",
+  );
+  expect(resolvedPlugins(true).flat()).not.toContain("./plugins/withCast.ts");
 });
 
 // app.config.ts registers the tsx require hook for the Expo CLI. Registered

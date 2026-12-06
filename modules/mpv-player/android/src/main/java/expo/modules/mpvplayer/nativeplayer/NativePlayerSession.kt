@@ -1,5 +1,8 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import expo.modules.mpvplayer.playback.shouldPauseOnPictureInPictureEnd
+import expo.modules.mpvplayer.playback.shouldPauseOnActivityStop
+import android.os.PowerManager
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.BroadcastReceiver
@@ -19,6 +22,7 @@ import android.view.KeyEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -44,8 +48,14 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import expo.modules.kotlin.Promise
 import expo.modules.mpvplayer.DeviceKind
 import expo.modules.mpvplayer.MPVLayerRenderer
+import expo.modules.mpvplayer.cast.CastExpandedControllerActivity
+import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
+import expo.modules.mpvplayer.cast.output.OutputPickerStrings
+import expo.modules.mpvplayer.nativeplayer.engine.ChromeEngine
 import expo.modules.mpvplayer.nativeplayer.engine.ExoPlayerEngine
+import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
+import expo.modules.mpvplayer.nativeplayer.engine.RenderingEngine
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerScreen
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.tv.TvPlayerScreen
@@ -66,7 +76,11 @@ class NativePlayerSession(
     }
 
     val viewModel = PlayerViewModel()
-    var engine: PlayerEngine? = null
+    var engine: ChromeEngine? = null
+
+    // The screen of a local engine; null for one without, whose surface paths do not run.
+    private val rendering: RenderingEngine?
+        get() = engine as? RenderingEngine
     private var mediaSessionController: MediaSessionController? = null
 
     private var hostActivity: Activity? = null
@@ -102,6 +116,11 @@ class NativePlayerSession(
 
     /** Between the host activity's onStop and its next onStart. */
     private var hostActivityStopped = false
+
+    // Refresh-rate matching: the mode we switched the window to, and the
+    // window attribute that was there before, so dismiss hands the display
+    // back to the system instead of leaving playback's rate pinned.
+    private var originalPreferredDisplayModeId: Int? = null
 
     /** The play state the PiP window's buttons were last built for. */
     private var pipActionsPlaying: Boolean? = null
@@ -163,9 +182,19 @@ class NativePlayerSession(
 
         activity.runOnUiThread {
             try {
+                // A remote Play can open the player over the app's sheet: the sheet goes first, as on iOS.
+                OutputPickerPresenter.dismissForPlayer()
                 val newEngine = createEngine(activity, config)
                 newEngine.delegate = viewModel
                 viewModel.engine = newEngine
+                viewModel.applyCapabilities(pictureInPictureSupported = isPiPSupported(), allowCast = config.ui.allowCast)
+                // The engine may wait for the previous renderer before it applies the config: the Cast sheet, open
+                // from now on, and the player's own texts take their strings from here.
+                viewModel.uiOptions = config.ui
+                viewModel.strings = PlayerStrings(config.ui.strings)
+                followCastIfAllowed(activity)
+                // The menus follow the engine built here: a later load never swaps it.
+                viewModel.isMpvEngine = NativeEngineKind.of(config.engine) == NativeEngineKind.MPV
                 this.engine = newEngine
 
                 // Initialize controllers
@@ -186,7 +215,9 @@ class NativePlayerSession(
                     viewModel.onDeviceMuteChanged(volumeCtrl.volume <= 0.001f, seed = true)
                 }
 
-                val mediaCtrl = MediaSessionController(activity, viewModel)
+                // Swiped away from recents, it ends as if the user closed it:
+                // the progress is saved and a new play request can present.
+                val mediaCtrl = MediaSessionController(activity, viewModel) { dismiss("closeButton") }
                 mediaSessionController = mediaCtrl
                 mediaCtrl.start()
 
@@ -201,6 +232,9 @@ class NativePlayerSession(
                 viewModel.onMetadataSync = {
                     mediaSessionController?.updateMetadata()
                 }
+                viewModel.onPositionSync = {
+                    mediaSessionController?.onPositionTick()
+                }
 
                 // Setup Overlay Views on MainActivity
                 setupOverlay(activity, config, isTv)
@@ -208,13 +242,15 @@ class NativePlayerSession(
                 newEngine.start(PlayerEngine.Owner.NATIVE_SESSION) {
                     if (engine !== newEngine) return@start
                     rendererStarted = true
+                    // The engine is the new one here: rendering is its screen, when it has one.
                     surfaceView?.takeIf { it.holder.surface?.isValid == true }?.let { sv ->
-                        newEngine.attachSurfaceView(sv)
+                        rendering?.attachSurfaceView(sv)
                         syncSurfaceSize()
                     }
                     val configToLoad = pendingConfig ?: config
                     pendingConfig = null
                     viewModel.apply(configToLoad)
+                    followCastIfAllowed(activity)
                     startStream(configToLoad)
                 }
 
@@ -228,14 +264,15 @@ class NativePlayerSession(
     }
 
     /**
-     * Build the engine the chrome drives, from the config's `engine` field.
-     * An absent/unknown engine falls back to mpv (older JS configs, mobile,
-     * iOS — where ExoPlayer doesn't ship).
+     * Build the engine the chrome drives, from the config's `engine` field: no field means
+     * mpv (older JS configs). The module refuses a name the chrome does not build, so an
+     * unknown one never starts mpv in its place.
      */
-    private fun createEngine(activity: Activity, config: PlayerPresentConfigRecord): PlayerEngine {
-        return when (config.engine?.lowercase()) {
-            "exoplayer" -> ExoPlayerEngine(activity)
-            else -> MPVLayerRenderer(activity, voDriver = "gpu-next")
+    private fun createEngine(activity: Activity, config: PlayerPresentConfigRecord): ChromeEngine {
+        val kind = NativeEngineKind.of(config.engine) ?: throw UnsupportedEngineException(config.engine)
+        return when (kind) {
+            NativeEngineKind.MPV -> MPVLayerRenderer(activity, voDriver = resolveMpvVoDriver(config.voDriver))
+            NativeEngineKind.EXOPLAYER -> ExoPlayerEngine(activity)
         }
     }
 
@@ -291,7 +328,7 @@ class NativePlayerSession(
         // Engine-provided layer (e.g. the Exo SubtitleView) sits between the
         // video surface and the chrome so cues render over video but under
         // the controls. mpv provides none (subtitles render in-surface).
-        engine?.subtitleOverlay?.let { overlay ->
+        rendering?.subtitleOverlay?.let { overlay ->
             overlay.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -351,7 +388,7 @@ class NativePlayerSession(
                 PlayerTheme {
                     PlayerScreen(
                         viewModel = viewModel,
-                        onPipClick = if (isPiPSupported()) {
+                        onPipClick = if (viewModel.capabilities.pictureInPicture) {
                             { enterPiP() }
                         } else null
                     )
@@ -379,6 +416,7 @@ class NativePlayerSession(
         }
 
         // Add overlay to activity window
+        hideAppFromAccessibility(activity)
         activity.addContentView(
             container,
             ViewGroup.LayoutParams(
@@ -446,7 +484,7 @@ class NativePlayerSession(
         if (!rendererStarted) return
         if (viewModel.isPipActive) return
         val surface = surfaceView?.holder?.surface?.takeIf { it.isValid }
-        val videoBroken = engine?.isVideoOutputBroken() ?: false
+        val videoBroken = rendering?.isVideoOutputBroken() ?: false
         val playing = viewModel.isPlaying
         if (playing && !videoBroken) {
             Log.i(TAG, "[Recover] onResume recovery — playing and pipeline healthy, skipping")
@@ -459,7 +497,7 @@ class NativePlayerSession(
         // Preserve position/tracks/loop/external subs across the reload and
         // follow the user's play intent afterwards.
         engine?.playbackResumeIntent = playing
-        engine?.recoverVideoOutput(surface)
+        rendering?.recoverVideoOutput(surface)
     }
 
     private fun registerLifecycleCallbacks() {
@@ -488,17 +526,30 @@ class NativePlayerSession(
                 hostActivityStopped = true
                 val inPictureInPicture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     activity.isInPictureInPictureMode
-                if (!shouldLeaveSyncPlayOnActivityStop(
+                if (shouldLeaveSyncPlayOnActivityStop(
                         ownsActivity = activity === hostActivity,
                         syncPlayActive = viewModel.syncPlayActive,
                         inPictureInPicture = inPictureInPicture,
                         changingConfigurations = activity.isChangingConfigurations,
                         dismissing = isDismissing
-                    )) return
-
-                // AppState can report background before the PiP change reaches
-                // JS. Android's stopped/PiP state owns this decision instead.
-                suspendSyncPlayInBackground("stopped non-PiP host activity")
+                    )) {
+                    // AppState can report background before the PiP change reaches
+                    // JS. Android's stopped/PiP state owns this decision instead.
+                    suspendSyncPlayInBackground("stopped non-PiP host activity")
+                    return
+                }
+                if (!viewModel.syncPlayActive && shouldPauseOnActivityStop(
+                        isTelevision = DeviceKind.isTelevision(activity),
+                        // The native chrome always runs its media session.
+                        backgroundPlayback = true,
+                        screenInteractive = isScreenInteractive(activity),
+                        inPictureInPicture = inPictureInPicture,
+                        changingConfigurations = activity.isChangingConfigurations,
+                        dismissing = isDismissing
+                    )) {
+                    Log.i(TAG, "Player left with no picture in picture: pausing")
+                    viewModel.pause()
+                }
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
@@ -506,6 +557,9 @@ class NativePlayerSession(
         app.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         lifecycleRegistered = true
     }
+
+    private fun isScreenInteractive(context: Context): Boolean =
+        (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
 
     private fun unregisterLifecycleCallbacks() {
         mainHandler.removeCallbacks(recoverResumeRunnable)
@@ -517,7 +571,8 @@ class NativePlayerSession(
     }
 
     private fun setupPiP(activity: Activity, allowPip: Boolean) {
-        if (!isPiPSupported()) return
+        // The capabilities, not the device alone: a remote engine has no picture to float.
+        if (!viewModel.capabilities.pictureInPicture) return
 
         registerPiPReceiver(activity)
 
@@ -567,6 +622,14 @@ class NativePlayerSession(
                 syncPlayActive = viewModel.syncPlayActive,
                 dismissing = isDismissing
             )) suspendSyncPlayInBackground("picture in picture closed")
+        else if (!viewModel.syncPlayActive && shouldPauseOnPictureInPictureEnd(
+                inPictureInPicture = isInPiP,
+                activityStopped = hostActivityStopped,
+                dismissing = isDismissing
+            )) {
+            Log.i(TAG, "Picture in picture closed: pausing")
+            viewModel.pause()
+        }
         if (isInPiP) {
             viewModel.applySubtitleGeometry()
             viewModel.controlsVisible = false
@@ -587,7 +650,7 @@ class NativePlayerSession(
 
     fun enterPiP() {
         val activity = hostActivity ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isPiPSupported()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && viewModel.capabilities.pictureInPicture) {
             try {
                 val params = PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
@@ -603,7 +666,7 @@ class NativePlayerSession(
     private fun updatePiPParams(isPlaying: Boolean) {
         val activity = hostActivity ?: return
         pipActionsPlaying = isPlaying
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isPiPSupported()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && viewModel.capabilities.pictureInPicture) {
             try {
                 val builder = PictureInPictureParams.Builder()
                     .setActions(PiPActions.buildActions(activity, isPlaying))
@@ -661,6 +724,7 @@ class NativePlayerSession(
                 playbackStarted = false
                 viewModel.prepareForReload()
                 viewModel.apply(config)
+                followCastIfAllowed(activity)
                 startStream(config)
             }
         }
@@ -678,6 +742,21 @@ class NativePlayerSession(
             return
         }
 
+        // Before the engine loads, so the mode settles while the stream
+        // buffers instead of after the first juddered frames.
+        val contentFrameRate = loadConfig.contentFrameRate
+        if (contentFrameRate == null) {
+            // Setting off, or the PlaybackInfo response carried no
+            // RealFrameRate for the video stream — one line, because this is
+            // the silent exit the refresh-rate feature loses to. The window
+            // may hold a preference an earlier stream in this session set;
+            // hand the display back to the system.
+            Log.i(TAG, "Refresh-rate match: config carries no content frame rate")
+            restoreDisplayMode()
+        } else {
+            matchContentFrameRate(contentFrameRate)
+        }
+
         engine?.load(loadConfig)
 
         // mpv's pause property is global and survives loadfile, and keep-open=
@@ -692,7 +771,7 @@ class NativePlayerSession(
         }
 
         viewModel.setSpeed(config.ui.initialPlaybackSpeed)
-        engine?.setSubtitleDelay(viewModel.subtitleDelay)
+        rendering?.setSubtitleDelay(viewModel.subtitleDelay)
         engine?.setAudioDelay(viewModel.audioDelay)
         engine?.setVolumeBoost(viewModel.volumeBoostPercent)
         engine?.setDialogueBoost(viewModel.dialogueBoostEnabled)
@@ -718,18 +797,108 @@ class NativePlayerSession(
         )
     }
 
+    /**
+     * Switch the window to the display mode matching the content's frame
+     * rate. MKV direct play never gives the platform a frame rate, so the
+     * codec starts on its default and the vendor's HDMI frame-rate adaptation
+     * fires before the real rate is known — without this, 25fps content stays
+     * on a 60Hz panel and judders in an uneven 2:2:3 cadence.
+     * preferredDisplayModeId is the API Android's docs prescribe for TV
+     * boxes: Surface.setFrameRate() only drives seamless switches, and TV
+     * panels switch non-seamlessly. No qualifying mode restores the session's
+     * original preference; the best match already active is a no-op.
+     */
+    private fun matchContentFrameRate(contentFrameRate: Double) {
+        val activity = hostActivity ?: run {
+            Log.i(TAG, "Refresh-rate match: no host activity, display left as it is")
+            return
+        }
+        // The setting's contract is Android TV only — enforce it where it
+        // acts, not just in the settings UI.
+        if (!DeviceKind.isTelevision(activity)) {
+            Log.i(TAG, "Refresh-rate match: not a TV, display left as it is")
+            return
+        }
+        try {
+            // The display the window is on: preferredDisplayModeId must be
+            // one of that display's supported modes.
+            val display = activity.windowManager.defaultDisplay ?: run {
+                Log.i(TAG, "Refresh-rate match: the window has no display yet")
+                return
+            }
+            val current = display.mode
+            val candidate = RefreshRateMatcher.pickMode(display, contentFrameRate)
+            if (candidate == null) {
+                // The mode list is what jellyfin-androidtv reads too, so if
+                // it has no qualifying mode for a rate that app switches to,
+                // this line is the evidence of the difference. The window may
+                // hold a preference a previous stream set — restore it rather
+                // than pin this stream to the wrong rate.
+                Log.i(
+                    TAG,
+                    "Refresh-rate match: no mode for " + contentFrameRate + " fps" +
+                        "; current " + current.modeId + "@" + current.refreshRate + "Hz" +
+                        "; supported " + display.supportedModes.joinToString(
+                            prefix = "[", postfix = "]",
+                        ) { m ->
+                            m.modeId.toString() + "@" + m.refreshRate + "Hz " +
+                                m.physicalWidth + "x" + m.physicalHeight
+                        },
+                )
+                restoreDisplayMode()
+                return
+            }
+            if (candidate.modeId == current.modeId) {
+                Log.i(
+                    TAG,
+                    "Refresh-rate match: active mode " + current.modeId + "@" +
+                        current.refreshRate + "Hz already suits " + contentFrameRate + " fps",
+                )
+                return
+            }
+            val attributes = activity.window.attributes
+            if (originalPreferredDisplayModeId == null) {
+                originalPreferredDisplayModeId = attributes.preferredDisplayModeId
+            }
+            attributes.preferredDisplayModeId = candidate.modeId
+            activity.window.attributes = attributes
+            Log.i(
+                TAG,
+                "Matched display mode " + candidate.modeId + " (" + candidate.refreshRate +
+                    " Hz) to " + contentFrameRate + " fps"
+            )
+        } catch (e: Exception) {
+            // A refused mode switch must never take playback down with it.
+            Log.w(TAG, "Display mode match failed", e)
+        }
+    }
+
+    private fun restoreDisplayMode() {
+        val original = originalPreferredDisplayModeId ?: return
+        originalPreferredDisplayModeId = null
+        val activity = hostActivity ?: return
+        try {
+            val attributes = activity.window.attributes
+            attributes.preferredDisplayModeId = original
+            activity.window.attributes = attributes
+        } catch (e: Exception) {
+            // The window is going away anyway; logged so the restore is never a silent no-op.
+            Log.w(TAG, "Refresh-rate match: restoring the display mode failed", e)
+        }
+    }
+
     private fun applySubtitleStyle(style: SubtitleStyleRecord) {
         val appearance = mutableMapOf<String, Any>()
         style.color?.let { appearance["color"] = it }
         style.font?.let { appearance["font"] = it }
         style.background?.let { appearance["background"] = it }
         style.backgroundPadding?.let { appearance["backgroundPadding"] = it }
-        engine?.setSubtitleStyle(appearance)
+        rendering?.setSubtitleStyle(appearance)
 
         viewModel.applySubtitleGeometry()
-        style.alignX?.let { engine?.setSubtitleAlignX(it) }
-        style.alignY?.let { engine?.setSubtitleAlignY(it) }
-        style.assOverride?.let { engine?.setSubtitleAssOverride(it) }
+        style.alignX?.let { rendering?.setSubtitleAlignX(it) }
+        style.alignY?.let { rendering?.setSubtitleAlignY(it) }
+        style.assOverride?.let { rendering?.setSubtitleAssOverride(it) }
     }
 
     private fun syncSurfaceSize() {
@@ -743,14 +912,14 @@ class NativePlayerSession(
     }
 
     private fun updateSurfaceGeometry(width: Int, height: Int) {
-        engine?.updateSurfaceSize(width, height)
+        rendering?.updateSurfaceSize(width, height)
         viewModel.updateSubtitleGeometry(width, height)
     }
 
     // MARK: - SurfaceHolder.Callback
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceReady = true
-        surfaceView?.let { engine?.attachSurfaceView(it) }
+        surfaceView?.let { rendering?.attachSurfaceView(it) }
         syncSurfaceSize()
 
         if (rendererStarted) {
@@ -771,7 +940,48 @@ class NativePlayerSession(
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         surfaceReady = false
-        engine?.detachSurface()
+        rendering?.detachSurface()
+    }
+
+    // A config that allows Cast needs the button's sheet, once: a player presented with a downloaded file, then given
+    // a stream in place, had none. The Cast button's glyph follows the receiver, and its sheet hands the video off:
+    // the sheet closes, then the view model pauses here and asks JS to send the item. Remote opens the receiver's
+    // controls over the player, as the app's sheet does.
+    private fun followCastIfAllowed(activity: Activity?) {
+        if (activity == null || !viewModel.capabilities.cast || viewModel.onOutputSheetRequested != null) return
+        viewModel.followCast()
+        viewModel.onOutputSheetRequested = { anchor ->
+            OutputPickerPresenter.strings = OutputPickerStrings(viewModel.uiOptions.outputPickerStrings)
+            OutputPickerPresenter.present(
+                activity,
+                anchor,
+                playingHere = viewModel.metadata?.title,
+                onHandOff = { viewModel.requestCastHandOff() },
+            ) {
+                activity.startActivity(
+                    Intent(activity, CastExpandedControllerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+
+    // The app under the player stays in the accessibility tree otherwise: TalkBack and uiautomator would reach its
+    // hidden buttons, the header's Cast button among them, named as the player's. Views added later, the output
+    // sheet's, stay reachable.
+    private val hiddenFromAccessibility = mutableListOf<Pair<View, Int>>()
+
+    private fun hideAppFromAccessibility(activity: Activity) {
+        val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        for (index in 0 until content.childCount) {
+            val view = content.getChildAt(index)
+            hiddenFromAccessibility += view to view.importantForAccessibility
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+    }
+
+    private fun restoreAppAccessibility() {
+        for ((view, importance) in hiddenFromAccessibility) view.importantForAccessibility = importance
+        hiddenFromAccessibility.clear()
     }
 
     // MARK: - Teardown
@@ -785,6 +995,8 @@ class NativePlayerSession(
         val activity = hostActivity
         val dismissAction = {
             viewModel.willTeardown()
+            // The sheet the player opened goes with it: left over the app, its hand-off would reach a closed player.
+            OutputPickerPresenter.dismissPlayerSheet()
 
             if (activity != null) {
                 unregisterPiPReceiver(activity)
@@ -820,6 +1032,7 @@ class NativePlayerSession(
             overlayContainer = null
             surfaceView = null
             composeView = null
+            restoreAppAccessibility()
 
             // Restore window state
             if (activity != null) {
@@ -831,6 +1044,7 @@ class NativePlayerSession(
                 } catch (e: Exception) {
                     // Ignored
                 }
+                restoreDisplayMode()
             }
 
             viewModel.brightnessController?.restore()
@@ -861,6 +1075,8 @@ class NativePlayerSession(
         val activity = hostActivity
         val teardownAction = {
             viewModel.willTeardown()
+            // As in dismiss(): the sheet the player opened goes with it.
+            OutputPickerPresenter.dismissPlayerSheet()
             backCallback?.remove()
             backCallback = null
             overlayContainer?.let { container ->
@@ -869,7 +1085,9 @@ class NativePlayerSession(
             overlayContainer = null
             surfaceView = null
             composeView = null
+            restoreAppAccessibility()
             activity?.let { unregisterPiPReceiver(it) }
+            restoreDisplayMode()
             viewModel.brightnessController?.restore()
             viewModel.volumeController?.unregister()
             mediaSessionController?.release()

@@ -25,6 +25,14 @@ import kotlin.math.abs
 
 private enum class DragAxis { HORIZONTAL, VERTICAL }
 
+/**
+ * Whether a touch that went down at [y] on a gesture plane [height] tall
+ * began in one of the edge strips, [edgePx] high, that are left to the
+ * system. See [PlayerConstants.EDGE_DRAG_DEAD_ZONE_DP].
+ */
+internal fun startsAtScreenEdge(y: Float, height: Float, edgePx: Float): Boolean =
+    y < edgePx || y >= height - edgePx
+
 @Composable
 fun GesturePlane(
     viewModel: PlayerViewModel,
@@ -32,6 +40,7 @@ fun GesturePlane(
 ) {
     val density = LocalDensity.current
     val verticalTravelPx = with(density) { PlayerConstants.VERTICAL_DRAG_RANGE_DP.dp.toPx() }
+    val edgeDeadZonePx = with(density) { PlayerConstants.EDGE_DRAG_DEAD_ZONE_DP.dp.toPx() }
 
     var dragAxis by remember { mutableStateOf<DragAxis?>(null) }
     var dragOnLeftHalf by remember { mutableStateOf(false) }
@@ -77,13 +86,14 @@ fun GesturePlane(
                     }
                 }
             }
-            .pointerInput(verticalTravelPx, viewModel.controlsLocked) {
+            .pointerInput(verticalTravelPx, edgeDeadZonePx, viewModel.controlsLocked) {
                 if (viewModel.controlsLocked) return@pointerInput
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val width = size.width.toFloat()
                     val height = size.height.toFloat()
+                    val startedAtEdge = startsAtScreenEdge(down.position.y, height, edgeDeadZonePx)
 
                     dragAxis = null
                     dragOnLeftHalf = down.position.x < (width / 2)
@@ -105,7 +115,7 @@ fun GesturePlane(
                         val pointers = event.changes
 
                         // Check for pinch zoom if 2+ pointers
-                        if (pointers.size >= 2 && viewModel.uiOptions.pinchToZoomEnabled) {
+                        if (pointers.size >= 2 && viewModel.uiOptions.pinchToZoomEnabled && viewModel.capabilities.zoom) {
                             dragSuppressed = true
                             val zoomChange = event.calculateZoom()
                             accumulatedZoom *= zoomChange
@@ -128,6 +138,11 @@ fun GesturePlane(
                             continue
                         }
 
+                        // A swipe in from the top or bottom edge is the
+                        // system's. Nothing is consumed, so a tap in the
+                        // strip still toggles the controls.
+                        if (startedAtEdge) continue
+
                         val pan = event.calculatePan()
                         totalPanX += pan.x
                         totalPanY += pan.y
@@ -140,12 +155,26 @@ fun GesturePlane(
                                 } else {
                                     DragAxis.VERTICAL
                                 }
-                                if (dragAxis == DragAxis.HORIZONTAL) {
+                                // A drag whose gesture is switched off does
+                                // nothing until the finger lifts.
+                                val options = viewModel.uiOptions
+                                val allowed = when {
+                                    dragAxis == DragAxis.HORIZONTAL -> options.horizontalSwipeSeekEnabled
+                                    dragOnLeftHalf -> options.brightnessSwipeEnabled
+                                    else -> options.volumeSwipeEnabled
+                                }
+                                if (!allowed) {
+                                    dragAxis = null
+                                    dragSuppressed = true
+                                } else if (dragAxis == DragAxis.HORIZONTAL) {
                                     viewModel.startScrubbing()
                                 } else {
                                     if (dragOnLeftHalf) {
-                                        viewModel.brightnessController?.isUserInteracting = true
-                                        viewModel.revealBrightnessSliderTransiently()
+                                        // An engine with no screen here leaves no brightness to drive.
+                                        if (viewModel.capabilities.brightness) {
+                                            viewModel.brightnessController?.isUserInteracting = true
+                                            viewModel.revealBrightnessSliderTransiently()
+                                        }
                                     } else {
                                         viewModel.volumeController?.isUserInteracting = true
                                         viewModel.revealVolumeSliderTransiently()
@@ -166,8 +195,10 @@ fun GesturePlane(
                                 val deltaFraction = -(totalPanY / verticalTravelPx)
                                 val newLevel = (dragStartLevel + deltaFraction).coerceIn(0.0f, 1.0f)
                                 if (dragOnLeftHalf) {
-                                    viewModel.brightnessController?.setBrightness(newLevel)
-                                    viewModel.revealBrightnessSliderTransiently()
+                                    if (viewModel.capabilities.brightness) {
+                                        viewModel.brightnessController?.setBrightness(newLevel)
+                                        viewModel.revealBrightnessSliderTransiently()
+                                    }
                                 } else {
                                     viewModel.volumeController?.setVolume(newLevel)
                                     viewModel.revealVolumeSliderTransiently()

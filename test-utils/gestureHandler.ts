@@ -1,7 +1,10 @@
 import { View } from "react-native";
 
 const pan = {
+  activeOffsetX: () => pan,
   activeOffsetY: () => pan,
+  failOffsetY: () => pan,
+  onBegin: () => pan,
   onUpdate: () => pan,
   onEnd: () => pan,
 };
@@ -13,4 +16,6 @@ export const gestureHandlerModule = {
     Pan: () => pan,
   },
   Pressable: View,
+  // RoundButton presses through the legacy component since gesture handler 3.
+  LegacyPressable: View,
 };

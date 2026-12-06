@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.7/schema.json",
   "files": {
     "includes": [
       "**/*",
@@ -11,6 +11,13 @@
       "!expo-env.d.ts",
       "!modules/**/android/build",
       "!.expo",
+      "!e2e/.venv",
+      "!e2e/reports",
+      "!e2e/**/__pycache__",
+      "!e2e/bench/*.local.*",
+      "!e2e/suites/syncplay/.state",
+      "!e2e/suites/syncplay/artifacts",
+      "!e2e/suites/syncplay/.tools",
       "!e2e/syncplay/.state",
       "!e2e/syncplay/artifacts",
       "!docs/jellyfin-openapi-stable.json",
@@ -69,11 +76,59 @@
         "components/seerr/tv/**"
       ],
       "plugins": ["./biome-plugins/tv-no-hardcoded-font-size.grit"]
+    },
+    {
+      "includes": [
+        "{app,components,hooks,providers,utils,services}/**/*.{ts,tsx}",
+        "!**/*.test.{ts,tsx}",
+        "!**/*.perf-test.tsx"
+      ],
+      "plugins": [
+        {
+          "path": "./biome-plugins/no-dimensions-window-in-ui.grit",
+          "includes": ["{app,components,hooks,providers}/**"]
+        },
+        {
+          "path": "./biome-plugins/no-hand-built-image-url.grit",
+          "includes": ["**", "!utils/jellyfin/image/**"]
+        }
+      ]
+    },
+    {
+      "includes": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.perf-test.tsx",
+        "test-utils/**"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          }
+        }
+      }
     }
   ],
   "json": {
     "formatter": {
       "trailingCommas": "none"
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    },
+    "linter": {
+      "enabled": false
+    }
+  },
+  "yaml": {
+    "formatter": {
+      "enabled": false
+    },
+    "linter": {
+      "enabled": false
     }
   }
 }

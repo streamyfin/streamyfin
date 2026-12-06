@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
 } from "react";
 import { AppState, type AppStateStatus, Platform } from "react-native";
@@ -54,7 +55,7 @@ export const InactivityProvider: React.FC<{ children: ReactNode }> = ({
   // is not known, only a plugin lock restored with the session.
   const settingsLoaded = useAtomValue(settingsAtom) !== null;
   const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const appStateRef = useRef<string | null | undefined>(AppState.currentState);
   const isPausedRef = useRef(false);
   // The user whose activity the record holds.
   const countedUserRef = useRef(userId);
@@ -244,11 +245,14 @@ export const InactivityProvider: React.FC<{ children: ReactNode }> = ({
     logout,
   ]);
 
-  const contextValue: InactivityContextValue = {
-    resetInactivityTimer,
-    pauseInactivityTimer,
-    resumeInactivityTimer,
-  };
+  const contextValue = useMemo<InactivityContextValue>(
+    () => ({
+      resetInactivityTimer,
+      pauseInactivityTimer,
+      resumeInactivityTimer,
+    }),
+    [resetInactivityTimer, pauseInactivityTimer, resumeInactivityTimer],
+  );
 
   return (
     <InactivityContext.Provider value={contextValue}>

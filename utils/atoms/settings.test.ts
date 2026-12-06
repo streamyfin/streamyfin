@@ -4,6 +4,7 @@ import { getDefaultStore } from "jotai";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { markExpectedError } from "@/utils/errors";
+import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
   type PluginSettingsReader,
@@ -15,37 +16,22 @@ import {
   PLUGIN_SETTINGS_KEY,
   SETTINGS_KEY,
 } from "@/utils/storedSettings";
+import type { PluginLockableSettings } from "./settings";
 
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
-// BitrateSelector is a React component module; only the BITRATES table matters.
-jest.mock("@/components/BitrateSelector", () => ({
-  BITRATES: [{ key: "Max", value: undefined }],
+// The real BITRATES table: which quality is the default, and what the plugin's
+// keys resolve to, are under test. Only the dropdown it ships with is native.
+jest.mock("@/components/PlatformDropdown", () => ({
+  PlatformDropdown: () => null,
 }));
-// The api atoms read react-native-device-info (native at test time);
+// The api atoms read expo-device (native at test time);
 // settings.ts only reads the atoms.
 jest.mock("@/utils/atoms/api", () => ({
   apiAtom: jest.requireActual("jotai").atom(null),
   userAtom: jest.requireActual("jotai").atom(null),
 }));
-// The log module reaches Sentry and MMKV, so it is stubbed with the surface
-// settings.ts and what it imports actually call.
-jest.mock("@/utils/log", () => ({
-  writeToLog: () => undefined,
-  logAndCaptureError: (...args: unknown[]) => mockLogAndCaptureError(...args),
-  writeInfoLog: (...args: unknown[]) => mockWriteInfoLog(...args),
-  writeErrorLog: () => undefined,
-  writeDebugLog: () => undefined,
-  readFromLog: () => [],
-  useLog: () => ({ logs: [], clearLogs: () => undefined }),
-  LogProvider: ({ children }: { children: unknown }) => children,
-  default: jest.requireActual("jotai").atom([]),
-}));
 
-const mockLogAndCaptureError = jest.fn();
-const mockWriteInfoLog = jest.fn();
+const mockLogAndCaptureError = jest.mocked(logAndCaptureError);
+const mockWriteInfoLog = jest.mocked(writeInfoLog);
 
 // Android TV: the only platform where ExoPlayer ships alongside a
 // native-player toggle, so the only place the engine/controls split is
@@ -710,6 +696,26 @@ describe("refreshing the plugin settings", () => {
     expect(store.get(pluginSettingsAtom)).toEqual(stored);
   });
 
+  // The plugin ships its quality unlocked and without a value. Seeded as Max,
+  // it wrote Max over Auto on the first refresh of every install.
+  test("leaves the default quality on Auto when the plugin's carries no value", async () => {
+    store.set(settingsAtom, null);
+    try {
+      await refreshAgainst(async () => ({
+        defaultBitrate: { locked: false },
+      }));
+
+      expect(store.get(settingsAtom)?.defaultBitrate).toEqual({
+        key: "Auto",
+        value: undefined,
+      });
+    } finally {
+      // Unmount first: a null atom under a mounted useSettings reloads it.
+      await cleanup();
+      store.set(settingsAtom, null);
+    }
+  });
+
   test("takes what the server sends", async () => {
     const sent = { showCustomMenuLinks: { locked: false, value: false } };
     const refreshed = await refreshAgainst(async () => sent);
@@ -786,5 +792,263 @@ describe("the stop playback confirmation", () => {
     // Jellyfin's Android TV app, Wholphin, Swiftfin and Plex all leave
     // playback on Back without asking.
     expect(defaultValues.confirmBeforeStoppingPlayback).toBe(false);
+  });
+});
+
+describe("the default quality", () => {
+  const store = getDefaultStore();
+  const effectiveQuality = () =>
+    store.get(effectiveSettingsAtom).defaultBitrate;
+
+  afterEach(() => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, null);
+  });
+
+  test("is Auto", () => {
+    expect(defaultValues.defaultBitrate).toEqual({
+      key: "Auto",
+      value: undefined,
+    });
+  });
+
+  // jellyfin-web's choices, which the settings let the user change.
+  test("measures Auto with 70 % of the speed, for an hour, at least 140 Mb/s in the server's network", () => {
+    expect(defaultValues.autoBitrateRatio).toBe(0.7);
+    expect(defaultValues.autoBitrateTtlMinutes).toBe(60);
+    expect(defaultValues.autoBitrateInNetworkMin).toBe(140_000_000);
+  });
+
+  test("adapts Auto during playback", () => {
+    expect(defaultValues.autoBitrateAdapt).toBe(true);
+  });
+
+  // The plugin's own Max: what an admin locked as no cap stays no cap.
+  test("is Max when the plugin sends Max as its key", () => {
+    store.set(pluginSettingsAtom, {
+      defaultBitrate: { locked: true, value: "Max" },
+    } as unknown as PluginLockableSettings);
+
+    expect(effectiveQuality()).toEqual({ key: "Max", value: undefined });
+  });
+
+  test("is Auto when the plugin sends Auto as its key", () => {
+    store.set(pluginSettingsAtom, {
+      defaultBitrate: { locked: true, value: "Auto" },
+    } as unknown as PluginLockableSettings);
+
+    expect(effectiveQuality()).toEqual({ key: "Auto", value: undefined });
+  });
+
+  // Jellyfin leaves a null out of the plugin's JSON, so a default without a
+  // value is the one the plugin ships: the app's own, Auto. Read as Max, it
+  // kept Auto from ever being the default on a server with the plugin.
+  test("is Auto when the plugin locks it without a value", () => {
+    store.set(pluginSettingsAtom, {
+      defaultBitrate: { locked: true },
+    } as unknown as PluginLockableSettings);
+
+    expect(effectiveQuality()).toEqual({ key: "Auto", value: undefined });
+  });
+
+  test("is the one the plugin locks, over the user's Auto", () => {
+    store.set(settingsAtom, {
+      defaultBitrate: { key: "Auto", value: undefined },
+    });
+    store.set(pluginSettingsAtom, {
+      defaultBitrate: { locked: true, value: 8_000_000 },
+    } as unknown as PluginLockableSettings);
+
+    expect(effectiveQuality()).toEqual(
+      expect.objectContaining({ key: "8 Mb/s", value: 8_000_000 }),
+    );
+  });
+
+  test("is Max when the plugin locks Max over the user's Auto", () => {
+    store.set(settingsAtom, {
+      defaultBitrate: { key: "Auto", value: undefined },
+    });
+    store.set(pluginSettingsAtom, {
+      defaultBitrate: { locked: true, value: "Max" },
+    } as unknown as PluginLockableSettings);
+
+    expect(effectiveQuality()).toEqual({ key: "Max", value: undefined });
+  });
+});
+
+describe("a setting the admin locked meanwhile", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+
+  // A sheet left open keeps the options of the render that built it: a lock
+  // that came since must still stop the write, or the choice resurfaces once
+  // the admin unlocks it.
+  test("is not stored by an update from an earlier render", async () => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, { ...defaultValues, forwardSkipTime: 30 });
+    const { result } = await renderHook(() => useSettings());
+    const updateFromThatRender = result.current.updateSettings;
+
+    await act(async () => {
+      store.set(pluginSettingsAtom, {
+        forwardSkipTime: { locked: true, value: 20 },
+      } as never);
+    });
+    await act(async () => updateFromThatRender({ forwardSkipTime: 45 }));
+
+    expect(store.get(settingsAtom)?.forwardSkipTime).toBe(30);
+  });
+});
+
+describe("a remote quality the admin locked", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+  const TV = { id: "device-a", name: "Living room", kind: "cast" };
+
+  // The plugin's settings are not type-checked: a locked value missing a part
+  // made the receiver's quality read and the settings page throw.
+  test("reads a missing part as empty", () => {
+    store.set(settingsAtom, { ...defaultValues });
+    store.set(pluginSettingsAtom, {
+      remotePlaybackQuality: {
+        locked: true,
+        value: { byKind: { cast: "4 Mb/s" } },
+      },
+    } as never);
+
+    const quality = store.get(effectiveSettingsAtom).remotePlaybackQuality;
+
+    expect(quality).toEqual({
+      byKind: { cast: "4 Mb/s" },
+      byTarget: {},
+      known: [],
+    });
+    const { bitrateRequestFor } = jest.requireActual(
+      "@/utils/cast/remoteQuality",
+    ) as typeof import("@/utils/cast/remoteQuality");
+    expect(() =>
+      bitrateRequestFor({ kind: "cast", id: "device-a" } as never, quality),
+    ).not.toThrow();
+  });
+
+  // C#/.NET serializes unset plugin subfields as explicit null, which spread
+  // overwrote over NO_REMOTE_QUALITY's {} and [] defaults and crashed readers.
+  test.each([
+    [
+      "some subfields",
+      { byKind: { cast: "4 Mb/s" }, byTarget: null, known: null },
+      { byKind: { cast: "4 Mb/s" }, byTarget: {}, known: [] },
+    ],
+    [
+      "all subfields",
+      { byKind: null, byTarget: null, known: null },
+      { byKind: {}, byTarget: {}, known: [] },
+    ],
+    [
+      "wrong-typed subfields",
+      { byKind: ["cast"], byTarget: "4 Mb/s", known: { cast: "4 Mb/s" } },
+      { byKind: {}, byTarget: {}, known: [] },
+    ],
+    // The settings page reads every entry's id and shows its name: one null, or
+    // a name React cannot render, hid the whole section.
+    [
+      "entries of known",
+      {
+        byKind: {},
+        byTarget: {},
+        known: [null, "tv", { name: "x" }, { id: "b", name: { x: 1 } }, TV],
+      },
+      { byKind: {}, byTarget: {}, known: [TV] },
+    ],
+  ])(
+    "normalizes explicit null on %s to empty defaults",
+    (_label, value, expected) => {
+      store.set(settingsAtom, { ...defaultValues });
+      store.set(pluginSettingsAtom, {
+        remotePlaybackQuality: {
+          locked: true,
+          value,
+        },
+      } as never);
+
+      const quality = store.get(effectiveSettingsAtom).remotePlaybackQuality;
+
+      expect(quality).toEqual(expected);
+      const { bitrateRequestFor } = jest.requireActual(
+        "@/utils/cast/remoteQuality",
+      ) as typeof import("@/utils/cast/remoteQuality");
+      expect(() =>
+        bitrateRequestFor({ kind: "cast", id: "device-a" } as never, quality),
+      ).not.toThrow();
+    },
+  );
+});
+
+describe("a remote quality that is not an object at all", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+
+  // The plugin's JSON is not type-checked: an array, a bare string, or null
+  // under a locked quality threw on the settings page and the receiver's
+  // bitrate read. Locked, it is replaced by no quality at all.
+  test.each([
+    ["an array", []],
+    ["a string", "4 Mb/s"],
+    ["null", null],
+  ])(
+    "locked %s coerces to no quality instead of throwing",
+    async (_l, junk) => {
+      const migrated = await fetchPluginSettings({
+        getStreamyfinPluginSettings: async () =>
+          ({ remotePlaybackQuality: { locked: true, value: junk } }) as never,
+      });
+
+      const { NO_REMOTE_QUALITY, bitrateRequestFor } = jest.requireActual(
+        "@/utils/cast/remoteQuality",
+      ) as typeof import("@/utils/cast/remoteQuality");
+      expect(migrated?.remotePlaybackQuality).toEqual({
+        locked: true,
+        value: NO_REMOTE_QUALITY,
+      });
+
+      store.set(settingsAtom, { ...defaultValues });
+      store.set(pluginSettingsAtom, migrated as never);
+
+      const quality = store.get(effectiveSettingsAtom).remotePlaybackQuality;
+      expect(quality).toEqual(NO_REMOTE_QUALITY);
+      expect(() =>
+        bitrateRequestFor({ kind: "cast", id: "device-a" } as never, quality),
+      ).not.toThrow();
+    },
+  );
+
+  // Unlocked junk is no choice of the admin's at all: dropping the key keeps
+  // the receiver qualities the user chose, which the junk would overwrite.
+  test.each([
+    ["an array", []],
+    ["a string", "4 Mb/s"],
+    ["null", null],
+  ])("unlocked %s leaves the user's own receivers alone", async (_l, junk) => {
+    const userQuality = {
+      byKind: {},
+      byTarget: { "device-a": "8 Mb/s" },
+      known: [{ id: "device-a", name: "Living room", kind: "cast" as const }],
+    };
+    const migrated = await fetchPluginSettings({
+      getStreamyfinPluginSettings: async () =>
+        ({ remotePlaybackQuality: { locked: false, value: junk } }) as never,
+    });
+
+    expect(migrated && "remotePlaybackQuality" in migrated).toBe(false);
+
+    store.set(settingsAtom, {
+      ...defaultValues,
+      remotePlaybackQuality: userQuality,
+    });
+    store.set(pluginSettingsAtom, migrated as never);
+
+    expect(store.get(effectiveSettingsAtom).remotePlaybackQuality).toEqual(
+      userQuality,
+    );
   });
 });

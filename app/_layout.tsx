@@ -14,12 +14,13 @@ import {
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import * as BackgroundTask from "expo-background-task";
 import { Image } from "expo-image";
-import { DarkTheme, ThemeProvider } from "expo-router/react-navigation";
 import { Platform } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
+import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
+import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { enableTVMenuKeyInterception } from "@/hooks/useTVBackHandler";
 import i18n from "@/i18n";
 import { DownloadProvider } from "@/providers/DownloadProvider";
@@ -55,10 +56,22 @@ const Notifications = !Platform.isTV ? require("expo-notifications") : null;
 const JellyfinCastStopReporter = Platform.isTV
   ? null
   : require("@/components/JellyfinCastStopReporter").JellyfinCastStopReporter;
+const JellyfinCastSwitchCarry = Platform.isTV
+  ? null
+  : require("@/components/JellyfinCastSwitchCarry").JellyfinCastSwitchCarry;
+const RemoteTargetMemory = Platform.isTV
+  ? null
+  : require("@/components/cast/RemoteTargetMemory").RemoteTargetMemory;
+const OutputPickerActions = Platform.isTV
+  ? null
+  : require("@/components/cast/OutputPickerActions").OutputPickerActions;
+const CastFailureNotice = Platform.isTV
+  ? null
+  : require("@/components/cast/CastFailureNotice").CastFailureNotice;
 
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import { getLocales } from "expo-localization";
-import { Stack, useSegments } from "expo-router";
+import { DarkTheme, Stack, ThemeProvider, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as TaskManager from "expo-task-manager";
 import { Provider as JotaiProvider, useAtomValue } from "jotai";
@@ -73,7 +86,6 @@ if (Platform.isTV) {
   LogBox.ignoreLogs(["HoverGestureHandler is not supported on tvOS"]);
 }
 
-import * as Sentry from "@sentry/react-native";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
 import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
@@ -85,6 +97,7 @@ import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import {
   applySentryConsent,
   initializeSentryIfConsented,
+  wrapRootIfSentryEnabled,
 } from "@/utils/sentry";
 import { store as jotaiStore, store } from "@/utils/store";
 import "react-native-reanimated";
@@ -93,6 +106,10 @@ import {
   ReanimatedLogLevel,
 } from "react-native-reanimated";
 import { Toaster } from "sonner-native";
+
+// Back from a deep link lands on the tabs. Expo Router 58 dropped the
+// navigator's initialRouteName prop in favour of the layout's anchor.
+export const unstable_settings = { anchor: "(auth)/(tabs)" };
 
 // Disable strict mode warnings for reading shared values during render
 configureReanimatedLogger({
@@ -219,6 +236,8 @@ function RootLayout() {
       <JotaiProvider store={jotaiStore}>
         <ActionSheetProvider>
           <I18nextProvider i18n={i18n}>
+            {/* Here and not beside it: ActionSheetProvider takes one child. */}
+            <ActionSheetInsets />
             <Layout />
           </I18nextProvider>
         </ActionSheetProvider>
@@ -227,8 +246,9 @@ function RootLayout() {
   );
 }
 
-// Sentry.wrap is inert while the SDK is not initialized (crash reporting off).
-export default Sentry.wrap(RootLayout);
+// The profiler only mounts where a Sentry client can exist — an ordinary dev
+// build never initializes one, and wrap would only warn about it there.
+export default wrapRootIfSentryEnabled(RootLayout);
 
 // Render-phase crashes anywhere in the tree get a retry screen instead of a
 // blank app, and the error reaches Sentry with its component stack.
@@ -341,7 +361,19 @@ function Layout() {
                                       {JellyfinCastStopReporter && (
                                         <JellyfinCastStopReporter />
                                       )}
-                                      <Stack initialRouteName='(auth)/(tabs)'>
+                                      {JellyfinCastSwitchCarry && (
+                                        <JellyfinCastSwitchCarry />
+                                      )}
+                                      {RemoteTargetMemory && (
+                                        <RemoteTargetMemory />
+                                      )}
+                                      {OutputPickerActions && (
+                                        <OutputPickerActions />
+                                      )}
+                                      {CastFailureNotice && (
+                                        <CastFailureNotice />
+                                      )}
+                                      <Stack>
                                         <Stack.Screen
                                           name='(auth)/(tabs)'
                                           options={{
@@ -484,6 +516,7 @@ function Layout() {
                                         <PendingAccountSaveModal />
                                       )}
                                       <SeerrAutoLogin />
+                                      <OfflineProgressSync />
                                     </ThemeProvider>
                                   </IntroSheetProvider>
                                 </BottomSheetModalProvider>
