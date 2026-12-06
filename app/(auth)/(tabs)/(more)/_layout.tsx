@@ -143,9 +143,29 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/appearance/page'
+        name='settings/home/page'
         options={{
-          title: t("home.settings.appearance.title"),
+          title: t("home.settings.pages.home"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name='settings/interface/page'
+        options={{
+          title: t("home.settings.pages.interface"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name='settings/downloads/page'
+        options={{
+          title: t("home.settings.pages.downloads"),
           headerShown: !Platform.isTV,
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",
@@ -166,16 +186,6 @@ export default function MoreLayout() {
         name='settings/video-player/page'
         options={{
           title: t("home.settings.video_player.title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/appearance/hide-libraries/page'
-        options={{
-          title: t("home.settings.other.hide_libraries"),
           headerShown: !Platform.isTV,
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",
@@ -233,9 +243,9 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/intro/page'
+        name='settings/storage/page'
         options={{
-          title: t("home.settings.intro.title"),
+          title: t("home.settings.pages.storage"),
           headerShown: !Platform.isTV,
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",
@@ -245,7 +255,27 @@ export default function MoreLayout() {
       <Stack.Screen
         name='settings/logs/page'
         options={{
+          title: t("home.settings.pages.logs"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name='settings/logs/viewer/page'
+        options={{
           title: t("home.settings.logs.logs_title"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name='settings/about/page'
+        options={{
+          title: t("home.settings.pages.about"),
           headerShown: !Platform.isTV,
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",

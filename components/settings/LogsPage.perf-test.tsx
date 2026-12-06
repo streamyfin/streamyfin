@@ -1,7 +1,7 @@
 import { act, screen } from "@testing-library/react-native";
 import type { ReactNode } from "react";
 import { measureRenders } from "reassure";
-import LogsPage from "@/app/(auth)/(tabs)/(more)/settings/logs/page";
+import LogsPage from "@/app/(auth)/(tabs)/(more)/settings/logs/viewer/page";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { LogProvider } from "@/utils/log";
