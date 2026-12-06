@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { setStringAsync } from "expo-clipboard";
 import { toast } from "sonner-native";
+import { COPIED_TOKEN_LIFETIME_MS } from "@/constants/Privacy";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { sentryScope } from "@/test-utils/sentry";
 import { appRouter } from "@/test-utils/stubModules";
@@ -246,6 +247,8 @@ describe("the account", () => {
   });
 
   it("copies the token without showing or logging it", async () => {
+    const pressedAt = Date.UTC(2026, 11, 6);
+    jest.spyOn(Date, "now").mockReturnValue(pressedAt);
     await render(<AccountSettingsPage />);
 
     await fireEvent.press(screen.getByTestId("setting-copy-token"));
@@ -253,6 +256,8 @@ describe("the account", () => {
     expect(setStringAsync).toHaveBeenCalledWith(TOKEN, {
       // Android 13 and up preview the clipboard and keyboards offer it: not this.
       android: { isSensitive: true },
+      // Shared with the user's other Apple devices, then gone from all of them.
+      ios: { expiresAt: new Date(pressedAt + COPIED_TOKEN_LIFETIME_MS) },
     });
     expect(toast.success).toHaveBeenCalledWith(
       "home.settings.user_info.token_copied",
