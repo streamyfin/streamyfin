@@ -1,6 +1,6 @@
 import { EventEmitter } from "eventemitter3";
 import { Platform } from "react-native";
-import { getAudioOwner } from "@/services/audioOwner";
+import { getAudioOwner, onAudioOwnerChange } from "@/services/audioOwner";
 import {
   SLEEP_TIMER_OFF,
   type SleepTimer,
@@ -117,6 +117,15 @@ export const setSleepTimerRate = (next: number) => {
 // ------------------------------------------------- playback service events
 
 const ownsPlayer = () => getAudioOwner() === "audiobook";
+
+/** Whether a fade has the volume below full: music's normalization waits. */
+export const sleepFadeHoldsVolume = () => volumeLowered;
+
+// Music taking the player mid-fade gets it at full volume; normalization,
+// when on, sets music's own level after.
+onAudioOwnerChange((next) => {
+  if (next !== "audiobook") restoreVolume();
+});
 
 export const handleAudiobookPlaybackState = (isPlaying: boolean) => {
   if (playing === isPlaying) return;
