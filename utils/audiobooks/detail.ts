@@ -1,6 +1,7 @@
 import type { Api } from "@jellyfin/sdk";
 import type { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { AUDIOBOOK_DETAIL_BATCH_SIZE } from "@/constants/Audiobooks";
 import {
   type Audiobook,
   lacksPartDetail,
@@ -39,12 +40,24 @@ export const withBookDetail = async (
     .map((part) => part.Id)
     .filter((id): id is string => !!id);
   if (ids.length === 0) return book;
-  const { data } = await getLibraryApi(api).getItems({
-    userId,
-    ids,
-    fields: [...AUDIOBOOK_DETAIL_FIELDS],
-    enableImageTypes: ["Primary"],
-    imageTypeLimit: 1,
-  });
-  return withPartDetail(book, data.Items ?? []);
+  // In batches: the ids go in the address, which has a length limit.
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += AUDIOBOOK_DETAIL_BATCH_SIZE) {
+    batches.push(ids.slice(i, i + AUDIOBOOK_DETAIL_BATCH_SIZE));
+  }
+  const answers = await Promise.all(
+    batches.map((batch) =>
+      getLibraryApi(api).getItems({
+        userId,
+        ids: batch,
+        fields: [...AUDIOBOOK_DETAIL_FIELDS],
+        enableImageTypes: ["Primary"],
+        imageTypeLimit: 1,
+      }),
+    ),
+  );
+  return withPartDetail(
+    book,
+    answers.flatMap(({ data }) => data.Items ?? []),
+  );
 };

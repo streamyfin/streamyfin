@@ -87,6 +87,13 @@ export const AUDIOBOOK_SYNC_MAX_SENDS = 3;
  */
 export const AUDIOBOOK_LIBRARY_PAGE_SIZE = 500;
 
+/**
+ * How many files of a book one request reads the detail of. Each id puts 37
+ * characters in the address, and servers and proxies refuse a request line
+ * past 8 KB by default: a per track rip runs to hundreds of files.
+ */
+export const AUDIOBOOK_DETAIL_BATCH_SIZE = 100;
+
 /** How many books the Listen now rows show. */
 export const AUDIOBOOK_ROW_LIMIT = 20;
 
