@@ -34,7 +34,7 @@ export default function AudiobookBooksScreen() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const { books, isLoading, refetch, isRefetching, isOffline } =
+  const { books, isLoading, isError, refetch, isRefetching, isOffline } =
     useAudiobookLibrary(libraryId);
   const progress = useAudiobookProgressMap(books);
   const [search, setSearch] = useState("");
@@ -169,9 +169,11 @@ export default function AudiobookBooksScreen() {
         ListEmptyComponent={
           <Text className='text-neutral-500 text-center mt-10'>
             {books.length === 0
-              ? isOffline
-                ? t("audiobooks.no_downloaded_books")
-                : t("audiobooks.no_books")
+              ? isError
+                ? t("audiobooks.failed_to_load_library")
+                : isOffline
+                  ? t("audiobooks.no_downloaded_books")
+                  : t("audiobooks.no_books")
               : t("common.no_results")}
           </Text>
         }

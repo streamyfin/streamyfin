@@ -27,7 +27,7 @@ export default function AudiobookAuthorScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
-  const { books, isLoading } = useAudiobookLibrary(libraryId);
+  const { books, isLoading, isError } = useAudiobookLibrary(libraryId);
   const shown = useMemo(
     () =>
       author
@@ -75,7 +75,9 @@ export default function AudiobookAuthorScreen() {
       }}
       ListEmptyComponent={
         <Text className='text-neutral-500 text-center mt-10 px-6'>
-          {t("audiobooks.no_books")}
+          {isError
+            ? t("audiobooks.failed_to_load_library")
+            : t("audiobooks.no_books")}
         </Text>
       }
       renderItem={({ item: book }) => {

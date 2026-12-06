@@ -20,7 +20,7 @@ export default function AudiobookAuthorsScreen() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { books, isLoading } = useAudiobookLibrary(libraryId);
+  const { books, isLoading, isError } = useAudiobookLibrary(libraryId);
   const authors = useMemo(() => groupByAuthor(books), [books]);
 
   if (isLoading && books.length === 0) {
@@ -39,7 +39,9 @@ export default function AudiobookAuthorsScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
         ListEmptyComponent={
           <Text className='text-neutral-500 text-center mt-10 px-6'>
-            {t("audiobooks.no_authors")}
+            {isError
+              ? t("audiobooks.failed_to_load_library")
+              : t("audiobooks.no_authors")}
           </Text>
         }
         renderItem={({ item: entry }) => (
