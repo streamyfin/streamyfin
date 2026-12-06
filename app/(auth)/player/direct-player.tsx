@@ -79,6 +79,11 @@ import {
   resolveSessionPositionTicks,
   resolveStartTicks,
 } from "@/utils/directPlayer/sessionPosition";
+import {
+  readSubtitleDelay,
+  type SubtitleDelayRouteParams,
+  subtitleDelayQuery,
+} from "@/utils/directPlayer/subtitleDelayParam";
 import { createVolumeStepper } from "@/utils/directPlayer/volumeStepper";
 import { isExpectedError } from "@/utils/errors";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
@@ -213,6 +218,18 @@ export default function DirectPlayerPage() {
     lightHapticFeedback();
   }, []);
 
+  const routeParams = useLocalSearchParams<
+    {
+      itemId: string;
+      audioIndex: string;
+      subtitleIndex: string;
+      mediaSourceId: string;
+      bitrateValue: string;
+      offline: string;
+      /** Playback position in ticks. */
+      playbackPosition?: string;
+    } & SubtitleDelayRouteParams
+  >();
   const {
     itemId,
     audioIndex: audioIndexStr,
@@ -221,16 +238,7 @@ export default function DirectPlayerPage() {
     bitrateValue: bitrateValueStr,
     offline: offlineStr,
     playbackPosition: playbackPositionFromUrl,
-  } = useLocalSearchParams<{
-    itemId: string;
-    audioIndex: string;
-    subtitleIndex: string;
-    mediaSourceId: string;
-    bitrateValue: string;
-    offline: string;
-    /** Playback position in ticks. */
-    playbackPosition?: string;
-  }>();
+  } = routeParams;
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
@@ -354,6 +362,33 @@ export default function DirectPlayerPage() {
     },
     [item, settings, updateSettings],
   );
+
+  // Seconds, mpv's sub-delay: positive shows the subtitles later. Per item, as
+  // in the native player: a reload of the same item carries it in the route.
+  const [subtitleDelay, setSubtitleDelay] = useState(() =>
+    readSubtitleDelay(routeParams),
+  );
+  // Another item on this same page starts at no delay, like a new page would.
+  const subtitleDelayItemRef = useRef(itemId);
+  useEffect(() => {
+    if (subtitleDelayItemRef.current === itemId) return;
+    subtitleDelayItemRef.current = itemId;
+    setSubtitleDelay(0);
+  }, [itemId]);
+  // Read when a reload is built: the TV subtitle sheet applies a pick with the
+  // callbacks it was opened with, older than a delay changed in the sheet.
+  const subtitleDelayRef = useRef(subtitleDelay);
+  subtitleDelayRef.current = subtitleDelay;
+  const handleSubtitleDelayChange = useCallback(async (seconds: number) => {
+    setSubtitleDelay(seconds);
+    await videoRef.current?.setSubtitleDelay?.(seconds);
+  }, []);
+  // ExoPlayer has no subtitle delay, so its menus leave the entry out, as the
+  // native player does on that engine.
+  const onSubtitleDelayChange =
+    getActivePlayerType(settings) === "mpv"
+      ? handleSubtitleDelayChange
+      : undefined;
 
   const handleHoldSpeedStart = useCallback(async () => {
     if (speedBeforeHoldRef.current !== null) return;
@@ -1323,6 +1358,7 @@ export default function DirectPlayerPage() {
           mediaSourceId: stream?.mediaSource?.Id ?? "",
           bitrateValue: effectiveBitrateValue.toString(),
           playbackPosition: getSessionPositionTicks().toString(),
+          ...subtitleDelayQuery(subtitleDelayRef.current),
         }).toString();
         // Destroy the current mpv instance BEFORE navigating, same rationale as
         // goToNextItem/goToPreviousItem: Expo Router briefly holds two players
@@ -1386,6 +1422,7 @@ export default function DirectPlayerPage() {
         mediaSourceId: stream?.mediaSource?.Id ?? "",
         bitrateValue: params.bitrateValue ?? effectiveBitrateValue.toString(),
         playbackPosition: getSessionPositionTicks().toString(),
+        ...subtitleDelayQuery(subtitleDelayRef.current),
       }).toString();
       // Destroy the current mpv instance before re-navigating, same rationale as
       // goToNextItem: Expo Router briefly holds two players during the
@@ -1787,7 +1824,7 @@ export default function DirectPlayerPage() {
         tracksReady={tracksReady}
         downloadedItem={downloadedItem}
       >
-        <VideoProvider>
+        <VideoProvider subtitleDelay={subtitleDelay}>
           <View
             style={{
               flex: 1,
@@ -1859,6 +1896,9 @@ export default function DirectPlayerPage() {
                   // reached a native handle; this is the first moment one
                   // exists.
                   reapplyPlayerMute();
+                  // Same for the subtitle delay: an MPV mounted for a reload
+                  // or a new stream starts at none.
+                  void videoRef.current?.setSubtitleDelay?.(subtitleDelay);
                   // Fired after embedded tracks enumerate and again after each
                   // external sub-add; re-resolve so the final fire (full track
                   // list) selects the right track by identity.
@@ -1911,6 +1951,8 @@ export default function DirectPlayerPage() {
                   onBitrateChange={handleBitrateChange}
                   isMuted={isMuted}
                   onToggleMute={toggleMute}
+                  subtitleDelay={subtitleDelay}
+                  onSubtitleDelayChange={onSubtitleDelayChange}
                   previousItem={previousItem}
                   nextItem={nextItem}
                   goToPreviousItem={goToPreviousItem}
@@ -1948,6 +1990,8 @@ export default function DirectPlayerPage() {
                   downloadedFiles={downloadedFiles}
                   playbackSpeed={currentPlaybackSpeed}
                   setPlaybackSpeed={handleSetPlaybackSpeed}
+                  subtitleDelay={subtitleDelay}
+                  onSubtitleDelayChange={onSubtitleDelayChange}
                   onHoldSpeedStart={handleHoldSpeedStart}
                   onHoldSpeedEnd={handleHoldSpeedEnd}
                   showTechnicalInfo={showTechnicalInfo}

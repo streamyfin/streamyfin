@@ -1,5 +1,5 @@
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, render } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { Text } from "react-native";
 import type { Track } from "../types";
 import { useVideoContext, VideoProvider } from "./VideoContext";
@@ -106,5 +106,20 @@ test("reloads the stream with an external audio track instead of guessing one", 
   expect(mockControls.setAudioTrack).not.toHaveBeenCalled();
   expect(mockRouter.replace).toHaveBeenCalledWith(
     "player/direct-player?itemId=item-1&audioIndex=1&subtitleIndex=-1&mediaSourceId=source-1&bitrateValue=&playbackPosition=0",
+  );
+});
+
+// The delay picked after the menus were built still rides the reload: the same
+// item keeps it, as in the native player.
+test("carries the subtitle delay into the reloaded stream", async () => {
+  await screen.rerender(
+    <VideoProvider subtitleDelay={-0.5}>
+      <Menu />
+    </VideoProvider>,
+  );
+  await pick("External");
+
+  expect(mockRouter.replace).toHaveBeenCalledWith(
+    "player/direct-player?itemId=item-1&audioIndex=1&subtitleIndex=-1&mediaSourceId=source-1&bitrateValue=&playbackPosition=0&subtitleDelay=-0.5",
   );
 });

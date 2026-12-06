@@ -65,6 +65,7 @@ import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { getSubtitlesForItem } from "@/utils/atoms/downloadedSubtitles";
 import { useSettings } from "@/utils/atoms/settings";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
+import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
 import {
   applyMpvSubtitleSelection,
   getExternalSubtitleUrl,
@@ -91,9 +92,11 @@ interface VideoContextProps {
 
 const VideoContext = createContext<VideoContextProps | undefined>(undefined);
 
-export const VideoProvider: React.FC<{ children: ReactNode }> = ({
-  children,
-}) => {
+export const VideoProvider: React.FC<{
+  children: ReactNode;
+  /** Seconds; a reload of the same item carries it. */
+  subtitleDelay?: number;
+}> = ({ children, subtitleDelay = 0 }) => {
   const [subtitleTracks, setSubtitleTracks] = useState<Track[] | null>(null);
   const [audioTracks, setAudioTracks] = useState<Track[] | null>(null);
 
@@ -171,6 +174,11 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
     return currentSub ? isImageBasedSubtitle(currentSub) : false;
   }, [allSubs, subtitleIndex]);
 
+  // Read at reload time: the track rows hold the replacePlayer of the render
+  // that built them, older than a delay picked since.
+  const subtitleDelayRef = useRef(subtitleDelay);
+  subtitleDelayRef.current = subtitleDelay;
+
   /**
    * Refresh the player with new parameters.
    * This triggers Jellyfin to re-process the stream (e.g., burn in image subs).
@@ -194,6 +202,7 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
       mediaSourceId: mediaSource?.Id ?? "",
       bitrateValue: bitrateValue,
       playbackPosition: playbackPosition,
+      ...subtitleDelayQuery(subtitleDelayRef.current),
     }).toString();
     router.replace(`player/direct-player?${queryParams}` as any);
   };

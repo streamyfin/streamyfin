@@ -49,9 +49,10 @@ jest.mock("../contexts/PlayerContext", () => ({
 jest.mock("@/providers/OfflineModeProvider", () => ({
   useOfflineMode: () => mockOffline,
 }));
+const mockReplace = jest.fn();
 jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
-  default: () => ({ replace: jest.fn() }),
+  default: () => ({ replace: mockReplace }),
 }));
 // The real settings atom loads the screens that edit it.
 jest.mock("@/utils/atoms/settings", () => ({
@@ -87,4 +88,23 @@ test("checks the tracks the route asks for", async () => {
 
   expect(checked("player.menu.audio")).toEqual(["AAC"]);
   expect(checked("player.menu.subtitles")).toEqual(["Disable"]);
+});
+
+// A quality change reloads the same item, which keeps its subtitle delay as in
+// the native player.
+test("carries the subtitle delay into the stream a quality change asks for", async () => {
+  mockOffline = false;
+  mockParams = { itemId: "item-1", audioIndex: "1", subtitleIndex: "-1" };
+  await render(
+    <DropdownView subtitleDelay={-0.5} onSubtitleDelayChange={() => {}} />,
+  );
+  const quality = mockGroups.find((g) => g.title === "player.menu.quality");
+  const option = quality?.options[0];
+  if (!option || !("onPress" in option)) throw new Error("no quality option");
+  option.onPress?.();
+
+  const [href] = mockReplace.mock.calls[0];
+  expect(
+    new URLSearchParams(String(href).split("?")[1]).get("subtitleDelay"),
+  ).toBe("-0.5");
 });
