@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 // CLAUDE.md is loaded into an assistant's context on every session, so a stale
 // line there is worse than no line: it is a confident wrong answer. These tests
@@ -40,8 +40,49 @@ const backtickedTokens = (text: string) =>
 const readParagraphs = (text: string) =>
   text.split(/\n[ \t]*\n/).filter((block) => block.startsWith("Read:"));
 
+/**
+ * The paragraphs that start with `label`: from the `Label:` line to the next
+ * blank line, so multi-line trigger lists read as one block.
+ */
+const labeledBlocks = (text: string, label: string) =>
+  text
+    .split(/\n[ \t]*\n/)
+    .filter((block) => block.startsWith(`${label}:`))
+    .flatMap((block) => backtickedTokens(block));
+
 const learnedFacts =
   claudeMd.split("## Learned facts")[1]?.split("\n## ")[0] ?? "";
+
+const REPO_FILE =
+  /\.(md|ts|tsx|js|jsx|mjs|json|lock|ya?ml|patch|txt|grit|sh|swift|kt)$/;
+const SKILL_PATH_PREFIXES = [
+  "docs/",
+  "scripts/",
+  ".github/",
+  ".claude/",
+  "translations/",
+  "references/",
+  "patches/",
+  "modules/",
+  "providers/",
+  "utils/",
+  "components/",
+  "hooks/",
+  "constants/",
+  "targets/",
+  "plugins/",
+  "services/",
+  "app/",
+];
+
+const withoutFences = (text: string) => text.replace(/```[\s\S]*?```/g, "");
+
+const githubSlug = (heading: string) =>
+  heading
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} _-]/gu, "")
+    .replace(/ /g, "-");
 
 describe("CLAUDE.md stays true", () => {
   const modules = directories("modules");
@@ -89,7 +130,8 @@ describe("CLAUDE.md stays true", () => {
     expect(documents.filter((path) => !indexed.includes(path))).toEqual([]);
   });
 
-  // A file with no index line is never found.
+  // A file with no index line is never found, and an index line with no file
+  // sends the reader to a fact that is gone.
   const indexedFacts = [...learnedFacts.matchAll(/^- `([a-z0-9-]+)`/gm)].map(
     (match) => match[1],
   );
@@ -99,6 +141,10 @@ describe("CLAUDE.md stays true", () => {
 
   test("every learned fact is indexed", () => {
     expect(missing(factFiles, indexedFacts)).toEqual([]);
+  });
+
+  test("no indexed learned fact is missing its file", () => {
+    expect(missing(indexedFacts, factFiles)).toEqual([]);
   });
 
   test("every convention document referenced exists", () => {
@@ -133,45 +179,61 @@ describe("the review-pr skill stays true", () => {
     expect(tokens.length).toBeGreaterThan(0);
     const broken = tokens.filter((token) =>
       token.includes("/") || token.includes(".")
-        ? !exists(token)
+        ? !exists(token.replace(/\/$/, ""))
         : !exists(`.claude/learned-facts/${token}.md`),
     );
     expect(broken).toEqual([]);
   });
 
+  test("every literal path in a lens trigger exists", () => {
+    const paths = labeledBlocks(lensesMd, "Fires on")
+      .filter(
+        (token) =>
+          !token.includes("*") && !token.includes("<") && !token.includes(" "),
+      )
+      .filter((token) => token.includes("/") || REPO_FILE.test(token))
+      .map((token) => token.replace(/\/$/, ""));
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.filter((path) => !exists(path))).toEqual([]);
+  });
+
   test("every learned-facts section a lens names is in CLAUDE.md", () => {
-    const sections = lensesMd
-      .split("\n")
-      .filter((line) => line.startsWith("Sections:"))
-      .flatMap((line) =>
-        line
+    const lensBlocks = lensesMd
+      .split(/\n(?=## )/)
+      .filter((block) => block.startsWith("## "));
+    const sections: string[] = [];
+    for (const block of lensBlocks) {
+      const name = block.split("\n", 1)[0].replace(/^## /, "").trim();
+      if (name === "Baseline") continue;
+      const line = block
+        .split("\n")
+        .find((blockLine) => blockLine.startsWith("Sections:"));
+      // Every non-Baseline lens names the learned-facts sections it scans.
+      expect(line).toBeDefined();
+      sections.push(
+        ...(line ?? "")
           .slice("Sections:".length)
           .split(",")
-          .map((name) => name.trim())
-          .filter((name) => name.length > 0),
+          .map((section) => section.trim())
+          .filter((section) => section.length > 0),
       );
+    }
     expect(sections.length).toBeGreaterThan(0);
     const present = learnedFacts
       .split("\n")
-      .filter((line) => line.endsWith(":"))
+      .map((line) => line.trim())
+      .filter((line) => /^[A-Z][A-Za-z0-9 &/-]+:$/.test(line))
       .map((line) => line.slice(0, -1));
     expect(present.length).toBeGreaterThan(0);
     expect(missing(sections, present)).toEqual([]);
+    expect(missing(present, sections)).toEqual([]);
   });
 
   test("every repo path SKILL.md names exists", () => {
-    const prose = skillMd.replace(/```[\s\S]*?```/g, "");
-    const repoFile = /\.(md|ts|tsx|js|jsx|json|lock|ya?ml|patch|txt)$/;
-    const prefixes = [
-      "docs/",
-      "scripts/",
-      ".github/",
-      ".claude/",
-      "translations/",
-      "references/",
-      "patches/",
-    ];
+    const prose = withoutFences(skillMd);
     const paths = backtickedTokens(prose)
+      .map((token) => token.split("#")[0].replace(/\/$/, ""))
+      .filter((token) => token.length > 0)
       .filter(
         (token) =>
           !token.includes("<") &&
@@ -181,11 +243,9 @@ describe("the review-pr skill stays true", () => {
       )
       .filter(
         (token) =>
-          token.endsWith("/") ||
-          repoFile.test(token) ||
-          prefixes.some((prefix) => token.startsWith(prefix)),
-      )
-      .map((token) => token.replace(/\/$/, ""));
+          REPO_FILE.test(token) ||
+          SKILL_PATH_PREFIXES.some((prefix) => token.startsWith(prefix)),
+      );
     expect(paths.length).toBeGreaterThan(0);
     const broken = paths.filter((path) =>
       path.startsWith("references/") ? !exists(path, skillDir) : !exists(path),
@@ -194,7 +254,16 @@ describe("the review-pr skill stays true", () => {
   });
 
   test("every script SKILL.md runs exists", () => {
-    const scriptNames = [...skillMd.matchAll(/bun run ([\w:-]+)/g)].map(
+    // Only the runnable block inside ## Checks counts: prose warnings about
+    // legs that rewrite files must not match.
+    const checks = skillMd.split("## Checks")[1]?.split("\n## ")[0] ?? "";
+    const bashBlocks = [...checks.matchAll(/```bash([\s\S]*?)```/g)].map(
+      (match) => match[1],
+    );
+    expect(bashBlocks.length).toBeGreaterThan(0);
+    const runnable = bashBlocks.join("\n");
+
+    const scriptNames = [...runnable.matchAll(/bun run ([\w:-]+)/g)].map(
       (match) => match[1],
     );
     expect(scriptNames.length).toBeGreaterThan(0);
@@ -203,19 +272,73 @@ describe("the review-pr skill stays true", () => {
     ) as { scripts: Record<string, string> };
     expect(missing(scriptNames, Object.keys(packageJson.scripts))).toEqual([]);
 
-    const scriptPaths = [...skillMd.matchAll(/bun (scripts\/[\w./-]+)/g)].map(
+    // Every leg the skill runs is a leg CI runs too.
+    const linting = readFileSync(
+      join(root, ".github/workflows/linting.yml"),
+      "utf8",
+    );
+    const matrixCommands = [...linting.matchAll(/^\s*- "([\w:-]+)"\s*$/gm)].map(
       (match) => match[1],
     );
+    expect(matrixCommands.length).toBeGreaterThan(0);
+    expect(missing(scriptNames, matrixCommands)).toEqual([]);
+
+    const scriptPaths = [
+      ...runnable.matchAll(/(?:bun|bash) (scripts\/[\w./-]+)/g),
+    ].map((match) => match[1]);
     expect(scriptPaths.length).toBeGreaterThan(0);
     expect(scriptPaths.filter((path) => !exists(path))).toEqual([]);
   });
+});
 
-  test("AGENTS.md links resolve", () => {
-    const agentsMd = readFileSync(join(root, "AGENTS.md"), "utf8");
-    const links = [...agentsMd.matchAll(/\]\(([^)]+)\)/g)].map(
-      (match) => match[1],
-    );
-    expect(links.length).toBeGreaterThan(0);
-    expect(links.filter((path) => !exists(path))).toEqual([]);
+describe("agent and contributor doc links resolve", () => {
+  const docs = [
+    "AGENTS.md",
+    "GEMINI.md",
+    ".github/copilot-instructions.md",
+    ".claude/agents/tv-validator.md",
+    "CONTRIBUTING.md",
+    ".claude/skills/review-pr/SKILL.md",
+    ".claude/skills/review-pr/references/lenses.md",
+  ];
+
+  test("relative links and internal anchors resolve", () => {
+    const broken: string[] = [];
+    let linkCount = 0;
+    for (const doc of docs) {
+      const filePath = join(root, doc);
+      const text = withoutFences(readFileSync(filePath, "utf8"));
+      const links = [...text.matchAll(/\]\(([^)]+)\)/g)].map(
+        (match) => match[1],
+      );
+      // GEMINI.md imports AGENTS.md with an @path directive, not a link.
+      links.push(
+        ...[...text.matchAll(/^@(\.?\/?[^\s]+)$/gm)].map((match) => match[1]),
+      );
+      linkCount += links.length;
+      for (const target of links) {
+        if (/^(https?:|mailto:)/.test(target)) continue;
+        const [filePart, anchor] = target.split("#");
+        const resolved =
+          filePart === "" ? filePath : resolve(dirname(filePath), filePart);
+        if (!existsSync(resolved)) {
+          broken.push(`${doc}: ${target}`);
+          continue;
+        }
+        if (anchor) {
+          const targetText = readFileSync(resolved, "utf8");
+          const targetSlugs = new Set(
+            [...targetText.matchAll(/^#{1,6} (.+)$/gm)].map((match) =>
+              githubSlug(match[1]),
+            ),
+          );
+          if (!targetSlugs.has(anchor)) {
+            broken.push(`${doc}: ${target}`);
+          }
+        }
+      }
+    }
+    expect(linkCount).toBeGreaterThan(0);
+    expect(broken).toEqual([]);
   });
 });

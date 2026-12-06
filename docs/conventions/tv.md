@@ -63,7 +63,8 @@ Never hardcode font sizes on TV.
 numeric `fontSize` or a `scaleSize(...)` one is an error in TV files (`TV*.tsx`,
 `*.tv.tsx`, `components/tv/`, `components/seerr/tv/`). `scaleSize` stays fine for spacing
 and icon sizes, since it only follows the viewport, not the user's text size setting.
-An emoji or icon glyph is not text; mark it with `biome-ignore lint/plugin: <reason>`.
+An emoji or icon glyph is not text; mark it with
+`biome-ignore lint/plugin/tv-no-hardcoded-font-size: <reason>`.
 
 ## Spacing and focus scale
 

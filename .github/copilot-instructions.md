@@ -22,7 +22,8 @@ Read them before suggesting a change. The rules below are the ones most often br
 - Behaviour that is not purely visual reaches phone and TV in the same change. See
   `docs/conventions/tv.md`.
 - Add UI strings to `translations/en.json` only. Crowdin generates the other catalogues.
-- Load server-hosted images through `Image` from `@/components/common/ServerImage`, not
+- Load server-hosted images through `ItemImage` from `@/components/common/ItemImage`, or
+  `Image` from `@/components/common/ServerImage` for a URL you already have, not
   `expo-image`.
 - Put shared or tunable values in `constants/`.
 - Read the signed-in API and user from `apiAtom` and `userAtom` in `utils/atoms/api.ts`.

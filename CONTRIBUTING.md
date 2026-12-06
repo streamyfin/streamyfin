@@ -29,8 +29,7 @@ git fetch upstream
 git switch -c fix/my-change upstream/develop
 ```
 
-For Expo SDK 58 and lint-staged 17.6.0, we recommend Node 22.22.1 or later on the
-Node 22 line. Use [Bun](https://bun.sh) for dependencies and scripts. Install Python
+Use Node 22 or later. Use [Bun](https://bun.sh) for dependencies and scripts. Install Python
 3.11 or later for the E2E bench's own tests. Use Xcode on macOS for iOS or Apple TV,
 or Android Studio for Android or Android TV. The [Biome](https://biomejs.dev) editor
 extension shows lint and formatting feedback as you work.

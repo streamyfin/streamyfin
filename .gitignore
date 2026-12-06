@@ -83,7 +83,6 @@ coverage/
 !.claude/commands/
 !.claude/skills/
 !.claude/learned-facts/
-!.claude/learned-facts.md
 .agents/skills/**
 skills-lock.json
 

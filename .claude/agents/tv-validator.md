@@ -2,7 +2,6 @@
 name: tv-validator
 description: Use this agent to review TV platform code for correct patterns and conventions. Use proactively after writing or modifying TV components. Validates focus handling, modal patterns, typography, list components, and other TV-specific requirements.
 tools: Read, Glob, Grep
-model: haiku
 color: blue
 ---
 
@@ -17,7 +16,8 @@ The rules live in `docs/conventions/tv.md`, and that file is the only source. Th
 
 ## Review Process
 
-1. Read `docs/conventions/tv.md` in full, and the relevant learned facts.
+1. Read `docs/conventions/tv.md` in full, the `TV platform:` entries in `CLAUDE.md`,
+   and the matching files in `.claude/learned-facts/`.
 2. Read the file(s) to review.
 3. Check each section of `docs/conventions/tv.md`.
 4. Report violations with:
