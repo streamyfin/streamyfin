@@ -1876,12 +1876,13 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     );
     if (pending.length === 0) return;
     (async () => {
-      for (const first of pending) {
-        // A save made while a request was out is newer: it is sent in turn,
-        // still pending only if the book stayed in that part. Left pending
-        // online, it would go out at the next reconnection, over what another
-        // device played since.
-        let entry: typeof first | null = first;
+      for (const { bookId } of pending) {
+        // Read as it is now: a request out for another book may have let it
+        // be saved again. A save made while a request was out is newer: it is
+        // sent in turn, still pending only if the book stayed in that part.
+        // Left pending online, it would go out at the next reconnection, over
+        // what another device played since.
+        let entry = getLocalProgress(account, bookId);
         for (
           let sends = 0;
           entry?.pendingSyncItemId && sends < AUDIOBOOK_SYNC_MAX_SENDS;

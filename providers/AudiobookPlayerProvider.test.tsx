@@ -978,6 +978,42 @@ describe("positions saved offline", () => {
     });
   });
 
+  // Reported on #2532 by CodeRabbit: the loop sent the copy it read before
+  // the sync began, older than what was saved while a request was out.
+  test("a book saved again while another one is sent goes out as it is now", async () => {
+    setLocalProgress("server:user", savedOffline);
+    setLocalProgress("server:user", {
+      ...savedOffline,
+      bookId: "p2",
+      pendingSyncItemId: "p2",
+    });
+    let answer = () => {};
+    answerStops((stops) =>
+      stops.replyOnce(
+        () => new Promise((resolve) => (answer = () => resolve([204]))),
+      ),
+    );
+    await mount();
+
+    setLocalProgress("server:user", {
+      ...savedOffline,
+      bookId: "p2",
+      pendingSyncItemId: "p2",
+      partPosition: 900,
+      updatedAt: 2,
+    });
+    await act(async () => answer());
+    await settle();
+
+    const told = (api.mock.history.post ?? [])
+      .filter((request) => request.url === STOP_URL)
+      .map((request) => JSON.parse(request.data));
+    expect(told).toEqual([
+      expect.objectContaining({ ItemId: "p1", PositionTicks: ticks(300) }),
+      expect.objectContaining({ ItemId: "p2", PositionTicks: ticks(900) }),
+    ]);
+  });
+
   test("saves that keep coming during the sync wait for the next one", async () => {
     setLocalProgress("server:user", savedOffline);
     let updatedAt = 1;
