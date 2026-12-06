@@ -1,4 +1,6 @@
-import { render } from "@testing-library/react-native";
+import { act, render } from "@testing-library/react-native";
+import { audioStorageEvents } from "@/providers/AudioStorage";
+import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
 import { MusicPlaybackEngine } from "./MusicPlaybackEngine";
 
 const mockContext = {
@@ -17,6 +19,27 @@ const mockHooks = {
   usePlaybackState: jest.fn(() => ({ state: "none" })),
   useActiveTrack: jest.fn(() => undefined),
   subscribed: [] as string[],
+  handlers: new Map<string, (event: unknown) => Promise<void>>(),
+};
+
+interface NativeTrack {
+  id: string;
+  url: string;
+}
+
+/** The native queue, and what changed it or drove the player. */
+const mockNative = {
+  queue: [] as NativeTrack[],
+  activeIndex: 0,
+  calls: [] as string[],
+  /** Runs once a read has answered, before the caller sees the answer. */
+  afterRead: undefined as (() => void) | undefined,
+};
+const mockCached = new Map<string, string>();
+
+const mockRead = async <T,>(answer: T): Promise<T> => {
+  mockNative.afterRead?.();
+  return answer;
 };
 
 jest.mock(
@@ -33,19 +56,51 @@ jest.mock(
     usePlaybackState: () => mockHooks.usePlaybackState(),
     useActiveTrack: () => mockHooks.useActiveTrack(),
     default: {
-      addEventListener: (event: string) => {
+      addEventListener: (
+        event: string,
+        handler: (event: unknown) => Promise<void>,
+      ) => {
         mockHooks.subscribed.push(event);
+        mockHooks.handlers.set(event, handler);
         return { remove: () => undefined };
+      },
+      getQueue: () => mockRead([...mockNative.queue]),
+      getActiveTrackIndex: () => mockRead(mockNative.activeIndex),
+      getActiveTrack: () => mockRead(mockNative.queue[mockNative.activeIndex]),
+      remove: async (index: number) => {
+        mockNative.calls.push("remove");
+        mockNative.queue.splice(index, 1);
+      },
+      add: async (track: NativeTrack, index: number) => {
+        mockNative.calls.push("add");
+        mockNative.queue.splice(index, 0, track);
+      },
+      skip: async () => {
+        mockNative.calls.push("skip");
+      },
+      play: async () => {
+        mockNative.calls.push("play");
+      },
+      skipToNext: async () => {
+        mockNative.calls.push("skipToNext");
+      },
+      stop: async () => {
+        mockNative.calls.push("stop");
       },
     },
   }),
   { virtual: true },
 );
-jest.mock("@/providers/AudioStorage", () => ({
-  audioStorageEvents: { on: () => undefined, off: () => undefined },
-  deleteTrack: async () => undefined,
-  getLocalPath: () => null,
-}));
+jest.mock("@/providers/AudioStorage", () => {
+  const { EventEmitter } = jest.requireActual("eventemitter3");
+  return {
+    audioStorageEvents: new EventEmitter(),
+    deleteTrack: async () => {
+      mockNative.calls.push("deleteTrack");
+    },
+    getLocalPath: (id: string) => mockCached.get(id) ?? null,
+  };
+});
 jest.mock("@/providers/MusicPlayerProvider", () => ({
   useMusicPlayer: () => mockContext,
 }));
@@ -56,6 +111,12 @@ beforeEach(() => {
   mockHooks.usePlaybackState.mockClear();
   mockHooks.useActiveTrack.mockClear();
   mockHooks.subscribed = [];
+  mockHooks.handlers.clear();
+  mockNative.queue = [];
+  mockNative.activeIndex = 0;
+  mockNative.calls = [];
+  mockNative.afterRead = undefined;
+  mockCached.clear();
 });
 
 describe("MusicPlaybackEngine", () => {
@@ -94,5 +155,69 @@ describe("MusicPlaybackEngine", () => {
     await screen.rerender(<MusicPlaybackEngine />);
 
     expect(mockHooks.subscribed).toHaveLength(2);
+  });
+});
+
+// Reported on #2532 by CodeRabbit: a handler that read the music queue, then
+// waited, went on to change the queue of a book that took the player meanwhile.
+describe("a book that takes the player while a handler reads the queue", () => {
+  const BOOK = [
+    { id: "b0", url: "https://server/b0" },
+    { id: "b1", url: "https://server/b1" },
+  ];
+  beforeEach(() => {
+    claimAudioOwner("music");
+    mockNative.queue = [
+      { id: "m0", url: "https://server/m0" },
+      { id: "m1", url: "https://server/m1" },
+    ];
+    // The book loads its own queue as soon as a read has answered.
+    mockNative.afterRead = () => {
+      mockNative.afterRead = undefined;
+      claimAudioOwner("audiobook");
+      mockNative.queue = BOOK.map((track) => ({ ...track }));
+    };
+  });
+  afterEach(() => {
+    releaseAudioOwner("audiobook");
+  });
+
+  test.each([
+    [
+      "a cached track",
+      async () => {
+        audioStorageEvents.emit("complete", {
+          itemId: "m1",
+          localPath: "/cache/m1",
+          permanent: false,
+        });
+      },
+    ],
+    [
+      "a track change",
+      async () => {
+        mockCached.set("m0", "file:///cache/m0");
+        await mockHooks.handlers.get("playback-active-track-changed")?.({
+          track: { id: "m0", url: "https://server/m0" },
+        });
+      },
+    ],
+    [
+      "a playback error",
+      async () => {
+        mockNative.queue[0].url = "file:///cache/m0";
+        await mockHooks.handlers.get("playback-error")?.({});
+      },
+    ],
+  ])("leaves the book's queue to it after %s", async (_, happen) => {
+    await render(<MusicPlaybackEngine />);
+
+    await act(async () => {
+      await happen();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockNative.queue).toEqual(BOOK);
+    expect(mockNative.calls).toEqual([]);
   });
 });
