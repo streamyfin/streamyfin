@@ -25,6 +25,7 @@ import {
   AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
   AUDIOBOOK_PART_END_MARGIN_SECONDS,
   AUDIOBOOK_PROGRESS_EVENT_INTERVAL_SECONDS,
+  AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS,
   AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS,
   AUDIOBOOK_SYNC_MAX_SENDS,
   DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
@@ -1172,7 +1173,15 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
     // Another device may have listened since this one paused: its point wins,
     // as for a book not loaded here, or this one would send the server back.
-    if (!playingRef.current) {
+    // Not after a pause of a moment, which no other device can have used.
+    const pausedFor =
+      pausedAtRef.current === null
+        ? Number.POSITIVE_INFINITY
+        : Date.now() - pausedAtRef.current;
+    if (
+      !playingRef.current &&
+      pausedFor >= AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS
+    ) {
       const ahead = await serverPointAhead(book);
       if (bookRef.current?.id !== book.id) return;
       if (ahead) {

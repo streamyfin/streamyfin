@@ -25,6 +25,7 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
+import { autoRewindSeconds } from "@/utils/audiobooks/sleepTimer";
 import {
   getLocalProgress,
   loadSession,
@@ -990,6 +991,10 @@ describe("resuming where another device listened", () => {
           : item,
       ),
     });
+  /** Time passes while this device stays paused: another one can listen. */
+  const later = (minutes: number) =>
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + minutes * 60_000);
+  afterEach(() => jest.restoreAllMocks());
 
   test.each([
     [
@@ -998,6 +1003,7 @@ describe("resuming where another device listened", () => {
         await mount();
         await run((p) => p.playBook(book));
         await run((p) => p.pause());
+        later(15);
       },
     ],
     [
@@ -1039,15 +1045,17 @@ describe("resuming where another device listened", () => {
     await run((p) => p.playBook(book));
     await fire("playback-progress-updated", { position: 200, track: 0 });
     await run((p) => p.pause());
+    later(15);
     // The server keeps no position under five minutes into a part.
-    serverHas("p1", 0, 1_000);
+    serverHas("p1", 0, 1_000 - 15 * 60_000);
     mockNative.calls = [];
 
     await run((p) => p.play());
 
     expect(mockNative.calls).not.toContain("reset");
     expect(mockNative.calls).toContain("play");
-    expect(position).toBe(200);
+    // Where it paused, less the rewind after a quarter of an hour.
+    expect(position).toBe(200 - autoRewindSeconds(15 * 60_000));
   });
 
   // Reported on #2532 by CodeRabbit: Jellyfin 10.11 dates a part when its
@@ -1056,7 +1064,9 @@ describe("resuming where another device listened", () => {
     await mount();
     await run((p) => p.playBook(book));
     await run((p) => p.pause());
-    serverHas("p1", 1800, -10 * 60_000);
+    later(15);
+    // Dated before this device's pause: 10.11 dates the start only.
+    serverHas("p1", 1800, -25 * 60_000);
     mockNative.calls = [];
 
     await run((p) => p.play());
@@ -1064,6 +1074,26 @@ describe("resuming where another device listened", () => {
     expect(mockNative.calls).toEqual(
       expect.arrayContaining(["add(p1)", "seekTo(1800)", "play"]),
     );
+  });
+
+  // Reported reviewing #2532: every resume waited for the server, up to two
+  // seconds, even after a pause of a moment.
+  test("a book paused a moment ago plays on at once", async () => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await run((p) => p.pause());
+    serverHas("p3", 900, 10 * 60_000);
+    mockNative.calls = [];
+    api.mock.resetHistory();
+
+    await run((p) => p.play());
+
+    const asked = (api.mock.history.get ?? []).filter((request) =>
+      ITEMS.test(request.url ?? ""),
+    );
+    expect(asked).toHaveLength(0);
+    expect(mockNative.calls).toContain("play");
+    expect(mockNative.calls).not.toContain("add(p3)");
   });
 
   // Reported on #2532 by CodeRabbit: a local write that is not listening

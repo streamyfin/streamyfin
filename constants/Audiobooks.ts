@@ -100,6 +100,13 @@ export const AUDIOBOOK_SERVER_FURTHER_MARGIN_SECONDS = 6 * 60;
 export const AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS = 2_000;
 
 /**
+ * How long a book has to stay paused before resuming it asks the server for
+ * another device's point, in ms. Sooner, no other device can have listened
+ * enough to count, and the play would only wait on the network.
+ */
+export const AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS = 60_000;
+
+/**
  * How many positions of one book a sync of the ones saved offline sends: the
  * first, then those saved while it was on its way. What is left waits for
  * the next sync.
