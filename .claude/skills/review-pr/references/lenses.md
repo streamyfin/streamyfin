@@ -4,6 +4,8 @@ The baseline lens applies to every change. Every other lens fires only when the 
 touches its trigger. Each lens ends with what to read: repo paths, and learned facts by
 name, which live in `.claude/learned-facts/<name>.md`. The list is a floor: also scan
 the named sections of the learned-facts index in `CLAUDE.md` for facts newer than it.
+When several fired lenses name the same doc or learned fact, read it once and apply
+every fired lens's checks against it.
 
 Already enforced by CI (do not re-lint when green): `typecheck`, Biome (`bun run
 check`, including `biome-plugins/tv-no-hardcoded-font-size.grit`,
@@ -16,21 +18,28 @@ CI blind spots (always check): the four Biome rules disabled in `biome.json`
 (`useExhaustiveDependencies`, `noExplicitAny`, `noNonNullAssertion`,
 `noArrayIndexKey`), bare `biome-ignore lint/plugin` suppressions that silence every
 plugin, `useAppRouter` (not linted), `expo-image` or aliased `Image` imports that
-bypass `ServerImage`, manual `ImageTags` fallback chains, hand edits to
-non-`en.json` Crowdin catalogues, hardcoded untranslated UI strings and concatenated
-sentence fragments.
+bypass `ItemImage`/`ServerImage` (the bundled-asset and data-URI exceptions in the
+`CLAUDE.md` Coding standards still stand), manual `ImageTags` fallback chains, hand
+edits to non-`en.json` Crowdin catalogues, hardcoded untranslated UI strings and
+concatenated sentence fragments.
 
 ## Baseline
 
-- The code does what the description claims. Flag scope creep, dead leftovers
-  (unused flags, stale comments) and bare `biome-ignore lint/plugin` lines.
-- The disabled Biome rules: `useExhaustiveDependencies` stale closures,
-  `noExplicitAny`, `noNonNullAssertion`, `noArrayIndexKey`.
+- The code does what the description claims. Flag scope creep and dead leftovers
+  (unused flags, stale comments).
+- Apply the CI blind spots above.
+- Altitude: a special case, a platform branch (`Platform.isTV`, `Platform.OS`) or a
+  caller-specific flag layered onto shared code, where a smaller, more general change
+  to the underlying helper, resolver or native contract would remove it — name that
+  change. Skip it when the general change alters behaviour or reaches well beyond the
+  PR's scope.
+- Reuse: changed code that re-implements an existing helper, hook, constant or local
+  pattern — name the existing implementation to call instead. Do not propose a new
+  abstraction without a real second use.
 - Jellyfin time is in ticks: `1 tick = 100 ns`. Check provider stack order in
   `app/_layout.tsx`, and keep `utils/atoms/api.ts` out of `providers/JellyfinProvider.tsx`
   require cycles.
-- Reuses existing hooks, providers, utils and `constants/` instead of duplicating
-  them. Tests mock boundaries, not app logic.
+- Tests mock boundaries, not app logic.
 
 Read: `docs/conventions/testing.md`, `docs/conventions/constants.md`
 
@@ -40,9 +49,8 @@ Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
 `useSharedValue`, `runOnJS`, `scheduleOnRN`, `BottomSheetModal`, `PlatformDropdown`,
 `Host`.
 
-- Phone and TV both reached when behaviour is not purely visual. Explicit
-  `Platform.isTV` branching: never rely on the Metro `.tv.*` suffix alone; `TVFoo`
-  and `Foo.tv` are both valid when required explicitly.
+- Explicit `Platform.isTV` branching: never rely on the Metro `.tv.*` suffix alone;
+  `TVFoo` and `Foo.tv` are both valid when required explicitly.
 - TV-disabled phone packages (`react-native.config.js`) must never be eagerly
   imported at top level in shared code: Metro `inlineRequires` leaves default and
   `import * as` imports eager.
@@ -53,7 +61,7 @@ Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
   `enabled={false}` and `useState` destination refs, no `hasTVPreferredFocus` on
   tab-root mount (Home once per session via `useHomeInitialFocus`), and
   `tv-no-hardcoded-font-size.grit` misses lowercase `app/**/tv-*-modal.tsx`.
-- Mobile and shared UI: `useAppRouter` (unenforced by lint), Android edge-to-edge
+- Mobile and shared UI: Android edge-to-edge
   and nav-bar sheets (`useActionSheet`, `SheetView`, `useSheetContentPadding`),
   `useSheetOpenState` for `BottomSheetModal`, `@expo/ui` `Host`
   `ignoreSafeArea="keyboard"`, `android-alert-lost-while-paused`, NativeWind `style`
@@ -61,9 +69,6 @@ Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
   (`squareArtworkSide`), accessible name and state updates, macOS Catalyst
   (`LegacyPressable`), and Reanimated and worklet boundaries
   (`shared-value-js-write-lands-later`, `runOnJS`, `scheduleOnRN`).
-- Images through `ItemImage` or `ServerImage` (checking the `expo-image` and alias
-  blind spots above) and `translations/en.json` only: no hand edits to Crowdin
-  locales, no fragmented sentences.
 
 Read: `docs/conventions/tv.md`, `docs/conventions/images.md`,
 `docs/conventions/window-dimensions.md`, `docs/nested-modals.md`,
@@ -87,8 +92,6 @@ Fires on: `components/video-player/`, `hooks/usePlaybackManager.ts`,
 `constants/Playback.ts`, `constants/Bitrate.ts`, `modules/mpv-player/`,
 `modules/exoplayer-player/`.
 
-- Identify which engine and which controls mount on each platform: iOS, Android,
-  Apple TV, Android TV.
 - Trace resume, the first progress tick, an immediate exit, a seek, the next-item
   swap, the Live TV `LiveStreamId` single-close and stop. Compare the start,
   progress and stop reports against what the Jellyfin server records.
@@ -118,22 +121,14 @@ Fires on: `components/cast/`, `components/JellyfinCastStopReporter.tsx`,
 sources.
 
 - Trace start, suspend, resume, receiver switch, network loss, a stop from the TV
-  and disconnect, on both iOS and Android senders.
+  and disconnect.
 - Re-register channels on resume; match a session end by the binding's id;
   distinguish a launched from a joined receiver; route volume through MediaRouter
   on Android; call `requestStatus()` before trusting position; read
   `activeTrackIds` for TV-picked subtitles; test audio by content type (`audio/`).
 
-Read: `cast-resume-rebuilds-the-client`, `cast-session-id-goes-null-when-ended`,
-`cast-stop-from-tv-leaves-an-idle-status`, `cast-switch-ends-the-old-session`,
-`cast-launching-session-stops-the-receiver`,
-`cast-session-setters-freeze-android-volume`,
-`cast-discovery-needs-no-mounted-button`,
-`sdk-expanded-controller-cast-button-is-ours`,
-`cast-media-status-position-is-the-last-report`,
-`cast-custom-data-keeps-the-loaded-tracks`,
-`jellyfin-receiver-tells-audio-by-content-type`,
-`android-js-timers-pause-in-background`
+Read: `android-js-timers-pause-in-background` (the Cast section of the
+learned-facts index covers the Cast facts 1:1)
 
 Sections: Cast
 
@@ -180,8 +175,7 @@ Fires on: `providers/JellyfinProvider.tsx`, `providers/ServerUrlProvider.tsx`,
 - SyncPlay and WebSocket: server-authoritative commands (no local echo or
   optimistic actions), serialized Ready and Buffering plus user requests,
   leave/join ordering, duplicate-socket cancellation on reconnect, background and
-  PiP suspend, the `tvOS < 26` gate (`isSyncPlayAvailable()`), and provider stack
-  order (`WebSocketProvider` above `SyncPlayProvider`).
+  PiP suspend, and the `tvOS < 26` gate (`isSyncPlayAvailable()`).
 - Seerr and external services: use `seerrQueryString` (iOS `NSURLSession` versus
   Android `OkHttp` apostrophe encoding), guard partial Radarr and Sonarr payloads
   (a missing `freeSpace`), respect the image proxy and integration headers, and
@@ -204,11 +198,8 @@ Fires on: timers (`setTimeout`, `setInterval`), `AppState`, foreground services
   `startForegroundService()`; `AVAudioSession` getters and setters off the main
   thread.
 
-Read: `android-js-timers-pause-in-background`,
-`foreground-service-start-must-be-answered`,
-`android17-background-audio-needs-media-fgs`,
-`avaudiosession-calls-block-on-the-audio-server`,
-`native-view-dies-with-a-recreated-activity`, `android-alert-lost-while-paused`
+Read: `android-alert-lost-while-paused` (the Background and lifecycle section of
+the learned-facts index covers the rest 1:1)
 
 Sections: Background and lifecycle
 
@@ -299,9 +290,7 @@ Sentry, request URLs, headers, image loading, local log storage.
   exportable local log storage, Sentry breadcrumbs and events, and App Group
   containers. Redaction must hold natively, not only in JS.
 
-Read: `docs/custom-headers.md`, `utils/redactCredentials.ts`, `utils/log.tsx`,
-`utils/sentry.ts`,
-`modules/mpv-player/android/src/main/java/expo/modules/mpvplayer/LogRedaction.kt`,
+Read: the files in Fires on, plus `docs/custom-headers.md`,
 `expo-image-prebuilt-glide-logs`, `sentry-native-options-fail-silently`
 
 Sections: Native iOS and Android, Build and tooling

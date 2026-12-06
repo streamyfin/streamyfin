@@ -14,6 +14,9 @@ const directories = (path: string) =>
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
 
+const backtickedTokens = (text: string) =>
+  [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+
 /**
  * Backticked names in the sentence that starts with `heading`, keeping only the
  * tokens that look like the thing being listed. The sentence ends at the next
@@ -21,9 +24,7 @@ const directories = (path: string) =>
  */
 const documentedNames = (heading: string, shape: RegExp) => {
   const sentence = claudeMd.split(heading)[1]?.split(/\n\s*\n|\n- /)[0] ?? "";
-  return [...sentence.matchAll(/`([^`]+)`/g)]
-    .map((match) => match[1])
-    .filter((name) => shape.test(name));
+  return backtickedTokens(sentence).filter((name) => shape.test(name));
 };
 
 const MODULE_NAME = /^[a-z][a-z-]*$/;
@@ -34,46 +35,88 @@ const missing = (expected: string[], present: string[]) =>
 
 const exists = (path: string, base = root) => existsSync(join(base, path));
 
-const backtickedTokens = (text: string) =>
-  [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
-
-const readParagraphs = (text: string) =>
-  text.split(/\n[ \t]*\n/).filter((block) => block.startsWith("Read:"));
+/** The body under `## <heading>`, up to the next `## ` heading. */
+const section = (text: string, heading: string) =>
+  text.split(`## ${heading}`)[1]?.split("\n## ")[0] ?? "";
 
 /**
- * The paragraphs that start with `label`: from the `Label:` line to the next
- * blank line, so multi-line trigger lists read as one block.
+ * The `## ` blocks of lenses.md, each parsed once: the `Fires on:` and `Read:`
+ * paragraphs' backticked tokens and the `Sections:` items.
  */
-const labeledBlocks = (text: string, label: string) =>
+const parseLenses = (text: string) =>
   text
-    .split(/\n[ \t]*\n/)
-    .filter((block) => block.startsWith(`${label}:`))
-    .flatMap((block) => backtickedTokens(block));
+    .split(/\n(?=## )/)
+    .filter((block) => block.startsWith("## "))
+    .map((block) => {
+      const paragraphs = block.split(/\n[ \t]*\n/);
+      return {
+        name: block.split("\n", 1)[0].replace(/^## /, "").trim(),
+        fires: paragraphs
+          .filter((paragraph) => paragraph.startsWith("Fires on:"))
+          .flatMap(backtickedTokens),
+        read: paragraphs
+          .filter((paragraph) => paragraph.startsWith("Read:"))
+          .flatMap(backtickedTokens),
+        hasRead: paragraphs.some((paragraph) => paragraph.startsWith("Read:")),
+        sections: (
+          block.split("\n").find((line) => line.startsWith("Sections:")) ?? ""
+        )
+          .slice("Sections:".length)
+          .split(",")
+          .map((name) => name.trim())
+          .filter((name) => name.length > 0),
+      };
+    });
 
-const learnedFacts =
-  claudeMd.split("## Learned facts")[1]?.split("\n## ")[0] ?? "";
+const learnedFacts = section(claudeMd, "Learned facts");
 
 const REPO_FILE =
   /\.(md|ts|tsx|js|jsx|mjs|json|lock|ya?ml|patch|txt|grit|sh|swift|kt)$/;
-const SKILL_PATH_PREFIXES = [
-  "docs/",
-  "scripts/",
-  ".github/",
-  ".claude/",
-  "translations/",
-  "references/",
-  "patches/",
-  "modules/",
-  "providers/",
-  "utils/",
-  "components/",
-  "hooks/",
-  "constants/",
-  "targets/",
-  "plugins/",
-  "services/",
-  "app/",
-];
+
+// A backticked token only counts as a repo path when its first segment is a
+// real top-level entry (or `references`, which resolves inside the skill dir).
+const topLevelEntries = new Set(
+  readdirSync(root).filter((name) => name !== "node_modules"),
+);
+
+/**
+ * The normalized repo path a backticked token names, or undefined: globs,
+ * placeholders, phrases and URLs are not paths. A token that looks like a file
+ * always counts, so a deleted top-level directory fails instead of going
+ * unnoticed. `requireKnownRoot` is for prose, where remote names like
+ * `streamyfin/streamyfin` and platform labels like `iOS/iPadOS` must not count.
+ */
+const literalRepoPath = (token: string, { requireKnownRoot = false } = {}) => {
+  if (/[ *<]/.test(token) || token.includes("://")) return undefined;
+  const path = token.split("#")[0].replace(/\/+$/, "");
+  if (!path) return undefined;
+  if (REPO_FILE.test(path)) return path;
+  if (token.includes("/")) {
+    if (!requireKnownRoot) return path;
+    const first = path.split("/")[0];
+    return first === "references" || topLevelEntries.has(first)
+      ? path
+      : undefined;
+  }
+  return undefined;
+};
+
+/**
+ * The items of the YAML list under `key:`, up to the first line that is not
+ * one.
+ */
+const listUnder = (text: string, key: string) => {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `${key}:`);
+  const items: string[] = [];
+  for (const line of start < 0 ? [] : lines.slice(start + 1)) {
+    if (!line.trim()) continue;
+    const item = line.match(/^\s*- (["']?)(.+)\1\s*$/);
+    if (!item) break;
+    items.push(item[2]);
+  }
+  return items;
+};
 
 const withoutFences = (text: string) => text.replace(/```[\s\S]*?```/g, "");
 
@@ -120,7 +163,7 @@ describe("CLAUDE.md stays true", () => {
     // added a row for would otherwise stay invisible to whoever reads CLAUDE.md.
     // Scoped to the Conventions table on purpose: a passing mention elsewhere in
     // the file is not an index entry.
-    const table = claudeMd.split("## Conventions")[1]?.split("\n## ")[0] ?? "";
+    const table = section(claudeMd, "Conventions");
     const indexed = [
       ...table.matchAll(/\]\((docs\/conventions\/[^)]+\.md)\)/g),
     ].map((match) => match[1]);
@@ -169,13 +212,14 @@ describe("the review-pr skill stays true", () => {
   const skillDir = join(root, ".claude/skills/review-pr");
   const skillMd = readFileSync(join(skillDir, "SKILL.md"), "utf8");
   const lensesMd = readFileSync(join(skillDir, "references/lenses.md"), "utf8");
+  const lenses = parseLenses(lensesMd);
 
   test("every path and learned fact a lens reads exists", () => {
-    const lenses = lensesMd.match(/^## /gm) ?? [];
-    const paragraphs = readParagraphs(lensesMd);
     expect(lenses.length).toBeGreaterThan(0);
-    expect(paragraphs.length).toBe(lenses.length);
-    const tokens = paragraphs.flatMap(backtickedTokens);
+    for (const lens of lenses) {
+      expect(lens.hasRead).toBe(true);
+    }
+    const tokens = lenses.flatMap((lens) => lens.read);
     expect(tokens.length).toBeGreaterThan(0);
     const broken = tokens.filter((token) =>
       token.includes("/") || token.includes(".")
@@ -186,37 +230,21 @@ describe("the review-pr skill stays true", () => {
   });
 
   test("every literal path in a lens trigger exists", () => {
-    const paths = labeledBlocks(lensesMd, "Fires on")
-      .filter(
-        (token) =>
-          !token.includes("*") && !token.includes("<") && !token.includes(" "),
-      )
-      .filter((token) => token.includes("/") || REPO_FILE.test(token))
-      .map((token) => token.replace(/\/$/, ""));
+    const paths = lenses
+      .flatMap((lens) => lens.fires)
+      .map((token) => literalRepoPath(token))
+      .filter((path): path is string => path !== undefined);
     expect(paths.length).toBeGreaterThan(0);
     expect(paths.filter((path) => !exists(path))).toEqual([]);
   });
 
   test("every learned-facts section a lens names is in CLAUDE.md", () => {
-    const lensBlocks = lensesMd
-      .split(/\n(?=## )/)
-      .filter((block) => block.startsWith("## "));
     const sections: string[] = [];
-    for (const block of lensBlocks) {
-      const name = block.split("\n", 1)[0].replace(/^## /, "").trim();
-      if (name === "Baseline") continue;
-      const line = block
-        .split("\n")
-        .find((blockLine) => blockLine.startsWith("Sections:"));
+    for (const lens of lenses) {
+      if (lens.name === "Baseline") continue;
       // Every non-Baseline lens names the learned-facts sections it scans.
-      expect(line).toBeDefined();
-      sections.push(
-        ...(line ?? "")
-          .slice("Sections:".length)
-          .split(",")
-          .map((section) => section.trim())
-          .filter((section) => section.length > 0),
-      );
+      expect(lens.sections.length).toBeGreaterThan(0);
+      sections.push(...lens.sections);
     }
     expect(sections.length).toBeGreaterThan(0);
     const present = learnedFacts
@@ -232,20 +260,8 @@ describe("the review-pr skill stays true", () => {
   test("every repo path SKILL.md names exists", () => {
     const prose = withoutFences(skillMd);
     const paths = backtickedTokens(prose)
-      .map((token) => token.split("#")[0].replace(/\/$/, ""))
-      .filter((token) => token.length > 0)
-      .filter(
-        (token) =>
-          !token.includes("<") &&
-          !token.includes("*") &&
-          !token.includes(" ") &&
-          !token.includes("://"),
-      )
-      .filter(
-        (token) =>
-          REPO_FILE.test(token) ||
-          SKILL_PATH_PREFIXES.some((prefix) => token.startsWith(prefix)),
-      );
+      .map((token) => literalRepoPath(token, { requireKnownRoot: true }))
+      .filter((path): path is string => path !== undefined);
     expect(paths.length).toBeGreaterThan(0);
     const broken = paths.filter((path) =>
       path.startsWith("references/") ? !exists(path, skillDir) : !exists(path),
@@ -256,12 +272,12 @@ describe("the review-pr skill stays true", () => {
   test("every script SKILL.md runs exists", () => {
     // Only the runnable block inside ## Checks counts: prose warnings about
     // legs that rewrite files must not match.
-    const checks = skillMd.split("## Checks")[1]?.split("\n## ")[0] ?? "";
-    const bashBlocks = [...checks.matchAll(/```bash([\s\S]*?)```/g)].map(
-      (match) => match[1],
-    );
-    expect(bashBlocks.length).toBeGreaterThan(0);
-    const runnable = bashBlocks.join("\n");
+    const runnable = [
+      ...section(skillMd, "Checks").matchAll(/```bash([\s\S]*?)```/g),
+    ]
+      .map((match) => match[1])
+      .join("\n");
+    expect(runnable.length).toBeGreaterThan(0);
 
     const scriptNames = [...runnable.matchAll(/bun run ([\w:-]+)/g)].map(
       (match) => match[1],
@@ -277,9 +293,7 @@ describe("the review-pr skill stays true", () => {
       join(root, ".github/workflows/linting.yml"),
       "utf8",
     );
-    const matrixCommands = [...linting.matchAll(/^\s*- "([\w:-]+)"\s*$/gm)].map(
-      (match) => match[1],
-    );
+    const matrixCommands = listUnder(linting, "command");
     expect(matrixCommands.length).toBeGreaterThan(0);
     expect(missing(scriptNames, matrixCommands)).toEqual([]);
 
@@ -303,11 +317,36 @@ describe("agent and contributor doc links resolve", () => {
   ];
 
   test("relative links and internal anchors resolve", () => {
+    // File contents and their heading slugs, cached by resolved path so a doc
+    // linked from several files is read and parsed once.
+    const fileCache = new Map<string, string>();
+    const slugCache = new Map<string, Set<string>>();
+    const readCached = (path: string) => {
+      let text = fileCache.get(path);
+      if (text === undefined) {
+        text = readFileSync(path, "utf8");
+        fileCache.set(path, text);
+      }
+      return text;
+    };
+    const slugsOf = (path: string) => {
+      let slugs = slugCache.get(path);
+      if (slugs === undefined) {
+        slugs = new Set(
+          [...readCached(path).matchAll(/^#{1,6} (.+)$/gm)].map((match) =>
+            githubSlug(match[1]),
+          ),
+        );
+        slugCache.set(path, slugs);
+      }
+      return slugs;
+    };
+
     const broken: string[] = [];
     let linkCount = 0;
     for (const doc of docs) {
       const filePath = join(root, doc);
-      const text = withoutFences(readFileSync(filePath, "utf8"));
+      const text = withoutFences(readCached(filePath));
       const links = [...text.matchAll(/\]\(([^)]+)\)/g)].map(
         (match) => match[1],
       );
@@ -325,16 +364,8 @@ describe("agent and contributor doc links resolve", () => {
           broken.push(`${doc}: ${target}`);
           continue;
         }
-        if (anchor) {
-          const targetText = readFileSync(resolved, "utf8");
-          const targetSlugs = new Set(
-            [...targetText.matchAll(/^#{1,6} (.+)$/gm)].map((match) =>
-              githubSlug(match[1]),
-            ),
-          );
-          if (!targetSlugs.has(anchor)) {
-            broken.push(`${doc}: ${target}`);
-          }
+        if (anchor && !slugsOf(resolved).has(anchor)) {
+          broken.push(`${doc}: ${target}`);
         }
       }
     }
