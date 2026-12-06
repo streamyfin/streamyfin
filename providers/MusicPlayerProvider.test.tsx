@@ -221,7 +221,11 @@ const mockHandlers = new Map<string, (data: unknown) => void>();
 const mockHeldStreams = new Map<string, Array<() => void>>();
 
 /** How long a stream URL request takes, in milliseconds: the network. */
-const mockStream = { delayMs: 0 };
+const mockStream = {
+  delayMs: 0,
+  /** Tracks the server gives no stream for. */
+  missing: new Set<string>(),
+};
 
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async (_api: unknown, _userId: string, itemId: string) => {
@@ -230,6 +234,7 @@ jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
     if (mockStream.delayMs) {
       await new Promise((resolve) => setTimeout(resolve, mockStream.delayMs));
     }
+    if (mockStream.missing.has(itemId)) return null;
     return {
       url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
       sessionId: `session-${itemId}`,
@@ -418,6 +423,7 @@ beforeEach(() => {
   mockNative.setupError = undefined;
   mockNative.setupDelayMs = 0;
   mockStream.delayMs = 0;
+  mockStream.missing.clear();
   mockNative.repeatModes = [];
   mockNative.rate = 1;
   mockNative.options = [];
@@ -3904,6 +3910,25 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
       ]);
     },
   );
+
+  // Reported on #2532 by CodeRabbit: a music start that failed after taking
+  // the player from a book left the book playing on, with no controls in the
+  // app.
+  test("a music start that fails after taking the player from a book stops the book", async () => {
+    await mount();
+    await act(async () => {
+      claimAudioOwner("audiobook");
+    });
+    mockNative.queue = [{ id: "b0", url: "https://server/b0" } as NativeTrack];
+    mockNative.activeIndex = 0;
+    mockNative.playing = true;
+    mockStream.missing.add(TRACK.Id!);
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.queue).toEqual([]);
+    expect(mockNative.playing).toBe(false);
+  });
 
   test("music playing on from itself does not set its buttons again", async () => {
     await mount();

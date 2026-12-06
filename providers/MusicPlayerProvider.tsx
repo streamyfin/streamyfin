@@ -1313,6 +1313,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
         if (!targetTrackResult) {
           clearOwnLoading();
+          // The book let go of the player for this start: its parts would
+          // play on with no controls in the app. Stopped, unless a book took
+          // the player back meanwhile.
+          if (tookOver) {
+            await editNativeQueue(async () => {
+              if (isStale() || getAudioOwner() !== "music") return;
+              await TrackPlayer.reset();
+            });
+          }
           return;
         }
 
