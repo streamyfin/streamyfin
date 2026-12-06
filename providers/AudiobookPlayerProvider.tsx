@@ -1295,16 +1295,25 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const end = ticksToSecondsExact(book.parts[lastIndex]?.RunTimeTicks);
       if (bookRef.current?.id === book.id) {
         // The loaded book ends here, as if played out: nothing of it plays on,
-        // the lock screen included, and the saves after keep it finished.
-        if (liveRef.current && ownsPlayer()) {
-          reportStop(partIndexRef.current, partPositionRef.current);
+        // the lock screen included, and the saves after keep it finished. A
+        // load under way stops too: it would play the book.
+        loadSeqRef.current += 1;
+        if (ownsPlayer()) {
+          if (liveRef.current) {
+            reportStop(partIndexRef.current, partPositionRef.current);
+          }
           editNativeQueue(() => TrackPlayer.reset()).catch(() => {});
         }
         liveRef.current = false;
         playingRef.current = false;
         pausedAtRef.current = null;
         finishedRef.current = true;
-        setState((prev) => ({ ...prev, isPlaying: false, isLive: false }));
+        setState((prev) => ({
+          ...prev,
+          isPlaying: false,
+          isLive: false,
+          isLoading: false,
+        }));
         setPosition(lastIndex, end);
         persist();
       } else {

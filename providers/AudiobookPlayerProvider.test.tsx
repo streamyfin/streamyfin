@@ -558,6 +558,33 @@ describe("finishing the loaded book", () => {
     expect(saved()).toMatchObject({ finished: true, partPosition: HOUR });
   });
 
+  // Found reviewing the D12 fix: the load went on and played the book.
+  test("marked finished while it loads, it does not play", async () => {
+    await mount();
+    let release = () => {};
+    mockStreams.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    let loading: unknown;
+    await act(async () => {
+      loading = player.playBook(book);
+    });
+    await settle();
+
+    await run((p) => p.markFinished(book));
+    release();
+    await act(async () => {
+      await loading;
+    });
+    await settle();
+    await fire("playback-progress-updated", { position: 5, track: 0 });
+
+    expect(mockNative.calls).not.toContain("play");
+    expect(player.isLive).toBe(false);
+    expect(player.isLoading).toBe(false);
+    expect(saved()).toMatchObject({ finished: true, partPosition: HOUR });
+  });
+
   test("played to its end, it stays finished once closed", async () => {
     await playing();
     await fire("playback-queue-ended", { track: 0, position: HOUR });
