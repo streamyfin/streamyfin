@@ -8,7 +8,7 @@ import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { bookFromParts } from "@/utils/audiobooks/books";
+import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
 import { getLocalProgress, saveSession } from "@/utils/audiobooks/storage";
 import {
   AudiobookPlayerProvider,
@@ -373,6 +373,56 @@ describe("a book from a library list", () => {
 
     expect(itemRequests()).toEqual([]);
     expect(player.chapters).toHaveLength(2);
+  });
+});
+
+// Reported on #2532 (D11): a chapter or a bookmark tapped on the loaded book,
+// paused for a while, started 5 to 30 seconds early, in the chapter before.
+describe("resuming after a pause", () => {
+  const seeks = () => mockNative.calls.filter((c) => c.startsWith("seekTo"));
+  const book = bookFromParts([{ ...part("p1"), Chapters: [] }]);
+
+  const pausedFifteenMinutes = async (book: Audiobook) => {
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-progress-updated", { position: 900, track: 0 });
+    await run((p) => p.pause());
+    const now = Date.now();
+    jest.spyOn(Date, "now").mockReturnValue(now + 15 * 60_000);
+    mockNative.calls = [];
+  };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    [
+      "tapped on the book's page",
+      (p: Player) => p.playBook(book, { position: 600 }),
+    ],
+    [
+      "picked in the player, then played",
+      async (p: Player) => {
+        await p.seekTo(600);
+        await p.play();
+      },
+    ],
+  ])("a chapter %s starts at the chapter", async (_label, action) => {
+    await pausedFifteenMinutes(book);
+
+    await run(action);
+
+    expect(seeks()).toEqual(["seekTo(600)"]);
+    expect(mockNative.calls).toContain("play");
+  });
+
+  test("play steps back by the pause's length", async () => {
+    await pausedFifteenMinutes(book);
+
+    await run((p) => p.play());
+
+    expect(seeks()).toEqual(["seekTo(885)"]);
   });
 });
 

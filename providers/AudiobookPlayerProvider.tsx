@@ -937,6 +937,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const duration = bookDuration(book);
       const target = Math.min(Math.max(position, 0), Math.max(duration - 1, 0));
       const { partIndex, partPosition } = locateBookPosition(book, target);
+      // A place asked for (a chapter, a bookmark, a skip) is where play
+      // starts: the rewind after a pause is for picking up where it stopped.
+      pausedAtRef.current = null;
 
       // A restored book is only on screen: move it there, play loads it.
       if (!liveRef.current || !ownsPlayer()) {
