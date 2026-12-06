@@ -9,6 +9,7 @@
 import type { PluginLockableSettings, Settings } from "@/utils/atoms/settings";
 import {
   hasMeaningfulSettingValue,
+  isNeverSeeded,
   type NormalizePluginValue,
 } from "@/utils/atoms/settingsOverrides";
 import { supportsOriginalAudioLanguage } from "@/utils/jellyfin/serverVersion";
@@ -169,7 +170,7 @@ const sameValue = (a: unknown, b: unknown): boolean => {
 
 /**
  * The server's free default when it gives one, otherwise the app's. A secret
- * resets to empty. A key the plugin does not declare has no default of its
+ * resets to empty, and crash reports to the app's default. A key the plugin does not declare has no default of its
  * own there: what it sends unlocked is ignored (`remotePlaybackQuality`).
  */
 const referenceFor = <K extends SettingKey>(
@@ -179,7 +180,8 @@ const referenceFor = <K extends SettingKey>(
 ): Settings[K] => {
   if (entry.secret) return undefined as Settings[K];
   const appDefault = defaultFor(key, context.platform) as Settings[K];
-  if (entry.plugin?.notDeclared) return appDefault;
+  // A reset to the server's free default would seed it by another road.
+  if (entry.plugin?.notDeclared || isNeverSeeded(key)) return appDefault;
   const served = context.plugin?.[key];
   if (!served || served.locked) return appDefault;
   const value = context.normalize(key, served.value);

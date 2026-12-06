@@ -527,6 +527,14 @@ describe("the reference a row resets to", () => {
       undefined,
       true,
     ],
+    // Crash-report consent changes only by the user's hand or a lock.
+    [
+      "the app's default for crash reports, which the server never seeds",
+      "sentryEnabled",
+      { plugin: { sentryEnabled: offered(false) } },
+      true,
+      false,
+    ],
     [
       "the app's own, for the remote quality the plugin only locks",
       "remotePlaybackQuality",

@@ -44,6 +44,10 @@ const NEVER_SEED_KEYS: ReadonlySet<keyof Settings> = new Set([
   ...SENSITIVE_SETTING_KEYS,
 ]);
 
+/** A setting the plugin's free default never seeds, nor stands in for. */
+export const isNeverSeeded = (key: keyof Settings): boolean =>
+  NEVER_SEED_KEYS.has(key);
+
 /**
  * Effective settings, in precedence order:
  *
