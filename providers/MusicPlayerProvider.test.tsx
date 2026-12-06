@@ -3882,6 +3882,29 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
     expect(mockNative.repeatModes).toHaveLength(repeatsBefore);
   });
 
+  // Reported on #2532 by CodeRabbit: a downloaded track, played without a play
+  // session id, was left playing on the server when a book took the player.
+  test.each([
+    ["streamed", null],
+    ["downloaded", "file:///music/t0.flac"],
+  ])(
+    "a %s track a book takes the player from is reported stopped",
+    async (_, path) => {
+      if (path) mockLocalPaths.set("t0", path);
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 0));
+
+      await act(async () => {
+        claimAudioOwner("audiobook");
+      });
+      await settle();
+
+      expect(reports(STOPPED_URL)).toEqual([
+        expect.objectContaining({ ItemId: "t0" }),
+      ]);
+    },
+  );
+
   test("music playing on from itself does not set its buttons again", async () => {
     await mount();
     await run((p) => p.playQueue([TRACK]));

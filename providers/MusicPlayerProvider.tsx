@@ -1026,8 +1026,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     },
     [api, user?.Id],
   );
+  // A book took the player: the phone's session ends. A downloaded track's
+  // has no play session id, and ends all the same.
   reportStopForOwnerChangeRef.current = () => {
-    if (state.currentTrack && state.playSessionId) {
+    const open = phoneSessionOpenRef.current;
+    phoneSessionOpenRef.current = false;
+    if (state.currentTrack && (state.playSessionId || open)) {
       reportPlaybackStopped(
         state.currentTrack,
         state.progress * 10000000,
