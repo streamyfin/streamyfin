@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer
 
 import android.content.Context
+import android.util.Log
 import dev.jdtech.mpv.MPVLib as LibMPV
 
 /**
@@ -108,6 +109,9 @@ class MPVLib private constructor(private val instance: LibMPV) {
         fun create(context: Context): MPVLib {
             val lib = LibMPV.create(context)
                 ?: throw IllegalStateException("LibMPV.create returned null")
+            // Before any option or command, so none of mpv's messages reach
+            // logcat: see MPV_LOG_LEVEL.
+            applyMpvLogLevel(lib::requestLogMessages) { Log.w(TAG, it) }
             val wrapper = MPVLib(lib)
             // The libObserver is attached for the lifetime of this MPVLib
             // instance and forwards every LibMPV callback to our observers
@@ -116,6 +120,8 @@ class MPVLib private constructor(private val instance: LibMPV) {
             lib.addObserver(wrapper.libObserver)
             return wrapper
         }
+
+        private const val TAG = "MPVLib"
 
         // MPV Event IDs (kept here so observers can reference them without
         // holding a reference to an instance).
