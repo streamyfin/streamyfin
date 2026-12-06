@@ -1,0 +1,111 @@
+# Settings
+
+Every setting the app stores is declared once, in the settings registry. The registry
+says what the value is, how it is set, where it shows, what it depends on, whether an
+administrator can lock it and how the plugin sends it. A committed manifest carries all
+of that to the Streamyfin plugin, which builds its admin form and its locks from it.
+
+| File | Holds |
+| --- | --- |
+| `utils/settings/types.ts` | The shape of an entry |
+| `utils/settings/registry.ts` | `SETTINGS_REGISTRY`, one entry per key of `type Settings`, and `RETIRED_SETTINGS` |
+| `utils/settings/layout.ts` | `SETTINGS_LAYOUT`: sections, pages, groups and rows, in screen order |
+| `utils/settings/settings-manifest.json` | The manifest, generated, never edited by hand |
+| `scripts/settings-manifest.ts` | Builds the manifest; `bun run settings:manifest` writes it |
+
+## Adding a setting
+
+1. **The type and the default.** Add the key to `type Settings` and its default to
+   `defaultValues` in `utils/atoms/settings.ts`, written out as a literal. The plugin's
+   generator still reads both there, so keep their place and their form.
+2. **The entry.** Add it to `SETTINGS_REGISTRY`, next to the settings of its page: `kind`,
+   `default` (the same as in `defaultValues`), `control`, `titleKey` and
+   `descriptionKey`, `platforms` with a reason for each platform it is hidden on,
+   `scope`, `lockable` (or the reason it cannot be locked), and `plugin` when the plugin
+   sends it under another name or form, or does not declare it. A `secret` is never
+   logged or seeded. Write `tsType`, the member's text in `type Settings`, when the kind
+   does not say it: an enum, a list or an object. Choices go through `selectOf` and
+   `multiselectOf`, which make the compiler ask for every member of the type.
+3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.
+4. **The texts.** Add the title, the description and the labels of the choices to
+   `translations/en.json`, one key per whole sentence. The other catalogues come from
+   Crowdin.
+5. **The manifest.** Run `bun run settings:manifest` and commit the JSON with the change.
+6. **The plugin.** See the order below.
+
+Until the screens are drawn from the registry, the setting also needs its row on the
+settings screens of the platforms it shows on.
+
+## What fails when a step is missing
+
+| Missing | What says so |
+| --- | --- |
+| The entry | `bun run typecheck`: the registry's type asks for every key of `Settings` |
+| A default that differs from `defaultValues` | `utils/settings/registry.test.ts`, "starts KEY from the app's default" |
+| A choice for a member of the type | `bun run typecheck`, at the `selectOf` call ("Expected N arguments") |
+| A reason for a hidden platform | `utils/settings/registry.test.ts`, "says why KEY is hidden where it is" |
+| The row | `utils/settings/layout.test.ts`, "places KEY once where it shows" |
+| A text in `en.json` | `utils/settings/registry.test.ts`, "names every text it shows in en.json", and `bun run i18n:check` |
+| `tsType` | `scripts/settings-manifest.test.ts`: the manifest build stops on "KEY: a setting of kind ... needs its tsType" |
+| A wrong `tsType` | `scripts/settings-manifest.test.ts`, "is the text of KEY in type Settings" |
+| The manifest | `scripts/settings-manifest.test.ts`, "is the committed file": `utils/settings/settings-manifest.json is stale: run bun run settings:manifest and commit it` |
+
+## The order with the plugin
+
+- **A new setting: the plugin first.** The plugin declares it ahead of the app, naming
+  the app PR, with no default served. The app PR leaves draft once that has merged.
+  After the app merges, a small plugin PR moves the entry into its regular place.
+- **A setting retired, a default changed, a list of choices changed: the app first.** The
+  plugin PR is ready before, regenerated from the app branch, and merges right after.
+  A retired key the plugin still serves to the apps in the field moves to
+  `RETIRED_SETTINGS`, with the default those apps use.
+- Either way, the app PR says that a lock on the setting does nothing until a plugin
+  release declares it.
+
+Rename nothing and change no value shape: a lock an administrator set stops holding,
+silently, on every phone already installed.
+
+## The manifest
+
+`utils/settings/settings-manifest.json`, schema 1. It is generated: Biome leaves it out,
+and `.gitattributes` folds it in review diffs. Regenerate it, never edit it.
+
+```text
+schema     1
+sections   [{ id, title, pages: [page id] }], in screen order
+pages      [{ id, section, title, groups: [{ id, title, description, settings: [key] }] }]
+settings   one per key of type Settings, sorted by key
+retired    [{ key, default, reason }], the keys the plugin still serves to older apps
+```
+
+Each setting starts with the nine fields the plugin's generator wrote before the
+manifest, with the same names and meaning: `key`, `type` (the member's text in
+`type Settings`), `default`, `hasDefault`, `noDefaultReason` (`none`, or `platform` when
+the default depends on the platform), `wireDefault` and `wireNote` (the form the plugin
+sends, when it is not the app's), and, only where they exist, `wireNames` and `options`.
+`options` stays on the three settings that had it.
+
+Then two families of fields:
+
+- **Contract**: `value` (`kind`, the type's `name`, the enum's `members`), `declared` and
+  `notDeclaredReason`, `secret`, and the nine fields above. A change here needs a plugin
+  PR and fails the plugin's checks until it lands.
+- **Presentation**: `title` and `description` in English, `page`, `group`, `platforms`,
+  `control` with its choices, `bounds`, `step`, `unit`, `dependsOn`, `internal`, `scope`.
+  The plugin takes a change here at its next regeneration; a label changed in the app
+  needs no plugin PR.
+
+The first nine fields of each setting, in that order and written with two spaces and a
+final newline, are byte for byte the plugin's `AppSettingsManifest.json`
+(`toLegacyEntries` in the script). Any other change to the schema takes a new number,
+and the plugin PR first.
+
+Until the plugin's generator reads this manifest, it still reads the app's TypeScript:
+`type Settings`, `defaultValues`, `normalizePluginValue` and `isFiniteNumber` in
+`utils/atoms/settings.ts`, `LEGACY_SEERR_SETTINGS` and `readIntegrationBlocks` in
+`utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the two screens that
+offer it (`components/settings/AppLanguageSelector.tsx`,
+`app/(auth)/(tabs)/(more)/settings.tv.tsx`), the label keys of
+`components/home/HomeHeroCarousel.tsx`, and `packages/expo-screen-orientation.ts` with
+its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of
+the three settings' options.

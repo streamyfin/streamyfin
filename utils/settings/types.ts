@@ -158,6 +158,12 @@ export interface PluginWire {
 
 interface EntryBase<K extends SettingKey> {
   readonly kind: ValueKind;
+  /**
+   * The member's text in `type Settings`, which the plugin reads from the
+   * manifest. Only where `kind` does not say it: a boolean is `boolean`, an
+   * integer or a decimal `number`, a text `string`.
+   */
+  readonly tsType?: string;
   readonly default: SettingValue<K>;
   /** Where a platform starts from another value than `default`. */
   readonly platformDefaults?: Partial<Record<PlatformFamily, SettingValue<K>>>;
