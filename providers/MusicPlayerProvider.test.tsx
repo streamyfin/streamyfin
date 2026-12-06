@@ -55,6 +55,8 @@ const mockNative = {
   onAdd: undefined as (() => Promise<void>) | undefined,
   onPlay: undefined as (() => Promise<void>) | undefined,
   onReset: undefined as (() => Promise<void>) | undefined,
+  /** Runs inside an updateOptions, before it lands. */
+  onOptions: undefined as (() => Promise<void>) | undefined,
   outOfBounds: () => new Error("The track index is out of bounds"),
   /**
    * Runs between the native side answering a queue read and the caller seeing
@@ -112,6 +114,7 @@ jest.mock(
         mockNative.initialized = true;
       },
       updateOptions: async (options: { capabilities?: unknown[] }) => {
+        await mockNative.onOptions?.();
         mockNative.options.push(options.capabilities ?? []);
       },
       setRepeatMode: async (mode: number) => {
@@ -405,6 +408,7 @@ beforeEach(() => {
   mockNative.onAdd = undefined;
   mockNative.onPlay = undefined;
   mockNative.onReset = undefined;
+  mockNative.onOptions = undefined;
   mockNative.afterQueueRead = undefined;
   mockNative.beforeProgress = undefined;
   mockNetwork.isConnected = true;
@@ -3859,6 +3863,23 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
 
     expect(mockNative.initialized).toBe(true);
     expect(mockNative.options).toEqual([]);
+  });
+
+  // Reported on #2532 by CodeRabbit: a book taking the player while music put
+  // its own options back got music's repeat mode and normal speed after its own.
+  test("a book that takes the player while music restores it keeps its repeat and speed", async () => {
+    await stopABookAfterMusic();
+    const repeatsBefore = mockNative.repeatModes.length;
+    mockNative.onOptions = async () => {
+      mockNative.onOptions = undefined;
+      claimAudioOwner("audiobook");
+      mockNative.rate = 1.25;
+    };
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.rate).toBe(1.25);
+    expect(mockNative.repeatModes).toHaveLength(repeatsBefore);
   });
 
   test("music playing on from itself does not set its buttons again", async () => {

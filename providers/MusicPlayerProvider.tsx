@@ -482,11 +482,15 @@ const toTrackPlayerRepeatMode = (mode: RepeatMode) => {
 
 /**
  * Puts back what a book changed on the native player: music's buttons, its
- * repeat mode, and the normal speed, which Android's reset keeps.
+ * repeat mode, and the normal speed, which Android's reset keeps. A book that
+ * takes the player meanwhile keeps its own: each write checks the owner with
+ * no wait before it.
  */
 const restoreMusicPlayer = async (repeatMode: RepeatMode) => {
   await applyMusicPlayerOptions();
+  if (getAudioOwner() !== "music") return;
   await TrackPlayer.setRepeatMode(toTrackPlayerRepeatMode(repeatMode));
+  if (getAudioOwner() !== "music") return;
   await TrackPlayer.setRate(1);
   markMusicOptionsRestored();
 };
