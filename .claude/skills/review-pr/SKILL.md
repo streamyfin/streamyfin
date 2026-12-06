@@ -49,7 +49,7 @@ the base only when `git cat-file -e <baseRefOid>` fails: `git fetch <remote>
 dirty local tree: read the pinned objects directly with
 `git diff <baseRefOid>...<headRefOid>` and `git show <headRefOid>:<path>`. Create a
 disposable scratch worktree (`git worktree add --detach "$(mktemp -d)/pr-<PR>"
-FETCH_HEAD`, removed with `git worktree remove <path>` and `rmdir "$(dirname
+<headRefOid>`, removed with `git worktree remove <path>` and `rmdir "$(dirname
 "<path>")"`) only when local checks are requested or the tool needs files on disk.
 
 **Branch review** (no PR number given):
