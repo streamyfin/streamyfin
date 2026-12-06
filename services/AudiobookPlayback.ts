@@ -26,6 +26,9 @@ let playing = false;
 // When the timer last counted, null while paused: a pause stops the clock.
 let lastTickAt: number | null = null;
 let rate = 1;
+// Set while a load replaces the native queue: the book before may play on
+// until then, and its time is not counted against the next one.
+let held = false;
 // The fade is plain setVolume steps: the track player's fadeOutPause and
 // setAnimatedVolume have empty bodies on iOS (TrackPlayer.mm) and never pause.
 // Set while the volume is below full for a fade, so it is put back once.
@@ -109,6 +112,15 @@ export const setSleepChapterEnd = (
   chapterEnd = next;
 };
 
+/**
+ * Holds a duration timer while a load replaces the native queue, and lets it
+ * count again from now once the new queue is in.
+ */
+export const holdSleepTimer = (hold: boolean) => {
+  held = hold;
+  lastTickAt = !hold && playing ? Date.now() : null;
+};
+
 /** The playback speed, which stretches how long the end of a chapter takes. */
 export const setSleepTimerRate = (next: number) => {
   rate = next;
@@ -141,6 +153,7 @@ export const handleAudiobookProgress = (event: {
   if (!ownsPlayer() || timer.mode === "off") return;
 
   if (timer.mode === "duration") {
+    if (held) return;
     const now = Date.now();
     const elapsed = playing && lastTickAt !== null ? now - lastTickAt : 0;
     lastTickAt = playing ? now : null;
@@ -255,6 +268,7 @@ export const handleAudiobookRemoteSkip = (direction: "next" | "previous") => {
 
 /** For tests: back to a fresh module. */
 export const resetAudiobookPlaybackForTests = () => {
+  held = false;
   timer = SLEEP_TIMER_OFF;
   playing = false;
   lastTickAt = null;

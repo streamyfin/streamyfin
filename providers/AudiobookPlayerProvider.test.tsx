@@ -7,6 +7,7 @@ import { getDefaultStore } from "jotai";
 import { Platform, Text } from "react-native";
 import { audioStorageEvents } from "@/providers/AudioStorage";
 import {
+  handleAudiobookPlaybackState,
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
   handleAudiobookRemotePlay,
@@ -1308,6 +1309,11 @@ describe("positions saved offline", () => {
 });
 
 describe("the sleep timer", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    handleAudiobookPlaybackState(false);
+  });
+
   /** One file of two chapters, the second at ten minutes. */
   const twoChapters = () =>
     bookFromParts([
@@ -1438,6 +1444,48 @@ describe("the sleep timer", () => {
 
     expect(mockNative.calls).not.toContain("pause");
     expect(player.sleepTimer).toEqual({ mode: "chapter" });
+  });
+
+  // Reported on #2532 by CodeRabbit: the book before, still playing while the
+  // next one loaded, ran a duration timer out against it, and the next one
+  // then played with no timer.
+  test("a duration timer waits while another book loads, then counts on it", async () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("a1")])));
+    handleAudiobookPlaybackState(true);
+    await run((p) =>
+      p.setSleepTimer({ mode: "duration", remainingMs: 2000, totalMs: 60_000 }),
+    );
+    let release = () => {};
+    mockStreams.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    mockNative.calls = [];
+
+    let loading: unknown;
+    await act(async () => {
+      loading = player.playBook(bookFromParts([part("b1")]));
+    });
+    await settle();
+    // The book before plays on and reports, as the playback service hears it.
+    now += 5000;
+    handleAudiobookProgress({ position: 30, track: 0 });
+    expect(mockNative.calls).not.toContain("pause");
+    release();
+    await act(async () => {
+      await loading;
+    });
+    await settle();
+    expect(player.sleepTimer).toMatchObject({ mode: "duration" });
+
+    now += 3000;
+    handleAudiobookProgress({ position: 3, track: 0 });
+    await settle();
+
+    expect(mockNative.calls).toContain("pause");
+    expect(player.sleepTimer).toEqual({ mode: "off" });
   });
 
   test("skipping to the next chapter moves the timer on with it", async () => {

@@ -44,6 +44,7 @@ import {
   cancelSleepTimer,
   getSleepTimer,
   handleAudiobookChapterPlayedOut,
+  holdSleepTimer,
   onSleepTimerChange,
   onSleepTimerExpired,
   setAudiobookRemoteHandlers,
@@ -895,6 +896,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       // Music, or the book before, let go of its state when this load claimed
       // the player: what it left playing must not play on out of reach.
       const failed = () => {
+        holdSleepTimer(false);
         playingRef.current = false;
         setState((prev) => ({ ...prev, isLoading: false, isPlaying: false }));
         if (ownsPlayer()) {
@@ -911,6 +913,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
 
       // Music lets go at once (MusicPlayerProvider listens for this).
       claimAudioOwner("audiobook");
+      holdSleepTimer(true);
       setFinished(false);
 
       const chapters =
@@ -999,6 +1002,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         baseIndexRef.current = partIndex;
         loadedCountRef.current = 1;
         liveRef.current = true;
+        holdSleepTimer(false);
         playingRef.current = autoplay;
         pausedAtRef.current = autoplay ? null : Date.now();
         setState((prev) => ({
@@ -1306,6 +1310,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const clearPlayer = useCallback((resetNative: boolean) => {
     loadSeqRef.current += 1;
     cancelSleepTimer();
+    holdSleepTimer(false);
     setSleepChapterEnd(null);
     if (resetNative && TrackPlayer && ownsPlayer()) {
       editNativeQueue(() => TrackPlayer.reset()).catch(() => {});
@@ -1427,6 +1432,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         // the lock screen included, and the saves after keep it finished. A
         // load under way stops too: it would play the book.
         loadSeqRef.current += 1;
+        holdSleepTimer(false);
         if (ownsPlayer()) {
           if (liveRef.current) {
             reportStop(partIndexRef.current, partPositionRef.current);
