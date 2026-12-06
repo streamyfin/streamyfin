@@ -56,6 +56,7 @@ describe("TVHomeBackdrop", () => {
   });
   afterEach(() => {
     jest.restoreAllMocks();
+    jest.clearAllTimers();
     jest.useRealTimers();
   });
 
@@ -74,6 +75,21 @@ describe("TVHomeBackdrop", () => {
       jest.advanceTimersByTime(60);
     });
   };
+
+  it("loads both backdrop layers at high priority with disk caching", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    await render(<TVHomeBackdrop ref={ref} />);
+
+    await focus(ref, "a");
+    await focus(ref, "b");
+
+    const backdrops = screen.getAllByTestId(/\/Images\/Backdrop/);
+    expect(backdrops).toHaveLength(2);
+    for (const backdrop of backdrops) {
+      expect(backdrop).toHaveProp("cachePolicy", "disk");
+      expect(backdrop).toHaveProp("priority", "high");
+    }
+  });
 
   // An image that arrived while the previous one was still fading in used to
   // be put on that same layer: the half-faded image was cut away at once.

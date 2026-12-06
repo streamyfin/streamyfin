@@ -87,11 +87,16 @@ export const TVHomeBackdrop = React.memo(
 
     useEffect(() => {
       let isCancelled = false;
+      let animation: Animated.CompositeAnimation | undefined;
+      const cleanup = () => {
+        isCancelled = true;
+        animation?.stop();
+      };
 
       // An item with no image takes the previous item's backdrop away with
       // it, as jellyfin-web clears its backdrop.
       if (!backdropUrl) {
-        Animated.parallel([
+        animation = Animated.parallel([
           Animated.timing(layer0Opacity, {
             toValue: 0,
             duration: TV_BACKDROP_CROSSFADE_MS,
@@ -104,14 +109,13 @@ export const TVHomeBackdrop = React.memo(
             easing: Easing.inOut(Easing.quad),
             useNativeDriver: true,
           }),
-        ]).start(() => {
-          if (isCancelled) return;
+        ]);
+        animation.start(({ finished }) => {
+          if (isCancelled || !finished) return;
           setLayer0Url(null);
           setLayer1Url(null);
         });
-        return () => {
-          isCancelled = true;
-        };
+        return cleanup;
       }
 
       const performCrossfade = async () => {
@@ -147,7 +151,7 @@ export const TVHomeBackdrop = React.memo(
 
         // Crossfade: fade in the incoming layer, fade out the outgoing
         activeLayer.current = incomingLayer;
-        Animated.parallel([
+        animation = Animated.parallel([
           Animated.timing(incomingOpacity, {
             toValue: 1,
             duration: TV_BACKDROP_CROSSFADE_MS,
@@ -160,15 +164,14 @@ export const TVHomeBackdrop = React.memo(
             easing: Easing.inOut(Easing.quad),
             useNativeDriver: true,
           }),
-        ]).start();
+        ]);
+        animation.start();
       };
 
       performCrossfade();
 
-      return () => {
-        isCancelled = true;
-      };
-    }, [backdropUrl, api?.basePath]);
+      return cleanup;
+    }, [backdropUrl, api?.basePath, layer0Opacity, layer1Opacity]);
 
     return (
       <View
@@ -195,6 +198,8 @@ export const TVHomeBackdrop = React.memo(
               source={{ uri: layer0Url }}
               style={{ width: "100%", height: "100%" }}
               contentFit='cover'
+              cachePolicy='disk'
+              priority='high'
             />
           )}
         </Animated.View>
@@ -212,6 +217,8 @@ export const TVHomeBackdrop = React.memo(
               source={{ uri: layer1Url }}
               style={{ width: "100%", height: "100%" }}
               contentFit='cover'
+              cachePolicy='disk'
+              priority='high'
             />
           )}
         </Animated.View>
