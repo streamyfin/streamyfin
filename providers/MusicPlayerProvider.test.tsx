@@ -3752,6 +3752,24 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     expect(reports(PROGRESS_URL)[before]).toMatchObject({ IsPaused: true });
   });
 
+  // Seen on an iPhone simulator (06/12): the server showed a new queue's first track at 20 s from its start, where
+  // the track played before had stopped (20290 ms).
+  test("a new queue's track is reported from its start, not where the last one stood", async () => {
+    await startPlaying();
+    await run((p) => p.setProgress(20));
+    await run((p) => p.playQueue(ALBUM, 4));
+    const before = reports(PROGRESS_URL).length;
+
+    // The native player buffers the new track before it plays: the edge is reported.
+    await run((p) => p.setIsPlaying(false));
+
+    await waitFor(() => expect(reports(PROGRESS_URL)).toHaveLength(before + 1));
+    expect(reports(PROGRESS_URL)[before]).toMatchObject({
+      ItemId: "t4",
+      PositionTicks: 0,
+    });
+  });
+
   // A skip reports the track it leaves stopped, and the next one plays on with its heartbeats and no start of its
   // own: the pauses of that one went unreported again (n° 14).
   test.each([

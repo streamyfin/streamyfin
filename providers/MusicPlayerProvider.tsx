@@ -1276,6 +1276,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           originalQueue: finalQueue,
           queueIndex: 0, // Target track is at index 0 in TrackPlayer initially
           currentTrack: targetItem,
+          // From 0, not where the last track stood: its first reports carry it.
+          progress: 0,
           isLoading: false,
           loadingTrackId: null,
           isPlaying: true,
