@@ -12,12 +12,18 @@ import { EventEmitter } from "eventemitter3";
 export type AudioOwner = "music" | "audiobook";
 
 let owner: AudioOwner | null = null;
+// Kept after a release: the buttons and options of whoever claimed last are
+// still on the native player.
+let lastClaimed: AudioOwner | null = null;
 
 const emitter = new EventEmitter<{
   change: (next: AudioOwner, previous: AudioOwner | null) => void;
 }>();
 
 export const getAudioOwner = (): AudioOwner | null => owner;
+
+/** Who claimed the player last, even once it let go: whose options it has. */
+export const getLastAudioOwner = (): AudioOwner | null => lastClaimed;
 
 /**
  * Takes the native player for `next`, returning who had it. Listeners hear of
@@ -27,6 +33,7 @@ export const getAudioOwner = (): AudioOwner | null => owner;
 export const claimAudioOwner = (next: AudioOwner): AudioOwner | null => {
   const previous = owner;
   owner = next;
+  lastClaimed = next;
   if (previous !== next) emitter.emit("change", next, previous);
   return previous;
 };

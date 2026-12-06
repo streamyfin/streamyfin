@@ -49,6 +49,7 @@ import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
   claimAudioOwner,
   getAudioOwner,
+  getLastAudioOwner,
   onAudioOwnerChange,
   releaseAudioOwner,
 } from "@/services/audioOwner";
@@ -456,6 +457,17 @@ const applyMusicPlayerOptions = () =>
     ],
   });
 
+/**
+ * Claims the native player for music; true when a book had it last, playing
+ * or stopped, so music's buttons and repeat mode go back on. A stopped book
+ * gives the player up to no one and leaves its own buttons on it.
+ */
+const claimForMusic = () => {
+  const fromBook = getLastAudioOwner() === "audiobook";
+  claimAudioOwner("music");
+  return fromBook;
+};
+
 const toTrackPlayerRepeatMode = (mode: RepeatMode) => {
   switch (mode) {
     case "one":
@@ -743,7 +755,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const repeatModeRef = useRef(state.repeatMode);
   repeatModeRef.current = state.repeatMode;
   const takeOverFromAudiobook = useCallback(async () => {
-    if (claimAudioOwner("music") !== "audiobook") return;
+    if (!claimForMusic()) return;
     await applyMusicPlayerOptions();
     await TrackPlayer.setRepeatMode(
       toTrackPlayerRepeatMode(repeatModeRef.current),
@@ -1262,8 +1274,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
       // Claimed before the first wait: an audiobook lets go of the native
       // player at once, so nothing of it acts on this queue.
-      const tookOver = getAudioOwner() === "audiobook";
-      claimAudioOwner("music");
+      const tookOver = claimForMusic();
 
       phoneStartRef.current = startSequence;
       try {
