@@ -282,19 +282,20 @@ describe("the registry's imports", () => {
     return reached;
   };
 
-  it.each(["utils/settings/registry.ts", "utils/settings/layout.ts"])(
-    "never reach react-native from %s",
-    (entry) => {
-      const reached = packagesReached(join(ROOT, entry));
-      const native = [...reached].filter(
-        ([specifier]) =>
-          specifier === "react-native" ||
-          specifier.startsWith("react-native/") ||
-          specifier.startsWith("expo"),
-      );
-      expect(native).toEqual([]);
-    },
-  );
+  it.each([
+    "utils/settings/registry.ts",
+    "utils/settings/layout.ts",
+    "utils/settings/rowModel.ts",
+  ])("never reach react-native from %s", (entry) => {
+    const reached = packagesReached(join(ROOT, entry));
+    const native = [...reached].filter(
+      ([specifier]) =>
+        specifier === "react-native" ||
+        specifier.startsWith("react-native/") ||
+        specifier.startsWith("expo"),
+    );
+    expect(native).toEqual([]);
+  });
 });
 
 // The compiler holds the registry to `Settings`: `bun run typecheck` fails when

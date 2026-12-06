@@ -571,6 +571,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     ]),
     titleKey: "home.settings.subtitles.subtitle_align_x",
     platforms: EVERYWHERE,
+    // ExoPlayer follows the alignment the subtitle file sets.
+    visibleWhen: MPV_ONLY,
     scope: "deviceType",
     lockable: true,
   },
@@ -1273,6 +1275,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       tvos: "Apple TV matches the frame rate in its own settings",
       androidtv: true,
     },
+    // Only the native player reads the content's frame rate.
+    visibleWhen: { kind: "player", is: "native" },
     scope: "device",
     lockable: true,
   },
