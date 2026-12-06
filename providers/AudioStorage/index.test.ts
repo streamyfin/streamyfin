@@ -140,18 +140,25 @@ describe("downloading a track the cache is fetching", () => {
   // its task id, the cancel found nothing and both downloads ran.
   it("waits for the cache's start to cancel it, and runs one permanent download", async () => {
     let started = (_taskId: number) => {};
+    // Run alone, the first start waits for the directories to be made: the
+    // permanent requests go once the native start was really called.
+    let called = () => {};
+    const startCalled = new Promise<void>((resolve) => {
+      called = resolve;
+    });
     mockStartDownload
       .mockImplementationOnce(
         () =>
           new Promise<number>((resolve) => {
             started = resolve;
+            called();
           }),
       )
       .mockResolvedValueOnce(42);
     const url = "https://jellyfin.example/Audio/stream";
 
     const cache = downloadTrack("cache-starting", url, { permanent: false });
-    await Promise.resolve();
+    await startCalled;
     const kept = downloadTrack("cache-starting", url, { permanent: true });
     const keptAgain = downloadTrack("cache-starting", url, { permanent: true });
     started(41);
