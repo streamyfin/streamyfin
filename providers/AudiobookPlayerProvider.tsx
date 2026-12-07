@@ -21,6 +21,7 @@ import { Platform } from "react-native";
 import { toast } from "sonner-native";
 import {
   AUDIOBOOK_CHAPTER_RESTART_SECONDS,
+  AUDIOBOOK_LOAD_PLAY_SETTLED_SECONDS,
   AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS,
   AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
   AUDIOBOOK_PART_END_MARGIN_SECONDS,
@@ -384,6 +385,10 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   // Moved on by every Pause: a Play still waiting (for the server, a seek)
   // that sees it moved gives up instead of playing after the Pause.
   const playIntentRef = useRef(0);
+  // The Play of a load at a place, until the book plays on from there.
+  const loadPlayRef = useRef<{ intent: number; partPosition: number } | null>(
+    null,
+  );
   // The loaded book is finished (played to its end, or marked): saves keep it
   // so until it moves again.
   const finishedRef = useRef(false);
@@ -917,6 +922,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       let playing = autoplay;
       const seq = ++loadSeqRef.current;
       const stale = () => seq !== loadSeqRef.current;
+      loadPlayRef.current = null;
       // Music, or the book before, let go of its state when this load claimed
       // the player: what it left playing must not play on out of reach.
       const failed = () => {
@@ -1029,6 +1035,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         liveRef.current = true;
         holdSleepTimer(false);
         playingRef.current = playing;
+        // iOS can let go of this Play as a stream that comes in late seeks to
+        // the place: AVPlayerWrapper takes AVPlayer stopping there for a pause
+        // from outside (headphones), which it does not at the start of a file.
+        loadPlayRef.current =
+          playing && partPosition > 0 ? { intent, partPosition } : null;
         pausedAtRef.current = playing ? null : Date.now();
         setState((prev) => ({
           ...prev,
@@ -1622,6 +1633,20 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         nativeState === TrackPlayerState?.Buffering ||
         nativeState === TrackPlayerState?.Loading;
       const wasPlaying = playingRef.current;
+      // A load's Play let go of before the book played on: it stands, as the
+      // second tap it took before. Not after a Pause asked since.
+      const loadPlay = loadPlayRef.current;
+      if (
+        loadPlay &&
+        (nativeState === (TrackPlayerState?.Ready ?? "ready") ||
+          nativeState === (TrackPlayerState?.Paused ?? "paused"))
+      ) {
+        loadPlayRef.current = null;
+        if (loadPlay.intent === playIntentRef.current) {
+          TrackPlayer?.play().catch(() => {});
+          return;
+        }
+      }
       if (wasPlaying && !playing && !buffering) {
         // Paused from anywhere: the lock screen, headphones, the sleep timer.
         pausedAtRef.current = Date.now();
@@ -1727,6 +1752,14 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       if (partIndex !== partIndexRef.current) return;
       if (event.duration) {
         nativeDurationRef.current = { partIndex, seconds: event.duration };
+      }
+      const loadPlay = loadPlayRef.current;
+      if (
+        loadPlay &&
+        event.position >=
+          loadPlay.partPosition + AUDIOBOOK_LOAD_PLAY_SETTLED_SECONDS
+      ) {
+        loadPlayRef.current = null;
       }
       setPosition(partIndex, event.position, true);
       const now = Date.now();

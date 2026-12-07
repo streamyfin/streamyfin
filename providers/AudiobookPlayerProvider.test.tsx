@@ -333,6 +333,32 @@ describe("playing a book", () => {
     expect(reported(START_URL)).toEqual(["p2"]);
   });
 
+  // Reported by the iPhone bench of #2532 (D2): on a slow stream, iOS let go
+  // of the Play of a book loaded at a place as it seeked there: the book
+  // stayed paused, its pause reported, until a second tap.
+  test("a Play the player lets go of before the book moved plays again", async () => {
+    const book = bookFromParts([
+      part("p1", { PlaybackPositionTicks: ticks(1245) }),
+    ]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-state", { state: "playing" });
+    mockNative.calls = [];
+
+    await fire("playback-state", { state: "ready" });
+
+    expect(mockNative.calls).toEqual(["play"]);
+    expect(player.isPlaying).toBe(true);
+    expect(reported(PROGRESS_URL)).toEqual([]);
+
+    // Once it played on from there, a stop from outside (headphones
+    // unplugged) is a pause.
+    await fire("playback-progress-updated", { position: 1247, track: 0 });
+    await fire("playback-state", { state: "paused" });
+    expect(mockNative.calls).toEqual(["play"]);
+    expect(player.isPlaying).toBe(false);
+  });
+
   // AVPlayer plays a progressive transcode at 1x only (jest-expo runs as iOS).
   test("asks for its parts with a profile that transcodes over HLS", async () => {
     await mount();

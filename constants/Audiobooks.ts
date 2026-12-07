@@ -49,6 +49,13 @@ export const AUDIOBOOK_SLEEP_MAX_TICK_MS = 5_000;
 export const AUDIOBOOK_PROGRESS_EVENT_INTERVAL_SECONDS = 1;
 
 /**
+ * How far a book loaded at a place plays on from it, in seconds, before the
+ * native player stopping counts as a pause: until then it is iOS letting go
+ * of the load's Play (see loadBook in AudiobookPlayerProvider).
+ */
+export const AUDIOBOOK_LOAD_PLAY_SETTLED_SECONDS = 1;
+
+/**
  * Rewind on resume after a pause: the longer the pause, the more of the story
  * is gone from memory. The first step whose pause is reached applies.
  */
