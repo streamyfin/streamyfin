@@ -77,6 +77,34 @@ class HeroTouchInterceptionTest {
   }
 
   @Test
+  fun onlyAVerticalDecisionReleasesTheGestureToTheParent() {
+    val interception = HeroTouchInterception(touchSlop)
+    interception.onDown(100f, 200f)
+    assertFalse(interception.releasedToParent)
+
+    interception.onMove(120f, 202f)
+    assertFalse(interception.releasedToParent)
+
+    interception.onDown(100f, 200f)
+    interception.onMove(102f, 220f)
+    assertTrue(interception.releasedToParent)
+  }
+
+  @Test
+  fun theNextGestureStartsUnreleased() {
+    val interception = HeroTouchInterception(touchSlop)
+    interception.onDown(100f, 200f)
+    interception.onMove(102f, 220f)
+    interception.onUpOrCancel()
+    assertFalse(interception.releasedToParent)
+
+    interception.onDown(100f, 200f)
+    interception.onMove(102f, 220f)
+    interception.onDown(100f, 200f)
+    assertFalse(interception.releasedToParent)
+  }
+
+  @Test
   fun upOrCancelResetsDecisionState() {
     val interception = HeroTouchInterception(touchSlop)
     interception.onDown(100f, 200f)

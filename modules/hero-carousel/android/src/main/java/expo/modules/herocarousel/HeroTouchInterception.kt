@@ -16,10 +16,15 @@ internal class HeroTouchInterception(private val touchSlop: Float) {
   private var downY = 0f
   private var gestureDecided = false
 
+  /** True once the current gesture has been handed to the parent as vertical. */
+  var releasedToParent = false
+    private set
+
   fun onDown(x: Float, y: Float): Boolean {
     downX = x
     downY = y
     gestureDecided = false
+    releasedToParent = false
     return true
   }
 
@@ -35,12 +40,14 @@ internal class HeroTouchInterception(private val touchSlop: Float) {
     val dy = abs(y - downY)
     if (dx > touchSlop || dy > touchSlop) {
       gestureDecided = true
-      return dy <= dx
+      releasedToParent = dy > dx
+      return !releasedToParent
     }
     return null
   }
 
   fun onUpOrCancel() {
     gestureDecided = false
+    releasedToParent = false
   }
 }

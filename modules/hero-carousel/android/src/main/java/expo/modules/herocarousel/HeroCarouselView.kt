@@ -185,8 +185,12 @@ class HeroCarouselExpoView(context: Context, appContext: AppContext) :
    * seen `ACTION_DOWN` and recorded its own start coordinates), then once
    * movement exceeds touch slop release the parent if vertical movement
    * dominates or keep it disallowed otherwise.
+   *
+   * Tracked in `dispatchTouchEvent` because Android stops calling
+   * `onInterceptTouchEvent` once a child disallows interception, which Compose
+   * does as soon as it consumes a movement.
    */
-  override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         parent?.requestDisallowInterceptTouchEvent(touchInterception.onDown(ev.x, ev.y))
@@ -202,6 +206,18 @@ class HeroCarouselExpoView(context: Context, appContext: AppContext) :
         touchInterception.onUpOrCancel()
       }
     }
-    return super.onInterceptTouchEvent(ev)
+    return super.dispatchTouchEvent(ev)
+  }
+
+  /**
+   * A pager touched while it settles drags without waiting for touch slop, so
+   * Compose consumes a vertical movement and disallows interception again. A
+   * gesture released as vertical must stay released, or Home cannot scroll or
+   * refresh until the finger lifts.
+   */
+  override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+    super.requestDisallowInterceptTouchEvent(
+      disallowIntercept && !touchInterception.releasedToParent
+    )
   }
 }
