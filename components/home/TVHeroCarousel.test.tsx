@@ -94,14 +94,22 @@ describe("TVHeroCarousel", () => {
     // end at once. End it after its duration instead, as on a device.
     jest.spyOn(Animated, "parallel").mockImplementation(() => {
       let timer: ReturnType<typeof setTimeout>;
-      const stop = jest.fn(() => clearTimeout(timer));
+      let onEnd: ((result: { finished: boolean }) => void) | undefined;
+      const end = (finished: boolean) => {
+        const callback = onEnd;
+        onEnd = undefined;
+        callback?.({ finished });
+      };
+      // As in React Native, stopping reports an unfinished end at once.
+      const stop = jest.fn(() => {
+        clearTimeout(timer);
+        end(false);
+      });
       parallelStops.push(stop);
       return {
         start: (done) => {
-          timer = setTimeout(
-            () => done?.({ finished: true }),
-            TV_BACKDROP_CROSSFADE_MS,
-          );
+          onEnd = done;
+          timer = setTimeout(() => end(true), TV_BACKDROP_CROSSFADE_MS);
         },
         stop,
         reset: () => {},
@@ -245,6 +253,52 @@ describe("TVHeroCarousel", () => {
     await advance(TV_BACKDROP_CROSSFADE_MS);
 
     expect(heroBackdrops()).toHaveLength(0);
+  });
+
+  it("clears a finished fade-out while the next backdrop is still prefetching", async () => {
+    await render(
+      <TVHeroCarousel items={[WITH_BACKDROP, WITHOUT_IMAGE, movie("b")]} />,
+      { wrapper: Wrapper },
+    );
+    expect(heroBackdrops()).toHaveLength(1);
+
+    await focusCard(1);
+    let resolvePrefetchB!: (value: boolean) => void;
+    jest.mocked(prefetchServerImage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePrefetchB = resolve;
+        }),
+    );
+    await focusCard(2);
+    await advance(TV_BACKDROP_CROSSFADE_MS);
+
+    expect(heroBackdrops()).toHaveLength(0);
+
+    await act(async () => {
+      resolvePrefetchB(true);
+    });
+    await advance(50);
+
+    const backdrops = heroBackdrops();
+    expect(backdrops).toHaveLength(1);
+    expect(backdrops[0]).toHaveProp(
+      "testID",
+      expect.stringContaining("/Items/b/"),
+    );
+  });
+
+  it("keeps the outgoing backdrop when the next one interrupts a fade-out", async () => {
+    await render(
+      <TVHeroCarousel items={[WITH_BACKDROP, WITHOUT_IMAGE, movie("b")]} />,
+      { wrapper: Wrapper },
+    );
+
+    await focusCard(1);
+    await focusCard(2);
+    await advance(50);
+
+    expect(heroBackdrops()).toHaveLength(2);
   });
 
   it("lets an in-flight fade run during the next prefetch and hides the incoming layer before swapping URLs", async () => {

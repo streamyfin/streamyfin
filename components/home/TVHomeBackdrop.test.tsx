@@ -45,14 +45,22 @@ describe("TVHomeBackdrop", () => {
     // end at once. End it after its duration instead, as on a device.
     jest.spyOn(Animated, "parallel").mockImplementation(() => {
       let timer: ReturnType<typeof setTimeout>;
-      const stop = jest.fn(() => clearTimeout(timer));
+      let onEnd: ((result: { finished: boolean }) => void) | undefined;
+      const end = (finished: boolean) => {
+        const callback = onEnd;
+        onEnd = undefined;
+        callback?.({ finished });
+      };
+      // As in React Native, stopping reports an unfinished end at once.
+      const stop = jest.fn(() => {
+        clearTimeout(timer);
+        end(false);
+      });
       parallelStops.push(stop);
       return {
         start: (done?: (result: { finished: boolean }) => void) => {
-          timer = setTimeout(
-            () => done?.({ finished: true }),
-            TV_BACKDROP_CROSSFADE_MS,
-          );
+          onEnd = done;
+          timer = setTimeout(() => end(true), TV_BACKDROP_CROSSFADE_MS);
         },
         stop,
         reset: () => {},
@@ -176,6 +184,58 @@ describe("TVHomeBackdrop", () => {
     });
 
     expect(layers()).toEqual([null, null]);
+  });
+
+  it("clears a finished fade-out while the next backdrop is still prefetching", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    await render(<TVHomeBackdrop ref={ref} />);
+    await focus(ref, "a");
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
+    });
+    expect(layers()).toEqual([null, "a"]);
+
+    await focus(ref, "bare");
+    let resolvePrefetchB!: (value: boolean) => void;
+    jest.mocked(prefetchServerImage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePrefetchB = resolve;
+        }),
+    );
+    await act(async () => {
+      ref.current?.handleItemFocus(item("b"));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_DEBOUNCE_MS);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
+    });
+
+    expect(layers()).toEqual([null, null]);
+
+    await act(async () => {
+      resolvePrefetchB(true);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(60);
+    });
+    expect(layers()).toEqual(["b", null]);
+  });
+
+  it("keeps the outgoing backdrop when the next one interrupts a fade-out", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    await render(<TVHomeBackdrop ref={ref} />);
+    await focus(ref, "a");
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
+    });
+
+    await focus(ref, "bare");
+    await focus(ref, "b");
+
+    expect(layers()).toEqual(["b", "a"]);
   });
 
   it("fades the next backdrop in after an item with no image", async () => {

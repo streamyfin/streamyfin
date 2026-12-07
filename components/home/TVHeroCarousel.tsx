@@ -321,7 +321,9 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
         if (activeAnimationRef.current === animation) {
           activeAnimationRef.current = null;
         }
-        if (isCancelled || !finished) return;
+        // Cancellation only means another backdrop was focused; this fade can
+        // still finish while the next image prefetches.
+        if (!finished) return;
         setLayer0Url(null);
         setLayer1Url(null);
       });
