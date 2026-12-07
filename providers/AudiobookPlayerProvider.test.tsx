@@ -1173,10 +1173,12 @@ describe("resuming where another device listened", () => {
     ])(
       "%s Pause while Play asks the server keeps the book paused",
       async (_label, pauseNow) => {
+        let asked = false;
         let answer = () => {};
         api.mock.onGet(ITEMS).reply(
           () =>
             new Promise((resolve) => {
+              asked = true;
               answer = () => resolve([200, { Items: book.parts }]);
             }),
         );
@@ -1184,6 +1186,9 @@ describe("resuming where another device listened", () => {
         await act(async () => {
           playing = player.play();
         });
+        // The Pause has to land while Play still waits for the server.
+        expect(asked).toBe(true);
+        expect(mockNative.calls).not.toContain("play");
         await act(async () => {
           await pauseNow();
         });
