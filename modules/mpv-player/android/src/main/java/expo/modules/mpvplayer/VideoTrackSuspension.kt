@@ -32,9 +32,42 @@ internal class VideoTrackSuspension(
     // from the suspension: a restore that passed its check before a file
     // change still writes the old file's track and clears the suspension.
     private var trackWritten = false
+    // Bumped before and after every write of vid, so odd while one is under
+    // way: lets isOutputBroken tell a look that a switch landed in.
+    private val writes = AtomicInteger(0)
 
     /** The track is off on purpose, and comes back with the surface. */
     val isSuspended: Boolean get() = suspended.get() != null
+
+    /**
+     * The resume recovery's health check, from the main thread: [broken]
+     * reads vid and the VO. A track off on purpose is not broken, and neither
+     * is a look that a switch wrote vid during. A suspension marks itself and
+     * then writes vid=no, so one landing between the suspension check and the
+     * reads showed vid=no on a track not yet suspended, and healthy playing
+     * media was reloaded. Such a look is taken again; one that never settles
+     * counts as healthy, since the switch is what the reads saw.
+     */
+    fun isOutputBroken(broken: () -> Boolean): Boolean {
+        repeat(HEALTH_CHECK_LOOKS) {
+            val writesBefore = writes.get()
+            if (isSuspended) return false
+            val seen = broken()
+            if (isSuspended) return false
+            if (writesBefore % 2 == 0 && writes.get() == writesBefore) return seen
+            log("a switch wrote the video track during the health check, looking again")
+        }
+        return false
+    }
+
+    private inline fun writeTrack(write: () -> Unit) {
+        writes.incrementAndGet()
+        try {
+            write()
+        } finally {
+            writes.incrementAndGet()
+        }
+    }
 
     fun suspend(props: TrackProperties) {
         val askedFor = epoch.get()
@@ -49,7 +82,7 @@ internal class VideoTrackSuspension(
                 if (vid.isNullOrEmpty() || vid == "no") return@execute
                 suspended.set(vid)
                 trackWritten = true
-                props.set("vid", "no")
+                writeTrack { props.set("vid", "no") }
                 log("audio only — video track $vid off")
             } catch (e: Exception) {
                 warn("could not switch to audio only: ${e.message}")
@@ -64,7 +97,7 @@ internal class VideoTrackSuspension(
             val vid = suspended.get() ?: return@execute
             trackWritten = true
             try {
-                props.set("vid", vid)
+                writeTrack { props.set("vid", vid) }
                 log("video track $vid back")
             } catch (e: Exception) {
                 warn("could not restore the video track: ${e.message}")
@@ -89,10 +122,14 @@ internal class VideoTrackSuspension(
             if (!trackWritten) return@execute
             trackWritten = false
             try {
-                props?.set("vid", "auto")
+                if (props != null) writeTrack { props.set("vid", "auto") }
             } catch (e: Exception) {
                 warn("could not reset the video track: ${e.message}")
             }
         }
+    }
+
+    private companion object {
+        const val HEALTH_CHECK_LOOKS = 3
     }
 }

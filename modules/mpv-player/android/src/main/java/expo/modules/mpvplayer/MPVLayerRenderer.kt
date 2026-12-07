@@ -785,15 +785,15 @@ class MPVLayerRenderer(
                 Log.i(TAG, "[Recover] isVideoOutputBroken — no video track (audio-only), healthy")
                 return false
             }
-            // Switched off on purpose while hidden, and coming back.
-            if (videoTrack.isSuspended) {
-                Log.i(TAG, "[Recover] isVideoOutputBroken — video suspended for the background, healthy")
-                return false
+            // A track switched off on purpose while hidden is coming back,
+            // and one being switched while this reads is not broken either.
+            val broken = videoTrack.isOutputBroken {
+                val vid = mpv?.getPropertyString("vid")
+                val voConfigured = mpv?.getPropertyBoolean("vo-configured") ?: false
+                Log.i(TAG, "[Recover] isVideoOutputBroken — vid=$vid, vo-configured=$voConfigured")
+                vid == "no" || !voConfigured
             }
-            val vid = mpv?.getPropertyString("vid")
-            val voConfigured = mpv?.getPropertyBoolean("vo-configured") ?: false
-            val broken = vid == "no" || !voConfigured
-            Log.i(TAG, "[Recover] isVideoOutputBroken — vid=$vid, vo-configured=$voConfigured, broken=$broken")
+            Log.i(TAG, "[Recover] isVideoOutputBroken — broken=$broken, suspended=${videoTrack.isSuspended}")
             broken
         } catch (e: Exception) {
             // Property read failed — assume healthy rather than forcing a

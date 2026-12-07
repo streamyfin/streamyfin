@@ -136,4 +136,66 @@ class VideoTrackSuspensionTest {
         assertFalse(tracks.isSuspended)
         assertEquals(listOf("vid" to "no"), mpv.writes)
     }
+
+    // Review of #2441: the resume recovery checked the suspension, then read
+    // vid. A switch to audio only landing between the two (the suspension
+    // marked, then vid=no written) read as a broken output on a track that
+    // was not suspended yet, and healthy playing media was reloaded.
+    @Test fun aSwitchToAudioOnlyDuringTheHealthCheckIsNotABrokenOutput() {
+        val mpv = FakeMpv("aid" to "1", "vid" to "1")
+        val tracks = VideoTrackSuspension(worker)
+
+        val broken = tracks.isOutputBroken {
+            tracks.suspend(mpv)
+            drain()
+            mpv.get("vid") == "no"
+        }
+
+        assertFalse(broken)
+    }
+
+    // Same review: what a look saw while a switch wrote vid (here the reset
+    // before the next file) is the switch's doing, so the look is taken again.
+    @Test fun aHealthCheckThatASwitchLandedInIsTakenAgain() {
+        val (tracks, mpv) = suspendedPlayer()
+        tracks.restore(mpv)
+        drain()
+        var looks = 0
+
+        val broken = tracks.isOutputBroken {
+            looks++
+            if (looks == 1) {
+                tracks.endForNextFile(mpv)
+                drain()
+            }
+            looks == 1
+        }
+
+        assertFalse(broken)
+        assertEquals(2, looks)
+    }
+
+    // The output mpv broke on its own (vid=no with no switch of ours) still
+    // reads as broken, also when a suspension found the track already off.
+    @Test fun aTrackMpvDroppedItselfIsStillABrokenOutput() {
+        val mpv = FakeMpv("aid" to "1", "vid" to "no")
+        val tracks = VideoTrackSuspension(worker)
+
+        val broken = tracks.isOutputBroken {
+            tracks.suspend(mpv)
+            drain()
+            mpv.get("vid") == "no"
+        }
+
+        assertTrue(broken)
+        assertTrue(mpv.writes.isEmpty())
+    }
+
+    @Test fun aSuspendedTrackIsNotABrokenOutput() {
+        val (tracks, _) = suspendedPlayer()
+        var looked = false
+
+        assertFalse(tracks.isOutputBroken { looked = true; true })
+        assertFalse(looked)
+    }
 }
