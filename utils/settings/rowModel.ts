@@ -1,0 +1,226 @@
+/**
+ * One settings row, as the phone and the TV both draw it: its value, whether
+ * the admin locked it, whether it is greyed out and why, whether it shows,
+ * and what a reset would bring it back to.
+ *
+ * Pure, and free of React Native like the registry: `hooks/useSettingRow.ts`
+ * plugs it into the settings, and the screens are two skins over it.
+ */
+import type { PluginLockableSettings, Settings } from "@/utils/atoms/settings";
+import {
+  hasMeaningfulSettingValue,
+  type NormalizePluginValue,
+} from "@/utils/atoms/settingsOverrides";
+import { supportsOriginalAudioLanguage } from "@/utils/jellyfin/serverVersion";
+import { defaultFor, isInternal, SETTINGS_REGISTRY } from "./registry";
+import type {
+  DisplayedEntry,
+  PlatformFamily,
+  SettingCondition,
+  SettingControl,
+  SettingKey,
+  SettingValue,
+} from "./types";
+
+export const DISABLED_BY_ADMIN = "home.settings.disabled_by_admin";
+
+/** What a row reads besides its own entry. */
+export interface RowContext {
+  readonly platform: PlatformFamily;
+  /** The settings as the app applies them: defaults, the user's, the admin's locks on top. */
+  readonly settings: Settings;
+  /** What the plugin sent under the app's names; undefined with no plugin, or before it answers. */
+  readonly plugin: PluginLockableSettings | undefined;
+  /** What renders the video: the native chrome, or the classic controls. */
+  readonly player: "native" | "classic";
+  /** What decodes it. */
+  readonly engine: "mpv" | "exoplayer";
+  readonly syncPlay: boolean;
+  /** The Apple TV's system major version; null on any other device. */
+  readonly tvosVersion: number | null;
+  /** The Jellyfin server's version; null until it is known. */
+  readonly serverVersion: string | null;
+  /** How the app reads a value the plugin sends. */
+  readonly normalize: NormalizePluginValue;
+}
+
+export interface RowState<K extends SettingKey> {
+  readonly key: K;
+  /** The platform's variant when it has one. */
+  readonly titleKey: string;
+  readonly descriptionKey: string | undefined;
+  readonly control: SettingControl<NonNullable<SettingValue<K>>>;
+  /** As stored, even outside today's choices or bounds: nothing rewrites it. */
+  readonly value: Settings[K];
+  readonly visible: boolean;
+  readonly locked: boolean;
+  /** Locked, or waiting on another setting. */
+  readonly disabled: boolean;
+  /** Translation key of the sentence that says why, or null. */
+  readonly disabledReason: string | null;
+  /** No menu, picker page or keyboard opens, and no write goes out, without it. */
+  readonly canOpen: boolean;
+  /** What a reset brings the row back to. */
+  readonly referenceValue: Settings[K];
+  /** The value differs from the reference; never on a locked row, which a reset leaves alone. */
+  readonly changed: boolean;
+  /** The audio language picker offers the original language (Jellyfin 12 and later). */
+  readonly offersOriginalLanguage: boolean;
+}
+
+/**
+ * Why a row waits on another setting: one whole sentence per setting it
+ * waits on, so each language words it its own way.
+ */
+const WAITS_ON: Partial<Record<SettingKey, string>> = {
+  autoPlayNextEpisode: "home.settings.disabled_reasons.autoplay_off",
+  enableHoldToSpeed: "home.settings.disabled_reasons.hold_to_speed_off",
+  subtitlesOnMute: "home.settings.disabled_reasons.subtitles_on_mute_off",
+  subtitleBackground: "home.settings.disabled_reasons.subtitle_background_off",
+  audioLookaheadEnabled: "home.settings.disabled_reasons.lookahead_off",
+  streamyStatsServerUrl: "home.settings.disabled_reasons.no_streamystats_url",
+};
+
+const NEEDS_TVOS: Partial<Record<number, string>> = {
+  26: "home.settings.disabled_reasons.needs_tvos_26",
+};
+
+/** The sentence for a condition that greys a row; a test holds every condition of the registry to one. */
+export const disabledReasonFor = (
+  condition: SettingCondition,
+): string | undefined => {
+  switch (condition.kind) {
+    case "setting":
+    case "settingFilled":
+      return WAITS_ON[condition.key];
+    case "tvosVersion":
+      return NEEDS_TVOS[condition.atLeast];
+    default:
+      return undefined;
+  }
+};
+
+const holds = (condition: SettingCondition, context: RowContext): boolean => {
+  switch (condition.kind) {
+    case "setting":
+      return Object.is(context.settings[condition.key], condition.equals);
+    case "settingFilled":
+      return hasMeaningfulSettingValue(context.settings[condition.key]);
+    case "player":
+      return context.player === condition.is;
+    case "engine":
+      return context.engine === condition.is;
+    case "syncPlay":
+      return context.syncPlay;
+    case "tvosVersion":
+      return (
+        context.tvosVersion !== null && context.tvosVersion >= condition.atLeast
+      );
+  }
+};
+
+/** Structural, with every empty value (none, null, "") the same. */
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (!hasMeaningfulSettingValue(a) || !hasMeaningfulSettingValue(b)) {
+    return !hasMeaningfulSettingValue(a) && !hasMeaningfulSettingValue(b);
+  }
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const aKeys = Object.keys(a as object);
+  const bKeys = Object.keys(b as object);
+  return (
+    aKeys.length === bKeys.length &&
+    aKeys.every((key) =>
+      sameValue(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+      ),
+    )
+  );
+};
+
+/**
+ * The server's free default when it gives one, otherwise the app's. A secret
+ * resets to empty. A key the plugin does not declare has no default of its
+ * own there: what it sends unlocked is ignored (`remotePlaybackQuality`).
+ */
+const referenceFor = <K extends SettingKey>(
+  key: K,
+  entry: DisplayedEntry<K>,
+  context: RowContext,
+): Settings[K] => {
+  if (entry.secret) return undefined as Settings[K];
+  const appDefault = defaultFor(key, context.platform) as Settings[K];
+  if (entry.plugin?.notDeclared) return appDefault;
+  const served = context.plugin?.[key];
+  if (!served || served.locked) return appDefault;
+  const value = context.normalize(key, served.value);
+  return hasMeaningfulSettingValue(value) ? (value as Settings[K]) : appDefault;
+};
+
+export const resolveRow = <K extends SettingKey>(
+  key: K,
+  context: RowContext,
+): RowState<K> => {
+  const entry = SETTINGS_REGISTRY[key];
+  if (isInternal(entry)) {
+    throw new Error(`${key} is internal: ${entry.internal}. No row shows it.`);
+  }
+  const variant = entry.variants?.[context.platform];
+
+  const visible =
+    entry.platforms[context.platform] === true &&
+    (!entry.visibleWhen || holds(entry.visibleWhen, context));
+  // Read row by row, and only on a key an admin can lock: videoPlayer is each device's own.
+  const locked =
+    entry.lockable === true && context.plugin?.[key]?.locked === true;
+  const waiting = !!entry.enabledWhen && !holds(entry.enabledWhen, context);
+  const disabledReason = locked
+    ? DISABLED_BY_ADMIN
+    : waiting && entry.enabledWhen
+      ? (disabledReasonFor(entry.enabledWhen) ?? null)
+      : null;
+
+  const value = context.settings[key];
+  const referenceValue = referenceFor(key, entry, context);
+
+  return {
+    key,
+    titleKey: variant?.titleKey ?? entry.titleKey,
+    descriptionKey: variant?.descriptionKey ?? entry.descriptionKey,
+    control: variant?.control ?? entry.control,
+    value,
+    visible,
+    locked,
+    disabled: locked || waiting,
+    disabledReason,
+    canOpen: visible && !locked && !waiting,
+    referenceValue,
+    changed: !locked && !sameValue(value, referenceValue),
+    offersOriginalLanguage:
+      key === "defaultAudioLanguage" &&
+      supportsOriginalAudioLanguage(context.serverVersion),
+  };
+};
+
+/** The registry's name for the device `Platform` describes. */
+export const platformFamilyOf = (platform: {
+  readonly OS: string;
+  readonly isTV?: boolean;
+}): PlatformFamily => {
+  const tv = platform.isTV === true;
+  if (platform.OS === "android") return tv ? "androidtv" : "android";
+  return tv ? "tvos" : "ios";
+};
+
+/** The Apple TV's system major version, from `Platform`; null elsewhere or unreadable. */
+export const tvosVersionOf = (platform: {
+  readonly OS: string;
+  readonly isTV?: boolean;
+  readonly Version: unknown;
+}): number | null => {
+  if (platform.OS !== "ios" || platform.isTV !== true) return null;
+  const major = Number.parseInt(String(platform.Version), 10);
+  return Number.isNaN(major) ? null : major;
+};
