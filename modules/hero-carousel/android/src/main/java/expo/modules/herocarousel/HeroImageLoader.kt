@@ -1,5 +1,9 @@
 package expo.modules.herocarousel
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
@@ -19,6 +23,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class HeroBackdropPair(
   val sharp: Bitmap,
@@ -37,10 +42,6 @@ internal data class HeroBackdropPair(
  * to the next one that asks instead of cancelling it and starting over.
  */
 internal object HeroImageLoader {
-  // Matches the iOS loader. Cropped hardware backdrops stay smaller, while
-  // posters and logos still decode at their encoded size.
-  private const val MAX_CACHE_BYTES = 64 * 1024 * 1024
-
   private data class CacheKey(
     val url: String,
     val target: HeroImageTarget?
@@ -52,8 +53,12 @@ internal object HeroImageLoader {
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val configured = AtomicBoolean(false)
 
-  private val cache = object : LruCache<CacheKey, CacheEntry>(MAX_CACHE_BYTES) {
+  // Defaults to the iOS 64 MiB cap and scales down in configure() on low-RAM
+  // devices. Cropped hardware backdrops stay smaller, while posters and logos
+  // still decode at their encoded size.
+  private val cache = object : LruCache<CacheKey, CacheEntry>(HERO_CACHE_BYTES_STANDARD) {
     override fun sizeOf(key: CacheKey, value: CacheEntry): Int = when (value) {
       is CacheEntry.Image -> value.bitmap.allocationByteCount
       is CacheEntry.Backdrop ->
@@ -62,6 +67,43 @@ internal object HeroImageLoader {
   }
 
   private val inflight = ConcurrentHashMap<CacheKey, Deferred<CacheEntry?>>()
+
+  fun configure(context: Context) {
+    if (!configured.compareAndSet(false, true)) return
+    // Register on applicationContext so the process-wide trim callback never
+    // retains a destroyed Activity or View context.
+    val appContext = context.applicationContext ?: context
+    val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    if (activityManager != null) {
+      val memInfo = ActivityManager.MemoryInfo()
+      activityManager.getMemoryInfo(memInfo)
+      val targetBytes = resolveHeroCacheBytes(
+        isLowRamDevice = activityManager.isLowRamDevice,
+        totalRamBytes = memInfo.totalMem
+      )
+      if (targetBytes != cache.maxSize()) {
+        cache.resize(targetBytes)
+      }
+    }
+    appContext.registerComponentCallbacks(
+      object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+          when (resolveHeroCacheTrimAction(level)) {
+            HeroCacheTrimAction.EVICT_ALL -> cache.evictAll()
+            HeroCacheTrimAction.TRIM_HALF -> cache.trimToSize(cache.maxSize() / 2)
+            HeroCacheTrimAction.NONE -> Unit
+          }
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun onLowMemory() {
+          cache.evictAll()
+        }
+      }
+    )
+  }
 
   fun cached(url: String): Bitmap? =
     (cache.get(CacheKey(url, target = null)) as? CacheEntry.Image)?.bitmap

@@ -143,6 +143,7 @@ class HeroCarouselExpoView(context: Context, appContext: AppContext) :
   }
 
   init {
+    HeroImageLoader.configure(context)
     // Card shadows and the scaled neighbour cards draw outside our bounds.
     clipChildren = false
     clipToPadding = false
