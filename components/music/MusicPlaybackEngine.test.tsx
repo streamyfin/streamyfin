@@ -6,10 +6,10 @@ import { MusicPlaybackEngine } from "./MusicPlaybackEngine";
 
 const mockContext = {
   isPlayerReady: false,
-  setProgress: () => undefined,
+  setProgress: (_progress: number): void => undefined,
   setDuration: () => undefined,
   setIsPlaying: () => undefined,
-  reportProgress: () => undefined,
+  reportProgress: (): void => undefined,
   onTrackEnd: () => undefined,
   syncFromTrackPlayer: () => undefined,
   triggerLookahead: () => undefined,
@@ -108,7 +108,13 @@ jest.mock("@/providers/MusicPlayerProvider", () => ({
 
 beforeEach(() => {
   mockContext.isPlayerReady = false;
-  mockHooks.useProgress.mockClear();
+  mockContext.setProgress = () => undefined;
+  mockContext.reportProgress = () => undefined;
+  mockHooks.useProgress.mockReset();
+  mockHooks.useProgress.mockImplementation(() => ({
+    position: 0,
+    duration: 0,
+  }));
   mockHooks.usePlaybackState.mockClear();
   mockHooks.useActiveTrack.mockClear();
   mockHooks.subscribed = [];
@@ -157,6 +163,37 @@ describe("MusicPlaybackEngine", () => {
 
     expect(mockHooks.subscribed).toHaveLength(2);
   });
+});
+
+// Reported by the iPhone and Android benches of #2532 (M1): a track played
+// after a book was reported at the book's place, then never again: until its
+// next read the hook still held the book's position.
+test("a track after a book is reported from its own position", async () => {
+  const report = jest.fn();
+  const progress = jest.fn();
+  const at = (position: number) =>
+    mockHooks.useProgress.mockReturnValue({ position, duration: 150 });
+  // The context's callbacks change as music starts: the effects run again.
+  const musicStarts = () => {
+    mockContext.reportProgress = () => report();
+    mockContext.setProgress = (value) => progress(value);
+  };
+  mockContext.isPlayerReady = true;
+  claimAudioOwner("audiobook");
+  at(1225.9);
+  const screen = await render(<MusicPlaybackEngine />);
+
+  claimAudioOwner("music");
+  musicStarts();
+  await screen.rerender(<MusicPlaybackEngine />);
+  at(0.4);
+  await screen.rerender(<MusicPlaybackEngine />);
+  expect(report).not.toHaveBeenCalled();
+  expect(progress.mock.calls).toEqual([[0.4]]);
+
+  at(10.5);
+  await screen.rerender(<MusicPlaybackEngine />);
+  expect(report).toHaveBeenCalledTimes(1);
 });
 
 // Reported on #2532 by CodeRabbit: a handler that read the music queue, then

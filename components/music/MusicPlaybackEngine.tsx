@@ -38,10 +38,17 @@ const MusicPlaybackPolling: React.FC = () => {
   } = useMusicPlayer();
 
   const lastReportedProgressRef = useRef(0);
+  // The position read while a book had the player: music taking it back sees
+  // that one until the next read, and it is not the track's.
+  const bookPositionRef = useRef<number | null>(null);
 
   // Sync progress from TrackPlayer to our state
   useEffect(() => {
-    if (audiobookOwnsPlayer()) return;
+    if (audiobookOwnsPlayer()) {
+      bookPositionRef.current = position;
+      return;
+    }
+    if (position === bookPositionRef.current) return;
     if (position > 0) {
       setProgress(position);
     }
@@ -71,7 +78,13 @@ const MusicPlaybackPolling: React.FC = () => {
 
   // Report progress every ~10 seconds
   useEffect(() => {
-    if (audiobookOwnsPlayer()) return;
+    if (audiobookOwnsPlayer() || position === bookPositionRef.current) return;
+    // Back from a book: the heartbeat counts from the track's own position.
+    if (bookPositionRef.current !== null) {
+      bookPositionRef.current = null;
+      lastReportedProgressRef.current = position;
+      return;
+    }
     if (
       Math.floor(position) - Math.floor(lastReportedProgressRef.current) >=
       10
