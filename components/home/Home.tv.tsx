@@ -272,6 +272,9 @@ export const Home = () => {
 
   useEffect(() => {
     if (!heroData) return;
+    // The launcher replaces its published row with this list, so partial
+    // results stay in-app only.
+    if (!heroData.hasResume || !heroData.hasNextUp) return;
     updateTVDiscovery({
       api,
       sections: [

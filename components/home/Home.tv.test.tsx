@@ -522,6 +522,21 @@ describe("Home.tv behaviours", () => {
     expect(screen.queryByText("home.continue_watching")).toBeNull();
   });
 
+  test("does not publish partial hero results to TV discovery", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    stubServer((mock) => {
+      mock.onGet(/\/Shows\/NextUp.*fields=Overview/).reply(500);
+      mock
+        .onGet(/\/UserItems\/Resume.*fields=Overview/)
+        .reply(200, { Items: items("HeroResume", "Movie") });
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("HeroResume 0")).toBeTruthy();
+    expect(updateTVDiscovery).not.toHaveBeenCalled();
+  });
+
   test("falls back to Resume row and does not clear TV discovery when both hero endpoints fail", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
     jest.mocked(updateTVDiscovery).mockImplementation(realUpdateTVDiscovery);
