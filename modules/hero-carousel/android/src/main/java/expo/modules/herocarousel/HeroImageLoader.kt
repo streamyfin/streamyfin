@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.os.Build
 import android.util.LruCache
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -18,6 +19,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
+
+internal data class HeroBackdropPair(
+  val sharp: Bitmap,
+  val blurred: Bitmap
+)
 
 /**
  * Header-aware image loader with an in-memory cache, mirroring
@@ -40,23 +46,72 @@ internal object HeroImageLoader {
     val target: HeroImageTarget?
   )
 
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-  private val cache = object : LruCache<CacheKey, Bitmap>(MAX_CACHE_BYTES) {
-    override fun sizeOf(key: CacheKey, value: Bitmap): Int = value.allocationByteCount
+  private sealed interface CacheEntry {
+    data class Image(val bitmap: Bitmap) : CacheEntry
+    data class Backdrop(val pair: HeroBackdropPair) : CacheEntry
   }
 
-  private val inflight = ConcurrentHashMap<CacheKey, Deferred<Bitmap?>>()
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-  fun cached(url: String, target: HeroImageTarget? = null): Bitmap? =
-    cache.get(CacheKey(url, target))
+  private val cache = object : LruCache<CacheKey, CacheEntry>(MAX_CACHE_BYTES) {
+    override fun sizeOf(key: CacheKey, value: CacheEntry): Int = when (value) {
+      is CacheEntry.Image -> value.bitmap.allocationByteCount
+      is CacheEntry.Backdrop ->
+        value.pair.sharp.allocationByteCount + value.pair.blurred.allocationByteCount
+    }
+  }
+
+  private val inflight = ConcurrentHashMap<CacheKey, Deferred<CacheEntry?>>()
+
+  fun cached(url: String): Bitmap? =
+    (cache.get(CacheKey(url, target = null)) as? CacheEntry.Image)?.bitmap
+
+  fun cachedBackdrop(url: String, target: HeroImageTarget): HeroBackdropPair? =
+    (cache.get(CacheKey(url, target)) as? CacheEntry.Backdrop)?.pair
 
   suspend fun load(
     url: String,
+    headers: Map<String, String>
+  ): Bitmap? = (loadEntry(CacheKey(url, target = null), headers) as? CacheEntry.Image)?.bitmap
+
+  suspend fun loadBackdrop(
+    url: String,
     headers: Map<String, String>,
-    target: HeroImageTarget? = null
-  ): Bitmap? {
+    target: HeroImageTarget
+  ): HeroBackdropPair? =
+    (loadEntry(CacheKey(url, target), headers) as? CacheEntry.Backdrop)?.pair
+
+  /** Starts a best-effort load without suspending the caller. */
+  fun prefetch(
+    url: String?,
+    headers: Map<String, String>
+  ) {
+    prefetchEntry(url, headers, target = null)
+  }
+
+  /** Starts a best-effort paired sharp/blurred backdrop decode. */
+  fun prefetchBackdrop(
+    url: String?,
+    headers: Map<String, String>,
+    target: HeroImageTarget
+  ) {
+    prefetchEntry(url, headers, target)
+  }
+
+  private fun prefetchEntry(
+    url: String?,
+    headers: Map<String, String>,
+    target: HeroImageTarget?
+  ) {
+    if (url.isNullOrEmpty()) return
     val key = CacheKey(url, target)
+    if (cache.get(key) != null || inflight.containsKey(key)) return
+    scope.launch {
+      loadEntry(key, headers)
+    }
+  }
+
+  private suspend fun loadEntry(key: CacheKey, headers: Map<String, String>): CacheEntry? {
     cache.get(key)?.let { return it }
 
     val deferred = inflight[key] ?: run {
@@ -75,21 +130,7 @@ internal object HeroImageLoader {
     return deferred.await()
   }
 
-  /** Starts a best-effort load without suspending the caller. */
-  fun prefetch(
-    url: String?,
-    headers: Map<String, String>,
-    target: HeroImageTarget? = null
-  ) {
-    if (url.isNullOrEmpty()) return
-    val key = CacheKey(url, target)
-    if (cache.get(key) != null || inflight.containsKey(key)) return
-    scope.launch {
-      load(url, headers, target)
-    }
-  }
-
-  private fun fetch(key: CacheKey, headers: Map<String, String>): Bitmap? {
+  private fun fetch(key: CacheKey, headers: Map<String, String>): CacheEntry? {
     return try {
       val connection = (URL(key.url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
@@ -103,8 +144,13 @@ internal object HeroImageLoader {
           return null
         }
         val bytes = connection.inputStream.use { it.readBytes() }
-        decodeImage(bytes, key.target)
-          ?.also { cache.put(key, it) }
+        val target = key.target
+        val decoded: CacheEntry? = if (target == null) {
+          decodeImage(bytes, target = null)?.let(CacheEntry::Image)
+        } else {
+          decodeBackdropPair(bytes, target)?.let(CacheEntry::Backdrop)
+        }
+        decoded?.also { cache.put(key, it) }
       } finally {
         connection.disconnect()
       }
@@ -115,86 +161,107 @@ internal object HeroImageLoader {
     }
   }
 
-  private fun decodeImage(bytes: ByteArray, target: HeroImageTarget?): Bitmap? =
-    decodeWithConfig(bytes, target, Bitmap.Config.HARDWARE)
-      ?: decodeWithConfig(bytes, target, Bitmap.Config.ARGB_8888)
-
-  private fun decodeWithConfig(
-    bytes: ByteArray,
-    target: HeroImageTarget?,
-    config: Bitmap.Config
-  ): Bitmap? {
-    return try {
-      // API 28–29 mis-scale a combined setTargetSize/setCrop decode (AOSP bug
-      // 141735646). Cropped backdrops use BitmapRegionDecoder there instead;
-      // uncropped posters and logos are unaffected and still use ImageDecoder.
-      val canUseImageDecoder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ||
-        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && target == null)
-      if (canUseImageDecoder) {
-        decodeWithImageDecoder(bytes, target, config)
-      } else {
-        decodeWithBitmapFactory(bytes, target, config)
-      }
-    } catch (_: Exception) {
-      null
+  private fun decodeBackdropPair(bytes: ByteArray, target: HeroImageTarget): HeroBackdropPair? {
+    val sharp = decodeImage(bytes, target) ?: return null
+    val blurred = decodeBlurredHeroBackdrop(bytes, target)
+    if (blurred == null) {
+      sharp.recycle()
+      return null
     }
+    return HeroBackdropPair(sharp = sharp, blurred = blurred)
   }
-
-  private fun decodeWithImageDecoder(
-    bytes: ByteArray,
-    target: HeroImageTarget?,
-    config: Bitmap.Config
-  ): Bitmap? {
-    val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-    return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-      decoder.allocator = if (config == Bitmap.Config.HARDWARE) {
-        ImageDecoder.ALLOCATOR_HARDWARE
-      } else {
-        ImageDecoder.ALLOCATOR_SOFTWARE
-      }
-      if (target != null) {
-        computeHeroImageCrop(
-          sourceWidthPx = info.size.width,
-          sourceHeightPx = info.size.height,
-          viewportWidthPx = target.widthPx,
-          viewportHeightPx = target.heightPx
-        )?.let { crop ->
-          decoder.setTargetSize(crop.scaledWidthPx, crop.scaledHeightPx)
-          decoder.setCrop(crop.scaledCrop.toAndroidRect())
-        }
-      }
-    }
-  }
-
-  private fun decodeWithBitmapFactory(
-    bytes: ByteArray,
-    target: HeroImageTarget?,
-    config: Bitmap.Config
-  ): Bitmap? {
-    val options = BitmapFactory.Options().apply {
-      inPreferredConfig = config
-    }
-    if (target == null) {
-      return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    }
-
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    val crop = computeHeroImageCrop(
-      sourceWidthPx = bounds.outWidth,
-      sourceHeightPx = bounds.outHeight,
-      viewportWidthPx = target.widthPx,
-      viewportHeightPx = target.heightPx
-    ) ?: return null
-
-    options.inSampleSize = crop.regionSampleSize
-    val regionDecoder = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, true)
-    return try {
-      regionDecoder.decodeRegion(crop.sourceCrop.toAndroidRect(), options)
-    } finally {
-      regionDecoder.recycle()
-    }
-  }
-
-  private fun HeroCropBounds.toAndroidRect(): Rect = Rect(left, top, right, bottom)
 }
+
+private fun decodeImage(bytes: ByteArray, target: HeroImageTarget?): Bitmap? =
+  decodeHeroImageBytes(bytes, target, Bitmap.Config.HARDWARE)
+    ?: decodeHeroImageBytes(bytes, target, Bitmap.Config.ARGB_8888)
+
+internal fun decodeSoftwareHeroImage(bytes: ByteArray, target: HeroImageTarget): Bitmap? =
+  decodeHeroImageBytes(bytes, target, Bitmap.Config.ARGB_8888)
+
+private fun decodeHeroImageBytes(
+  bytes: ByteArray,
+  target: HeroImageTarget?,
+  config: Bitmap.Config
+): Bitmap? {
+  return try {
+    // API 28–29 mis-scale a combined setTargetSize/setCrop decode (AOSP bug
+    // 141735646). Cropped backdrops use BitmapRegionDecoder there instead;
+    // uncropped posters and logos are unaffected and still use ImageDecoder.
+    val canUseImageDecoder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ||
+      (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && target == null)
+    if (canUseImageDecoder) {
+      decodeWithImageDecoder(bytes, target, config)
+    } else {
+      decodeWithBitmapFactory(bytes, target, config)
+    }
+  } catch (_: Exception) {
+    null
+  }
+}
+
+@RequiresApi(Build.VERSION_CODES.P)
+private fun decodeWithImageDecoder(
+  bytes: ByteArray,
+  target: HeroImageTarget?,
+  config: Bitmap.Config
+): Bitmap? {
+  val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+  return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+    decoder.allocator = if (config == Bitmap.Config.HARDWARE) {
+      ImageDecoder.ALLOCATOR_HARDWARE
+    } else {
+      ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    if (target != null) {
+      computeHeroImageCrop(
+        sourceWidthPx = info.size.width,
+        sourceHeightPx = info.size.height,
+        viewportWidthPx = target.widthPx,
+        viewportHeightPx = target.heightPx
+      )?.let { crop ->
+        decoder.setTargetSize(crop.scaledWidthPx, crop.scaledHeightPx)
+        decoder.setCrop(crop.scaledCrop.toAndroidRect())
+      }
+    }
+  }
+}
+
+private fun decodeWithBitmapFactory(
+  bytes: ByteArray,
+  target: HeroImageTarget?,
+  config: Bitmap.Config
+): Bitmap? {
+  val options = BitmapFactory.Options().apply {
+    inPreferredConfig = config
+  }
+  if (target == null) {
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+  }
+
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+  val crop = computeHeroImageCrop(
+    sourceWidthPx = bounds.outWidth,
+    sourceHeightPx = bounds.outHeight,
+    viewportWidthPx = target.widthPx,
+    viewportHeightPx = target.heightPx
+  ) ?: return null
+
+  options.inSampleSize = crop.regionSampleSize
+  val regionDecoder = try {
+    BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, true)
+  } catch (_: Exception) {
+    null
+  }
+  if (regionDecoder == null) {
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+  }
+  return try {
+    regionDecoder.decodeRegion(crop.sourceCrop.toAndroidRect(), options)
+  } finally {
+    regionDecoder.recycle()
+  }
+}
+
+private fun HeroCropBounds.toAndroidRect(): Rect = Rect(left, top, right, bottom)

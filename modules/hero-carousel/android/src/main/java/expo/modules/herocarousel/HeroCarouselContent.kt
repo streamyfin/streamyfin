@@ -1,7 +1,6 @@
 package expo.modules.herocarousel
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -56,6 +55,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,8 +64,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -111,19 +109,11 @@ private object HeroLayout {
   /** Vertical space reserved under the cards for the page dots. */
   val DotsArea = 24.dp
   val CardElevation = 12.dp
-  val PanelBlur = 24.dp
   /** The filter button, on the snapped card's top-right content corner. */
   val FilterButtonSize = 32.dp
   /** Room the label chip leaves before the filter button. */
   val LabelButtonGap = 8.dp
 }
-
-/**
- * `Modifier.blur` is a no-op below Android 12, so the glass panel falls back
- * to a heavier flat tint there instead of drawing an unblurred copy of the
- * backdrop behind its own text.
- */
-private val BlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 private val PlaceholderBrush = Brush.linearGradient(
   listOf(Color(0xFF292929), Color(0xFF1A1A1A))
@@ -256,7 +246,7 @@ private fun HeroPager(
     LaunchedEffect(activeIndex, items, headers, backdropTarget) {
       for (offset in -PREFETCH_RADIUS..PREFETCH_RADIUS) {
         val prefetchItem = items[Math.floorMod(activeIndex + offset, count)]
-        HeroImageLoader.prefetch(
+        HeroImageLoader.prefetchBackdrop(
           prefetchItem.backdropUrl,
           headers,
           target = backdropTarget
@@ -340,7 +330,7 @@ private fun HeroCard(
   headers: Map<String, String>,
   cardWidth: Dp,
   cardHeight: Dp,
-  backdropTarget: HeroImageTarget?,
+  backdropTarget: HeroImageTarget,
   pageOffset: () -> Float,
   onPress: () -> Unit
 ) {
@@ -353,10 +343,17 @@ private fun HeroCard(
     label = "heroCardPress"
   )
   val parallaxPx = with(LocalDensity.current) { HeroLayout.Parallax.toPx() }
-  val backdrop = rememberHeroImage(
+  val backdrop = rememberHeroBackdrop(
     item.backdropUrl,
     headers,
     target = backdropTarget
+  )
+  val sharpBackdrop = rememberImageBitmap(backdrop?.sharp)
+  val blurredBackdrop = rememberImageBitmap(backdrop?.blurred)
+  val backdropFade = animateFloatAsState(
+    targetValue = if (backdrop != null) 1f else 0f,
+    animationSpec = tween(durationMillis = 250),
+    label = "heroBackdropFade"
   )
 
   Box(
@@ -378,11 +375,12 @@ private fun HeroCard(
       )
   ) {
     HeroBackdrop(
-      image = backdrop,
+      image = sharpBackdrop,
       cardWidth = cardWidth,
       cardHeight = cardHeight,
       parallaxPx = parallaxPx,
-      pageOffset = pageOffset
+      pageOffset = pageOffset,
+      fade = backdropFade
     )
     Box(Modifier.matchParentSize().background(CardScrimBrush))
 
@@ -401,7 +399,8 @@ private fun HeroCard(
       HeroInfoPanel(
         item = item,
         headers = headers,
-        backdrop = backdrop,
+        blurredBackdrop = blurredBackdrop,
+        fade = backdropFade,
         cardWidth = cardWidth,
         cardHeight = cardHeight,
         parallaxPx = parallaxPx,
@@ -424,13 +423,9 @@ private fun HeroBackdrop(
   cardHeight: Dp,
   parallaxPx: Float,
   pageOffset: () -> Float,
+  fade: State<Float>,
   modifier: Modifier = Modifier
 ) {
-  val fade = animateFloatAsState(
-    targetValue = if (image != null) 1f else 0f,
-    animationSpec = tween(durationMillis = 250),
-    label = "heroBackdropFade"
-  )
   Box(
     modifier
       .requiredSize(cardWidth, cardHeight)
@@ -506,7 +501,8 @@ private fun sfSymbolIcon(name: String?): ImageVector? = when (name) {
 private fun HeroInfoPanel(
   item: HeroItem,
   headers: Map<String, String>,
-  backdrop: ImageBitmap?,
+  blurredBackdrop: ImageBitmap?,
+  fade: State<Float>,
   cardWidth: Dp,
   cardHeight: Dp,
   parallaxPx: Float,
@@ -519,31 +515,29 @@ private fun HeroInfoPanel(
       .clip(shape)
       .border(1.dp, Color.White.copy(alpha = 0.1f), shape)
   ) {
-    if (BlurSupported) {
-      // SwiftUI's `.ultraThinMaterial` samples whatever is behind it; Compose
-      // has no such material, so the panel re-draws the card art blurred.
-      // The wrapper takes the panel's size (`matchParentSize` keeps it out of
-      // the measure pass) and the copy is pinned by the card's bottom-left
-      // corner — 12dp out and 12dp down from the panel's — so the blur lines
-      // up with the art it is standing on, parallax included.
-      Box(Modifier.matchParentSize()) {
-        HeroBackdrop(
-          image = backdrop,
-          cardWidth = cardWidth,
-          cardHeight = cardHeight,
-          parallaxPx = parallaxPx,
-          pageOffset = pageOffset,
-          modifier = Modifier
-            .align(Alignment.BottomStart)
-            .offset(x = -HeroLayout.CardPadding, y = HeroLayout.CardPadding)
-            .blur(HeroLayout.PanelBlur, BlurredEdgeTreatment.Unbounded)
-        )
-      }
+    // SwiftUI's `.ultraThinMaterial` samples whatever is behind it; Compose
+    // has no such material, so the panel draws the copy of the card art that
+    // was blurred once while the image loaded. The wrapper takes the panel's
+    // size (`matchParentSize` keeps it out of the measure pass) and the copy
+    // is pinned by the card's bottom-left corner — 12dp out and 12dp down
+    // from the panel's — so it lines up with the sharp art, parallax included.
+    Box(Modifier.matchParentSize()) {
+      HeroBackdrop(
+        image = blurredBackdrop,
+        cardWidth = cardWidth,
+        cardHeight = cardHeight,
+        parallaxPx = parallaxPx,
+        pageOffset = pageOffset,
+        fade = fade,
+        modifier = Modifier
+          .align(Alignment.BottomStart)
+          .offset(x = -HeroLayout.CardPadding, y = HeroLayout.CardPadding)
+      )
     }
     Box(
       Modifier
         .matchParentSize()
-        .background(Color.Black.copy(alpha = if (BlurSupported) 0.38f else 0.62f))
+        .background(Color.Black.copy(alpha = 0.38f))
     )
     Box(Modifier.matchParentSize().background(PanelSheenBrush))
 
@@ -911,6 +905,23 @@ private fun HeroSkeleton() {
 
 // MARK: - Images
 
+@Composable
+private fun rememberHeroBackdrop(
+  url: String?,
+  headers: Map<String, String>,
+  target: HeroImageTarget
+): HeroBackdropPair? {
+  var backdrop by remember(url, target) {
+    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let { HeroImageLoader.cachedBackdrop(it, target) })
+  }
+  LaunchedEffect(url, headers, target) {
+    if (backdrop == null && !url.isNullOrEmpty()) {
+      backdrop = HeroImageLoader.loadBackdrop(url, headers, target)
+    }
+  }
+  return backdrop
+}
+
 /**
  * Resolves [url] to a bitmap, serving the cache synchronously so a card that
  * pages back into view doesn't fade in again.
@@ -918,15 +929,14 @@ private fun HeroSkeleton() {
 @Composable
 private fun rememberHeroImage(
   url: String?,
-  headers: Map<String, String>,
-  target: HeroImageTarget? = null
+  headers: Map<String, String>
 ): ImageBitmap? {
-  var bitmap by remember(url, target) {
-    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let { HeroImageLoader.cached(it, target) })
+  var bitmap by remember(url) {
+    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let(HeroImageLoader::cached))
   }
-  LaunchedEffect(url, headers, target) {
+  LaunchedEffect(url, headers) {
     if (bitmap == null && !url.isNullOrEmpty()) {
-      bitmap = HeroImageLoader.load(url, headers, target)
+      bitmap = HeroImageLoader.load(url, headers)
     }
   }
   return rememberImageBitmap(bitmap)
