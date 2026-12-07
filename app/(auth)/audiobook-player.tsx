@@ -26,7 +26,6 @@ import {
   AudiobookPlayerTabs,
 } from "@/components/audiobooks/AudiobookPlayerTabs";
 import { SkipButton } from "@/components/audiobooks/SkipButton";
-import { OutputButton } from "@/components/cast/OutputButton";
 import {
   DraggableQueueList,
   type QueueRow,
@@ -368,10 +367,10 @@ const PlayerView: React.FC<
         </TouchableOpacity>
         {Platform.OS === "ios" && (
           <View className='items-center px-2 py-1'>
-            {/* Where the book plays, as on the music player: the output sheet on an iPhone, AirPlay alone on the Mac. */}
+            {/* AirPlay alone, as on the Mac: a book does not play on a Cast receiver yet, and the output sheet's TVs would connect a session that plays nothing. */}
             <View style={{ height: 22, justifyContent: "center" }}>
-              <OutputButton variant='inline' idleTint='#ffffff' />
               <MacAirPlayButton
+                onPhone
                 size={22}
                 scale={1.6}
                 tintColor='#ffffff'

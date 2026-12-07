@@ -14,6 +14,11 @@ type Props = {
   tintColor?: string;
   /** The glyph while an AirPlay route is in use. */
   activeTintColor?: string;
+  /**
+   * Shown on an iPhone or an iPad as well: the book player's, whose output
+   * sheet would offer Cast receivers that do not play a book.
+   */
+  onPhone?: boolean;
 };
 
 /**
@@ -26,8 +31,13 @@ export const MacAirPlayButton = ({
   scale = GLYPH_SCALE,
   tintColor = "#666666",
   activeTintColor = Colors.primary,
+  onPhone = false,
 }: Props) => {
-  if (!(Platform.OS === "ios" && Platform.isMacCatalyst) || !RoutePickerView) {
+  const shown =
+    Platform.OS === "ios" &&
+    !Platform.isTV &&
+    (Platform.isMacCatalyst || onPhone);
+  if (!shown || !RoutePickerView) {
     return null;
   }
   return (
