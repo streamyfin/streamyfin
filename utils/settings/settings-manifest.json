@@ -1,0 +1,4969 @@
+{
+  "schema": 1,
+  "sections": [
+    {
+      "id": "video-audio",
+      "title": "Video and audio",
+      "pages": [
+        "playback",
+        "gestures",
+        "quality",
+        "audio-subtitles",
+        "segment-skip",
+        "music"
+      ]
+    },
+    {
+      "id": "personalization",
+      "title": "Personalization",
+      "pages": [
+        "home",
+        "interface",
+        "notifications",
+        "downloads"
+      ]
+    },
+    {
+      "id": "connections",
+      "title": "Connections",
+      "pages": [
+        "network",
+        "integrations"
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced",
+      "pages": [
+        "video-player",
+        "storage",
+        "logs",
+        "about"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "id": "playback",
+      "section": "video-audio",
+      "title": "Playback",
+      "groups": [
+        {
+          "id": "up-next",
+          "title": null,
+          "description": null,
+          "settings": [
+            "autoPlayNextEpisode",
+            "stillWatchingPreset",
+            "showResumeDialog",
+            "confirmBeforeStoppingPlayback"
+          ]
+        },
+        {
+          "id": "skip-speed",
+          "title": "Media controls",
+          "description": null,
+          "settings": [
+            "forwardSkipTime",
+            "rewindSkipTime",
+            "defaultPlaybackSpeed"
+          ]
+        },
+        {
+          "id": "display",
+          "title": null,
+          "description": null,
+          "settings": [
+            "defaultVideoOrientation"
+          ]
+        },
+        {
+          "id": "syncplay",
+          "title": "SyncPlay",
+          "description": null,
+          "settings": [
+            "syncPlayIgnoreWait"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gestures",
+      "section": "video-audio",
+      "title": "Gestures and controls",
+      "groups": [
+        {
+          "id": "gestures",
+          "title": "Gesture controls",
+          "description": null,
+          "settings": [
+            "enableHorizontalSwipeSkip",
+            "enableLeftSideBrightnessSwipe",
+            "enableRightSideVolumeSwipe",
+            "enableHoldToSpeed",
+            "holdToSpeedRate",
+            "enablePinchToZoom",
+            "enableDoubleTapToSeek"
+          ]
+        },
+        {
+          "id": "controls",
+          "title": null,
+          "description": null,
+          "settings": [
+            "hideVolumeSlider",
+            "hideBrightnessSlider",
+            "disableHapticFeedback",
+            "safeAreaInControlsEnabled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quality",
+      "section": "video-audio",
+      "title": "Quality",
+      "groups": [
+        {
+          "id": "default",
+          "title": null,
+          "description": null,
+          "settings": [
+            "defaultBitrate"
+          ]
+        },
+        {
+          "id": "auto",
+          "title": null,
+          "description": null,
+          "settings": [
+            "autoBitrateRatio",
+            "autoBitrateTtlMinutes",
+            "autoBitrateInNetworkMin",
+            "autoBitrateAdapt"
+          ]
+        },
+        {
+          "id": "remote",
+          "title": null,
+          "description": null,
+          "settings": [
+            "remotePlaybackQuality"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "audio-subtitles",
+      "section": "video-audio",
+      "title": "Audio & subtitles",
+      "groups": [
+        {
+          "id": "audio",
+          "title": "Audio",
+          "description": null,
+          "settings": [
+            "defaultAudioLanguage",
+            "playDefaultAudioTrack",
+            "rememberAudioSelections",
+            "audioTranscodeMode"
+          ]
+        },
+        {
+          "id": "subtitles",
+          "title": "Subtitles",
+          "description": null,
+          "settings": [
+            "defaultSubtitleLanguage",
+            "subtitleMode",
+            "rememberSubtitleSelections",
+            "subtitlesOnMute",
+            "subtitlesOnMuteAllowRestart"
+          ]
+        },
+        {
+          "id": "subtitle-style",
+          "title": "Subtitle appearance",
+          "description": "Customize subtitle font, color, size, position, and background.",
+          "settings": [
+            "subtitleSize",
+            "subtitleMarginY",
+            "subtitleAlignX",
+            "subtitleAlignY",
+            "subtitleFont",
+            "subtitleColor",
+            "subtitleBackground",
+            "subtitleBackgroundOpacity",
+            "subtitleBackgroundPadding"
+          ]
+        },
+        {
+          "id": "opensubtitles",
+          "title": "OpenSubtitles",
+          "description": null,
+          "settings": [
+            "openSubtitlesEnabled",
+            "openSubtitlesApiKey"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "segment-skip",
+      "section": "video-audio",
+      "title": "Segment skip",
+      "groups": [
+        {
+          "id": "segments",
+          "title": null,
+          "description": null,
+          "settings": [
+            "skipIntro",
+            "skipOutro",
+            "skipRecap",
+            "skipCommercial",
+            "skipPreview"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "music",
+      "section": "video-audio",
+      "title": "Music",
+      "groups": [
+        {
+          "id": "playback",
+          "title": "Playback",
+          "description": "Configure how music is played.",
+          "settings": [
+            "preferLocalAudio",
+            "musicNormalizationMode"
+          ]
+        },
+        {
+          "id": "caching",
+          "title": "Caching",
+          "description": "Store upcoming queue songs ahead of time. The oldest ones are removed once the size limit is reached.",
+          "settings": [
+            "audioLookaheadEnabled",
+            "audioLookaheadCount",
+            "audioMaxCacheSizeMB"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home",
+      "section": "personalization",
+      "title": "Home",
+      "groups": [
+        {
+          "id": "carousel",
+          "title": null,
+          "description": null,
+          "settings": [
+            "showHeroCarousel",
+            "hiddenHomeHeroSections",
+            "hiddenHomeHeroMediaTypes"
+          ]
+        },
+        {
+          "id": "rows",
+          "title": null,
+          "description": null,
+          "settings": [
+            "mergeNextUpAndContinueWatching",
+            "useEpisodeImagesForNextUp",
+            "showUpcomingOnHome"
+          ]
+        },
+        {
+          "id": "backdrop",
+          "title": null,
+          "description": null,
+          "settings": [
+            "showHomeBackdrop"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "interface",
+      "section": "personalization",
+      "title": "Interface",
+      "groups": [
+        {
+          "id": "language",
+          "title": "Languages",
+          "description": null,
+          "settings": [
+            "preferedLanguage"
+          ]
+        },
+        {
+          "id": "libraries",
+          "title": null,
+          "description": null,
+          "settings": [
+            "hiddenLibraries",
+            "hideWatchlistsTab"
+          ]
+        },
+        {
+          "id": "menus",
+          "title": null,
+          "description": null,
+          "settings": [
+            "showCustomMenuLinks",
+            "hideRemoteSessionButton"
+          ]
+        },
+        {
+          "id": "tv",
+          "title": null,
+          "description": null,
+          "settings": [
+            "tvTypographyScale",
+            "showSeriesPosterOnEpisode",
+            "tvThemeMusicEnabled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "notifications",
+      "section": "personalization",
+      "title": "Notifications",
+      "groups": [
+        {
+          "id": "server",
+          "title": null,
+          "description": null,
+          "settings": []
+        }
+      ]
+    },
+    {
+      "id": "downloads",
+      "section": "personalization",
+      "title": "Downloads",
+      "groups": [
+        {
+          "id": "progress",
+          "title": null,
+          "description": null,
+          "settings": [
+            "showDownloadLiveActivity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "network",
+      "section": "connections",
+      "title": "Network",
+      "groups": [
+        {
+          "id": "headers",
+          "title": null,
+          "description": null,
+          "settings": []
+        },
+        {
+          "id": "local",
+          "title": null,
+          "description": null,
+          "settings": []
+        }
+      ]
+    },
+    {
+      "id": "integrations",
+      "section": "connections",
+      "title": "Integrations",
+      "groups": [
+        {
+          "id": "seerr",
+          "title": "Seerr",
+          "description": null,
+          "settings": [
+            "seerrServerUrl",
+            "seerrApiKey",
+            "autoLoginSeerr"
+          ]
+        },
+        {
+          "id": "streamystats",
+          "title": "Streamystats",
+          "description": null,
+          "settings": [
+            "streamyStatsServerUrl",
+            "streamyStatsMovieRecommendations",
+            "streamyStatsSeriesRecommendations",
+            "streamyStatsPromotedWatchlists"
+          ]
+        },
+        {
+          "id": "search",
+          "title": "Marlin",
+          "description": null,
+          "settings": [
+            "marlinServerUrl",
+            "searchEngine"
+          ]
+        },
+        {
+          "id": "kefintweaks",
+          "title": "KefinTweaks",
+          "description": null,
+          "settings": [
+            "useKefinTweaks"
+          ]
+        },
+        {
+          "id": "wikidata",
+          "title": "Wikidata",
+          "description": null,
+          "settings": [
+            "wikidataAwardsEnabled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "video-player",
+      "section": "advanced",
+      "title": "Video player",
+      "groups": [
+        {
+          "id": "player",
+          "title": null,
+          "description": null,
+          "settings": [
+            "videoPlayer",
+            "nativeVideoPlayerTV",
+            "nativeVideoPlayerAndroidTV",
+            "matchRefreshRate"
+          ]
+        },
+        {
+          "id": "buffer",
+          "title": "Buffer settings",
+          "description": null,
+          "settings": [
+            "mpvCacheEnabled",
+            "mpvCacheSeconds",
+            "mpvDemuxerMaxBytes",
+            "mpvDemuxerMaxBackBytes"
+          ]
+        },
+        {
+          "id": "output",
+          "title": "Video output",
+          "description": null,
+          "settings": [
+            "mpvVoDriver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "storage",
+      "section": "advanced",
+      "title": "Storage and cache",
+      "groups": [
+        {
+          "id": "storage",
+          "title": null,
+          "description": null,
+          "settings": []
+        }
+      ]
+    },
+    {
+      "id": "logs",
+      "section": "advanced",
+      "title": "Logs and diagnostics",
+      "groups": [
+        {
+          "id": "diagnostics",
+          "title": null,
+          "description": null,
+          "settings": [
+            "sentryEnabled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "about",
+      "section": "advanced",
+      "title": "About",
+      "groups": [
+        {
+          "id": "about",
+          "title": null,
+          "description": null,
+          "settings": []
+        }
+      ]
+    },
+    {
+      "id": "account",
+      "section": null,
+      "title": "Account",
+      "groups": [
+        {
+          "id": "user",
+          "title": null,
+          "description": null,
+          "settings": []
+        },
+        {
+          "id": "security",
+          "title": "Security",
+          "description": null,
+          "settings": [
+            "inactivityTimeout"
+          ]
+        },
+        {
+          "id": "session",
+          "title": null,
+          "description": null,
+          "settings": []
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "audioLookaheadCount",
+      "type": "number",
+      "default": 1,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": [
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Songs to pre-cache",
+      "description": null,
+      "page": "music",
+      "group": "caching",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No music player on TV",
+        "androidtv": "No music player on TV"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 1,
+            "label": null
+          },
+          {
+            "value": 2,
+            "label": null
+          },
+          {
+            "value": 3,
+            "label": null
+          },
+          {
+            "value": 5,
+            "label": null
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "songs",
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "audioLookaheadEnabled",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "audioLookaheadEnabled",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Enable look-ahead caching",
+      "description": null,
+      "page": "music",
+      "group": "caching",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No music player on TV",
+        "androidtv": "No music player on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "audioMaxCacheSizeMB",
+      "type": "number",
+      "default": 500,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Max cache size",
+      "description": null,
+      "page": "music",
+      "group": "caching",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No music player on TV",
+        "androidtv": "No music player on TV"
+      },
+      "control": {
+        "kind": "select",
+        "source": "musicCacheSizes"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "megabytes",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "audioTranscodeMode",
+      "type": "AudioTranscodeMode",
+      "default": "auto",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "AudioTranscodeMode",
+        "members": [
+          "auto",
+          "stereo",
+          "5.1",
+          "passthrough"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Audio transcoding",
+      "description": "Controls how surround audio (7.1, TrueHD, DTS-HD) is handled",
+      "page": "audio-subtitles",
+      "group": "audio",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "auto",
+            "label": "Auto"
+          },
+          {
+            "value": "stereo",
+            "label": "Force stereo"
+          },
+          {
+            "value": "5.1",
+            "label": "Allow 5.1"
+          },
+          {
+            "value": "passthrough",
+            "label": "Passthrough"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "autoBitrateAdapt",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Adapt during playback",
+      "description": null,
+      "page": "quality",
+      "group": "auto",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "autoBitrateInNetworkMin",
+      "type": "number",
+      "default": 140000000,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": [
+          0,
+          40000000,
+          80000000,
+          140000000,
+          200000000
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Minimum in the server's network",
+      "description": null,
+      "page": "quality",
+      "group": "auto",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 0,
+            "label": "None"
+          },
+          {
+            "value": 40000000,
+            "label": null
+          },
+          {
+            "value": 80000000,
+            "label": null
+          },
+          {
+            "value": 140000000,
+            "label": null
+          },
+          {
+            "value": 200000000,
+            "label": null
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "bitrate",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "autoBitrateRatio",
+      "type": "number",
+      "default": 0.7,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "decimal",
+        "name": null,
+        "members": [
+          0.5,
+          0.6,
+          0.7,
+          0.8,
+          0.9
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Share of the measured speed",
+      "description": null,
+      "page": "quality",
+      "group": "auto",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 0.5,
+            "label": null
+          },
+          {
+            "value": 0.6,
+            "label": null
+          },
+          {
+            "value": 0.7,
+            "label": null
+          },
+          {
+            "value": 0.8,
+            "label": null
+          },
+          {
+            "value": 0.9,
+            "label": null
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "share",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "autoBitrateTtlMinutes",
+      "type": "number",
+      "default": 60,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": [
+          15,
+          30,
+          60,
+          240,
+          1440
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Measure again after",
+      "description": null,
+      "page": "quality",
+      "group": "auto",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 15,
+            "label": null
+          },
+          {
+            "value": 30,
+            "label": null
+          },
+          {
+            "value": 60,
+            "label": null
+          },
+          {
+            "value": 240,
+            "label": null
+          },
+          {
+            "value": 1440,
+            "label": null
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "minutes",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "autoLoginSeerr",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "wireNames": [
+        "autoLoginJellyseerr",
+        "seerr.autoLogin"
+      ],
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Sign in automatically",
+      "description": "Sign in to Seerr on launch. On a server with Quick Connect this needs no password; otherwise your Jellyfin password is kept in the device's secure storage and removed when you log out.",
+      "page": "integrations",
+      "group": "seerr",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "autoPlayNextEpisode",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Auto-play next episode",
+      "description": null,
+      "page": "playback",
+      "group": "up-next",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "confirmBeforeStoppingPlayback",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Confirm before stopping playback",
+      "description": null,
+      "page": "playback",
+      "group": "up-next",
+      "platforms": {
+        "ios": "Only a TV remote stops playback with Back",
+        "android": "Only a TV remote stops playback with Back",
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "defaultAudioLanguage",
+      "type": "CultureDto | null",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Audio language",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "audio",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "source": "cultures"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "defaultBitrate",
+      "type": "Bitrate",
+      "default": {
+        "key": "Auto"
+      },
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": "the plugin sends the bitrate, which the app looks up in PLAYBACK_BITRATES; null is Auto",
+      "value": {
+        "kind": "object",
+        "name": "Bitrate",
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Default quality",
+      "description": "Auto measures the connection to the server before a stream and asks for one that fits in it. During playback it steps down when the stream stalls, and back up once the connection allows. The rows under the default quality set how it measures.",
+      "page": "quality",
+      "group": "default",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "source": "bitrates"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "defaultPlaybackSpeed",
+      "type": "number",
+      "default": 1,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "decimal",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Default playback speed",
+      "description": null,
+      "page": "playback",
+      "group": "skip-speed",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "Not yet proven that every TV player applies it",
+        "androidtv": "Not yet proven that every TV player applies it"
+      },
+      "control": {
+        "kind": "select",
+        "source": "playbackSpeeds"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "speed",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "defaultSubtitleLanguage",
+      "type": "CultureDto | null",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Subtitle language",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitles",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "source": "cultures"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "defaultVideoOrientation",
+      "type": "(typeof ScreenOrientation.OrientationLock)[keyof typeof ScreenOrientation.OrientationLock]",
+      "default": 0,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": null,
+        "members": [
+          0,
+          3,
+          5,
+          6,
+          7,
+          1,
+          2,
+          4,
+          8,
+          9
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Video orientation",
+      "description": null,
+      "page": "playback",
+      "group": "display",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV screen does not rotate",
+        "androidtv": "A TV screen does not rotate"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 0,
+            "label": "Follow device orientation"
+          },
+          {
+            "value": 3,
+            "label": "Portrait up"
+          },
+          {
+            "value": 5,
+            "label": "Landscape auto"
+          },
+          {
+            "value": 6,
+            "label": "Landscape left"
+          },
+          {
+            "value": 7,
+            "label": "Landscape right"
+          }
+        ],
+        "unoffered": {
+          "values": [
+            1,
+            2,
+            4,
+            8,
+            9
+          ],
+          "reason": "Lock states the system reports, never offered as a choice for the player"
+        }
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "disableHapticFeedback",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Disable haptic feedback",
+      "description": null,
+      "page": "gestures",
+      "group": "controls",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV remote does not vibrate",
+        "androidtv": "A TV remote does not vibrate"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "enableDoubleTapToSeek",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Double tap to seek",
+      "description": "Double tap the left or right side of the video to skip backward or forward",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "player",
+          "is": "native"
+        }
+      },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "enableHoldToSpeed",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hold to change speed",
+      "description": "Press and hold the video to play at the speed below until released",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "enableHorizontalSwipeSkip",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Horizontal swipe to skip",
+      "description": "Swipe left/right when controls are hidden to skip",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "enableLeftSideBrightnessSwipe",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Left side brightness control",
+      "description": "Swipe up/down on the left side to adjust brightness",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "enablePinchToZoom",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Pinch to zoom",
+      "description": "Pinch out to fill the screen, pinch in to fit",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "player",
+          "is": "native"
+        }
+      },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "enableRightSideVolumeSwipe",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Right side volume control",
+      "description": "Swipe up/down on the right side to adjust volume",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "forwardSkipTime",
+      "type": "number",
+      "default": 30,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Forward skip length",
+      "description": null,
+      "page": "playback",
+      "group": "skip-speed",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "Not yet proven that every TV player applies it",
+        "androidtv": "Not yet proven that every TV player applies it"
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 0,
+        "max": 60
+      },
+      "step": 5,
+      "unit": "seconds",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "hiddenHomeHeroMediaTypes",
+      "type": "HomeHeroMediaType[]",
+      "default": [],
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "options": [
+        {
+          "value": "movie",
+          "label": "Movies"
+        },
+        {
+          "value": "tv",
+          "label": "TV shows"
+        }
+      ],
+      "value": {
+        "kind": "list",
+        "name": "HomeHeroMediaType",
+        "members": [
+          "movie",
+          "tv"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Media in the hero carousel",
+      "description": null,
+      "page": "home",
+      "group": "carousel",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "The TV carousel has no filters yet",
+        "androidtv": "The TV carousel has no filters yet"
+      },
+      "control": {
+        "kind": "multiselect",
+        "choices": [
+          {
+            "value": "movie",
+            "label": "Movies"
+          },
+          {
+            "value": "tv",
+            "label": "TV shows"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "hiddenHomeHeroSections",
+      "type": "HomeHeroSection[]",
+      "default": [],
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "options": [
+        {
+          "value": "continueWatching",
+          "label": "Continue watching"
+        },
+        {
+          "value": "nextUp",
+          "label": "Next up"
+        },
+        {
+          "value": "recentlyAdded",
+          "label": "Recently added"
+        }
+      ],
+      "value": {
+        "kind": "list",
+        "name": "HomeHeroSection",
+        "members": [
+          "continueWatching",
+          "nextUp",
+          "recentlyAdded"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Sections in the hero carousel",
+      "description": null,
+      "page": "home",
+      "group": "carousel",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "The TV carousel has no filters yet",
+        "androidtv": "The TV carousel has no filters yet"
+      },
+      "control": {
+        "kind": "multiselect",
+        "choices": [
+          {
+            "value": "continueWatching",
+            "label": "Continue watching"
+          },
+          {
+            "value": "nextUp",
+            "label": "Next up"
+          },
+          {
+            "value": "recentlyAdded",
+            "label": "Recently added"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "hiddenLibraries",
+      "type": "string[]",
+      "default": [],
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "list",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hide libraries",
+      "description": "Select the libraries you want to hide from the Library tab and home page sections.",
+      "page": "interface",
+      "group": "libraries",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "multiselect",
+        "source": "libraries"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "hideBrightnessSlider",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hide brightness slider",
+      "description": "Hide the brightness slider in the video player",
+      "page": "gestures",
+      "group": "controls",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "hideRemoteSessionButton",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hide remote session button",
+      "description": "Hide the remote-sessions button from the home header.",
+      "page": "interface",
+      "group": "menus",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "The TV home has no remote session button",
+        "androidtv": "The TV home has no remote session button"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "hideVolumeSlider",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hide volume slider",
+      "description": "Hide the volume slider in the video player",
+      "page": "gestures",
+      "group": "controls",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "hideWatchlistsTab",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hide watchlists",
+      "description": null,
+      "page": "interface",
+      "group": "libraries",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "settingFilled",
+          "key": "streamyStatsServerUrl"
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "holdToSpeedRate",
+      "type": "number",
+      "default": 2,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "decimal",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hold speed",
+      "description": null,
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "select",
+        "source": "playbackSpeeds"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "speed",
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enableHoldToSpeed",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "home",
+      "type": "Home | null",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": null,
+      "description": null,
+      "page": null,
+      "group": null,
+      "platforms": null,
+      "control": null,
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": "The home layout the admin sets in the plugin, not the user",
+      "scope": "account"
+    },
+    {
+      "key": "inactivityTimeout",
+      "type": "InactivityTimeout",
+      "default": 0,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "InactivityTimeout",
+        "members": [
+          0,
+          60000,
+          300000,
+          900000,
+          1800000,
+          3600000,
+          14400000,
+          86400000
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Inactivity timeout",
+      "description": null,
+      "page": "account",
+      "group": "security",
+      "platforms": {
+        "ios": "A phone locks itself; only a shared TV signs out",
+        "android": "A phone locks itself; only a shared TV signs out",
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 0,
+            "label": "Disabled"
+          },
+          {
+            "value": 60000,
+            "label": "1 minute"
+          },
+          {
+            "value": 300000,
+            "label": "5 minutes"
+          },
+          {
+            "value": 900000,
+            "label": "15 minutes"
+          },
+          {
+            "value": 1800000,
+            "label": "30 minutes"
+          },
+          {
+            "value": 3600000,
+            "label": "1 hour"
+          },
+          {
+            "value": 14400000,
+            "label": "4 hours"
+          },
+          {
+            "value": 86400000,
+            "label": "24 hours"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "libraryOptions",
+      "type": "LibraryOptions",
+      "default": {
+        "display": "list",
+        "cardStyle": "detailed",
+        "imageStyle": "cover",
+        "showTitles": true,
+        "showStats": true
+      },
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": "LibraryOptions",
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": null,
+      "description": null,
+      "page": null,
+      "group": null,
+      "platforms": null,
+      "control": null,
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": "Set from the Libraries tab's own options sheet",
+      "scope": "deviceType"
+    },
+    {
+      "key": "marlinServerUrl",
+      "type": "string",
+      "default": "",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "URL",
+      "description": "Enter the URL for the Marlin server. The URL should include http or https and optionally the port.",
+      "page": "integrations",
+      "group": "search",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "text",
+        "placeholder": "http(s)://domain.org:port"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "matchRefreshRate",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Match display refresh rate",
+      "description": "Switch the TV to a refresh rate matching the video's frame rate, for example 50 Hz for 25 fps, so motion plays smoothly instead of juddering. The screen flashes briefly when the rate changes. Android TV only.",
+      "page": "video-player",
+      "group": "player",
+      "platforms": {
+        "ios": "Only Android TV switches the display's refresh rate",
+        "android": "Only Android TV switches the display's refresh rate",
+        "tvos": "Apple TV matches the frame rate in its own settings",
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "mergeNextUpAndContinueWatching",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Merge Continue watching & Next up",
+      "description": "Combine Continue Watching and Next Up into a single home row.",
+      "page": "home",
+      "group": "rows",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "mpvCacheEnabled",
+      "type": "MpvCacheMode",
+      "default": "auto",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "MpvCacheMode",
+        "members": [
+          "auto",
+          "yes",
+          "no"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Cache mode",
+      "description": null,
+      "page": "video-player",
+      "group": "buffer",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "auto",
+            "label": "Auto"
+          },
+          {
+            "value": "yes",
+            "label": "Enabled"
+          },
+          {
+            "value": "no",
+            "label": "Disabled"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "mpvCacheSeconds",
+      "type": "number",
+      "default": 10,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Buffer duration",
+      "description": null,
+      "page": "video-player",
+      "group": "buffer",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 5,
+        "max": 120
+      },
+      "step": 5,
+      "unit": "seconds",
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "mpvDemuxerMaxBackBytes",
+      "type": "number",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "platform",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Max backward cache",
+      "description": null,
+      "page": "video-player",
+      "group": "buffer",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 25,
+        "max": 200
+      },
+      "step": 25,
+      "unit": "megabytes",
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "mpvDemuxerMaxBytes",
+      "type": "number",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "platform",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Max cache size",
+      "description": null,
+      "page": "video-player",
+      "group": "buffer",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 50,
+        "max": 500
+      },
+      "step": 25,
+      "unit": "megabytes",
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "mpvVoDriver",
+      "type": "MpvVoDriver",
+      "default": "gpu-next",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "MpvVoDriver",
+        "members": [
+          "gpu-next",
+          "gpu"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "VO driver",
+      "description": null,
+      "page": "video-player",
+      "group": "output",
+      "platforms": {
+        "ios": "Only the Android build of mpv offers a choice of video output",
+        "android": true,
+        "tvos": "Only the Android build of mpv offers a choice of video output",
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "gpu-next",
+            "label": "gpu-next (Recommended)"
+          },
+          {
+            "value": "gpu",
+            "label": "gpu"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "musicNormalizationMode",
+      "type": "MusicNormalizationMode",
+      "default": "off",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "MusicNormalizationMode",
+        "members": [
+          "off",
+          "track",
+          "album"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Volume normalization",
+      "description": "Plays songs at a matched loudness.",
+      "page": "music",
+      "group": "playback",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No music player on TV",
+        "androidtv": "No music player on TV"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "off",
+            "label": "Off"
+          },
+          {
+            "value": "track",
+            "label": "Track"
+          },
+          {
+            "value": "album",
+            "label": "Album"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "nativeVideoPlayerAndroidTV",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Native player (experimental)",
+      "description": "Use the new fully-native Android TV player with the same MPV or ExoPlayer engine you selected above. Turn it off to fall back to the previous player if you run into playback issues.",
+      "page": "video-player",
+      "group": "player",
+      "platforms": {
+        "ios": "The phone picks its player with videoPlayer",
+        "android": "The phone picks its player with videoPlayer",
+        "tvos": "Apple TV has its own switch, nativeVideoPlayerTV",
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "nativeVideoPlayerTV",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Native player (experimental)",
+      "description": "Use the new fully-native Apple TV player. Turn it off to fall back to the previous player if you run into playback issues.",
+      "page": "video-player",
+      "group": "player",
+      "platforms": {
+        "ios": "The phone picks its player with videoPlayer",
+        "android": "The phone picks its player with videoPlayer",
+        "tvos": true,
+        "androidtv": "Android TV has its own switch, nativeVideoPlayerAndroidTV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "tvosVersion",
+          "atLeast": 26
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "openSubtitlesApiKey",
+      "type": "string",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": true,
+      "title": "API key",
+      "description": "Enter your OpenSubtitles API key to enable client-side subtitle search as a fallback when your Jellyfin server doesn't have a subtitle provider configured.",
+      "page": "audio-subtitles",
+      "group": "opensubtitles",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "text",
+        "placeholder": "Enter API key..."
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "openSubtitlesEnabled",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Search OpenSubtitles",
+      "description": "Let this device search OpenSubtitles directly when your Jellyfin server has no subtitle provider. Turning this off keeps subtitle searches on your server and leaves any saved API key alone.",
+      "page": "audio-subtitles",
+      "group": "opensubtitles",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "playDefaultAudioTrack",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Play default audio track",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "audio",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "playbackSpeedPerMedia",
+      "type": "Record<string, number>",
+      "default": {},
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": null,
+        "members": null
+      },
+      "declared": false,
+      "notDeclaredReason": "A map the player fills, not a choice",
+      "secret": false,
+      "title": null,
+      "description": null,
+      "page": null,
+      "group": null,
+      "platforms": null,
+      "control": null,
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": "The player fills it when the speed changes for one item",
+      "scope": "account"
+    },
+    {
+      "key": "playbackSpeedPerShow",
+      "type": "Record<string, number>",
+      "default": {},
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": null,
+        "members": null
+      },
+      "declared": false,
+      "notDeclaredReason": "A map the player fills, not a choice",
+      "secret": false,
+      "title": null,
+      "description": null,
+      "page": null,
+      "group": null,
+      "platforms": null,
+      "control": null,
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": "The player fills it when the speed changes for one show",
+      "scope": "account"
+    },
+    {
+      "key": "preferLocalAudio",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Prefer downloaded songs",
+      "description": null,
+      "page": "music",
+      "group": "playback",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No music player on TV",
+        "androidtv": "No music player on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "preferedLanguage",
+      "type": "string",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "options": [
+        {
+          "value": "ar",
+          "label": "العربية"
+        },
+        {
+          "value": "ca",
+          "label": "Catalan"
+        },
+        {
+          "value": "cs",
+          "label": "Čeština"
+        },
+        {
+          "value": "da",
+          "label": "Dansk"
+        },
+        {
+          "value": "de",
+          "label": "Deutsch"
+        },
+        {
+          "value": "el",
+          "label": "Ελληνικά"
+        },
+        {
+          "value": "en",
+          "label": "English"
+        },
+        {
+          "value": "eo",
+          "label": "Esperanto"
+        },
+        {
+          "value": "es",
+          "label": "Español"
+        },
+        {
+          "value": "fi",
+          "label": "Suomi"
+        },
+        {
+          "value": "fr",
+          "label": "Français"
+        },
+        {
+          "value": "he",
+          "label": "עברית"
+        },
+        {
+          "value": "hu",
+          "label": "Magyar"
+        },
+        {
+          "value": "it",
+          "label": "Italiano"
+        },
+        {
+          "value": "ja",
+          "label": "日本語"
+        },
+        {
+          "value": "ko",
+          "label": "한국어"
+        },
+        {
+          "value": "lb",
+          "label": "Lëtzebuergesch"
+        },
+        {
+          "value": "nb",
+          "label": "Norsk Bokmål"
+        },
+        {
+          "value": "nl",
+          "label": "Nederlands"
+        },
+        {
+          "value": "nn",
+          "label": "Norsk Nynorsk"
+        },
+        {
+          "value": "pl",
+          "label": "Polski"
+        },
+        {
+          "value": "pt",
+          "label": "Português (Portugal)"
+        },
+        {
+          "value": "pt-BR",
+          "label": "Português (Brasil)"
+        },
+        {
+          "value": "ro",
+          "label": "Română"
+        },
+        {
+          "value": "ru",
+          "label": "Русский"
+        },
+        {
+          "value": "sq",
+          "label": "Shqip"
+        },
+        {
+          "value": "sv",
+          "label": "Svenska"
+        },
+        {
+          "value": "th",
+          "label": "ไทย"
+        },
+        {
+          "value": "tlh",
+          "label": "Klingon"
+        },
+        {
+          "value": "tr",
+          "label": "Türkçe"
+        },
+        {
+          "value": "uk",
+          "label": "Українська"
+        },
+        {
+          "value": "vi",
+          "label": "Tiếng Việt"
+        },
+        {
+          "value": "zh-CN",
+          "label": "简体中文"
+        },
+        {
+          "value": "zh-TW",
+          "label": "繁體中文"
+        }
+      ],
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "App language",
+      "description": null,
+      "page": "interface",
+      "group": "language",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "source": "appLanguages"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "rememberAudioSelections",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Set audio track from previous item",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "audio",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "rememberSubtitleSelections",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Set subtitle track from previous item",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitles",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "remotePlaybackQuality",
+      "type": "RemotePlaybackQuality",
+      "default": {
+        "byKind": {},
+        "byTarget": {},
+        "known": []
+      },
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": "RemotePlaybackQuality",
+        "members": null
+      },
+      "declared": false,
+      "notDeclaredReason": "A composite object the plugin does not declare yet",
+      "secret": false,
+      "title": "Remote playback quality",
+      "description": "The quality a receiver plays at. The quality chosen on an item page applies to this device only.",
+      "page": "quality",
+      "group": "remote",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV does not cast to another screen",
+        "androidtv": "A TV does not cast to another screen"
+      },
+      "control": {
+        "kind": "custom",
+        "component": "remotePlaybackQuality"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "rewindSkipTime",
+      "type": "number",
+      "default": 10,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Rewind length",
+      "description": null,
+      "page": "playback",
+      "group": "skip-speed",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "Not yet proven that every TV player applies it",
+        "androidtv": "Not yet proven that every TV player applies it"
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 0,
+        "max": 60
+      },
+      "step": 5,
+      "unit": "seconds",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "safeAreaInControlsEnabled",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Safe area in controls",
+      "description": null,
+      "page": "gestures",
+      "group": "controls",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV screen has no notch or rounded corners",
+        "androidtv": "A TV screen has no notch or rounded corners"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "player",
+          "is": "classic"
+        }
+      },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "searchEngine",
+      "type": "\"Marlin\" | \"Jellyfin\" | \"Streamystats\"",
+      "default": "Jellyfin",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": null,
+        "members": [
+          "Jellyfin",
+          "Marlin",
+          "Streamystats"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Search engine",
+      "description": null,
+      "page": "integrations",
+      "group": "search",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "Jellyfin",
+            "label": "Jellyfin"
+          },
+          {
+            "value": "Marlin",
+            "label": "Marlin"
+          },
+          {
+            "value": "Streamystats",
+            "label": "Streamystats"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "seerrApiKey",
+      "type": "string",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "wireNames": [
+        "jellyseerrApiKey",
+        "seerr.apiKey"
+      ],
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": true,
+      "title": "API key",
+      "description": "Alternative to the password: a Seerr admin API key connects you as your Jellyfin user directly. Requires a recent Seerr server.",
+      "page": "integrations",
+      "group": "seerr",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "text",
+        "placeholder": "Seerr API key"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "seerrServerUrl",
+      "type": "string",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "wireNames": [
+        "jellyseerrServerUrl",
+        "seerr.serverUrl"
+      ],
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Server URL",
+      "description": "Example: http(s)://your-host.url\n(add port if required)",
+      "page": "integrations",
+      "group": "seerr",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "text",
+        "placeholder": "Seerr URL"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "sentryEnabled",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Crash reports",
+      "description": "Send anonymous crash and error reports to the Streamyfin developers via Sentry. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
+      "page": "logs",
+      "group": "diagnostics",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "showCustomMenuLinks",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Show custom menu links",
+      "description": "Show the custom links your server administrator added in the web config.",
+      "page": "interface",
+      "group": "menus",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "The TV has no menu for custom links",
+        "androidtv": "The TV has no menu for custom links"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "showDownloadLiveActivity",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Live Activity",
+      "description": "Show download progress on the Lock Screen and in the Dynamic Island.",
+      "page": "downloads",
+      "group": "progress",
+      "platforms": {
+        "ios": true,
+        "android": "Live Activities are an iOS feature",
+        "tvos": "No downloads on TV",
+        "androidtv": "No downloads on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "showHeroCarousel",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Hero carousel",
+      "description": "Show the large swipeable carousel at the top of the home screen.",
+      "page": "home",
+      "group": "carousel",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "showHomeBackdrop",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Dynamic home backdrop",
+      "description": null,
+      "page": "home",
+      "group": "backdrop",
+      "platforms": {
+        "ios": "The phone home has no backdrop",
+        "android": "The phone home has no backdrop",
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "showResumeDialog",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Ask to resume or start over",
+      "description": null,
+      "page": "playback",
+      "group": "up-next",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "showSeriesPosterOnEpisode",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Show series poster on episodes",
+      "description": null,
+      "page": "interface",
+      "group": "tv",
+      "platforms": {
+        "ios": "Only the TV episode page has room for the poster",
+        "android": "Only the TV episode page has room for the poster",
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "showUpcomingOnHome",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Upcoming episodes on home",
+      "description": "Add a home row with the episodes about to air in your TV libraries.",
+      "page": "home",
+      "group": "rows",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "skipCommercial",
+      "type": "SegmentSkipMode",
+      "default": "ask",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "SegmentSkipMode",
+        "members": [
+          "none",
+          "ask",
+          "auto"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Skip commercial",
+      "description": "Action when commercial segment is detected",
+      "page": "segment-skip",
+      "group": "segments",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "none",
+            "label": "None"
+          },
+          {
+            "value": "ask",
+            "label": "Ask to skip"
+          },
+          {
+            "value": "auto",
+            "label": "Skip"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "skipIntro",
+      "type": "SegmentSkipMode",
+      "default": "ask",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "SegmentSkipMode",
+        "members": [
+          "none",
+          "ask",
+          "auto"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Skip intro",
+      "description": "Action when intro segment is detected",
+      "page": "segment-skip",
+      "group": "segments",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "none",
+            "label": "None"
+          },
+          {
+            "value": "ask",
+            "label": "Ask to skip"
+          },
+          {
+            "value": "auto",
+            "label": "Skip"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "skipOutro",
+      "type": "SegmentSkipMode",
+      "default": "ask",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "SegmentSkipMode",
+        "members": [
+          "none",
+          "ask",
+          "auto"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Skip outro",
+      "description": "Action when outro segment is detected",
+      "page": "segment-skip",
+      "group": "segments",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "none",
+            "label": "None"
+          },
+          {
+            "value": "ask",
+            "label": "Ask to skip"
+          },
+          {
+            "value": "auto",
+            "label": "Skip"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "skipPreview",
+      "type": "SegmentSkipMode",
+      "default": "ask",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "SegmentSkipMode",
+        "members": [
+          "none",
+          "ask",
+          "auto"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Skip preview",
+      "description": "Action when preview segment is detected",
+      "page": "segment-skip",
+      "group": "segments",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "none",
+            "label": "None"
+          },
+          {
+            "value": "ask",
+            "label": "Ask to skip"
+          },
+          {
+            "value": "auto",
+            "label": "Skip"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "skipRecap",
+      "type": "SegmentSkipMode",
+      "default": "ask",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "SegmentSkipMode",
+        "members": [
+          "none",
+          "ask",
+          "auto"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Skip recap",
+      "description": "Action when recap segment is detected",
+      "page": "segment-skip",
+      "group": "segments",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "none",
+            "label": "None"
+          },
+          {
+            "value": "ask",
+            "label": "Ask to skip"
+          },
+          {
+            "value": "auto",
+            "label": "Skip"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "stillWatchingPreset",
+      "type": "StillWatchingPreset",
+      "default": "default",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "StillWatchingPreset",
+        "members": [
+          "disabled",
+          "short",
+          "default",
+          "long",
+          "veryLong"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Ask \"Are you still watching?\"",
+      "description": "Before auto-playing the next episode, check that someone is still watching after a long session.",
+      "page": "playback",
+      "group": "up-next",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "disabled",
+            "label": "Disabled"
+          },
+          {
+            "value": "short",
+            "label": "Short"
+          },
+          {
+            "value": "default",
+            "label": "Default"
+          },
+          {
+            "value": "long",
+            "label": "Long"
+          },
+          {
+            "value": "veryLong",
+            "label": "Very long"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "autoPlayNextEpisode",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "streamyStatsMovieRecommendations",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Movie recommendations",
+      "description": null,
+      "page": "integrations",
+      "group": "streamystats",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "settingFilled",
+          "key": "streamyStatsServerUrl"
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "streamyStatsPromotedWatchlists",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Promoted watchlists",
+      "description": null,
+      "page": "integrations",
+      "group": "streamystats",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "settingFilled",
+          "key": "streamyStatsServerUrl"
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "streamyStatsSeriesRecommendations",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Series recommendations",
+      "description": null,
+      "page": "integrations",
+      "group": "streamystats",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "settingFilled",
+          "key": "streamyStatsServerUrl"
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "streamyStatsServerUrl",
+      "type": "string",
+      "default": "",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "URL",
+      "description": "Enter the URL for your Streamystats server. The URL should include http or https and optionally the port.",
+      "page": "integrations",
+      "group": "streamystats",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "text",
+        "placeholder": "http(s)://streamystats.example.com"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "subtitleAlignX",
+      "type": "\"left\" | \"center\" | \"right\"",
+      "default": "center",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": null,
+        "members": [
+          "left",
+          "center",
+          "right"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Horizontal alignment",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "left",
+            "label": "Left"
+          },
+          {
+            "value": "center",
+            "label": "Center"
+          },
+          {
+            "value": "right",
+            "label": "Right"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleAlignY",
+      "type": "\"top\" | \"center\" | \"bottom\"",
+      "default": "bottom",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": null,
+        "members": [
+          "top",
+          "center",
+          "bottom"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Vertical alignment",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "top",
+            "label": "Top"
+          },
+          {
+            "value": "center",
+            "label": "Center"
+          },
+          {
+            "value": "bottom",
+            "label": "Bottom"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleBackground",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Subtitle background",
+      "description": "Adds a semi-transparent black background behind subtitles",
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleBackgroundOpacity",
+      "type": "number",
+      "default": 60,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Background opacity",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 0,
+        "max": 100
+      },
+      "step": 5,
+      "unit": "percent",
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "subtitleBackground",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleBackgroundPadding",
+      "type": "number",
+      "default": 8,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Background padding",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 0,
+        "max": 30
+      },
+      "step": 1,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "subtitleBackground",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleColor",
+      "type": "string",
+      "default": "#FFFFFF",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Subtitle color",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "source": "subtitleColors"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleFont",
+      "type": "string",
+      "default": "System",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "text",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Subtitle font",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "source": "subtitleFonts"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleMarginY",
+      "type": "number",
+      "default": 25,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Vertical margin",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": -100,
+        "max": 100
+      },
+      "step": 5,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitleMode",
+      "type": "SubtitlePlaybackMode",
+      "default": "Default",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "SubtitlePlaybackMode",
+        "members": [
+          "Default",
+          "Smart",
+          "Always",
+          "OnlyForced",
+          "None"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Subtitle mode",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitles",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "Default",
+            "label": "Default"
+          },
+          {
+            "value": "Smart",
+            "label": "Smart"
+          },
+          {
+            "value": "Always",
+            "label": "Always"
+          },
+          {
+            "value": "OnlyForced",
+            "label": "Only forced"
+          },
+          {
+            "value": "None",
+            "label": "None"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "subtitleSize",
+      "type": "number",
+      "default": 1,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": 100,
+      "wireNote": "the app divides a value of 10 or more by 100",
+      "value": {
+        "kind": "decimal",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Subtitle size",
+      "description": null,
+      "page": "audio-subtitles",
+      "group": "subtitle-style",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "stepper"
+      },
+      "bounds": {
+        "min": 0.1,
+        "max": 3
+      },
+      "step": 0.1,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "subtitlesOnMute",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Subtitles when muted",
+      "description": "Turn subtitles on automatically while the sound is off, and turn them back off when it returns.",
+      "page": "audio-subtitles",
+      "group": "subtitles",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "subtitlesOnMuteAllowRestart",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Allow restarting playback",
+      "description": "Some subtitle formats cannot be turned on without the server re-processing the stream, which briefly interrupts playback. Turning this on lets it happen automatically when the sound is muted.",
+      "page": "audio-subtitles",
+      "group": "subtitles",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "subtitlesOnMute",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "syncPlayIgnoreWait",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Don't wait for this device",
+      "description": "Groups you join start and resume without waiting for this device. Applied each time you join; you can still change it in the player.",
+      "page": "playback",
+      "group": "syncplay",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "syncPlay"
+        }
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "tvThemeMusicEnabled",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Theme music",
+      "description": null,
+      "page": "interface",
+      "group": "tv",
+      "platforms": {
+        "ios": "Only the TV plays theme music",
+        "android": "Only the TV plays theme music",
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "tvTypographyScale",
+      "type": "TVTypographyScale",
+      "default": "default",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "TVTypographyScale",
+        "members": [
+          "small",
+          "default",
+          "large",
+          "extraLarge"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Display size",
+      "description": null,
+      "page": "interface",
+      "group": "tv",
+      "platforms": {
+        "ios": "A TV setting: phones follow the system",
+        "android": "A TV setting: phones follow the system",
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "small",
+            "label": "Small"
+          },
+          {
+            "value": "default",
+            "label": "Default"
+          },
+          {
+            "value": "large",
+            "label": "Large"
+          },
+          {
+            "value": "extraLarge",
+            "label": "Extra large"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "useEpisodeImagesForNextUp",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Use episode images for Next Up & Continue Watching",
+      "description": "Show each episode's own thumbnail in the Next Up and Continue Watching rows instead of the series image.",
+      "page": "home",
+      "group": "rows",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "useKefinTweaks",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Enable watchlist integration",
+      "description": null,
+      "page": "integrations",
+      "group": "kefintweaks",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "videoPlayer",
+      "type": "VideoPlayer",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "VideoPlayer",
+        "members": [
+          2,
+          0,
+          1
+        ]
+      },
+      "declared": false,
+      "notDeclaredReason": "Each device picks its own player",
+      "secret": false,
+      "title": "Video player",
+      "description": null,
+      "page": "video-player",
+      "group": "player",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "Apple TV picks its player with nativeVideoPlayerTV",
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 2,
+            "label": "Native (recommended)"
+          },
+          {
+            "value": 0,
+            "label": "Classic"
+          }
+        ],
+        "unoffered": {
+          "values": [
+            1
+          ],
+          "reason": "ExoPlayer ships for Android TV only"
+        }
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "wikidataAwardsEnabled",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Awards from Wikidata",
+      "description": "Show Oscar and award status on movie and series pages. This device asks Wikidata directly, not your Jellyfin server.",
+      "page": "integrations",
+      "group": "wikidata",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    }
+  ],
+  "retired": [
+    {
+      "key": "enableH265ForChromecast",
+      "default": false,
+      "reason": "0.56 casts through Jellyfin's own receiver; 0.55 still builds its Chromecast profile from it"
+    },
+    {
+      "key": "maxAutoPlayEpisodeCount",
+      "default": 3,
+      "reason": "0.56 replaced it with stillWatchingPreset and reads it only to carry it over"
+    }
+  ]
+}
