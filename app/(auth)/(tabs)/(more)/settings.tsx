@@ -138,14 +138,14 @@ function SettingsMobile() {
               />
             )}
             <ListItem
-              onPress={() => router.push("/settings/plugins/page")}
-              showArrow
-              title={t("home.settings.plugins.plugins_title")}
-            />
-            <ListItem
               onPress={() => router.push("/settings/network/page")}
               showArrow
               title={t("home.settings.network.title")}
+            />
+            <ListItem
+              onPress={() => router.push("/settings/integrations/page")}
+              showArrow
+              title={t("home.settings.pages.integrations")}
             />
             <ListItem
               onPress={() => router.push("/settings/video-player/page")}

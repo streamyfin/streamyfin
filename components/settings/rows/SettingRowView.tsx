@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { type SettingRowEnv, useSettingRow } from "@/hooks/useSettingRow";
 import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
@@ -15,7 +16,7 @@ import {
 import { SelectRow } from "./SelectRow";
 import { StepperRow } from "./StepperRow";
 import { SwitchRow } from "./SwitchRow";
-import { TextRow } from "./TextRow";
+import { TextRow, type TextRowProps } from "./TextRow";
 
 const isSecret = (key: SettingKey): boolean => {
   const entry = SETTINGS_REGISTRY[key];
@@ -44,11 +45,14 @@ export const SettingRowView = ({
   settingKey,
   env,
   sources,
+  textField: TextField = TextRow,
 }: {
   readonly settingKey: SettingKey;
   readonly env: SettingRowEnv;
   /** The choices of the selects that name a source, built by the page. */
   readonly sources?: OptionSources;
+  /** The field a text row types in, when its page writes it its own way. */
+  readonly textField?: ComponentType<TextRowProps>;
 }) => {
   const row = useSettingRow(settingKey, env);
   const { t, i18n } = useTranslation();
@@ -111,7 +115,7 @@ export const SettingRowView = ({
       );
     case "text":
       return (
-        <TextRow
+        <TextField
           look={look}
           value={typeof value === "string" ? value : undefined}
           secret={isSecret(settingKey)}

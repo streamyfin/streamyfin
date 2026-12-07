@@ -11,7 +11,11 @@ import { ActionRow } from "./rows/ActionRow";
 import { InfoRow } from "./rows/InfoRow";
 import { LinkRow } from "./rows/LinkRow";
 import { SettingsPage } from "./SettingsPage";
-import { DeleteDownloadedFiles, StorageUsage } from "./StorageSettings";
+import {
+  ClearImageCache,
+  DeleteDownloadedFiles,
+  StorageUsage,
+} from "./StorageSettings";
 
 export const StorageSettingsPage = () => (
   <SettingsPage
@@ -20,6 +24,7 @@ export const StorageSettingsPage = () => (
       "storage-usage": <StorageUsage />,
       "downloaded-files": <DeleteDownloadedFiles />,
       "music-cache": <MusicCacheSettings />,
+      "image-cache": <ClearImageCache />,
     }}
   />
 );

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import type * as ImageColorsType from "react-native-image-colors";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { imageColorKey } from "@/utils/imageCache";
 
 // Conditionally import react-native-image-colors only on non-TV platforms
 const ImageColors = Platform.isTV
@@ -78,8 +79,8 @@ export const useImageColorsReturn = ({
     if (isTv) return;
     if (disabled) return;
     if (source?.uri) {
-      const _primary = storage.getString(`${source.uri}-primary`);
-      const _text = storage.getString(`${source.uri}-text`);
+      const _primary = storage.getString(imageColorKey(source.uri, "primary"));
+      const _text = storage.getString(imageColorKey(source.uri, "text"));
 
       if (_primary && _text) {
         setColors({
@@ -141,8 +142,8 @@ export const useImageColorsReturn = ({
 
           // Cache the colors in storage
           if (source.uri && primary) {
-            storage.set(`${source.uri}-primary`, primary);
-            storage.set(`${source.uri}-text`, text);
+            storage.set(imageColorKey(source.uri, "primary"), primary);
+            storage.set(imageColorKey(source.uri, "text"), text);
           }
         })
         .catch((error: any) => {
