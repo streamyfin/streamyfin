@@ -67,8 +67,8 @@ base and a clean tree.
   uncommitted work is excluded. Never hard-abort on a dirty tree.
 - The report names the revisions it reviewed and which of those states it covered. Local
   checks run on the committed revision the review ends at (the right-hand commit of the
-  range, not the checkout's `HEAD`); list everything else, reviewed uncommitted changes
-  included, under Verification gaps as unchecked.
+  range, not the checkout's `HEAD`; `HEAD` when the review has no range); list everything
+  else, reviewed uncommitted changes included, under Verification gaps as unchecked.
 - Inspect directly in a clean linked worktree when read-only; local checks follow
   [Checks](#checks).
 
@@ -96,7 +96,7 @@ connector, and record evidence you could not read under Verification gaps.
 
    Those two endpoints are pinned to `headRefOid`, so their results cover the reviewed
    head. Prefer them to `gh pr checks`, which reads the PR's current head and prints no
-   SHA. Report CI as unknown when a result cannot be tied to `headRefOid`. When you do
+   SHA. Report CI as unknown when a result cannot be tied to this PR's `headRefOid`. When you do
    run `gh pr checks`, exit `8` means pending and exit `1` covers both failed checks and
    failed calls: count it as a failure only when the output lists a failed check. To know whether a CI job tested `headRefOid` or the
    PR merge commit, check the workflow file's `actions/checkout` `ref:`
