@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -140,6 +142,12 @@ private val TextTertiary = Color.White.copy(alpha = 0.75f)
 private val HairlineColor = Color.White.copy(alpha = 0.15f)
 
 private const val PREFETCH_RADIUS = 2
+
+/**
+ * Fraction of a page width a drag must cover to advance on release. Compose
+ * defaults to `0.5f`, which snaps relaxed thumb drags back to the current card.
+ */
+private const val HERO_SNAP_POSITIONAL_THRESHOLD = 0.28f
 
 // MARK: - Root
 
@@ -267,6 +275,13 @@ private fun HeroPager(
         contentPadding = PaddingValues(horizontal = HeroLayout.PageMargin),
         pageSpacing = HeroLayout.CardSpacing,
         beyondViewportPageCount = 1,
+        // Cap each flick to one card to match iOS `limitBehavior: .always`,
+        // with a lower positional threshold so relaxed drags advance cleanly.
+        flingBehavior = PagerDefaults.flingBehavior(
+          state = pagerState,
+          pagerSnapDistance = PagerSnapDistance.atMost(1),
+          snapPositionalThreshold = HERO_SNAP_POSITIONAL_THRESHOLD
+        ),
         key = { page -> page }
       ) { page ->
         val item = items[Math.floorMod(page, count)]
