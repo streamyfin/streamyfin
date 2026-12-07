@@ -178,4 +178,33 @@ describe("HomeHeroCarousel", () => {
       });
     }
   });
+
+  it("requests a backdrop wide enough for a low-density tablet", async () => {
+    const initialWindow = Dimensions.get("window");
+    stubServer({
+      resume: makeItems(1, "Movie", "Movie").map((item) => ({
+        ...item,
+        BackdropImageTags: ["backdrop"],
+      })),
+      nextUp: [],
+      latestMovies: [],
+    });
+
+    try {
+      Dimensions.set({ window: { ...initialWindow, width: 1280, scale: 1 } });
+
+      await render(<HomeHeroCarousel />, { wrapper: QueryWrapper });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("hero-carousel").props.items.length).toBe(1),
+      );
+
+      const [{ backdropUrl }] = screen.getByTestId("hero-carousel").props.items;
+      expect(new URL(backdropUrl).searchParams.get("fillWidth")).toBe("2000");
+    } finally {
+      await act(async () => {
+        Dimensions.set({ window: initialWindow });
+      });
+    }
+  });
 });

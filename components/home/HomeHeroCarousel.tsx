@@ -10,6 +10,7 @@ import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useWindowDimensions } from "react-native";
+import { MAX_IMAGE_SIDE_PX } from "@/constants/Images";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useHeadersForUrl } from "@/hooks/useHeadersForUrl";
@@ -29,6 +30,7 @@ import {
 } from "@/utils/atoms/settings";
 import { heroCardMaxFontScale } from "@/utils/heroCardFontScale";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
 import { runtimeTicksToMinutes } from "@/utils/time";
 import { getItemNavigation } from "../common/TouchableItemRouter";
 
@@ -37,13 +39,6 @@ const DOTS_AREA = 24;
 
 /** Tallest hero card layout height, in points. */
 const HERO_MAX_CARD_HEIGHT = 440;
-
-/**
- * Fixed backdrop request width, in layout points. Covers unfolded foldables
- * and tablets while `MAX_IMAGE_SIDE_PX` caps 3x phones, keeping `backdropUrl`
- * identical across window resizes so HTTP and native caches stay warm.
- */
-const HERO_BACKDROP_REQUEST_WIDTH = 960;
 
 /**
  * Card geometry for the current window width. Derived per render rather than
@@ -232,9 +227,12 @@ const buildSubtitle = (item: BaseItemDto): string | null => {
 };
 
 const buildBackdropUrl = (api: Api, item: BaseItemDto): string | null => {
+  // Independent of the window width, so `backdropUrl` stays identical across
+  // resizes and the HTTP and native caches stay warm.
   const size = {
-    width: HERO_BACKDROP_REQUEST_WIDTH,
-    height: HERO_MAX_CARD_HEIGHT,
+    width: MAX_IMAGE_SIDE_PX,
+    height: toImagePixels(HERO_MAX_CARD_HEIGHT),
+    pixels: true,
   };
   // Episodes/seasons: prefer the series backdrop over the episode still.
   if (

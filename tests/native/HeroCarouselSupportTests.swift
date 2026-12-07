@@ -12,6 +12,7 @@ enum HeroCarouselSupportTests {
     testHeroImageCacheKey()
     testHeroSlideWindow()
     testStableHeroRealSlideID()
+    testOrientedHeroImageSize()
     testReconcileLegacyHeroSelection()
     print("HeroCarouselSupport tests passed")
   }
@@ -191,12 +192,8 @@ enum HeroCarouselSupportTests {
 
   static func testStableHeroRealSlideID() {
     expect(
-      stableHeroRealSlideID(itemID: "item-1", occurrence: 0) == "real-item-1",
-      "the first real slide keeps the stable item id"
-    )
-    expect(
-      stableHeroRealSlideID(itemID: "item-1", occurrence: 1) == "real-item-1-occurrence-1",
-      "a duplicate item id gets a disambiguated slide id"
+      stableHeroRealSlideID(itemID: "item-1", occurrence: 0) == "real-0-item-1",
+      "a unique item's slide id does not depend on its position"
     )
     expect(
       stableHeroRealSlideID(itemID: "item-1", occurrence: 1)
@@ -204,10 +201,27 @@ enum HeroCarouselSupportTests {
       "two duplicate occurrences do not share an id"
     )
     expect(
-      stableHeroRealSlideID(itemID: "item-1", occurrence: 0)
-        != stableHeroRealSlideID(itemID: "item-1", occurrence: 1),
-      "a duplicate never collides with the first occurrence"
+      stableHeroRealSlideID(itemID: "a", occurrence: 1)
+        != stableHeroRealSlideID(itemID: "a-occurrence-1", occurrence: 0),
+      "an item id cannot spell another item's occurrence"
     )
+  }
+
+  static func testOrientedHeroImageSize() {
+    for orientation in 1...4 {
+      expect(
+        orientedHeroImageSize(width: 1920, height: 1080, exifOrientation: orientation)
+          == (1920, 1080),
+        "orientation \(orientation) keeps the encoded size"
+      )
+    }
+    for orientation in 5...8 {
+      expect(
+        orientedHeroImageSize(width: 1920, height: 1080, exifOrientation: orientation)
+          == (1080, 1920),
+        "orientation \(orientation) turns the image by 90 degrees"
+      )
+    }
   }
 
   static func testReconcileLegacyHeroSelection() {

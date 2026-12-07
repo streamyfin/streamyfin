@@ -762,6 +762,7 @@ private struct HeroLogoView: View {
 
   @State private var image: UIImage?
   @State private var loadedItemId: String?
+  @State private var loadedSource: String?
 
   init(
     itemId: String,
@@ -783,6 +784,11 @@ private struct HeroLogoView: View {
       : nil
     _image = State(initialValue: initial)
     _loadedItemId = State(initialValue: initial != nil ? itemId : nil)
+    _loadedSource = State(
+      initialValue: initial != nil
+        ? urlString.map { heroImageCacheKey(url: $0, headers: headers, target: nil) }
+        : nil
+    )
   }
 
   private var taskID: HeroImageTaskID {
@@ -826,13 +832,23 @@ private struct HeroLogoView: View {
         image = nil
         loadedItemId = nil
       }
+      let source = heroImageCacheKey(url: urlString, headers: headers, target: nil)
       if let hit = HeroImageLoader.shared.cached(urlString, headers: headers) {
         image = hit
         loadedItemId = itemId
+        loadedSource = source
         return
       }
       let loaded = await HeroImageLoader.shared.load(urlString, headers: headers)
-      guard !Task.isCancelled, let loaded else { return }
+      guard !Task.isCancelled else { return }
+      guard let loaded else {
+        // Superseded artwork must not outlive a failed replacement.
+        if loadedSource != source {
+          image = nil
+          loadedItemId = nil
+        }
+        return
+      }
       if image == nil {
         withAnimation(.easeIn(duration: 0.25)) {
           image = loaded
@@ -841,6 +857,7 @@ private struct HeroLogoView: View {
         image = loaded
       }
       loadedItemId = itemId
+      loadedSource = source
     }
   }
 }
@@ -975,6 +992,10 @@ final class HeroImageLoader: @unchecked Sendable {
     target: HeroImageTarget?,
     key: String
   ) async -> UIImage? {
+    // A load can finish between the caller's cache miss and this task's start.
+    if let hit = cache.object(forKey: key as NSString) {
+      return hit
+    }
     var request = URLRequest(url: url)
     for (key, value) in headers {
       request.setValue(value, forHTTPHeaderField: key)
@@ -1071,7 +1092,11 @@ final class HeroImageLoader: @unchecked Sendable {
     else {
       return nil
     }
-    return (width, height)
+    return orientedHeroImageSize(
+      width: width,
+      height: height,
+      exifOrientation: properties[kCGImagePropertyOrientation as String] as? Int ?? 1
+    )
   }
 
   private func decodeImage(data: Data) async -> UIImage? {
@@ -1101,6 +1126,7 @@ private struct RemoteHeroImage: View {
 
   @State private var image: UIImage?
   @State private var loadedItemId: String?
+  @State private var loadedSource: String?
 
   init(
     itemId: String,
@@ -1122,6 +1148,11 @@ private struct RemoteHeroImage: View {
       : nil
     _image = State(initialValue: initial)
     _loadedItemId = State(initialValue: initial != nil ? itemId : nil)
+    _loadedSource = State(
+      initialValue: initial != nil
+        ? urlString.map { heroImageCacheKey(url: $0, headers: headers, target: nil) }
+        : nil
+    )
   }
 
   private var taskID: HeroImageTaskID {
@@ -1163,16 +1194,26 @@ private struct RemoteHeroImage: View {
         image = nil
         loadedItemId = nil
       }
+      let source = heroImageCacheKey(url: urlString, headers: headers, target: nil)
       if let hit = HeroImageLoader.shared.cached(
         urlString, headers: headers, target: target)
       {
         image = hit
         loadedItemId = itemId
+        loadedSource = source
         return
       }
       let loaded = await HeroImageLoader.shared.load(
         urlString, headers: headers, target: target)
-      guard !Task.isCancelled, let loaded else { return }
+      guard !Task.isCancelled else { return }
+      guard let loaded else {
+        // Superseded artwork must not outlive a failed replacement.
+        if loadedSource != source {
+          image = nil
+          loadedItemId = nil
+        }
+        return
+      }
       if image == nil {
         withAnimation(.easeIn(duration: 0.25)) {
           image = loaded
@@ -1181,6 +1222,7 @@ private struct RemoteHeroImage: View {
         image = loaded
       }
       loadedItemId = itemId
+      loadedSource = source
     }
   }
 }

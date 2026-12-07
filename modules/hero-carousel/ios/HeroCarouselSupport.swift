@@ -44,6 +44,16 @@ struct HeroBackdropCrop: Equatable {
   let thumbnailMaxPixelSize: Int
 }
 
+/// EXIF orientations 5–8 turn the image by 90°, so it displays with its encoded
+/// width and height swapped.
+func orientedHeroImageSize(
+  width: Int,
+  height: Int,
+  exifOrientation: Int
+) -> (width: Int, height: Int) {
+  (5...8).contains(exifOrientation) ? (height, width) : (width, height)
+}
+
 func computeHeroBackdropCrop(
   sourceWidth: Int,
   sourceHeight: Int,
@@ -152,8 +162,8 @@ func isHeroSlideInWindow(
 }
 
 func stableHeroRealSlideID(itemID: String, occurrence: Int) -> String {
-  guard occurrence > 0 else { return "real-\(itemID)" }
-  return "real-\(itemID)-occurrence-\(occurrence)"
+  // The occurrence goes first: no item id can then spell another slide's id.
+  "real-\(occurrence)-\(itemID)"
 }
 
 func reconcileLegacyHeroSelection(

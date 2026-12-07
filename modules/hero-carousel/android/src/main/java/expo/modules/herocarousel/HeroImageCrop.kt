@@ -18,6 +18,17 @@ internal data class HeroImageTarget(
   val heightPx: Int
 )
 
+private const val TARGET_STEP_PX = 64
+
+/**
+ * Rounds a viewport up to the next step, as iOS does. Targets are cache keys, so
+ * an exact size would reload every backdrop for each pixel of a window resize.
+ */
+internal fun quantizedHeroImageTarget(widthPx: Int, heightPx: Int): HeroImageTarget =
+  HeroImageTarget(widthPx = roundUpToStep(widthPx), heightPx = roundUpToStep(heightPx))
+
+private fun roundUpToStep(px: Int): Int = (px + TARGET_STEP_PX - 1) / TARGET_STEP_PX * TARGET_STEP_PX
+
 internal data class HeroImageCrop(
   /** Original-encoded-pixel crop, used by `BitmapRegionDecoder`. */
   val sourceCrop: HeroCropBounds,

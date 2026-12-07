@@ -77,6 +77,12 @@ class HeroImageCropTest {
   }
 
   @Test
+  fun nearbyViewportSizesShareOneDecodeTarget() {
+    assertEquals(HeroImageTarget(1344, 896), quantizedHeroImageTarget(1281, 833))
+    assertEquals(HeroImageTarget(1344, 896), quantizedHeroImageTarget(1344, 896))
+  }
+
+  @Test
   fun invalidDimensionsHaveNoCrop() {
     assertNull(computeHeroImageCrop(0, 1080, 1080, 1014))
     assertNull(computeHeroImageCrop(1920, 0, 1080, 1014))

@@ -261,7 +261,7 @@ private fun HeroPager(
     val dotsHeight = if (count > 1) HeroLayout.DotsArea else 0.dp
     val cardHeight = (maxHeight - dotsHeight).coerceAtLeast(1.dp)
     val density = LocalDensity.current
-    val backdropTarget = HeroImageTarget(
+    val backdropTarget = quantizedHeroImageTarget(
       widthPx = with(density) { (cardWidth + HeroLayout.Parallax * 2).roundToPx() },
       heightPx = with(density) { cardHeight.roundToPx() }
     )
@@ -979,6 +979,8 @@ private fun rememberHeroBackdrop(
   val normalizedUrl = url?.takeIf { it.isNotEmpty() }
   val cached = normalizedUrl?.let { HeroImageLoader.cachedBackdrop(it, target) }
   var retained by remember(itemId) { mutableStateOf(cached) }
+  val source = normalizedUrl to headers
+  var retainedSource by remember(itemId) { mutableStateOf(source) }
   LaunchedEffect(itemId, normalizedUrl, headers, target) {
     if (normalizedUrl == null) {
       retained = null
@@ -986,6 +988,10 @@ private fun rememberHeroBackdrop(
       val loaded = cached ?: HeroImageLoader.loadBackdrop(normalizedUrl, headers, target)
       if (loaded != null) {
         retained = loaded
+        retainedSource = source
+      } else if (retainedSource != source) {
+        // Superseded artwork must not outlive a failed replacement.
+        retained = null
       }
     }
   }
@@ -1006,6 +1012,8 @@ private fun rememberHeroImage(
   val normalizedUrl = url?.takeIf { it.isNotEmpty() }
   val cached = normalizedUrl?.let(HeroImageLoader::cached)
   var retained by remember(itemId) { mutableStateOf(cached) }
+  val source = normalizedUrl to headers
+  var retainedSource by remember(itemId) { mutableStateOf(source) }
   LaunchedEffect(itemId, normalizedUrl, headers) {
     if (normalizedUrl == null) {
       retained = null
@@ -1013,6 +1021,9 @@ private fun rememberHeroImage(
       val loaded = cached ?: HeroImageLoader.load(normalizedUrl, headers)
       if (loaded != null) {
         retained = loaded
+        retainedSource = source
+      } else if (retainedSource != source) {
+        retained = null
       }
     }
   }
