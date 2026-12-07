@@ -14,7 +14,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `scripts/settings-manifest.ts` | Builds the manifest; `bun run settings:manifest` writes it |
 | `utils/settings/rowModel.ts`, `hooks/useSettingRow.ts` | One row's state (value, lock, why it is greyed, whether it opens) and its write, for the phone and the TV |
 | `components/settings/rows/` | The phone's rows, one per kind of control, and a group's header and footer |
-| `components/settings/SettingsPage.tsx` | A phone page drawn from the layout |
+| `components/settings/SettingsPage.tsx` | A phone page drawn from the layout, with the Jellyfin profile writer when one of its rows writes to the profile |
+| `components/settings/sources.ts` | The choices a page builds at run time, for the selects that name a source |
+| `components/settings/VideoAudioPages.tsx` | The pages of Video and audio, and the video player's: what each hands its page |
 
 ## Adding a setting
 
@@ -37,8 +39,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 6. **The plugin.** See the order below.
 
 A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far that is the segment skip page. Until every screen is drawn that way, a setting on
-another page also needs its row on the settings screens of the platforms it shows on.
+far those are the pages of Video and audio and the video player page. Until every screen
+is drawn that way, a setting on another page also needs its row on the settings screens
+of the platforms it shows on.
 
 ## What fails when a step is missing
 

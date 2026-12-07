@@ -52,6 +52,8 @@ export interface RowState<K extends SettingKey> {
   readonly control: SettingControl<NonNullable<SettingValue<K>>>;
   /** As stored, even outside today's choices or bounds: nothing rewrites it. */
   readonly value: Settings[K];
+  /** What the app applies, which the row shows: the value, or what an unset videoPlayer resolves to. */
+  readonly appliedValue: Settings[K];
   readonly visible: boolean;
   readonly locked: boolean;
   /** Locked, or waiting on another setting. */
@@ -88,6 +90,22 @@ const WAITS_ON: Partial<Record<SettingKey, string>> = {
  */
 const LOCKED_WITH: Partial<Record<SettingKey, SettingKey>> = {
   defaultAudioLanguage: "playDefaultAudioTrack",
+};
+
+/**
+ * A key the app resolves itself when unset, or set outside what the platform
+ * offers: videoPlayer follows the platform's player (getActiveVideoPlayer), and
+ * its row names the one that plays, as the old picker did.
+ */
+const APPLIED: Partial<Record<SettingKey, (context: RowContext) => unknown>> = {
+  videoPlayer: (context) =>
+    context.platform === "androidtv"
+      ? context.engine === "exoplayer"
+        ? 1
+        : 0
+      : context.player === "native"
+        ? 2
+        : 0,
 };
 
 const NEEDS_TVOS: Partial<Record<number, string>> = {
@@ -197,6 +215,7 @@ export const resolveRow = <K extends SettingKey>(
 
   const value = context.settings[key];
   const referenceValue = referenceFor(key, entry, context);
+  const applied = APPLIED[key];
 
   return {
     key,
@@ -204,6 +223,7 @@ export const resolveRow = <K extends SettingKey>(
     descriptionKey: variant?.descriptionKey ?? entry.descriptionKey,
     control: variant?.control ?? entry.control,
     value,
+    appliedValue: applied ? (applied(context) as Settings[K]) : value,
     visible,
     locked,
     disabled: locked || waiting,

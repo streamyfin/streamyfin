@@ -59,17 +59,6 @@ export const PluginSettings = () => {
         />
       </ListItem>
       <ListItem
-        title={t("home.settings.plugins.opensubtitles_enabled")}
-        subtitle={t("home.settings.plugins.opensubtitles_enabled_hint")}
-      >
-        <SettingSwitch
-          value={settings.openSubtitlesEnabled}
-          onValueChange={(value) =>
-            updateSettings({ openSubtitlesEnabled: value })
-          }
-        />
-      </ListItem>
-      <ListItem
         title={t("home.settings.plugins.crash_reports")}
         subtitle={t("home.settings.plugins.crash_reports_hint")}
         disabledByAdmin={sentryLocked}

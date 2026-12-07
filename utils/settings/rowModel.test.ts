@@ -441,6 +441,43 @@ describe("the player section", () => {
     expect(offeredValues).toEqual(values);
   });
 
+  // Unset on purpose, videoPlayer follows the platform's player: the row
+  // shows the one that plays, as the old picker did, and stores nothing.
+  it.each<[string, Scene, unknown, unknown]>([
+    ["an iPhone that never chose", { player: "native" }, undefined, 2],
+    ["an Android phone that never chose", { player: "classic" }, undefined, 0],
+    [
+      "an Android TV that never chose",
+      { platform: "androidtv", engine: "mpv" },
+      undefined,
+      0,
+    ],
+    [
+      "an Android TV on ExoPlayer",
+      {
+        platform: "androidtv",
+        engine: "exoplayer",
+        stored: { videoPlayer: 1 },
+      },
+      1,
+      1,
+    ],
+  ])(
+    "shows the video player that plays on %s",
+    (_label, scene, value, applied) => {
+      const row = rowOf("videoPlayer", scene);
+
+      expect(row.value).toBe(value);
+      expect(row.appliedValue).toBe(applied);
+    },
+  );
+
+  it("shows any other row's value as the one that applies", () => {
+    const row = rowOf("forwardSkipTime", { stored: { forwardSkipTime: 15 } });
+
+    expect(row.appliedValue).toBe(15);
+  });
+
   it("hides a row where its platform does not show it", () => {
     expect(rowOf("forwardSkipTime", { platform: "tvos" }).visible).toBe(false);
     expect(rowOf("forwardSkipTime", { platform: "ios" }).visible).toBe(true);
