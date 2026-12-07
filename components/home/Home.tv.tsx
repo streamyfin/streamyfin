@@ -99,7 +99,9 @@ const heroDuplicateSource = (
     return undefined;
   }
   if (section.nextUp) {
-    return section.nextUp.enableRewatching ? undefined : "nextUp";
+    return section.nextUp.enableRewatching || section.nextUp.enableResumable
+      ? undefined
+      : "nextUp";
   }
   if (section.latest) {
     return undefined;
@@ -108,13 +110,18 @@ const heroDuplicateSource = (
   if (endpoint?.includes("/shows/nextup")) {
     const query = section.custom?.query;
     const queryEnables =
-      query?.enableRewatching === true || query?.enableRewatching === "true";
+      query?.enableRewatching === true ||
+      query?.enableRewatching === "true" ||
+      query?.enableResumable === true ||
+      query?.enableResumable === "true";
     const paramStart = endpoint.indexOf("?");
+    const params =
+      paramStart === -1
+        ? null
+        : new URLSearchParams(endpoint.slice(paramStart + 1));
     const urlEnables =
-      paramStart !== -1 &&
-      new URLSearchParams(endpoint.slice(paramStart + 1)).get(
-        "enablerewatching",
-      ) === "true";
+      params?.get("enablerewatching") === "true" ||
+      params?.get("enableresumable") === "true";
     return queryEnables || urlEnables ? undefined : "nextUp";
   }
   if (endpoint?.includes("/useritems/resume")) {

@@ -744,16 +744,20 @@ describe("Home.tv behaviours", () => {
     expect(screen.queryByText("Custom Resumable Unfiltered")).toBeNull();
   });
 
-  test("keeps a custom rewatching Next Up section visible when the hero is shown", async () => {
+  test("keeps custom rewatching or resumable Next Up sections visible when the hero is shown", async () => {
     withSettings({
       showHeroCarousel: true,
       home: {
         sections: [
+          { title: "Custom Next Up", nextUp: { limit: 10 } },
           {
             title: "Custom Rewatching Next Up",
             nextUp: { limit: 10, enableRewatching: true },
           },
-          { title: "Custom Next Up", nextUp: { limit: 10 } },
+          {
+            title: "Custom Resumable Next Up",
+            nextUp: { limit: 10, enableResumable: true },
+          },
         ],
       },
     });
@@ -764,6 +768,7 @@ describe("Home.tv behaviours", () => {
       expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
     );
     expect(await screen.findByText("Custom Rewatching Next Up")).toBeTruthy();
+    expect(await screen.findByText("Custom Resumable Next Up")).toBeTruthy();
     expect(screen.queryByText("Custom Next Up")).toBeNull();
   });
 
@@ -815,6 +820,40 @@ describe("Home.tv behaviours", () => {
     expect(await screen.findByText("Rewatching Endpoint Query")).toBeTruthy();
     expect(screen.queryByText("Next Up Endpoint")).toBeNull();
   });
+
+  test.each([true, "true"])(
+    "keeps resumable custom Next Up endpoints visible when the query value is %p",
+    async (enableResumable) => {
+      withSettings({
+        showHeroCarousel: true,
+        home: {
+          sections: [
+            {
+              title: "Next Up Endpoint",
+              custom: { endpoint: "/Shows/NextUp" },
+            },
+            {
+              title: "Resumable Endpoint Param",
+              custom: { endpoint: "/Shows/NextUp?enableResumable=true" },
+            },
+            {
+              title: "Resumable Endpoint Query",
+              custom: {
+                endpoint: "/Shows/NextUp",
+                query: { enableResumable },
+              },
+            },
+          ],
+        },
+      });
+
+      await render(<Home />, { wrapper: Wrapper });
+
+      expect(await screen.findByText("Resumable Endpoint Param")).toBeTruthy();
+      expect(await screen.findByText("Resumable Endpoint Query")).toBeTruthy();
+      expect(screen.queryByText("Next Up Endpoint")).toBeNull();
+    },
+  );
 
   test("initial focus (hasTVPreferredFocus) is given to the first poster when hero is hidden", async () => {
     withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
