@@ -149,6 +149,8 @@ private val TextSecondary = Color.White.copy(alpha = 0.9f)
 private val TextTertiary = Color.White.copy(alpha = 0.75f)
 private val HairlineColor = Color.White.copy(alpha = 0.15f)
 
+private const val PREFETCH_RADIUS = 2
+
 // MARK: - Root
 
 @Composable
@@ -240,48 +242,71 @@ private fun HeroPager(
   val scope = rememberCoroutineScope()
   var scrollJob by remember { mutableStateOf<Job?>(null) }
 
-  Column(Modifier.fillMaxSize()) {
-    HorizontalPager(
-      state = pagerState,
-      modifier = Modifier
-        .fillMaxWidth()
-        .weight(1f),
-      // Insets the pages so the snapped card sits centered with a neighbor
-      // sliver on each side, matching iOS `contentMargins`.
-      contentPadding = PaddingValues(horizontal = HeroLayout.PageMargin),
-      pageSpacing = HeroLayout.CardSpacing,
-      beyondViewportPageCount = 1,
-      key = { page -> page }
-    ) { page ->
-      val item = items[Math.floorMod(page, count)]
-      BoxWithConstraints(Modifier.fillMaxSize()) {
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val cardWidth = (maxWidth - HeroLayout.PageMargin * 2).coerceAtLeast(1.dp)
+    val dotsHeight = if (count > 1) HeroLayout.DotsArea else 0.dp
+    val cardHeight = (maxHeight - dotsHeight).coerceAtLeast(1.dp)
+    val density = LocalDensity.current
+    val backdropTarget = HeroImageTarget(
+      widthPx = with(density) { (cardWidth + HeroLayout.Parallax * 2).roundToPx() },
+      heightPx = with(density) { cardHeight.roundToPx() }
+    )
+    val activeIndex = Math.floorMod(pagerState.currentPage, count)
+
+    LaunchedEffect(activeIndex, items, headers, backdropTarget) {
+      for (offset in -PREFETCH_RADIUS..PREFETCH_RADIUS) {
+        val prefetchItem = items[Math.floorMod(activeIndex + offset, count)]
+        HeroImageLoader.prefetch(
+          prefetchItem.backdropUrl,
+          headers,
+          target = backdropTarget
+        )
+        HeroImageLoader.prefetch(prefetchItem.posterUrl, headers)
+        HeroImageLoader.prefetch(prefetchItem.logoUrl, headers)
+      }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+      HorizontalPager(
+        state = pagerState,
+        modifier = Modifier
+          .fillMaxWidth()
+          .weight(1f),
+        // Insets the pages so the snapped card sits centered with a neighbor
+        // sliver on each side, matching iOS `contentMargins`.
+        contentPadding = PaddingValues(horizontal = HeroLayout.PageMargin),
+        pageSpacing = HeroLayout.CardSpacing,
+        beyondViewportPageCount = 1,
+        key = { page -> page }
+      ) { page ->
+        val item = items[Math.floorMod(page, count)]
         HeroCard(
           item = item,
           headers = headers,
-          cardWidth = maxWidth,
-          cardHeight = maxHeight,
+          cardWidth = cardWidth,
+          cardHeight = cardHeight,
+          backdropTarget = backdropTarget,
           // A lambda, not a value: read inside the draw phase so a swipe
           // re-runs the layer instead of recomposing three cards per frame.
           pageOffset = { pagerState.offsetForPage(page) },
           onPress = { onItemPress(item.id) }
         )
       }
-    }
 
-    if (count > 1) {
-      val activeIndex = Math.floorMod(pagerState.currentPage, count)
-      HeroPageDots(
-        count = count,
-        activeIndex = activeIndex,
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(HeroLayout.DotsArea)
-      ) { index ->
-        // Scrubbing fires selections faster than a page animation settles;
-        // the previous fly-through is dropped rather than queued.
-        scrollJob?.cancel()
-        scrollJob = scope.launch {
-          pagerState.animateScrollToPage(nearestPage(pagerState.currentPage, index, count))
+      if (count > 1) {
+        HeroPageDots(
+          count = count,
+          activeIndex = activeIndex,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(HeroLayout.DotsArea)
+        ) { index ->
+          // Scrubbing fires selections faster than a page animation settles;
+          // the previous fly-through is dropped rather than queued.
+          scrollJob?.cancel()
+          scrollJob = scope.launch {
+            pagerState.animateScrollToPage(nearestPage(pagerState.currentPage, index, count))
+          }
         }
       }
     }
@@ -315,6 +340,7 @@ private fun HeroCard(
   headers: Map<String, String>,
   cardWidth: Dp,
   cardHeight: Dp,
+  backdropTarget: HeroImageTarget?,
   pageOffset: () -> Float,
   onPress: () -> Unit
 ) {
@@ -327,7 +353,11 @@ private fun HeroCard(
     label = "heroCardPress"
   )
   val parallaxPx = with(LocalDensity.current) { HeroLayout.Parallax.toPx() }
-  val backdrop = rememberHeroImage(item.backdropUrl, headers)
+  val backdrop = rememberHeroImage(
+    item.backdropUrl,
+    headers,
+    target = backdropTarget
+  )
 
   Box(
     Modifier
@@ -886,13 +916,17 @@ private fun HeroSkeleton() {
  * pages back into view doesn't fade in again.
  */
 @Composable
-private fun rememberHeroImage(url: String?, headers: Map<String, String>): ImageBitmap? {
-  var bitmap by remember(url) {
-    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let(HeroImageLoader::cached))
+private fun rememberHeroImage(
+  url: String?,
+  headers: Map<String, String>,
+  target: HeroImageTarget? = null
+): ImageBitmap? {
+  var bitmap by remember(url, target) {
+    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let { HeroImageLoader.cached(it, target) })
   }
-  LaunchedEffect(url, headers) {
+  LaunchedEffect(url, headers, target) {
     if (bitmap == null && !url.isNullOrEmpty()) {
-      bitmap = HeroImageLoader.load(url, headers)
+      bitmap = HeroImageLoader.load(url, headers, target)
     }
   }
   return rememberImageBitmap(bitmap)
