@@ -802,3 +802,58 @@ describe("linting.yml", () => {
     ).toEqual([]);
   });
 });
+
+const workflowFiles = readdirSync(join(root, ".github/workflows")).filter(
+  (name) => /\.ya?ml$/.test(name),
+);
+
+describe("every workflow", () => {
+  // GitHub blocks pull_request_target by default on public repositories since
+  // 2026-12-02. A blocked run ends in startup_failure before any job starts,
+  // so the workflow looks wired and does nothing: the merge conflict labeler
+  // lost its pull request trigger that way.
+  test("starts on no event GitHub blocks by default", () => {
+    expect(
+      workflowFiles.filter((name) =>
+        /\bpull_request_target\b/.test(withoutComments(readWorkflow(name))),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("conflict.yml", () => {
+  /** Whether a push to any pull request starts the workflow. */
+  const runsOnEveryPush = (workflow: string) => {
+    const trigger = workflow.match(
+      /^ {2}pull_request:\s*\n((?: {4}.*\n)*)/m,
+    )?.[1];
+    const types = trigger?.match(/^ {4}types:\s*\[(.+)\]/m)?.[1];
+    return (
+      trigger !== undefined &&
+      !/^ {4}paths(-ignore)?:/m.test(trigger) &&
+      // Without a list, the default types include synchronize.
+      (types === undefined ||
+        types.split(",").some((type) => type.trim() === "synchronize"))
+    );
+  };
+
+  // workflow_run names the workflow it follows by its display name, and a name
+  // no workflow answers to never fires: no error, no run. The label is only
+  // refreshed after a push if that workflow runs on every one of them.
+  test("follows a workflow that runs on every push to a pull request", () => {
+    const followed = (
+      withoutComments(readWorkflow("conflict.yml")).match(
+        /^ {2}workflow_run:\s*\n {4}workflows:\s*\[(.+)\]\s*$/m,
+      )?.[1] ?? ""
+    )
+      .split(",")
+      .map((name) => name.trim().replace(/^(["'])(.*)\1$/, "$2"))
+      .filter(Boolean);
+    const onEveryPush = workflowFiles
+      .map((file) => withoutComments(readWorkflow(file)))
+      .filter(runsOnEveryPush)
+      .map((text) => text.match(/^name:\s*(.+?)\s*$/m)?.[1]);
+    expect(followed).not.toEqual([]);
+    expect(followed.filter((name) => !onEveryPush.includes(name))).toEqual([]);
+  });
+});
