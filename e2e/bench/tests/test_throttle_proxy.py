@@ -51,6 +51,51 @@ class UpstreamHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
 
+        if self.path == "/NoContent204":
+            self.send_response(204)
+            self.end_headers()
+            return
+
+        if self.path == "/NotModified304WithLength":
+            self.send_response(304)
+            self.send_header("ETag", '"abc"')
+            self.send_header("Content-Length", "4096")
+            self.end_headers()
+            return
+
+        if self.path == "/NotModified304NoLength":
+            self.send_response(304)
+            self.send_header("ETag", '"def"')
+            self.end_headers()
+            return
+
+        if self.path == "/HeadNoLength":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            return
+
+        if self.path == "/Items/item-1/Images/Chunked":
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            chunk1 = b"A" * 1024
+            self.wfile.write(f"{len(chunk1):x}\r\n".encode("ascii") + chunk1 + b"\r\n")
+            self.wfile.flush()
+            gate = getattr(self.server, "chunk_gate", None)
+            if gate is not None:
+                gate.wait(timeout=5)
+            chunk2 = b"B" * 1024
+            self.wfile.write(
+                f"{len(chunk2):x}\r\n".encode("ascii") + chunk2 + b"\r\n0\r\n\r\n"
+            )
+            self.wfile.flush()
+            sent_event = getattr(self.server, "second_chunk_sent", None)
+            if sent_event is not None:
+                sent_event.set()
+            return
+
         close_delimited = self.path == "/NoLength"
         if "/Images/" in self.path:
             payload = b"x" * IMAGE_SIZE
@@ -223,15 +268,13 @@ class ThrottleProxyTests(unittest.TestCase):
         self.assertNotIn("connection", forwarded_headers)
         self.assertNotIn("keep-alive", forwarded_headers)
 
-    def test_a_response_without_length_is_buffered_and_sent_with_one(self):
+    def test_a_response_without_length_is_streamed_chunked(self):
         status, headers, body = self.request("GET", "/NoLength")
 
         self.assertEqual(status, 200)
         self.assertEqual(body, b"close-delimited response")
-        self.assertEqual(
-            header_value(headers, "Content-Length"),
-            str(len(b"close-delimited response")),
-        )
+        self.assertEqual(header_value(headers, "Transfer-Encoding"), "chunked")
+        self.assertIsNone(header_value(headers, "Content-Length"))
 
     def test_stats_group_counts_by_mode_and_category(self):
         self.request("GET", "/System/Info/Public")
@@ -523,6 +566,263 @@ class ThrottleProxyTests(unittest.TestCase):
                 entry["bytes"],
                 (len(b"ping-from-client") + len(b"second-frame")) * 2,
             )
+        finally:
+            ws_proxy.stop()
+            listener.close()
+            upstream_thread.join(timeout=5)
+
+    def test_bare_items_path_is_blocked_in_login_only_and_categorized_as_content(self):
+        self.proxy.set_mode("login-only")
+
+        status, headers, body = self.request("GET", "/Items")
+        self.assertEqual(status, 503)
+        self.assertEqual(header_value(headers, "Content-Type"), "application/json")
+        self.assertIn("blocked", json.loads(body)["error"])
+        self.assertEqual(self.upstream.received, [])
+
+        self.assertTrue(
+            _wait_until(
+                lambda: self.proxy.stats().get("login-only", {}).get("content", 0) >= 1
+            )
+        )
+        stats_status, _stats_headers, stats_body = self.request("GET", "/__stats")
+        self.assertEqual(stats_status, 200)
+        self.assertEqual(
+            json.loads(stats_body)["requests"]["login-only"]["content"],
+            1,
+        )
+
+    def test_bodyless_responses_preserve_rfc9110_content_length_semantics(self):
+        status, headers, body = self.request("GET", "/NoContent204")
+        self.assertEqual(status, 204)
+        self.assertEqual(body, b"")
+        self.assertIsNone(header_value(headers, "Content-Length"))
+
+        status, headers, body = self.request("GET", "/NotModified304WithLength")
+        self.assertEqual(status, 304)
+        self.assertEqual(body, b"")
+        self.assertEqual(header_value(headers, "Content-Length"), "4096")
+
+        status, headers, body = self.request("GET", "/NotModified304NoLength")
+        self.assertEqual(status, 304)
+        self.assertEqual(body, b"")
+        self.assertIsNone(header_value(headers, "Content-Length"))
+
+        status, headers, body = self.request("HEAD", "/HeadNoLength")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"")
+        self.assertIsNone(header_value(headers, "Content-Length"))
+
+    def test_chunked_image_response_streams_progressively(self):
+        self.upstream.chunk_gate = threading.Event()
+        self.upstream.second_chunk_sent = threading.Event()
+        connection = http.client.HTTPConnection(
+            "127.0.0.1",
+            self.proxy.listen_port,
+            timeout=5,
+        )
+        try:
+            connection.request("GET", "/Items/item-1/Images/Chunked")
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.getheader("Transfer-Encoding"), "chunked")
+            self.assertIsNone(response.getheader("Content-Length"))
+
+            received = bytearray()
+            while len(received) < 1024:
+                piece = response.read1(1024 - len(received))
+                self.assertTrue(piece)
+                received.extend(piece)
+
+            self.assertEqual(bytes(received), b"A" * 1024)
+            self.assertFalse(self.upstream.second_chunk_sent.is_set())
+
+            self.upstream.chunk_gate.set()
+            rest = response.read()
+            self.assertEqual(rest, b"B" * 1024)
+            self.assertTrue(self.upstream.second_chunk_sent.wait(timeout=2))
+        finally:
+            self.upstream.chunk_gate.set()
+            connection.close()
+
+    def test_rejected_websocket_upgrade_forwards_complete_response_body(self):
+        error_body = b'{"error":"unauthorized-ws!"}'
+        release_upstream = threading.Event()
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        upstream_port = listener.getsockname()[1]
+
+        def serve_rejected_ws():
+            try:
+                conn, _addr = listener.accept()
+            except OSError:
+                return
+            with conn:
+                conn.settimeout(5)
+                buf = bytearray()
+                while b"\r\n\r\n" not in buf:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        return
+                    buf.extend(chunk)
+                conn.sendall(
+                    (
+                        "HTTP/1.1 401 Unauthorized\r\n"
+                        "Content-Type: application/json\r\n"
+                        f"Content-Length: {len(error_body)}\r\n"
+                        "\r\n"
+                    ).encode("ascii")
+                )
+                time.sleep(0.05)
+                conn.sendall(error_body)
+                release_upstream.wait(timeout=5)
+
+        upstream_thread = threading.Thread(target=serve_rejected_ws, daemon=True)
+        upstream_thread.start()
+
+        ws_log_path = Path(self.tmp.name) / "ws-rejected.jsonl"
+        ws_proxy = ThrottleProxy(
+            ("127.0.0.1", 0),
+            ("127.0.0.1", upstream_port),
+            profile="fast",
+            log_file=ws_log_path,
+        ).start()
+        try:
+            with socket.create_connection(
+                ("127.0.0.1", ws_proxy.listen_port), timeout=5
+            ) as client:
+                client.settimeout(5)
+                client.sendall(
+                    b"GET /socket HTTP/1.1\r\n"
+                    b"Host: 127.0.0.1\r\n"
+                    b"Upgrade: websocket\r\n"
+                    b"Connection: Upgrade\r\n"
+                    b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    b"Sec-WebSocket-Version: 13\r\n"
+                    b"\r\n"
+                )
+                received = bytearray()
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk:
+                        break
+                    received.extend(chunk)
+
+            header_bytes, sep, body_bytes = bytes(received).partition(b"\r\n\r\n")
+            self.assertEqual(sep, b"\r\n\r\n")
+            self.assertIn(b"HTTP/1.1 401 Unauthorized", header_bytes)
+            self.assertEqual(body_bytes, error_body)
+
+            self.assertTrue(
+                _wait_until(
+                    lambda: ws_log_path.exists()
+                    and len(ws_log_path.read_text(encoding="utf-8").splitlines()) >= 1
+                )
+            )
+            entry = json.loads(ws_log_path.read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual(entry["status"], 401)
+            self.assertEqual(entry["bytes"], len(error_body))
+        finally:
+            release_upstream.set()
+            ws_proxy.stop()
+            listener.close()
+            upstream_thread.join(timeout=5)
+
+    def test_stop_closes_active_websocket_tunnel_promptly(self):
+        upstream_closed = threading.Event()
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        upstream_port = listener.getsockname()[1]
+
+        def serve_open_ws():
+            try:
+                conn, _addr = listener.accept()
+            except OSError:
+                return
+            with conn:
+                conn.settimeout(5)
+                buf = bytearray()
+                while b"\r\n\r\n" not in buf:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        return
+                    buf.extend(chunk)
+                conn.sendall(
+                    b"HTTP/1.1 101 Switching Protocols\r\n"
+                    b"Upgrade: websocket\r\n"
+                    b"Connection: Upgrade\r\n"
+                    b"Sec-WebSocket-Accept: fake-accept\r\n"
+                    b"\r\n"
+                )
+                try:
+                    while True:
+                        data = conn.recv(4096)
+                        if not data:
+                            break
+                        conn.sendall(data)
+                except OSError:
+                    pass
+                finally:
+                    upstream_closed.set()
+
+        upstream_thread = threading.Thread(target=serve_open_ws, daemon=True)
+        upstream_thread.start()
+
+        ws_log_path = Path(self.tmp.name) / "ws-stop.jsonl"
+        ws_proxy = ThrottleProxy(
+            ("127.0.0.1", 0),
+            ("127.0.0.1", upstream_port),
+            profile="fast",
+            log_file=ws_log_path,
+        ).start()
+        try:
+            with socket.create_connection(
+                ("127.0.0.1", ws_proxy.listen_port), timeout=5
+            ) as client:
+                client.settimeout(5)
+                client.sendall(
+                    b"GET /socket HTTP/1.1\r\n"
+                    b"Host: 127.0.0.1\r\n"
+                    b"Upgrade: websocket\r\n"
+                    b"Connection: Upgrade\r\n"
+                    b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    b"Sec-WebSocket-Version: 13\r\n"
+                    b"\r\n"
+                )
+                handshake = bytearray()
+                while b"\r\n\r\n" not in handshake:
+                    chunk = client.recv(4096)
+                    self.assertTrue(chunk)
+                    handshake.extend(chunk)
+                self.assertIn(b"HTTP/1.1 101 Switching Protocols", handshake)
+
+                client.sendall(b"ping")
+                self.assertEqual(client.recv(4), b"ping")
+
+                started = time.monotonic()
+                ws_proxy.stop()
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 2.0)
+
+                client.settimeout(2)
+                try:
+                    tail = client.recv(4096)
+                except OSError:
+                    tail = b""
+                self.assertEqual(tail, b"")
+
+            self.assertTrue(upstream_closed.wait(timeout=2))
+            self.assertTrue(ws_log_path.exists())
+            entries = [
+                json.loads(line)
+                for line in ws_log_path.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0]["status"], 101)
         finally:
             ws_proxy.stop()
             listener.close()
