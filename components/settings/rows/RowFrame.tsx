@@ -67,6 +67,8 @@ interface RowFrameProps
   readonly disabled?: boolean;
   /** An action's colour. */
   readonly titleStyle?: StyleProp<TextStyle>;
+  /** Drawn before the title, an icon of the settings home. */
+  readonly leading?: ReactNode;
 }
 
 /**
@@ -86,26 +88,37 @@ export const RowFrame = ({
   pressTestID,
   disabled,
   titleStyle,
+  leading,
   ...accessibility
 }: RowFrameProps) => {
   const { fontScale } = useWindowDimensions();
   const stacked =
     stackAccessory || fontScale >= SETTINGS_ROW_STACKS_FROM_FONT_SCALE;
 
+  const text = (
+    <View style={stacked && !leading ? styles.textStacked : styles.text}>
+      <RowText style={[styles.title, titleStyle, dimmed && styles.dimmed]}>
+        {title}
+      </RowText>
+      {description ? (
+        <RowText style={[styles.description, dimmed && styles.dimmed]}>
+          {description}
+        </RowText>
+      ) : null}
+      {/* Full strength even on a greyed row: it says why. */}
+      {notice ? <LockNotice {...notice} /> : null}
+    </View>
+  );
   const body = (
     <View style={[styles.row, stacked && styles.stacked]}>
-      <View style={stacked ? styles.textStacked : styles.text}>
-        <RowText style={[styles.title, titleStyle, dimmed && styles.dimmed]}>
-          {title}
-        </RowText>
-        {description ? (
-          <RowText style={[styles.description, dimmed && styles.dimmed]}>
-            {description}
-          </RowText>
-        ) : null}
-        {/* Full strength even on a greyed row: it says why. */}
-        {notice ? <LockNotice {...notice} /> : null}
-      </View>
+      {leading ? (
+        <View style={styles.leadingRow}>
+          {leading}
+          {text}
+        </View>
+      ) : (
+        text
+      )}
       {accessory ? (
         <View
           style={[
@@ -154,6 +167,13 @@ const styles = StyleSheet.create({
   stacked: { flexDirection: "column", alignItems: "stretch", gap: 8 },
   text: { flexShrink: 1, flexGrow: 1 },
   textStacked: { alignSelf: "stretch" },
+  leadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    flexShrink: 1,
+    flexGrow: 1,
+  },
   title: { fontSize: 16 },
   description: { fontSize: 12, marginTop: 2, color: "#9899A1" },
   notice: {

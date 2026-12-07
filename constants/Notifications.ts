@@ -22,7 +22,7 @@ export const AWAITED_TITLE_EVENT = "awaitedTitle";
 export const MY_NOTIFICATIONS_QUERY = "myNotifications";
 
 /** The app's Notifications screen, which Settings and the iOS Settings link open. */
-export const NOTIFICATIONS_SETTINGS_ROUTE = "/settings/notifications/page";
+export const NOTIFICATIONS_SETTINGS_ROUTE = "/settings/notifications";
 
 /**
  * How often the background task that counts the server's sessions for the app

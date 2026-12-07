@@ -222,7 +222,9 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "switch-user": {
     titleKey: "home.settings.switch_user.title",
     kind: "link",
-    platforms: EVERYWHERE,
+    platforms: tvOnly(
+      "A phone switches account from the login screen until the account manager comes",
+    ),
   },
   "quick-connect": {
     titleKey: "home.settings.quick_connect.quick_connect_title",

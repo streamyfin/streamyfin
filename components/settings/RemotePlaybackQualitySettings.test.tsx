@@ -120,7 +120,7 @@ test("a remote quality the admin locked takes no change here", async () => {
     },
   };
   await render(<RemotePlaybackQualitySettings />);
-  expect(screen.getByText("Disabled by admin")).toBeTruthy();
+  expect(screen.getByText("home.settings.disabled_by_admin")).toBeTruthy();
   expect(
     screen.getByLabelText(
       "home.settings.remote_quality.chromecast / 1 Mb/s (selected)",

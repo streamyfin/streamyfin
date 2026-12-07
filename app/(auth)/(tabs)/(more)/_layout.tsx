@@ -10,6 +10,13 @@ import {
 } from "@/components/stacks/NestedTabPageStack";
 import useRouter from "@/hooks/useAppRouter";
 import { useStreamystatsEnabled } from "@/hooks/useWatchlists";
+import { SETTINGS_LAYOUT } from "@/utils/settings/layout";
+
+// Each page of the settings, the account included, titled as the layout names it.
+const SETTINGS_PAGES = [
+  ...SETTINGS_LAYOUT.sections.flatMap((section) => section.pages),
+  SETTINGS_LAYOUT.account,
+];
 
 // The menu sits under every page of this tab, whichever way it was reached: a
 // page pushed from another tab (the intro sheet's Settings button, the link to
@@ -92,170 +99,23 @@ export default function MoreLayout() {
           headerShadowVisible: false,
         }}
       />
+      {SETTINGS_PAGES.map((page) => (
+        <Stack.Screen
+          key={page.id}
+          name={`settings/${page.id}/index`}
+          options={{
+            title: t(page.titleKey),
+            headerShown: !Platform.isTV,
+            headerBlurEffect: "none",
+            headerTransparent: Platform.OS === "ios",
+            headerShadowVisible: false,
+          }}
+        />
+      ))}
       <Stack.Screen
-        name='settings/playback/page'
-        options={{
-          title: t("home.settings.pages.playback"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/gestures/page'
-        options={{
-          title: t("home.settings.pages.gestures"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/quality/page'
-        options={{
-          title: t("home.settings.quality.title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/audio-subtitles/page'
-        options={{
-          title: t("home.settings.audio_subtitles.title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/segment-skip/page'
-        options={{
-          title: t("home.settings.other.segment_skip_settings"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/home/page'
-        options={{
-          title: t("home.settings.pages.home"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/interface/page'
-        options={{
-          title: t("home.settings.pages.interface"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/downloads/page'
-        options={{
-          title: t("home.settings.pages.downloads"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/music/page'
-        options={{
-          title: t("home.settings.music.title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/video-player/page'
-        options={{
-          title: t("home.settings.video_player.title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/integrations/page'
-        options={{
-          title: t("home.settings.pages.integrations"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/storage/page'
-        options={{
-          title: t("home.settings.pages.storage"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/logs/page'
-        options={{
-          title: t("home.settings.pages.logs"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/logs/viewer/page'
+        name='settings/logs/viewer/index'
         options={{
           title: t("home.settings.logs.logs_title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/about/page'
-        options={{
-          title: t("home.settings.pages.about"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/network/page'
-        options={{
-          title: t("home.settings.network.title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='settings/notifications/page'
-        options={{
-          title: t("home.settings.notifications.title"),
           headerShown: !Platform.isTV,
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",

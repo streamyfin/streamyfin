@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
-import DisabledSetting from "@/components/settings/DisabledSetting";
 import { AUTO_BITRATE_KEY } from "@/constants/Bitrate";
 import { CHROMECAST_STICK_AUTO_MAX_BITRATE } from "@/constants/Cast";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
@@ -19,6 +18,7 @@ import {
 } from "@/utils/cast/remoteQuality";
 import { ListGroup } from "../list/ListGroup";
 import { ListItem } from "../list/ListItem";
+import { LockNotice } from "./rows/RowFrame";
 
 const Trigger: React.FC<{ label: string }> = ({ label }) => (
   <View className='flex flex-row items-center justify-between pl-3 py-1.5 '>
@@ -68,95 +68,104 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
     }));
 
   return (
-    <DisabledSetting disabled={locked}>
-      <ListGroup
-        title={t("home.settings.remote_quality.title")}
-        description={
-          <View className='gap-1'>
-            <Text className='text-[#8E8D91] text-xs'>
-              {t("home.settings.remote_quality.description")}
-            </Text>
-            <Text className='text-[#8E8D91] text-xs'>
-              {t("home.settings.remote_quality.chromecast_stick_auto", {
-                // Not one of the caps the pickers offer: named as the measures are.
-                bitrate: megabitsLabel(
-                  CHROMECAST_STICK_AUTO_MAX_BITRATE,
-                  i18n.language,
-                ),
-              })}
-            </Text>
-          </View>
-        }
-        className='mb-4'
+    <View>
+      <View
+        pointerEvents={locked ? "none" : "auto"}
+        style={{ opacity: locked ? 0.5 : 1 }}
       >
-        <ListItem title={chromecast} disabled={locked}>
-          <PlatformDropdown
-            title={chromecast}
-            disabled={locked}
-            trigger={<Trigger label={castLabel} />}
-            accessibilityLabel={chromecast}
-            accessibilityValue={castLabel}
-            groups={[
-              {
-                options: bitrateOptions(castKey, (key) =>
-                  updateQuality((current) =>
-                    setKindQuality(current, "cast", key),
+        <ListGroup
+          title={t("home.settings.remote_quality.title")}
+          description={
+            <View className='gap-1'>
+              <Text className='text-[#8E8D91] text-xs'>
+                {t("home.settings.remote_quality.description")}
+              </Text>
+              <Text className='text-[#8E8D91] text-xs'>
+                {t("home.settings.remote_quality.chromecast_stick_auto", {
+                  // Not one of the caps the pickers offer: named as the measures are.
+                  bitrate: megabitsLabel(
+                    CHROMECAST_STICK_AUTO_MAX_BITRATE,
+                    i18n.language,
                   ),
-                ),
-              },
-            ]}
-          />
-        </ListItem>
-        {quality.known.map((known) => {
-          const own = quality.byTarget[known.id];
-          const targetLabel = own ? labelOf(own) : sameAsChromecast;
-          return (
-            <ListItem key={known.id} title={known.name} disabled={locked}>
-              <PlatformDropdown
-                title={known.name}
-                disabled={locked}
-                trigger={<Trigger label={targetLabel} />}
-                // Several receivers can share a quality: the control names its receiver too.
-                accessibilityLabel={known.name}
-                accessibilityValue={targetLabel}
-                groups={[
-                  {
-                    options: [
-                      {
-                        type: "radio" as const,
-                        label: sameAsChromecast,
-                        value: "",
-                        selected: own === undefined,
-                        onPress: () =>
+                })}
+              </Text>
+            </View>
+          }
+          className='mb-4'
+        >
+          <ListItem title={chromecast} disabled={locked}>
+            <PlatformDropdown
+              title={chromecast}
+              disabled={locked}
+              trigger={<Trigger label={castLabel} />}
+              accessibilityLabel={chromecast}
+              accessibilityValue={castLabel}
+              groups={[
+                {
+                  options: bitrateOptions(castKey, (key) =>
+                    updateQuality((current) =>
+                      setKindQuality(current, "cast", key),
+                    ),
+                  ),
+                },
+              ]}
+            />
+          </ListItem>
+          {quality.known.map((known) => {
+            const own = quality.byTarget[known.id];
+            const targetLabel = own ? labelOf(own) : sameAsChromecast;
+            return (
+              <ListItem key={known.id} title={known.name} disabled={locked}>
+                <PlatformDropdown
+                  title={known.name}
+                  disabled={locked}
+                  trigger={<Trigger label={targetLabel} />}
+                  // Several receivers can share a quality: the control names its receiver too.
+                  accessibilityLabel={known.name}
+                  accessibilityValue={targetLabel}
+                  groups={[
+                    {
+                      options: [
+                        {
+                          type: "radio" as const,
+                          label: sameAsChromecast,
+                          value: "",
+                          selected: own === undefined,
+                          onPress: () =>
+                            updateQuality((current) =>
+                              setTargetQuality(current, known.id, undefined),
+                            ),
+                        },
+                        ...bitrateOptions(own, (key) =>
                           updateQuality((current) =>
-                            setTargetQuality(current, known.id, undefined),
+                            setTargetQuality(current, known.id, key),
                           ),
-                      },
-                      ...bitrateOptions(own, (key) =>
-                        updateQuality((current) =>
-                          setTargetQuality(current, known.id, key),
                         ),
-                      ),
-                    ],
-                  },
-                  {
-                    options: [
-                      {
-                        type: "action" as const,
-                        label: t("home.settings.remote_quality.forget"),
-                        onPress: () =>
-                          updateQuality((current) =>
-                            forgetTarget(current, known.id),
-                          ),
-                      },
-                    ],
-                  },
-                ]}
-              />
-            </ListItem>
-          );
-        })}
-      </ListGroup>
-    </DisabledSetting>
+                      ],
+                    },
+                    {
+                      options: [
+                        {
+                          type: "action" as const,
+                          label: t("home.settings.remote_quality.forget"),
+                          onPress: () =>
+                            updateQuality((current) =>
+                              forgetTarget(current, known.id),
+                            ),
+                        },
+                      ],
+                    },
+                  ]}
+                />
+              </ListItem>
+            );
+          })}
+        </ListGroup>
+      </View>
+      {/* Full strength under the greyed group: it says why. */}
+      {locked ? (
+        <LockNotice text={t("home.settings.disabled_by_admin")} locked />
+      ) : null}
+    </View>
   );
 };
