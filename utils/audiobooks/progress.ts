@@ -147,8 +147,11 @@ export const isServerAhead = (
   local: LocalBookProgress,
 ) => {
   if (isServerNewer(server, local)) return true;
-  // A place picked here can sit within the rounding of the one told.
+  // A place picked here can sit within the rounding of the one told. A
+  // finished book stays so on the server, with its date, while it is listened
+  // to again here: only a finish dated after this device's save is another's.
   if (
+    server.finished ||
     !local.told ||
     local.pendingSyncItemId ||
     local.finished ||

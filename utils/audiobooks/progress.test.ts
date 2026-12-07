@@ -192,8 +192,33 @@ describe("the newer of the device and the server", () => {
         further(30 * 60),
         { ...saved, partPosition: 360, pickedAt: saved.updatedAt },
       ],
+      // Reported by the Android bench of #2532 (L1): a book marked finished
+      // and listened to again went back to its start after a pause.
+      [
+        "finished before this device listened again",
+        threeParts(
+          { Played: true, LastPlayedDate: "2026-11-02T10:00:00Z" },
+          { Played: true, LastPlayedDate: "2026-11-02T10:00:00Z" },
+          { Played: true, LastPlayedDate: "2026-11-02T10:00:00Z" },
+        ),
+        {
+          ...saved,
+          partIndex: 0,
+          partPosition: 48,
+          told: { partIndex: 0, partPosition: 43 },
+        },
+      ],
     ])("it is not when the server is %s", (_l, server, local) => {
       expect(ahead(server, local)).toBe(false);
+    });
+
+    test("a book finished on another device since this one saved still is", () => {
+      const finished = threeParts(
+        { Played: true, LastPlayedDate: "2026-11-02T11:00:00Z" },
+        { Played: true, LastPlayedDate: "2026-11-02T11:00:00Z" },
+        { Played: true, LastPlayedDate: "2026-11-02T11:00:00Z" },
+      );
+      expect(ahead(finished)).toBe(true);
     });
   });
 
