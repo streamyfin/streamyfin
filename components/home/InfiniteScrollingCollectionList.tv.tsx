@@ -132,8 +132,8 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
   ...props
 }) => {
   const typography = useScaledTVTypography();
-  const posterSizes = useScaledTVPosterSizes();
   const sizes = useScaledTVSizes();
+  const posterSizes = sizes.posters;
   const ITEM_GAP = sizes.gaps.item;
   const effectivePageSize = Math.max(1, pageSize);
   const router = useRouter();
@@ -254,6 +254,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
             hasTVPreferredFocus={isFirstItem}
             onFocus={handleItemFocus}
             width={itemWidth}
+            calloutFontSize={typography.callout}
             preferEpisodeImage={preferEpisodeImage}
             displayShowName={displayShowName}
           />
@@ -264,6 +265,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
       orientation,
       isFirstSection,
       itemWidth,
+      typography.callout,
       handleItemPress,
       showItemActions,
       handleItemFocus,
