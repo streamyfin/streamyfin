@@ -260,6 +260,8 @@ const PlayerView: React.FC<
           minimumValue={sliderMin}
           maximumValue={sliderMax}
           onSlidingComplete={(value) => player.seekTo(value)}
+          // A place picked while the book loads is lost: the load has its own.
+          disable={busy}
           renderThumb={() => null}
           sliderHeight={8}
           containerStyle={{ borderRadius: 100 }}
@@ -392,12 +394,17 @@ const ChaptersView: React.FC<ChapterNameProps> = ({ chapterName }) => {
   const insets = useSafeAreaInsets();
   const player = useAudiobookPlayer();
   const { position, chapterIndex } = useAudiobookProgress();
+  const busy = player.isLoading;
+  const rowState = useMemo(
+    () => ({ chapterIndex, busy }),
+    [chapterIndex, busy],
+  );
 
   return (
     <FlashList
       data={player.chapters}
       keyExtractor={(chapter) => `${chapter.partIndex}-${chapter.start}`}
-      extraData={chapterIndex}
+      extraData={rowState}
       initialScrollIndex={Math.max(chapterIndex - 2, 0)}
       contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       renderItem={({ item: chapter, index }) => {
@@ -415,6 +422,7 @@ const ChaptersView: React.FC<ChapterNameProps> = ({ chapterName }) => {
         return (
           <TouchableOpacity
             onPress={() => player.jumpToChapter(index)}
+            disabled={busy}
             className='px-5 py-3'
             accessibilityRole='button'
             style={{
@@ -493,6 +501,7 @@ const BookmarksView: React.FC = () => {
             <TouchableOpacity
               className='flex-1 flex-row items-center'
               onPress={() => player.seekTo(bookmark.position)}
+              disabled={player.isLoading}
               accessibilityRole='button'
             >
               <Ionicons name='bookmark' size={16} color={ACCENT} />

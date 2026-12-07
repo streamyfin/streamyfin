@@ -71,3 +71,33 @@ test.each([
 
   expect(screen.getByRole("button", { name: new RegExp(row) })).toBeTruthy();
 });
+
+// Reported on #2532 by CodeRabbit: a place picked while the book loads only
+// moved the screen, and the book started where the load had it. The buttons
+// that skip already waited for it.
+describe("while the book loads", () => {
+  test.each([
+    ["a chapter", "chapters.title", "Arrival", mockPlayer.jumpToChapter],
+    ["a bookmark", "audiobooks.bookmarks", "15:00", mockPlayer.seekTo],
+  ])("%s waits for it", async (_label, tab, row, action) => {
+    mockPlayer.isLoading = true;
+    await render(<AudiobookPlayerScreen />);
+    await showTab(tab);
+    const button = () => screen.getByRole("button", { name: new RegExp(row) });
+
+    await fireEvent.press(button());
+    expect(action).not.toHaveBeenCalled();
+
+    mockPlayer.isLoading = false;
+    await screen.rerender(<AudiobookPlayerScreen />);
+    await fireEvent.press(button());
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  test("the bar waits for it", async () => {
+    mockPlayer.isLoading = true;
+    await render(<AudiobookPlayerScreen />);
+
+    expect(screen.getByTestId("slider").props.disable).toBe(true);
+  });
+});
