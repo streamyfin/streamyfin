@@ -1,0 +1,73 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import AudiobookPlayerScreen from "@/app/(auth)/audiobook-player";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { bookFromParts } from "@/utils/audiobooks/books";
+
+// The screen is a route: its spec lives here (docs/conventions/testing.md).
+
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
+jest.mock(
+  "react-native-drax",
+  () => jest.requireActual("@/test-utils/drax").draxModule,
+);
+// The bar as a plain view: its props are the contract with the library.
+jest.mock("react-native-awesome-slider", () => {
+  const { View } = jest.requireActual("react-native");
+  return { Slider: (props: object) => <View testID='slider' {...props} /> };
+});
+
+jest.mock("@/providers/GlobalModalProvider", () => ({
+  useGlobalModal: () => ({ showModal: jest.fn(), hideModal: jest.fn() }),
+}));
+
+const mockPlayer = {
+  book: bookFromParts([
+    { Id: "p1", Name: "p1", Type: "AudioBook", ServerId: "s", ParentId: "f" },
+  ]),
+  chapters: [
+    { title: "Departure", start: 0, end: 600, partIndex: 0 },
+    { title: "Arrival", start: 600, end: 1200, partIndex: 0 },
+  ],
+  queue: [],
+  isLoading: false,
+  isPlaying: false,
+  rate: 1,
+  sleepTimer: { mode: "off" },
+  bookmarksRevision: 0,
+  getBookmarks: () => [{ id: "b1", position: 900, createdAt: 1 }],
+  seekTo: jest.fn(),
+  jumpToChapter: jest.fn(),
+};
+
+jest.mock("@/providers/AudiobookPlayerProvider", () => ({
+  useAudiobookPlayer: () => mockPlayer,
+  useAudiobookProgress: () => ({
+    position: 100,
+    duration: 1200,
+    chapterIndex: 0,
+  }),
+}));
+
+const showTab = async (name: string) => {
+  await fireEvent.press(screen.getByRole("tab", { name }));
+};
+
+beforeEach(() => {
+  stubReactNative({ OS: "android" });
+  mockPlayer.isLoading = false;
+});
+
+// Reported on #2532 by CodeRabbit: a screen reader did not tell the rows
+// that move the book from the text beside them.
+test.each([
+  ["chapter", "chapters.title", "Arrival"],
+  ["bookmark", "audiobooks.bookmarks", "15:00"],
+])("a %s is a button", async (_label, tab, row) => {
+  await render(<AudiobookPlayerScreen />);
+  await showTab(tab);
+
+  expect(screen.getByRole("button", { name: new RegExp(row) })).toBeTruthy();
+});

@@ -73,3 +73,36 @@ describe("the mini player's second button", () => {
     ).toBeTruthy();
   });
 });
+
+// Reported by the Android bench of #2532 (A2): the bar's play button had no
+// name, so a screen reader read out the glyph of its icon.
+test.each([
+  [
+    "a book",
+    () => {
+      mockPlayers.book = bookFromParts([
+        {
+          Id: "p1",
+          Name: "p1",
+          Type: "AudioBook",
+          ServerId: "s",
+          ParentId: "f",
+        },
+      ]);
+    },
+    "audiobooks.play",
+  ],
+  [
+    "a song",
+    () => {
+      mockPlayers.book = null;
+      mockPlayers.music.currentTrack = { Id: "t1", Name: "Song" };
+    },
+    "music.play",
+  ],
+])("the play button of %s says so", async (_label, load, name) => {
+  load();
+  await render(<MiniPlayerBar />);
+
+  expect(screen.getByRole("button", { name })).toBeTruthy();
+});

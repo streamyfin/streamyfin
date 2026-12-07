@@ -241,6 +241,12 @@ export const MiniPlayerBar: React.FC = () => {
               onPress={handlePlayPause}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               style={styles.controlButton}
+              accessibilityRole='button'
+              accessibilityLabel={
+                book
+                  ? t(isPlaying ? "audiobooks.pause" : "audiobooks.play")
+                  : t(isPlaying ? "music.pause" : "music.play")
+              }
             >
               <Ionicons
                 name={isPlaying ? "pause" : "play"}

@@ -416,6 +416,7 @@ const ChaptersView: React.FC<ChapterNameProps> = ({ chapterName }) => {
           <TouchableOpacity
             onPress={() => player.jumpToChapter(index)}
             className='px-5 py-3'
+            accessibilityRole='button'
             style={{
               backgroundColor: current ? "rgba(147,52,233,0.12)" : undefined,
             }}
@@ -492,6 +493,7 @@ const BookmarksView: React.FC = () => {
             <TouchableOpacity
               className='flex-1 flex-row items-center'
               onPress={() => player.seekTo(bookmark.position)}
+              accessibilityRole='button'
             >
               <Ionicons name='bookmark' size={16} color={ACCENT} />
               <View className='ml-3 flex-1'>
