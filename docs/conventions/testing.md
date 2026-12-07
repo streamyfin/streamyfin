@@ -327,12 +327,16 @@ A before/after loading proof is complete only when all four parts are present:
 
 1. **Zero-cache reset before every run.** Clear both `REACT_QUERY_OFFLINE_CACHE` in MMKV
    and the expo-image disk and memory caches. In a dev build, open
-   `streamyfin://dev/clear-cache`; otherwise verify an empty MMKV snapshot and a wiped
-   image cache before recording.
+   `streamyfin://dev/clear-cache`, which queues the reset, and confirm
+   `[DEV-CACHE] cleared react-query and image caches` in the logs before recording; if it
+   warns or the base build predates the link, fall back to the verified manual reset (empty
+   MMKV snapshot and wiped image cache).
 2. **Non-loopback throttling for async loading bugs.** Run the Jellyfin fixture behind
    `python3 e2e/bench/throttle_proxy.py --profile slow-wifi` or `--profile remote-wan`
-   for async, loading and progressive-render bugs. `pfctl` and `dnctl` exclude `lo0`,
-   so OS traffic shaping alone cannot prove loopback behavior.
+   for async, loading and progressive-render bugs. Starting `throttle_proxy.py` creates a
+   separate listener, so configure the app server URL to the proxy device-reachable URL for
+   both recordings and verify `/__stats` records fixture traffic before recording. `pfctl`
+   and `dnctl` exclude `lo0`, so OS traffic shaping alone cannot prove loopback behavior.
 3. **BEFORE-first repro gate.** Record the base branch first, and verify from the proxy
    log or telemetry that the bug actually manifested before recording the AFTER run.
 4. **Machine-readable sidecar proof.** Keep commit SHAs, the proxy profile, the

@@ -78,7 +78,12 @@ const heroDuplicateSource = (
   section: HomeSection,
 ): "resume" | "nextUp" | undefined => {
   const endpoint = section.custom?.endpoint?.toLowerCase();
-  if (section.nextUp || endpoint?.includes("/shows/nextup")) return "nextUp";
+  if (
+    (section.nextUp && !section.nextUp.enableRewatching) ||
+    endpoint?.includes("/shows/nextup")
+  ) {
+    return "nextUp";
+  }
   if (endpoint?.includes("/useritems/resume")) return "resume";
   if (section.items?.filters?.includes(ItemFilter.IsResumable)) {
     const includeItemTypes = section.items.includeItemTypes;
@@ -113,8 +118,8 @@ type HomeListItem =
       key: string;
       section: Section;
       index: number;
-      showStreamystats: boolean;
-    };
+    }
+  | { type: "streamystats"; key: "tv-streamystats" };
 
 export const Home = () => {
   const typography = useScaledTVTypography();
@@ -594,8 +599,6 @@ export const Home = () => {
   // sections, place them at the end.
   const hasSuggestedMovies =
     !settings?.streamyStatsMovieRecommendations && !settings?.home?.sections;
-  const streamystatsIndex =
-    renderedSections.length - 1 - (hasSuggestedMovies ? 1 : 0);
   const hasStreamystatsContent = Boolean(
     settings.streamyStatsMovieRecommendations ||
       settings.streamyStatsSeriesRecommendations ||
@@ -607,20 +610,32 @@ export const Home = () => {
     if (heroSlotActive) {
       items.push({ type: "hero", key: "tv-hero" });
     }
-    renderedSections.forEach((section, index) => {
-      items.push({
+    const sectionItems: HomeListItem[] = renderedSections.map(
+      (section, index) => ({
         type: "section",
         key: hashKey(section.queryKey),
         section,
         index,
-        showStreamystats: index === streamystatsIndex && hasStreamystatsContent,
-      });
-    });
+      }),
+    );
+    if (hasStreamystatsContent) {
+      const streamystatsItem: HomeListItem = {
+        type: "streamystats",
+        key: "tv-streamystats",
+      };
+      if (hasSuggestedMovies) {
+        const insertAt = Math.max(0, sectionItems.length - 1);
+        sectionItems.splice(insertAt, 0, streamystatsItem);
+      } else {
+        sectionItems.push(streamystatsItem);
+      }
+    }
+    items.push(...sectionItems);
     return items;
   }, [
     heroSlotActive,
     renderedSections,
-    streamystatsIndex,
+    hasSuggestedMovies,
     hasStreamystatsContent,
   ]);
 
@@ -644,12 +659,40 @@ export const Home = () => {
         );
       }
 
+      if (item.type === "streamystats") {
+        return (
+          <View style={{ gap: SECTION_GAP, marginBottom: SECTION_GAP }}>
+            {settings.streamyStatsMovieRecommendations && (
+              <StreamystatsRecommendations
+                title={t(
+                  "home.settings.plugins.streamystats.recommended_movies",
+                )}
+                type='Movie'
+                onItemFocus={onItemFocus}
+              />
+            )}
+            {settings.streamyStatsSeriesRecommendations && (
+              <StreamystatsRecommendations
+                title={t(
+                  "home.settings.plugins.streamystats.recommended_series",
+                )}
+                type='Series'
+                onItemFocus={onItemFocus}
+              />
+            )}
+            {settings.streamyStatsPromotedWatchlists && (
+              <StreamystatsPromotedWatchlists onItemFocus={onItemFocus} />
+            )}
+          </View>
+        );
+      }
+
       // First section only gets preferred focus when hero slot is inactive
       const isFirstSection =
         rowsTakeInitialFocus && item.index === 0 && !heroSlotActive;
 
       return (
-        <View style={{ gap: SECTION_GAP, marginBottom: SECTION_GAP }}>
+        <View style={{ marginBottom: SECTION_GAP }}>
           <InfiniteScrollingCollectionList
             title={item.section.title}
             queryKey={item.section.queryKey}
@@ -663,31 +706,6 @@ export const Home = () => {
             parentId={item.section.parentId}
             collectionType={item.section.collectionType}
           />
-          {item.showStreamystats && (
-            <View style={{ gap: SECTION_GAP }}>
-              {settings.streamyStatsMovieRecommendations && (
-                <StreamystatsRecommendations
-                  title={t(
-                    "home.settings.plugins.streamystats.recommended_movies",
-                  )}
-                  type='Movie'
-                  onItemFocus={onItemFocus}
-                />
-              )}
-              {settings.streamyStatsSeriesRecommendations && (
-                <StreamystatsRecommendations
-                  title={t(
-                    "home.settings.plugins.streamystats.recommended_series",
-                  )}
-                  type='Series'
-                  onItemFocus={onItemFocus}
-                />
-              )}
-              {settings.streamyStatsPromotedWatchlists && (
-                <StreamystatsPromotedWatchlists onItemFocus={onItemFocus} />
-              )}
-            </View>
-          )}
         </View>
       );
     },

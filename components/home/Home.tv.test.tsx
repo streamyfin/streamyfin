@@ -305,6 +305,22 @@ const deferred = () => {
   return [promise, resolve] as const;
 };
 
+const mountAllVerticalRows = async () => {
+  const verticalList = screen.container.queryAll(
+    (node) =>
+      node.type === "RCTScrollView" &&
+      !node.props.horizontal &&
+      Array.isArray(node.props.data),
+  )[0];
+  await fireEvent(verticalList, "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 1920, height: 1080 } },
+  });
+  await fireEvent(verticalList, "contentSizeChange", 1920, 1000);
+  await act(async () => {
+    jest.advanceTimersByTime(100);
+  });
+};
+
 describe("Home.tv behaviours", () => {
   beforeEach(() => {
     // Each test is a new launch: its first Home may take the initial focus.
@@ -711,6 +727,29 @@ describe("Home.tv behaviours", () => {
     expect(screen.queryByText("Custom Resumable Unfiltered")).toBeNull();
   });
 
+  test("keeps a custom rewatching Next Up section visible when the hero is shown", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "Custom Rewatching Next Up",
+            nextUp: { limit: 10, enableRewatching: true },
+          },
+          { title: "Custom Next Up", nextUp: { limit: 10 } },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+    );
+    expect(await screen.findByText("Custom Rewatching Next Up")).toBeTruthy();
+    expect(screen.queryByText("Custom Next Up")).toBeNull();
+  });
+
   test("initial focus (hasTVPreferredFocus) is given to the first poster when hero is hidden", async () => {
     withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
 
@@ -804,6 +843,10 @@ describe("Home.tv behaviours", () => {
     await screen.findByText("home.recently_added_in:Movies");
     await screen.findByText("home.recently_added_in:Shows");
 
+    // Streamystats is the 5th virtualized FlatList entry (beyond initialNumToRender=4),
+    // so trigger a layout + scroll pass to mount the remaining row before asserting order.
+    await mountAllVerticalRows();
+
     // Verify streamystats recommendation row is rendered
     expect(
       await screen.findByText(
@@ -830,6 +873,66 @@ describe("Home.tv behaviours", () => {
     );
   });
 
+  test("Streamystats recommendations render before Suggested Movies when all libraries are hidden", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      hiddenLibraries: ["movies", "shows"],
+      streamyStatsSeriesRecommendations: true,
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+    );
+    expect(
+      await screen.findByText(
+        "home.settings.plugins.streamystats.recommended_series",
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText("home.suggested_movies")).toBeTruthy();
+
+    const texts = (node: unknown): string[] => {
+      if (typeof node === "string") return [node];
+      if (Array.isArray(node)) return node.flatMap(texts);
+      const children = (node as { children?: unknown[] } | null)?.children;
+      return children ? children.flatMap(texts) : [];
+    };
+    const order = texts(screen.toJSON());
+    expect(
+      order.indexOf("home.settings.plugins.streamystats.recommended_series"),
+    ).toBeLessThan(order.indexOf("home.suggested_movies"));
+  });
+
+  test("Streamystats recommendations render when custom Home contains only hero-duplicate sections", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      streamyStatsMovieRecommendations: true,
+      home: {
+        sections: [
+          {
+            title: "Custom Continue Watching",
+            items: { filters: [ItemFilter.IsResumable], limit: 10 },
+          },
+          { title: "Custom Next Up", nextUp: { limit: 10 } },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+    );
+    expect(screen.queryByText("Custom Continue Watching")).toBeNull();
+    expect(screen.queryByText("Custom Next Up")).toBeNull();
+    expect(
+      await screen.findByText(
+        "home.settings.plugins.streamystats.recommended_movies",
+      ),
+    ).toBeTruthy();
+  });
+
   // The backdrop's focus state used to live in Home, so each focus move
   // re-rendered the whole screen 300 ms later.
   test("a focus move does not re-render the Home screen", async () => {
@@ -840,6 +943,8 @@ describe("Home.tv behaviours", () => {
     });
 
     await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("Resume 0");
+    await mountAllVerticalRows();
     await screen.findByText(
       "home.settings.plugins.streamystats.recommended_movies",
     );
