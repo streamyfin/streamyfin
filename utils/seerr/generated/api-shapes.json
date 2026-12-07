@@ -17,6 +17,7 @@
   "applicationTitle",
   "applicationUrl",
   "hideAvailable",
+  "hideRequested",
   "partialRequestsEnabled",
   "localLogin",
   "mediaServerType",
@@ -31,6 +32,7 @@
   "applicationTitle",
   "applicationUrl",
   "hideAvailable",
+  "hideRequested",
   "partialRequestsEnabled",
   "localLogin",
   "mediaServerType",
@@ -45,6 +47,7 @@
   "applicationTitle",
   "applicationUrl",
   "hideAvailable",
+  "hideRequested",
   "partialRequestsEnabled",
   "localLogin",
   "mediaServerType",
@@ -77,6 +80,7 @@
   "applicationTitle",
   "applicationUrl",
   "hideAvailable",
+  "hideRequested",
   "partialRequestsEnabled",
   "localLogin",
   "mediaServerType",
@@ -114,6 +118,17 @@
   "serverID"
  ],
  "GET /settings/jellyfin/library": [
+  "[]",
+  "[].id",
+  "[].name",
+  "[].enabled"
+ ],
+ "PUT /settings/jellyfin/library/{libraryId}": [
+  "id",
+  "name",
+  "enabled"
+ ],
+ "POST /settings/jellyfin/library/sync": [
   "[]",
   "[].id",
   "[].name",
@@ -181,6 +196,17 @@
   "webAppUrl"
  ],
  "GET /settings/plex/library": [
+  "[]",
+  "[].id",
+  "[].name",
+  "[].enabled"
+ ],
+ "PUT /settings/plex/library/{libraryId}": [
+  "id",
+  "name",
+  "enabled"
+ ],
+ "POST /settings/plex/library/sync": [
   "[]",
   "[].id",
   "[].name",
@@ -661,6 +687,7 @@
   "options",
   "options.url",
   "options.topic",
+  "options.tags",
   "options.authMethodUsernamePassword",
   "options.username",
   "options.password",
@@ -675,6 +702,7 @@
   "options",
   "options.url",
   "options.topic",
+  "options.tags",
   "options.authMethodUsernamePassword",
   "options.username",
   "options.password",
@@ -4556,5 +4584,11 @@
  ],
  "DELETE /overrideRule/{ruleId}": [
   "id"
+ ],
+ "POST /overrideRule/advancedRequest": [
+  "rootFolder",
+  "profileId",
+  "tags",
+  "tags[]"
  ]
 }
