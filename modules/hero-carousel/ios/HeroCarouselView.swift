@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -772,26 +773,83 @@ extension View {
 /// Header-aware image loader with an in-memory cache. The Jellyfin server can
 /// sit behind an auth proxy (Cloudflare Access, Pangolin, ...), so every
 /// request carries the custom headers passed down from JS.
-final class HeroImageLoader {
+private actor HeroImageInflight {
+  private var tasks: [String: Task<UIImage?, Never>] = [:]
+
+  func task(
+    for key: String,
+    operation: @escaping @Sendable () async -> UIImage?
+  ) -> Task<UIImage?, Never> {
+    if let existing = tasks[key] {
+      return existing
+    }
+    let task = Task.detached {
+      let image = await operation()
+      await self.finish(key)
+      return image
+    }
+    tasks[key] = task
+    return task
+  }
+
+  private func finish(_ key: String) {
+    tasks[key] = nil
+  }
+}
+
+final class HeroImageLoader: @unchecked Sendable {
   static let shared = HeroImageLoader()
 
   private let cache = NSCache<NSString, UIImage>()
+  private let inflight = HeroImageInflight()
 
   private init() {
     cache.totalCostLimit = 64 * 1024 * 1024
   }
 
   func cached(_ urlString: String) -> UIImage? {
-    cache.object(forKey: urlString as NSString)
+    cached(urlString, headers: [:])
   }
 
-  func load(_ urlString: String, headers: [String: String]) async -> UIImage? {
-    if let hit = cached(urlString) {
+  func cached(
+    _ urlString: String,
+    headers: [String: String],
+    target: HeroImageTarget? = nil
+  ) -> UIImage? {
+    cache.object(forKey: heroImageCacheKey(url: urlString, headers: headers, target: target) as NSString)
+  }
+
+  func load(
+    _ urlString: String,
+    headers: [String: String],
+    target: HeroImageTarget? = nil
+  ) async -> UIImage? {
+    if let hit = cached(urlString, headers: headers, target: target) {
       return hit
     }
     guard let url = URL(string: urlString) else {
       return nil
     }
+    let key = heroImageCacheKey(url: urlString, headers: headers, target: target)
+    // The shared task is detached from every SwiftUI view task: cancelling a
+    // wrap clone's view must not cancel the fetch its real twin is awaiting.
+    let task = await inflight.task(for: key) {
+      await self.fetchDecodeAndCache(
+        url: url,
+        headers: headers,
+        target: target,
+        key: key
+      )
+    }
+    return await task.value
+  }
+
+  private func fetchDecodeAndCache(
+    url: URL,
+    headers: [String: String],
+    target: HeroImageTarget?,
+    key: String
+  ) async -> UIImage? {
     var request = URLRequest(url: url)
     for (key, value) in headers {
       request.setValue(value, forHTTPHeaderField: key)
@@ -799,17 +857,107 @@ final class HeroImageLoader {
     guard
       let (data, response) = try? await URLSession.shared.data(for: request),
       let http = response as? HTTPURLResponse,
-      (200..<300).contains(http.statusCode),
-      let image = UIImage(data: data)
+      (200..<300).contains(http.statusCode)
     else {
       return nil
     }
+
+    let image: UIImage?
+    if let target {
+      image = await decodeBackdrop(data: data, target: target)
+    } else {
+      image = await decodeImage(data: data)
+    }
+    guard let image else { return nil }
+
     // Cost is the decoded footprint, not the compressed download: a backdrop
     // JPEG is an order of magnitude smaller than its bitmap, so charging
     // `data.count` against the limit means eviction would never trigger.
-    let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
-    cache.setObject(image, forKey: urlString as NSString, cost: cost)
+    if let cgImage = image.cgImage {
+      cache.setObject(
+        image,
+        forKey: key as NSString,
+        cost: cgImage.bytesPerRow * cgImage.height
+      )
+    }
     return image
+  }
+
+  private func decodeBackdrop(data: Data, target: HeroImageTarget) async -> UIImage? {
+    guard
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let dimensions = heroImageSourceDimensions(source),
+      let crop = computeHeroBackdropCrop(
+        sourceWidth: dimensions.width,
+        sourceHeight: dimensions.height,
+        targetWidth: target.widthPx,
+        targetHeight: target.heightPx
+      )
+    else {
+      return await decodeImage(data: data)
+    }
+
+    let decoded: CGImage?
+    if crop.scale < 1 {
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: crop.thumbnailMaxPixelSize,
+        kCGImageSourceShouldCacheImmediately: false,
+      ]
+      decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    } else {
+      let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+      decoded = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    }
+
+    guard
+      let decoded,
+      let decodedCrop = computeHeroBackdropCrop(
+        sourceWidth: decoded.width,
+        sourceHeight: decoded.height,
+        targetWidth: target.widthPx,
+        targetHeight: target.heightPx
+      ),
+      let cropped = decoded.cropping(
+        to: CGRect(
+          x: CGFloat(decodedCrop.sourceCrop.x),
+          y: CGFloat(decodedCrop.sourceCrop.y),
+          width: CGFloat(decodedCrop.sourceCrop.width),
+          height: CGFloat(decodedCrop.sourceCrop.height)
+        )
+      )
+    else {
+      return await decodeImage(data: data)
+    }
+
+    let image = UIImage(cgImage: cropped, scale: 1, orientation: .up)
+    return await preparedForDisplay(image)
+  }
+
+  private func heroImageSourceDimensions(
+    _ source: CGImageSource
+  ) -> (width: Int, height: Int)? {
+    guard
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+        as? [String: Any],
+      let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+      width > 0,
+      height > 0
+    else {
+      return nil
+    }
+    return (width, height)
+  }
+
+  private func decodeImage(data: Data) async -> UIImage? {
+    guard let image = UIImage(data: data) else { return nil }
+    return await preparedForDisplay(image)
+  }
+
+  private func preparedForDisplay(_ image: UIImage) async -> UIImage {
+    await image.byPreparingForDisplay() ?? image
   }
 }
 
@@ -838,7 +986,7 @@ private struct RemoteHeroImage: View {
         image = nil
         return
       }
-      if let hit = HeroImageLoader.shared.cached(urlString) {
+      if let hit = HeroImageLoader.shared.cached(urlString, headers: headers) {
         image = hit
         return
       }
