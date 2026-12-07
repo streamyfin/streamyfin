@@ -822,18 +822,24 @@ describe("every workflow", () => {
 });
 
 describe("conflict.yml", () => {
-  /** Whether a push to any pull request starts the workflow. */
+  /**
+   * Whether a push to a pull request into develop starts the workflow. A
+   * filter this cannot read counts as one that stops it.
+   */
   const runsOnEveryPush = (workflow: string) => {
     const trigger = workflow.match(
       /^ {2}pull_request:\s*\n((?: {4}.*\n)*)/m,
     )?.[1];
-    const types = trigger?.match(/^ {4}types:\s*\[(.+)\]/m)?.[1];
+    if (trigger === undefined) return false;
+    // The list under a key, inline or one item a line; undefined without it.
+    const listOf = (key: string) =>
+      trigger.match(new RegExp(`^ {4}${key}:(.*(?:\\n {4,}- .*)*)`, "m"))?.[1];
+    const [types, branches] = [listOf("types"), listOf("branches")];
     return (
-      trigger !== undefined &&
-      !/^ {4}paths(-ignore)?:/m.test(trigger) &&
+      !/^ {4}(paths|paths-ignore|branches-ignore):/m.test(trigger) &&
       // Without a list, the default types include synchronize.
-      (types === undefined ||
-        types.split(",").some((type) => type.trim() === "synchronize"))
+      (types === undefined || /\bsynchronize\b/.test(types)) &&
+      (branches === undefined || /\bdevelop\b/.test(branches))
     );
   };
 
