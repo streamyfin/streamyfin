@@ -40,6 +40,14 @@ jest.mock("@/hooks/useTVThemeMusic", () => ({ useTVThemeMusic: () => {} }));
 jest.mock("@/hooks/useShuffleQueue", () => ({
   useShuffleQueue: () => ({ startShuffle: jest.fn() }),
 }));
+// The trailer hook reaches the native player module.
+jest.mock("@/hooks/useTrailers", () => ({
+  useTrailers: () => ({
+    trailers: [],
+    playTrailer: () => {},
+    isDiscovering: false,
+  }),
+}));
 
 // The TV button's focus animation reaches the inactivity chain; the press
 // and the disabled prop are what is under test.

@@ -12,6 +12,7 @@ import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
 export interface TVButtonProps {
   onPress: () => void;
+  onLongPress?: () => void;
   children: React.ReactNode;
   variant?: "primary" | "secondary" | "glass" | "warning";
   hasTVPreferredFocus?: boolean;
@@ -22,6 +23,7 @@ export interface TVButtonProps {
   refSetter?: (ref: ViewInstance | null) => void;
   nextFocusDown?: number;
   nextFocusUp?: number;
+  accessibilityLabel?: string;
 }
 
 const getButtonStyles = (
@@ -77,6 +79,7 @@ const getButtonStyles = (
 
 export const TVButton: React.FC<TVButtonProps> = ({
   onPress,
+  onLongPress,
   children,
   variant = "primary",
   hasTVPreferredFocus = false,
@@ -87,6 +90,7 @@ export const TVButton: React.FC<TVButtonProps> = ({
   refSetter,
   nextFocusDown,
   nextFocusUp,
+  accessibilityLabel,
 }) => {
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount });
@@ -98,6 +102,7 @@ export const TVButton: React.FC<TVButtonProps> = ({
       ref={refSetter}
       accessibilityRole='button'
       onPress={onPress}
+      onLongPress={onLongPress}
       onFocus={handleFocus}
       onBlur={handleBlur}
       hasTVPreferredFocus={hasTVPreferredFocus && !disabled}
@@ -105,6 +110,7 @@ export const TVButton: React.FC<TVButtonProps> = ({
       focusable={!disabled}
       nextFocusDown={nextFocusDown}
       nextFocusUp={nextFocusUp}
+      accessibilityLabel={accessibilityLabel}
     >
       <Animated.View style={[animatedStyle, style]}>
         <View
