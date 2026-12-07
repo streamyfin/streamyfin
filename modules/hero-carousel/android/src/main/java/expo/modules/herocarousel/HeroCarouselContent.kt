@@ -377,8 +377,9 @@ private fun HeroCard(
   )
   val parallaxPx = with(LocalDensity.current) { HeroLayout.Parallax.toPx() }
   val backdrop = rememberHeroBackdrop(
-    item.backdropUrl,
-    headers,
+    itemId = item.id,
+    url = item.backdropUrl,
+    headers = headers,
     target = backdropTarget
   )
   val sharpBackdrop = rememberImageBitmap(backdrop?.sharp)
@@ -585,7 +586,7 @@ private fun HeroInfoPanel(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
       ) {
         if (!item.posterUrl.isNullOrEmpty()) {
-          val poster = rememberHeroImage(item.posterUrl, headers)
+          val poster = rememberHeroImage(item.id, item.posterUrl, headers)
           Box(
             Modifier
               .size(62.dp, 93.dp)
@@ -608,7 +609,7 @@ private fun HeroInfoPanel(
           modifier = Modifier.weight(1f),
           verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-          HeroLogo(item.logoUrl, headers, item.title)
+          HeroLogo(item.id, item.logoUrl, headers, item.title)
 
           val subtitle = item.subtitle
           if (!subtitle.isNullOrEmpty()) {
@@ -651,8 +652,8 @@ private fun HeroInfoPanel(
  * items without a logo image still get a readable heading.
  */
 @Composable
-private fun HeroLogo(url: String?, headers: Map<String, String>, title: String) {
-  val logo = rememberHeroImage(url, headers)
+private fun HeroLogo(itemId: String, url: String?, headers: Map<String, String>, title: String) {
+  val logo = rememberHeroImage(itemId, url, headers)
   if (logo != null) {
     Image(
       bitmap = logo,
@@ -960,40 +961,60 @@ private fun HeroSkeleton() {
 
 // MARK: - Images
 
+/**
+ * Resolves [url] to a sharp/blurred backdrop pair for [target], serving the
+ * cache synchronously and retaining the previous bitmap for [itemId] while a
+ * new crop target decodes so unfolding or resizing never flashes the
+ * placeholder or resets the fade animation.
+ */
 @Composable
 private fun rememberHeroBackdrop(
+  itemId: String,
   url: String?,
   headers: Map<String, String>,
   target: HeroImageTarget
 ): HeroBackdropPair? {
-  var backdrop by remember(url, target) {
-    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let { HeroImageLoader.cachedBackdrop(it, target) })
-  }
-  LaunchedEffect(url, headers, target) {
-    if (backdrop == null && !url.isNullOrEmpty()) {
-      backdrop = HeroImageLoader.loadBackdrop(url, headers, target)
+  val normalizedUrl = url?.takeIf { it.isNotEmpty() }
+  val cached = normalizedUrl?.let { HeroImageLoader.cachedBackdrop(it, target) }
+  var retained by remember(itemId) { mutableStateOf(cached) }
+  LaunchedEffect(itemId, normalizedUrl, headers, target) {
+    if (normalizedUrl == null) {
+      retained = null
+    } else {
+      val loaded = cached ?: HeroImageLoader.loadBackdrop(normalizedUrl, headers, target)
+      if (loaded != null) {
+        retained = loaded
+      }
     }
   }
-  return backdrop
+  return if (normalizedUrl == null) null else cached ?: retained
 }
 
 /**
  * Resolves [url] to a bitmap, serving the cache synchronously so a card that
- * pages back into view doesn't fade in again.
+ * pages back into view doesn't fade in again, and retaining the previous bitmap
+ * for [itemId] while a replacement URL loads.
  */
 @Composable
 private fun rememberHeroImage(
+  itemId: String,
   url: String?,
   headers: Map<String, String>
 ): ImageBitmap? {
-  var bitmap by remember(url) {
-    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let(HeroImageLoader::cached))
-  }
-  LaunchedEffect(url, headers) {
-    if (bitmap == null && !url.isNullOrEmpty()) {
-      bitmap = HeroImageLoader.load(url, headers)
+  val normalizedUrl = url?.takeIf { it.isNotEmpty() }
+  val cached = normalizedUrl?.let(HeroImageLoader::cached)
+  var retained by remember(itemId) { mutableStateOf(cached) }
+  LaunchedEffect(itemId, normalizedUrl, headers) {
+    if (normalizedUrl == null) {
+      retained = null
+    } else {
+      val loaded = cached ?: HeroImageLoader.load(normalizedUrl, headers)
+      if (loaded != null) {
+        retained = loaded
+      }
     }
   }
+  val bitmap = if (normalizedUrl == null) null else cached ?: retained
   return rememberImageBitmap(bitmap)
 }
 

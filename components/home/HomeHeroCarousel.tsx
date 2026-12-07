@@ -35,21 +35,28 @@ import { getItemNavigation } from "../common/TouchableItemRouter";
 // Space the native view reserves under the cards for the page dots.
 const DOTS_AREA = 24;
 
+/** Tallest hero card layout height, in points. */
+const HERO_MAX_CARD_HEIGHT = 440;
+
+/**
+ * Fixed backdrop request width, in layout points. Covers unfolded foldables
+ * and tablets while `MAX_IMAGE_SIDE_PX` caps 3x phones, keeping `backdropUrl`
+ * identical across window resizes so HTTP and native caches stay warm.
+ */
+const HERO_BACKDROP_REQUEST_WIDTH = 960;
+
 /**
  * Card geometry for the current window width. Derived per render rather than
- * once at import: on iPad the width changes with rotation and Split View.
+ * once at import: on iPad and foldables the width changes with rotation,
+ * Split View, and unfolding.
  */
 const heroMetrics = (windowWidth: number) => {
   // Matches the 36pt page margin inside the native view.
   const cardWidth = Math.max(windowWidth - 72, 1);
-  const cardHeight = Math.round(Math.min(cardWidth * 1.15, 440));
-  return {
-    cardHeight,
-    // The backdrop covers the whole card, which on a phone is taller than
-    // 16:9: the request has to carry both sides.
-    backdropWidth: cardWidth,
-    backdropHeight: cardHeight,
-  };
+  const cardHeight = Math.round(
+    Math.min(cardWidth * 1.15, HERO_MAX_CARD_HEIGHT),
+  );
+  return { cardHeight };
 };
 
 /** Height of the title logo in the native card's info panel, in points. */
@@ -224,27 +231,20 @@ const buildSubtitle = (item: BaseItemDto): string | null => {
   return null;
 };
 
-const buildBackdropUrl = (
-  api: Api,
-  item: BaseItemDto,
-  width: number,
-  height: number,
-): string | null => {
+const buildBackdropUrl = (api: Api, item: BaseItemDto): string | null => {
+  const size = {
+    width: HERO_BACKDROP_REQUEST_WIDTH,
+    height: HERO_MAX_CARD_HEIGHT,
+  };
   // Episodes/seasons: prefer the series backdrop over the episode still.
   if (
     isTvChild(item) &&
     item.ParentBackdropItemId &&
     item.ParentBackdropImageTags?.length
   ) {
-    return getItemImageUrl(api, item, "parentBackdrop", {
-      width: width || undefined,
-      height: height || undefined,
-    });
+    return getItemImageUrl(api, item, "parentBackdrop", size);
   }
-  return getItemImageUrl(api, item, "backdrop", {
-    width: width || undefined,
-    height: height || undefined,
-  });
+  return getItemImageUrl(api, item, "backdrop", size);
 };
 
 const buildLogoUrl = (api: Api, item: BaseItemDto): string | null =>
@@ -529,12 +529,7 @@ export const HomeHeroCarousel = () => {
       overview: item.Overview || "",
       label: t(SECTION_LABEL_KEYS[section]),
       labelIcon: SECTION_ICONS[section],
-      backdropUrl: buildBackdropUrl(
-        api,
-        item,
-        metrics.backdropWidth,
-        metrics.backdropHeight,
-      ),
+      backdropUrl: buildBackdropUrl(api, item),
       logoUrl: buildLogoUrl(api, item),
       posterUrl: buildPosterUrl(api, item),
       badges: buildBadges(item),
@@ -543,7 +538,7 @@ export const HomeHeroCarousel = () => {
         ? item.UserData.PlayedPercentage / 100
         : null,
     }));
-  }, [api, entries, t, metrics.backdropWidth, metrics.backdropHeight]);
+  }, [api, entries, t]);
 
   // An admin-locked setting is dropped by updateSettings, so offering its row
   // would just be a dead tap. Omit those rows the way the settings screen
