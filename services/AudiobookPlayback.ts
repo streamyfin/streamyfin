@@ -15,6 +15,12 @@ import {
   tickChapterTimer,
   tickDurationTimer,
 } from "@/utils/audiobooks/sleepTimer";
+import {
+  getLocalProgress,
+  loadSession,
+  saveSession,
+  setLocalProgress,
+} from "@/utils/audiobooks/storage";
 
 // The native module does not exist on TV, same guard as MusicPlayerProvider.
 const TrackPlayer = Platform.isTV
@@ -296,10 +302,37 @@ export const handleAudiobookRemotePause = () => {
 };
 
 /**
+ * Where the player stopped, for a stop without the provider: written where
+ * the app reads it back, the session it restores and the book's place, which
+ * the server hears once the app is open again, as a place saved offline.
+ */
+const keepStoppedPlace = async () => {
+  const session = loadSession();
+  if (!TrackPlayer || !session) return;
+  const [track, progress] = await Promise.all([
+    TrackPlayer.getActiveTrack(),
+    TrackPlayer.getProgress(),
+  ]);
+  const { account, book } = session;
+  const partIndex = book.parts.findIndex((part) => part.Id === track?.id);
+  if (!track || track.audiobookId !== book.id || partIndex < 0) return;
+  const partPosition = progress.position;
+  saveSession({ ...session, partIndex, partPosition });
+  setLocalProgress(account, {
+    ...getLocalProgress(account, book.id),
+    bookId: book.id,
+    partIndex,
+    partPosition,
+    updatedAt: Date.now(),
+    pendingSyncItemId: track.id,
+  });
+};
+
+/**
  * Stop from the lock screen or the notification while a book has the player:
  * through the provider, or the book would stay loaded with an empty queue.
  */
-export const handleAudiobookRemoteStop = () => {
+export const handleAudiobookRemoteStop = async () => {
   if (remote) {
     remote.stop();
     return;
@@ -307,6 +340,7 @@ export const handleAudiobookRemoteStop = () => {
   // As the provider's stop: the timer would pause the next book, and the
   // player would stay the book's for buttons pressed under music.
   cancelSleepTimer();
+  await keepStoppedPlace().catch(() => {});
   releaseAudioOwner("audiobook");
   TrackPlayer?.reset().catch(() => {});
 };

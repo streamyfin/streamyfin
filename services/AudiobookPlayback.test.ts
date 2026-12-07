@@ -2,6 +2,11 @@ const mockPause = jest.fn(async () => {});
 const mockSetVolume = jest.fn(async (_volume: number) => {});
 const mockSeekBy = jest.fn(async (_offset: number) => {});
 const mockReset = jest.fn(async () => {});
+const mockGetActiveTrack = jest.fn(
+  async (): Promise<{ id: string; audiobookId?: string } | undefined> =>
+    undefined,
+);
+const mockGetProgress = jest.fn(async () => ({ position: 0 }));
 
 // Virtual: the package is installed from git without its built entry point,
 // which Metro never needs and Jest cannot resolve.
@@ -14,13 +19,22 @@ jest.mock(
       setVolume: (volume: number) => mockSetVolume(volume),
       seekBy: (offset: number) => mockSeekBy(offset),
       reset: () => mockReset(),
+      getActiveTrack: () => mockGetActiveTrack(),
+      getProgress: () => mockGetProgress(),
     },
   }),
   { virtual: true },
 );
 
 import { AUDIOBOOK_SLEEP_MAX_TICK_MS } from "@/constants/Audiobooks";
+import { bookFromParts } from "@/utils/audiobooks/books";
 import { sleepTimerForMinutes } from "@/utils/audiobooks/sleepTimer";
+import {
+  getLocalProgress,
+  loadSession,
+  saveSession,
+  setLocalProgress,
+} from "@/utils/audiobooks/storage";
 import {
   cancelSleepTimer,
   getSleepTimer,
@@ -191,14 +205,54 @@ describe("the lock screen's buttons", () => {
 
   // Reported on #2532 by CodeRabbit: the book's timer stayed armed and the
   // player stayed the book's, so a later book was paused by that timer.
-  test("without the provider a stop lets go of the book and its timer", () => {
+  test("without the provider a stop lets go of the book and its timer", async () => {
     setSleepTimer(sleepTimerForMinutes(15));
 
-    handleAudiobookRemoteStop();
+    await handleAudiobookRemoteStop();
 
     expect(mockReset).toHaveBeenCalledTimes(1);
     expect(getSleepTimer().mode).toBe("off");
     expect(getAudioOwner()).toBe(null);
+  });
+
+  // Reported by the Android bench of #2532 (K1): a book played on with the
+  // app swiped away, then stopped from a key, came back where the app had
+  // last saved it, minutes before, and the server never heard the stop.
+  test("without the provider a stop keeps where the player stopped", async () => {
+    const book = bookFromParts(
+      ["p1", "p2"].map((id) => ({ Id: id, Name: id, RunTimeTicks: 36e9 })),
+    );
+    saveSession({
+      account: "a",
+      book,
+      partIndex: 1,
+      partPosition: 100,
+      queue: [],
+    });
+    setLocalProgress("a", {
+      bookId: book.id,
+      partIndex: 1,
+      partPosition: 100,
+      updatedAt: 1,
+      told: { partIndex: 1, partPosition: 100 },
+    });
+    mockGetActiveTrack.mockResolvedValueOnce({
+      id: "p2",
+      audiobookId: book.id,
+    });
+    mockGetProgress.mockResolvedValueOnce({ position: 220 });
+
+    await handleAudiobookRemoteStop();
+
+    expect(loadSession()).toMatchObject({ partIndex: 1, partPosition: 220 });
+    expect(getLocalProgress("a", book.id)).toMatchObject({
+      partIndex: 1,
+      partPosition: 220,
+      updatedAt: now,
+      told: { partIndex: 1, partPosition: 100 },
+      pendingSyncItemId: "p2",
+    });
+    expect(mockReset).toHaveBeenCalledTimes(1);
   });
 
   test("next and previous move by chapter", () => {
