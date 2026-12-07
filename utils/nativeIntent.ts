@@ -1,5 +1,3 @@
-import { isDevClearCacheLink } from "./devClearCache";
-
 /**
  * The link Android opens the app with when the music notification, or the
  * system media controls, are tapped: react-native-track-player gives it to its
@@ -20,8 +18,6 @@ export const redirectSystemPath = ({
   path: string;
   initial: boolean;
 }): string | null => {
-  // The dev cache reset is an action, not a screen.
-  if (isDevClearCacheLink(path)) return null;
   // The notification only brings the app back: the player it stands for is
   // the mini player's to open.
   if (MUSIC_PLAYER_LINK.test(path)) return null;

@@ -320,28 +320,3 @@ the bench itself and the shared receiver protocol vectors (`bun run test:unit` a
 and real devices driven from a developer machine. In Maestro flows, always add a `testID`
 to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
 for the full selector rules, commands, private configuration rules, and evidence paths.
-
-### Before/after UI and loading proof
-
-A before/after loading proof is complete only when all four parts are present:
-
-1. **Zero-cache reset before every run.** In a dev build, open
-   `streamyfin://dev/clear-cache`, confirm `[DEV-CACHE] cleared react-query and image caches`
-   in the logs, then terminate and cold-launch the app before recording. For a manual reset
-   (empty MMKV snapshot and wiped image cache), force-quit and relaunch the app so the
-   in-memory `QueryClient` is also cleared.
-2. **Non-loopback throttling for async loading bugs.** Run the Jellyfin fixture behind
-   `python3 e2e/bench/throttle_proxy.py --profile slow-wifi --upstream 127.0.0.1:18096`
-   (the default `e2e:setup` port, or the custom port `e2e:setup` reports). Use
-   `--listen 0.0.0.0:<port>` on a trusted LAN, or `adb reverse` for physical devices, and
-   configure the app's server URL to the device-reachable proxy URL for both recordings.
-   Use `/__stats` only as a reachability check, and pass `--log-file` per run to verify
-   cold fixture requests by `path`, `mode`, `status`, and `bytes`. `pfctl` and `dnctl`
-   exclude `lo0`, so OS traffic shaping alone cannot prove loopback behavior.
-3. **BEFORE-first repro gate.** Record the base branch first, and require UI or telemetry
-   evidence from the BEFORE run that the reported defect actually manifested before
-   recording the AFTER run. The proxy JSONL log verifies network conditions and cold
-   fetches; it is not proof of a layout jump.
-4. **Machine-readable sidecar proof.** Keep a per-run JSONL log summary (`path`, `mode`,
-   `status`, `bytes`) alongside commit SHAs, the proxy profile, the cache-reset check, and
-   `ffprobe` metadata, so verification does not rely on ingesting video frames.

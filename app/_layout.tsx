@@ -41,7 +41,6 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
-import { DevClearCacheListener } from "@/utils/devClearCache";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { responseRoute } from "@/utils/notificationRoute";
@@ -338,7 +337,6 @@ function Layout() {
         dehydrateOptions: queryDehydrateOptions,
       }}
     >
-      <DevClearCacheListener />
       <JellyfinProvider>
         <InactivityProvider>
           <WifiSsidProvider>
