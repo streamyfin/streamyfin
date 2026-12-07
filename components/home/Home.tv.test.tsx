@@ -1,6 +1,8 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+// Installs api.pluginGet, which custom endpoint sections go through.
+import "@/augmentations/api";
 import {
   act,
   fireEvent,
@@ -748,6 +750,55 @@ describe("Home.tv behaviours", () => {
     );
     expect(await screen.findByText("Custom Rewatching Next Up")).toBeTruthy();
     expect(screen.queryByText("Custom Next Up")).toBeNull();
+  });
+
+  test("keeps a section with both items and nextUp visible when the hero is shown", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "Items Plus Next Up",
+            items: { limit: 10 },
+            nextUp: { limit: 10 },
+          },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    // fetchCustomHomeSection resolves items before nextUp, so the section
+    // fetches items and is no Next Up duplicate of the hero.
+    expect(await screen.findByText("Items Plus Next Up")).toBeTruthy();
+  });
+
+  test("keeps rewatching custom Next Up endpoints visible when the hero is shown", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "Rewatching Endpoint Param",
+            custom: { endpoint: "/Shows/NextUp?enableRewatching=true" },
+          },
+          {
+            title: "Rewatching Endpoint Query",
+            custom: {
+              endpoint: "/Shows/NextUp",
+              query: { enableRewatching: true },
+            },
+          },
+          { title: "Next Up Endpoint", custom: { endpoint: "/Shows/NextUp" } },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("Rewatching Endpoint Param")).toBeTruthy();
+    expect(await screen.findByText("Rewatching Endpoint Query")).toBeTruthy();
+    expect(screen.queryByText("Next Up Endpoint")).toBeNull();
   });
 
   test("initial focus (hasTVPreferredFocus) is given to the first poster when hero is hidden", async () => {

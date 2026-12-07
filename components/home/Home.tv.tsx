@@ -74,18 +74,21 @@ const normalizeHeroData = (
 
 type HeroSource = "resume" | "nextUp" | "both";
 
+/**
+ * Follows fetchCustomHomeSection's precedence (items → nextUp → latest →
+ * custom) so a section that resolves through an earlier source is never
+ * hidden as a hero duplicate.
+ */
 const heroDuplicateSource = (
   section: HomeSection,
 ): "resume" | "nextUp" | undefined => {
-  const endpoint = section.custom?.endpoint?.toLowerCase();
-  if (
-    (section.nextUp && !section.nextUp.enableRewatching) ||
-    endpoint?.includes("/shows/nextup")
-  ) {
-    return "nextUp";
-  }
-  if (endpoint?.includes("/useritems/resume")) return "resume";
-  if (section.items?.filters?.includes(ItemFilter.IsResumable)) {
+  if (section.items) {
+    if (!section.items.filters?.includes(ItemFilter.IsResumable)) {
+      return undefined;
+    }
+    // Server plugin configs routinely omit includeItemTypes on their custom
+    // Continue Watching section, so an omitted list counts as covered by the
+    // hero while explicit non-Movie/Episode types (such as Video) stay visible.
     const includeItemTypes = section.items.includeItemTypes;
     if (
       !includeItemTypes?.length ||
@@ -93,6 +96,29 @@ const heroDuplicateSource = (
     ) {
       return "resume";
     }
+    return undefined;
+  }
+  if (section.nextUp) {
+    return section.nextUp.enableRewatching ? undefined : "nextUp";
+  }
+  if (section.latest) {
+    return undefined;
+  }
+  const endpoint = section.custom?.endpoint?.toLowerCase();
+  if (endpoint?.includes("/shows/nextup")) {
+    const query = section.custom?.query;
+    const queryEnables =
+      query?.enableRewatching === true || query?.enableRewatching === "true";
+    const paramStart = endpoint.indexOf("?");
+    const urlEnables =
+      paramStart !== -1 &&
+      new URLSearchParams(endpoint.slice(paramStart + 1)).get(
+        "enablerewatching",
+      ) === "true";
+    return queryEnables || urlEnables ? undefined : "nextUp";
+  }
+  if (endpoint?.includes("/useritems/resume")) {
+    return "resume";
   }
   return undefined;
 };

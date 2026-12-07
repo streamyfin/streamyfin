@@ -154,6 +154,9 @@ export const TVHomeBackdrop = React.memo(
           incomingLayer === 0 ? layer1Opacity : layer0Opacity;
 
         stopActiveAnimation();
+        // Settle the retained layer fully visible so a transition cancelled
+        // during the 50 ms wait below never leaves it stuck mid-fade.
+        outgoingOpacity.setValue(1);
         incomingOpacity.setValue(0);
 
         // Set the new URL on the incoming layer

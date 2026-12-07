@@ -241,6 +241,9 @@ describe("TVHomeBackdrop", () => {
     });
 
     expect(abStop).toHaveBeenCalledTimes(1);
+    // The retained outgoing layer settles fully visible while the incoming
+    // layer hides before the new fade starts.
+    expect(setValueSpy).toHaveBeenCalledWith(1);
     expect(setValueSpy).toHaveBeenCalledWith(0);
     expect(layers()).toEqual(["b", "c"]);
   });

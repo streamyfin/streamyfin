@@ -208,6 +208,7 @@ class ThrottleProxy:
         self._handlers_done = threading.Condition(self._lock)
         self._active_handlers = 0
         self._active_sockets: set[socket.socket] = set()
+        self._active_connections: set[http.client.HTTPConnection] = set()
         self._stopping = False
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -227,6 +228,13 @@ class ThrottleProxy:
     def stats(self) -> dict[str, dict[str, int]]:
         with self._lock:
             return {mode: dict(counts) for mode, counts in self._stats.items()}
+
+    def stats_snapshot(self) -> tuple[str, dict[str, dict[str, int]]]:
+        with self._lock:
+            return (
+                self._mode,
+                {mode: dict(counts) for mode, counts in self._stats.items()},
+            )
 
     def start(self) -> ThrottleProxy:
         if self._server is not None:
@@ -287,6 +295,12 @@ class ThrottleProxy:
             thread.join(timeout=5)
         with self._lock:
             sockets = list(self._active_sockets)
+            connections = list(self._active_connections)
+        for connection in connections:
+            try:
+                connection.close()
+            except OSError:
+                pass
         for sock in sockets:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -419,10 +433,8 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
         self._read_request_body()
         if self.command != "GET":
             return self._send_json(405, {"error": "method not allowed"})
-        return self._send_json(
-            200,
-            {"mode": self.proxy.mode, "requests": self.proxy.stats()},
-        )
+        mode, requests = self.proxy.stats_snapshot()
+        return self._send_json(200, {"mode": mode, "requests": requests})
 
     def _send_json(self, status: int, payload: dict) -> tuple[int, int]:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -701,6 +713,11 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
             self.proxy.upstream_port,
             timeout=120,
         )
+        with self.proxy._lock:
+            if self.proxy._stopping:
+                connection.close()
+                return self._send_json(503, {"error": "proxy is stopping"})
+            self.proxy._active_connections.add(connection)
         state = {"headers_sent": False, "status": 0, "bytes_written": 0}
         try:
             connection.putrequest(
@@ -728,6 +745,8 @@ class ThrottleProxyRequestHandler(BaseHTTPRequestHandler):
                 return state["status"], state["bytes_written"]
             return self._send_json(502, {"error": "upstream request failed"})
         finally:
+            with self.proxy._lock:
+                self.proxy._active_connections.discard(connection)
             connection.close()
 
     def _send_upstream_response(

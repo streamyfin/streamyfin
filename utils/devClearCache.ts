@@ -18,11 +18,18 @@ export const isDevClearCacheLink = (url: string | null | undefined): boolean =>
  * Empties the caches that make a loading-proof run warm: the persisted React
  * Query snapshot, its in-memory copy, and expo-image's disk and memory caches.
  * Auth and session keys are deliberately not part of this.
+ *
+ * streamyfin://dev/clear-cache runs right before the app is terminated and
+ * cold-launched for a clean cold-boot test, so mounted query consumers are
+ * intentionally not refetched or remounted here: refetching would re-populate
+ * REACT_QUERY_OFFLINE_CACHE before termination.
  */
 export const clearDevAppCaches = async (
   queryClient: QueryClient,
 ): Promise<boolean> => {
   storage.remove("REACT_QUERY_OFFLINE_CACHE");
+  // Clear only; do not invalidate. Mounted consumers must stay stale until the
+  // cold launch, or the offline cache refills before termination.
   queryClient.clear();
 
   try {

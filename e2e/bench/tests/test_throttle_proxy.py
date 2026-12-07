@@ -693,7 +693,10 @@ class ThrottleProxyTests(unittest.TestCase):
             with socket.create_connection(
                 ("127.0.0.1", ws_proxy.listen_port), timeout=5
             ) as client:
-                client.settimeout(5)
+                # Must stay under the fixture's 5s release_upstream fallback:
+                # EOF arriving without it proves the proxy does not wait for
+                # upstream EOF after the full Content-Length body.
+                client.settimeout(1.5)
                 client.sendall(
                     b"GET /socket HTTP/1.1\r\n"
                     b"Host: 127.0.0.1\r\n"
@@ -704,11 +707,14 @@ class ThrottleProxyTests(unittest.TestCase):
                     b"\r\n"
                 )
                 received = bytearray()
-                while True:
-                    chunk = client.recv(4096)
-                    if not chunk:
-                        break
-                    received.extend(chunk)
+                try:
+                    while True:
+                        chunk = client.recv(4096)
+                        if not chunk:
+                            break
+                        received.extend(chunk)
+                except TimeoutError:
+                    self.fail("proxy waited for upstream EOF")
 
             header_bytes, sep, body_bytes = bytes(received).partition(b"\r\n\r\n")
             self.assertEqual(sep, b"\r\n\r\n")
@@ -811,7 +817,9 @@ class ThrottleProxyTests(unittest.TestCase):
                 client.settimeout(2)
                 try:
                     tail = client.recv(4096)
-                except OSError:
+                except socket.timeout:
+                    self.fail("downstream connection stayed open after stop")
+                except (ConnectionResetError, BrokenPipeError):
                     tail = b""
                 self.assertEqual(tail, b"")
 
