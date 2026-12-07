@@ -81,6 +81,8 @@ export const TVHomeBackdrop = React.memo(
     // started would be put on the layer still on screen.
     const activeLayer = useRef<0 | 1>(0);
     const activeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
+    // Set from the fade-out for an item with no image until the next crossfade.
+    const isFadingOutRef = useRef(false);
     const [layer0Url, setLayer0Url] = useState<string | null>(null);
     const [layer1Url, setLayer1Url] = useState<string | null>(null);
     const layer0Opacity = useRef(new Animated.Value(0)).current;
@@ -108,6 +110,7 @@ export const TVHomeBackdrop = React.memo(
       // it, as jellyfin-web clears its backdrop.
       if (!backdropUrl) {
         stopActiveAnimation();
+        isFadingOutRef.current = true;
         const animation = Animated.parallel([
           Animated.timing(layer0Opacity, {
             toValue: 0,
@@ -157,8 +160,9 @@ export const TVHomeBackdrop = React.memo(
 
         stopActiveAnimation();
         // Settle the retained layer fully visible so a transition cancelled
-        // during the 50 ms wait below never leaves it stuck mid-fade.
-        outgoingOpacity.setValue(1);
+        // during the 50 ms wait below never leaves it stuck mid-fade. A layer
+        // that was fading out stays as it is: brightening it again would flash.
+        if (!isFadingOutRef.current) outgoingOpacity.setValue(1);
         incomingOpacity.setValue(0);
 
         // Set the new URL on the incoming layer
@@ -175,6 +179,7 @@ export const TVHomeBackdrop = React.memo(
 
         // Crossfade: fade in the incoming layer, fade out the outgoing
         activeLayer.current = incomingLayer;
+        isFadingOutRef.current = false;
         stopActiveAnimation();
         const animation = Animated.parallel([
           Animated.timing(incomingOpacity, {

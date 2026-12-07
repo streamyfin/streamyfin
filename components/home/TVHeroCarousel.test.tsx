@@ -288,17 +288,28 @@ describe("TVHeroCarousel", () => {
     );
   });
 
-  it("keeps the outgoing backdrop when the next one interrupts a fade-out", async () => {
+  it("does not brighten a fading backdrop when the next one interrupts", async () => {
     await render(
-      <TVHeroCarousel items={[WITH_BACKDROP, WITHOUT_IMAGE, movie("b")]} />,
+      <TVHeroCarousel
+        items={[WITH_BACKDROP, WITHOUT_IMAGE, movie("b"), movie("c")]}
+      />,
       { wrapper: Wrapper },
     );
 
+    const setValue = jest.spyOn(Animated.Value.prototype, "setValue");
     await focusCard(1);
     await focusCard(2);
     await advance(50);
 
+    // The first image is still there to fade out, from the opacity it had.
     expect(heroBackdrops()).toHaveLength(2);
+    expect(setValue).not.toHaveBeenCalledWith(1);
+
+    // An image replacing an image settles the one on screen again.
+    await focusCard(3);
+    await advance(50);
+
+    expect(setValue).toHaveBeenCalledWith(1);
   });
 
   it("lets an in-flight fade run during the next prefetch and hides the incoming layer before swapping URLs", async () => {

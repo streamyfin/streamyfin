@@ -224,7 +224,7 @@ describe("TVHomeBackdrop", () => {
     expect(layers()).toEqual(["b", null]);
   });
 
-  it("keeps the outgoing backdrop when the next one interrupts a fade-out", async () => {
+  it("does not brighten a fading backdrop when the next one interrupts", async () => {
     const ref = createRef<TVHomeBackdropRef>();
     await render(<TVHomeBackdrop ref={ref} />);
     await focus(ref, "a");
@@ -232,10 +232,18 @@ describe("TVHomeBackdrop", () => {
       jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
     });
 
+    const setValue = jest.spyOn(Animated.Value.prototype, "setValue");
     await focus(ref, "bare");
     await focus(ref, "b");
 
+    // "a" is still there to fade out, from the opacity it had reached.
     expect(layers()).toEqual(["b", "a"]);
+    expect(setValue).not.toHaveBeenCalledWith(1);
+
+    // An image replacing an image settles the one on screen again.
+    await focus(ref, "c");
+
+    expect(setValue).toHaveBeenCalledWith(1);
   });
 
   it("fades the next backdrop in after an item with no image", async () => {
