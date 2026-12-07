@@ -1,6 +1,10 @@
 import { EventEmitter } from "eventemitter3";
 import { Platform } from "react-native";
 import {
+  DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
+  DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
+} from "@/constants/Audiobooks";
+import {
   getAudioOwner,
   onAudioOwnerChange,
   releaseAudioOwner,
@@ -238,6 +242,20 @@ export interface AudiobookRemoteHandlers {
 
 let remote: AudiobookRemoteHandlers | null = null;
 
+// The book's own jumps, set with its buttons: Android sends a headset or car
+// key's jump without an interval.
+let jumpSeconds = {
+  backward: DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
+  forward: DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
+};
+
+export const setAudiobookJumpSeconds = (backward: number, forward: number) => {
+  jumpSeconds = { backward, forward };
+};
+
+export const getAudiobookJumpSeconds = (direction: "backward" | "forward") =>
+  jumpSeconds[direction];
+
 /** Set by the provider while it is mounted, so remote buttons move by book. */
 export const setAudiobookRemoteHandlers = (
   handlers: AudiobookRemoteHandlers | null,
@@ -311,5 +329,9 @@ export const resetAudiobookPlaybackForTests = () => {
   volumeLowered = false;
   chapterEnd = null;
   remote = null;
+  jumpSeconds = {
+    backward: DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
+    forward: DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
+  };
   emitter.removeAllListeners();
 };

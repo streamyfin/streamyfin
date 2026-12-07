@@ -1,8 +1,10 @@
-type Listener = (event: {
-  position?: number;
-  interval?: number;
-  state?: string;
-}) => unknown;
+type Listener = (
+  event: {
+    position?: number;
+    interval?: number;
+    state?: string;
+  } | null,
+) => unknown;
 
 const mockListeners: Record<string, Listener> = {};
 const mockSeekTo = jest.fn(async (_position: number) => {});
@@ -36,6 +38,7 @@ jest.mock(
       RemotePause: "remote-pause",
       RemoteStop: "remote-stop",
       RemoteJumpForward: "remote-jump-forward",
+      RemoteJumpBackward: "remote-jump-backward",
       PlaybackState: "playback-state",
     },
     State: { Playing: "playing", Buffering: "buffering", Loading: "loading" },
@@ -45,6 +48,7 @@ jest.mock(
 
 import {
   getPlayerPausedAt,
+  setAudiobookJumpSeconds,
   setAudiobookRemoteHandlers,
 } from "@/services/AudiobookPlayback";
 import { type AudioOwner, claimAudioOwner } from "@/services/audioOwner";
@@ -116,6 +120,28 @@ test.each<
     expect(toPlayer.mock.calls).toEqual([args]);
   },
 );
+
+// Reported by the Android bench of #2532 (X1): a headset or car key sends its
+// jump with no event, and reading the interval off it killed the app.
+test("a key's jump, which has no interval, moves a book by its own and leaves music", async () => {
+  const handlers = bookHandlers();
+  setAudiobookRemoteHandlers(handlers);
+  await PlaybackService();
+
+  claimAudioOwner("audiobook");
+  mockListeners["remote-jump-forward"](null);
+  mockListeners["remote-jump-backward"](null);
+  // The jumps a listener set for the book's buttons.
+  setAudiobookJumpSeconds(10, 45);
+  mockListeners["remote-jump-forward"](null);
+  mockListeners["remote-jump-backward"](null);
+  expect(handlers.jump.mock.calls).toEqual([[30], [-15], [45], [-10]]);
+
+  claimAudioOwner("music");
+  mockListeners["remote-jump-forward"](null);
+  mockListeners["remote-jump-backward"](null);
+  expect(mockNative.seekBy).not.toHaveBeenCalled();
+});
 
 // Reported on #2532 by CodeRabbit: a stall counted as the pause, so the app
 // joining the book after a pause made during one rewound too far.

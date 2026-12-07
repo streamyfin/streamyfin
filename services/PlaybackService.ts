@@ -1,5 +1,6 @@
 import TrackPlayer, { Event, State } from "react-native-track-player";
 import {
+  getAudiobookJumpSeconds,
   handleAudiobookPlaybackState,
   handleAudiobookProgress,
   handleAudiobookRemoteJump,
@@ -46,17 +47,23 @@ export const PlaybackService = async () => {
   );
 
   // Jumps are a book's buttons; a jump that reaches music moves its track.
-  TrackPlayer.addEventListener(Event.RemoteJumpForward, (event) =>
-    playingBook()
-      ? handleAudiobookRemoteJump(event.interval)
-      : TrackPlayer.seekBy(event.interval),
-  );
+  // A headset or car key on Android sends one with no event: a book moves by
+  // its own jump, music, which has none, stays where it is.
+  TrackPlayer.addEventListener(Event.RemoteJumpForward, (event) => {
+    if (playingBook()) {
+      handleAudiobookRemoteJump(
+        event?.interval ?? getAudiobookJumpSeconds("forward"),
+      );
+    } else if (event?.interval) TrackPlayer.seekBy(event.interval);
+  });
 
-  TrackPlayer.addEventListener(Event.RemoteJumpBackward, (event) =>
-    playingBook()
-      ? handleAudiobookRemoteJump(-event.interval)
-      : TrackPlayer.seekBy(-event.interval),
-  );
+  TrackPlayer.addEventListener(Event.RemoteJumpBackward, (event) => {
+    if (playingBook()) {
+      handleAudiobookRemoteJump(
+        -(event?.interval ?? getAudiobookJumpSeconds("backward")),
+      );
+    } else if (event?.interval) TrackPlayer.seekBy(-event.interval);
+  });
 
   TrackPlayer.addEventListener(Event.RemoteSeek, (event) =>
     playingBook()

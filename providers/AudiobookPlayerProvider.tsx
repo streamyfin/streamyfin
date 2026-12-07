@@ -49,6 +49,7 @@ import {
   holdSleepTimer,
   onSleepTimerChange,
   onSleepTimerExpired,
+  setAudiobookJumpSeconds,
   setAudiobookRemoteHandlers,
   setSleepTimer as setServiceSleepTimer,
   setSleepChapterEnd,
@@ -676,6 +677,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     const forward =
       settingsRef.current?.audiobookSkipForwardSeconds ??
       DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS;
+    setAudiobookJumpSeconds(back, forward);
     await TrackPlayer.updateOptions({
       // Jumps rather than skips: a lock screen shows one pair or the other.
       capabilities: [
