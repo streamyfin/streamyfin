@@ -1,4 +1,8 @@
-type Listener = (event: { position?: number; interval?: number }) => unknown;
+type Listener = (event: {
+  position?: number;
+  interval?: number;
+  state?: string;
+}) => unknown;
 
 const mockListeners: Record<string, Listener> = {};
 const mockSeekTo = jest.fn(async (_position: number) => {});
@@ -32,13 +36,17 @@ jest.mock(
       RemotePause: "remote-pause",
       RemoteStop: "remote-stop",
       RemoteJumpForward: "remote-jump-forward",
+      PlaybackState: "playback-state",
     },
-    State: { Playing: "playing" },
+    State: { Playing: "playing", Buffering: "buffering", Loading: "loading" },
   }),
   { virtual: true },
 );
 
-import { setAudiobookRemoteHandlers } from "@/services/AudiobookPlayback";
+import {
+  getPlayerPausedAt,
+  setAudiobookRemoteHandlers,
+} from "@/services/AudiobookPlayback";
 import { type AudioOwner, claimAudioOwner } from "@/services/audioOwner";
 import { PlaybackService } from "@/services/PlaybackService";
 
@@ -108,3 +116,17 @@ test.each<
     expect(toPlayer.mock.calls).toEqual([args]);
   },
 );
+
+// Reported on #2532 by CodeRabbit: a stall counted as the pause, so the app
+// joining the book after a pause made during one rewound too far.
+test("a pause made while the book stalls is dated when it comes", async () => {
+  await PlaybackService();
+  const now = jest.spyOn(Date, "now").mockReturnValue(1_000);
+  mockListeners["playback-state"]({ state: "playing" });
+  mockListeners["playback-state"]({ state: "buffering" });
+  now.mockReturnValue(91_000);
+  mockListeners["playback-state"]({ state: "paused" });
+
+  expect(getPlayerPausedAt()).toBe(91_000);
+  now.mockRestore();
+});

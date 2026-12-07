@@ -32,6 +32,8 @@ let lastTickAt: number | null = null;
 // When the player last stopped playing, null while it plays or not heard:
 // the app that joins a book Android played on without it dates the pause.
 let pausedAt: number | null = null;
+// Set while the player waits for data after playing: a stall is not a pause.
+let stalled = false;
 let rate = 1;
 // Set while a load replaces the native queue: the book before may play on
 // until then, and its time is not counted against the next one.
@@ -146,11 +148,17 @@ onAudioOwnerChange((next) => {
   if (next !== "audiobook") restoreVolume();
 });
 
-export const handleAudiobookPlaybackState = (isPlaying: boolean) => {
+export const handleAudiobookPlaybackState = (
+  isPlaying: boolean,
+  stalling = false,
+) => {
+  // A pause made during a stall is dated when it comes, not from the stall.
+  if (stalled && !isPlaying && !stalling) pausedAt = Date.now();
+  stalled = stalling && (playing || stalled);
   if (playing === isPlaying) return;
   playing = isPlaying;
   lastTickAt = isPlaying ? Date.now() : null;
-  pausedAt = isPlaying ? null : Date.now();
+  pausedAt = isPlaying || stalling ? null : Date.now();
 };
 
 /** When the player stopped playing, as the playback service heard it. */

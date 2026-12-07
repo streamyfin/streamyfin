@@ -18,6 +18,7 @@ import {
 
 // A spec's double of the module may not carry the enum.
 const PLAYING = State?.Playing ?? "playing";
+const STALLED = [State?.Buffering ?? "buffering", State?.Loading ?? "loading"];
 
 const playingBook = () => getAudioOwner() === "audiobook";
 
@@ -80,7 +81,10 @@ export const PlaybackService = async () => {
   // volume, and resuming the same track raises no track change to set it from.
   TrackPlayer.addEventListener(Event.PlaybackState, (event) => {
     applyMusicNormalization();
-    handleAudiobookPlaybackState(event?.state === PLAYING);
+    handleAudiobookPlaybackState(
+      event?.state === PLAYING,
+      STALLED.includes(event?.state),
+    );
   });
 
   // Only sent while an audiobook plays: it sets the report interval.
