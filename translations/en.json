@@ -188,7 +188,9 @@
         "display_size_small": "Small",
         "display_size_default": "Default",
         "display_size_large": "Large",
-        "display_size_extra_large": "Extra large"
+        "display_size_extra_large": "Extra large",
+        "hero_sections": "Sections in the hero carousel",
+        "hero_media_types": "Media in the hero carousel"
       },
       "network": {
         "title": "Network",
@@ -264,7 +266,8 @@
         "native_tv_note": "Use the new fully-native Apple TV player. Turn it off to fall back to the previous player if you run into playback issues.",
         "native_android_tv_note": "Use the new fully-native Android TV player with the same MPV or ExoPlayer engine you selected above. Turn it off to fall back to the previous player if you run into playback issues.",
         "match_refresh_rate": "Match display refresh rate",
-        "match_refresh_rate_note": "Switch the TV to a refresh rate matching the video's frame rate, for example 50 Hz for 25 fps, so motion plays smoothly instead of juddering. The screen flashes briefly when the rate changes. Android TV only."
+        "match_refresh_rate_note": "Switch the TV to a refresh rate matching the video's frame rate, for example 50 Hz for 25 fps, so motion plays smoothly instead of juddering. The screen flashes briefly when the rate changes. Android TV only.",
+        "engine": "Playback engine"
       },
       "buffer": {
         "title": "Buffer settings",
@@ -527,7 +530,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Enable watchlist integration"
-        }
+        },
+        "search_engine": "Search engine"
       },
       "storage": {
         "storage_title": "Storage",
@@ -678,6 +682,24 @@
           "help": "For each kind of notification, in Android's settings"
         },
         "account_footer": "These choices follow your account on every device."
+      },
+      "sections": {
+        "video_audio": "Video and audio",
+        "personalization": "Personalization",
+        "connections": "Connections",
+        "advanced": "Advanced"
+      },
+      "pages": {
+        "playback": "Playback",
+        "gestures": "Gestures and controls",
+        "segment_skip": "Segment skip",
+        "home": "Home",
+        "interface": "Interface",
+        "downloads": "Downloads",
+        "integrations": "Integrations",
+        "storage": "Storage and cache",
+        "logs": "Logs and diagnostics",
+        "about": "About"
       }
     },
     "sessions": {
