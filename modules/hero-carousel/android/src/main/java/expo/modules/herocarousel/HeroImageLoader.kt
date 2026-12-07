@@ -214,6 +214,8 @@ internal object HeroImageLoader {
   }
 }
 
+// The app's minSdkVersion is 26 (app.json), so Bitmap.Config.HARDWARE is
+// always defined on every supported device.
 private fun decodeImage(bytes: ByteArray, target: HeroImageTarget?): Bitmap? =
   decodeHeroImageBytes(bytes, target, Bitmap.Config.HARDWARE)
     ?: decodeHeroImageBytes(bytes, target, Bitmap.Config.ARGB_8888)

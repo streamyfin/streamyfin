@@ -266,6 +266,8 @@ private fun HeroPager(
       heightPx = with(density) { cardHeight.roundToPx() }
     )
 
+    // HeroCarouselRoot renders HeroSkeleton while payload.items is empty, so
+    // count is always positive here and Math.floorMod cannot divide by zero.
     LaunchedEffect(pagerState, count, items, headers, backdropTarget) {
       snapshotFlow { Math.floorMod(pagerState.currentPage, count) }
         .distinctUntilChanged()

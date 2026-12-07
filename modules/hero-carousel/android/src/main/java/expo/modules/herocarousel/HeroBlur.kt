@@ -44,6 +44,8 @@ internal fun decodeBlurredHeroBackdrop(
     decoded.recycle()
   } ?: return null
 
+  // The app's minSdkVersion is 26 (app.json), so Bitmap.Config.HARDWARE is
+  // always defined on every supported device.
   val hardware = try {
     software.copy(Bitmap.Config.HARDWARE, false)
   } catch (_: Exception) {

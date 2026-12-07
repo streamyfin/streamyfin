@@ -1022,19 +1022,17 @@ final class HeroImageLoader: @unchecked Sendable {
       return await decodeImage(data: data)
     }
 
-    let decoded: CGImage?
-    if crop.scale < 1 {
-      let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: crop.thumbnailMaxPixelSize,
-        kCGImageSourceShouldCacheImmediately: false,
-      ]
-      decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    } else {
-      let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-      decoded = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
-    }
+    // Always decode through ImageIO's thumbnail API with the transform flag
+    // so EXIF orientation is normalized before cropping even at scale 1,
+    // where `thumbnailMaxPixelSize` equals the source's longest side and
+    // never upscales.
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: crop.thumbnailMaxPixelSize,
+      kCGImageSourceShouldCacheImmediately: false,
+    ]
+    let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
 
     guard
       let decoded,
