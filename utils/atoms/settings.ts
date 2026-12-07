@@ -194,9 +194,16 @@ const normalizePluginValue = (
   if (settingsKey === "remotePlaybackQuality") {
     if (value === null || value === undefined) return value;
     if (!isPlainObject(value)) return undefined;
+    // A quality is a key, which the settings page shows as is when it does not offer it: anything else threw there.
+    const keysOnly = (map: unknown) =>
+      isPlainObject(map)
+        ? Object.fromEntries(
+            Object.entries(map).filter(([, key]) => typeof key === "string"),
+          )
+        : {};
     return {
-      byKind: isPlainObject(value.byKind) ? value.byKind : {},
-      byTarget: isPlainObject(value.byTarget) ? value.byTarget : {},
+      byKind: keysOnly(value.byKind),
+      byTarget: keysOnly(value.byTarget),
       // Every reader takes an entry's id, and the settings page shows its name.
       known: Array.isArray(value.known)
         ? value.known.filter(

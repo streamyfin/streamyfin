@@ -1,18 +1,20 @@
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { SWITCH_CARRY_WAIT_MS, SWITCH_LOAD_WINDOW_MS } from "@/constants/Cast";
 import {
   CastMediaPlayerState,
   onCastSessionEvent,
   onRemoteTargetChanged,
+  type RemoteTarget,
   type RemoteTargetState,
   remoteTarget,
   useCastDevice,
   useCastMediaStatus,
 } from "@/modules/mpv-player/src/cast";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { receiverItemId } from "@/utils/cast/jellyfinReceiver";
 import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
 import {
   currentPlayChoice,
@@ -28,6 +30,7 @@ import {
 } from "@/utils/cast/switchBack";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { writeErrorLog } from "@/utils/log";
+import { onAppForeground } from "@/utils/onAppForeground";
 import { msToTicks } from "@/utils/time";
 
 interface PlayingVideo {
@@ -77,9 +80,14 @@ export function JellyfinCastSwitchCarry() {
     // The client going away clears the status before the end: not the receiver stopping.
     if (!mediaStatus || ending.current) return;
     const state = mediaStatus.playerState;
+    // Played on the next TV, the video is that TV's. Another item playing there (another phone's cast) is not it,
+    // unless a Play chosen since put it there: the video then lost the way back to it.
     if (
       state === CastMediaPlayerState.PLAYING &&
-      loading.current?.on === deviceRef.current
+      loading.current &&
+      loading.current.on === deviceRef.current &&
+      (receiverItemId(mediaStatus) === loading.current.video.request.itemId ||
+        !isLatestPlayChoice(loading.current.choice))
     )
       loading.current = null;
     const request =
@@ -100,19 +108,36 @@ export function JellyfinCastSwitchCarry() {
       : null;
   }, [mediaStatus]);
 
-  // A Change the next TV never takes goes back to the TV left, with the carries below.
-  useEffect(
-    () =>
-      watchSwitchBack({
-        tell: (tv) =>
-          Alert.alert(
-            tRef.current("cast.output.switch_failed_going_back", {
-              name: tv.name,
-            }),
-          ),
-      }),
-    [],
-  );
+  // A Change the next TV never takes goes back to the TV left, with the carries below. On Android the Cast remote is
+  // an activity of its own, which pauses the app's: an alert asked for then is lost (android-alert-lost-while-paused).
+  // It waits for the app, and is said then only if that way back is still on.
+  useEffect(() => {
+    const say = (tv: RemoteTarget) =>
+      Alert.alert(
+        tRef.current("cast.output.switch_failed_going_back", {
+          name: tv.name,
+        }),
+      );
+    let waiting: {
+      tv: RemoteTarget;
+      wayBack: ReturnType<typeof currentSwitchBack>;
+    } | null = null;
+    const stopWatching = watchSwitchBack({
+      tell: (tv) => {
+        if (AppState.currentState === "active") say(tv);
+        else waiting = { tv, wayBack: currentSwitchBack() };
+      },
+    });
+    const stopWaiting = onAppForeground(() => {
+      const told = waiting;
+      waiting = null;
+      if (told?.wayBack && currentSwitchBack() === told.wayBack) say(told.tv);
+    });
+    return () => {
+      stopWatching();
+      stopWaiting();
+    };
+  }, []);
 
   useEffect(() => {
     if (!hasApi || !userId) return;
@@ -282,7 +307,7 @@ export function JellyfinCastSwitchCarry() {
       if (!video?.deviceId || target.state === "none") return;
       const onLeft =
         target.state === "connected" && target.target?.id === video.deviceId;
-      markSwitchCarried();
+      markSwitchCarried(video.request.itemId, choice);
       void carry(video, choice, Date.now(), !onLeft);
     });
     return () => {

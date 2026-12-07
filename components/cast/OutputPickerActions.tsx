@@ -116,14 +116,21 @@ const continueReceiverHere = async (
     staysThere();
     throw error;
   });
-  // The receiver played on during the lookup: the estimate from the answer just had says where it is now.
-  const latest = await client.getMediaStatus().catch(() => "failed" as const);
+  // The receiver played on during the lookup: the estimate from the answer just had says where it is now. A resume
+  // meanwhile hands the session a new client that holds no status yet: with none held, the receiver is asked again.
+  const latest = await client
+    .getMediaStatus()
+    .then(
+      (held) => held ?? client.requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS),
+    )
+    .catch(() => "failed" as const);
   if (outdated()) return;
   if (inGroup() || !item || item.MediaType === "Audio") return stopReceiver();
-  // A read that failed says nothing new: it goes on from the answer. No status held is read as when it is asked
-  // first. Media gone by then (ended, stopped) only stops it, and another item is not the one looked up: that one
-  // plays on there.
+  // A read that failed says nothing new: it goes on from the answer. Asked again, unanswered or answered with none,
+  // it is read as when it is asked first. Media gone by then (ended, stopped) only stops it, and another item is not
+  // the one looked up: that one plays on there.
   if (latest === null) return answeredNone();
+  if (latest !== "failed" && latest.fresh === false) return staysThere();
   const from = latest === "failed" ? request : playRequestFromReceiver(latest);
   if (!from) return stopReceiver();
   if (from.itemId !== request.itemId) return staysThere();
