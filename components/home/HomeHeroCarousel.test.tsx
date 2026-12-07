@@ -167,6 +167,68 @@ describe("HomeHeroCarousel", () => {
     expect(hero.props.filterSections.length).toBeGreaterThan(0);
   });
 
+  it("keeps filterSections while removing the last filter loads its replacement", async () => {
+    setMockSettings({ hiddenHomeHeroSections: ["nextUp"] });
+    stubServer();
+    const { rerender } = await render(<HomeHeroCarousel />, {
+      wrapper: QueryWrapper,
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("hero-carousel").props.items.length,
+      ).toBeGreaterThan(0),
+    );
+
+    let releaseRequests!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseRequests = resolve;
+    });
+    stubServer({ gate });
+    setMockSettings();
+    await rerender(<HomeHeroCarousel />);
+
+    expect(
+      screen.getByTestId("hero-carousel").props.filterSections.length,
+    ).toBeGreaterThan(0);
+
+    await act(async () => {
+      releaseRequests();
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("hero-carousel").props.items.length,
+      ).toBeGreaterThan(0),
+    );
+  });
+
+  it("keeps filterSections when the last filter is cleared before the first load ends", async () => {
+    setMockSettings({ hiddenHomeHeroSections: ["nextUp"] });
+    let releaseRequests!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseRequests = resolve;
+    });
+    stubServer({ gate });
+    const { rerender } = await render(<HomeHeroCarousel />, {
+      wrapper: QueryWrapper,
+    });
+
+    setMockSettings();
+    await rerender(<HomeHeroCarousel />);
+
+    expect(
+      screen.getByTestId("hero-carousel").props.filterSections.length,
+    ).toBeGreaterThan(0);
+
+    await act(async () => {
+      releaseRequests();
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("hero-carousel").props.items.length,
+      ).toBeGreaterThan(0),
+    );
+  });
+
   it("returns null when settled empty with no active filters", async () => {
     stubServer({
       resume: [],
