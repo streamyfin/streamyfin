@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import {
+  type AccessibilityRole,
+  Platform,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
@@ -84,6 +90,8 @@ interface PlatformDropdownProps {
    */
   accessibilityLabel?: string;
   accessibilityValue?: string;
+  /** Android: what the trigger is to screen readers. iOS's Menu names itself. */
+  accessibilityRole?: AccessibilityRole;
 }
 
 const ToggleSwitch: React.FC<{ value: boolean }> = ({ value }) => (
@@ -224,6 +232,7 @@ const PlatformDropdownComponent = ({
   bottomSheetConfig,
   accessibilityLabel,
   accessibilityValue,
+  accessibilityRole,
 }: PlatformDropdownProps) => {
   const { t } = useTranslation();
   const { showModal, hideModal, isVisible } = useGlobalModal();
@@ -426,6 +435,7 @@ const PlatformDropdownComponent = ({
       onPress={handlePress}
       activeOpacity={0.7}
       disabled={isDisabled}
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       // Always an object once named: Android drops the whole description, label included, when it turns undefined.
       accessibilityValue={
@@ -452,6 +462,7 @@ export const PlatformDropdown = React.memo(
       prevProps.trigger === nextProps.trigger && // Reference equality
       prevProps.accessibilityLabel === nextProps.accessibilityLabel &&
       prevProps.accessibilityValue === nextProps.accessibilityValue &&
+      prevProps.accessibilityRole === nextProps.accessibilityRole &&
       prevProps.nativeLabel === nextProps.nativeLabel
     );
   },

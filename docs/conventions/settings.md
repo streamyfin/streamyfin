@@ -12,6 +12,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `utils/settings/layout.ts` | `SETTINGS_LAYOUT`: sections, pages, groups and rows, in screen order |
 | `utils/settings/settings-manifest.json` | The manifest, generated, never edited by hand |
 | `scripts/settings-manifest.ts` | Builds the manifest; `bun run settings:manifest` writes it |
+| `utils/settings/rowModel.ts`, `hooks/useSettingRow.ts` | One row's state (value, lock, why it is greyed, whether it opens) and its write, for the phone and the TV |
+| `components/settings/rows/` | The phone's rows, one per kind of control, and a group's header and footer |
+| `components/settings/SettingsPage.tsx` | A phone page drawn from the layout |
 
 ## Adding a setting
 
@@ -33,8 +36,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 5. **The manifest.** Run `bun run settings:manifest` and commit the JSON with the change.
 6. **The plugin.** See the order below.
 
-Until the screens are drawn from the registry, the setting also needs its row on the
-settings screens of the platforms it shows on.
+A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
+far that is the segment skip page. Until every screen is drawn that way, a setting on
+another page also needs its row on the settings screens of the platforms it shows on.
 
 ## What fails when a step is missing
 

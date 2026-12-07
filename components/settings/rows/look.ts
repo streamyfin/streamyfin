@@ -1,0 +1,20 @@
+import type { RowNotice } from "./RowFrame";
+
+/** What every setting row draws besides its control, read from the row model. */
+export interface RowLook {
+  /** On the row's outer view: `setting-row-<key>`. */
+  readonly rowTestID: string;
+  /** On its control: `setting-<key>`. */
+  readonly testID: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly notice?: RowNotice;
+  /** Greyed out: locked, or waiting on another setting. */
+  readonly dimmed: boolean;
+  /** No menu, picker or keyboard opens without it. */
+  readonly canOpen: boolean;
+}
+
+/** What a screen reader says after the title: why it is greyed, or what it does. */
+export const hintOf = (look: RowLook): string | undefined =>
+  look.notice?.text ?? look.description;
