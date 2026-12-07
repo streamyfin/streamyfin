@@ -20,6 +20,7 @@ export type KeylessRowId =
   | "last-measure"
   | "measure-now"
   | "subtitle-preview"
+  | "current-server"
   | "custom-headers"
   | "local-network"
   | "server-notifications"
@@ -30,6 +31,7 @@ export type KeylessRowId =
   | "logs"
   | "app-version"
   | "intro"
+  | "reset-intro"
   | "user-info"
   | "switch-user"
   | "quick-connect"
@@ -79,6 +81,12 @@ const phoneOnly = (why: string): ShownOn => ({
   tvos: why,
   androidtv: why,
 });
+const tvOnly = (why: string): ShownOn => ({
+  ios: why,
+  android: why,
+  tvos: true,
+  androidtv: true,
+});
 
 export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "last-measure": {
@@ -95,6 +103,11 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
     titleKey: "home.settings.subtitles.preview_title",
     kind: "custom",
     platforms: phoneOnly("No subtitle preview in the TV settings"),
+  },
+  "current-server": {
+    titleKey: "home.settings.network.current_server",
+    kind: "custom",
+    platforms: EVERYWHERE,
   },
   "custom-headers": {
     titleKey: "custom_headers.title",
@@ -131,7 +144,10 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "clear-cache": {
     titleKey: "home.settings.storage.clear_all_cache",
     kind: "action",
-    platforms: EVERYWHERE,
+    // It keeps a list of the TV's own storage keys; a phone keeps more of its own.
+    platforms: tvOnly(
+      "A phone clears its music cache and its downloads, each on its own",
+    ),
   },
   logs: {
     titleKey: "home.settings.logs.logs_title",
@@ -145,6 +161,11 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   },
   intro: {
     titleKey: "home.settings.intro.show_intro",
+    kind: "action",
+    platforms: EVERYWHERE,
+  },
+  "reset-intro": {
+    titleKey: "home.settings.intro.reset_intro",
     kind: "action",
     platforms: EVERYWHERE,
   },
@@ -423,6 +444,11 @@ export const SETTINGS_LAYOUT: {
           id: "network",
           titleKey: "home.settings.network.title",
           groups: [
+            {
+              id: "server",
+              titleKey: "home.settings.network.current_server",
+              rows: ["current-server"],
+            },
             { id: "headers", rows: ["custom-headers"] },
             { id: "local", rows: ["local-network"] },
           ],
@@ -503,15 +529,14 @@ export const SETTINGS_LAYOUT: {
           id: "storage",
           titleKey: "home.settings.pages.storage",
           groups: [
+            { id: "usage", rows: ["storage-usage", "downloaded-files"] },
             {
-              id: "storage",
-              rows: [
-                "storage-usage",
-                "downloaded-files",
-                "music-cache",
-                "clear-cache",
-              ],
+              id: "music",
+              titleKey: "home.settings.storage.music_cache_title",
+              descriptionKey: "home.settings.storage.music_cache_description",
+              rows: ["music-cache"],
             },
+            { id: "cache", rows: ["clear-cache"] },
           ],
         },
         {
@@ -522,7 +547,14 @@ export const SETTINGS_LAYOUT: {
         {
           id: "about",
           titleKey: "home.settings.pages.about",
-          groups: [{ id: "about", rows: ["app-version", "intro"] }],
+          groups: [
+            { id: "about", rows: ["app-version"] },
+            {
+              id: "intro",
+              titleKey: "home.settings.intro.title",
+              rows: ["intro", "reset-intro"],
+            },
+          ],
         },
       ],
     },

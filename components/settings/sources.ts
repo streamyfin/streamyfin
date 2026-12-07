@@ -2,7 +2,10 @@
  * The choices of the selects that name a source: built at run time, from the
  * server (the languages) or from lists that live outside the registry.
  */
-import type { CultureDto } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemDto,
+  CultureDto,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import { PLAYBACK_SPEEDS } from "@/components/PlaybackSpeedSelector";
 import { MUSIC_CACHE_SIZES_MB } from "@/constants/Music";
@@ -71,3 +74,20 @@ export const musicCacheSizeChoices = (
     value,
     label: formatUnit(t, "megabytes", value, language),
   }));
+
+/** The system's language first (nothing stored), then the app's, as the app lists them. */
+export const appLanguageChoices = (
+  languages: readonly { readonly label: string; readonly value: string }[],
+  t: TFunction,
+): ResolvedOption[] => [
+  { value: undefined, label: t("home.settings.languages.system") },
+  ...languages.map(({ label, value }) => ({ value, label })),
+];
+
+/** The user's libraries, by the id the setting keeps. */
+export const libraryChoices = (
+  views: readonly BaseItemDto[],
+): ResolvedOption[] =>
+  views.flatMap((view) =>
+    view.Id ? [{ value: view.Id, label: view.Name ?? view.Id }] : [],
+  );

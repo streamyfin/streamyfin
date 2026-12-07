@@ -18,17 +18,8 @@ jest.mock("@/providers/JellyfinProvider", () => {
 jest.mock("@/components/common/HeaderButton", () => ({
   HeaderButton: () => null,
 }));
-jest.mock("@/components/settings/AppLanguageSelector", () => ({
-  AppLanguageSelector: () => null,
-}));
 jest.mock("@/components/settings/QuickConnect", () => ({
   QuickConnect: () => null,
-}));
-jest.mock("@/components/settings/StorageSettings", () => ({
-  StorageSettings: () => null,
-}));
-jest.mock("@/components/settings/MusicCacheSettings", () => ({
-  MusicCacheSettings: () => null,
 }));
 jest.mock("@/components/settings/UserInfo", () => ({ UserInfo: () => null }));
 // The Notifications row asks the server's plugin first: here no plugin
@@ -51,5 +42,38 @@ describe("Settings, Log in on TV", () => {
     expect(mockPush).toHaveBeenCalledWith(
       "/(auth)/(tabs)/(more)/companion-login",
     );
+  });
+});
+
+// Until the settings home is drawn from the layout, it leads to each page.
+describe("Settings, the pages", () => {
+  it.each([
+    ["home.settings.pages.home", "/settings/home/page"],
+    ["home.settings.pages.interface", "/settings/interface/page"],
+    ["home.settings.pages.downloads", "/settings/downloads/page"],
+    ["home.settings.network.title", "/settings/network/page"],
+    ["home.settings.pages.storage", "/settings/storage/page"],
+    ["home.settings.pages.logs", "/settings/logs/page"],
+    ["home.settings.pages.about", "/settings/about/page"],
+  ])("leads to %s", async (title, route) => {
+    await render(<Settings />);
+
+    await fireEvent.press(screen.getByText(title));
+
+    expect(mockPush).toHaveBeenCalledWith(route);
+  });
+
+  it("keeps none of what those pages took", async () => {
+    await render(<Settings />);
+
+    for (const gone of [
+      "home.settings.appearance.title",
+      "home.settings.intro.title",
+      "home.settings.languages.title",
+      "home.settings.storage.music_cache_title",
+      "home.settings.storage.delete_all_downloaded_files",
+    ]) {
+      expect([gone, screen.queryByText(gone)]).toEqual([gone, null]);
+    }
   });
 });

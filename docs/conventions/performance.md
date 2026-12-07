@@ -56,19 +56,19 @@ Everything else is up to the scenario. Native modules only one feature uses, lik
 
 ## Writing a scenario
 
-`components/settings/AppearanceSettings.perf-test.tsx` is the simplest one to copy:
+`components/settings/PersonalizationPages.perf-test.tsx` is the simplest one to copy:
 
 ```tsx
 import { fireEvent, screen } from "@testing-library/react-native";
 import { measureRenders } from "reassure";
-import AppearancePage from "@/app/(auth)/(tabs)/(more)/settings/appearance/page";
+import HomePage from "@/app/(auth)/(tabs)/(more)/settings/home/page";
 
-test("toggling a setting re-renders the appearance page", async () => {
-  await measureRenders(<AppearancePage />, {
+test("toggling a setting re-renders the home settings page", async () => {
+  await measureRenders(<HomePage />, {
     scenario: async () => {
       const switches = await screen.findAllByRole("switch");
       for (const toggle of switches) {
-        await fireEvent(toggle, "valueChange", true);
+        await fireEvent.press(toggle);
       }
     },
   });
