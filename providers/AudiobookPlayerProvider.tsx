@@ -385,7 +385,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   // Moved on by every Pause: a Play still waiting (for the server, a seek)
   // that sees it moved gives up instead of playing after the Pause.
   const playIntentRef = useRef(0);
-  // The Play of a load at a place, until the book plays on from there.
+  // The Play of a load or a jump at a place, until the book plays on from
+  // there.
   const loadPlayRef = useRef<{ intent: number; partPosition: number } | null>(
     null,
   );
@@ -1111,6 +1112,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         return;
       }
 
+      // A jump while the book plays: iOS can let go of its Play as a slow
+      // stream seeks there, as it does a load's.
+      if (playingRef.current && partPosition > 0) {
+        loadPlayRef.current = { intent: playIntentRef.current, partPosition };
+      }
       const nativeIndex = partIndex - baseIndexRef.current;
       if (partIndex === partIndexRef.current) {
         setPosition(partIndex, partPosition);
@@ -1130,6 +1136,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         );
         // Refused: the player stays on the part it plays, and so does the book.
         if (!skipped) {
+          loadPlayRef.current = null;
           setPosition(previousIndex, previousPosition);
           return;
         }
@@ -1635,8 +1642,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         nativeState === TrackPlayerState?.Buffering ||
         nativeState === TrackPlayerState?.Loading;
       const wasPlaying = playingRef.current;
-      // A load's Play let go of before the book played on: it stands, as the
-      // second tap it took before. Not after a Pause asked since.
+      // A load's or a jump's Play let go of before the book played on: it
+      // stands, as the second tap it took before. Not after a Pause asked
+      // since.
       const loadPlay = loadPlayRef.current;
       if (
         loadPlay &&

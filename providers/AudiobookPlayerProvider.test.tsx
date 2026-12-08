@@ -378,6 +378,54 @@ describe("playing a book", () => {
     expect(player.isPlaying).toBe(false);
   });
 
+  // Reported by the iPhone bench of #2532 on a slow stream: a place picked
+  // while the book played (a bookmark, the bar) played a second there and
+  // stopped, as a load's Play did (D2).
+  test.each([
+    ["in another part", HOUR + 24, "skip(1,24)"],
+    ["in the part playing", 1742, "seekTo(1742)"],
+  ])(
+    "a Play the player lets go of after a place picked %s plays again",
+    async (_where, place, call) => {
+      await mount();
+      await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+      await fire("playback-state", { state: "playing" });
+      await run((p) => p.seekTo(place));
+      expect(mockNative.calls).toContain(call);
+      mockNative.calls = [];
+      api.mock.resetHistory();
+
+      await fire("playback-state", { state: "ready" });
+
+      expect(mockNative.calls).toEqual(["play"]);
+      expect(player.isPlaying).toBe(true);
+      expect(reported(PROGRESS_URL)).toEqual([]);
+
+      // Once it played on from there, a stop from outside is a pause.
+      await fire("playback-progress-updated", {
+        position: (place % HOUR) + 2,
+        track: place >= HOUR ? 1 : 0,
+      });
+      await fire("playback-state", { state: "paused" });
+      expect(mockNative.calls).toEqual(["play"]);
+      expect(player.isPlaying).toBe(false);
+    },
+  );
+
+  test("a place picked while the book is paused leaves it paused", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+    await fire("playback-state", { state: "playing" });
+    await run((p) => p.pause());
+    await run((p) => p.seekTo(1742));
+    mockNative.calls = [];
+
+    await fire("playback-state", { state: "ready" });
+
+    expect(mockNative.calls).toEqual([]);
+    expect(player.isPlaying).toBe(false);
+  });
+
   // AVPlayer plays a progressive transcode at 1x only (jest-expo runs as iOS).
   test("asks for its parts with a profile that transcodes over HLS", async () => {
     await mount();
