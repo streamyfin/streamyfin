@@ -270,9 +270,12 @@ export const MusicPlaybackEngine: React.FC = () => {
           // a paused track stays paused, and a track loaded meanwhile is not
           // this error's. Unlike play(), retry() keeps a pause that reaches
           // the player meanwhile (a hand-off to Cast), and a Cast session
-          // gets the queue: the phone stays silent for it.
+          // gets the queue: the phone stays silent for it. Music claims the
+          // player before its queue replaces the book's: a book's track is not
+          // music's to play again.
           if (
             audiobookOwnsPlayer() ||
+            activeTrack.audiobookId !== undefined ||
             castTakesQueue() ||
             !playWhenReady ||
             load !== trackLoadRef.current ||

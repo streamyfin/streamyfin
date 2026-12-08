@@ -42,6 +42,7 @@ const mockHooks = {
 interface NativeTrack {
   id: string;
   url: string;
+  audiobookId?: string;
 }
 
 /** The native queue, and what changed it or drove the player. */
@@ -290,6 +291,20 @@ describe("a playback error on a stream", () => {
     readPlayWhenReady(true);
     await error;
     releaseAudioOwner("audiobook");
+
+    expect(mockHooks.retry).not.toHaveBeenCalled();
+  });
+
+  // Reported on #2551 by CodeRabbit: music claims the player before its queue
+  // replaces the book's, so the native track can still be a part of the book.
+  test("leaves a book's track that fails once music has the player", async () => {
+    claimAudioOwner("music");
+    mockNative.queue = [
+      { id: "p1", url: "https://server/Audio/p1/stream", audiobookId: "book" },
+    ];
+
+    await failPlayback();
+    releaseAudioOwner("music");
 
     expect(mockHooks.retry).not.toHaveBeenCalled();
   });
