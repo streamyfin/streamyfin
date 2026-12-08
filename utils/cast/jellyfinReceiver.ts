@@ -582,6 +582,10 @@ export const parseReceiverCustomData = (
   };
 };
 
+/** The item a status says the Jellyfin receiver plays; null for media it did not load. */
+export const receiverItemId = (status: CastMediaStatus | null): string | null =>
+  parseReceiverCustomData(status?.mediaInfo?.customData).itemId;
+
 const TICKS_PER_SECOND = 10_000_000;
 
 /**
