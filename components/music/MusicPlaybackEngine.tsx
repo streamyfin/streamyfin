@@ -2,9 +2,8 @@ import { useEffect, useRef } from "react";
 import TrackPlayer, {
   Event,
   type PlaybackActiveTrackChangedEvent,
-  State,
   useActiveTrack,
-  usePlaybackState,
+  useIsPlaying,
   useProgress,
 } from "react-native-track-player";
 import {
@@ -18,7 +17,7 @@ import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 // time on mount and swallow the rejection when there is no player.
 const MusicPlaybackPolling: React.FC = () => {
   const { position, duration } = useProgress(1000);
-  const playbackState = usePlaybackState();
+  const { playing } = useIsPlaying();
   const activeTrack = useActiveTrack();
   const {
     setProgress,
@@ -44,11 +43,13 @@ const MusicPlaybackPolling: React.FC = () => {
     }
   }, [duration, setDuration]);
 
-  // Sync playback state from TrackPlayer to our state
+  // Playing while the player wants to play: a track it loads at a change of
+  // track (iOS reloads at each one) is no pause, and reported as one it reached
+  // the server. Not known yet on mount: the state stands.
   useEffect(() => {
-    const isPlaying = playbackState.state === State.Playing;
-    setIsPlaying(isPlaying);
-  }, [playbackState.state, setIsPlaying]);
+    if (playing === undefined) return;
+    setIsPlaying(playing);
+  }, [playing, setIsPlaying]);
 
   // Sync active track changes
   useEffect(() => {

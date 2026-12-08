@@ -128,6 +128,11 @@ declare module "react-native-track-player" {
 
   export function useProgress(interval?: number): Progress;
   export function usePlaybackState(): PlaybackState;
+  /** Playing as a listener would say: wanting to play, not ended, failed or empty. Undefined until known. */
+  export function useIsPlaying(): {
+    playing: boolean | undefined;
+    bufferingDuringPlay: boolean | undefined;
+  };
   export function useActiveTrack(): Track | undefined;
 
   const TrackPlayer: {
