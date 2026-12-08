@@ -37,7 +37,9 @@ const mockPlayer = {
   rate: 1,
   sleepTimer: { mode: "off" },
   bookmarksRevision: 0,
-  getBookmarks: () => [{ id: "b1", position: 900, createdAt: 1 }],
+  getBookmarks: () => [
+    { id: "b1", position: 900, createdAt: 1, chapterTitle: "Arrival" },
+  ],
   seekTo: jest.fn(),
   jumpToChapter: jest.fn(),
 };
@@ -70,6 +72,25 @@ test.each([
   await showTab(tab);
 
   expect(screen.getByRole("button", { name: new RegExp(row) })).toBeTruthy();
+});
+
+// Reported by the iPhone bench of #2532: a bookmark's name began with its
+// icon's glyph, which the real icon renders as text.
+test("a bookmark is named by its place, not its icon", async () => {
+  const icons = jest.requireActual("../../node_modules/@expo/vector-icons");
+  const stub = require("@expo/vector-icons");
+  const stubbed = stub.Ionicons;
+  stub.Ionicons = icons.Ionicons;
+  try {
+    await render(<AudiobookPlayerScreen />);
+    await showTab("audiobooks.bookmarks");
+
+    const row = screen.getByRole("button", { name: /15:00/ });
+    expect(row).not.toHaveAccessibleName(/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u);
+    expect(row).toHaveAccessibleName(/15:00.*Arrival/);
+  } finally {
+    stub.Ionicons = stubbed;
+  }
 });
 
 // Reported on #2532 by CodeRabbit: a place picked while the book loads only

@@ -503,6 +503,13 @@ const BookmarksView: React.FC = () => {
               onPress={() => player.seekTo(bookmark.position)}
               disabled={player.isLoading}
               accessibilityRole='button'
+              // Named by its text alone: the icon's glyph would lead it.
+              accessibilityLabel={[
+                formatClock(bookmark.position),
+                bookmark.chapterTitle,
+              ]
+                .filter(Boolean)
+                .join(", ")}
             >
               <Ionicons name='bookmark' size={16} color={ACCENT} />
               <View className='ml-3 flex-1'>
