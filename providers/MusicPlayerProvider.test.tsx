@@ -3891,6 +3891,7 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(PROGRESS_URL)).toHaveLength(progressBefore);
     expect(writeInfoLog).toHaveBeenCalledWith(
       expect.stringContaining("Music: the queue ended on the phone"),
+      { itemId: lastId },
     );
 
     // Another end, then the mini player closed: the session already ended.
@@ -4039,6 +4040,27 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL)).toHaveLength(starts + 1);
     expect(reports(START_URL)[starts]).toMatchObject({ ItemId: "t1" });
     expect(reports(START_URL)[starts]).not.toHaveProperty("PositionTicks");
+  });
+
+  // The log's messages go to Sentry as breadcrumbs, where a track's title says what the user listens to.
+  test("the log of the end and of a replay names no track, and keeps its id locally", async () => {
+    await mount();
+    await run((p) =>
+      p.playQueue([{ ...track("t9"), Name: "A Private Title" }]),
+    );
+    await queueEnds(30);
+    await run((p) => p.togglePlayPause());
+
+    expect(writeInfoLog).toHaveBeenCalledWith(
+      expect.stringContaining("Music: the queue ended on the phone"),
+      { itemId: "t9" },
+    );
+    expect(writeInfoLog).toHaveBeenCalledWith(
+      expect.stringContaining("played again after the queue ended"),
+      { itemId: "t9" },
+    );
+    const messages = jest.mocked(writeInfoLog).mock.calls.map(([m]) => m);
+    expect(messages.join("\n")).not.toContain("A Private Title");
   });
 
   // On a slow network the stop of the end waits for the report on its way: a Play meanwhile must not reach the server

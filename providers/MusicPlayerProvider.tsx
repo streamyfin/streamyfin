@@ -2765,8 +2765,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (superseded()) return;
     const track = state.currentTrack;
     const sessionId = state.playSessionId;
+    // The message goes to Sentry with crash reports: the id stays in the local log, no title goes out.
     writeInfoLog(
-      `Music: the queue ended on the phone, stop sent for "${track.Name}" at ${positionSeconds.toFixed(1)} s`,
+      `Music: the queue ended on the phone, stop sent at ${positionSeconds.toFixed(1)} s`,
+      { itemId: track.Id },
     );
     reportPlaybackStopped(track, positionSeconds * 10000000, sessionId);
     // Closing the player afterwards finds no session to report again.
