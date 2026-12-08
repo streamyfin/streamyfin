@@ -84,6 +84,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     // The subtitle preview (the preview prop): gives mpv up to a player.
     // Never the player screen, whose film keeps it.
     private var preview = false
+    private val detachedPreviewClip = DetachedPreviewClip()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val giveMpvUp: () -> Unit = { mainHandler.post(::yieldRenderer) }
     private var activeSurface: Surface? = null
@@ -881,8 +882,20 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         rendererStarted = false
     }
 
+    // A preview whose screen comes back (a JS player closed over it) starts its
+    // clip again; cleanup() on the detach dropped it and freed mpv.
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val clip = detachedPreviewClip.takeBack(queued = pendingConfig) ?: return
+        Log.i(TAG, "Preview back on screen: starting its clip again")
+        registerLifecycleCallbacks()
+        pendingConfig = clip
+        if (surfaceReady) ensureRendererStarted(clip.voDriver)
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        detachedPreviewClip.keep(preview, pendingConfig ?: loadedConfig)
         cleanup()
     }
 }
