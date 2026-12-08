@@ -1,4 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { AUDIOBOOK_CHAPTER_RESTART_SECONDS } from "@/constants/Audiobooks";
 
 /**
  * Jellyfin has no item for an audiobook made of several files. A single file
@@ -448,6 +449,26 @@ export const buildChapters = (book: Audiobook): AudiobookChapter[] => {
     });
   });
   return chapters;
+};
+
+/**
+ * Where next or previous goes from a position in the book, null for nowhere:
+ * the next chapter's start; back to the start of the one playing once it has
+ * played a moment, else to the one before.
+ */
+export const chapterSkipTarget = (
+  chapters: AudiobookChapter[],
+  bookPosition: number,
+  direction: "next" | "previous",
+): number | null => {
+  const index = chapterIndexAt(chapters, bookPosition);
+  const chapter = chapters[index];
+  if (!chapter) return null;
+  if (direction === "next") return chapters[index + 1]?.start ?? null;
+  if (bookPosition - chapter.start > AUDIOBOOK_CHAPTER_RESTART_SECONDS) {
+    return chapter.start;
+  }
+  return chapters[Math.max(index - 1, 0)].start;
 };
 
 /** The chapter playing at a position in the book, -1 for an empty list. */

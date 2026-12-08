@@ -20,7 +20,6 @@ import {
 import { Platform } from "react-native";
 import { toast } from "sonner-native";
 import {
-  AUDIOBOOK_CHAPTER_RESTART_SECONDS,
   AUDIOBOOK_LOAD_PLAY_SETTLED_SECONDS,
   AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS,
   AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
@@ -73,6 +72,7 @@ import {
   buildChapters,
   chapterDisplayTitle,
   chapterIndexAt,
+  chapterSkipTarget,
   lacksPartDetail,
   locateBookPosition,
   partDurations,
@@ -1204,21 +1204,22 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   );
 
   const nextChapter = useCallback(async () => {
-    const index = chapterIndexAt(chaptersRef.current, bookPosition());
-    if (index + 1 < chaptersRef.current.length) await jumpToChapter(index + 1);
-  }, [bookPosition, jumpToChapter]);
+    const target = chapterSkipTarget(
+      chaptersRef.current,
+      bookPosition(),
+      "next",
+    );
+    if (target !== null) await seekTo(target);
+  }, [bookPosition, seekTo]);
 
   const previousChapter = useCallback(async () => {
-    const position = bookPosition();
-    const index = chapterIndexAt(chaptersRef.current, position);
-    const chapter = chaptersRef.current[index];
-    if (!chapter) return;
-    if (position - chapter.start > AUDIOBOOK_CHAPTER_RESTART_SECONDS) {
-      await seekTo(chapter.start);
-    } else {
-      await jumpToChapter(Math.max(index - 1, 0));
-    }
-  }, [bookPosition, jumpToChapter, seekTo]);
+    const target = chapterSkipTarget(
+      chaptersRef.current,
+      bookPosition(),
+      "previous",
+    );
+    if (target !== null) await seekTo(target);
+  }, [bookPosition, seekTo]);
 
   const play = useCallback(async () => {
     const book = bookRef.current;

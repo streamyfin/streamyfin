@@ -10,6 +10,12 @@ import {
   releaseAudioOwner,
 } from "@/services/audioOwner";
 import {
+  buildChapters,
+  chapterSkipTarget,
+  locateBookPosition,
+  toBookPosition,
+} from "@/utils/audiobooks/books";
+import {
   SLEEP_TIMER_OFF,
   type SleepTimer,
   tickChapterTimer,
@@ -345,11 +351,53 @@ export const handleAudiobookRemoteStop = async () => {
   TrackPlayer?.reset().catch(() => {});
 };
 
-/** Next and previous move by chapter while a book plays. */
-export const handleAudiobookRemoteSkip = (direction: "next" | "previous") => {
-  if (!remote) return;
-  if (direction === "next") remote.nextChapter();
-  else remote.previousChapter();
+/**
+ * Next and previous move by chapter while a book plays. Without the provider
+ * (Android plays on after the app is swiped away) they move within the parts
+ * the player holds: loading another one takes the app.
+ */
+export const handleAudiobookRemoteSkip = async (
+  direction: "next" | "previous",
+) => {
+  if (remote) {
+    if (direction === "next") remote.nextChapter();
+    else remote.previousChapter();
+    return;
+  }
+  const session = loadSession();
+  if (!TrackPlayer || !session) return;
+  const { book } = session;
+  const read = await Promise.all([
+    TrackPlayer.getQueue(),
+    TrackPlayer.getActiveTrackIndex(),
+    TrackPlayer.getProgress(),
+  ]).catch(() => null);
+  if (!read) return;
+  const [queue, index, progress] = read;
+  const held = (partIndex: number) =>
+    (queue as { id: string; audiobookId?: string }[]).findIndex(
+      (track) =>
+        track.audiobookId === book.id && track.id === book.parts[partIndex]?.Id,
+    );
+  const partIndex = book.parts.findIndex(
+    (_part, i) => index !== undefined && held(i) === index,
+  );
+  if (partIndex < 0) return;
+  const target = chapterSkipTarget(
+    buildChapters(book),
+    toBookPosition(book, partIndex, progress.position),
+    direction,
+  );
+  if (target === null) return;
+  const place = locateBookPosition(book, target);
+  if (place.partIndex === partIndex) {
+    await TrackPlayer.seekTo(place.partPosition).catch(() => {});
+    return;
+  }
+  const nativeIndex = held(place.partIndex);
+  if (nativeIndex >= 0) {
+    await TrackPlayer.skip(nativeIndex, place.partPosition).catch(() => {});
+  }
 };
 
 /** For tests: back to a fresh module. */

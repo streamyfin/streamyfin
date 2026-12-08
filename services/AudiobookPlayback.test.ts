@@ -7,6 +7,14 @@ const mockGetActiveTrack = jest.fn(
     undefined,
 );
 const mockGetProgress = jest.fn(async () => ({ position: 0 }));
+/** What the player was moved to, as `seekTo(s)` or `skip(index,s)`. */
+const mockMoves: string[] = [];
+const mockGetQueue = jest.fn(
+  async (): Promise<{ id: string; audiobookId?: string }[]> => [],
+);
+const mockGetActiveTrackIndex = jest.fn(
+  async (): Promise<number | undefined> => undefined,
+);
 
 // Virtual: the package is installed from git without its built entry point,
 // which Metro never needs and Jest cannot resolve.
@@ -21,6 +29,14 @@ jest.mock(
       reset: () => mockReset(),
       getActiveTrack: () => mockGetActiveTrack(),
       getProgress: () => mockGetProgress(),
+      getQueue: () => mockGetQueue(),
+      getActiveTrackIndex: () => mockGetActiveTrackIndex(),
+      seekTo: async (seconds: number) => {
+        mockMoves.push(`seekTo(${seconds})`);
+      },
+      skip: async (index: number, seconds: number) => {
+        mockMoves.push(`skip(${index},${seconds})`);
+      },
     },
   }),
   { virtual: true },
@@ -269,5 +285,73 @@ describe("the lock screen's buttons", () => {
 
     expect(nextChapter).toHaveBeenCalledTimes(1);
     expect(previousChapter).toHaveBeenCalledTimes(1);
+  });
+
+  // CodeRabbit on #2532: Android's notification shows next and previous for
+  // a book (A1), which did nothing once the app was swiped away.
+  describe("without the provider, next and previous move by chapter", () => {
+    // Two chapters in the first part, the second part one of its own.
+    const book = bookFromParts([
+      {
+        Id: "p1",
+        Name: "p1",
+        RunTimeTicks: 36e9,
+        Chapters: [
+          { Name: "A", StartPositionTicks: 0 },
+          { Name: "B", StartPositionTicks: 18e9 },
+        ],
+      },
+      { Id: "p2", Name: "p2", RunTimeTicks: 36e9 },
+    ]);
+
+    test.each([
+      ["within the part", ["p1", "p2"], 0, 600, "next", ["seekTo(1800)"]],
+      ["to the part after", ["p1", "p2"], 0, 2000, "next", ["skip(1,0)"]],
+      [
+        "to the chapter's start",
+        ["p1", "p2"],
+        0,
+        2000,
+        "previous",
+        ["seekTo(1800)"],
+      ],
+      [
+        "to the chapter before",
+        ["p1", "p2"],
+        0,
+        1801,
+        "previous",
+        ["seekTo(0)"],
+      ],
+      [
+        "not to a part the player no longer holds",
+        ["p2"],
+        0,
+        1,
+        "previous",
+        [],
+      ],
+    ] as const)(
+      "%s",
+      async (_label, held, index, position, direction, moves) => {
+        saveSession({
+          account: "a",
+          book,
+          partIndex: 0,
+          partPosition: 0,
+          queue: [],
+        });
+        mockMoves.length = 0;
+        mockGetQueue.mockResolvedValue(
+          held.map((id) => ({ id, audiobookId: book.id })),
+        );
+        mockGetActiveTrackIndex.mockResolvedValue(index);
+        mockGetProgress.mockResolvedValue({ position });
+
+        await handleAudiobookRemoteSkip(direction);
+
+        expect(mockMoves).toEqual(moves);
+      },
+    );
   });
 });
