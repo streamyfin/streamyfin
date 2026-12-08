@@ -169,11 +169,11 @@ const HomeMobile = () => {
   const segments = useSegments();
   useEffect(() => {
     const unsubscribe = eventBus.on("scrollToTop", () => {
+      // On iOS the native tab scrolls to the top itself. That is a negative
+      // offset, below the header, and scrollTo would clamp it to 0.
+      if (Platform.OS === "ios") return;
       if ((segments as string[])[2] === "(home)")
-        scrollRef.current?.scrollTo({
-          y: Platform.isTV ? -152 : -100,
-          animated: true,
-        });
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
     });
 
     return () => {
