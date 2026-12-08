@@ -3036,12 +3036,11 @@ const NativePlayerProviderInner: React.FC<{
       args?: Record<string, any>,
     ) => {
       if (!command) return;
+      // A play still on its way gives way to a Stop sent after it: one waiting for a closing player, and one still
+      // negotiating while the Stop closes the player it found.
+      if (command === "Stop") ++playRequestTokenRef.current;
       const session = sessionRef.current;
-      if (!session) {
-        // A play still waiting for a closing player gives way to a Stop sent after it.
-        if (command === "Stop") ++playRequestTokenRef.current;
-        return;
-      }
+      if (!session) return;
 
       if (syncRef.current.enabled) {
         const sync = syncRef.current;

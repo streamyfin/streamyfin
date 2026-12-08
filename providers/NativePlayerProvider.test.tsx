@@ -1176,6 +1176,30 @@ describe("a remote play the native player declines", () => {
     expect(routedItems()).toEqual([]);
   });
 
+  // A Stop sent while the play still negotiated closed the player it found, and left the play alone: declined during
+  // the fade-out, the play waited for it, then opened the JS player on what was stopped (review of 457818cd2).
+  test("gives way to a Stop that closed the player while it negotiated", async () => {
+    await mount();
+    await open("item-1");
+    mockNative.holdDismiss = true;
+    holdNegotiations();
+    mockNegotiation.failing.add("item-2");
+
+    await remotePlay("item-2");
+    await settle();
+    await act(async () =>
+      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
+    );
+    await releaseNegotiations();
+    await act(async () => {
+      for (const finish of mockNative.pendingDismisses.splice(0)) finish();
+    });
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(routedItems()).toEqual([]);
+  });
+
   // A play chosen while the declined one waits out the fade-out owns
   // playback: the older one must not open its route under it or after it.
   test.each([
