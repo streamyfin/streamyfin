@@ -344,7 +344,7 @@ class CastModule : Module() {
         AsyncFunction("requestMediaStatus") { sessionId: String, timeoutMs: Double, promise: Promise ->
             val client = ownSession(sessionId)?.remoteMediaClient
             if (client == null) {
-                promise.resolve(null)
+                promise.resolve(CastMapping.requestedStatus(null, answered = false))
                 return@AsyncFunction
             }
             client.requestStatus().setResultCallback(
@@ -353,7 +353,7 @@ class CastModule : Module() {
                     // fresh only when the receiver answered that one.
                     val now = ownSession(sessionId)?.remoteMediaClient
                     promise.resolve(
-                        mediaStatusRecord(now)?.plus("fresh" to (result.status.isSuccess && now === client)),
+                        CastMapping.requestedStatus(mediaStatusRecord(now), result.status.isSuccess && now === client),
                     )
                 },
                 timeoutMs.toLong(),
