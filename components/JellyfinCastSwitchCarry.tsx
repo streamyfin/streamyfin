@@ -219,13 +219,15 @@ export function JellyfinCastSwitchCarry() {
           if (!onLeft) moved = true;
           return onLeft && !moved ? { ...state, state: "connecting" } : state;
         };
-        let settled = backOnly
-          ? null
-          : await waitForTarget(
-              () => awaited(remoteTarget()),
-              (listener) => onRemoteTargetChanged((s) => listener(awaited(s))),
-              { signal: controller.signal, timeoutMs: SWITCH_CARRY_WAIT_MS },
-            );
+        let settled =
+          backOnly || lost
+            ? null
+            : await waitForTarget(
+                () => awaited(remoteTarget()),
+                (listener) =>
+                  onRemoteTargetChanged((s) => listener(awaited(s))),
+                { signal: controller.signal, timeoutMs: SWITCH_CARRY_WAIT_MS },
+              );
         // A next TV that failed sends the app back to the TV left: the video goes back there with it. That way back can
         // be over by now (a slow server reading the item): the TV left connected again is then that way back.
         const wayBack =

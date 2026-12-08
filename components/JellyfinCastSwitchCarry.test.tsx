@@ -895,3 +895,63 @@ test("a reconnection to the TV left lets go of the wait and sends nothing", asyn
   expect(isPressForTargetHeld()).toBe(false);
   expect(mockSend).not.toHaveBeenCalled();
 });
+
+// The TV lost while a slow server still reads the film is a loss, whichever TV is chosen once the read ends: the
+// carry does not hold the phone's music waiting for a next TV it must not send to.
+test("a TV lost while a slow server reads the film holds nothing for a TV chosen after", async () => {
+  const release = holdFilm();
+  await start();
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
+  });
+  await act(async () => {
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      error: "The connection to this device was lost",
+      failedTarget: castDoubleTarget("connected").target,
+    });
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting", NEXT_TV));
+  });
+  await release();
+
+  expect(isPressForTargetHeld()).toBe(false);
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+// The same loss on the way back: a film sent to the next TV reads again once that TV is lost, and a late end of the
+// session given up while the TV left connects back must not drop it.
+test("a way back over a slow read keeps the film through a late end while the TV left connects", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  mockCast.mediaStatus = status("buffering");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+  });
+  const release = holdFilm();
+  now += 3_000;
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Cast controller status (2055)");
+  });
+  await act(async () => {
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      error: "The connection to this device was lost",
+      failedTarget: castDoubleTarget("connected", NEXT_TV).target,
+    });
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+  });
+  await release();
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
+    setCastSession(mockCast, "session-back", castDoubleDevice());
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  });
+
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  expect(mockSend.mock.calls[1][2]).toMatchObject({
+    id: castDoubleDevice().deviceId,
+  });
+});
