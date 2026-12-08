@@ -254,9 +254,12 @@ export const getStreamUrl = async ({
     MaxStreamingBitrate: maxStreamingBitrate,
     AudioStreamIndex: audioStreamIndex,
     // A channel's sources are its tuner's, none with the id of the static
-    // source its page names: the server answers NoCompatibleStream to it.
+    // source its page names, the channel's own: the server answers
+    // NoCompatibleStream to it. A tuner source it handed out stays named.
     MediaSourceId:
-      item.Type === BaseItemKind.TvChannel ? undefined : mediaSourceId,
+      item.Type === BaseItemKind.TvChannel && mediaSourceId === item.Id
+        ? undefined
+        : mediaSourceId,
   };
   const res = await getMediaInfoApi(api).getPostedPlaybackInfo({
     itemId: item.Id,
