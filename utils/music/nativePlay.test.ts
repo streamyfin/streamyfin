@@ -31,7 +31,11 @@ jest.mock(
   { virtual: true },
 );
 
-import { playNative } from "./nativePlay";
+import {
+  nativeQueueEnded,
+  noteNativeQueueRanOut,
+  playNative,
+} from "./nativePlay";
 
 describe("playNative", () => {
   // Seen on an iPhone simulator and an Android emulator (06/12): Play after the
@@ -64,4 +68,23 @@ describe("playNative", () => {
     expect(mockPlayer.calls).toEqual(calls);
     expect(played).toBe(calls.length === 2 ? "restarted" : "resumed");
   });
+});
+
+describe("nativeQueueEnded", () => {
+  // iOS can say paused at 89.894 s of 90 s once its queue ran out (iPhone, 08/12): Previous and a jump play there. A
+  // pause with no end of the queue, or one that played again since, is a pause.
+  test.each([
+    ["ended", false, true],
+    ["paused", true, true],
+    ["paused", false, false],
+  ])(
+    "a %s player with the end noted %s reads as ended: %s",
+    async (state, ranOut, ended) => {
+      Object.assign(mockPlayer, { state });
+      noteNativeQueueRanOut(ranOut);
+
+      await expect(nativeQueueEnded()).resolves.toBe(ended);
+      noteNativeQueueRanOut(false);
+    },
+  );
 });

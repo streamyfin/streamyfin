@@ -30,7 +30,11 @@ import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { pauseNative, playNative } from "@/utils/music/nativePlay";
+import {
+  noteNativeQueueRanOut,
+  pauseNative,
+  playNative,
+} from "@/utils/music/nativePlay";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
@@ -4748,6 +4752,31 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
       expect.objectContaining({ ItemId: "t1" }),
     ]);
   });
+
+  // Reported on #2581 by CodeRabbit (review of 3aff77e6a): once its queue ran out, iOS can say paused at 89.894 s of
+  // 90 s instead of ended (iPhone, 08/12). Previous went back to 0:00 and a jump to another track, neither playing.
+  test.each([
+    ["Previous", "t4", () => run((p) => p.previous())],
+    ["a jump", "t1", () => run((p) => p.jumpToIndex(1))],
+  ])(
+    "%s after an end iOS reads as paused plays %s from its start",
+    async (_, id, step) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 4));
+      await queueEnds(90);
+      // The end's event came, then a paused state short of the duration.
+      Object.assign(mockNative, { ended: false, position: 89.894 });
+      noteNativeQueueRanOut(true);
+      try {
+        await step();
+      } finally {
+        noteNativeQueueRanOut(false);
+      }
+
+      expect(mockNative).toMatchObject({ playing: true, position: 0 });
+      expect(nativeActiveId()).toBe(id);
+    },
+  );
 
   // The end left the session without a play session id: closing the mini player during the replay sent no stop, and
   // the server listed the phone playing.

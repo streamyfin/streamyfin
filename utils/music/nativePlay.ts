@@ -6,11 +6,14 @@ import { getAudioOwner, onAudioOwnerChange } from "@/services/audioOwner";
 const TrackPlayerModule: typeof import("react-native-track-player") | null =
   Platform.isTV ? null : require("react-native-track-player");
 
-/** Whether the phone's player played its queue out: it stands still on the last track. */
+/**
+ * Whether the phone's player played its queue out: it stands still on the last track. Also when iOS says paused there,
+ * once its end of the queue came (see queueRanOut).
+ */
 export const nativeQueueEnded = async (): Promise<boolean> => {
   if (!TrackPlayerModule) return false;
   const { state } = await TrackPlayerModule.default.getPlaybackState();
-  return state === TrackPlayerModule.State.Ended;
+  return state === TrackPlayerModule.State.Ended || queueRanOut;
 };
 
 // Counts the pauses asked for: a Play still reading where the player stands gives way to a Pause pressed meanwhile.
