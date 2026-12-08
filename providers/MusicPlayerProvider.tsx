@@ -2573,6 +2573,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       const targetItem = state.queue[index];
       const targetId = targetItem?.Id;
       if (!targetId) return;
+      // A queue that ran out does not play again on a skip alone, on iOS: the track tapped would stand at 0:00.
+      const ended = await nativeQueueEnded().catch(() => false);
+      if (isStale()) return;
 
       // `index` is a position in the queue on screen. The native queue only
       // holds what has been loaded so far, so look the track up there by id.
@@ -2642,6 +2645,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           }));
         }
       }
+
+      if (ended) await TrackPlayer.play();
 
       // Report stop for the track that was playing
       if (state.currentTrack && state.playSessionId) {

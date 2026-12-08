@@ -4235,6 +4235,24 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     ]);
   });
 
+  // Seen on an iPhone simulator (08/12): after the end, a track tapped in the queue stood at 0:00, Play showing, and
+  // the server heard its start and then a pause. The player that ran out does not play again on a skip alone.
+  test("a track tapped in the queue after the end plays, and reports its start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+
+    await run((p) => p.jumpToIndex(1));
+    await run((p) => p.setIsPlaying(true));
+
+    expect(mockNative).toMatchObject({ playing: true, position: 0 });
+    expect(nativeActiveId()).toBe("t1");
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t1" }),
+    ]);
+  });
+
   // The end left the session without a play session id: closing the mini player during the replay sent no stop, and
   // the server listed the phone playing.
   test("closing the player during a replay after the end reports its stop", async () => {
