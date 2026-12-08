@@ -155,6 +155,8 @@ export function JellyfinCastSwitchCarry() {
       // Lost with no target, the video goes back with the way back or nowhere, once the item is read: the target change
       // that starts the way back can come after the end (Android, bench 8).
       backOnly = false,
+      // Marked carried once it reaches another TV, not at the end: see the end heard before the target moved, below.
+      markOnArrival = false,
     ) => {
       const controller = new AbortController();
       wait = controller;
@@ -246,6 +248,7 @@ export function JellyfinCastSwitchCarry() {
         if (!cameBack) {
           sent.on = settled.target.id;
           sent.until = Date.now() + SWITCH_LOAD_WINDOW_MS;
+          if (markOnArrival) markSwitchCarried(video.request.itemId, choice);
         }
         // Alerts are for a press: a carry that does not start leaves the next TV as it was.
         const result = await sendToReceiver(
@@ -326,8 +329,18 @@ export function JellyfinCastSwitchCarry() {
       if (!video?.deviceId || target.state === "none") return;
       const onLeft =
         target.state === "connected" && target.target?.id === video.deviceId;
-      markSwitchCarried(video.request.itemId, choice);
-      void carry(video, choice, Date.now(), !onLeft);
+      // Heard while the target still reads that TV, the end can be that TV lost: a mark then would make a next TV still
+      // loading a Change that failed, and send the app back. The carry marks it once it reaches another TV.
+      if (!onLeft) markSwitchCarried(video.request.itemId, choice);
+      void carry(
+        video,
+        choice,
+        Date.now(),
+        !onLeft,
+        video.deviceId,
+        false,
+        onLeft,
+      );
     });
     return () => {
       subscription.remove();
