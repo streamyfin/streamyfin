@@ -247,8 +247,13 @@ test("a send while the player is up updates it in place", async () => {
 // The screen opens on the neutral background; the artwork's color fades in once known, never waited for.
 test("the tint follows once the artwork's color is known", async () => {
   jest.mocked(extractImageColor).mockResolvedValue("#1F6F8B");
+  // An item's image URL needs its tag: an item with no primary image has no artwork to read a color from.
+  const withArtwork = {
+    ...play,
+    item: { ...episode, ImageTags: { Primary: "primary-tag" } },
+  };
 
-  await playOnRemote(deps(), play, livingRoom, fresh);
+  await playOnRemote(deps(), withArtwork, livingRoom, fresh);
   await flush();
 
   expect(mockPlayer.remoteTints).toEqual([remoteTint("#1F6F8B")]);
