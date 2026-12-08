@@ -1,4 +1,8 @@
 import { act, render } from "@testing-library/react-native";
+import {
+  NO_REMOTE_TARGET,
+  type RemoteTargetState,
+} from "@/modules/mpv-player/src/cast/Cast.types";
 import { audioStorageEvents } from "@/providers/AudioStorage";
 import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
 import { writeErrorLog } from "@/utils/log";
@@ -120,8 +124,15 @@ jest.mock("@/providers/AudioStorage", () => {
 jest.mock("@/providers/MusicPlayerProvider", () => ({
   useMusicPlayer: () => mockContext,
 }));
+// Where playback goes, as the native module holds it.
+let mockTarget: RemoteTargetState = NO_REMOTE_TARGET;
+jest.mock("@/modules/mpv-player/src/cast", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/cast"),
+  remoteTarget: () => mockTarget,
+}));
 
 beforeEach(() => {
+  mockTarget = NO_REMOTE_TARGET;
   mockContext.isPlayerReady = false;
   mockContext.setProgress = () => undefined;
   mockContext.reportProgress = () => undefined;
@@ -282,6 +293,40 @@ describe("a playback error on a stream", () => {
 
     expect(mockHooks.retry).not.toHaveBeenCalled();
   });
+
+  // Reported by the Android bench of #2551: an error, then a Chromecast picked
+  // in the output sheet as the network comes back. The phone played again for
+  // 1.5 to 2 s before the hand-off paused it.
+  test.each(["connecting", "connected"] as const)(
+    "leaves the phone silent for a Cast session %s while the error is read",
+    async (phase) => {
+      let readPlayWhenReady: (value: boolean) => void = () => undefined;
+      mockHooks.getPlayWhenReady.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            readPlayWhenReady = resolve;
+          }),
+      );
+      const error = failPlayback();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      mockTarget = {
+        ...NO_REMOTE_TARGET,
+        state: phase,
+        target: {
+          kind: "cast",
+          id: "receiver",
+          name: "Living room",
+          capabilities: { volume: true },
+        },
+      };
+      readPlayWhenReady(true);
+      await error;
+
+      expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(1);
+      expect(mockHooks.retry).not.toHaveBeenCalled();
+    },
+  );
 
   // The end of a cast reloads the same track each time.
   test("plays again once per load of the track", async () => {

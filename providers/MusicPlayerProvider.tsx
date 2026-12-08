@@ -96,6 +96,7 @@ const TrackPlayerModule = Platform.isTV
 // Extract types and enums from the module (only available on non-TV)
 const Capability = TrackPlayerModule?.Capability;
 const TPRepeatMode = TrackPlayerModule?.RepeatMode;
+const TPState = TrackPlayerModule?.State;
 type Track = NonNullable<typeof TrackPlayerModule>["Track"];
 type Progress = NonNullable<typeof TrackPlayerModule>["Progress"];
 
@@ -1681,7 +1682,35 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       !playingHere && carried?.generation === sessionGenerationRef.current
         ? carried.view
         : null;
-    if (!playingHere && !carry) return;
+    if (!playingHere && !carry) {
+      // A stream error stopped the phone while it meant to play, and the engine does not play it again for a Cast
+      // session (#2551): the queue goes as one that plays. Only the player tells that from a pause.
+      if (!TrackPlayer || state.queue.length === 0) return;
+      const generation = sessionGenerationRef.current;
+      const queue = state.queue;
+      const index = queue.findIndex((t) => t.Id === state.currentTrack?.Id);
+      void Promise.all([
+        TrackPlayer.getPlaybackState(),
+        TrackPlayer.getPlayWhenReady(),
+      ])
+        .then(([playback, playWhenReady]) => {
+          if (
+            playback.state !== TPState?.Error ||
+            !playWhenReady ||
+            generation !== sessionGenerationRef.current ||
+            getAudioOwner() === "audiobook" ||
+            isPressForTargetHeld()
+          )
+            return;
+          void castOnReceiver(queue, Math.max(index, 0), {
+            startSeconds: progressRef.current,
+            handOff: true,
+          });
+        })
+        // A player not set up yet (a queue restored at launch) has stopped on nothing.
+        .catch(() => {});
+      return;
+    }
     // A Play pressed while connecting (a film, say) is for the receiver: the phone pauses for it, and the queue stays
     // here rather than replace it there.
     if (isPressForTargetHeld()) {

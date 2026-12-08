@@ -7,6 +7,7 @@ import TrackPlayer, {
   usePlaybackState,
   useProgress,
 } from "react-native-track-player";
+import { remoteTarget } from "@/modules/mpv-player/src/cast";
 import {
   audioStorageEvents,
   deleteTrack,
@@ -23,6 +24,15 @@ import { editNativeQueue } from "@/utils/music/nativeQueue";
 // the queue in turn with the book's loads (editNativeQueue) and ask again,
 // with no wait in between, before each change or command.
 const audiobookOwnsPlayer = () => getAudioOwner() === "audiobook";
+
+// A Cast session connecting or connected takes the queue from the phone. Read
+// from the module, not a render: the tap can land while an error is read.
+const castTakesQueue = () => {
+  const { state, target } = remoteTarget();
+  return (
+    target?.kind === "cast" && (state === "connecting" || state === "connected")
+  );
+};
 
 // Mounted once the player is ready: these hooks read the native state a single
 // time on mount and swallow the rejection when there is no player.
@@ -259,9 +269,11 @@ export const MusicPlaybackEngine: React.FC = () => {
           // retry() reloads a failed item at its position, as a second tap does;
           // a paused track stays paused, and a track loaded meanwhile is not
           // this error's. Unlike play(), retry() keeps a pause that reaches
-          // the player meanwhile (a hand-off to Cast).
+          // the player meanwhile (a hand-off to Cast), and a Cast session
+          // gets the queue: the phone stays silent for it.
           if (
             audiobookOwnsPlayer() ||
+            castTakesQueue() ||
             !playWhenReady ||
             load !== trackLoadRef.current ||
             replayedLoadRef.current === load
