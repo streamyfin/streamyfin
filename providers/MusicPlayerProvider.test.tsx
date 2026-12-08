@@ -3868,6 +3868,44 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     ]);
   });
 
+  // Seen on an Android emulator (08/12, E2): Play on a track paused near its end, and the player moved on to the next
+  // one at once. The Play's report of the track left and the report of the next one went out together, and the server
+  // listed the track left for 10 s, until the next heartbeat.
+  test("a track the player moves on to while a Play's report is on its way is reported once that one is answered", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.setProgress(60));
+    await run((p) => p.setIsPlaying(false));
+    let answerPlay = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPlay = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const before = reports(PROGRESS_URL).length;
+
+    await run((p) => p.setIsPlaying(true));
+    mockNative.activeIndex = 1;
+    await run((p) => p.syncFromTrackPlayer());
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({ ItemId: "t0", IsPaused: false }),
+    ]);
+
+    await act(async () => answerPlay());
+    await settle();
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({ ItemId: "t0", IsPaused: false }),
+      expect.objectContaining({
+        ItemId: "t1",
+        PositionTicks: 0,
+        IsPaused: false,
+      }),
+    ]);
+  });
+
   // Seen on an iPhone simulator (08/12): after Next or Previous in the app, the server heard the stop of the track
   // left and nothing of the new one until its first heartbeat, 10 s in. The skip sets the track before the player
   // says it moved, so the change read for point 16 never came. A downloaded track has no play session id, and its stop

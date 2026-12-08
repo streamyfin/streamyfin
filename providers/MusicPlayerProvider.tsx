@@ -1031,17 +1031,21 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   useEffect(() => {
     if (!nativeTrackChangeRef.current) return;
     nativeTrackChangeRef.current = false;
-    // After the server answered the skip's stop: that stop clears whatever the session plays, the new track too.
-    void skipStopRef.current.then(() => {
-      if (
-        !phoneSessionOpenRef.current ||
-        !hasLiveTrackRef.current ||
-        queueEndedRef.current
-      ) {
-        return;
-      }
-      sendPlaybackProgressRef.current();
-    });
+    // After the server answered the skip's stop: that stop clears whatever the session plays, the new track too. And
+    // after the report on its way, a Play's of the track left: sent together, the server kept that one listed until
+    // the next heartbeat (Android emulator, 08/12).
+    void Promise.all([skipStopRef.current, progressInFlightRef.current]).then(
+      () => {
+        if (
+          !phoneSessionOpenRef.current ||
+          !hasLiveTrackRef.current ||
+          queueEndedRef.current
+        ) {
+          return;
+        }
+        sendPlaybackProgressRef.current();
+      },
+    );
   }, [state.currentTrack?.Id]);
 
   // A pause or a play is reported at once, wherever it came from (the lock screen pauses the native player itself):
