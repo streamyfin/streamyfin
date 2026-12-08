@@ -848,6 +848,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const phoneSessionOpenRef = useRef(false);
   // Whether the queue ran out and its session ended there, until the next start.
   const queueEndedRef = useRef(false);
+  // The session generation the queue ended in: after a stop or an account switch, nothing of it plays again.
+  const queueEndGenerationRef = useRef(0);
   // The last progress report, until the server answered it.
   const progressInFlightRef = useRef<Promise<unknown>>(Promise.resolve());
   // The handling of the queue's end, until its stop went out.
@@ -992,6 +994,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const reportReplayStart = async () => {
     // A queue loading plays as it loads, and reports its own start: no track of the one that ended plays again.
     if (!TrackPlayer || phoneStartRef.current !== null) return;
+    // Closing the player resets it, and iOS reads the reset as playing for a moment: no replay, the queue is gone.
+    if (sessionGenerationRef.current !== queueEndGenerationRef.current) return;
     queueEndedRef.current = false;
     const generation = sessionGenerationRef.current;
     const startSequence = startSequenceRef.current;
@@ -2831,6 +2835,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     phoneSessionOpenRef.current = false;
     queueEndedRef.current = true;
     const generation = sessionGenerationRef.current;
+    queueEndGenerationRef.current = generation;
     const startSequence = startSequenceRef.current;
     const queueGeneration = queueGenerationRef.current;
     // A stop or a new queue during a wait reports what it ends itself.

@@ -4526,6 +4526,31 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(STOPPED_URL)[1]).toMatchObject({ ItemId: "t4" });
   });
 
+  // Seen on an iPhone simulator (08/12, twice): the mini player closed after the end, and its reset read as playing
+  // for a moment. The app reported the last track played again and nothing after: the server listed it for good.
+  test("closing the player after the end reports no replay when its reset reads as playing", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+    let releaseReset = () => {};
+    mockNative.onReset = () =>
+      new Promise<void>((resolve) => {
+        releaseReset = resolve;
+      });
+
+    await act(async () => {
+      void player.stop();
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(true));
+    await act(async () => releaseReset());
+    await settle();
+
+    expect(reports(START_URL)).toHaveLength(starts);
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
   // Seen on an Android emulator (08/12): after a replay, a track tapped in the album started with no stop of the one
   // playing, and the server never heard it end. A replay's session has no play session id, as on closing the player.
   const replayByPlay = async () => run((p) => p.togglePlayPause());
