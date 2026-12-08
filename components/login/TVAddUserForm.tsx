@@ -1,13 +1,17 @@
+import { useFocusEffect, useNavigation } from "expo-router";
 import { t } from "i18next";
-import React, { useCallback, useState } from "react";
+import { useSetAtom } from "jotai";
+import React, { useCallback, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import QRCode from "react-native-qrcode-svg";
 import { toast } from "sonner-native";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { tvPasswordResetUrlAtom } from "@/utils/atoms/tvPasswordReset";
 import { scaleSize } from "@/utils/scaleSize";
+import { createSubmission } from "@/utils/submission";
 import { TVInput } from "./TVInput";
 import { TVSaveAccountToggle } from "./TVSaveAccountToggle";
 
@@ -43,23 +47,47 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
     password: "",
   });
   const [saveAccount, setSaveAccount] = useState(false);
-  const [resetUrl, setResetUrl] = useState<string>();
+  const router = useRouter();
+  const navigation = useNavigation();
+  const setResetUrl = useSetAtom(tvPasswordResetUrlAtom);
   const [loadingResetUrl, setLoadingResetUrl] = useState(false);
+  const submission = useRef(createSubmission()).current;
+  const restoreResetFocus = useRef(false);
+  const [resetFocusKey, setResetFocusKey] = useState(0);
 
-  const togglePasswordReset = async () => {
-    if (!onForgotPassword || loadingResetUrl) return;
-    if (resetUrl) {
-      setResetUrl(undefined);
-      return;
-    }
+  useFocusEffect(
+    useCallback(() => {
+      submission.show();
+      if (restoreResetFocus.current) {
+        restoreResetFocus.current = false;
+        // Android TV may come back from a transparent modal with no focus.
+        setResetFocusKey((key) => key + 1);
+      }
+      return () => {
+        submission.dismiss();
+      };
+    }, [submission]),
+  );
+
+  const openPasswordReset = async () => {
+    if (!onForgotPassword || !submission.start()) return;
     setLoadingResetUrl(true);
+    let url: string | undefined;
     try {
-      setResetUrl(await onForgotPassword());
+      url = await onForgotPassword();
     } catch {
-      toast.error(t("custom_links.could_not_open_link"));
+      // An unsuccessful lookup leaves the form open.
     } finally {
       setLoadingResetUrl(false);
     }
+    if (!submission.finish() || navigation.isFocused?.() === false) return;
+    if (!url) {
+      toast.error(t("custom_links.could_not_open_link"));
+      return;
+    }
+    restoreResetFocus.current = true;
+    setResetUrl(url);
+    router.push("/tv-password-reset");
   };
 
   const handleLogin = async () => {
@@ -71,10 +99,10 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
   const isDisabled = disabled || loading;
 
   const handleBack = useCallback(() => {
-    if (isDisabled) return false;
+    if (isDisabled || navigation.isFocused?.() === false) return false;
     onBack();
     return true;
-  }, [isDisabled, onBack]);
+  }, [isDisabled, navigation, onBack]);
 
   useTVBackPress(() => handleBack(), [handleBack]);
 
@@ -202,25 +230,12 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
           {t("login.quick_connect")}
         </Button>
         {onForgotPassword && (
-          <View style={{ marginTop: scaleSize(16), gap: scaleSize(16) }}>
-            {resetUrl && (
-              <View style={{ alignItems: "center", gap: scaleSize(16) }}>
-                <Text
-                  style={{ fontSize: typography.callout, textAlign: "center" }}
-                >
-                  {t("login.forgot_password_scan")}
-                </Text>
-                <View
-                  style={{ backgroundColor: "white", padding: scaleSize(16) }}
-                >
-                  <QRCode value={resetUrl} size={scaleSize(280)} />
-                </View>
-              </View>
-            )}
+          <View style={{ marginTop: scaleSize(16) }}>
             <Button
+              key={resetFocusKey}
+              hasTVPreferredFocus={resetFocusKey > 0}
               accessibilityRole='button'
-              accessibilityState={{ expanded: !!resetUrl }}
-              onPress={togglePasswordReset}
+              onPress={openPasswordReset}
               disabled={isDisabled}
               loading={loadingResetUrl}
               color='black'

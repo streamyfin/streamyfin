@@ -407,6 +407,14 @@ function Layout() {
                                               Platform.OS === "ios",
                                           }}
                                         />
+                                        <Stack.Screen
+                                          name='tv-password-reset'
+                                          options={{
+                                            headerShown: false,
+                                            presentation: "transparentModal",
+                                            animation: "fade",
+                                          }}
+                                        />
                                         <Stack.Screen name='+not-found' />
                                         <Stack.Screen
                                           name='(auth)/tv-syncplay-modal'

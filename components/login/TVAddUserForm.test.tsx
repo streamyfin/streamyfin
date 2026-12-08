@@ -1,37 +1,35 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { Text } from "react-native";
+import { createStore, Provider } from "jotai";
+import { router } from "@/test-utils/expoRouter";
+import { tvPasswordResetUrlAtom } from "@/utils/atoms/tvPasswordReset";
 import { TVAddUserForm } from "./TVAddUserForm";
 
 // The real scale reads the settings atom, which loads the whole settings UI.
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 20, heading: 28, title: 32 }),
 }));
-// Assert on the payload a phone would scan, not on the native SVG.
-jest.mock("react-native-qrcode-svg", () => ({
-  __esModule: true,
-  default: (props: { value: string }) => MockQRCode(props),
-}));
-const MockQRCode = ({ value }: { value: string }) => <Text>{value}</Text>;
-
-test("shows a scannable password reset link without signing in", async () => {
+test("opens password recovery separately without signing in", async () => {
   const resetUrl = "https://media.example.com/jellyfin/web/#/forgotpassword";
   const onLogin = jest.fn();
   const onQuickConnect = jest.fn();
+  const store = createStore();
   await render(
-    <TVAddUserForm
-      serverName='Home'
-      serverAddress='https://media.example.com/jellyfin'
-      onLogin={onLogin}
-      onQuickConnect={onQuickConnect}
-      onBack={() => {}}
-      onForgotPassword={async () => resetUrl}
-    />,
+    <Provider store={store}>
+      <TVAddUserForm
+        serverName='Home'
+        serverAddress='https://media.example.com/jellyfin'
+        onLogin={onLogin}
+        onQuickConnect={onQuickConnect}
+        onBack={() => {}}
+        onForgotPassword={async () => resetUrl}
+      />
+    </Provider>,
   );
-  expect(screen.queryByText(resetUrl)).toBeNull();
   await fireEvent.press(screen.getByText("login.forgot_password"));
 
-  expect(await screen.findByText(resetUrl)).toBeTruthy();
-  expect(screen.getByText("login.forgot_password_scan")).toBeTruthy();
+  expect(router.push).toHaveBeenCalledWith("/tv-password-reset");
+  expect(store.get(tvPasswordResetUrlAtom)).toBe(resetUrl);
+  expect(screen.queryByText("login.forgot_password_scan")).toBeNull();
   expect(onLogin).not.toHaveBeenCalled();
   expect(onQuickConnect).not.toHaveBeenCalled();
 });
