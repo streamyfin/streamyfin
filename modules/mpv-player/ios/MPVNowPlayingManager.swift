@@ -16,6 +16,7 @@ class MPVNowPlayingManager {
     private var duration: TimeInterval = 0
     private var position: TimeInterval = 0
     private var isPlaying: Bool = false
+    private var rate: Double = 1
     private var isCommandsSetup = false
     private var skipForwardSeconds: Double = 15
     private var skipBackwardSeconds: Double = 15
@@ -43,7 +44,10 @@ class MPVNowPlayingManager {
         toggleHandler: @escaping () -> Void,
         seekHandler: @escaping (TimeInterval) -> Void,
         skipForward: @escaping (TimeInterval) -> Void,
-        skipBackward: @escaping (TimeInterval) -> Void
+        skipBackward: @escaping (TimeInterval) -> Void,
+        nextTrack: (() -> Void)? = nil,
+        previousTrack: (() -> Void)? = nil,
+        skips: Bool = true
     ) {
         guard !isCommandsSetup else { return }
         isCommandsSetup = true
@@ -63,14 +67,15 @@ class MPVNowPlayingManager {
         cc.togglePlayPauseCommand.isEnabled = true
         cc.togglePlayPauseCommand.addTarget { _ in toggleHandler(); return .success }
         
-        cc.skipForwardCommand.isEnabled = true
+        // The lock screen shows skips in place of previous and next: music turns them off.
+        cc.skipForwardCommand.isEnabled = skips
         cc.skipForwardCommand.preferredIntervals = [NSNumber(value: skipForwardSeconds)]
         cc.skipForwardCommand.addTarget { e in
             if let ev = e as? MPSkipIntervalCommandEvent { skipForward(ev.interval) }
             return .success
         }
         
-        cc.skipBackwardCommand.isEnabled = true
+        cc.skipBackwardCommand.isEnabled = skips
         cc.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipBackwardSeconds)]
         cc.skipBackwardCommand.addTarget { e in
             if let ev = e as? MPSkipIntervalCommandEvent { skipBackward(ev.interval) }
@@ -81,6 +86,15 @@ class MPVNowPlayingManager {
         cc.changePlaybackPositionCommand.addTarget { e in
             if let ev = e as? MPChangePlaybackPositionCommandEvent { seekHandler(ev.positionTime) }
             return .success
+        }
+
+        if let nextTrack {
+            cc.nextTrackCommand.isEnabled = true
+            cc.nextTrackCommand.addTarget { _ in nextTrack(); return .success }
+        }
+        if let previousTrack {
+            cc.previousTrackCommand.isEnabled = true
+            cc.previousTrackCommand.addTarget { _ in previousTrack(); return .success }
         }
         
         print("[NowPlaying] Remote commands ready")
@@ -96,6 +110,10 @@ class MPVNowPlayingManager {
         cc.skipForwardCommand.removeTarget(nil)
         cc.skipBackwardCommand.removeTarget(nil)
         cc.changePlaybackPositionCommand.removeTarget(nil)
+        cc.nextTrackCommand.removeTarget(nil)
+        cc.previousTrackCommand.removeTarget(nil)
+        cc.nextTrackCommand.isEnabled = false
+        cc.previousTrackCommand.isEnabled = false
         
         DispatchQueue.main.async {
             UIApplication.shared.endReceivingRemoteControlEvents()
@@ -136,10 +154,11 @@ class MPVNowPlayingManager {
     }
     
     /// Update playback state (position, duration, playing)
-    func updatePlayback(position: TimeInterval, duration: TimeInterval, isPlaying: Bool) {
+    func updatePlayback(position: TimeInterval, duration: TimeInterval, isPlaying: Bool, rate: Double = 1) {
         self.position = position
         self.duration = duration
         self.isPlaying = isPlaying
+        self.rate = rate
         refresh()
     }
     
@@ -169,7 +188,8 @@ class MPVNowPlayingManager {
         var info: [String: Any] = [
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? rate : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: rate
         ]
         
         if let title { info[MPMediaItemPropertyTitle] = title }
