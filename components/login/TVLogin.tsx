@@ -12,11 +12,13 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVMenuKeyInterception } from "@/hooks/useTVBackPress";
 import { apiAtom, useJellyfin, userAtom } from "@/providers/JellyfinProvider";
 import { selectedTVServerAtom } from "@/utils/atoms/selectedTVServer";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import type { CustomHeader } from "@/utils/customHeaders";
 import {
   checkJellyfinServer,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
+import { getPasswordResetUrl } from "@/utils/jellyfin/getPasswordResetUrl";
 import { writeErrorLog } from "@/utils/log";
 import { scaleSize } from "@/utils/scaleSize";
 import {
@@ -46,6 +48,7 @@ type TVLoginScreen =
 export const TVLogin: React.FC = () => {
   const typography = useScaledTVTypography();
   const api = useAtomValue(apiAtom);
+  const { seerrServerUrl } = useAtomValue(effectiveSettingsAtom);
   const user = useAtomValue(userAtom);
   const navigation = useNavigation();
   const params = useLocalSearchParams();
@@ -540,6 +543,9 @@ export const TVLogin: React.FC = () => {
 
   // Render current screen
   const renderScreen = () => {
+    const onForgotPassword = api?.basePath
+      ? () => getPasswordResetUrl(api, seerrServerUrl)
+      : undefined;
     // If API is connected but we're on server/user selection,
     // it means we need to show add-user form
     if (
@@ -551,10 +557,12 @@ export const TVLogin: React.FC = () => {
       // API is ready, show add-user form
       return (
         <TVAddUserForm
+          key={api.basePath}
           serverName={serverName}
           serverAddress={api.basePath}
           onLogin={handleLogin}
           onQuickConnect={handleQuickConnect}
+          onForgotPassword={onForgotPassword}
           onBack={handleChangeServer}
           loading={loading}
           disabled={isAnyModalOpen}
@@ -665,10 +673,12 @@ export const TVLogin: React.FC = () => {
       case "add-user":
         return (
           <TVAddUserForm
+            key={api?.basePath}
             serverName={serverName}
             serverAddress={currentServer?.address || api?.basePath || ""}
             onLogin={handleLogin}
             onQuickConnect={handleQuickConnect}
+            onForgotPassword={onForgotPassword}
             onBack={() => {
               removeServer();
               setCurrentScreen("user-selection");

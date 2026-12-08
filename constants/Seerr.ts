@@ -12,6 +12,11 @@ export const SEERR_COOKIES_STORAGE_KEY = "SEERR_COOKIES";
 /** SecureStore: prefix of the password auto-login keeps, per server and user. */
 export const SEERR_PASSWORD_KEY_PREFIX = "seerrpw_";
 
+export const SEERR_PUBLIC_SETTINGS_PATH = "/api/v1/settings/public";
+
+/** Password recovery must still work when Seerr is unreachable. */
+export const SEERR_PASSWORD_RESET_LOOKUP_TIMEOUT_MS = 2500;
+
 /** Pages of search results asked for at once, 20 results a page. */
 export const SEERR_SEARCH_PAGES = 4;
 

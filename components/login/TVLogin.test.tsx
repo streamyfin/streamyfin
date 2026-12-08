@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { AxiosError, type AxiosResponse } from "axios";
-import { getDefaultStore } from "jotai";
+import axios, { AxiosError, type AxiosResponse } from "axios";
+import MockAdapter from "axios-mock-adapter";
+import { createStore, getDefaultStore, Provider } from "jotai";
+import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text } from "react-native";
 import { toast } from "sonner-native";
 import { TVLogin } from "@/components/login/TVLogin";
@@ -8,6 +10,7 @@ import { QUICK_CONNECT_CODE_LIFETIME_MS } from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { pressTVBack } from "@/test-utils/tvBackPress";
+import { settingsAtom } from "@/utils/atoms/settings";
 
 const mockInitiateQuickConnect = jest.fn(async () => "123456");
 const mockStopQuickConnectPolling = jest.fn();
@@ -67,17 +70,29 @@ jest.mock("react-native-qrcode-svg", () => ({
 const MockQRCode = (props: { value: string }) => <Text>{props.value}</Text>;
 /** The form's "save account" switch, read when Quick Connect is pressed. */
 let mockSaveAccount = false;
-jest.mock("@/components/login/TVAddUserForm", () => ({
-  TVAddUserForm: (props: { onQuickConnect: (saveAccount: boolean) => void }) =>
-    MockAddUserForm(props),
-}));
-const MockAddUserForm = (props: {
+type AddUserFormProps = {
   onQuickConnect: (saveAccount: boolean) => void;
-}) => (
-  <Pressable onPress={() => props.onQuickConnect(mockSaveAccount)}>
-    <Text>add user form</Text>
-  </Pressable>
-);
+  onForgotPassword?: () => Promise<string>;
+};
+jest.mock("@/components/login/TVAddUserForm", () => ({
+  TVAddUserForm: (props: AddUserFormProps) => <MockAddUserForm {...props} />,
+}));
+const MockAddUserForm = (props: AddUserFormProps) => {
+  const [resetUrl, setResetUrl] = useState<string>();
+  return (
+    <>
+      <Pressable onPress={() => props.onQuickConnect(mockSaveAccount)}>
+        <Text>add user form</Text>
+      </Pressable>
+      <Pressable
+        onPress={async () => setResetUrl(await props.onForgotPassword?.())}
+      >
+        <Text>forgot password</Text>
+      </Pressable>
+      {resetUrl && <Text>{resetUrl}</Text>}
+    </>
+  );
+};
 type SaveModalProps = {
   visible: boolean;
   username: string;
@@ -144,6 +159,30 @@ describe("TVLogin", () => {
       await fireEvent.press(screen.getByText("add user form"));
     });
   };
+
+  test("hands the form Seerr's matching reset link for the QR code", async () => {
+    const store = createStore();
+    const seerr = new MockAdapter(axios, { onNoMatch: "throwException" });
+    const seerrUrl = "https://requests.example.com";
+    const resetUrl = "https://accounts.example.com/my/account/password/reset";
+    store.set(settingsAtom, { seerrServerUrl: seerrUrl });
+    seerr.onGet(`${seerrUrl}/api/v1/settings/public`).reply(200, {
+      jellyfinExternalHost: "http://jellyfin.local:8096",
+      jellyfinForgotPasswordUrl: resetUrl,
+    });
+    try {
+      await render(
+        <Provider store={store}>
+          <TVLogin />
+        </Provider>,
+      );
+      await fireEvent.press(screen.getByText("forgot password"));
+
+      expect(screen.getByText(resetUrl)).toBeTruthy();
+    } finally {
+      seerr.restore();
+    }
+  });
 
   // The TV starts Quick Connect on its server and shows the code with a QR
   // code a phone approves it from. The TV then signs in by itself.
