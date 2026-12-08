@@ -1092,6 +1092,13 @@ export const effectiveSettingsAtom = atom<Settings>((get) =>
 );
 
 /**
+ * How the app reads a value the plugin sends, for the settings rows: a free
+ * default is the value a row resets to. An alias, because the plugin's
+ * generator reads the function under its own name, where it stands.
+ */
+export const readPluginValue = normalizePluginValue;
+
+/**
  * The plugin's settings under the app's names, logged with their secrets
  * redacted. Undefined when the server has said there is nothing to apply,
  * which readPluginSettings (utils/pluginSettingsSource) decides.
