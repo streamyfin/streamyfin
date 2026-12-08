@@ -75,15 +75,15 @@ const status = (
 });
 
 // A slow server: the film's item answers once released.
-const holdFilm = () => {
+const holdFilm = (itemId = "film-1") => {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   api.mock.resetHandlers();
-  api.mock.onGet(/\/Items\/film-1/).reply(async () => {
+  api.mock.onGet(new RegExp(`/Items/${itemId}`)).reply(async () => {
     await held;
-    return [200, { Id: "film-1", Type: "Movie", MediaType: "Video" }];
+    return [200, { Id: itemId, Type: "Movie", MediaType: "Video" }];
   });
   return () => act(async () => release());
 };
@@ -108,6 +108,12 @@ beforeEach(() => {
   api.mock.reset();
   api.mock.onGet(/\/Items\/film-1/).reply(200, {
     Id: "film-1",
+    Type: "Movie",
+    MediaType: "Video",
+  });
+  // A Play's film: the carries that take it read it as any other.
+  api.mock.onGet(/\/Items\/film-2/).reply(200, {
+    Id: "film-2",
     Type: "Movie",
     MediaType: "Video",
   });
@@ -462,11 +468,6 @@ test.each<[CastMediaStatus["playerState"], string]>([
 ])(
   "a second Change carries the film a Play put on the next TV over the one still loading, %s, %s",
   async (state, order) => {
-    api.mock.onGet(/\/Items\/film-2/).reply(200, {
-      Id: "film-2",
-      Type: "Movie",
-      MediaType: "Video",
-    });
     await start();
     await change();
     expect(mockSend).toHaveBeenCalledTimes(1);
@@ -657,6 +658,52 @@ test.each([
   },
 );
 
+// A TV lost with its end heard first, while a slow server reads the film that end carries, then another TV chosen
+// before the read ends: a later connection, which gets nothing (review of #2621). The film played on that TV, or a
+// Play's film loaded there over a carry that Play made stale.
+test.each<[string, boolean]>([
+  ["playing there", false],
+  ["a Play put there over a carry still loading", true],
+])(
+  "a TV lost, its end first, while the film %s is read sends it to no TV chosen after",
+  async (_name, overCarry) => {
+    await start();
+    let lostTv = castDoubleDevice();
+    if (overCarry) {
+      await change();
+      choosePlay();
+      mockCast.mediaStatus = status("buffering", "film-2");
+      await act(async () => {
+        setCastSession(mockCast, "session-next", NEXT_TV);
+        emitCastSessionEvent(mockCast, "started");
+        emitCastEvent(mockCast, "onMediaStatusChanged", {
+          status: status("buffering", "film-2"),
+        });
+      });
+      lostTv = NEXT_TV;
+    }
+    const sentBefore = mockSend.mock.calls.length;
+    const release = holdFilm(overCarry ? "film-2" : "film-1");
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended", "Cast controller status (2055)");
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        error: "The connection to this device was lost",
+        failedTarget: castDoubleTarget("connected", lostTv).target,
+      });
+    });
+    const OTHER_TV = { ...NEXT_TV, deviceId: "other-tv" };
+    await act(async () => {
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting", OTHER_TV));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected", OTHER_TV));
+    });
+    await release();
+
+    expect(mockCast.connectRequests).toEqual([]);
+    expect(mockSend).toHaveBeenCalledTimes(sentBefore);
+  },
+);
+
 // A next TV that played the film and drops later was lost (correctifs 6): nothing goes back, nothing is sent again.
 test("a next TV lost once it played does not send the film back", async () => {
   jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
@@ -769,26 +816,35 @@ test("an api rebuilt for the same account keeps the carry on its way", async () 
 });
 
 // The session's end and the target's change come as separate events: the target can still read the TV left when
-// the end arrives, and the film waits for the next TV. The same TV coming back (a reconnection) plays on its own.
-test("an end read before the target moved waits for the next TV, not the one left", async () => {
-  await start();
-  await act(async () => {
-    emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
-  });
-  await act(async () => {
-    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
-  });
-  expect(mockSend).not.toHaveBeenCalled();
+// the end arrives, and the film waits for the next TV. The same TV coming back (a reconnection) plays on its own. A
+// slow server can still be reading the film through all of it.
+test.each([
+  ["", false],
+  [", a slow server reading the film", true],
+])(
+  "an end read before the target moved waits for the next TV, not the one left%s",
+  async (_name, slow) => {
+    const release = slow ? holdFilm() : async () => {};
+    await start();
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
+    });
+    await act(async () => {
+      emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    });
+    expect(mockSend).not.toHaveBeenCalled();
 
-  await act(async () => {
-    emitRemoteTarget(mockCast, castDoubleTarget("connecting", NEXT_TV));
-  });
-  await act(async () => {
-    emitRemoteTarget(mockCast, castDoubleTarget("connected", NEXT_TV));
-  });
-  expect(mockSend).toHaveBeenCalledTimes(1);
-  expect(mockSend.mock.calls[0][2]).toMatchObject({ id: "next-tv" });
-});
+    await act(async () => {
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting", NEXT_TV));
+    });
+    await act(async () => {
+      emitRemoteTarget(mockCast, castDoubleTarget("connected", NEXT_TV));
+    });
+    await release();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.calls[0][2]).toMatchObject({ id: "next-tv" });
+  },
+);
 
 // The same Change, its end heard first: the next TV lost while it loads still sends the app back with the film.
 test("a Change whose end came before the target still goes back when the next TV is lost while it loads", async () => {

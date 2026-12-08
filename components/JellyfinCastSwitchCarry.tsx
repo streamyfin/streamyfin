@@ -184,6 +184,13 @@ export function JellyfinCastSwitchCarry() {
         choice,
       };
       loading.current = sent;
+      // The target is read once the item is: a TV lost meanwhile stays a loss, whichever TV is chosen by then.
+      let lost = false;
+      const lossWatch = backOnly
+        ? null
+        : onRemoteTargetChanged((state) => {
+            if (state.state === "none") lost = true;
+          });
       const item = await getUserItemData({
         api: store.get(apiAtom),
         itemId: video.request.itemId,
@@ -193,6 +200,7 @@ export function JellyfinCastSwitchCarry() {
         writeErrorLog("Cast: reading the video a switch carries", error);
         return null;
       });
+      lossWatch?.remove();
       // The music queue is the music player's to carry.
       if (!item || item.MediaType === "Audio" || isStale()) {
         if (loading.current === sent) loading.current = null;
@@ -222,6 +230,7 @@ export function JellyfinCastSwitchCarry() {
         // be over by now (a slow server reading the item): the TV left connected again is then that way back.
         const wayBack =
           backOnly ||
+          lost ||
           (settled !== null &&
             typeof settled !== "string" &&
             (settled.state === "none" ||
@@ -238,7 +247,7 @@ export function JellyfinCastSwitchCarry() {
           typeof settled === "string" ||
           settled.state !== "connected" ||
           settled.target?.kind !== "cast" ||
-          (settled.target.id === left && !cameBack) ||
+          ((settled.target.id === left || lost) && !cameBack) ||
           isStale()
         ) {
           return;
