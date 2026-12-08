@@ -301,6 +301,9 @@ export function JellyfinCastSwitchCarry() {
         // goes to no TV chosen later.
         const backOnly = target.state === "none";
         if (isLatestPlayChoice(sent.choice)) {
+          // Taken on to another TV, the video is that Change's to undo too (A, B, then C): a way back is none.
+          if (!backOnly)
+            markSwitchCarried(sent.video.request.itemId, sent.choice);
           void carry(
             sent.video,
             sent.choice,
