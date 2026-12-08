@@ -35,6 +35,16 @@ export const TVSubtitleResultCard = React.forwardRef<
   return (
     <Pressable
       ref={ref}
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={[
+        result.providerName,
+        result.name,
+        result.format?.toUpperCase(),
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      accessibilityState={{ disabled: !!isDownloading }}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

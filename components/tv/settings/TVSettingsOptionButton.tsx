@@ -37,6 +37,14 @@ export const TVSettingsOptionButton = React.forwardRef<
   return (
     <Pressable
       ref={ref}
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={
+        disabledByAdmin
+          ? `${[label, value].filter(Boolean).join(", ")}, ${t("home.settings.disabled_by_admin")}`
+          : [label, value].filter(Boolean).join(", ")
+      }
+      accessibilityState={{ disabled: !!isDisabled }}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

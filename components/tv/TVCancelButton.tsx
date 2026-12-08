@@ -23,6 +23,9 @@ export const TVCancelButton: React.FC<TVCancelButtonProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={label}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

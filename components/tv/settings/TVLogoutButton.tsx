@@ -22,6 +22,9 @@ export const TVLogoutButton: React.FC<TVLogoutButtonProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={t("home.settings.log_out_button")}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

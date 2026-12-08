@@ -32,6 +32,10 @@ export const TVLanguageCard = React.forwardRef<
   return (
     <Pressable
       ref={ref}
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={name}
+      accessibilityState={{ selected }}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

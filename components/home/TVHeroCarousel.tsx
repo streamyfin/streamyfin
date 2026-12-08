@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Animated,
   Easing,
@@ -30,6 +31,7 @@ import {
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeSubtitle as formatEpisodeSubtitle } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
 import { runtimeTicksToMinutes } from "@/utils/time";
@@ -54,6 +56,7 @@ interface HeroCardProps {
 const HeroCard: React.FC<HeroCardProps> = React.memo(
   ({ item, isFirst, sizes, onFocus, onPress, onLongPress }) => {
     const api = useAtomValue(apiAtom);
+    const { t } = useTranslation();
     const [focused, setFocused] = useState(false);
     const scale = useRef(new Animated.Value(1)).current;
 
@@ -96,8 +99,16 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
       onLongPress?.(item);
     }, [onLongPress, item]);
 
+    const accessibilityLabel =
+      (item.Type === "Episode"
+        ? [formatEpisodeSubtitle(t, item), item.Name].filter(Boolean).join(", ")
+        : (item.Name ?? "")) || undefined;
+
     return (
       <Pressable
+        accessible
+        accessibilityRole='button'
+        accessibilityLabel={accessibilityLabel}
         onPress={handlePress}
         onLongPress={handleLongPress}
         onFocus={handleFocus}

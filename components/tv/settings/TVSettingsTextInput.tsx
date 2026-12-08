@@ -47,6 +47,13 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={
+        disabledByAdmin
+          ? `${[label, value].filter(Boolean).join(", ")}, ${t("home.settings.disabled_by_admin")}`
+          : [label, value].filter(Boolean).join(", ")
+      }
       onPress={() => inputRef.current?.focus()}
       onFocus={handleFocus}
       onBlur={handleInputBlur}
@@ -90,6 +97,7 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
         )}
         <TextInput
           ref={inputRef}
+          accessibilityLabel={label}
           value={value}
           placeholder={placeholder}
           placeholderTextColor='#6B7280'

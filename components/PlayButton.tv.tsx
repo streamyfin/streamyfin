@@ -176,6 +176,7 @@ export const PlayButton: React.FC<Props> = ({
 
   return (
     <TouchableOpacity
+      accessible
       accessibilityLabel={t("accessibility.play_button")}
       accessibilityHint={t("accessibility.play_hint")}
       onPress={onPress}

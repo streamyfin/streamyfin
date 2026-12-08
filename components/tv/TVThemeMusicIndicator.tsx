@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Animated, Easing, Pressable, View } from "react-native";
 import { AnimatedEqualizer } from "@/components/music/AnimatedEqualizer";
 import { scaleSize } from "@/utils/scaleSize";
@@ -19,6 +20,7 @@ export const TVThemeMusicIndicator: React.FC<TVThemeMusicIndicatorProps> = ({
   onToggleMute,
   disabled = false,
 }) => {
+  const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -34,6 +36,9 @@ export const TVThemeMusicIndicator: React.FC<TVThemeMusicIndicatorProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={t("accessibility.theme_music")}
       onPress={onToggleMute}
       onFocus={() => {
         setFocused(true);

@@ -11,6 +11,7 @@ export const TVSectionHeader: React.FC<TVSectionHeaderProps> = ({ title }) => {
 
   return (
     <Text
+      accessibilityRole='header'
       style={{
         fontSize: typography.callout,
         fontWeight: "600",

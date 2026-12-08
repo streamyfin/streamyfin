@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Animated, Easing } from "react-native";
 import { scaleSize } from "@/utils/scaleSize";
 import { TVButton } from "./TVButton";
@@ -16,6 +17,7 @@ export const TVRefreshButton: React.FC<TVRefreshButtonProps> = ({
 }) => {
   const defaultQueryClient = useQueryClient();
   const queryClient = externalQueryClient ?? defaultQueryClient;
+  const { t } = useTranslation();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const spinValue = useRef(new Animated.Value(0)).current;
 
@@ -62,6 +64,7 @@ export const TVRefreshButton: React.FC<TVRefreshButtonProps> = ({
       variant='glass'
       square
       disabled={isRefreshing}
+      accessibilityLabel={t("accessibility.refresh")}
     >
       <Animated.View style={{ transform: [{ rotate: spin }] }}>
         <Ionicons name='refresh' size={scaleSize(28)} color='#FFFFFF' />

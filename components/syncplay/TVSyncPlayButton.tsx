@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import { useTranslation } from "react-i18next";
 import { TVButton } from "@/components/tv/TVButton";
 import { useSyncPlaySheet } from "@/hooks/useSyncPlaySheet";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
@@ -18,6 +19,7 @@ interface Props {
  * neighbours in the row.
  */
 export function TVSyncPlayButton({ items, title }: Props) {
+  const { t } = useTranslation();
   const openSyncPlay = useSyncPlaySheet();
   const { group, available } = useSyncPlay();
 
@@ -26,6 +28,8 @@ export function TVSyncPlayButton({ items, title }: Props) {
     <TVButton
       variant='glass'
       square
+      accessibilityLabel={t("syncplay.title")}
+      accessibilityHint={t("syncplay.description")}
       onPress={() => {
         const ids = syncPlayQueueIds(items);
         openSyncPlay(ids.length ? { ids, title: title ?? "" } : undefined);

@@ -111,6 +111,9 @@ export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = ({
     >
       <Pressable
         ref={refSetter}
+        accessible
+        accessibilityRole='button'
+        accessibilityLabel={labelText}
         onPress={onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}

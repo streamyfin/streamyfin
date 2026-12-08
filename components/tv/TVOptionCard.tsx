@@ -36,6 +36,10 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
     return (
       <Pressable
         ref={ref}
+        accessible
+        accessibilityRole='button'
+        accessibilityLabel={[label, sublabel].filter(Boolean).join(", ")}
+        accessibilityState={{ selected }}
         onPress={onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}

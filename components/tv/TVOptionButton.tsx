@@ -25,6 +25,9 @@ export const TVOptionButton = React.forwardRef<
   return (
     <Pressable
       ref={ref}
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={[label, value].filter(Boolean).join(", ")}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

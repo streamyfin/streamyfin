@@ -59,6 +59,10 @@ const TVNavBarTabItem: React.FC<{
   return (
     <Pressable
       testID={testID}
+      accessible
+      accessibilityRole='tab'
+      accessibilityLabel={label}
+      accessibilityState={{ selected: isActive }}
       onPress={onSelect}
       onFocus={handleFocus}
       onBlur={handleBlur}
