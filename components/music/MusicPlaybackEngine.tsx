@@ -13,7 +13,16 @@ import {
   getLocalPath,
 } from "@/providers/AudioStorage";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
+import { getAudioOwner } from "@/services/audioOwner";
 import { writeErrorLog } from "@/utils/log";
+import { editNativeQueue } from "@/utils/music/nativeQueue";
+
+// The native player is shared with audiobooks (services/audioOwner.ts): while
+// a book has it, its tracks and events are none of music's business. A book
+// can take it while a handler waits on a native read, so the handlers edit
+// the queue in turn with the book's loads (editNativeQueue) and ask again,
+// with no wait in between, before each change or command.
+const audiobookOwnsPlayer = () => getAudioOwner() === "audiobook";
 
 // Mounted once the player is ready: these hooks read the native state a single
 // time on mount and swallow the rejection when there is no player.
@@ -30,16 +39,35 @@ const MusicPlaybackPolling: React.FC = () => {
   } = useMusicPlayer();
 
   const lastReportedProgressRef = useRef(0);
+  // A read is the book's while it has the player, and while its track is still
+  // the native one after music claimed it: the claim comes before music's queue.
+  const readsBook =
+    audiobookOwnsPlayer() || activeTrack?.audiobookId !== undefined;
+  // The book's last read: music taking the player back sees that one until
+  // the next read, and it is not the track's.
+  const bookPositionRef = useRef<number | null>(null);
+  // Music's track at the last read. After a book, a read that comes in with
+  // a new track may have been made before it, in the same render.
+  const musicTrackRef = useRef<string | undefined>(undefined);
+  const trackId = activeTrack?.id;
 
   // Sync progress from TrackPlayer to our state
   useEffect(() => {
+    const settled = trackId !== undefined && trackId === musicTrackRef.current;
+    musicTrackRef.current = readsBook ? undefined : trackId;
+    if (readsBook || (bookPositionRef.current !== null && !settled)) {
+      bookPositionRef.current = position;
+      return;
+    }
+    if (position === bookPositionRef.current) return;
     if (position > 0) {
       setProgress(position);
     }
-  }, [position, setProgress]);
+  }, [position, readsBook, trackId, setProgress]);
 
   // Sync duration from TrackPlayer to our state
   useEffect(() => {
+    if (audiobookOwnsPlayer()) return;
     if (duration > 0) {
       setDuration(duration);
     }
@@ -47,19 +75,27 @@ const MusicPlaybackPolling: React.FC = () => {
 
   // Sync playback state from TrackPlayer to our state
   useEffect(() => {
+    if (audiobookOwnsPlayer()) return;
     const isPlaying = playbackState.state === State.Playing;
     setIsPlaying(isPlaying);
   }, [playbackState.state, setIsPlaying]);
 
   // Sync active track changes
   useEffect(() => {
-    if (activeTrack) {
+    if (activeTrack && !audiobookOwnsPlayer()) {
       syncFromTrackPlayer();
     }
   }, [activeTrack?.id, syncFromTrackPlayer]);
 
   // Report progress every ~10 seconds
   useEffect(() => {
+    if (readsBook || position === bookPositionRef.current) return;
+    // Back from a book: the heartbeat counts from the track's own position.
+    if (bookPositionRef.current !== null) {
+      bookPositionRef.current = null;
+      lastReportedProgressRef.current = position;
+      return;
+    }
     if (
       Math.floor(position) - Math.floor(lastReportedProgressRef.current) >=
       10
@@ -67,7 +103,7 @@ const MusicPlaybackPolling: React.FC = () => {
       lastReportedProgressRef.current = position;
       reportProgress();
     }
-  }, [position, reportProgress]);
+  }, [position, readsBook, reportProgress]);
 
   return null;
 };
@@ -88,6 +124,7 @@ export const MusicPlaybackEngine: React.FC = () => {
         Event.PlaybackActiveTrackChanged,
         async (event) => {
           trackLoadRef.current += 1;
+          if (audiobookOwnsPlayer()) return;
           // Trigger look-ahead caching when a new track starts playing
           if (event.track) {
             triggerLookahead();
@@ -105,19 +142,28 @@ export const MusicPlaybackEngine: React.FC = () => {
                 );
                 try {
                   // Load the cached version, preserving position if any
-                  const currentIndex = await TrackPlayer.getActiveTrackIndex();
-                  if (currentIndex !== undefined && currentIndex >= 0) {
+                  await editNativeQueue(async () => {
+                    const currentIndex =
+                      await TrackPlayer.getActiveTrackIndex();
+                    if (currentIndex === undefined || currentIndex < 0) return;
                     const queue = await TrackPlayer.getQueue();
                     const track = queue[currentIndex];
+                    // The player may have moved on while this waited its turn:
+                    // the cached file is this track's, not the one playing now.
+                    if (track?.id !== trackId) return;
                     // Remove and re-add with cached URL
+                    if (audiobookOwnsPlayer()) return;
                     await TrackPlayer.remove(currentIndex);
+                    if (audiobookOwnsPlayer()) return;
                     await TrackPlayer.add(
                       { ...track, url: cachedPath },
                       currentIndex,
                     );
+                    if (audiobookOwnsPlayer()) return;
                     await TrackPlayer.skip(currentIndex);
+                    if (audiobookOwnsPlayer()) return;
                     await TrackPlayer.play();
-                  }
+                  });
                 } catch (error) {
                   console.warn(
                     "[AudioCache] Failed to switch to cached version:",
@@ -148,16 +194,18 @@ export const MusicPlaybackEngine: React.FC = () => {
       localPath: string;
     }) => {
       console.log(`[AudioCache] Track ${itemId} cached successfully`);
+      if (audiobookOwnsPlayer()) return;
 
       try {
-        const queue = await TrackPlayer.getQueue();
-        const currentIndex = await TrackPlayer.getActiveTrackIndex();
+        await editNativeQueue(async () => {
+          const queue = await TrackPlayer.getQueue();
+          const currentIndex = await TrackPlayer.getActiveTrackIndex();
 
-        // Find the track in the queue
-        const trackIndex = queue.findIndex((t) => t.id === itemId);
+          // Find the track in the queue
+          const trackIndex = queue.findIndex((t) => t.id === itemId);
 
-        // Only update if track is in queue and not currently playing
-        if (trackIndex >= 0 && trackIndex !== currentIndex) {
+          // Only update if track is in queue and not currently playing
+          if (trackIndex < 0 || trackIndex === currentIndex) return;
           const track = queue[trackIndex];
           const localUrl = localPath.startsWith("file://")
             ? localPath
@@ -171,9 +219,11 @@ export const MusicPlaybackEngine: React.FC = () => {
           );
 
           // Remove old track and insert updated one at same position
+          if (audiobookOwnsPlayer()) return;
           await TrackPlayer.remove(trackIndex);
+          if (audiobookOwnsPlayer()) return;
           await TrackPlayer.add({ ...track, url: localUrl }, trackIndex);
-        }
+        });
       } catch (error) {
         console.warn("[AudioCache] Failed to update queue:", error);
       }
@@ -190,9 +240,12 @@ export const MusicPlaybackEngine: React.FC = () => {
     const subscription = TrackPlayer.addEventListener(
       Event.PlaybackError,
       async (event) => {
+        if (audiobookOwnsPlayer()) return;
         const load = trackLoadRef.current;
         const activeTrack = await TrackPlayer.getActiveTrack();
-        if (!activeTrack?.url) return;
+        // Read after a book took the player, the track may be one of its
+        // downloaded parts: none of it is deleted.
+        if (audiobookOwnsPlayer() || !activeTrack?.url) return;
 
         const url = activeTrack.url as string;
         if (!url.startsWith("file://")) {
@@ -244,11 +297,12 @@ export const MusicPlaybackEngine: React.FC = () => {
         }
 
         // Skip to next track
+        if (audiobookOwnsPlayer()) return;
         try {
           await TrackPlayer.skipToNext();
         } catch {
           // No next track available, stop playback
-          await TrackPlayer.stop();
+          if (!audiobookOwnsPlayer()) await TrackPlayer.stop();
         }
       },
     );

@@ -125,7 +125,11 @@ import {
   fromNativeQualityIndex,
 } from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
-import { chooseRemotePlay } from "@/utils/cast/playTarget";
+import {
+  chooseRemotePlay,
+  currentPlayChoice,
+  isLatestPlayChoice,
+} from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
@@ -2843,7 +2847,8 @@ const NativePlayerProviderInner: React.FC<{
           const userId = userRef.current?.Id;
           const target = remoteTarget();
           const request = {
-            itemId,
+            // None known is none named, whichever way the player said it.
+            itemId: itemId ?? undefined,
             session,
             inSyncPlay: syncRef.current.enabled,
             receiverConnected: target.state === "connected",
@@ -2882,12 +2887,20 @@ const NativePlayerProviderInner: React.FC<{
             switch (step.kind) {
               case "dismiss": {
                 // Wait for the dismissal animation before presenting the Cast controls (iOS drops a presentation over a dismissing VC).
+                // Read as the player starts closing: a play asked for during the load is a swap of this player,
+                // which closes with it.
                 const token = playRequestTokenRef.current;
+                const choice = currentPlayChoice();
                 void dismissNativePlayer()
                   .catch(() => {})
                   .then(() => {
-                    // A play asked for during the animation owns the screen.
-                    if (token !== playRequestTokenRef.current) return;
+                    // A play asked for during the animation owns the screen, one the JS player takes included,
+                    // which this token does not count.
+                    if (
+                      token !== playRequestTokenRef.current ||
+                      !isLatestPlayChoice(choice)
+                    )
+                      return;
                     void showExpandedControls();
                   });
                 return;
