@@ -1,5 +1,6 @@
 import {
   RECEIVER_CHANNEL_OPEN_ATTEMPTS,
+  RECEIVER_EARLIER_PLAY_WAIT_MS,
   RECEIVER_UNCAPPED_BITRATE,
 } from "@/constants/Cast";
 import type { CastSessionEvent } from "@/modules/mpv-player/src/cast";
@@ -533,6 +534,9 @@ describe("toReceiverDeviceName", () => {
 });
 
 describe("castToJellyfinReceiver", () => {
+  // A cast left waiting, or a PlayNow out the receiver never took, is followed past its test: its session ends here.
+  afterEach(() => emitCastSessionEvent(mockCast, "ended"));
+
   type Status = {
     playerState: string;
     mediaInfo: { customData: { itemId: string; playSessionId: string } };
@@ -549,21 +553,22 @@ describe("castToJellyfinReceiver", () => {
 
   /** A remote media client whose status updates the test emits, on the double's current session. */
   const makeClient = (current: Status | null = null) => {
-    let listener: ((status: Status | null) => void) | undefined;
+    // Each subscription is its own, as on the module's event emitter.
+    const listeners = new Set<(status: Status | null) => void>();
     return {
       // Bound to the session it was made on, as castClientFor binds one.
       sessionId: mockCast.session?.id ?? "no-session",
       stop: jest.fn(async () => {}),
       getMediaStatus: jest.fn(async () => current),
-      onMediaStatusUpdated: jest.fn((handler: typeof listener) => {
-        listener = handler;
-        return {
-          remove: () => {
-            listener = undefined;
-          },
-        };
-      }),
-      emit: (next: Status | null) => listener?.(next),
+      onMediaStatusUpdated: jest.fn(
+        (handler: (status: Status | null) => void) => {
+          listeners.add(handler);
+          return { remove: () => listeners.delete(handler) };
+        },
+      ),
+      emit: (next: Status | null) => {
+        for (const listener of [...listeners]) listener(next);
+      },
     };
   };
 
@@ -657,12 +662,6 @@ describe("castToJellyfinReceiver", () => {
   });
 
   describe("a load settled while the channel opens", () => {
-    const playNowIds = () =>
-      mockCast.channels
-        .flatMap((channel) => sentOn(channel) as Record<string, any>[])
-        .filter((message) => message.command === "PlayNow")
-        .map((message) => message.options.items[0].Id);
-
     const holdChannelOpen = () => {
       let release = () => {};
       mockCast.holdAdd = new Promise<void>((resolve) => {
@@ -1123,7 +1122,82 @@ describe("castToJellyfinReceiver", () => {
     }
   });
 
-  test("settles an older cast as replaced when a newer one starts", async () => {
+  // The film a Change carries goes out as the next TV connects, a Play a moment later: the receiver runs each PlayNow
+  // on its own and loads the one whose server reads end last, the carried film over the Play (bench of #2621).
+  test.each<[string, (client: ReturnType<typeof makeClient>) => void]>([
+    [
+      "reports its item",
+      (client) => client.emit(status("loading", "item-1", "session-a")),
+    ],
+    [
+      "sends back a load error",
+      () =>
+        receiveOnChannel(
+          mockCast,
+          lastChannel(),
+          '{"type":"playbackerror","message":"NoCompatibleStream"}',
+        ),
+    ],
+  ])(
+    "sends a newer cast once the receiver %s for the PlayNow already sent",
+    async (_, take) => {
+      const client = makeClient();
+      const first = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        1_000,
+      );
+      await sent();
+      const second = castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [{ Id: "item-2", Type: "Movie" }] },
+        1_000,
+      );
+      await sent();
+
+      expect(await settledWith(first)).toEqual({ status: "superseded" });
+      expect(playNowIds()).toEqual(["item-1"]);
+
+      take(client);
+      await sent();
+
+      expect(playNowIds()).toEqual(["item-1", "item-2"]);
+      client.emit(status("buffering", "item-2", "session-b"));
+      expect(await second).toEqual({ status: "loaded" });
+    },
+  );
+
+  // A receiver that dropped the PlayNow without a word: the newer cast goes anyway once the wait is over.
+  test("a PlayNow the receiver never takes holds a newer cast for a bounded wait", async () => {
+    jest.useFakeTimers();
+    try {
+      const client = makeClient();
+      void castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [movie] },
+        60_000,
+      );
+      await jest.advanceTimersByTimeAsync(0);
+      void castToJellyfinReceiver(
+        client as never,
+        session(),
+        { items: [{ Id: "item-2", Type: "Movie" }] },
+        60_000,
+      );
+      await jest.advanceTimersByTimeAsync(RECEIVER_EARLIER_PLAY_WAIT_MS - 1);
+      expect(playNowIds()).toEqual(["item-1"]);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(playNowIds()).toEqual(["item-1", "item-2"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // A Play of the film the Change carries: its own load is the one after the carried one, not that one going on.
+  test("a newer cast of the item already sent waits for a load of its own", async () => {
     const client = makeClient();
     const first = castToJellyfinReceiver(
       client as never,
@@ -1135,13 +1209,21 @@ describe("castToJellyfinReceiver", () => {
     const second = castToJellyfinReceiver(
       client as never,
       session(),
-      { items: [{ Id: "item-2", Type: "Movie" }] },
+      { items: [movie] },
       1_000,
     );
-
-    expect(await first).toEqual({ status: "superseded" });
     await sent();
-    client.emit(status("buffering", "item-2", "session-b"));
+    expect(await settledWith(first)).toEqual({ status: "superseded" });
+
+    client.getMediaStatus.mockImplementation(async () =>
+      status("idle", "item-1", "session-a"),
+    );
+    client.emit(status("idle", "item-1", "session-a"));
+    await sent();
+    client.emit(status("buffering", "item-1", "session-a"));
+
+    expect(await settledWith(second)).toBe("pending");
+    client.emit(status("buffering", "item-1", "session-b"));
     expect(await second).toEqual({ status: "loaded" });
   });
 
@@ -1208,6 +1290,8 @@ describe("castToJellyfinReceiver", () => {
         } => (message as { command?: string })?.command === "PlayNow",
       );
   const playNowBitrate = () => playNows()[0]?.maxBitrate;
+  const playNowIds = () =>
+    playNows().map((message) => message.options.items[0].Id);
 
   // A music cast named none, and the receiver kept the cap of the video cast
   // before it for the whole album.

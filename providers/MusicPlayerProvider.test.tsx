@@ -16,6 +16,7 @@ import {
   type CastDoubleState,
   createCastDoubleState,
   emitCastEvent,
+  emitCastSessionEvent,
   emitRemoteTarget,
   nextCastDoubleState,
   setCastSession,
@@ -397,6 +398,9 @@ beforeEach(() => {
   getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
   api.mock.reset();
   api.mock.onPost().reply(204);
+  // The session of the test before ends with it: a PlayNow it never answered would hold the casts of this one, every
+  // test opening the same session id.
+  emitCastSessionEvent(mockCast, "ended");
   // No Cast session unless a test opens one: the player plays on the phone.
   mockCast = nextCastDoubleState(mockCast);
   mockCast.castState = "notConnected";
