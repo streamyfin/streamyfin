@@ -949,6 +949,17 @@ describe("a remote quality the admin locked", () => {
       { byKind: ["cast"], byTarget: "4 Mb/s", known: { cast: "4 Mb/s" } },
       { byKind: {}, byTarget: {}, known: [] },
     ],
+    // The settings page shows a quality it does not offer by its key: a value
+    // that is not a string reached a <Text> as its child and threw.
+    [
+      "entries of byKind and byTarget",
+      {
+        byKind: { cast: { key: "8 Mb/s", value: 8_000_000 } },
+        byTarget: { "device-a": "4 Mb/s", "device-b": 4_000_000 },
+        known: [],
+      },
+      { byKind: {}, byTarget: { "device-a": "4 Mb/s" }, known: [] },
+    ],
     // The settings page reads every entry's id and shows its name: one null, or
     // a name React cannot render, hid the whole section.
     [

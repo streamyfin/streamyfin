@@ -340,16 +340,18 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
       ? null
       : withEstimate(state().mediaStatus),
   ),
-  // A renewed session has no client of the one asked, so nothing comes back, as natively.
+  // A renewed session has no client of the one asked, which cannot answer, as natively. Null is only the receiver
+  // answering that it has no media.
   requestMediaStatus: jest.fn(async (sessionId: string, _timeoutMs: number) => {
     const current = state();
-    if (current.session?.id !== sessionId) return null;
+    const unanswered = { fresh: false } as const;
+    if (current.session?.id !== sessionId) return unanswered;
     if (current.renewSessionOnStatusRequest && current.session) {
       current.session = {
         ...current.session,
         id: `${current.session.id}-renewed`,
       };
-      return null;
+      return unanswered;
     }
     // An answer becomes the status the client holds, as the SDK keeps the last one the receiver sent.
     if (current.statusRequestAnswered && current.freshMediaStatus) {
@@ -360,7 +362,8 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
         ? (current.freshMediaStatus ?? current.mediaStatus)
         : current.mediaStatus,
     );
-    return answer && { ...answer, fresh: current.statusRequestAnswered };
+    if (!answer) return current.statusRequestAnswered ? null : unanswered;
+    return { ...answer, fresh: current.statusRequestAnswered };
   }),
   play: jest.fn(async (_sessionId?: string) => {}),
   pause: jest.fn(async (_sessionId?: string) => {}),

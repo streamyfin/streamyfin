@@ -159,11 +159,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val wasPlaying = isPlaying
         // A group joined while the sheet was open owns playback: JS refuses the hand-off and the group plays on.
         if (!syncPlayActive) pauseLocal()
-        // The item played here: in JS, an in-place swap may already hold the next one.
-        emit?.invoke(
-            "onCastHandOffRequested",
-            mapOf("positionSec" to authoritativePosition, "itemId" to currentItemId, "wasPlaying" to wasPlaying),
-        )
+        // The item played here: in JS, an in-place swap may already hold the next one. None known leaves the key out,
+        // as iOS does.
+        val payload = mutableMapOf<String, Any?>("positionSec" to authoritativePosition, "wasPlaying" to wasPlaying)
+        currentItemId?.let { payload["itemId"] = it }
+        emit?.invoke("onCastHandOffRequested", payload)
     }
 
     /**
