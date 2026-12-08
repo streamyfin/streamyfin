@@ -37,7 +37,7 @@ import { buildUserConfigurationPayload } from "@/utils/jellyfin/userConfiguratio
  * that writes one of these keys must write through {@link useMediaPreferences}
  * so the two stay in step.
  */
-const SERVER_BACKED_KEYS = [
+export const SERVER_BACKED_KEYS = [
   "subtitleMode",
   "playDefaultAudioTrack",
   "rememberAudioSelections",
