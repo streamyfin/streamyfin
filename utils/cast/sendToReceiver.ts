@@ -3,12 +3,17 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
-import { RECEIVER_LOAD_TIMEOUT_MS } from "@/constants/Cast";
+import {
+  CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_LOAD_TIMEOUT_MS,
+} from "@/constants/Cast";
 import {
   type CastClient,
   castClientFor,
   currentCastSession,
+  onCastSessionEvent,
   type RemoteTarget,
+  remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { liveTvBitrateRequest } from "@/utils/bitrate";
@@ -98,6 +103,28 @@ const followLoad = async (
 };
 
 /**
+ * The session of `remote` when the target already says it connected, read again at the next session event or at the
+ * end of the wait. iOS can tell JS a TV connected before the module holds its session (two SDK listeners, the
+ * target's first): the session comes with its "started" (way back of a failed Change, 05/12).
+ */
+const sessionOnceStarted = async (remote: RemoteTarget) => {
+  const target = remoteTarget();
+  if (target.state !== "connected" || target.target?.id !== remote.id) {
+    return null;
+  }
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+    const subscription = onCastSessionEvent(done);
+    const timer = setTimeout(done, CAST_CONNECTED_SESSION_WAIT_MS);
+  });
+  return currentCastSession();
+};
+
+/**
  * Sends an item to the connected receiver at a position, as the item page's Play does and the player's hand-off.
  * The official Jellyfin receiver negotiates playback on its own: it is handed the item and the chosen streams and
  * runs PlaybackInfo itself, which opens a real Jellyfin session. Nothing is sent once `isStale` says the caller moved
@@ -112,7 +139,7 @@ export const sendToReceiver = async (
   try {
     // Read now: a press that waited for the connection holds an older render. The read can throw on Android once the
     // module lost its React context, which the catch below reports like a failed load.
-    const session = currentCastSession();
+    const session = currentCastSession() ?? (await sessionOnceStarted(remote));
     const client = session ? castClientFor(session) : null;
     if (!session || !client) {
       return { status: "failed", message: deps.t("cast.output.failed") };
