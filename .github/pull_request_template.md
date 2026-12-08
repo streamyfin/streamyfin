@@ -10,9 +10,7 @@ Maintainers close untested AI-generated implementations. For docs-only changes, 
 
 <!-- 
   🤖 AI ASSISTED? 
-  Uncomment the badge below and describe how you used AI in the Description, including
-  assistance with code, documentation, or PR discussions and replies. Minor autocomplete
-  and keyword suggestions are exempt.
+  Uncomment the line below if AI was used to assist with this PR:
 -->
 <!-- 
 [![AI Assisted](https://img.shields.io/badge/AI_Assisted-18181b?style=for-the-badge&logo=openai&logoColor=white)](#) -->
@@ -43,7 +41,7 @@ Review and check off items as you complete them.
 - [ ] Verified that changes behave as expected for all platforms
 - [ ] Code passes lint/formatting and type checks (`tsc`/`biome`)
 - [ ] No secrets, hardcoded credentials, or private config files are included
-- [ ] I've disclosed AI assistance and its scope when applicable
+- [ ] I've declared if AI was used to assist with this PR (by uncommenting the line at the bottom, or not)
 
 ## 🔍 Testing Instructions
 <!--

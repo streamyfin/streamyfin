@@ -78,7 +78,7 @@ When you're ready:
 
 ### If you used AI
 
-AI-assisted contributions are welcome, and we only ask that you say so. Uncomment the AI badge near the top of the PR template and describe how you used it. That covers help with code, documentation, or text in PR discussions and replies. Minor autocomplete and keyword suggestions don't count.
+AI-assisted contributions are welcome, and we only ask that you say so. Uncomment the AI badge near the top of the PR template. That covers help with code, documentation, or text in PR discussions and replies. Minor autocomplete and keyword suggestions don't count.
 
 You must personally test any feature or fix you used AI to implement on all target platforms. Maintainers close untested AI-generated implementations, because reviewing them costs more than writing the change would have. For documentation-only changes, check the material you touched, such as commands or links, and tell us what you checked.
 
