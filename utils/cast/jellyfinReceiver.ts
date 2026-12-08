@@ -673,6 +673,13 @@ export const castToJellyfinReceiver = async (
   // Refused before it counts as a cast: nothing reaches the TV, so the cast
   // still loading there is not replaced.
   refuseContainers(request.items);
+  // The send goes to whatever session is current: another TV picked since
+  // the cast started gets nothing.
+  const movedOn = () =>
+    currentCastSession()?.id !== client.sessionId || !!isStale?.();
+  // A caller that moved on before the call, waking after a newer cast, would
+  // replace that cast and then send nothing itself.
+  if (movedOn()) return { status: "superseded" };
   const cast = ++castCount;
   supersedeCurrentCast?.();
 
@@ -687,10 +694,6 @@ export const castToJellyfinReceiver = async (
   if ("status" in waited) return waited;
   const [ready, status] = waited.ready;
   const previous = receiverMediaData(status);
-  // The send goes to whatever session is current: another TV picked since
-  // the cast started gets nothing.
-  const movedOn = () =>
-    currentCastSession()?.id !== client.sessionId || !!isStale?.();
   // A cast started while this one got ready owns the TV now: sending this one
   // after it would replace it there.
   if (cast !== castCount || movedOn()) return { status: "superseded" };

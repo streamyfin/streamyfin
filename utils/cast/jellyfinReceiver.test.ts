@@ -1145,6 +1145,31 @@ describe("castToJellyfinReceiver", () => {
     expect(await second).toEqual({ status: "loaded" });
   });
 
+  // A Play that woke up after a newer one (its session or the receiver's name read meanwhile) replaced it, then gave
+  // up as stale: neither played (review of #2580).
+  test("a cast its caller already left does not replace the cast still loading", async () => {
+    const client = makeClient();
+    const first = castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [movie] },
+      1_000,
+    );
+    await sent();
+
+    const stale = castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [{ Id: "item-2", Type: "Movie" }] },
+      1_000,
+      () => true,
+    );
+
+    expect(await stale).toEqual({ status: "superseded" });
+    client.emit(status("buffering", "item-1", "session-a"));
+    expect(await first).toEqual({ status: "loaded" });
+  });
+
   test("refuses a container without replacing the cast still loading", async () => {
     // Nothing reaches the TV, so the cast before it is still the one to wait for.
     const client = makeClient();
