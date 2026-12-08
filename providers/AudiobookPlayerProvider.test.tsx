@@ -54,6 +54,8 @@ const mockNative = {
   failing: new Set<string>(),
   /** Holds the playback state read until it settles. */
   heldState: null as Promise<void> | null,
+  /** The options the player was last given. */
+  options: null as { capabilities?: number[] } | null,
 };
 
 // The package is installed from git with `main` pointing at a build output it
@@ -80,6 +82,8 @@ jest.mock(
         SeekTo: 3,
         JumpForward: 4,
         JumpBackward: 5,
+        SkipToNext: 6,
+        SkipToPrevious: 7,
       },
       RepeatMode: { Off: 0, Track: 1, Queue: 2 },
       PitchAlgorithm: { Voice: 2 },
@@ -98,7 +102,9 @@ jest.mock(
       },
       default: {
         setupPlayer: record("setupPlayer"),
-        updateOptions: async () => undefined,
+        updateOptions: async (options: { capabilities?: number[] }) => {
+          mockNative.options = options;
+        },
         setRepeatMode: record("setRepeatMode"),
         setVolume: async () => undefined,
         play: record("play"),
@@ -286,6 +292,7 @@ beforeEach(() => {
   mockNative.calls = [];
   mockNative.failing.clear();
   mockNative.heldState = null;
+  mockNative.options = null;
   mockUnavailable.clear();
   mockStreams.held = null;
   mockStreams.heldPart = null;
@@ -424,6 +431,38 @@ describe("playing a book", () => {
 
     expect(mockNative.calls).toEqual([]);
     expect(player.isPlaying).toBe(false);
+  });
+
+  // Decided on #2532 (A1): Android 13 and later show a session's previous
+  // and next, never its jumps, so a book's notification had Pause alone.
+  // They move by chapter. An iPhone's lock screen shows one pair: the jumps.
+  describe("its notification", () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    test.each([
+      ["android", true],
+      ["ios", false],
+    ] as const)("on %s has chapter buttons: %s", async (os, chapters) => {
+      const { Capability } = jest.requireMock("react-native-track-player");
+      jest.replaceProperty(Platform, "OS", os);
+      await mount();
+      await run((p) => p.playBook(bookFromParts([part("p1"), part("p2")])));
+
+      const capabilities = mockNative.options?.capabilities ?? [];
+      expect(capabilities).toEqual(
+        expect.arrayContaining([
+          Capability.JumpBackward,
+          Capability.JumpForward,
+        ]),
+      );
+      expect(
+        [Capability.SkipToPrevious, Capability.SkipToNext].map((c) =>
+          capabilities.includes(c),
+        ),
+      ).toEqual([chapters, chapters]);
+    });
   });
 
   // AVPlayer plays a progressive transcode at 1x only (jest-expo runs as iOS).

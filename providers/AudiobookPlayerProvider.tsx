@@ -688,6 +688,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     setAudiobookJumpSeconds(back, forward);
     await TrackPlayer.updateOptions({
       // Jumps rather than skips: a lock screen shows one pair or the other.
+      // Android 13 and later show a session's previous and next only, never
+      // its jumps: there they are the chapter buttons (PlaybackService).
       capabilities: [
         Capability.Play,
         Capability.Pause,
@@ -695,6 +697,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         Capability.JumpForward,
         Capability.SeekTo,
         Capability.Stop,
+        ...(Platform.OS === "android"
+          ? [Capability.SkipToPrevious, Capability.SkipToNext]
+          : []),
       ],
       compactCapabilities: [
         Capability.JumpBackward,
