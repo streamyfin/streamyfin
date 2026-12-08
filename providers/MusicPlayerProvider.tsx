@@ -1071,8 +1071,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     // Counted until then, so that no heartbeat goes out before the start: neither wait rejects, and nothing waits
     // between the count's end and the start.
     replayStartsWaitingRef.current += 1;
-    // Where the replay began: at the end when Play restarted the track there.
-    const began = await TrackPlayer.getProgress().catch(() => undefined);
+    // Where the replay began, and on which track: at the end when Play restarted the track there.
+    const [beganOn, began] = await Promise.all([
+      TrackPlayer.getActiveTrack().catch(() => undefined),
+      TrackPlayer.getProgress().catch(() => undefined),
+    ]);
     await queueEndStopRef.current;
     const [active, progress] = await Promise.all([
       TrackPlayer.getActiveTrack().catch(() => undefined),
@@ -1098,9 +1101,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     // Begun within the margin of the end, where Play restarts the track (playNative), and not moved since, the read is
     // the end its seek leaves: iOS answers a seek as it asks for it, and moves its position only once it lands (iPhone,
     // 08/12, 90.1 s). A replay that went on from a seek after the end may play into that margin during the wait: it
-    // reads where it plays (review of e952cd5c5).
+    // reads where it plays (review of e952cd5c5), and so does a track jumped to during the wait (review of 3aff77e6a).
     const position =
       began &&
+      beganOn?.id === active?.id &&
       began.duration > 0 &&
       began.duration - began.position <= MUSIC_RESUME_END_MARGIN_SECONDS &&
       read >= began.position

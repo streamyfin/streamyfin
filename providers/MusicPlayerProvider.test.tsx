@@ -4452,6 +4452,54 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     },
   );
 
+  // Reported on #2581 by CodeRabbit (review of 3aff77e6a): the replay began at t4's end, its seek still on its way, and
+  // a jump to t1 during the wait, then a seek to 31 s there, reported t1's start at 0. The end read belongs to t4 only.
+  test("a jump during the wait after a restart at the end reports where the track jumped to plays", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    const native = jest.requireMock("react-native-track-player").default;
+    const seekTo = native.seekTo;
+    // The item leaves its end, and its position moves only once the seek lands: the replay begins at 30 of 30.
+    native.seekTo = async () => {
+      mockNative.ended = false;
+    };
+    try {
+      await run((p) => p.togglePlayPause());
+    } finally {
+      native.seekTo = seekTo;
+    }
+
+    await run((p) => p.jumpToIndex(1));
+    mockNative.duration = 180;
+    await run((p) => p.seek(31));
+    await act(async () => answerStop());
+    await settle();
+
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t1", PositionTicks: 310_000_000 }),
+    ]);
+    expect(player.progress).toBe(31);
+  });
+
   // On a slow network the stop's answer took longer than the replay's first 10 s: its heartbeat went out before its
   // start, and the server listed the replay playing before it started (iOS simulator, 6 s each way, 08/12).
   test("a heartbeat while the replay's start waits for the end's stop goes out only after that start", async () => {
