@@ -34,6 +34,9 @@ class MPVLib private constructor(private val instance: LibMPV) {
         fun eventProperty(property: String, value: String)
         fun eventProperty(property: String, value: Double)
         fun event(eventId: Int)
+
+        /** The end of a file with its reason; an observer that needs no reason reads it as [event]. */
+        fun eventEndFile(reason: Int, error: Int) = event(MPV_EVENT_END_FILE)
     }
 
     private val observers = MpvObservers<EventObserver>()
@@ -177,5 +180,5 @@ internal class MpvEventForwarder(
 
     // libmpv 1.1 no longer sends END_FILE through event().
     override fun eventEndFile(reason: Int, error: Int) =
-        observers.dispatch { it.event(MPVLib.MPV_EVENT_END_FILE) }
+        observers.dispatch { it.eventEndFile(reason, error) }
 }
