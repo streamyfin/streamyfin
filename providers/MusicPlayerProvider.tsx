@@ -979,11 +979,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     queueEndedRef.current = false;
     const generation = sessionGenerationRef.current;
     const startSequence = startSequenceRef.current;
+    // Sent after it, the stop of the end would end the replay's session at the server. The track and its position are
+    // read once it is answered: a jump during the wait plays another one.
+    await queueEndStopRef.current;
     const [active, progress] = await Promise.all([
       TrackPlayer.getActiveTrack().catch(() => undefined),
       TrackPlayer.getProgress().catch(() => undefined),
-      // Sent after it, the stop of the end would end the replay's session at the server.
-      queueEndStopRef.current,
     ]);
     // A stop or a new queue meanwhile reports what it ends or starts itself.
     if (

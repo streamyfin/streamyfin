@@ -4177,6 +4177,41 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL)).toHaveLength(starts + 1);
   });
 
+  // The replay's track was read as its start began waiting for the end's stop: a jump during that wait still sent the
+  // start for the track left (review of dbdf2fa9b).
+  test("a jump while the replay's start waits for the end reports the track jumped to", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    await run((p) => p.jumpToIndex(1));
+    await act(async () => answerStop());
+    await settle();
+
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t1" }),
+    ]);
+  });
+
   // A pause while the replay's start waited for the end reached no session, and the start then said the phone was
   // playing (review of 4b95829ae). Paused, the replay is reported at the next Play, as after a seek while paused.
   test("a pause while the replay's start waits for the end reports nothing until the next Play", async () => {
