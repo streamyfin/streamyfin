@@ -309,6 +309,8 @@ describe("agent and contributor doc links resolve", () => {
   const docs = [
     "AGENTS.md",
     "GEMINI.md",
+    // README links into CONTRIBUTING.md by anchor; a renamed heading breaks it.
+    "README.md",
     ".github/copilot-instructions.md",
     ".claude/agents/tv-validator.md",
     "CONTRIBUTING.md",

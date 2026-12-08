@@ -22,7 +22,7 @@ git fetch upstream
 git switch -c fix/my-change upstream/develop
 ```
 
-You'll need Node 22 or later and [Bun](https://bun.sh) for dependencies and scripts. Python 3.11 or later runs the E2E bench's own tests. For native builds, use Xcode on macOS for iOS or Apple TV, and Android Studio for Android or Android TV. The [Biome](https://biomejs.dev) editor extension shows lint and formatting problems while you type, which saves a round trip later.
+You'll need Node 22 or later and [Bun](https://bun.sh) for dependencies and scripts. Use Bun only, never npm, yarn or npx: the lockfile is `bun.lock`, and CI checks it against `package.json`. Python 3.11 or later runs the E2E bench's own tests. For native builds, use Xcode on macOS for iOS or Apple TV, and Android Studio for Android or Android TV. The [Biome](https://biomejs.dev) editor extension shows lint and formatting problems while you type, which saves a round trip later.
 
 Run `bun install`, then pick a native Expo development build. Both prebuild scripts run `expo prebuild --clean`, which regenerates the native directories, so run the matching prebuild again whenever you switch between mobile and TV.
 

@@ -100,8 +100,10 @@ connector, and record evidence you could not read under Verification gaps.
    run `gh pr checks`, exit `8` means pending and exit `1` covers both failed checks and
    failed calls: count it as a failure only when the output lists a failed check. To know whether a CI job tested `headRefOid` or the
    PR merge commit, check the workflow file's `actions/checkout` `ref:`
-   (`.github/workflows/perf.yml`, `.github/workflows/native-tests.yml` and
-   `.github/workflows/plugin-parity.yml` test the merge commit). Expand CodeRabbit's
+   (`.github/workflows/perf.yml`, `.github/workflows/plugin-parity.yml`,
+   `.github/workflows/ci-codeql.yml`, and the jobs with no `ref:` in
+   `.github/workflows/native-tests.yml` and `.github/workflows/e2e-tier1-android.yml`
+   test the merge commit). Expand CodeRabbit's
    collapsed `<details>` blocks, read the Reassure sticky comment and, for a settings
    change, the Plugin Parity comment — see
    `docs/conventions/contributing-flow.md` for how each is followed up. Note any review

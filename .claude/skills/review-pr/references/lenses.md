@@ -14,7 +14,7 @@ check`, including `biome-plugins/tv-no-hardcoded-font-size.grit`,
 `workflows.test.ts`, `fingerprint.config.test.ts` and the PR title Conventional Commits
 check.
 
-CI blind spots (always check): the four Biome rules disabled in `biome.json`
+CI blind spots (always check): four of the Biome rules disabled in `biome.json`
 (`useExhaustiveDependencies`, `noExplicitAny`, `noNonNullAssertion`,
 `noArrayIndexKey`), bare `biome-ignore lint/plugin` suppressions that silence every
 plugin, `useAppRouter` (not linted), `expo-image` or aliased `Image` imports that
