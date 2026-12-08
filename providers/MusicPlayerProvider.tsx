@@ -61,7 +61,10 @@ import {
 import { ensureTrackPlayerSetup } from "@/services/trackPlayerSetup";
 import { settingsAtom } from "@/utils/atoms/settings";
 import { queueWindow, receiverItemId } from "@/utils/cast/jellyfinReceiver";
-import { isPressForTargetHeld } from "@/utils/cast/playTarget";
+import {
+  currentPlayChoice,
+  isPressForTargetHeld,
+} from "@/utils/cast/playTarget";
 import { markSwitchCarried, switchBackInFlight } from "@/utils/cast/switchBack";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { markExpectedError } from "@/utils/errors";
@@ -1697,7 +1700,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         view: carry,
         until: Date.now() + SWITCH_LOAD_WINDOW_MS,
       };
-      markSwitchCarried(carry.currentTrack.Id);
+      // With its play choice: a Play chosen since (a film) wins over the queue, as over a film carried.
+      markSwitchCarried(carry.currentTrack.Id, currentPlayChoice());
       // No press asked for the receiver's controls: the user stays on the sheet or the player.
       void castOnReceiver(carry.queue, carry.queueIndex, {
         startSeconds: carry.progress,

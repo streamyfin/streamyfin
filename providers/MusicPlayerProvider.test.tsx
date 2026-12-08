@@ -18,6 +18,7 @@ import {
   type CastDoubleState,
   createCastDoubleState,
   emitCastEvent,
+  emitCastSessionEvent,
   emitRemoteTarget,
   nextCastDoubleState,
   setCastSession,
@@ -25,7 +26,7 @@ import {
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { JELLYFIN_CAST_NAMESPACE } from "@/utils/cast/jellyfinReceiver";
-import { holdForTarget } from "@/utils/cast/playTarget";
+import { choosePlay, holdForTarget } from "@/utils/cast/playTarget";
 import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError } from "@/utils/log";
@@ -432,6 +433,9 @@ beforeEach(() => {
   getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
   api.mock.reset();
   api.mock.onPost().reply(204);
+  // The session of the test before ends with it: a PlayNow it never answered would hold the casts of this one, every
+  // test opening the same session id.
+  emitCastSessionEvent(mockCast, "ended");
   // No Cast session unless a test opens one: the player plays on the phone.
   mockCast = nextCastDoubleState(mockCast);
   mockCast.castState = "notConnected";
@@ -1546,6 +1550,28 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(mockNative.playing).toBe(false);
   });
 
+  // The next TV's app closed: the connection to it is lost and its session ends.
+  const loseBedroom = async () => {
+    await act(async () => {
+      mockCast.castState = "notConnected";
+      setCastSession(mockCast, null);
+      emitCastEvent(mockCast, "onCastStateChanged", {
+        state: "notConnected",
+      });
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        error: "The connection to this device was lost",
+        failedTarget: BEDROOM,
+      });
+      emitCastEvent(mockCast, "onSessionEvent", {
+        event: "ended",
+        sessionId: "session-2",
+        error: "Cast controller status code 2055",
+      });
+    });
+    await settle();
+  };
+
   // T4a (bench 7, 03/12): the Change took, then the next TV's app closed before the queue played there. The app goes
   // back to the TV left, and the queue sent to the next TV goes with it, from where it was.
   test.each([
@@ -1572,24 +1598,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
         await switchCast();
         expect(playNows()).toHaveLength(2);
         await meanwhile();
-        await act(async () => {
-          mockCast.castState = "notConnected";
-          setCastSession(mockCast, null);
-          emitCastEvent(mockCast, "onCastStateChanged", {
-            state: "notConnected",
-          });
-          emitRemoteTarget(mockCast, {
-            ...NO_REMOTE_TARGET,
-            error: "The connection to this device was lost",
-            failedTarget: BEDROOM,
-          });
-          emitCastEvent(mockCast, "onSessionEvent", {
-            event: "ended",
-            sessionId: "session-2",
-            error: "Cast controller status code 2055",
-          });
-        });
-        await settle();
+        await loseBedroom();
         expect(mockCast.connectRequests).toEqual([LIVING_ROOM.id]);
         await act(async () => {
           setCastSession(mockCast, "session-3");
@@ -1617,6 +1626,27 @@ describe("MusicPlayerProvider and a Cast session", () => {
       expect(mockNative.playing).toBe(false);
     },
   );
+
+  // A Play chosen on the next TV (a film) wins over the queue the Change took there: that TV lost while it loads is a
+  // TV lost, as for a film, not a Change that failed (review of #2580).
+  test("a next receiver lost while it loads, once a Play was chosen there, takes nothing back to the TV left", async () => {
+    const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+    try {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+      await switchCast();
+      expect(playNows()).toHaveLength(2);
+
+      choosePlay();
+      await loseBedroom();
+    } finally {
+      stopSwitchBack();
+    }
+
+    expect(mockCast.connectRequests).toEqual([]);
+    expect(playNows()).toHaveLength(2);
+  });
 
   // Played there, the queue sent to the next TV is that TV's: a later Change from it that fails goes back to it
   // without the queue of the TV before, which would start over what it paused.
