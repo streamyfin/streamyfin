@@ -30,7 +30,7 @@ import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { pauseNative } from "@/utils/music/nativePlay";
+import { pauseNative, playNative } from "@/utils/music/nativePlay";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
@@ -4125,6 +4125,34 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     // It ends again before its first heartbeat.
     await queueEnds(30);
     expect(reports(STOPPED_URL)).toHaveLength(2);
+  });
+
+  // Seen on an iPhone (08/12, E1): Play from the lock screen after the end played the track from its start, and its
+  // start reached the server at 90.1 s. iOS answers a seek as it asks for it (RNTrackPlayer.seekTo), and the read
+  // after the play still found the end.
+  test("a replay from the lock screen reports its start from 0 while iOS still reads the end", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+    const native = jest.requireMock("react-native-track-player").default;
+    const seekTo = native.seekTo;
+    // The item leaves its end, and its position moves only once the seek lands, after the reads below.
+    native.seekTo = async () => {
+      mockNative.ended = false;
+    };
+    try {
+      await act(async () => {
+        await playNative();
+      });
+      await run((p) => p.setIsPlaying(true));
+    } finally {
+      native.seekTo = seekTo;
+    }
+
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({ ItemId: "t4" });
+    expect(reports(START_URL)[starts]).not.toHaveProperty("PositionTicks");
   });
 
   // Seen on an iPhone simulator (06/12): Previous after the end left the track at 0:00, still (D-M9).

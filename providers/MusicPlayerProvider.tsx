@@ -22,6 +22,7 @@ import {
 } from "@/constants/Cast";
 import {
   DEFAULT_MUSIC_NORMALIZATION_MODE,
+  MUSIC_RESUME_END_MARGIN_SECONDS,
   PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS,
 } from "@/constants/Music";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
@@ -1087,7 +1088,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const track =
       state.queue.find((item) => item.Id === active?.id) ?? state.currentTrack;
     if (!track) return;
-    const position: number = progress?.position ?? state.progress;
+    const read: number = progress?.position ?? state.progress;
+    // Within the margin of the end, where Play restarts the track (playNative), the read is the end its seek leaves:
+    // iOS answers a seek as it asks for it, and moves its position only once it lands (iPhone, 08/12, 90.1 s).
+    const position =
+      progress &&
+      progress.duration > 0 &&
+      progress.duration - read <= MUSIC_RESUME_END_MARGIN_SECONDS
+        ? 0
+        : read;
     writeInfoLog(
       `Music: played again after the queue ended, start sent at ${position.toFixed(1)} s`,
       { itemId: track.Id },
