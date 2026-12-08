@@ -48,10 +48,15 @@ const mockNative = {
   activeIndex: undefined as number | undefined,
   /** Whether the phone plays: what play and pause last left it at. */
   playing: false,
-  /** Where the player stopped on its own, a failed stream or the queue's end, still meaning to play if `playing`. */
-  stoppedOn: undefined as "error" | "ended" | undefined,
+  /**
+   * Where the player stands short of playing, still meaning to play if `playing`: a failed stream, one loading again,
+   * the queue's end.
+   */
+  stoppedOn: undefined as "error" | "buffering" | "ended" | undefined,
   /** Runs inside a read of the playback state, before it answers. */
   beforeStateRead: undefined as (() => Promise<void>) | undefined,
+  /** Runs between the native side answering playWhenReady and the caller seeing the answer. */
+  afterIntentRead: undefined as (() => Promise<void>) | undefined,
   /** Where the native player stands, in seconds. */
   position: 0,
   /** Runs inside a pause, before it lands. */
@@ -102,7 +107,13 @@ jest.mock(
       JumpBackward: "jump-backward",
     },
     RepeatMode: { Off: 0, Track: 1, Queue: 2 },
-    State: { Playing: "playing", Paused: "paused", Error: "error" },
+    State: {
+      Playing: "playing",
+      Paused: "paused",
+      Buffering: "buffering",
+      Loading: "loading",
+      Error: "error",
+    },
     default: {
       setupPlayer: async () => {
         mockNative.calls.push("setupPlayer");
@@ -148,7 +159,11 @@ jest.mock(
             mockNative.stoppedOn ?? (mockNative.playing ? "playing" : "paused"),
         };
       },
-      getPlayWhenReady: async () => mockNative.playing,
+      getPlayWhenReady: async () => {
+        const answer = mockNative.playing;
+        await mockNative.afterIntentRead?.();
+        return answer;
+      },
       getProgress: async () => {
         await mockNative.beforeProgress?.();
         return { position: mockNative.position, duration: 0, buffered: 0 };
@@ -425,6 +440,7 @@ beforeEach(() => {
   mockNative.playing = false;
   mockNative.stoppedOn = undefined;
   mockNative.beforeStateRead = undefined;
+  mockNative.afterIntentRead = undefined;
   mockNative.position = 0;
   mockNative.onPause = undefined;
   mockNative.onAdd = undefined;
@@ -1007,23 +1023,35 @@ describe("MusicPlayerProvider and a Cast session", () => {
       releaseAudioOwner("music");
     });
 
-    /** The phone played the album's second track to 30 s, then the stream failed: the polling reads it stopped. */
-    const failStream = async ({ paused = false } = {}) => {
+    /** The phone played a track (the album's second) to 30 s, then the stream failed: the polling reads it stopped. */
+    const failStream = async ({
+      paused = false,
+      queue = ALBUM,
+      index = 1,
+    } = {}) => {
       await mount();
-      await run((p) => p.playQueue(ALBUM, 1));
+      await run((p) => p.playQueue(queue, index));
       await run((p) => p.setProgress(30));
       if (paused) await run((p) => p.pause());
       mockNative.stoppedOn = "error";
       await run((p) => p.setIsPlaying(false));
     };
 
-    /** A session connects, and `meanwhile` happens while the phone's player is read. */
-    const connectWhileRead = async (meanwhile: () => unknown = () => {}) => {
+    /**
+     * A session connects, and `meanwhile` happens while the phone's player is read: during the state read, or once
+     * the native side answered the last read, playWhenReady, before the caller sees it.
+     */
+    const connectWhileRead = async (
+      meanwhile: () => unknown = () => {},
+      at: "state" | "intent" = "state",
+    ) => {
       let answer = () => {};
-      mockNative.beforeStateRead = () =>
+      const hold = () =>
         new Promise<void>((resolve) => {
           answer = resolve;
         });
+      if (at === "state") mockNative.beforeStateRead = hold;
+      else mockNative.afterIntentRead = hold;
       await connectCast();
       await settle();
       await meanwhile();
@@ -1044,6 +1072,55 @@ describe("MusicPlayerProvider and a Cast session", () => {
       expect(nativeIds()).toEqual([]);
     });
 
+    // Reported on #2551 by CodeRabbit: the queue went from the track's first place, and the receiver played on from there.
+    // Seen on the Android bench of #2551 (8p): a stream error, a Chromecast picked, then Play on the mini player while
+    // it connects. The Play loads the stream again on the phone, the network still down, and the session found it
+    // loading: the queue stayed on the phone, which failed again, and the TV got nothing.
+    test("moves the queue a Play loads again on the phone while the session connects, the phone silent", async () => {
+      await failStream();
+      await act(async () => {
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connecting",
+          target: LIVING_ROOM,
+        });
+      });
+      await run((p) => p.togglePlayPause());
+      mockNative.stoppedOn = "buffering";
+      await run((p) => p.setIsPlaying(false));
+
+      await connectWhileRead();
+
+      expect(playNows()).toHaveLength(1);
+      expect(playNows()[0].options.startIndex).toBe(1);
+      expect(startSeconds(0)).toBeCloseTo(30, 0);
+      expect(mockNative.playing).toBe(false);
+    });
+
+    test("moves a track that is twice in the queue from the place it failed at", async () => {
+      await failStream({
+        queue: [track("t0"), track("t1"), track("t0")],
+        index: 2,
+      });
+
+      await connectWhileRead();
+
+      expect(playNows()[0].options.startIndex).toBe(2);
+    });
+
+    // Reported on #2551 by CodeRabbit: the queue the error stopped went after the one picked, and replaced it.
+    test("leaves the receiver to a queue picked while the player is read", async () => {
+      await failStream();
+
+      await connectWhileRead(() =>
+        run((p) => p.playQueue([track("n0"), track("n1")], 0)),
+      );
+
+      expect(playNows().map((sent) => sent.options.items[0].Id)).toEqual([
+        "n0",
+      ]);
+    });
+
     test.each([
       [
         "the user paused it",
@@ -1055,6 +1132,12 @@ describe("MusicPlayerProvider and a Cast session", () => {
         () => {},
       ],
       ["it failed while paused", () => failStream({ paused: true }), () => {}],
+      // Reported on #2551 by CodeRabbit.
+      [
+        "the user pauses it while the player is read",
+        () => failStream(),
+        () => run((p) => p.pause()),
+      ],
       [
         "it played to the end of the queue",
         async () => {
@@ -1062,17 +1145,6 @@ describe("MusicPlayerProvider and a Cast session", () => {
           mockNative.stoppedOn = "ended";
         },
         () => {},
-      ],
-      [
-        "the account changes while the player is read",
-        () => failStream(),
-        () =>
-          act(async () => {
-            getDefaultStore().set(userAtom, {
-              Id: "other",
-              ServerId: "server",
-            });
-          }),
       ],
       [
         "the session drops while the player is read",
@@ -1110,6 +1182,25 @@ describe("MusicPlayerProvider and a Cast session", () => {
         expect(logAndCaptureError).not.toHaveBeenCalled();
       },
     );
+
+    // Earlier, the reset of the switch leaves playWhenReady false: once the native side answered it, only the account
+    // tells the read is stale.
+    test("leaves the queue on the phone when the account changes as the player is read", async () => {
+      await failStream();
+
+      await connectWhileRead(
+        () =>
+          act(async () => {
+            getDefaultStore().set(userAtom, {
+              Id: "other",
+              ServerId: "server",
+            });
+          }),
+        "intent",
+      );
+
+      expect(playNows()).toEqual([]);
+    });
   });
 
   // Seen on the iPhone simulator (15/11): the iOS SDK reports the state connected before the session has started, so
