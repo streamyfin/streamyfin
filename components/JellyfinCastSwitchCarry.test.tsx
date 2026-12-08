@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import {
   type CastDevice,
   type CastMediaStatus,
@@ -18,6 +18,7 @@ import {
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { JellyfinCastSwitchCarry } from "./JellyfinCastSwitchCarry";
 
@@ -89,7 +90,16 @@ const holdFilm = () => {
 
 let now = 1_000_000;
 
+// The app in the foreground unless a spec sends it away.
+const appStateNow = Object.getOwnPropertyDescriptor(AppState, "currentState");
+const setAppState = (state: string) =>
+  Object.defineProperty(AppState, "currentState", {
+    configurable: true,
+    value: state,
+  });
+
 beforeEach(() => {
+  setAppState("active");
   mockCast = createCastDoubleState();
   mockCast.mediaStatus = status("playing");
   mockCast.remoteTarget = castDoubleTarget("connected");
@@ -115,6 +125,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+  if (appStateNow) Object.defineProperty(AppState, "currentState", appStateNow);
 });
 
 const start = async () => {
@@ -214,6 +225,64 @@ test.each([
   },
 );
 
+// On Android the Cast remote is an activity of its own, which pauses the app's: an alert asked for then is lost
+// (android-alert-lost-while-paused). The way back is said once the app is back, if it is still on.
+describe("a way back while the app is away", () => {
+  beforeEach(() => {
+    stubReactNative({ OS: "android" });
+    setAppState("background");
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  });
+
+  // The next TV given up after its bound, the TV left is asked again.
+  const failChange = async () => {
+    await start();
+    await change({
+      answer: () => {
+        now += 30_000;
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          error: "The receiver never answered the connection",
+          failedTarget: castDoubleTarget("connecting", NEXT_TV).target,
+        });
+      },
+    });
+    expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+  };
+  const comeBack = () =>
+    act(async () => {
+      setAppState("active");
+      emitAppState("active");
+    });
+
+  test("is said once the app is back", async () => {
+    await failChange();
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await comeBack();
+
+    expect(jest.mocked(Alert.alert).mock.calls).toEqual([
+      ["cast.output.switch_failed_going_back"],
+    ]);
+  });
+
+  test("that failed meanwhile is not said", async () => {
+    await failChange();
+    await act(async () => {
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        error: "The receiver never answered the connection",
+        failedTarget: castDoubleTarget("connecting").target,
+      });
+    });
+
+    await comeBack();
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+});
+
 // T4a (bench 7, 03/12): the Change took, then the next TV's app closed 3 s after the tap, before the film played there.
 // The app goes back to the TV left, and the film with it, from where it was, whichever of the end and the target
 // comes first. The end can also be heard first while the module already reads the loss (Android, bench 8): the way
@@ -282,7 +351,40 @@ test.each<[string, string, LossOrder]>([
   },
 );
 
-// A Play chosen while the next TV loads the film wins over it: that TV lost then, the film does not go back.
+// A next TV already playing another phone's film has not taken the Change until it plays the one carried: lost
+// before, the film still goes back to the TV left.
+test("a next TV lost while it plays another item sends the film back to the TV left", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  mockCast.mediaStatus = status("playing", "another-film");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: status("playing", "another-film"),
+    });
+  });
+  now += 3_000;
+  await act(async () => loseNextTv("target first"));
+
+  expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+  await act(async () => {
+    setCastSession(mockCast, "session-back", castDoubleDevice());
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  });
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  const [, play, remote] = mockSend.mock.calls[1];
+  expect(play).toMatchObject({
+    item: expect.objectContaining({ Id: "film-1" }),
+  });
+  expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
+});
+
+// A Play chosen while the next TV loads the film wins over it: that TV lost then, the film does not go back, nor does
+// the app, which would have nothing to take there (review of #2580).
 test("a Play chosen while the next TV loads wins over the film going back", async () => {
   jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
   await start();
@@ -296,6 +398,8 @@ test("a Play chosen while the next TV loads wins over the film going back", asyn
   choosePlay();
   now += 3_000;
   await act(async () => loseNextTv("target first"));
+  expect(mockCast.connectRequests).toEqual([]);
+  expect(Alert.alert).not.toHaveBeenCalled();
   await act(async () => {
     setCastSession(mockCast, "session-back", castDoubleDevice());
     emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
@@ -303,6 +407,61 @@ test("a Play chosen while the next TV loads wins over the film going back", asyn
   });
 
   expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+// The same Play once its film plays on the next TV: that TV lost within the bound of a load is a TV lost, not a
+// Change that failed (review of #2580).
+test("a next TV lost once a Play chosen there plays another film does not go back", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  choosePlay();
+  mockCast.mediaStatus = status("playing", "film-2");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: status("playing", "film-2"),
+    });
+  });
+  now += 3_000;
+  await act(async () => loseNextTv("target first"));
+
+  expect(mockCast.connectRequests).toEqual([]);
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+// Film B played on the next TV while the carried film still loaded there: a second Change carried the film B replaced,
+// which its Play had made stale, and neither film went on (review of #2580). B goes on, as any video playing.
+test("a second Change carries the film a Play put on the next TV over the one still loading", async () => {
+  api.mock.onGet(/\/Items\/film-2/).reply(200, {
+    Id: "film-2",
+    Type: "Movie",
+    MediaType: "Video",
+  });
+  await start();
+  await change();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  choosePlay();
+  mockCast.mediaStatus = status("playing", "film-2");
+  await act(async () => {
+    setCastSession(mockCast, "session-next", NEXT_TV);
+    emitCastSessionEvent(mockCast, "started");
+    emitCastEvent(mockCast, "onMediaStatusChanged", {
+      status: status("playing", "film-2"),
+    });
+  });
+
+  await change({ to: { ...NEXT_TV, deviceId: "third-tv" } });
+
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  const [, play, remote] = mockSend.mock.calls[1];
+  expect(play).toMatchObject({
+    item: expect.objectContaining({ Id: "film-2" }),
+  });
+  expect(remote).toMatchObject({ id: "third-tv" });
 });
 
 // A slow server can still be reading the film when the next TV is lost: the film goes back all the same.
