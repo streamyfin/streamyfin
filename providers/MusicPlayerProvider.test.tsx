@@ -4445,6 +4445,106 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(STOPPED_URL)[1]).toMatchObject({ ItemId: "t4" });
   });
 
+  // Seen on an Android emulator (08/12): after a replay, a track tapped in the album started with no stop of the one
+  // playing, and the server never heard it end. A replay's session has no play session id, as on closing the player.
+  const replayByPlay = async () => run((p) => p.togglePlayPause());
+  const replayByJump = async () => {
+    await run((p) => p.jumpToIndex(1));
+    await run((p) => p.setIsPlaying(true));
+  };
+  test.each([
+    [
+      "a track tapped",
+      replayByPlay,
+      async () => run((p) => p.playTrack(ALBUM[1], ALBUM)),
+      "t4",
+    ],
+    [
+      "a queue played",
+      replayByPlay,
+      async () => run((p) => p.playQueue(ALBUM, 1)),
+      "t4",
+    ],
+    ["Previous", replayByPlay, async () => run((p) => p.previous()), "t4"],
+    [
+      "a track tapped once paused",
+      replayByJump,
+      async () => {
+        await run((p) => p.togglePlayPause());
+        await run((p) => p.playTrack(ALBUM[3], ALBUM));
+      },
+      "t1",
+    ],
+    [
+      "a queue played once the replay moved on by itself",
+      replayByJump,
+      async () => {
+        mockNative.activeIndex = 2;
+        await run((p) => p.syncFromTrackPlayer());
+        await run((p) => p.playQueue(ALBUM, 4));
+      },
+      "t2",
+    ],
+    ["Next", replayByJump, async () => run((p) => p.next()), "t1"],
+    [
+      "a jump in the queue",
+      replayByJump,
+      async () => run((p) => p.jumpToIndex(3)),
+      "t1",
+    ],
+  ])(
+    "%s during a replay after the end reports the stop of the track it leaves",
+    async (_, replay, step, leftId) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 4));
+      await queueEnds(30);
+      await replay();
+
+      await step();
+
+      expect(reports(STOPPED_URL).slice(1)).toEqual([
+        expect.objectContaining({ ItemId: leftId }),
+      ]);
+    },
+  );
+
+  // The track left already had its stop at the end, even when the replay's start lands while the jump waits for Play.
+  test("a jump after the end whose replay starts during the jump reports no second stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    let releasePlay = () => {};
+    mockNative.onPlay = () =>
+      new Promise<void>((resolve) => {
+        releasePlay = resolve;
+      });
+
+    await act(async () => {
+      void player.jumpToIndex(1);
+    });
+    await settle();
+    mockNative.onPlay = undefined;
+    await run((p) => p.setIsPlaying(true));
+    await act(async () => releasePlay());
+    await settle();
+
+    expect(reports(START_URL).at(-1)).toMatchObject({ ItemId: "t1" });
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
+  // A downloaded track's session has no play session id either.
+  test("Next on a downloaded track reports its stop once", async () => {
+    mockLocalPaths.set("t0", "file:///music/t0.flac");
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+
+    await run((p) => p.next());
+
+    expect(reports(STOPPED_URL)).toEqual([
+      expect.objectContaining({ ItemId: "t0" }),
+    ]);
+  });
+
   test.each([
     // The rest of the queue is still being added behind the track that ended.
     [

@@ -1747,7 +1747,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
   const playTrack = useCallback(
     (track: BaseItemDto, queue?: BaseItemDto[]) => {
-      if (state.currentTrack && state.playSessionId) {
+      // A downloaded track, or one played again after the queue ended, plays in a session without a play session id.
+      if (
+        state.currentTrack &&
+        (state.playSessionId || phoneSessionOpenRef.current)
+      ) {
         // A new queue ends the phone's session: a pause after the stop is no longer that session's.
         phoneSessionOpenRef.current = false;
         reportPlaybackStopped(
@@ -1783,7 +1787,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     (queue: BaseItemDto[], startIndex = 0) => {
       if (queue.length === 0) return;
 
-      if (state.currentTrack && state.playSessionId) {
+      // A downloaded track, or one played again after the queue ended, plays in a session without a play session id.
+      if (
+        state.currentTrack &&
+        (state.playSessionId || phoneSessionOpenRef.current)
+      ) {
         // A new queue ends the phone's session: a pause after the stop is no longer that session's.
         phoneSessionOpenRef.current = false;
         reportPlaybackStopped(
@@ -2122,7 +2130,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const queueLength = nativeQueue.length;
 
     if (currentIndex !== undefined && currentIndex < queueLength - 1) {
-      if (state.currentTrack && state.playSessionId) {
+      // Also in a session without a play session id: a downloaded track, or a replay after the queue ended.
+      if (
+        state.currentTrack &&
+        (state.playSessionId || phoneSessionOpenRef.current)
+      ) {
         reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
@@ -2135,7 +2147,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // Wrapping needs a native track to wrap to. A queue restored after a
       // restart is only on screen until playback resumes, and the native side
       // rejects a skip into an empty queue.
-      if (state.currentTrack && state.playSessionId) {
+      if (
+        state.currentTrack &&
+        (state.playSessionId || phoneSessionOpenRef.current)
+      ) {
         reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
@@ -2177,7 +2192,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const nativeQueue: Track[] = await TrackPlayer.getQueue();
 
     if (currentIndex !== undefined && currentIndex > 0) {
-      if (state.currentTrack && state.playSessionId) {
+      // Also in a session without a play session id: a downloaded track, or a replay after the queue ended.
+      if (
+        state.currentTrack &&
+        (state.playSessionId || phoneSessionOpenRef.current)
+      ) {
         reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
@@ -2193,7 +2212,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       const lastIndex = nativeQueue.length - 1;
       if (lastIndex < 0) return;
 
-      if (state.currentTrack && state.playSessionId) {
+      if (
+        state.currentTrack &&
+        (state.playSessionId || phoneSessionOpenRef.current)
+      ) {
         reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
@@ -2667,8 +2689,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
       if (ended) await TrackPlayer.play();
 
-      // Report stop for the track that was playing
-      if (state.currentTrack && state.playSessionId) {
+      // Report stop for the track that was playing. A replay's session has no play session id; a track that ended had
+      // its stop there, even if the replay's start landed while Play above was on its way.
+      if (
+        state.currentTrack &&
+        (state.playSessionId || (!ended && phoneSessionOpenRef.current))
+      ) {
         reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
