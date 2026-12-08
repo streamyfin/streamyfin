@@ -48,6 +48,7 @@ declare module "react-native-track-player" {
     Buffering = "buffering",
     Loading = "loading",
     Error = "error",
+    Ended = "ended",
   }
 
   export enum Event {
@@ -115,6 +116,7 @@ declare module "react-native-track-player" {
   export function reset(): Promise<void>;
   export function seekTo(position: number): Promise<void>;
   export function getProgress(): Promise<Progress>;
+  export function getPlaybackState(): Promise<PlaybackState>;
   export function getQueue(): Promise<Track[]>;
   export function getActiveTrack(): Promise<Track | undefined>;
   export function getActiveTrackIndex(): Promise<number | undefined>;
@@ -149,6 +151,7 @@ declare module "react-native-track-player" {
     reset: typeof reset;
     seekTo: typeof seekTo;
     getProgress: typeof getProgress;
+    getPlaybackState: typeof getPlaybackState;
     getQueue: typeof getQueue;
     getActiveTrack: typeof getActiveTrack;
     getActiveTrackIndex: typeof getActiveTrackIndex;
