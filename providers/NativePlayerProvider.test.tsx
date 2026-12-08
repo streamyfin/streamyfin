@@ -13,6 +13,7 @@ import {
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { choosePlay } from "@/utils/cast/playTarget";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import { NativePlayerProvider, useNativePlayer } from "./NativePlayerProvider";
 
@@ -2427,6 +2428,25 @@ describe("Cast hand-off", () => {
     expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
 
+  // An Android build that knows no item id sends it as null, which read as
+  // another item than the session's refused the hand-off there only.
+  test("hands off when the player sends a null item id", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: null,
+        wasPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(mockSendToReceiver).toHaveBeenCalledTimes(1);
+  });
+
   // A play from another Jellyfin client landing during the dismissal: the Cast
   // controls would open over the new playback.
   test("leaves the expanded controls closed when a play starts while the player closes", async () => {
@@ -2459,6 +2479,73 @@ describe("Cast hand-off", () => {
     });
     expect(mockCast.dialogs).toEqual([]);
     expect(mockNative.session).not.toBeNull();
+  });
+
+  // A play asked for while the receiver loads is a swap of the player the
+  // hand-off then closes, which drops it: nothing plays over the Cast controls,
+  // which open. Reading the play request token at the start of the hand-off
+  // would leave the user on neither.
+  test("opens the expanded controls when a play started while the receiver loads goes with the player", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockNative.holdDismiss = true;
+    let answerLoad = () => {};
+    mockSendToReceiver.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerLoad = () => resolve({ status: "loaded" });
+        }),
+    );
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+    holdNegotiations();
+    const next = await start(() => play("item-2"));
+    await act(async () => answerLoad());
+    await settle();
+    await act(async () => {
+      for (const release of mockNative.pendingDismisses.splice(0)) release();
+    });
+    await settle();
+    await releaseNegotiations();
+    await act(async () => {
+      await next.done;
+    });
+
+    expect(mockNative.session).toBeNull();
+    expect(mockCast.dialogs).toEqual(["expandedControls"]);
+  });
+
+  // A play chosen elsewhere (a WebSocket Play the JS player takes) does not
+  // go through this player's play request token.
+  test("leaves the expanded controls closed when a play is chosen while the player closes", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockNative.holdDismiss = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+    choosePlay();
+    await act(async () => {
+      for (const release of mockNative.pendingDismisses.splice(0)) release();
+    });
+    await settle();
+
+    expect(mockCast.dialogs).toEqual([]);
   });
 
   test("shows expanded controls without an unhandled rejection if dismissNativePlayer rejects", async () => {
