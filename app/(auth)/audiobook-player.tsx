@@ -357,6 +357,8 @@ const PlayerView: React.FC<
           onPress={onBookmark}
           className='items-center px-2 py-1'
           accessibilityRole='button'
+          // Named by its text alone: the icon's glyph would lead it.
+          accessibilityLabel={t("audiobooks.bookmark")}
         >
           <MaterialCommunityIcons
             name='bookmark-plus-outline'
@@ -483,6 +485,7 @@ const BookmarksView: React.FC = () => {
         onPress={() => player.addBookmark()}
         className='flex-row items-center mx-5 my-3 bg-neutral-900 rounded-xl px-4 py-3'
         accessibilityRole='button'
+        accessibilityLabel={t("audiobooks.add_bookmark")}
       >
         <MaterialCommunityIcons
           name='bookmark-plus-outline'

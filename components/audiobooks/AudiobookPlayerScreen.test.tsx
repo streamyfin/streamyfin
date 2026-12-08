@@ -74,20 +74,25 @@ test.each([
   expect(screen.getByRole("button", { name: new RegExp(row) })).toBeTruthy();
 });
 
-// Reported by the iPhone bench of #2532: a bookmark's name began with its
-// icon's glyph, which the real icon renders as text.
-test("a bookmark is named by its place, not its icon", async () => {
+// Reported by the iPhone bench of #2532: a bookmark's name, and those of
+// the buttons that add one, began with their icon's glyph, which the real
+// icons render as text.
+test.each([
+  ["a bookmark", "audiobooks.bookmarks", /15:00, Arrival/],
+  ["the button that adds one", "audiobooks.bookmarks", /add_bookmark/],
+  ["the bookmark button", null, /audiobooks\.bookmark$/],
+])("%s is named by its text, not its icon", async (_label, tab, name) => {
   const icons = jest.requireActual("../../node_modules/@expo/vector-icons");
   const stub = require("@expo/vector-icons");
   const stubbed = stub.Ionicons;
   stub.Ionicons = icons.Ionicons;
   try {
     await render(<AudiobookPlayerScreen />);
-    await showTab("audiobooks.bookmarks");
+    if (tab) await showTab(tab);
 
-    const row = screen.getByRole("button", { name: /15:00/ });
-    expect(row).not.toHaveAccessibleName(/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u);
-    expect(row).toHaveAccessibleName(/15:00.*Arrival/);
+    expect(screen.getByRole("button", { name })).not.toHaveAccessibleName(
+      /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u,
+    );
   } finally {
     stub.Ionicons = stubbed;
   }
