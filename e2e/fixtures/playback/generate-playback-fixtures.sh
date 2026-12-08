@@ -3,18 +3,18 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: generate-1902-fixtures.sh [--clip hevc|av1|hdr10|all] <output-dir>
+Usage: generate-playback-fixtures.sh [--clip hevc|av1|hdr10|all] <output-dir>
 
 Generates deterministic 16-second, 23.976 fps motion-bar + frame-counter MKV
-playback fixtures for reproducing streamyfin/streamyfin#1902.
+playback fixtures for testing cadence, HDR detection, and frame ordering.
 
 Options:
   --clip <name>   Which fixture to generate: hevc, av1, hdr10, or all (default: all)
   -h, --help      Show this help message
 
 Examples:
-  ./e2e/fixtures/playback/generate-1902-fixtures.sh ./out
-  ./e2e/fixtures/playback/generate-1902-fixtures.sh --clip hevc e2e/suites/syncplay/.state/media
+  ./e2e/fixtures/playback/generate-playback-fixtures.sh ./out
+  ./e2e/fixtures/playback/generate-playback-fixtures.sh --clip hevc e2e/suites/syncplay/.state/media
 EOF
 }
 
@@ -105,7 +105,7 @@ make_clip() {
 GENERATED_FILES=()
 
 if [[ "$CLIP" == "all" || "$CLIP" == "hevc" ]]; then
-  out="$OUT_DIR/1902-hevc-10bit-aac-srt.mkv"
+  out="$OUT_DIR/hevc-10bit-aac-srt.mkv"
   echo "Generating HEVC fixture: 1920x960 10-bit HEVC @ 23.976fps + AAC 5.1 + SRT..."
   make_clip 1920x960 '' "$out" \
     -c:v libx265 -preset fast -b:v 886k -x265-params 'bframes=4:b-adapt=0' \
@@ -114,7 +114,7 @@ if [[ "$CLIP" == "all" || "$CLIP" == "hevc" ]]; then
 fi
 
 if [[ "$CLIP" == "all" || "$CLIP" == "av1" ]]; then
-  out="$OUT_DIR/1902-av1-4k-10bit-eac3.mkv"
+  out="$OUT_DIR/av1-4k-10bit-eac3.mkv"
   echo "Generating AV1 fixture: 3840x2160 10-bit AV1 @ 23.976fps + E-AC3 5.1..."
   make_clip 3840x2160 '' "$out" \
     -c:v libsvtav1 -preset 9 -b:v 1650k \
@@ -123,7 +123,7 @@ if [[ "$CLIP" == "all" || "$CLIP" == "av1" ]]; then
 fi
 
 if [[ "$CLIP" == "all" || "$CLIP" == "hdr10" ]]; then
-  out="$OUT_DIR/1902-hdr10-4k-75mbps-ac3-srt.mkv"
+  out="$OUT_DIR/hdr10-4k-75mbps-ac3-srt.mkv"
   echo "Generating HDR10 fixture: 3840x2160 10-bit HEVC HDR10 ~75Mbps @ 23.976fps + AC3 5.1 + SRT..."
   hdr='level-idc=5.1:high-tier=1:vbv-maxrate=75000:vbv-bufsize=75000:strict-cbr=1'
   hdr+=':colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:hdr10=1'
