@@ -318,12 +318,8 @@ export function JellyfinCastSwitchCarry() {
           return;
         }
         // A Play chosen since won over it: a Change to another TV takes what that Play put there, buffering still
-        // (below). An end while the target still reads that TV is no Change, and the video the Play won over stays.
-        if (
-          target.target?.id === on ||
-          video?.request.itemId === sent.video.request.itemId
-        )
-          return;
+        // (below), its end heard before the target moved too. The video the Play won over stays.
+        if (video?.request.itemId === sent.video.request.itemId) return;
       }
       // Read without its TV, the video cannot tell the TV left from the next one.
       if (!video?.deviceId || target.state === "none") return;

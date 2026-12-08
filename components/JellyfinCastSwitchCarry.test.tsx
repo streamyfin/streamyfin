@@ -134,14 +134,17 @@ const start = async () => {
 };
 
 // "Change" in the output sheet: the session of the TV left ends with 2155, as a network loss, and the module then
-// connects the asked TV a few seconds later. The client going away clears the media status first (Android).
+// connects the asked TV a few seconds later. The client going away clears the media status first (Android). The end
+// can also be heard while the target still reads the TV left (`endFirst`).
 const change = async ({
   to = NEXT_TV,
+  endFirst = false,
   whileEnding = () => {},
   whileConnecting = () => {},
   answer = () => emitRemoteTarget(mockCast, castDoubleTarget("connected", to)),
 }: {
   to?: CastDevice;
+  endFirst?: boolean;
   whileEnding?: () => void;
   whileConnecting?: () => void;
   answer?: () => void;
@@ -151,8 +154,9 @@ const change = async ({
     emitCastSessionEvent(mockCast, "ending");
     emitCastEvent(mockCast, "onMediaStatusChanged", { status: null });
     whileEnding();
+    if (endFirst) emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
     emitRemoteTarget(mockCast, castDoubleTarget("connecting", to));
-    emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
+    if (!endFirst) emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
   });
   now += 3_000;
   await act(async () => whileConnecting());
@@ -413,23 +417,29 @@ test.each<LossOrder>(["target first", "end first", "end first, loss read"])(
   },
 );
 
-// The same Play once its film plays on the next TV: that TV lost within the bound of a load is a TV lost, not a
-// Change that failed (review of #2580). Heard before the target, the end marked the film playing there as carried,
-// which made the loss a Change that failed: the app went back to the TV left with the Play's film.
-test.each<LossOrder>(["target first", "end first", "end first, loss read"])(
-  "a next TV lost once a Play chosen there plays another film does not go back, %s",
-  async (order) => {
+// The same Play once its film plays, or still loads, on the next TV: that TV lost within the bound of a load is a TV
+// lost, not a Change that failed (review of #2580). Heard before the target, the end marked the film playing there as
+// carried, which made the loss a Change that failed: the app went back to the TV left with the Play's film.
+test.each(
+  (["playing", "buffering"] as const).flatMap((state) =>
+    (["target first", "end first", "end first, loss read"] as const).map(
+      (order) => [state, order] as const,
+    ),
+  ),
+)(
+  "a next TV lost once a Play chosen there puts another film on it does not go back, %s, %s",
+  async (state, order) => {
     jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     await start();
     await change();
     expect(mockSend).toHaveBeenCalledTimes(1);
     choosePlay();
-    mockCast.mediaStatus = status("playing", "film-2");
+    mockCast.mediaStatus = status(state, "film-2");
     await act(async () => {
       setCastSession(mockCast, "session-next", NEXT_TV);
       emitCastSessionEvent(mockCast, "started");
       emitCastEvent(mockCast, "onMediaStatusChanged", {
-        status: status("playing", "film-2"),
+        status: status(state, "film-2"),
       });
     });
     now += 3_000;
@@ -443,10 +453,15 @@ test.each<LossOrder>(["target first", "end first", "end first, loss read"])(
 
 // Film B played on the next TV while the carried film still loaded there: a second Change carried the film B replaced,
 // which its Play had made stale, and neither film went on (review of #2580). B goes on, as any video playing, and
-// still buffering too.
-test.each<CastMediaStatus["playerState"]>(["playing", "buffering"])(
-  "a second Change carries the film a Play put on the next TV over the one still loading, %s",
-  async (state) => {
+// still buffering too, the end of the second Change heard before or after its target.
+test.each<[CastMediaStatus["playerState"], string]>([
+  ["playing", "the target first"],
+  ["buffering", "the target first"],
+  ["playing", "the end first"],
+  ["buffering", "the end first"],
+])(
+  "a second Change carries the film a Play put on the next TV over the one still loading, %s, %s",
+  async (state, order) => {
     api.mock.onGet(/\/Items\/film-2/).reply(200, {
       Id: "film-2",
       Type: "Movie",
@@ -465,7 +480,10 @@ test.each<CastMediaStatus["playerState"]>(["playing", "buffering"])(
       });
     });
 
-    await change({ to: { ...NEXT_TV, deviceId: "third-tv" } });
+    await change({
+      to: { ...NEXT_TV, deviceId: "third-tv" },
+      endFirst: order === "the end first",
+    });
 
     expect(mockSend).toHaveBeenCalledTimes(2);
     const [, play, remote] = mockSend.mock.calls[1];
