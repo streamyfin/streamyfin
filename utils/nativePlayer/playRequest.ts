@@ -43,7 +43,10 @@ export const toDirectPlayerQuery = (req: PlayRequest): string => {
     playbackPosition: req.playbackPositionTicks?.toString() ?? "",
     offline: req.offline ? "true" : "false",
   });
-  // Only a saved subtitle picked on the item page has one.
-  if (req.subtitlePath) queryParams.set("subtitlePath", req.subtitlePath);
+  // Only a saved subtitle picked on the item page has one. Encoded once more:
+  // useLocalSearchParams decodes the parsed query again, which turned a
+  // literal "%20" in a file's uri into a space.
+  if (req.subtitlePath)
+    queryParams.set("subtitlePath", encodeURIComponent(req.subtitlePath));
   return queryParams.toString();
 };

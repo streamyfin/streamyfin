@@ -1,4 +1,18 @@
+import { useLocalSearchParams } from "expo-router";
+import { renderRouter, screen } from "expo-router/testing-library";
+import { createElement } from "react";
+import { Text } from "react-native";
 import { toDirectPlayerQuery } from "./playRequest";
+
+// The unit config maps expo-router to a stub; the saved file is read here
+// through the real router, as the player page reads it.
+jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
+
+/** The player page's read of the saved file, and nothing else. */
+function PlayerPageStandIn() {
+  const { subtitlePath } = useLocalSearchParams<{ subtitlePath?: string }>();
+  return createElement(Text, null, subtitlePath ?? "none");
+}
 
 const position = (query: string) =>
   new URLSearchParams(query).get("playbackPosition");
@@ -39,19 +53,34 @@ describe("toDirectPlayerQuery", () => {
   });
 
   // A subtitle saved on the TV is passed by its file as well as its row: the
-  // row's position shifts when another saved file goes away.
-  test("passes the file of a saved subtitle through", () => {
-    const query = toDirectPlayerQuery({
-      itemId: "a",
-      offline: false,
-      subtitleIndex: -101,
-      subtitlePath: "file:///cache/streamyfin-subtitles/a_de.srt",
-    });
+  // row's position shifts when another saved file goes away. The player page
+  // reads it through the router, which decodes the parsed query once more
+  // (useLocalSearchParams): a literal "%20" in the name came out as a space,
+  // and the player found no saved file under that name.
+  test.each([
+    ["a plain name", "file:///cache/streamyfin-subtitles/a_de.srt"],
+    [
+      'a name with a literal "%20"',
+      "file:///cache/streamyfin-subtitles/a_Elephants%2520Dream%2520[2006].srt",
+    ],
+  ])(
+    "hands the player page the saved file of %s as the item page showed it",
+    async (_, path) => {
+      const query = toDirectPlayerQuery({
+        itemId: "a",
+        offline: false,
+        subtitleIndex: -101,
+        subtitlePath: path,
+      });
 
-    expect(new URLSearchParams(query).get("subtitlePath")).toBe(
-      "file:///cache/streamyfin-subtitles/a_de.srt",
-    );
-  });
+      await renderRouter(
+        { player: PlayerPageStandIn },
+        { initialUrl: `/player?${query}` },
+      );
+
+      expect(await screen.findByText(path)).toBeTruthy();
+    },
+  );
 
   test("leaves the file out for a request that names none", () => {
     expect(
