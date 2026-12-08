@@ -9,6 +9,7 @@ import {
 } from "@/constants/Cast";
 import {
   type CastClient,
+  type CastSessionInfo,
   castClientFor,
   currentCastSession,
   onCastSessionEvent,
@@ -43,7 +44,8 @@ export interface ReceiverPlay {
 
 /** How a send went; whatever did not start carries the sentence to show. */
 export type SendResult =
-  | { status: "loaded" }
+  // The session the load went to: a TV that just connected had none when the send began.
+  | { status: "loaded"; session: CastSessionInfo }
   | { status: "superseded" }
   | { status: "notStarted"; message: string }
   | { status: "failed"; message: string };
@@ -197,7 +199,7 @@ export const sendToReceiver = async (
     if (outcome.status !== "loaded") return { status: "superseded" };
     // Not waited for: the hand-off closes the player at this answer, which a status read that hangs must not hold.
     void followLoad(client, request, receiverName, deps.userId);
-    return { status: "loaded" };
+    return { status: "loaded", session };
   } catch (e) {
     logAndCaptureError("Chromecast playback failed", e);
     return {

@@ -423,9 +423,12 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
-const mockSendToReceiver = jest.fn(async (..._args: unknown[]) => ({
-  status: "loaded" as const,
-}));
+const mockSendToReceiver = jest.fn(
+  async (..._args: unknown[]): Promise<unknown> => ({
+    status: "loaded" as const,
+    session: { id: "session-1", device: null },
+  }),
+);
 jest.mock("@/utils/cast/sendToReceiver", () => ({
   sendToReceiver: (...args: unknown[]) => mockSendToReceiver(...args),
 }));
@@ -2637,13 +2640,14 @@ describe("Cast hand-off", () => {
       const { CastNative } = jest.requireMock(
         "@/modules/mpv-player/src/cast/CastModule",
       );
-      let answer: (result: { status: "loaded" }) => void = () => {};
+      let answer: (result: unknown) => void = () => {};
       mockSendToReceiver.mockImplementationOnce(
         () => new Promise((resolve) => (answer = resolve)),
       );
 
       await mount();
       await open("item-1");
+      const loadedOn = mockCast.session;
       await act(async () => {
         mockNative.emit("onCastHandOffRequested", {
           positionSec: 60,
@@ -2660,7 +2664,7 @@ describe("Cast hand-off", () => {
       );
       setCastSession(mockCast, sessionAtAnswer);
       CastNative.stop.mockClear();
-      await act(async () => answer({ status: "loaded" }));
+      await act(async () => answer({ status: "loaded", session: loadedOn }));
       await settle();
 
       expect(
@@ -2668,4 +2672,45 @@ describe("Cast hand-off", () => {
       ).toEqual(stops);
     },
   );
+
+  // A receiver just connected has no session yet when the hand-off sends: the load waits for it and goes there. The
+  // stop read the session before the send, found none, and the TV played on with the phone (review of 4b95829ae).
+  test("a hand-off the player played on from stops the session the load waited for", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    setCastSession(mockCast, null);
+    const { CastNative } = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    );
+    let answer: (result: unknown) => void = () => {};
+    mockSendToReceiver.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", {
+        isPlaying: true,
+        isLoading: false,
+      }),
+    );
+    setCastSession(mockCast, "session-1");
+    CastNative.stop.mockClear();
+    await act(async () =>
+      answer({ status: "loaded", session: mockCast.session }),
+    );
+    await settle();
+
+    expect(
+      CastNative.stop.mock.calls.map(([sessionId]: [string]) => sessionId),
+    ).toEqual(["session-1"]);
+  });
 });

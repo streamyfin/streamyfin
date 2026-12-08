@@ -86,7 +86,6 @@ import {
 } from "@/modules/mpv-player";
 import {
   castClientFor,
-  currentCastSession,
   remoteTarget,
   showExpandedControls,
 } from "@/modules/mpv-player/src/cast";
@@ -2867,8 +2866,6 @@ const NativePlayerProviderInner: React.FC<{
           }
           // A later hand-off, to another receiver say, owns the player once it starts.
           const handOff = ++handOffCountRef.current;
-          // The session the load goes to: sendToReceiver reads this one before it awaits, and sends to no other.
-          const castAtSend = currentCastSession();
           void sendToReceiver(
             { api: currentApi, userId, store, t },
             resolveCastHandOff(session, positionSec),
@@ -2915,9 +2912,10 @@ const NativePlayerProviderInner: React.FC<{
                 void nativePlayerPlay();
                 return;
               case "stopReceiver": {
-                // Its client acts on nothing once another session is current: a TV picked meanwhile is the user's.
-                if (castAtSend)
-                  void castClientFor(castAtSend)
+                // The session the load went to, which a TV that just connected did not have yet when it began. Its
+                // client acts on nothing once another session is current: a TV picked meanwhile is the user's.
+                if (result.status === "loaded")
+                  void castClientFor(result.session)
                     .stop()
                     .catch(() => {});
                 return;
