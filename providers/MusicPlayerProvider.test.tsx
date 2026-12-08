@@ -58,6 +58,8 @@ const mockNative = {
   onAdd: undefined as (() => Promise<void>) | undefined,
   onPlay: undefined as (() => Promise<void>) | undefined,
   onReset: undefined as (() => Promise<void>) | undefined,
+  /** Runs inside a seek, before it lands. */
+  onSeek: undefined as (() => Promise<void>) | undefined,
   outOfBounds: () => new Error("The track index is out of bounds"),
   /**
    * Runs between the native side answering a queue read and the caller seeing
@@ -131,6 +133,7 @@ jest.mock(
         mockNative.playing = false;
       },
       seekTo: async (position: number) => {
+        await mockNative.onSeek?.();
         mockNative.position = position;
       },
       getPlaybackState: async () => ({
@@ -440,6 +443,7 @@ beforeEach(() => {
   mockNative.onAdd = undefined;
   mockNative.onPlay = undefined;
   mockNative.onReset = undefined;
+  mockNative.onSeek = undefined;
   mockNative.afterQueueRead = undefined;
   mockNative.beforeProgress = undefined;
   mockNetwork.isConnected = true;
@@ -4240,6 +4244,22 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
 
     expect(mockNative.playing).toBe(false);
     expect(player.isPlaying).toBe(false);
+  });
+
+  // That Pause, landing while Play took the ended track back to its start, left the app showing the track's end while
+  // the player stood at 0:00 (review of 457818cd2).
+  test("a Pause from the lock screen while Play goes back to the start shows the track paused at 0:00", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await run((p) => p.setProgress(30));
+    await queueEnds(30);
+    mockNative.onSeek = () => pauseNative();
+
+    await run((p) => p.togglePlayPause());
+
+    expect(mockNative).toMatchObject({ playing: false, position: 0 });
+    expect(player.isPlaying).toBe(false);
+    expect(player.progress).toBe(0);
   });
 
   // The replay's track was read as its start began waiting for the end's stop: a jump during that wait still sent the
