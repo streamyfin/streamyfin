@@ -27,10 +27,14 @@ export const pauseNative = async (): Promise<void> => {
  * last track, where play() alone plays nothing: iOS sets its rate on a finished
  * item, ExoPlayer waits for a seek. That track plays again from its start. A
  * seek after the end took it away from there, and it plays on from that point.
- * Says whether it went back to the start.
+ * Says whether it went back to the start, or played nothing because a Pause
+ * came meanwhile.
  */
-export const playNative = async (): Promise<boolean> => {
-  if (!TrackPlayerModule) return false;
+export const playNative = async (): Promise<
+  "restarted" | "resumed" | "cancelled"
+> => {
+  // No player on TV: nothing plays.
+  if (!TrackPlayerModule) return "cancelled";
   const { default: TrackPlayer, State } = TrackPlayerModule;
   const pausesBefore = pauses;
   const [{ state }, { position, duration }] = await Promise.all([
@@ -40,9 +44,9 @@ export const playNative = async (): Promise<boolean> => {
   const restart =
     state === State.Ended &&
     duration - position <= MUSIC_RESUME_END_MARGIN_SECONDS;
-  if (pauses !== pausesBefore) return false;
+  if (pauses !== pausesBefore) return "cancelled";
   if (restart) await TrackPlayer.seekTo(0);
-  if (pauses !== pausesBefore) return restart;
+  if (pauses !== pausesBefore) return "cancelled";
   await TrackPlayer.play();
-  return restart;
+  return restart ? "restarted" : "resumed";
 };

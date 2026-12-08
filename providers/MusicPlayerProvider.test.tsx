@@ -28,6 +28,7 @@ import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
+import { pauseNative } from "@/utils/music/nativePlay";
 import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
 
@@ -4175,6 +4176,30 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     await act(async () => answerStop());
     await settle();
     expect(reports(START_URL)).toHaveLength(starts + 1);
+  });
+
+  // A Pause from the lock screen during Play's reads cancelled that Play, and the app still showed the track playing
+  // (review of dbdf2fa9b).
+  test("a Pause from the lock screen while Play reads the player leaves the app paused", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.togglePlayPause());
+    let release = () => {};
+    mockNative.beforeProgress = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+    await act(async () => {
+      void player.togglePlayPause();
+    });
+    await act(async () => pauseNative());
+    mockNative.beforeProgress = undefined;
+    await act(async () => release());
+    await settle();
+
+    expect(mockNative.playing).toBe(false);
+    expect(player.isPlaying).toBe(false);
   });
 
   // The replay's track was read as its start began waiting for the end's stop: a jump during that wait still sent the

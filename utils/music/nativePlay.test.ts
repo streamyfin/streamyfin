@@ -59,9 +59,9 @@ describe("playNative", () => {
   ])("Play %s", async (_, state, position, calls) => {
     Object.assign(mockPlayer, { state, position, calls: [] });
 
-    const restarted = await playNative();
+    const played = await playNative();
 
     expect(mockPlayer.calls).toEqual(calls);
-    expect(restarted).toBe(calls.length === 2);
+    expect(played).toBe(calls.length === 2 ? "restarted" : "resumed");
   });
 });

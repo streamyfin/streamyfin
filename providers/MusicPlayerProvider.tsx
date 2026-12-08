@@ -2019,7 +2019,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
     } else {
       // A queue that ran out plays its last track again from its start.
-      const restarted = await playNative();
+      const played = await playNative();
+      // A Pause from the lock screen came meanwhile: the player stays paused, and so does the app.
+      if (played === "cancelled") return;
       if (isCastTaken()) {
         await TrackPlayer.pause().catch(() => {});
         return;
@@ -2027,7 +2029,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       setState((prev) => ({
         ...prev,
         isPlaying: true,
-        ...(restarted ? { progress: 0 } : {}),
+        ...(played === "restarted" ? { progress: 0 } : {}),
       }));
     }
   }, [

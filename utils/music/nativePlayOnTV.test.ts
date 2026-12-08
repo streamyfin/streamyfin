@@ -15,5 +15,5 @@ test("on TV, Play leaves the player package unloaded", async () => {
   stubReactNative({ isTV: true });
   const { playNative }: typeof import("./nativePlay") = require("./nativePlay");
 
-  await expect(playNative()).resolves.toBe(false);
+  await expect(playNative()).resolves.toBe("cancelled");
 });
