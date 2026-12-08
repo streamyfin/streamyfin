@@ -1,0 +1,566 @@
+{
+  "version": 1,
+  "tracks": [
+    {
+      "id": "a",
+      "durationSeconds": 90
+    },
+    {
+      "id": "b",
+      "durationSeconds": 120
+    },
+    {
+      "id": "c",
+      "durationSeconds": 60,
+      "volume": 0.5
+    }
+  ],
+  "cases": [
+    {
+      "name": "the timer counts played time only",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": 3000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "call": "play"
+          },
+          {
+            "signal": "buffering",
+            "on": true
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "buffering",
+            "on": false
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing", "paused true", "paused false"],
+        "final": {
+          "sleepTimerRemainingMs": 1000
+        }
+      }
+    },
+    {
+      "name": "the last fadeMs lower the volume, the end pauses and says elapsed",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 10
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": 5000,
+            "fadeMs": 4000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "only": ["state", "sleepTimer"],
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "app"
+          },
+          {
+            "type": "sleepTimer",
+            "reason": "elapsed",
+            "position": 10
+          }
+        ],
+        "port": [
+          "load a 0 playing",
+          "volume 0.75",
+          "volume 0.5",
+          "volume 0.25",
+          "volume 0",
+          "paused true",
+          "volume 1"
+        ],
+        "final": {
+          "sleepTimerRemainingMs": null,
+          "playWhenReady": false
+        }
+      }
+    },
+    {
+      "name": "stopAt pauses at the position and says stopAt",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 30
+          },
+          {
+            "signal": "position",
+            "seconds": 29.5
+          },
+          {
+            "signal": "position",
+            "seconds": 30.2
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "position": 30.2
+          },
+          {
+            "type": "sleepTimer",
+            "reason": "stopAt",
+            "position": 30.2
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"]
+      }
+    },
+    {
+      "name": "a new stopAt replaces the old one",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 30
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 40
+          },
+          {
+            "signal": "position",
+            "seconds": 29.5
+          },
+          {
+            "signal": "position",
+            "seconds": 30.5
+          },
+          {
+            "signal": "position",
+            "seconds": 39.9
+          },
+          {
+            "signal": "position",
+            "seconds": 40.1
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [
+          {
+            "type": "sleepTimer",
+            "reason": "stopAt",
+            "position": 40.1
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"]
+      }
+    },
+    {
+      "name": "a null stopAt clears it",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 30
+          },
+          {
+            "call": "setStopAt",
+            "seconds": null
+          },
+          {
+            "signal": "position",
+            "seconds": 29.5
+          },
+          {
+            "signal": "position",
+            "seconds": 30.5
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing"]
+      }
+    },
+    {
+      "name": "a seek past the stop does not trip it",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 30
+          },
+          {
+            "signal": "position",
+            "seconds": 20
+          },
+          {
+            "call": "seekTo",
+            "seconds": 40
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "signal": "position",
+            "seconds": 40.1
+          },
+          {
+            "signal": "position",
+            "seconds": 41
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing", "seek 40"]
+      }
+    },
+    {
+      "name": "the timer survives an advance",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": 3000
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "only": ["advanced", "sleepTimer"],
+        "events": [
+          {
+            "type": "advanced",
+            "from": "a",
+            "to": "b"
+          },
+          {
+            "type": "sleepTimer",
+            "reason": "elapsed",
+            "position": 0
+          }
+        ],
+        "port": ["load a 0 playing", "next b", "paused true"],
+        "final": {
+          "trackId": "b",
+          "sleepTimerRemainingMs": null
+        }
+      }
+    },
+    {
+      "name": "a stop at a position ends with its track",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 80
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 70
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "signal": "position",
+            "seconds": 79
+          },
+          {
+            "signal": "position",
+            "seconds": 81
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing", "next b"],
+        "final": {
+          "trackId": "b",
+          "playWhenReady": true
+        }
+      }
+    },
+    {
+      "name": "cancelling in the middle of a fade restores the volume",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": 4000,
+            "fadeMs": 4000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": null
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing", "volume 0.75", "volume 0.5", "volume 1"],
+        "final": {
+          "sleepTimerRemainingMs": null
+        }
+      }
+    }
+  ]
+}

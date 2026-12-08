@@ -1,0 +1,2383 @@
+{
+  "version": 1,
+  "tracks": [
+    {
+      "id": "a",
+      "durationSeconds": 90
+    },
+    {
+      "id": "b",
+      "durationSeconds": 120
+    },
+    {
+      "id": "c",
+      "durationSeconds": 60,
+      "volume": 0.5
+    }
+  ],
+  "cases": [
+    {
+      "name": "a load is never a pause (D-M5)",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          }
+        ],
+        "port": ["load a 0 playing"]
+      }
+    },
+    {
+      "name": "a load asked paused stays paused when the file loads",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a",
+            "start": 42,
+            "play": false
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 42
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 42
+          }
+        ],
+        "port": ["load a 42 paused"]
+      }
+    },
+    {
+      "name": "a pause while loading holds when the file loads",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": false
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"]
+      }
+    },
+    {
+      "name": "buffering in the middle of a track is not a pause",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 30
+          },
+          {
+            "signal": "buffering",
+            "on": true
+          },
+          {
+            "signal": "buffering",
+            "on": false
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "buffering",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          }
+        ],
+        "port": ["load a 0 playing"]
+      }
+    },
+    {
+      "name": "progress goes out on the tick while playing only",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 1
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "call": "play"
+          },
+          {
+            "signal": "buffering",
+            "on": true
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "progress",
+            "trackId": "a",
+            "position": 1,
+            "duration": 90
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true
+          },
+          {
+            "type": "state",
+            "state": "buffering",
+            "playWhenReady": true
+          }
+        ],
+        "port": ["load a 0 playing", "paused true", "paused false"]
+      }
+    },
+    {
+      "name": "the end of a track with a next one is an advance",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89.9,
+            "to": "b"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "b",
+            "position": 0,
+            "duration": 120
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "b",
+            "duration": 120
+          }
+        ],
+        "port": ["load a 0 playing", "next b"],
+        "final": {
+          "trackId": "b",
+          "nextTrackId": null,
+          "state": "playing"
+        }
+      }
+    },
+    {
+      "name": "the end of the last track is ended once, whatever the announced duration (E4)",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 89.894
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "idle"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "ended",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 89.894
+          },
+          {
+            "type": "ended",
+            "trackId": "a",
+            "position": 89.894
+          }
+        ],
+        "port": ["load a 0 playing"],
+        "final": {
+          "state": "ended",
+          "trackId": "a",
+          "position": 89.894,
+          "playWhenReady": false
+        }
+      }
+    },
+    {
+      "name": "play after the end starts the track again (D-M9)",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 89.894
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "idle"
+          },
+          {
+            "call": "play"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "ended",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 89.894
+          },
+          {
+            "type": "ended",
+            "trackId": "a",
+            "position": 89.894
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0
+          }
+        ],
+        "port": ["load a 0 playing", "load a 0 playing"]
+      }
+    },
+    {
+      "name": "a seek after the end sets where play starts again",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 89.894
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "idle"
+          },
+          {
+            "call": "seekTo",
+            "seconds": 30
+          },
+          {
+            "call": "play"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "ended",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 89.894
+          },
+          {
+            "type": "ended",
+            "trackId": "a",
+            "position": 89.894
+          },
+          {
+            "type": "seeked",
+            "trackId": "a",
+            "position": 30,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 30
+          }
+        ],
+        "port": ["load a 0 playing", "load a 30 playing"]
+      }
+    },
+    {
+      "name": "an end from the file a load replaced is not the end of the new one",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "load",
+            "track": "b"
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "b",
+            "position": 0
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "b"
+          }
+        ],
+        "port": ["load a 0 playing", "load b 0 playing"]
+      }
+    },
+    {
+      "name": "no position from before a seek goes out after it (E1)",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 89
+          },
+          {
+            "call": "seekTo",
+            "seconds": 0
+          },
+          {
+            "signal": "position",
+            "seconds": 89
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "signal": "position",
+            "seconds": 0.1
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "seeked",
+            "trackId": "a",
+            "position": 0,
+            "cause": "app"
+          },
+          {
+            "type": "progress",
+            "trackId": "a",
+            "position": 0.1
+          }
+        ],
+        "port": ["load a 0 playing", "seek 0"]
+      }
+    },
+    {
+      "name": "a seek asked while loading is applied when the file loads",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "call": "seekTo",
+            "seconds": 42
+          },
+          {
+            "signal": "position",
+            "seconds": 0
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "signal": "position",
+            "seconds": 42.3
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 42
+          },
+          {
+            "type": "seeked",
+            "trackId": "a",
+            "position": 42
+          }
+        ],
+        "port": ["load a 0 playing", "seek 42"],
+        "final": {
+          "position": 42.3
+        }
+      }
+    },
+    {
+      "name": "several seeks in a row: the last one wins (E7)",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "seekTo",
+            "seconds": 10
+          },
+          {
+            "call": "seekTo",
+            "seconds": 20
+          },
+          {
+            "call": "seekTo",
+            "seconds": 30
+          },
+          {
+            "call": "seekTo",
+            "seconds": 40
+          },
+          {
+            "call": "seekTo",
+            "seconds": 50
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "signal": "position",
+            "seconds": 50.2
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "seeked",
+            "trackId": "a",
+            "position": 50
+          }
+        ],
+        "port": [
+          "load a 0 playing",
+          "seek 10",
+          "seek 20",
+          "seek 30",
+          "seek 40",
+          "seek 50"
+        ],
+        "final": {
+          "position": 50.2
+        }
+      }
+    },
+    {
+      "name": "a skip moves from the current position, within the track",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 80
+          },
+          {
+            "call": "remote",
+            "command": "skipForward",
+            "value": 30
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "call": "remote",
+            "command": "skipBack",
+            "value": 100
+          },
+          {
+            "signal": "seekDone"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "seeked",
+            "position": 90,
+            "cause": "remote"
+          },
+          {
+            "type": "seeked",
+            "position": 0,
+            "cause": "remote"
+          }
+        ],
+        "port": ["load a 0 playing", "seek 90", "seek 0"]
+      }
+    },
+    {
+      "name": "a remote pause is done at once and says who asked",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 12
+          },
+          {
+            "call": "remote",
+            "command": "pause"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 12,
+            "cause": "remote"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"]
+      }
+    },
+    {
+      "name": "a remote toggle pauses, then plays",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "remote",
+            "command": "toggle"
+          },
+          {
+            "call": "remote",
+            "command": "toggle"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "remote"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "cause": "remote"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true", "paused false"]
+      }
+    },
+    {
+      "name": "remote next and previous are asked of the app",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 12
+          },
+          {
+            "call": "remote",
+            "command": "next"
+          },
+          {
+            "call": "remote",
+            "command": "previous"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "remoteRequest",
+            "request": "next",
+            "position": 12
+          },
+          {
+            "type": "remoteRequest",
+            "request": "previous",
+            "position": 12
+          }
+        ],
+        "port": ["load a 0 playing"]
+      }
+    },
+    {
+      "name": "a remote play after a long pause is asked of the app when told to",
+      "input": {
+        "steps": [
+          {
+            "call": "setAskPlayAfterPausedMs",
+            "ms": 60000
+          },
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 20
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "call": "remote",
+            "command": "play",
+            "pausedForMs": 61000
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "app"
+          },
+          {
+            "type": "remoteRequest",
+            "request": "play",
+            "position": 20
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"],
+        "final": {
+          "playWhenReady": false
+        }
+      }
+    },
+    {
+      "name": "a remote play after a shorter pause plays at once",
+      "input": {
+        "steps": [
+          {
+            "call": "setAskPlayAfterPausedMs",
+            "ms": 60000
+          },
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "call": "remote",
+            "command": "play",
+            "pausedForMs": 59000
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "cause": "remote"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true", "paused false"]
+      }
+    },
+    {
+      "name": "a remote play is never asked of the app when nothing asked for it",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "call": "remote",
+            "command": "play",
+            "pausedForMs": 3600000
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "cause": "remote"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true", "paused false"]
+      }
+    },
+    {
+      "name": "an interruption pauses, and its end resumes what was playing when told to",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "interruption",
+            "began": true
+          },
+          {
+            "call": "interruption",
+            "began": false,
+            "shouldResume": true
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "interruption"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "cause": "interruption"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true", "paused false"]
+      }
+    },
+    {
+      "name": "an interruption ending without shouldResume stays paused",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "interruption",
+            "began": true
+          },
+          {
+            "call": "interruption",
+            "began": false,
+            "shouldResume": false
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "interruption"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"]
+      }
+    },
+    {
+      "name": "an interruption of a paused track resumes nothing",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "call": "interruption",
+            "began": true
+          },
+          {
+            "call": "interruption",
+            "began": false,
+            "shouldResume": true
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "app"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"]
+      }
+    },
+    {
+      "name": "a pause asked during an interruption is not undone by its end",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "interruption",
+            "began": true
+          },
+          {
+            "call": "pause"
+          },
+          {
+            "call": "interruption",
+            "began": false,
+            "shouldResume": true
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "interruption"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"]
+      }
+    },
+    {
+      "name": "the next track failing to open is an error for that track",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "endFile",
+            "eof": false,
+            "message": "loading failed"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89.9,
+            "to": "b"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "b"
+          },
+          {
+            "type": "state",
+            "state": "error",
+            "playWhenReady": false,
+            "trackId": "b"
+          },
+          {
+            "type": "error",
+            "trackId": "b",
+            "message": "loading failed",
+            "position": 0
+          }
+        ],
+        "port": ["load a 0 playing", "next b"],
+        "final": {
+          "state": "error",
+          "trackId": "b"
+        }
+      }
+    },
+    {
+      "name": "going idle while a next track was expected is an error for that track",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "idle"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89.9,
+            "to": "b"
+          },
+          {
+            "type": "state",
+            "state": "error",
+            "playWhenReady": false,
+            "trackId": "b"
+          },
+          {
+            "type": "error",
+            "trackId": "b",
+            "message": "the next track did not start",
+            "position": 0
+          }
+        ],
+        "port": ["load a 0 playing", "next b"],
+        "final": {
+          "state": "error",
+          "trackId": "b"
+        }
+      }
+    },
+    {
+      "name": "play after an error opens the track again where it stopped",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": false,
+            "message": "network"
+          },
+          {
+            "call": "play"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "error",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 40
+          },
+          {
+            "type": "error",
+            "trackId": "a",
+            "message": "network",
+            "position": 40
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 40
+          }
+        ],
+        "port": ["load a 0 playing", "load a 40 playing"]
+      }
+    },
+    {
+      "name": "a stop says idle with the last position",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 31.5
+          },
+          {
+            "call": "stop"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "idle",
+            "playWhenReady": false,
+            "trackId": "a",
+            "position": 31.5
+          }
+        ],
+        "port": ["load a 0 playing", "next b", "stop"],
+        "final": {
+          "state": "idle",
+          "trackId": "a",
+          "nextTrackId": null,
+          "position": 31.5
+        }
+      }
+    },
+    {
+      "name": "play after a stop opens the track where it stopped",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 31.5
+          },
+          {
+            "call": "stop"
+          },
+          {
+            "call": "play"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "idle",
+            "playWhenReady": false,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 31.5
+          }
+        ],
+        "port": ["load a 0 playing", "stop", "load a 31.5 playing"]
+      }
+    },
+    {
+      "name": "the same track armed as next advances onto itself",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "a"
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89.9,
+            "to": "a"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          }
+        ],
+        "port": ["load a 0 playing", "next a"]
+      }
+    },
+    {
+      "name": "rate and volume go to the player only when they change",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a",
+            "rate": 1.5
+          },
+          {
+            "call": "setRate",
+            "rate": 1.5
+          },
+          {
+            "call": "setVolume",
+            "volume": 0.5
+          },
+          {
+            "call": "setVolume",
+            "volume": 0.5
+          },
+          {
+            "call": "load",
+            "track": "c",
+            "rate": 1.5
+          },
+          {
+            "call": "setNext",
+            "track": null
+          }
+        ]
+      },
+      "expected": {
+        "port": [
+          "speed 1.5",
+          "load a 0 playing",
+          "volume 0.5",
+          "load c 0 playing",
+          "next -"
+        ]
+      }
+    },
+    {
+      "name": "an advance takes the next track's volume",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "c"
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "c"
+          }
+        ]
+      },
+      "expected": {
+        "port": ["load a 0 playing", "next c", "volume 0.5"]
+      }
+    },
+    {
+      "name": "a seek asked while the track hands over to the next is dropped",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "call": "seekTo",
+            "seconds": 30
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "signal": "position",
+            "seconds": 1
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89.9,
+            "to": "b"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "b",
+            "position": 0
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "b"
+          },
+          {
+            "type": "progress",
+            "trackId": "b",
+            "position": 1,
+            "duration": 120
+          }
+        ],
+        "port": ["load a 0 playing", "next b"],
+        "final": {
+          "trackId": "b",
+          "position": 1
+        }
+      }
+    },
+    {
+      "name": "an advance ends a seek still in flight",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "call": "seekTo",
+            "seconds": 89
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "signal": "position",
+            "seconds": 2
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a",
+            "position": 0,
+            "duration": 90,
+            "cause": "app"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89,
+            "to": "b"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "b",
+            "position": 0
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "b"
+          },
+          {
+            "type": "progress",
+            "trackId": "b",
+            "position": 2,
+            "duration": 120
+          }
+        ],
+        "port": ["load a 0 playing", "next b", "seek 89"],
+        "final": {
+          "trackId": "b",
+          "position": 2
+        }
+      }
+    },
+    {
+      "name": "play after an error arms the next track again",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": false,
+            "message": "network"
+          },
+          {
+            "call": "play"
+          }
+        ]
+      },
+      "expected": {
+        "port": ["load a 0 playing", "next b", "load a 40 playing", "next b"],
+        "final": {
+          "trackId": "a",
+          "nextTrackId": "b"
+        }
+      }
+    },
+    {
+      "name": "play after a stop arms a next track set since",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "stop"
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "call": "play"
+          }
+        ]
+      },
+      "expected": {
+        "port": [
+          "load a 0 playing",
+          "stop",
+          "next b",
+          "load a 0 playing",
+          "next b"
+        ],
+        "final": {
+          "trackId": "a",
+          "nextTrackId": "b"
+        }
+      }
+    }
+  ]
+}
