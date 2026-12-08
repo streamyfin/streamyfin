@@ -4,6 +4,7 @@ import {
   DEFAULT_MUSIC_NORMALIZATION_MODE,
   type MusicNormalizationMode,
 } from "@/constants/Music";
+import { sleepFadeHoldsVolume } from "@/services/AudiobookPlayback";
 import {
   getNormalizationVolume,
   type TrackNormalizationGains,
@@ -22,12 +23,12 @@ let activeGains: TrackNormalizationGains | undefined;
 
 /**
  * Sets the player volume for the active track. The player volume belongs to
- * normalization alone: the volume the user sets is the system one, which
- * scales the output after this.
+ * normalization, but for an audiobook's sleep timer fading out: the volume
+ * the user sets is the system one, which scales the output after this.
  */
 const setPlayerVolume = () => {
   // Nothing has played yet, so there may be no player to set a volume on.
-  if (!TrackPlayer || !activeGains) return;
+  if (!TrackPlayer || !activeGains || sleepFadeHoldsVolume()) return;
   TrackPlayer.setVolume(getNormalizationVolume(activeGains, mode)).catch(() => {
     // The player was torn down; the next track to start sets it again.
   });
