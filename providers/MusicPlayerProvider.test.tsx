@@ -4391,6 +4391,67 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL)).toHaveLength(starts + 1);
   });
 
+  // Reported on #2581 by CodeRabbit: a replay plays on while its start waits for the end's stop, and reached the margin
+  // of the end before the stop was answered: its start said 0, and so did the app, at 29 s. Only a replay that began
+  // at the end and has not moved since reads the end its seek leaves.
+  test.each([
+    ["went on from a seek after the end", () => run((p) => p.seek(23))],
+    [
+      "restarted the track, its seek on its way on iOS",
+      async () => {
+        // The item leaves its end, and its position moves only once the seek lands.
+        jest.requireMock("react-native-track-player").default.seekTo =
+          async () => {
+            mockNative.ended = false;
+          };
+      },
+    ],
+  ])(
+    "a replay that %s and plays into the end's margin during the wait reports where it plays",
+    async (_, beforePlay) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 4));
+      let answerStop = () => {};
+      api.mock.resetHandlers();
+      api.mock.onPost(STOPPED_URL).replyOnce(
+        () =>
+          new Promise((resolve) => {
+            answerStop = () => resolve([204]);
+          }),
+      );
+      api.mock.onPost().reply(204);
+      const starts = reports(START_URL).length;
+      await act(async () => {
+        Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+        void mockNative.listeners.get("playback-queue-ended")?.({
+          track: 4,
+          position: 30,
+        });
+      });
+      await settle();
+      await run((p) => p.setIsPlaying(false));
+      const native = jest.requireMock("react-native-track-player").default;
+      const seekTo = native.seekTo;
+      try {
+        await beforePlay();
+        await run((p) => p.togglePlayPause());
+      } finally {
+        native.seekTo = seekTo;
+      }
+      expect(mockNative.playing).toBe(true);
+      mockNative.position = 29;
+      await act(async () => answerStop());
+      await settle();
+
+      expect(reports(START_URL)).toHaveLength(starts + 1);
+      expect(reports(START_URL)[starts]).toMatchObject({
+        ItemId: "t4",
+        PositionTicks: 290_000_000,
+      });
+      expect(player.progress).toBe(29);
+    },
+  );
+
   // On a slow network the stop's answer took longer than the replay's first 10 s: its heartbeat went out before its
   // start, and the server listed the replay playing before it started (iOS simulator, 6 s each way, 08/12).
   test("a heartbeat while the replay's start waits for the end's stop goes out only after that start", async () => {
