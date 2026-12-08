@@ -159,6 +159,31 @@ class AudioEngine internal constructor(
 
     @Volatile private var nowPlayingOverride: Pair<String?, NowPlayingInfo>? = null
 
+    // What JS reads synchronously (getSnapshot), written on the engine thread.
+    @Volatile private var published: Map<String, Any?>? = null
+
+    /** Runs [work] on the engine thread, where the core lives. */
+    fun perform(work: (AudioCore) -> Unit) {
+        handler.post { if (!released) work(core) }
+    }
+
+    /** What the engine last published; null before the first load. */
+    fun snapshot(): Map<String, Any?>? = published
+
+    private fun publish() {
+        if (core.trackId == null) return
+        published = mapOf(
+            "trackId" to core.trackId,
+            "nextTrackId" to core.nextTrackId,
+            "state" to core.state.name.lowercase(),
+            "playWhenReady" to core.playWhenReady,
+            "positionSeconds" to core.positionSeconds,
+            "durationSeconds" to core.durationSeconds,
+            "rate" to core.rate,
+            "sleepTimerRemainingMs" to core.sleepTimerRemainingMs?.toDouble(),
+        )
+    }
+
     // MARK: - Settings from the app
 
     /** [kind] is "music" or "book": a book gets jump controls and speech focus. */
@@ -491,6 +516,7 @@ class AudioEngine internal constructor(
             },
             network = track?.url?.startsWith("http") == true,
         )
+        publish()
         val trackChanged = trackId != publishedTrackId
         publishedTrackId = trackId
         mainHandler.post {
@@ -519,6 +545,7 @@ class AudioEngine internal constructor(
         val elapsed = now - lastTickAt
         lastTickAt = now
         core.onTick(elapsed)
+        publish()
         snapshot = Snapshot(
             snapshot.playing, snapshot.buffering, core.positionSeconds, core.durationSeconds, core.rate,
             snapshot.nowPlaying, snapshot.network,

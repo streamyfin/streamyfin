@@ -60,6 +60,10 @@ final class AudioEngine: AudioPlayerPort {
 	private var commandsReady = false
 	private var sessionObservers: [NSObjectProtocol] = []
 
+	// What JS reads synchronously (getSnapshot), written on the engine queue.
+	private let publishedLock = NSLock()
+	private var published: [String: Any]?
+
 	init(emit: @escaping (AudioEvent) -> Void) {
 		self.emit = emit
 		core = AudioCore(port: self) { [weak self] event in self?.onCoreEvent(event) }
@@ -72,6 +76,30 @@ final class AudioEngine: AudioPlayerPort {
 			guard let self, !self.released else { return }
 			work(self.core)
 		}
+	}
+
+	/// What the engine last published; nil before the first load.
+	func snapshot() -> [String: Any]? {
+		publishedLock.lock()
+		defer { publishedLock.unlock() }
+		return published
+	}
+
+	private func publish() {
+		guard let trackId = core.trackId else { return }
+		let record: [String: Any] = [
+			"trackId": trackId,
+			"nextTrackId": core.nextTrackId as Any? ?? NSNull(),
+			"state": core.state.rawValue,
+			"playWhenReady": core.playWhenReady,
+			"positionSeconds": core.positionSeconds,
+			"durationSeconds": core.durationSeconds,
+			"rate": core.rate,
+			"sleepTimerRemainingMs": core.sleepTimerRemainingMs.map(Double.init) as Any? ?? NSNull(),
+		]
+		publishedLock.lock()
+		published = record
+		publishedLock.unlock()
 	}
 
 	// MARK: - Settings from the app
@@ -404,6 +432,7 @@ final class AudioEngine: AudioPlayerPort {
 		}
 		if playing { startClock() } else { stopClock() }
 
+		publish()
 		let trackId = core.trackId
 		let metadata: (String, String?, String?, String?, [String: String]?)?
 		if metadataPending || trackId != publishedTrackId, let trackId {
@@ -445,6 +474,7 @@ final class AudioEngine: AudioPlayerPort {
 			let elapsed = Int64(((now - self.lastTickAt) * 1000).rounded())
 			self.lastTickAt = now
 			self.core.onTick(elapsedMs: elapsed)
+			self.publish()
 		}
 		clock = timer
 		timer.resume()
