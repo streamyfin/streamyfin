@@ -646,6 +646,34 @@ describe("resuming after a pause", () => {
 
     expect(seeks()).toEqual(["seekTo(885)"]);
   });
+
+  // Reported by the iPhone bench of #2532: AVPlayer tells the time on a
+  // jump, so the rewind's came before Play was through and was told to the
+  // server as a pause; the server showed the book paused ten seconds.
+  test("the time told by the rewind is not a pause", async () => {
+    await pausedFifteenMinutes(book);
+    const native = jest.requireMock("react-native-track-player").default;
+    const seekTo = native.seekTo;
+    jest.spyOn(native, "seekTo").mockImplementation(async (...args) => {
+      await seekTo(...args);
+      for (const listener of mockNative.listeners.get(
+        "playback-progress-updated",
+      ) ?? []) {
+        listener({ position: args[0], track: 0 });
+      }
+    });
+    api.mock.resetHistory();
+    const told = () =>
+      (api.mock.history.post ?? [])
+        .filter((request) => request.url === PROGRESS_URL)
+        .map((request) => JSON.parse(request.data).IsPaused);
+
+    await run((p) => p.play());
+    await fire("playback-progress-updated", { position: 886, track: 0 });
+
+    expect(seeks()).toEqual(["seekTo(885)"]);
+    expect(told()).toEqual([false]);
+  });
 });
 
 // Reported on #2532 (D10): a book that failed to load left what played before

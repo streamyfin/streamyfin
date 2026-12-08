@@ -390,6 +390,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const loadPlayRef = useRef<{ intent: number; partPosition: number } | null>(
     null,
   );
+  // A Play on its way, from its rewind until the player plays.
+  const resumingRef = useRef(false);
   // The loaded book is finished (played to its end, or marked): saves keep it
   // so until it moves again.
   const finishedRef = useRef(false);
@@ -1262,23 +1264,28 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       return;
     }
 
-    if (autoRewind && pausedAtRef.current !== null) {
-      const seconds = autoRewindSeconds(Date.now() - pausedAtRef.current);
-      if (seconds > 0) {
-        await seekTo(bookPosition() - seconds, { picked: false });
+    resumingRef.current = true;
+    try {
+      if (autoRewind && pausedAtRef.current !== null) {
+        const seconds = autoRewindSeconds(Date.now() - pausedAtRef.current);
+        if (seconds > 0) {
+          await seekTo(bookPosition() - seconds, { picked: false });
+        }
+        if (playIntentRef.current !== intent) return;
       }
-      if (playIntentRef.current !== intent) return;
+      // Refused only when the native player is gone: Play stays to tap again.
+      const played = await TrackPlayer.play().then(
+        () => true,
+        () => false,
+      );
+      if (!played) return;
+      pausedAtRef.current = null;
+      await TrackPlayer.setRate(rateRef.current).catch(() => {});
+      playingRef.current = true;
+      setState((prev) => ({ ...prev, isPlaying: true }));
+    } finally {
+      resumingRef.current = false;
     }
-    // Refused only when the native player is gone: Play stays to tap again.
-    const played = await TrackPlayer.play().then(
-      () => true,
-      () => false,
-    );
-    if (!played) return;
-    pausedAtRef.current = null;
-    await TrackPlayer.setRate(rateRef.current).catch(() => {});
-    playingRef.current = true;
-    setState((prev) => ({ ...prev, isPlaying: true }));
   }, [bookPosition, loadBook, seekTo, serverPointAhead]);
 
   const pause = useCallback(async () => {
@@ -1776,7 +1783,13 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       if (now - lastSaveAtRef.current >= AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS) {
         persist();
       }
-      if (now - lastReportAtRef.current >= PROGRESS_REPORT_INTERVAL) {
+      // Not while a Play is on its way: iOS tells the time on its rewind's
+      // jump, before it plays, which is no pause. The next time told, once
+      // it plays, goes.
+      if (
+        !resumingRef.current &&
+        now - lastReportAtRef.current >= PROGRESS_REPORT_INTERVAL
+      ) {
         reportProgress(!playingRef.current);
       }
     },
