@@ -44,10 +44,19 @@ When inspecting playback (or a high-fps slow-motion recording of the screen):
 
 ## Using with the Local Jellyfin Fixture Server
 
-The local SyncPlay E2E stack (`e2e/suites/syncplay/compose.yml`) mounts `e2e/suites/syncplay/.state/media` into Jellyfin at `/media:ro`. Generate the fixtures directly into that directory:
+Generate the fixtures into a separate directory, for example `./out`:
 
 ```bash
-./e2e/fixtures/playback/generate-playback-fixtures.sh e2e/suites/syncplay/.state/media
+./e2e/fixtures/playback/generate-playback-fixtures.sh ./out
 ```
 
-Then trigger a library scan in the local Jellyfin instance (Dashboard -> Libraries -> Scan All Libraries) so the new `.mkv` items appear for playback testing.
+Then mount that directory into your local Jellyfin instance and add it as a
+separate library (Dashboard -> Libraries -> Add Media Library), and trigger a
+library scan (Dashboard -> Libraries -> Scan All Libraries) so the new `.mkv`
+items appear for playback testing.
+
+Do NOT generate fixtures into `e2e/suites/syncplay/.state/media`. The SyncPlay
+E2E stack (`e2e/suites/syncplay/compose.yml`) mounts that directory into
+Jellyfin at `/media:ro`, and `e2e/suites/syncplay/setup.py` requires the
+`/media` library to contain only its three SyncPlay clips. Placing extra files
+there will break `bun run e2e:setup`.

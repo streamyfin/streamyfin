@@ -960,7 +960,7 @@ final class MPVLayerRenderer {
             logDeinterlaceActive(atReconfig: true)
             // On tvOS, mpv can first expose color properties here.
             // See https://github.com/streamyfin/streamyfin/issues/1902
-            detectHDRMode()
+            detectHDRMode(requireActiveVideo: true)
         case MPV_EVENT_START_FILE:
             deinterlaceLog.fileStarted()
             displayCriteriaDetector.reset()
@@ -1807,8 +1807,17 @@ final class MPVLayerRenderer {
     // MARK: - HDR Detection
 
     /// Detects the HDR mode of the currently playing video by reading mpv properties
-    private func detectHDRMode() {
+    private func detectHDRMode(requireActiveVideo: Bool = false) {
         guard let handle = mpv else { return }
+
+        if requireActiveVideo {
+            var width: Int64 = 0
+            guard !isLoadPending,
+                  getProperty(handle: handle, name: "video-params/w", format: MPV_FORMAT_INT64, value: &width) >= 0,
+                  width > 0 else {
+                return
+            }
+        }
 
         // Get video color properties
         let primaries = getStringProperty(handle: handle, name: "video-params/primaries")

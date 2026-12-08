@@ -14,7 +14,7 @@ Options:
 
 Examples:
   ./e2e/fixtures/playback/generate-playback-fixtures.sh ./out
-  ./e2e/fixtures/playback/generate-playback-fixtures.sh --clip hevc e2e/suites/syncplay/.state/media
+  ./e2e/fixtures/playback/generate-playback-fixtures.sh --clip hevc ./out
 EOF
 }
 
