@@ -103,6 +103,14 @@ class MPVLib private constructor(private val instance: LibMPV) {
         instance.observeProperty(name, format)
     }
 
+    /** mpv's own log from [level] up, handed to [observer] as (module, level, text). */
+    fun observeLog(level: String, observer: (String, Int, String) -> Unit) {
+        instance.requestLogMessages(level)
+        instance.addLogObserver(object : LibMPV.LogObserver {
+            override fun logMessage(prefix: String, level: Int, text: String) = observer(prefix, level, text)
+        })
+    }
+
     companion object {
         /**
          * Create a fresh mpv handle. Each call returns an independent instance —

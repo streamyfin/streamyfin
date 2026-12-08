@@ -159,6 +159,10 @@ class AudioEngine internal constructor(
 
     @Volatile private var nowPlayingOverride: Pair<String?, NowPlayingInfo>? = null
 
+    /** Debug builds only (AudioEngineProbe): every mpv position, and mpv's info log. Set before the first load. */
+    internal var debugPositions: ((Double) -> Unit)? = null
+    internal var debugLog: ((String, String) -> Unit)? = null
+
     // What JS reads synchronously (getSnapshot), written on the engine thread.
     @Volatile private var published: Map<String, Any?>? = null
 
@@ -377,6 +381,7 @@ class AudioEngine internal constructor(
         }, { Log.w(TAG, it) }) { caFile ->
             applyMpvTlsOptions(caFile?.path, lib::setOptionString) { Log.w(TAG, it) }
         }
+        debugLog?.let { log -> lib.observeLog("info") { module, _, text -> handler.post { log(module, text.trim()) } } }
         lib.initialize()
         lib.setPropertyDouble("speed", requestedSpeed)
         lib.setPropertyDouble("volume", requestedVolume * 100)
@@ -427,7 +432,12 @@ class AudioEngine internal constructor(
     }
 
     override fun eventProperty(property: String, value: Double) {
-        if (property == "time-pos") handler.post { core.onPosition(value) }
+        if (property == "time-pos") {
+            handler.post {
+                debugPositions?.invoke(value)
+                core.onPosition(value)
+            }
+        }
     }
 
     override fun event(eventId: Int) {

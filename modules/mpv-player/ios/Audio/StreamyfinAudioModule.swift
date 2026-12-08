@@ -32,6 +32,11 @@ public class StreamyfinAudioModule: Module {
 			"onAudioRemoteRequest", "onAudioSleepTimer", "onAudioError"
 		)
 
+		#if DEBUG && !os(tvOS)
+		// The device proof of the engine, armed by `-AudioEngineProbe YES` at launch (e2e/README.md).
+		OnCreate { AudioEngineProbe.armFromLaunchArguments() }
+		#endif
+
 		OnDestroy {
 			self.engineLock.lock()
 			self.engine?.release()

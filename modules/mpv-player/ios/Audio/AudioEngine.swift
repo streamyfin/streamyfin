@@ -60,6 +60,13 @@ final class AudioEngine: AudioPlayerPort {
 	private var commandsReady = false
 	private var sessionObservers: [NSObjectProtocol] = []
 
+	#if DEBUG
+	/// Debug builds only (AudioEngineProbe): every mpv position, and mpv's info log, which carries the URL and
+	/// so never reaches Logger. Set before the first load.
+	var debugPositions: ((Double) -> Void)?
+	var debugLog: ((String, String) -> Void)?
+	#endif
+
 	// What JS reads synchronously (getSnapshot), written on the engine queue.
 	private let publishedLock = NSLock()
 	private var published: [String: Any]?
@@ -258,7 +265,11 @@ final class AudioEngine: AudioPlayerPort {
 			Logger.shared.log("Audio: mpv_create failed", type: "Error")
 			return nil
 		}
+		#if DEBUG
+		mpv_request_log_messages(handle, debugLog == nil ? "warn" : "info")
+		#else
 		mpv_request_log_messages(handle, "warn")
+		#endif
 		// No picture: no video track, no output, no cover art shown as video.
 		let options = [
 			("vid", "no"), ("vo", "null"), ("audio-display", "no"), ("force-window", "no"), ("ao", "audiounit"),
@@ -371,7 +382,11 @@ final class AudioEngine: AudioPlayerPort {
 			      let data = property.data else { return }
 			switch String(cString: property.name) {
 			case "time-pos" where property.format == MPV_FORMAT_DOUBLE:
-				core.onPosition(data.assumingMemoryBound(to: Double.self).pointee)
+				let position = data.assumingMemoryBound(to: Double.self).pointee
+				#if DEBUG
+				debugPositions?(position)
+				#endif
+				core.onPosition(position)
 			case "paused-for-cache" where property.format == MPV_FORMAT_FLAG:
 				core.onBuffering(data.assumingMemoryBound(to: Int32.self).pointee != 0)
 			default:
@@ -380,6 +395,12 @@ final class AudioEngine: AudioPlayerPort {
 		case MPV_EVENT_LOG_MESSAGE:
 			guard let message = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee else { return }
 			let text = String(cString: message.text).trimmingCharacters(in: .whitespacesAndNewlines)
+			#if DEBUG
+			if let debugLog {
+				debugLog(String(cString: message.prefix), text)
+				if message.log_level.rawValue > MPV_LOG_LEVEL_WARN.rawValue { return }
+			}
+			#endif
 			let level = message.log_level.rawValue <= MPV_LOG_LEVEL_ERROR.rawValue ? "Error" : "Warn"
 			Logger.shared.log("Audio mpv[\(String(cString: message.prefix))] \(text)", type: level)
 		default:
