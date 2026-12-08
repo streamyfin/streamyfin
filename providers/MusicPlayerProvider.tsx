@@ -958,7 +958,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // screen, is a start, reported as it plays, or a replay that ends within 10 s goes unheard. It is the native
   // player's track, from where that one stands: the app's state may not have caught up with a jump yet.
   const reportReplayStart = async () => {
-    if (!TrackPlayer) return;
+    // A queue loading plays as it loads, and reports its own start: no track of the one that ended plays again.
+    if (!TrackPlayer || phoneStartRef.current !== null) return;
     queueEndedRef.current = false;
     const generation = sessionGenerationRef.current;
     const startSequence = startSequenceRef.current;

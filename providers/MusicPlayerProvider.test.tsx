@@ -4196,6 +4196,25 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     });
   });
 
+  // Seen on an iPhone simulator (08/12): after the end of a queue, a track tapped in the album played, and the player
+  // turned to playing as the new queue loaded. That read as the last track played again: a start went out for it,
+  // which the server showed for 3 s while the phone played the track tapped, with no stop after it.
+  test("a track tapped after the end reports its own start, not the last track's", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+    holdStreams("t2");
+
+    await run((p) => p.playQueue(ALBUM, 2));
+    await run((p) => p.setIsPlaying(true));
+    await releaseStreams();
+
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t2" }),
+    ]);
+  });
+
   // The end left the session without a play session id: closing the mini player during the replay sent no stop, and
   // the server listed the phone playing.
   test("closing the player during a replay after the end reports its stop", async () => {
