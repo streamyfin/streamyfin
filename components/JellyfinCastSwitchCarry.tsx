@@ -300,8 +300,24 @@ export function JellyfinCastSwitchCarry() {
         // With no target, the video goes back with the way back: stopped, or lost by this phone, there is none, and it
         // goes to no TV chosen later.
         const backOnly = target.state === "none";
-        void carry(sent.video, sent.choice, Date.now(), !onNext, on, backOnly);
-        return;
+        if (isLatestPlayChoice(sent.choice)) {
+          void carry(
+            sent.video,
+            sent.choice,
+            Date.now(),
+            !onNext,
+            on,
+            backOnly,
+          );
+          return;
+        }
+        // A Play chosen since won over it: a Change to another TV takes what that Play put there, buffering still
+        // (below). An end while the target still reads that TV is no Change, and the video the Play won over stays.
+        if (
+          target.target?.id === on ||
+          video?.request.itemId === sent.video.request.itemId
+        )
+          return;
       }
       // Read without its TV, the video cannot tell the TV left from the next one.
       if (!video?.deviceId || target.state === "none") return;
