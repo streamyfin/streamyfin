@@ -3808,6 +3808,26 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     });
   });
 
+  // Seen on an iPhone simulator (08/12): once a track's load stopped reading as a pause, a track the player moved on
+  // to by itself reached the server only at its first heartbeat, 10 s in, and the server showed the one before.
+  test("a track the player moves on to by itself is reported at once", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.setProgress(30));
+    const before = reports(PROGRESS_URL).length;
+
+    mockNative.activeIndex = 1;
+    await run((p) => p.syncFromTrackPlayer());
+
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({
+        ItemId: "t1",
+        PositionTicks: 0,
+        IsPaused: false,
+      }),
+    ]);
+  });
+
   // A skip reports the track it leaves stopped, and the next one plays on with its heartbeats and no start of its
   // own: the pauses of that one went unreported again (n° 14).
   test.each([

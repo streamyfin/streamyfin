@@ -947,6 +947,22 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     sendPlaybackProgressRef.current();
   }, [state.repeatMode, state.shuffleEnabled]);
 
+  // A track the native player moved on to by itself, reported at once: the server shows the one before until the
+  // next report, a heartbeat 10 s in. iOS reported it by the pause its reload read as, until that pause went.
+  const nativeTrackChangeRef = useRef(false);
+  useEffect(() => {
+    if (!nativeTrackChangeRef.current) return;
+    nativeTrackChangeRef.current = false;
+    if (
+      !phoneSessionOpenRef.current ||
+      !hasLiveTrackRef.current ||
+      queueEndedRef.current
+    ) {
+      return;
+    }
+    sendPlaybackProgressRef.current();
+  }, [state.currentTrack?.Id]);
+
   // A pause or a play is reported at once, wherever it came from (the lock screen pauses the native player itself):
   // the heartbeat counts seconds of playback, and a paused track plays none, so the server showed it playing (n° 14).
   // Only within one phone play session: a start reports itself, and a queue on the receiver has no session here.
@@ -2727,6 +2743,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     // Find track by ID, not by index - handles cases where queues have different tracks
     const trackIndex = state.queue.findIndex((t) => t.Id === activeTrack.id);
     if (trackIndex >= 0) {
+      if (activeTrack.id !== state.currentTrack?.Id) {
+        nativeTrackChangeRef.current = true;
+      }
       setState((prev) => ({
         ...prev,
         queueIndex: trackIndex,
@@ -2734,7 +2753,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         progress: activeTrack.id === prev.currentTrack?.Id ? prev.progress : 0,
       }));
     }
-  }, [state.queue]);
+  }, [state.queue, state.currentTrack?.Id]);
 
   // The native player pauses on its last track when the queue runs out, and
   // says so with this event alone: no track change follows, so onTrackEnd
