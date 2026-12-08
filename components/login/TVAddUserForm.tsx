@@ -1,6 +1,8 @@
 import { t } from "i18next";
 import React, { useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
+import QRCode from "react-native-qrcode-svg";
+import { toast } from "sonner-native";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -19,6 +21,7 @@ interface TVAddUserFormProps {
   ) => Promise<void>;
   /** Gets the "save account" switch, so the account can be saved once signed in. */
   onQuickConnect: (saveAccount: boolean) => Promise<void>;
+  onForgotPassword?: () => Promise<string>;
   onBack: () => void;
   loading?: boolean;
   disabled?: boolean;
@@ -29,6 +32,7 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
   serverAddress,
   onLogin,
   onQuickConnect,
+  onForgotPassword,
   onBack,
   loading = false,
   disabled = false,
@@ -39,6 +43,24 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
     password: "",
   });
   const [saveAccount, setSaveAccount] = useState(false);
+  const [resetUrl, setResetUrl] = useState<string>();
+  const [loadingResetUrl, setLoadingResetUrl] = useState(false);
+
+  const togglePasswordReset = async () => {
+    if (!onForgotPassword || loadingResetUrl) return;
+    if (resetUrl) {
+      setResetUrl(undefined);
+      return;
+    }
+    setLoadingResetUrl(true);
+    try {
+      setResetUrl(await onForgotPassword());
+    } catch {
+      toast.error(t("custom_links.could_not_open_link"));
+    } finally {
+      setLoadingResetUrl(false);
+    }
+  };
 
   const handleLogin = async () => {
     if (credentials.username.trim()) {
@@ -179,6 +201,35 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
         >
           {t("login.quick_connect")}
         </Button>
+        {onForgotPassword && (
+          <View style={{ marginTop: scaleSize(16), gap: scaleSize(16) }}>
+            {resetUrl && (
+              <View style={{ alignItems: "center", gap: scaleSize(16) }}>
+                <Text
+                  style={{ fontSize: typography.callout, textAlign: "center" }}
+                >
+                  {t("login.forgot_password_scan")}
+                </Text>
+                <View
+                  style={{ backgroundColor: "white", padding: scaleSize(16) }}
+                >
+                  <QRCode value={resetUrl} size={scaleSize(280)} />
+                </View>
+              </View>
+            )}
+            <Button
+              accessibilityRole='button'
+              accessibilityState={{ expanded: !!resetUrl }}
+              onPress={togglePasswordReset}
+              disabled={isDisabled}
+              loading={loadingResetUrl}
+              color='black'
+              className='bg-neutral-800 border border-neutral-700'
+            >
+              {t("login.forgot_password")}
+            </Button>
+          </View>
+        )}
       </View>
     </ScrollView>
   );

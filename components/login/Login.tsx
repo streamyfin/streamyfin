@@ -36,11 +36,13 @@ import {
   useJellyfin,
   userAtom,
 } from "@/providers/JellyfinProvider";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
 import {
   checkJellyfinServer,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
+import { getPasswordResetUrl } from "@/utils/jellyfin/getPasswordResetUrl";
 import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
 import type { SavedServer } from "@/utils/secureCredentials";
 
@@ -82,6 +84,7 @@ const browserClosedByUser = async (
 
 export const Login: React.FC = () => {
   const api = useAtomValue(apiAtom);
+  const { seerrServerUrl } = useAtomValue(effectiveSettingsAtom);
   const user = useAtomValue(userAtom);
   const navigation = useNavigation();
   const params = useLocalSearchParams();
@@ -106,6 +109,7 @@ export const Login: React.FC = () => {
 
   const [loadingServerCheck, setLoadingServerCheck] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
+  const [openingPasswordReset, setOpeningPasswordReset] = useState(false);
   const [serverURL, setServerURL] = useState<string>(_apiUrl || "");
   const [serverName, setServerName] = useState<string>("");
   const [credentials, setCredentials] = useState<{
@@ -331,7 +335,22 @@ export const Login: React.FC = () => {
     const left = new AbortController();
     leftRef.current = left;
     return () => left.abort();
-  }, []);
+  }, [api]);
+
+  const openPasswordReset = async () => {
+    if (!api || !WebBrowser || openingPasswordReset) return;
+    const { signal } = leftRef.current;
+    setOpeningPasswordReset(true);
+    Keyboard.dismiss();
+    try {
+      const url = await getPasswordResetUrl(api, seerrServerUrl);
+      if (!signal.aborted) await WebBrowser.openBrowserAsync(url);
+    } catch {
+      if (!signal.aborted) toast.error(t("custom_links.could_not_open_link"));
+    } finally {
+      setOpeningPasswordReset(false);
+    }
+  };
 
   // The browser flow reads the status after awaits, so it needs the latest one.
   const quickConnectStatusRef = useRef(quickConnectStatus);
@@ -492,6 +511,18 @@ export const Login: React.FC = () => {
                   clearButtonMode='while-editing'
                   maxLength={500}
                 />
+                {WebBrowser && (
+                  <TouchableOpacity
+                    accessibilityRole='button'
+                    onPress={openPasswordReset}
+                    disabled={openingPasswordReset || loading}
+                    className='self-end justify-center min-h-[44px] px-2'
+                  >
+                    <Text className='text-purple-600'>
+                      {t("login.forgot_password")}
+                    </Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   onPress={() => setSaveAccount(!saveAccount)}
                   className='flex flex-row items-center py-2'

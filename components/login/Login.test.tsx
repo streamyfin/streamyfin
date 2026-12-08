@@ -1,17 +1,24 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { AxiosError, type AxiosResponse } from "axios";
-import { getDefaultStore } from "jotai";
+import axios, { AxiosError, type AxiosResponse } from "axios";
+import MockAdapter from "axios-mock-adapter";
+import { createStore, getDefaultStore, Provider } from "jotai";
 import type React from "react";
 import { Alert } from "react-native";
 import { type ToastAction, toast } from "sonner-native";
 import { QUICK_CONNECT_BROWSER_REOPEN_DELAY_MS } from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
-import { pendingAccountSaveAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  apiAtom,
+  pendingAccountSaveAtom,
+  userAtom,
+} from "@/providers/JellyfinProvider";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import {
   appStateRemovalCount,
   emitAppState,
   stubReactNative,
 } from "@/test-utils/reactNative";
+import { settingsAtom } from "@/utils/atoms/settings";
 import { Login } from "./Login";
 
 const mockStopPolling = jest.fn();
@@ -444,6 +451,76 @@ describe("Login with browser", () => {
       expect(mockOpenBrowser).toHaveBeenCalledTimes(1);
     });
   });
+});
+
+describe("Forgot password", () => {
+  test("opens the custom reset page from the selected server's Seerr", async () => {
+    const store = createStore();
+    const api = makeApi({ Version: "10.11.0" });
+    const seerr = new MockAdapter(axios, { onNoMatch: "throwException" });
+    const seerrUrl = "https://requests.example.com/seerr";
+    const resetUrl = "https://accounts.example.com/my/account/password/reset";
+    store.set(apiAtom, api);
+    store.set(settingsAtom, {
+      seerrServerUrl: seerrUrl,
+      seerrApiKey: "unused-test-key",
+    });
+    seerr.onGet(`${seerrUrl}/api/v1/settings/public`).reply(200, {
+      jellyfinExternalHost: `${api.basePath}/`,
+      jellyfinForgotPasswordUrl: resetUrl,
+    });
+    try {
+      await render(
+        <Provider store={store}>
+          <Login />
+        </Provider>,
+      );
+      await fireEvent.press(
+        screen.getByRole("button", { name: "login.forgot_password" }),
+      );
+
+      expect(mockOpenBrowser).toHaveBeenCalledWith(resetUrl);
+      expect(api.mock.history.get).toHaveLength(0);
+      expect(
+        Object.keys(seerr.history.get[0].headers ?? {}).map((name) =>
+          name.toLowerCase(),
+        ),
+      ).not.toContain("x-api-key");
+    } finally {
+      seerr.restore();
+    }
+  });
+
+  test.each([
+    ["10.11.0", "web/#/forgotpassword"],
+    ["10.10.7", "web/#/forgotpassword.html"],
+  ])(
+    "opens the password reset page on Jellyfin %s before any login attempt",
+    async (version, path) => {
+      const store = getDefaultStore();
+      const previousApi = store.get(apiAtom);
+      const api = makeApi({ Version: version });
+      api.update({
+        basePath: "https://proxy:secret@media.example.com/jellyfin/",
+      });
+      store.set(apiAtom, api);
+      mockOpenBrowser.mockResolvedValueOnce({ type: "cancel" });
+      try {
+        await render(<Login />);
+        await fireEvent.press(
+          screen.getByRole("button", { name: "login.forgot_password" }),
+        );
+
+        expect(mockOpenBrowser).toHaveBeenCalledWith(
+          `https://media.example.com/jellyfin/${path}`,
+        );
+        expect(mockJellyfin.login).not.toHaveBeenCalled();
+        expect(mockJellyfin.initiateQuickConnect).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => store.set(apiAtom, previousApi));
+      }
+    },
+  );
 });
 
 describe("Login with a password", () => {

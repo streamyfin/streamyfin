@@ -5,6 +5,7 @@ import inRange from "lodash/inRange";
 import { Image as NativeImage } from "react-native";
 import {
   SEERR_COOKIES_STORAGE_KEY,
+  SEERR_PUBLIC_SETTINGS_PATH,
   SEERR_PUBLIC_SETTINGS_STALE_MS,
   SEERR_USER_STORAGE_KEY,
 } from "@/constants/Seerr";
@@ -101,7 +102,6 @@ export enum Endpoints {
   SERVICE = "/service",
   TV = "/tv",
   SETTINGS = "/settings",
-  PUBLIC = "/public",
   QUOTA = "/quota",
   NETWORK = "/network",
   STUDIO = "/studio",
@@ -394,9 +394,7 @@ export class SeerrApi {
   /** What the server makes public: whether it shows specials, takes partial requests. */
   async publicSettings(): Promise<PublicSettings | undefined> {
     return this.axios
-      ?.get<PublicSettings>(
-        `${Endpoints.API_V1}${Endpoints.SETTINGS}${Endpoints.PUBLIC}`,
-      )
+      ?.get<PublicSettings>(SEERR_PUBLIC_SETTINGS_PATH)
       .then(({ data }) => data);
   }
 

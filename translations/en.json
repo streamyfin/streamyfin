@@ -15,6 +15,8 @@
     "add_user": "Add user",
     "username_placeholder": "Username",
     "password_placeholder": "Password",
+    "forgot_password": "Forgot password?",
+    "forgot_password_scan": "Scan this code to open the password reset page for your Jellyfin account.",
     "login_button": "Log in",
     "quick_connect": "Quick Connect",
     "login_with_browser": "Log in with SSO / Passkey",
