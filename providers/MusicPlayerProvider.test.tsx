@@ -4155,6 +4155,33 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL)[starts]).not.toHaveProperty("PositionTicks");
   });
 
+  // Seen on an Android emulator (08/12, E1): a Pause right after a replay from the notification reached the server at
+  // the end's 64 s, the player at 0: the app still held the end's position, and no read at 0 replaces it.
+  test("a Pause right after a replay from the lock screen reports the track at its start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await run((p) => p.setProgress(30));
+    await queueEnds(30);
+    await act(async () => {
+      await playNative();
+    });
+    await run((p) => p.setIsPlaying(true));
+    const before = reports(PROGRESS_URL).length;
+
+    await act(async () => {
+      await pauseNative();
+    });
+    await run((p) => p.setIsPlaying(false));
+
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({
+        ItemId: "t4",
+        IsPaused: true,
+        PositionTicks: 0,
+      }),
+    ]);
+  });
+
   // Seen on an iPhone simulator (06/12): Previous after the end left the track at 0:00, still (D-M9).
   test("Previous after the end plays the track again from its start", async () => {
     await mount();

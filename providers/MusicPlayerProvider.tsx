@@ -1097,6 +1097,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       progress.duration - read <= MUSIC_RESUME_END_MARGIN_SECONDS
         ? 0
         : read;
+    // The app still holds the end's position, and no read at 0 replaces it: a pause reported next would say the end
+    // (Android emulator, 08/12, 64 s).
+    setState((prev) => ({ ...prev, progress: position }));
     writeInfoLog(
       `Music: played again after the queue ended, start sent at ${position.toFixed(1)} s`,
       { itemId: track.Id },
