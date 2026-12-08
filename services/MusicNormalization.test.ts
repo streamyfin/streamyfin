@@ -25,6 +25,7 @@ jest.mock(
       RemoteStop: "remote-stop",
       PlaybackActiveTrackChanged: "playback-active-track-changed",
       PlaybackState: "playback-state",
+      PlaybackProgressUpdated: "playback-progress-updated",
     },
   }),
   { virtual: true },
@@ -143,4 +144,42 @@ test("sets the volume again when the playback state changes", async () => {
 
   expect(mockSetVolume).toHaveBeenCalledTimes(1);
   expect(lastVolume()).toBeCloseTo(0.1, 10);
+});
+
+// Reported on #2532 (D6): normalization set the volume back to full in the
+// middle of the sleep timer's fade.
+describe("a book fading out under its sleep timer", () => {
+  /** A book five seconds from the end of the chapter its timer waits for. */
+  const fadeABookOut = async (mode: "off" | "track") => {
+    const normalization = await startService();
+    const owner: typeof import("@/services/audioOwner") = require("@/services/audioOwner");
+    const playback: typeof import("@/services/AudiobookPlayback") = require("@/services/AudiobookPlayback");
+    normalization.setMusicNormalizationMode(mode);
+    owner.claimAudioOwner("audiobook");
+    trackBecomesActive();
+    playback.setSleepChapterEnd({ nativeIndex: 0, partPosition: 100 });
+    playback.setSleepTimer({ mode: "chapter" });
+    mockListeners["playback-progress-updated"]({ position: 95, track: 0 });
+    return owner;
+  };
+
+  test("a playback state change keeps the faded volume", async () => {
+    await fadeABookOut("track");
+    const faded = lastVolume();
+    expect(faded).toBeLessThan(1);
+
+    mockListeners["playback-state"]({ state: "buffering" });
+
+    expect(lastVolume()).toBe(faded);
+  });
+
+  test("music taking the player over plays at full volume", async () => {
+    const owner = await fadeABookOut("off");
+    expect(lastVolume()).toBeLessThan(1);
+
+    owner.claimAudioOwner("music");
+    trackBecomesActive({ normalizationGain: -20 });
+
+    expect(lastVolume()).toBe(1);
+  });
 });

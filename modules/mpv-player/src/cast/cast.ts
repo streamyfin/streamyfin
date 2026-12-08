@@ -253,8 +253,10 @@ export const castClientFor = (session: CastSessionInfo): CastClient => {
     sessionId: session.id,
     getMediaStatus: () =>
       own()?.getMediaStatus(session.id) ?? Promise.resolve(null),
+    // Another session by then: the one asked can no longer answer, which is not the receiver saying it has no media.
     requestMediaStatus: (timeoutMs) =>
-      own()?.requestMediaStatus(session.id, timeoutMs) ?? Promise.resolve(null),
+      own()?.requestMediaStatus(session.id, timeoutMs) ??
+      Promise.resolve({ fresh: false }),
     onMediaStatusUpdated: (listener) =>
       onCastMediaStatusChanged((status) => {
         if (own()) listener(status);
