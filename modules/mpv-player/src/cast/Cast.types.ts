@@ -129,6 +129,14 @@ export interface CastMediaStatus {
   activeTrackIds?: number[];
 }
 
+/**
+ * What `requestMediaStatus` answers when the receiver did not answer and no report is held, as after a resume that
+ * handed the session a new client: nothing about its media. Null is the receiver answering that it has none.
+ */
+export interface UnansweredMediaStatus {
+  fresh: false;
+}
+
 export type ReceiverMessage = Record<string, unknown> | string;
 
 /** The code a send named for a session that is no longer current is refused with, natively. */
@@ -154,9 +162,12 @@ export interface CastClient {
   getMediaStatus(): Promise<CastMediaStatus | null>;
   /**
    * A status asked of the receiver now, which says where it is; the one held
-   * when it does not answer within `timeoutMs`.
+   * when it does not answer within `timeoutMs`. Null only when it answered
+   * with no media.
    */
-  requestMediaStatus(timeoutMs: number): Promise<CastMediaStatus | null>;
+  requestMediaStatus(
+    timeoutMs: number,
+  ): Promise<CastMediaStatus | UnansweredMediaStatus | null>;
   onMediaStatusUpdated(
     listener: (status: CastMediaStatus | null) => void,
   ): CastSubscription;

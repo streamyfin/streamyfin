@@ -88,6 +88,13 @@ export const RECEIVER_ITEM_LOOKUP_TIMEOUT_MS = 10_000;
 export const PLAY_TARGET_WAIT_MS = 20_000;
 
 /**
+ * How long a send to a TV that just connected waits for its session to start. iOS can tell JS the TV connected before
+ * the module holds the session (two SDK listeners, the target's first), a gap of one main thread turn: past this,
+ * no session is coming and the send says the connection failed.
+ */
+export const CAST_CONNECTED_SESSION_WAIT_MS = 2_000;
+
+/**
  * How long the video a "Change" carries waits for the next TV. Longer than the bound the native side gives a
  * connection (CONNECT_TIMEOUT_MS, 30 s, on both): a TV that fails is then given up there first, and the app goes
  * back to the TV left instead (utils/cast/switchBack).
