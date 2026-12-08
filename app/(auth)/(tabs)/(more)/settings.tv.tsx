@@ -81,6 +81,7 @@ import {
 } from "@/utils/secureCredentials";
 import { coerceStillWatchingPreset } from "@/utils/stillWatching";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
+import { shouldShowMpvVoDriverSetting } from "@/utils/tv/settingsVisibility";
 
 const SEGMENT_SKIP_ROWS: {
   key:
@@ -1369,18 +1370,23 @@ export default function SettingsTV() {
                 }
               />
 
-              <TVSectionHeader title={t("home.settings.vo_driver.title")} />
-              <TVSettingsOptionButton
-                label={t("home.settings.vo_driver.vo_mode")}
-                value={voDriverLabel}
-                onPress={() =>
-                  showOptions({
-                    title: t("home.settings.vo_driver.vo_mode"),
-                    options: voDriverOptions,
-                    onSelect: (value) => updateSettings({ mpvVoDriver: value }),
-                  })
-                }
-              />
+              {shouldShowMpvVoDriverSetting(Platform.OS, isMpv) && (
+                <>
+                  <TVSectionHeader title={t("home.settings.vo_driver.title")} />
+                  <TVSettingsOptionButton
+                    label={t("home.settings.vo_driver.vo_mode")}
+                    value={voDriverLabel}
+                    onPress={() =>
+                      showOptions({
+                        title: t("home.settings.vo_driver.vo_mode"),
+                        options: voDriverOptions,
+                        onSelect: (value) =>
+                          updateSettings({ mpvVoDriver: value }),
+                      })
+                    }
+                  />
+                </>
+              )}
 
               <TVSettingsStepper
                 label={t("home.settings.buffer.buffer_duration")}
