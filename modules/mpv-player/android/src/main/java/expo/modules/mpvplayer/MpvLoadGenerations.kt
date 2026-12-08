@@ -60,8 +60,8 @@ internal class MpvLoadGenerations {
             // A newer load waiting, or begun, means it replaced that file. With
             // an older load still waiting, the start may be that load's file,
             // replaced: not a drop either, so a fast failure right after a load
-            // whose file never started still spins (libmpv 1.0 tells them apart
-            // by nothing).
+            // whose file never started still spins (libmpv 1.1 passes the end
+            // reason to eventEndFile, but MpvEventForwarder does not forward it).
             if (pending.size != 1 || pending.first().second != requested) return@synchronized false
             activateAt(0)
             return@synchronized true
