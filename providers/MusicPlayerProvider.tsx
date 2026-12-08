@@ -975,6 +975,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     ) {
       return;
     }
+    // Paused meanwhile, its pause reached no session: the next Play reports the replay.
+    if (!playEdgeRef.current.isPlaying) {
+      queueEndedRef.current = true;
+      return;
+    }
     const track =
       state.queue.find((item) => item.Id === active?.id) ?? state.currentTrack;
     if (!track) return;

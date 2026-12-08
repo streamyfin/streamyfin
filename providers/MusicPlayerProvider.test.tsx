@@ -4157,6 +4157,45 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL)).toHaveLength(starts + 1);
   });
 
+  // A pause while the replay's start waited for the end reached no session, and the start then said the phone was
+  // playing (review of 4b95829ae). Paused, the replay is reported at the next Play, as after a seek while paused.
+  test("a pause while the replay's start waits for the end reports nothing until the next Play", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    await run((p) => p.togglePlayPause());
+    await act(async () => answerStop());
+    await settle();
+    expect(reports(START_URL)).toHaveLength(starts);
+
+    await run((p) => p.togglePlayPause());
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({
+      ItemId: "t4",
+      IsPaused: false,
+    });
+  });
+
   // The end left the session without a play session id: closing the mini player during the replay sent no stop, and
   // the server listed the phone playing.
   test("closing the player during a replay after the end reports its stop", async () => {
