@@ -1,6 +1,5 @@
 import AVFAudio
 import AVFoundation
-import CoreMedia
 import ExpoModulesCore
 import MediaPlayer
 import UIKit
@@ -348,52 +347,13 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	}
 }
 
-// MARK: - tvOS HDR Display Criteria
+// MARK: - tvOS Display Criteria
 
 #if os(tvOS)
 import AVKit
-import CoreMedia
 
 extension MpvPlayerView {
-	/// Creates a CMFormatDescription with HDR metadata for display criteria
-	private func createHDRFormatDescription(hdrMode: HDRMode) -> CMFormatDescription? {
-		var formatDescription: CMFormatDescription?
-
-		// Build extensions dictionary for HDR color properties
-		var extensions: [String: Any] = [
-			kCMFormatDescriptionExtension_FullRangeVideo as String: true
-		]
-
-		switch hdrMode {
-		case .hdr10, .dolbyVision:
-			// HDR10 and Dolby Vision use BT.2020 primaries with PQ transfer function
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .hlg:
-			// HLG uses BT.2020 primaries with HLG transfer function
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] = kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .sdr:
-			return nil
-		}
-
-		// Create a video format description with HDR extensions
-		// Using HEVC codec type and 4K resolution as typical HDR parameters
-		let status = CMVideoFormatDescriptionCreate(
-			allocator: kCFAllocatorDefault,
-			codecType: kCMVideoCodecType_HEVC,
-			width: 3840,
-			height: 2160,
-			extensions: extensions as CFDictionary,
-			formatDescriptionOut: &formatDescription
-		)
-
-		return status == noErr ? formatDescription : nil
-	}
-
-	/// Sets the preferred display criteria for HDR content on tvOS
+	/// Sets the preferred dynamic range and refresh rate on tvOS
 	func setDisplayCriteria(for hdrMode: HDRMode, fps: Float) {
 		guard #available(tvOS 17.0, *) else {
 			print("🎬 HDR: AVDisplayCriteria requires tvOS 17.0+")
@@ -407,14 +367,9 @@ extension MpvPlayerView {
 
 		let manager = window.avDisplayManager
 
-		if hdrMode == .sdr {
-			print("🎬 HDR: Setting display criteria to SDR (nil)")
+		guard fps > 0, let formatDescription = DisplayFormatDescriptionFactory.createFormatDescription(for: hdrMode) else {
+			print("🎬 HDR: No display criteria for \(hdrMode), fps: \(fps)")
 			manager.preferredDisplayCriteria = nil
-			return
-		}
-
-		guard let formatDescription = createHDRFormatDescription(hdrMode: hdrMode) else {
-			print("🎬 HDR: Failed to create format description for \(hdrMode)")
 			return
 		}
 

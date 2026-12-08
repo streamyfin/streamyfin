@@ -145,6 +145,7 @@ final class MPVLayerRenderer {
     private var skippedReplacedFileUpdates = 0
     /// `Deinterlace on/off` lines already written for this file, read and written on `queue`.
     private var deinterlaceLog = DeinterlaceLog()
+    private var displayCriteriaDetector = DisplayCriteriaDetector()
 
     /// From load() until mpv starts that file, time-pos, duration and the
     /// paused clock still describe the file being replaced. Kept out of the
@@ -389,6 +390,9 @@ final class MPVLayerRenderer {
         // its autoprobe already picks audiounit ahead of avfoundation.
         #if os(tvOS)
         checkError(mpv_set_option_string(handle, "ao", "audiounit"))
+        // Physical Apple TV HDMI latency (~79 ms) causes continuous audiounit
+        // underruns with libmpv's default 0.2 s buffer.
+        checkError(mpv_set_option_string(handle, "audio-buffer", "0.5"))
         #endif
 
         // Subtitle and audio settings
@@ -954,8 +958,12 @@ final class MPVLayerRenderer {
         case MPV_EVENT_VIDEO_RECONFIG:
             applySubtitleLayout()
             logDeinterlaceActive(atReconfig: true)
+            // On tvOS, mpv can first expose color properties here.
+            // See https://github.com/streamyfin/streamyfin/issues/1902
+            detectHDRMode()
         case MPV_EVENT_START_FILE:
             deinterlaceLog.fileStarted()
+            displayCriteriaDetector.reset()
             let entryId = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
             // A load whose reply named no entry falls back to order, so it
             // still becomes current instead of holding every position back.
@@ -1807,39 +1815,18 @@ final class MPVLayerRenderer {
         let gamma = getStringProperty(handle: handle, name: "video-params/gamma")
 
         // Get FPS for display criteria
-        var fps: Double = 24.0
+        var fps: Double = 0
         getProperty(handle: handle, name: "container-fps", format: MPV_FORMAT_DOUBLE, value: &fps)
-        if fps <= 0 { fps = 24.0 }
-
-        Logger.shared.log("HDR Detection - primaries: \(primaries ?? "nil"), gamma: \(gamma ?? "nil"), fps: \(fps)", type: "Info")
-
-        // Determine HDR mode based on color properties
-        // bt.2020 primaries with PQ gamma = HDR10 or Dolby Vision
-        // bt.2020 primaries with HLG gamma = HLG
-        // Otherwise SDR
-        let hdrMode: HDRMode
-
-        if primaries == "bt.2020" || primaries == "bt.2020-ncl" {
-            if gamma == "pq" {
-                // PQ gamma indicates HDR10 or Dolby Vision
-                // We'll use hdr10 as the base, Dolby Vision detection would need codec inspection
-                // For DV Profile 8.1, HDR10 fallback should work
-                hdrMode = .hdr10
-            } else if gamma == "hlg" {
-                hdrMode = .hlg
-            } else {
-                // bt.2020 without HDR gamma - still request HDR mode for wide color
-                hdrMode = .hdr10
-            }
-        } else {
-            hdrMode = .sdr
+        guard let result = displayCriteriaDetector.update(primaries: primaries, gamma: gamma, fps: fps) else {
+            return
         }
 
-        Logger.shared.log("HDR Detection - detected mode: \(hdrMode)", type: "Info")
+        Logger.shared.log("HDR Detection - primaries: \(primaries ?? "nil"), gamma: \(gamma ?? "nil"), fps: \(result.fps)", type: "Info")
+        Logger.shared.log("HDR Detection - detected mode: \(result.mode)", type: "Info")
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.delegate?.renderer(self, didDetectHDRMode: hdrMode, fps: fps)
+            self.delegate?.renderer(self, didDetectHDRMode: result.mode, fps: result.fps)
         }
     }
 
