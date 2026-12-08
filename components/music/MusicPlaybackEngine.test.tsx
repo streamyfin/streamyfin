@@ -173,12 +173,14 @@ describe("MusicPlaybackEngine", () => {
 // next read the hook still held the book's position. The iPhone bench then
 // saw a read come in after music claimed the player, while it still played
 // the book: a later place of the book, as much the track's as the last one.
+// CodeRabbit then: that read can come in with music's track, in one render.
 test.each([
-  ["the hook still holds the book's last read", []],
-  ["the player still plays the book when the hook reads it", [1226.9]],
+  ["the hook still holds the book's last read", [], false],
+  ["the player still plays the book when the hook reads it", [1226.9], false],
+  ["the hook reads the book as music's track comes up", [1226.9], true],
 ])(
   "a track after a book is reported from its own position: %s",
-  async (_case, bookReads: number[]) => {
+  async (_case, bookReads: number[], withTrack: boolean) => {
     const report = jest.fn();
     const progress = jest.fn();
     const at = (position: number) =>
@@ -201,7 +203,7 @@ test.each([
     await screen.rerender(<MusicPlaybackEngine />);
     for (const position of bookReads) {
       at(position);
-      await screen.rerender(<MusicPlaybackEngine />);
+      if (!withTrack) await screen.rerender(<MusicPlaybackEngine />);
     }
     // Music's track comes up before the hook reads it.
     nativeTrack({ id: "m0" });

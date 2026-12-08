@@ -45,10 +45,16 @@ const MusicPlaybackPolling: React.FC = () => {
   // The book's last read: music taking the player back sees that one until
   // the next read, and it is not the track's.
   const bookPositionRef = useRef<number | null>(null);
+  // Music's track at the last read. After a book, a read that comes in with
+  // a new track may have been made before it, in the same render.
+  const musicTrackRef = useRef<string | undefined>(undefined);
+  const trackId = activeTrack?.id;
 
   // Sync progress from TrackPlayer to our state
   useEffect(() => {
-    if (readsBook) {
+    const settled = trackId !== undefined && trackId === musicTrackRef.current;
+    musicTrackRef.current = readsBook ? undefined : trackId;
+    if (readsBook || (bookPositionRef.current !== null && !settled)) {
       bookPositionRef.current = position;
       return;
     }
@@ -56,7 +62,7 @@ const MusicPlaybackPolling: React.FC = () => {
     if (position > 0) {
       setProgress(position);
     }
-  }, [position, readsBook, setProgress]);
+  }, [position, readsBook, trackId, setProgress]);
 
   // Sync duration from TrackPlayer to our state
   useEffect(() => {
