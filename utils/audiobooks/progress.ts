@@ -150,8 +150,13 @@ export const isServerAhead = (
   // A place picked here can sit within the rounding of the one told. A
   // finished book stays so on the server, with its date, while it is listened
   // to again here: only a finish dated after this device's save is another's.
+  // Only a position the server kept shows listening on: a part's start comes
+  // from a date or a played part alone, and the server keeps none of a place
+  // told in a part's first minutes, so its point can fall on a part this
+  // device left.
   if (
     server.finished ||
+    server.partPosition <= 0 ||
     !local.told ||
     local.pendingSyncItemId ||
     local.finished ||

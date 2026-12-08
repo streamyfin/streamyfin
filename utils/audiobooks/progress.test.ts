@@ -208,6 +208,24 @@ describe("the newer of the device and the server", () => {
           told: { partIndex: 0, partPosition: 43 },
         },
       ],
+      // Reported by the iPhone bench of #2532: the first part listened to
+      // its end, a later chapter, then back in the first part by a bookmark.
+      // The server keeps no place five minutes into a part: its point fell
+      // on the later chapter's start, and Play after a restart went there.
+      [
+        "on the start of a part this device left, keeping none of where it went back to",
+        threeParts(
+          { Played: true, LastPlayedDate: "2026-11-02T10:00:00Z" },
+          {},
+          { LastPlayedDate: "2026-11-02T10:10:00Z" },
+        ),
+        {
+          ...saved,
+          partIndex: 0,
+          partPosition: 94,
+          told: { partIndex: 0, partPosition: 94 },
+        },
+      ],
     ])("it is not when the server is %s", (_l, server, local) => {
       expect(ahead(server, local)).toBe(false);
     });
