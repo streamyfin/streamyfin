@@ -6,6 +6,7 @@ import TrackPlayer, {
   useIsPlaying,
   useProgress,
 } from "react-native-track-player";
+import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import {
   audioStorageEvents,
   deleteTrack,
@@ -69,7 +70,7 @@ const MusicPlaybackPolling: React.FC = () => {
     // comes too soon after the last, and the next read offers it again.
     if (
       Math.floor(position) - Math.floor(lastReportedProgressRef.current) >=
-        10 &&
+        PROGRESS_REPORT_INTERVAL / 1000 &&
       reportProgress()
     ) {
       lastReportedProgressRef.current = position;

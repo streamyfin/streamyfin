@@ -68,7 +68,11 @@ jest.mock("@/providers/MusicPlayerProvider", () => ({
 
 beforeEach(() => {
   mockContext.isPlayerReady = false;
-  mockHooks.useProgress.mockClear();
+  mockContext.setIsPlaying = () => undefined;
+  mockContext.reportProgress = () => undefined;
+  // Reset, not cleared: a return value set by one test stays for the next.
+  mockHooks.useProgress.mockReset();
+  mockHooks.useProgress.mockReturnValue({ position: 0, duration: 0 });
   mockHooks.usePlaybackState.mockReset();
   mockHooks.usePlaybackState.mockReturnValue({ state: "none" });
   mockHooks.usePlayWhenReady.mockReset();
