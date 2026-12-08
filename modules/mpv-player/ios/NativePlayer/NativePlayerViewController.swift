@@ -43,6 +43,7 @@ final class NativePlayerViewController: UIViewController {
 	/// so SwiftUI focus owns the remote (a recognizer that fires on .select
 	/// would otherwise eat the press before the focused Button gets it).
 	private var remoteRecognizers: [UIGestureRecognizer] = []
+	private var pendingDisplayCriteria: (mode: HDRMode, fps: Float)?
 	#endif
 
 	init(engine: ChromeEngine, viewModel: PlayerViewModel, lockLandscape: Bool) {
@@ -369,6 +370,9 @@ final class NativePlayerViewController: UIViewController {
 		// view joined a window — no focus system existed and the kick was
 		// dropped. Re-assert now that focus updates can resolve.
 		focusCoordinator.refresh()
+		if let pending = pendingDisplayCriteria {
+			applyDisplayCriteria(for: pending.mode, fps: pending.fps)
+		}
 		#endif
 	}
 
@@ -791,19 +795,23 @@ final class NativePlayerViewController: UIViewController {
 	// MARK: tvOS Display Criteria
 
 	private func applyDisplayCriteria(for hdrMode: HDRMode, fps: Float) {
+		pendingDisplayCriteria = (hdrMode, fps)
 		guard #available(tvOS 17.0, *), let window = view.window else { return }
 		let manager = window.avDisplayManager
 		guard fps > 0, let formatDescription = DisplayFormatDescriptionFactory.createFormatDescription(for: hdrMode) else {
 			manager.preferredDisplayCriteria = nil
+			pendingDisplayCriteria = nil
 			return
 		}
 		manager.preferredDisplayCriteria = AVDisplayCriteria(
 			refreshRate: fps,
 			formatDescription: formatDescription
 		)
+		pendingDisplayCriteria = nil
 	}
 
 	private func resetDisplayCriteria() {
+		pendingDisplayCriteria = nil
 		guard #available(tvOS 17.0, *), let window = view.window else { return }
 		window.avDisplayManager.preferredDisplayCriteria = nil
 	}

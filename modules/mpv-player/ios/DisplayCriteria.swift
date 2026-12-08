@@ -6,7 +6,11 @@ struct DisplayCriteriaDetector {
 
     static func classifyHDRMode(primaries: String?, gamma: String?) -> HDRMode {
         guard primaries == "bt.2020" || primaries == "bt.2020-ncl" else { return .sdr }
-        return gamma == "hlg" ? .hlg : .hdr10
+        switch gamma {
+        case "pq": return .hdr10
+        case "hlg": return .hlg
+        default: return .sdr
+        }
     }
 
     mutating func reset() {

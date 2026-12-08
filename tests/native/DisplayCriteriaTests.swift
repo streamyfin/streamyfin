@@ -17,7 +17,8 @@ enum DisplayCriteriaTests {
             ("bt.709", "bt.1886", .sdr),
             ("bt.2020", "pq", .hdr10),
             ("bt.2020-ncl", "hlg", .hlg),
-            ("bt.2020", nil, .hdr10),
+            ("bt.2020", "bt.1886", .sdr),
+            ("bt.2020", nil, .sdr),
         ]
         for (primaries, gamma, mode) in cases {
             precondition(

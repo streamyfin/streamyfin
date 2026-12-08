@@ -21,6 +21,9 @@ class MpvPlayerView: ExpoView {
 	let onError = EventDispatcher()
 	let onTracksReady = EventDispatcher()
 	let onPictureInPictureChange = EventDispatcher()
+	#if os(tvOS)
+	private var pendingDisplayCriteria: (mode: HDRMode, fps: Float)?
+	#endif
 
 	required init(appContext: AppContext? = nil) {
 		super.init(appContext: appContext)
@@ -76,6 +79,11 @@ class MpvPlayerView: ExpoView {
 	override func didMoveToWindow() {
 		super.didMoveToWindow()
 		engine.setPictureInPictureHostVisible(window != nil)
+		#if os(tvOS)
+		if window != nil, let pending = pendingDisplayCriteria {
+			setDisplayCriteria(for: pending.mode, fps: pending.fps)
+		}
+		#endif
 	}
 
 	// MARK: - Now Playing Info
@@ -355,6 +363,7 @@ import AVKit
 extension MpvPlayerView {
 	/// Sets the preferred dynamic range and refresh rate on tvOS
 	func setDisplayCriteria(for hdrMode: HDRMode, fps: Float) {
+		pendingDisplayCriteria = (hdrMode, fps)
 		guard #available(tvOS 17.0, *) else {
 			print("🎬 HDR: AVDisplayCriteria requires tvOS 17.0+")
 			return
@@ -370,6 +379,7 @@ extension MpvPlayerView {
 		guard fps > 0, let formatDescription = DisplayFormatDescriptionFactory.createFormatDescription(for: hdrMode) else {
 			print("🎬 HDR: No display criteria for \(hdrMode), fps: \(fps)")
 			manager.preferredDisplayCriteria = nil
+			pendingDisplayCriteria = nil
 			return
 		}
 
@@ -378,10 +388,12 @@ extension MpvPlayerView {
 			refreshRate: fps,
 			formatDescription: formatDescription
 		)
+		pendingDisplayCriteria = nil
 	}
 
 	/// Resets display criteria when playback ends
 	func resetDisplayCriteria() {
+		pendingDisplayCriteria = nil
 		guard #available(tvOS 17.0, *) else { return }
 		guard let window = self.window else { return }
 		print("🎬 HDR: Resetting display criteria")
