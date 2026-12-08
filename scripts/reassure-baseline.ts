@@ -22,10 +22,38 @@
  * Usage: bun scripts/reassure-baseline.ts [baseRef]
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
-/** What gets copied onto the base: the scenarios and the doubles they share. */
+const DEPENDENCY_INPUTS = [
+  "package.json",
+  "bun.lock",
+  ":(glob)patches/**/*.patch",
+] as const;
+
+/**
+ * What gets copied onto the base: the scenarios, the doubles they share, and
+ * the performance Jest configuration that wires them together.
+ */
 export const isScenarioFile = (file: string) =>
-  /\.perf-test\.[jt]sx?$/.test(file) || file.startsWith("test-utils/");
+  /\.perf-test\.[jt]sx?$/.test(file) ||
+  file.startsWith("test-utils/") ||
+  file === "jest.perf.config.js";
+
+/**
+ * Whether dependency manifests or patch files differ between `baseRef` and
+ * `head`. Compares the two commits directly (`baseRef..head`) because the
+ * working tree switches straight between them.
+ */
+export const hasDependencyChanges = (
+  baseRef: string,
+  head: string,
+  cwd?: string,
+) =>
+  execFileSync(
+    "git",
+    ["diff", "--name-only", baseRef, head, "--", ...DEPENDENCY_INPUTS],
+    { cwd, encoding: "utf8" },
+  ).trim() !== "";
 
 /** Where a branch name may live, nearest to the PR's real target first. */
 export const baseRefCandidates = (name: string, remotes: string[]) => [
@@ -156,14 +184,21 @@ const run = (command: string, args: string[]) => {
   return status === 0;
 };
 
+const hasPerfDependencies = () =>
+  existsSync("node_modules/.bin/reassure") &&
+  existsSync("node_modules/.bin/jest");
+
 const measureBase = (baseRef: string) => {
   if (hasTrackedChanges()) {
     throw new Error("Commit or stash your changes before measuring the base.");
   }
+  const base = git("rev-parse", "--verify", `${baseRef}^{commit}`);
   const origin = currentCheckout();
   const head = git("rev-parse", "HEAD");
-  const { copy, remove } = changedScenarioFiles(baseRef, head);
+  const { copy, remove } = changedScenarioFiles(base, head);
   const fromBranch = copy.length + remove.length > 0;
+  const dependenciesChanged = hasDependencyChanges(base, head);
+  let baseInstallSucceeded = false;
   const restoreBase = () => {
     git("reset", "--hard");
     if (copy.length > 0) git("clean", "-fdq", "--", ...copy);
@@ -173,11 +208,12 @@ const measureBase = (baseRef: string) => {
   process.on("SIGINT", ignoreInterrupt);
 
   try {
-    git("switch", "--detach", baseRef);
-    // Not guarded: a base that cannot install cannot be measured.
+    git("switch", "--detach", base);
+    // A local install may be left over from a different commit.
     if (!run("bun", ["install", "--frozen-lockfile"])) {
       throw new Error(`bun install failed on ${baseRef}`);
     }
+    baseInstallSucceeded = true;
     if (fromBranch) {
       if (copy.length > 0) git("checkout", head, "--", ...copy);
       if (remove.length > 0) {
@@ -209,10 +245,18 @@ const measureBase = (baseRef: string) => {
       ...(origin === head ? [head] : []),
     );
     // Not thrown: that would hide the error this `finally` is cleaning up after.
-    // The PR is measured next without a reinstall, so a failure must be seen.
-    if (!run("bun", ["install", "--frozen-lockfile"])) {
-      console.error("::error::bun install failed while restoring this branch.");
-      process.exitCode = 1;
+    // Reuse only a verified base install with the same dependency inputs.
+    if (
+      !baseInstallSucceeded ||
+      dependenciesChanged ||
+      !hasPerfDependencies()
+    ) {
+      if (!run("bun", ["install", "--frozen-lockfile"])) {
+        console.error(
+          "::error::bun install failed while restoring this branch.",
+        );
+        process.exitCode = 1;
+      }
     }
   }
 };

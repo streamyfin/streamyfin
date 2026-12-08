@@ -87,7 +87,7 @@ class OkHttpDownloadManager {
           val outputStream = partFile.outputStream()
           val buffer = ByteArray(8192)
           var bytesWritten = 0L
-          var lastProgressUpdate = System.currentTimeMillis()
+          var lastProgressUpdate = 0L
 
           inputStream.use { input ->
             outputStream.use { output ->

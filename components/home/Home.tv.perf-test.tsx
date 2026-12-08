@@ -2,25 +2,35 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
+import { resetHomeInitialFocus } from "@/components/home/useHomeInitialFocus";
 import { TV_BACKDROP_DEBOUNCE_MS } from "@/constants/TVSizes";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { Home } from "./Home.tv";
 
 type HomeSettings = Record<string, unknown>;
 
-let mockSettings: HomeSettings = {};
+const mockNoop = () => {};
+let mockSettingsResult:
+  | {
+      settings: HomeSettings;
+      updateSettings: () => void;
+      pluginSettings: undefined;
+    }
+  | undefined;
 
 jest.mock("@/utils/atoms/settings", () => {
   const actual = jest.requireActual("@/utils/atoms/settings");
+  const defaultResult = {
+    settings: { ...actual.defaultValues },
+    updateSettings: () => {},
+    pluginSettings: undefined,
+  };
   return {
     ...actual,
-    useSettings: () => ({
-      settings: { ...actual.defaultValues, ...mockSettings },
-      updateSettings: () => {},
-      pluginSettings: undefined,
-    }),
+    useSettings: () => mockSettingsResult ?? defaultResult,
   };
 });
 jest.mock("@/providers/JellyfinProvider", () => ({
@@ -31,10 +41,6 @@ jest.mock(
   "@/hooks/useNetworkStatus",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
 );
-jest.mock("@/components/common/TouchableItemRouter", () => ({
-  getItemNavigation: () => "/items/page",
-}));
-jest.mock("@/hooks/useAppRouter", () => () => ({ push: () => {} }));
 jest.mock(
   "@/hooks/useTVItemActionModal",
   () =>
@@ -56,14 +62,8 @@ jest.mock("@/hooks/useRemapHiddenLibraries", () => ({
 jest.mock("@/utils/tvDiscovery/sync", () => ({
   updateTVDiscovery: () => {},
 }));
-// Decoding happens in native code, which this measurement cannot see; the
-// element stays so its renders are counted, named after the URL it loads so a
-// hero card, which draws no text, can be found by its artwork.
-jest.mock(
-  "@/components/common/ServerImage",
-  () => jest.requireActual("@/test-utils/serverImage").serverImageModule,
-);
 
+const { defaultValues } = jest.requireActual("@/utils/atoms/settings");
 const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
 
 const ROW_LENGTH = 10;
@@ -74,7 +74,11 @@ const items = (prefix: string, type: "Movie" | "Episode"): BaseItemDto[] =>
     Name: `${prefix} ${index}`,
     Type: type,
     SeriesName: type === "Episode" ? `${prefix} series ${index}` : undefined,
-    ImageTags: { Primary: `tag-${prefix}-${index}` },
+    // Web: 3 (a wide card of a movie falls to its Backdrop without a Thumb)
+    ImageTags: {
+      Primary: `tag-${prefix}-${index}`,
+      Thumb: `tag-own-thumb-${prefix}-${index}`,
+    },
     BackdropImageTags: [`backdrop-${prefix}-${index}`],
     UserData: { Key: "", PlayedPercentage: 40 },
   }));
@@ -105,7 +109,7 @@ const stubServer = () => {
     .reply(200, { Items: items("Suggested", "Movie") });
 };
 
-type Card = ReturnType<typeof screen.getByTestId>;
+type Card = ReturnType<typeof screen.container.queryAll>[number];
 
 /**
  * Moves focus onto each card in turn, as the remote would: the card it leaves
@@ -125,16 +129,46 @@ const focusAlong = async (cards: (() => Card)[]) => {
   }
 };
 
+const matchesImageUri = (source: unknown, pattern: RegExp): boolean => {
+  if (Array.isArray(source)) {
+    return source.some((entry) => matchesImageUri(entry, pattern));
+  }
+  if (source && typeof source === "object" && "uri" in source) {
+    const uri = (source as { uri?: unknown }).uri;
+    return typeof uri === "string" && pattern.test(uri);
+  }
+  return false;
+};
+
 /** A card's artwork, by the id of its item; the backdrop is left out. */
-const artwork = (itemId: string) => () =>
-  screen.getByTestId(new RegExp(`/Items/${itemId}/Images/(?!Backdrop)`));
+const artwork = (itemId: string) => () => {
+  const pattern = new RegExp(`/Items/${itemId}/Images/(?!Backdrop)`);
+  const matches = screen.container.queryAll((node) =>
+    matchesImageUri(node.props.source, pattern),
+  );
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected 1 artwork image for ${itemId}, found ${matches.length}`,
+    );
+  }
+  return matches[0];
+};
 
 /** The first `count` cards of a row, or of the hero. */
 const along = (prefix: string, count: number) =>
   Array.from({ length: count }, (_, index) => artwork(`${prefix}-${index}`));
 
 const withSettings = (overrides: Partial<HomeSettings>) => {
-  mockSettings = overrides;
+  mockSettingsResult = {
+    settings: { ...defaultValues, ...overrides },
+    updateSettings: mockNoop,
+    pluginSettings: undefined,
+  };
+};
+
+const resetRun = () => {
+  resetHomeInitialFocus();
+  resetPerfRunState();
 };
 
 beforeEach(() => {
@@ -144,9 +178,11 @@ beforeEach(() => {
 describe("TV Home", () => {
   test("focus moves across the hero, then along two rows", async () => {
     withSettings({ showHeroCarousel: true });
+    const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<Home />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetRun,
       scenario: async () => {
         await screen.findAllByText("LatestMovie 0");
         await focusAlong([
@@ -160,9 +196,11 @@ describe("TV Home", () => {
 
   test("focus moves along two rows with the hero hidden and the backdrop on", async () => {
     withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
+    const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<Home />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetRun,
       scenario: async () => {
         await screen.findAllByText("Resume 0");
         await focusAlong([...along("Resume", 4), ...along("LatestMovie", 4)]);
@@ -172,9 +210,11 @@ describe("TV Home", () => {
 
   test("focus moves along two rows with the hero hidden and the backdrop off", async () => {
     withSettings({ showHeroCarousel: false, showHomeBackdrop: false });
+    const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<Home />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetRun,
       scenario: async () => {
         await screen.findAllByText("Resume 0");
         await focusAlong([...along("Resume", 4), ...along("LatestMovie", 4)]);
@@ -184,9 +224,11 @@ describe("TV Home", () => {
 
   test("sits idle for five polling intervals", async () => {
     withSettings({ showHeroCarousel: true });
+    const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<Home />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetRun,
       scenario: async () => {
         await screen.findAllByText("LatestMovie 0");
         for (let minute = 0; minute < 5; minute++) {

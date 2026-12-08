@@ -1,11 +1,12 @@
 import "@/augmentations/number";
 import { act, screen } from "@testing-library/react-native";
-import { atom, createStore, Provider as JotaiProvider } from "jotai";
-import { type ReactNode, useState } from "react";
+import { atom } from "jotai";
 import { measureRenders } from "reassure";
 import DownloadsPage from "@/app/(auth)/(tabs)/(home)/downloads/index";
 import type { DownloadedItem } from "@/providers/Downloads/types";
 import { makeItems } from "@/test-utils/baseItems";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 // The downloads live in native storage; the page reads them from the hook.
 const mockDownloaded = atom<DownloadedItem[]>([]);
@@ -49,27 +50,20 @@ const episodes = Array.from({ length: SERIES }, (_, series) =>
   ),
 ).flat();
 
-let activeStore: ReturnType<typeof createStore>;
-
-const Wrapper = ({ children }: { children: ReactNode }) => {
-  const [store] = useState(() => {
-    const s = createStore();
-    s.set(mockDownloaded, [...movies, ...episodes]);
-    activeStore = s;
-    return s;
-  });
-  return <JotaiProvider store={store}>{children}</JotaiProvider>;
-};
-
 describe("Downloads Performance", () => {
   test("the downloads page renders its library, then one download is deleted", async () => {
+    const { Wrapper, getStore } = createPerfWrapper((store) => {
+      store.set(mockDownloaded, [...movies, ...episodes]);
+    });
+
     await measureRenders(<DownloadsPage />, {
       wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         await screen.findAllByText("Movie 0");
         for (let remaining = movies.length - 1; remaining > 20; remaining--) {
           await act(async () => {
-            activeStore.set(mockDownloaded, [
+            getStore().set(mockDownloaded, [
               ...movies.slice(0, remaining),
               ...episodes,
             ]);

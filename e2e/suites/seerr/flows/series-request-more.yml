@@ -1,0 +1,121 @@
+# A series without a TMDB match must not offer a Seerr request.
+appId: com.fredrikburmester.streamyfin
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: allow
+- extendedWaitUntil:
+    visible:
+      id: login-server-url
+    timeout: 60000
+- tapOn:
+    id: login-server-url
+- waitForAnimationToEnd:
+    timeout: 1500
+- inputText: ${SERVER_URL}
+- tapOn:
+    id: login-connect
+- extendedWaitUntil:
+    visible: Username
+    timeout: 30000
+- tapOn: Username
+- inputText: ${USERNAME}
+- tapOn: Password
+- inputText: ${PASSWORD}
+- hideKeyboard:
+    optional: true
+- tapOn:
+    text: Log in
+    optional: true
+- extendedWaitUntil:
+    visible: Not Now
+    timeout: 10000
+    optional: true
+- tapOn:
+    text: Not Now
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: intro-done
+    timeout: 20000
+    optional: true
+- tapOn:
+    id: intro-done
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: more-tab
+    timeout: 60000
+- tapOn:
+    id: more-tab
+- tapOn: ".*Settings.*"
+- scrollUntilVisible:
+    element:
+      text: ".*Plugins.*"
+    direction: DOWN
+- tapOn: ".*Plugins.*"
+- tapOn: ".*Seerr.*"
+- tapOn: Seerr URL
+- inputText: ${SEERR_URL}
+- hideKeyboard:
+    optional: true
+- tapOn: Login
+- extendedWaitUntil:
+    visible: "Enter password for Jellyfin user.*|.*Reset Seerr config.*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Enter password for Jellyfin user.*"
+    commands:
+      - tapOn: "Enter password for Jellyfin user.*"
+      - inputText: ${PASSWORD}
+      - hideKeyboard:
+          optional: true
+      - tapOn: "Login|Connect"
+- extendedWaitUntil:
+    visible: ".*Reset Seerr config.*"
+    timeout: 30000
+- tapOn: Library
+- tapOn: "Shows, .*"
+- tapOn: ".*\\bShow"
+- extendedWaitUntil:
+    visible: ".*Pilot.*"
+    timeout: 30000
+- assertNotVisible: Request more
+- tapOn:
+    id: BackButton
+- tapOn: "Annie Oakley, .*"
+- extendedWaitUntil:
+    visible: Request more
+    timeout: 30000
+- tapOn: Request more
+- extendedWaitUntil:
+    visible: "Season 1, .*"
+    timeout: 30000
+- assertVisible: "Season 2, .*"
+- assertVisible: "Season 3, .*"
+- swipe:
+    direction: DOWN
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: Bottom sheet handle
+- assertVisible: Annie Oakley
+- assertVisible: "[0-9]+%"
+- assertVisible: "Annie Oakley was an American Western television series.*"
+- scrollUntilVisible:
+    element:
+      text: "Gail Davis, .*"
+    direction: DOWN
+- tapOn: "Gail Davis, .*"
+- extendedWaitUntil:
+    visible: "Born October 5, 1925.*"
+    timeout: 30000
+- tapOn:
+    id: BackButton
+- extendedWaitUntil:
+    visible: Cast
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: Bottom sheet handle

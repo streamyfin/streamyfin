@@ -5,7 +5,8 @@ import { Home } from "@/components/home/Home";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
@@ -70,8 +71,11 @@ describe("Home Mobile Performance", () => {
   });
 
   test("Home mounts and loads its rows", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<Home />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         await screen.findAllByText("Resume 0");
         await act(async () => {

@@ -1,8 +1,8 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { Provider as JotaiProvider } from "jotai";
-import type { ReactNode } from "react";
 import { measureRenders } from "reassure";
 import { makeItems } from "@/test-utils/baseItems";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 stubReactNative({ isTV: true });
@@ -11,14 +11,13 @@ const { TVHeroCarousel } = require("./TVHeroCarousel");
 
 const items = makeItems(10, "Movie");
 
-const Wrapper = ({ children }: { children: ReactNode }) => (
-  <JotaiProvider>{children}</JotaiProvider>
-);
-
 describe("TVHeroCarousel Performance", () => {
   test("focus moving across hero items updates active item and crossfades layers", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<TVHeroCarousel items={items} />, {
       wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         // Wait for first item to mount
         await screen.findByText("Movie 0");

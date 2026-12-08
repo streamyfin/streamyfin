@@ -404,10 +404,13 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
     originalAudioLabel,
   ]);
 
+  const value = useMemo<VideoContextProps>(
+    () => ({ subtitleTracks, audioTracks }),
+    [subtitleTracks, audioTracks],
+  );
+
   return (
-    <VideoContext.Provider value={{ subtitleTracks, audioTracks }}>
-      {children}
-    </VideoContext.Provider>
+    <VideoContext.Provider value={value}>{children}</VideoContext.Provider>
   );
 };
 

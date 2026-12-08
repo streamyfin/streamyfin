@@ -9,6 +9,8 @@ import {
   useMusicPlayer,
 } from "@/providers/MusicPlayerProvider";
 import { makeItems } from "@/test-utils/baseItems";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { storage } from "@/utils/mmkv";
 
 jest.mock(
@@ -24,44 +26,22 @@ jest.mock(
   "@/providers/NetworkStatusProvider",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
 );
-
 jest.mock(
   "@/hooks/useNetworkStatus",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
 );
-
-jest.mock("@/providers/AudioStorage", () => ({
-  initAudioStorage: async () => undefined,
-  setMaxCacheSizeMB: () => undefined,
-  getLocalPath: () => null,
-  isDownloading: () => false,
-  downloadTrack: async () => undefined,
-  isPermanentDownloading: () => false,
-  isPermanentlyDownloaded: () => false,
-  isCached: () => false,
-  audioStorageEvents: {
-    on: () => {},
-    off: () => {},
-    addListener: () => ({ remove: () => {} }),
-    removeListener: () => {},
-  },
-}));
-
-jest.mock("@/providers/WebSocketProvider", () => ({
-  useWebSocketContext: () => ({
-    subscribe: () => () => {},
-  }),
-}));
-
-jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
-  getAudioStreamUrl: async () => ({
-    url: "https://jellyfin.example.com/Audio/stream",
-    sessionId: null,
-    mediaSource: null,
-    isTranscoding: false,
-  }),
-}));
-
+jest.mock(
+  "@/providers/AudioStorage",
+  () => jest.requireActual("@/test-utils/music").audioStorageModule,
+);
+jest.mock(
+  "@/providers/WebSocketProvider",
+  () => jest.requireActual("@/test-utils/music").webSocketContextModule,
+);
+jest.mock(
+  "@/utils/jellyfin/audio/getAudioStreamUrl",
+  () => jest.requireActual("@/test-utils/music").audioStreamUrlModule,
+);
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );
@@ -104,6 +84,7 @@ const PlayerTree = () => {
 };
 
 const seedStorage = () => {
+  resetPerfRunState();
   storage.set("music_player_queue_owner", ":user-1");
   storage.set("music_player_queue", JSON.stringify(sampleTracks));
   storage.set("music_player_queue_index", "0");
@@ -111,12 +92,11 @@ const seedStorage = () => {
 };
 
 describe("MusicPlayer Performance", () => {
-  beforeEach(() => {
-    seedStorage();
-  });
-
   test("playback progress updates re-render music track rows", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<PlayerTree />, {
+      wrapper: Wrapper,
       beforeEach: seedStorage,
       scenario: async () => {
         await screen.findAllByText("Track 0");

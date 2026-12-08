@@ -2,6 +2,7 @@ import { act, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { measureRenders } from "reassure";
 import { Controls } from "@/components/video-player/controls/Controls";
+import { resetPerfRunState } from "@/test-utils/perfRun";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
 
@@ -106,6 +107,7 @@ let isSeeking = makeSharedValue(false);
 let cacheProgress = makeSharedValue(0);
 
 const resetSharedValues = () => {
+  resetPerfRunState();
   progress = makeSharedValue(0);
   isSeeking = makeSharedValue(false);
   cacheProgress = makeSharedValue(0);

@@ -15,6 +15,15 @@ export const router = {
   canGoBack: () => false,
 };
 
+// Stable across renders, as the real navigator object is: a hook that puts
+// `useNavigation()` in a callback's deps would loop on a fresh one each time.
+const navigation = {
+  setOptions: () => {},
+  addListener: () => () => {},
+  getState: () => ({ routes: [] }),
+  reset: () => {},
+};
+
 /**
  * An `expo-router` module double for perf scenarios: a screen rendered on its
  * own, with no navigator above it. A spec that needs route params spreads it
@@ -23,12 +32,7 @@ export const router = {
 export const expoRouterModule = {
   useRouter: () => router,
   useSegments: () => ["(auth)", "(tabs)"],
-  useNavigation: () => ({
-    setOptions: () => {},
-    addListener: () => () => {},
-    getState: () => ({ routes: [] }),
-    reset: () => {},
-  }),
+  useNavigation: () => navigation,
   useLocalSearchParams: () => ({}),
   useGlobalSearchParams: () => ({}),
   useFocusEffect: (callback: () => undefined | (() => void)) => {

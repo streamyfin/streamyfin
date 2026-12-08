@@ -9,7 +9,10 @@ It only sees React work, not native code, so image decoding, the frame rate and 
 ```bash
 bun run perf:baseline   # measure a baseline
 bun run perf            # measure the current code, and compare it to the baseline
+bun run perf:stability  # measure the current code against itself, to check run-to-run noise
 ```
+
+`perf:stability` compares a run against itself instead of a baseline, so everything it reports is measurement noise — the same check the `check_stability` input of `perf.yml` runs in CI. A scenario that reports a significant change there is too noisy to trust; repeat its work more times per run before believing its numbers.
 
 To compare your branch against the branch its PR targets, commit your changes and run:
 
@@ -25,11 +28,13 @@ The baseline is measured with the scenario files and `test-utils/` doubles your 
 
 The comparison is written to `.reassure/output.md`. The `.reassure/` folder is gitignored.
 
-CI does the same on every PR that touches code the scenarios can reach (the `paths` filter in `perf.yml`), measuring the PR's own base branch as the baseline, so a PR stacked on another one is compared against that one rather than `develop`. It posts the result as a comment on the PR (`perf.yml`, `perf-comment.yml`). The comment is a report, not a gate: a regression won't fail the build. The comment is not Reassure's own report: `scripts/reassure-report.ts` rebuilds it from `.reassure/output.json`, because Reassure puts a 🔴 on any 5% change however small in milliseconds, and on every render issue. In the comment a 🔴 means a duration regression of at least 1 ms and 10%, or a render count that went up. Render issues and smaller changes are left out; the full Reassure report is in the job summary and in `.reassure/output.md` locally. If your PR shows one, look into it, and either fix it or explain in the PR why it's expected.
+CI does the same on every PR that touches code the scenarios can reach (the `paths` filter in `perf.yml`), measuring the PR's own base branch as the baseline, so a PR stacked on another one is compared against that one rather than `develop`. It posts the result as a sticky comment on the PR (`perf.yml`, `perf-comment.yml`, `marocchino/sticky-pull-request-comment`), so reruns update the same comment instead of stacking new ones. The comment is a report, not a gate: a regression won't fail the build. The comment is not Reassure's own report: `scripts/reassure-report.ts` rebuilds it from `.reassure/output.json`, because Reassure puts a 🔴 on any 5% change however small in milliseconds, and on every render issue.
+
+Its title is a combined verdict: `🔴 N regressions`, `✅ No regressions`, plus `🟢 N improvements` when your branch got faster. In the comment a 🔴 means a duration regression of at least 1 ms and 10%, or of at least 8 ms and 5%, or a render count that went up — and improvements of the same size are listed too, not hidden. Duration changes that miss those floors but still moved at least 1 ms in a significant scenario, or at least 10 ms in an unconfirmed one, are folded into an `Other notable changes` details block. An `⚠️` next to a scenario means its run-to-run duration spread exceeded 15% of its mean, so its number is the least reliable in the report; a final line counts the compared scenarios and those within noise. Render issues and smaller changes are left out; the full Reassure report is in the job summary and in `.reassure/output.md` locally. A failed performance run updates the same sticky comment with a failure note instead of leaving the previous result in place. If your PR shows a regression, look into it, and either fix it or explain in the PR why it's expected.
 
 ## Where the files go
 
-- Performance test scenario files are named `*.perf-test.tsx` and are colocated with the code they measure.
+- Performance test scenario files are named `*.perf-test.tsx` (or `.perf-test.ts` when there is no JSX) and are colocated with the code they measure.
 - Name a scenario `.perf-test.tsx`, never `.perf.test.tsx`. Jest's default match skips `.perf-test.tsx`, so `bun run test:unit` never runs them. It would pick up `.perf.test.tsx` and run it as a unit test without the perf setup.
 - A screen under `app/` can't have its scenario next to it, because Expo Router turns every file there into a route. Put it next to the logic the screen uses instead, the same as unit tests (see [testing.md](testing.md)).
 - Both perf scripts run Jest with `jest.perf.config.js`. It keeps the unit config's preset and transforms, maps none of its package doubles, and runs `test-utils/perfSetup.ts` in place of the unit setup file, so the scenarios measure the real modules.
@@ -38,6 +43,7 @@ CI does the same on every PR that touches code the scenarios can reach (the `pat
 
 `test-utils/perfSetup.ts` runs before every scenario, so you don't have to set these up yourself:
 
+- The run counts: `configure({ runs: 8, warmupRuns: 2 })`, so every scenario gets two warmup iterations and eight measured ones.
 - The app's real i18n, so translated strings cost what they cost in the app.
 - Fake timers, with `performance` left real. React reads its render durations from `performance.now`, so faking it would make every duration zero.
 - Stubs for native modules and libraries that don't run in Jest: FlashList's measurements, MMKV, Reanimated, safe area insets, the bottom sheet, notifications, toasts and the app's own native modules (`@/modules`).
@@ -78,10 +84,13 @@ test("toggling a setting re-renders the appearance page", async () => {
 - Use `pullToRefresh()` from the same file to pull a list down. Jest has no touches, so nothing else triggers its `onRefresh`.
 - `fireEvent` is async. Always `await` it, or React warns about overlapping `act()` calls.
 - Give each run a fresh `QueryClient` so every run starts from the same cold cache. `QueryWrapper` and `usePerfQueryClient` in `test-utils/queryWrapper.tsx` do that. If a scenario also needs Jotai, use `JotaiQueryWrapper` from the same file.
-- A scenario that sets atoms needs a fresh Jotai store on every mount too. `beforeEach` runs once per test, not once per run, so atoms set on the default store keep the last run's values into the next one. Create the store in the wrapper's `useState`, set its starting values there, and set atoms through that store, as `components/downloads/ActiveDownloads.perf-test.tsx` does.
+- A scenario that sets atoms needs a fresh Jotai store on every mount too. `beforeEach` runs once per test, not once per run, so atoms set on the default store keep the last run's values into the next one. `createPerfWrapper((store) => store.set(atom, value))` from `test-utils/queryWrapper.tsx` creates a seeded store and client per mount, and its `getStore()` hands the scenario the mounted store for mid-run mutations.
+- Anything else that lives outside React — the MMKV cache, the axios mock's request history, pending fake timers, stale heap — needs resetting per run too. Pass `resetPerfRunState` from `test-utils/perfRun.ts` as the per-run `beforeEach`, or call it first inside your own.
+- For non-React work, `measureFunction` (sync) and `measureAsyncFunction` (async) measure a plain function instead of a render — `utils/playbackSetup.perf-test.ts` and `utils/syncplay/controller.perf-test.ts` are the examples to copy. Unlike `measureRenders` they do not collect garbage between runs, so always pass a `beforeEach` that calls `globalThis.gc?.()` (`resetPerfRunState` already does). Feed them promises that settle on microtasks — an in-memory adapter or a mocked axios call — never real timers or network.
 - Fire events where the user would: on the pressable itself, not on a label drawn next to it.
-- Reassure runs each scenario 11 times (1 warmup and 10 measured), so `jest.perf.config.js` raises the Jest timeout to 60 seconds.
-- Below a few milliseconds, timer noise looks like a real change. Repeat the work inside one scenario until it takes longer than that.
+- Fire scroll events on the rendered native scroll host (for example, `RCTScrollView`), not on a child label or card. React Native scroll events do not bubble; React Native Testing Library currently warns when it falls back to an ancestor. When changing a scroll scenario, run it through Reassure and check that the scenario passes without that warning.
+- Reassure runs each scenario 10 times (2 warmup and 8 measured, configured in `perfSetup`), so `jest.perf.config.js` raises the Jest timeout to 60 seconds.
+- Below a few milliseconds, timer noise looks like a real change. Repeat the work inside one run until a run takes longer than that — the existing benchmarks aim for roughly 10–25 ms per run.
 
 ## What the numbers mean
 
@@ -93,7 +102,7 @@ Each time React updates the screen, it does a "commit". Reassure reports three n
 - **Duration** is how long React spent rendering, in milliseconds, across all of those commits.
   - If your change makes fewer components render, the duration goes down, even when the count stays the same.
   - The duration is a little different every time you run the test, usually by a few percent. A change that small is not a real change.
-- **Stability** shows how much the duration changed between the 10 runs. A lower number is better. A high number means the result is less reliable.
+- **Stability** shows how much the duration changed between the 8 runs. A lower number is better. A high number means the result is less reliable.
 
 ## Reading the report
 

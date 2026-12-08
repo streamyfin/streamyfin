@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -98,13 +99,10 @@ export const GlobalModalProvider: React.FC<GlobalModalProviderProps> = ({
     return () => subscription.remove();
   }, [isVisible, hideModal]);
 
-  const value = {
-    showModal,
-    hideModal,
-    isVisible,
-    modalState,
-    modalRef,
-  };
+  const value = useMemo(
+    () => ({ showModal, hideModal, isVisible, modalState, modalRef }),
+    [showModal, hideModal, isVisible, modalState],
+  );
 
   return (
     <GlobalModalContext.Provider value={value}>

@@ -1,5 +1,8 @@
 import { Platform } from "react-native";
 
+/** The poster width on the phone Seerr detail page (w-28), in layout points. */
+export const SEERR_DETAIL_POSTER_WIDTH = 112;
+
 /** MMKV: the signed-in Seerr user. */
 export const SEERR_USER_STORAGE_KEY = "SEERR_USER";
 

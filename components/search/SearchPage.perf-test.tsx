@@ -5,7 +5,8 @@ import SearchPage from "@/app/(auth)/(tabs)/(search)/index";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 // The header search bar is native: the screen hands its options to the
 // navigation, and typing calls the `onChangeText` it put there.
@@ -32,9 +33,12 @@ jest.mock(
   "@/providers/DownloadProvider",
   () => jest.requireActual("@/test-utils/appProviders").downloadModule,
 );
-jest.mock("@/hooks/useTVItemActionModal", () => ({
-  useTVItemActionModal: () => ({ showItemActions: () => {} }),
-}));
+jest.mock(
+  "@/hooks/useTVItemActionModal",
+  () =>
+    jest.requireActual("@/test-utils/tvItemActionModal")
+      .tvItemActionModalModule,
+);
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "10.9.0",
 }));
@@ -53,6 +57,11 @@ const stubServer = () => {
   api.mock.onGet(/\/Studios/).reply(200, { Items: [] });
 };
 
+const resetRun = () => {
+  mockHeaderOptions.onChangeText = undefined;
+  resetPerfRunState();
+};
+
 const type = async (text: string) => {
   await act(async () => {
     mockHeaderOptions.onChangeText?.({ nativeEvent: { text } });
@@ -65,8 +74,11 @@ describe("Search Performance", () => {
   });
 
   test("typing a query debounces, then loads every result section", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<SearchPage />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetRun,
       scenario: async () => {
         for (const text of ["l", "lo", "lor", "lord"]) {
           await type(text);
@@ -80,8 +92,11 @@ describe("Search Performance", () => {
   });
 
   test("refining a query re-renders the loaded results", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<SearchPage />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetRun,
       scenario: async () => {
         await type("lord");
         await act(async () => {

@@ -96,6 +96,7 @@ export const TVButton: React.FC<TVButtonProps> = ({
   return (
     <Pressable
       ref={refSetter}
+      accessibilityRole='button'
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

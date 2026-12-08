@@ -57,6 +57,27 @@ describe("groupByAirDay", () => {
     expect(groups[0].items).toHaveLength(1);
   });
 
+  test("keeps an episode under the first day it arrived on", () => {
+    const groups = groupByAirDay([
+      episode("a", "2026-10-06T00:00:00Z"),
+      episode("a", "2026-10-08T00:00:00Z"),
+    ]);
+    expect(groups.map((g) => [g.day, g.items.map((item) => item.Id)])).toEqual([
+      ["2026-10-06", ["a"]],
+    ]);
+  });
+
+  test("keeps a busy day in the server's order", () => {
+    const groups = groupByAirDay(
+      Array.from({ length: 50 }, (_, i) =>
+        episode(String(49 - i), "2026-10-06T00:00:00Z"),
+      ),
+    );
+    expect(groups[0].items.map((item) => item.Id)).toEqual(
+      Array.from({ length: 50 }, (_, i) => String(49 - i)),
+    );
+  });
+
   test("leaves out an episode with no day to list it under", () => {
     expect(groupByAirDay([episode("a"), { Type: "Episode" }])).toEqual([]);
   });

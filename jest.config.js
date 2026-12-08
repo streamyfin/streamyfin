@@ -7,9 +7,12 @@ module.exports = {
     "./node_modules/react-native-gesture-handler/jestSetup.js",
   ],
   setupFilesAfterEnv: ["<rootDir>/test-utils/unitSetup.ts"],
+  // The native e2e backend clones and builds Seerr there, its own tests included.
+  modulePathIgnorePatterns: ["/e2e/suites/syncplay/\\.tools/"],
   moduleNameMapper: {
     "^tsx/cjs$": "<rootDir>/test-utils/tsxRequireHook.ts",
     "^expo-file-system$": "<rootDir>/test-utils/fileSystemModule.ts",
+    "^expo-linear-gradient$": "<rootDir>/test-utils/linearGradientModule.ts",
     "^expo-router$": "<rootDir>/test-utils/expoRouterModule.ts",
     "^@expo/vector-icons$": "<rootDir>/test-utils/vectorIconsModule.ts",
     "^react-native-mmkv$": "<rootDir>/test-utils/mmkvModule.ts",

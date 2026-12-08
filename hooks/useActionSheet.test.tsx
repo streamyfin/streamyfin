@@ -20,7 +20,8 @@ const keepInsets = async (insets: Insets) => {
   await render(<ActionSheetInsets />);
 };
 
-const openedStyle = () => mockShowActionSheet.mock.calls[0][0].containerStyle;
+const openedOptions = () => mockShowActionSheet.mock.calls[0][0];
+const openedStyle = () => openedOptions().containerStyle;
 
 describe("useActionSheet", () => {
   beforeEach(() => mockShowActionSheet.mockClear());
@@ -38,7 +39,16 @@ describe("useActionSheet", () => {
     expect(mockShowActionSheet).toHaveBeenCalledWith(
       {
         options: ["Cancel"],
-        containerStyle: { paddingBottom: 48, paddingLeft: 0, paddingRight: 0 },
+        containerStyle: {
+          backgroundColor: "#171717",
+          paddingBottom: 48,
+          paddingLeft: 0,
+          paddingRight: 0,
+        },
+        textStyle: { color: "#ECEDEE" },
+        titleTextStyle: { color: "#9ba1a6" },
+        messageTextStyle: { color: "#9ba1a6" },
+        destructiveColor: "#EF4444",
       },
       callback,
     );
@@ -56,6 +66,7 @@ describe("useActionSheet", () => {
     );
 
     expect(openedStyle()).toEqual({
+      backgroundColor: "#171717",
       paddingBottom: 0,
       paddingLeft: 48,
       paddingRight: 0,
@@ -82,6 +93,65 @@ describe("useActionSheet", () => {
     });
   });
 
+  test("lets the caller override the palette", async () => {
+    await keepInsets({ top: 0, right: 0, bottom: 48, left: 0 });
+    const { result } = await renderHook(() => useActionSheet());
+
+    result.current.showActionSheetWithOptions(
+      {
+        options: ["Cancel"],
+        containerStyle: { backgroundColor: "#111111" },
+        textStyle: { color: "#222222" },
+        titleTextStyle: { color: "#333333" },
+        messageTextStyle: { color: "#444444" },
+        destructiveColor: "#555555",
+      },
+      () => {},
+    );
+
+    expect(openedStyle()).toEqual({
+      backgroundColor: "#111111",
+      paddingBottom: 48,
+      paddingLeft: 0,
+      paddingRight: 0,
+    });
+    expect(openedOptions().textStyle).toEqual({ color: "#222222" });
+    expect(openedOptions().titleTextStyle).toEqual({ color: "#333333" });
+    expect(openedOptions().messageTextStyle).toEqual({ color: "#444444" });
+    expect(openedOptions().destructiveColor).toBe("#555555");
+  });
+
+  test("merges part of the caller's text style with the dark text color", async () => {
+    await keepInsets({ top: 0, right: 0, bottom: 48, left: 0 });
+    const { result } = await renderHook(() => useActionSheet());
+
+    result.current.showActionSheetWithOptions(
+      {
+        options: ["Cancel"],
+        textStyle: { fontWeight: "600" },
+      },
+      () => {},
+    );
+
+    expect(openedOptions().textStyle).toEqual({
+      color: "#ECEDEE",
+      fontWeight: "600",
+    });
+  });
+
+  test("does not add tint colors for the caller", async () => {
+    await keepInsets({ top: 0, right: 0, bottom: 48, left: 0 });
+    const { result } = await renderHook(() => useActionSheet());
+
+    result.current.showActionSheetWithOptions(
+      { options: ["Cancel"] },
+      () => {},
+    );
+
+    expect(openedOptions()).not.toHaveProperty("tintColor");
+    expect(openedOptions()).not.toHaveProperty("cancelButtonTintColor");
+  });
+
   test("opens with the insets of the moment it opens", async () => {
     await keepInsets({ top: 0, right: 0, bottom: 48, left: 0 });
     const { result } = await renderHook(() => useActionSheet());
@@ -94,6 +164,7 @@ describe("useActionSheet", () => {
     );
 
     expect(openedStyle()).toEqual({
+      backgroundColor: "#171717",
       paddingBottom: 0,
       paddingLeft: 0,
       paddingRight: 48,

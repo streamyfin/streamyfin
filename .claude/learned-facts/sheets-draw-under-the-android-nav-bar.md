@@ -14,6 +14,9 @@ when three-button navigation puts the bar there in landscape.
   with the insets `ActionSheetInsets` keeps, rendered once in `app/_layout.tsx`
   and read when the sheet opens, so the posters that call the hook do not
   render again whenever the insets change.
+- The wrapper also supplies the dark palette the library's Android sheet
+  hardcodes light: background, text, title and message, and destructive rows.
+  A direct library import comes back white on Android.
 - Put `showModal` content in `SheetView` or `SheetScrollView`. A virtualized
   list, a `BottomSheetFlatList`, takes `useSheetContentPadding()` as its
   `contentContainerStyle` instead: inside `SheetScrollView` it would nest

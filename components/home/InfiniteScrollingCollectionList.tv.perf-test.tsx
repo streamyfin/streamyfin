@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { measureRenders } from "reassure";
 import { makeItems } from "@/test-utils/baseItems";
 import { reachListEnd } from "@/test-utils/lists";
+import { resetPerfRunState } from "@/test-utils/perfRun";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 
@@ -23,6 +24,7 @@ const allItems = makeItems(PAGE_SIZE * 2);
 let pagesFetched = 0;
 
 const resetQuery = () => {
+  resetPerfRunState();
   pagesFetched = 0;
 };
 
