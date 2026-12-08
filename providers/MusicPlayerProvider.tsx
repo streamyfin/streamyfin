@@ -16,15 +16,26 @@ import React, {
   useState,
 } from "react";
 import { Platform } from "react-native";
-import { RECEIVER_MAX_QUEUE_ITEMS } from "@/constants/Cast";
-import { DEFAULT_MUSIC_NORMALIZATION_MODE } from "@/constants/Music";
+import {
+  RECEIVER_MAX_QUEUE_ITEMS,
+  SWITCH_LOAD_WINDOW_MS,
+} from "@/constants/Cast";
+import {
+  DEFAULT_MUSIC_NORMALIZATION_MODE,
+  PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS,
+} from "@/constants/Music";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import { useMusicCast } from "@/hooks/useMusicCast";
 import {
   type MusicCastRemoteView,
   useMusicCastRemote,
 } from "@/hooks/useMusicCastRemote";
-import { CastState, useRemoteTarget } from "@/modules/mpv-player/src/cast";
+import {
+  CastMediaPlayerState,
+  CastState,
+  onCastMediaStatusChanged,
+  useRemoteTarget,
+} from "@/modules/mpv-player/src/cast";
 import {
   downloadTrack,
   getLocalPath,
@@ -36,11 +47,25 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
+  claimAudioOwner,
+  getAudioOwner,
+  hasAudiobookOptions,
+  markMusicOptionsRestored,
+  onAudioOwnerChange,
+  releaseAudioOwner,
+} from "@/services/audioOwner";
+import {
   setMusicNormalizationMode,
   setMusicNormalizationTrack,
 } from "@/services/MusicNormalization";
+import { ensureTrackPlayerSetup } from "@/services/trackPlayerSetup";
 import { settingsAtom } from "@/utils/atoms/settings";
-import { queueWindow } from "@/utils/cast/jellyfinReceiver";
+import { queueWindow, receiverItemId } from "@/utils/cast/jellyfinReceiver";
+import {
+  currentPlayChoice,
+  isPressForTargetHeld,
+} from "@/utils/cast/playTarget";
+import { markSwitchCarried, switchBackInFlight } from "@/utils/cast/switchBack";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { markExpectedError } from "@/utils/errors";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
@@ -415,6 +440,64 @@ const filterQueueForOffline = (
   };
 };
 
+// The lock screen and notification buttons music offers. An audiobook sets
+// its own (jumps instead of skips), so these go back on whenever music takes
+// the native player over from one.
+const applyMusicPlayerOptions = () =>
+  TrackPlayer.updateOptions({
+    capabilities: [
+      Capability.Play,
+      Capability.Pause,
+      Capability.SkipToNext,
+      Capability.SkipToPrevious,
+      Capability.SeekTo,
+      Capability.Stop,
+    ],
+    compactCapabilities: [
+      Capability.Play,
+      Capability.Pause,
+      Capability.SkipToNext,
+      Capability.SkipToPrevious,
+    ],
+  });
+
+/**
+ * Claims the native player for music; true while a book's buttons, repeat
+ * mode and speed are on it, so music puts its own back. A stopped book gives
+ * the player up to no one and leaves its own on it.
+ */
+const claimForMusic = () => {
+  const fromBook = hasAudiobookOptions();
+  claimAudioOwner("music");
+  return fromBook;
+};
+
+const toTrackPlayerRepeatMode = (mode: RepeatMode) => {
+  switch (mode) {
+    case "one":
+      return TPRepeatMode?.Track;
+    case "all":
+      return TPRepeatMode?.Queue;
+    default:
+      return TPRepeatMode?.Off;
+  }
+};
+
+/**
+ * Puts back what a book changed on the native player: music's buttons, its
+ * repeat mode, and the normal speed, which Android's reset keeps. A book that
+ * takes the player meanwhile keeps its own: each write checks the owner with
+ * no wait before it.
+ */
+const restoreMusicPlayer = async (repeatMode: RepeatMode) => {
+  await applyMusicPlayerOptions();
+  if (getAudioOwner() !== "music") return;
+  await TrackPlayer.setRepeatMode(toTrackPlayerRepeatMode(repeatMode));
+  if (getAudioOwner() !== "music") return;
+  await TrackPlayer.setRate(1);
+  markMusicOptionsRestored();
+};
+
 // Convert BaseItemDto to TrackPlayer Track
 const itemToTrack = (
   item: BaseItemDto,
@@ -509,6 +592,8 @@ const withCurrentTrack = (
     ...prev,
     queueIndex: index,
     currentTrack: track,
+    // A skip starts the track from 0, not from where the last one was.
+    progress: 0,
     mediaSource: mediaInfo?.mediaSource ?? null,
     isTranscoding: mediaInfo?.isTranscoding ?? false,
   };
@@ -576,6 +661,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The start still on its way to playing on the phone, if any: a jump shows
   // the same spinner, so isLoading cannot tell them apart.
   const phoneStartRef = useRef<number | null>(null);
+  // A book's parts, left on the native player once music took it from the
+  // book, until music's own reset drops them: a start that fails before then
+  // stops them, or they play on with no controls in the app.
+  const bookPartsOnPlayerRef = useRef(false);
 
   // Set once jumpToIndex has loaded a track ahead of the background load. From
   // then on that load can no longer append: it has to place each track, and
@@ -632,43 +721,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
     const setup = (async () => {
       await initAudioStorage();
-
-      try {
-        await TrackPlayer.setupPlayer({
-          minBuffer: 120, // Minimum 2 minutes buffer for network resilience
-          maxBuffer: 240, // Maximum 4 minutes buffer
-          playBuffer: 5, // Start playback after 5 seconds buffered
-          backBuffer: 30, // Keep 30 seconds behind for seeking
-        });
-      } catch (error) {
-        // A JS reload with the native module alive means the player exists.
-        // On an Android relaunch that finds `MusicService` still running, a new
-        // `MusicModule` instance gets a resolve from `onServiceConnected`, and
-        // only a surviving instance gets `player_already_initialized`. Both
-        // mean the player exists.
-        if (
-          (error as { code?: string } | null)?.code !==
-          "player_already_initialized"
-        ) {
-          throw error;
-        }
-      }
-      await TrackPlayer.updateOptions({
-        capabilities: [
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
-          Capability.SkipToPrevious,
-          Capability.SeekTo,
-          Capability.Stop,
-        ],
-        compactCapabilities: [
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
-          Capability.SkipToPrevious,
-        ],
-      });
+      // Shared with the audiobook player, see services/trackPlayerSetup.ts.
+      await ensureTrackPlayerSetup();
+      // A book the service played on may hold the player already: its buttons
+      // stay, and music puts its own back when it takes the player.
+      if (getAudioOwner() !== "audiobook") await applyMusicPlayerOptions();
       playerReadyRef.current = true;
       setIsPlayerReady(true);
     })().catch((error) => {
@@ -703,29 +760,30 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     setMusicNormalizationMode(normalizationMode);
   }, [normalizationMode]);
 
-  // Sync repeat mode to TrackPlayer
+  // Sync repeat mode to TrackPlayer. Not while an audiobook has the player:
+  // a book's parts must never loop, and music sets it again on taking over.
   useEffect(() => {
     if (!TrackPlayer) return;
 
     const syncRepeatMode = async () => {
-      if (!isPlayerReady) return;
-
-      let tpRepeatMode: typeof TPRepeatMode;
-      switch (state.repeatMode) {
-        case "one":
-          tpRepeatMode = TPRepeatMode?.Track;
-          break;
-        case "all":
-          tpRepeatMode = TPRepeatMode?.Queue;
-          break;
-        default:
-          tpRepeatMode = TPRepeatMode?.Off;
-      }
-      await TrackPlayer.setRepeatMode(tpRepeatMode);
+      if (!isPlayerReady || getAudioOwner() === "audiobook") return;
+      await TrackPlayer.setRepeatMode(
+        toTrackPlayerRepeatMode(state.repeatMode),
+      );
     };
 
     syncRepeatMode();
   }, [state.repeatMode, isPlayerReady]);
+
+  // Read by the audiobook takeover below, which puts back the repeat mode the
+  // book replaced, and by the receiver once it plays a cast.
+  const repeatModeRef = useRef(state.repeatMode);
+  repeatModeRef.current = state.repeatMode;
+  const takeOverFromAudiobook = useCallback(async () => {
+    if (!claimForMusic()) return;
+    bookPartsOnPlayerRef.current = true;
+    await restoreMusicPlayer(repeatModeRef.current);
+  }, []);
 
   // Restore queue on mount (when api is available)
   useEffect(() => {
@@ -802,6 +860,28 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       shuffleEnabled: prevState.shuffleEnabled,
     }));
   }, [sessionKey]);
+
+  // An audiobook took the native player: what music had is gone from it, so
+  // drop the queue here too, without touching the player the book now uses.
+  // Starts and edits still waiting check the generation and give up.
+  const reportStopForOwnerChangeRef = useRef<() => void>(() => {});
+  useEffect(
+    () =>
+      onAudioOwnerChange((next) => {
+        if (next !== "audiobook") return;
+        // The queue is the book's own again.
+        bookPartsOnPlayerRef.current = false;
+        sessionGenerationRef.current += 1;
+        reportStopForOwnerChangeRef.current();
+        clearPersistedQueue();
+        setState((prevState) => ({
+          ...defaultState,
+          repeatMode: prevState.repeatMode,
+          shuffleEnabled: prevState.shuffleEnabled,
+        }));
+      }),
+    [],
+  );
 
   // Save queue whenever it changes.
   // The session teardown above clears storage and resets the state, but this
@@ -956,6 +1036,19 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     },
     [api, user?.Id],
   );
+  // A book took the player: the phone's session ends. A downloaded track's
+  // has no play session id, and ends all the same.
+  reportStopForOwnerChangeRef.current = () => {
+    const open = phoneSessionOpenRef.current;
+    phoneSessionOpenRef.current = false;
+    if (state.currentTrack && (state.playSessionId || open)) {
+      reportPlaybackStopped(
+        state.currentTrack,
+        state.progress * 10000000,
+        state.playSessionId,
+      );
+    }
+  };
 
   // Helper to prepare a single track - checks cache first, then fetches from server
   const prepareTrack = useCallback(
@@ -1208,6 +1301,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         return true;
       };
 
+      // Claimed before the first wait: an audiobook lets go of the native
+      // player at once, so nothing of it acts on this queue.
+      const tookOver = claimForMusic();
+      if (tookOver) bookPartsOnPlayerRef.current = true;
+
       phoneStartRef.current = startSequence;
       try {
         // Wait for the setup before preparing, not after: the starts waiting
@@ -1215,6 +1313,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         // last of them.
         await ensurePlayerReady();
         if (bailIfStale()) return;
+        if (tookOver) {
+          await restoreMusicPlayer(repeatModeRef.current);
+          if (bailIfStale()) return;
+        }
 
         // PHASE 1: Prepare and play the target track immediately
         const targetTrackResult = await prepareTrack(targetItem, preferLocal);
@@ -1222,6 +1324,16 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
         if (!targetTrackResult) {
           clearOwnLoading();
+          // The book let go of the player for this start or one before it:
+          // its parts would play on with no controls in the app. Stopped,
+          // unless a book took the player back meanwhile.
+          if (bookPartsOnPlayerRef.current) {
+            await editNativeQueue(async () => {
+              if (isStale() || getAudioOwner() !== "music") return;
+              await TrackPlayer.reset();
+              bookPartsOnPlayerRef.current = false;
+            });
+          }
           return;
         }
 
@@ -1235,6 +1347,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           // stops instead of adding its tracks to this one.
           queueGenerationRef.current += 1;
           await TrackPlayer.reset();
+          bookPartsOnPlayerRef.current = false;
           if (isStale()) return false;
           // Before the first sample: the track change event that also sets
           // the volume reaches JS only once the track is already loading.
@@ -1320,33 +1433,100 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // restored at launch, and the native queue of before is dropped so next and
   // previous do not walk it. A phone that never played has no player to reset,
   // and a reset before setup rejects.
-  const handBackFromReceiver = useCallback((view: MusicCastRemoteView) => {
+  // The phone's player lets go of its queue, which the receiver has or hands back: next and previous would walk it, and
+  // its loads in the background would go on adding to it. A phone that never played has no player to reset, and a
+  // reset before setup rejects.
+  const releasePhonePlayer = useCallback(async () => {
     queueGenerationRef.current += 1;
     if (playerReadyRef.current) {
-      TrackPlayer?.reset().catch((error: unknown) =>
-        logAndCaptureError("Resetting the player after a cast ended", error),
+      await TrackPlayer?.reset().catch((error: unknown) =>
+        logAndCaptureError("Resetting the player for the receiver", error),
       );
     } else {
       // A reattach still in flight ends with a live service: reset behind it.
       playerSetupRef.current?.then(() => TrackPlayer.reset()).catch(() => {});
     }
-    setState((prev) => ({
-      ...prev,
-      queue: view.queue,
-      originalQueue: view.queue,
-      queueIndex: view.queueIndex,
-      currentTrack: view.currentTrack,
-      isPlaying: false,
-      isLoading: false,
-      loadingTrackId: null,
-      progress: view.progress,
-      duration: view.duration,
-      streamUrl: null,
-      playSessionId: null,
-      mediaSource: null,
-      isTranscoding: false,
-    }));
   }, []);
+
+  // "Change" in the output sheet ends the session on the TV left before the next one starts
+  // (cast-switch-ends-the-old-session): the queue the TV left was playing goes on on the next, from where it was, once
+  // that session is ready. Taken at the hand back while the target still holds a Cast receiver, and dropped once it
+  // holds none, so a later connection sends nothing on its own. A paused queue stays on the phone, as on a connection.
+  const switchCarryRef = useRef<{
+    generation: number;
+    view: MusicCastRemoteView;
+  } | null>(null);
+  // The queue a switch sent to the next TV, while it loads: lost then, the TV left gets it (utils/cast/switchBack).
+  const loadingCarryRef = useRef<{
+    generation: number;
+    view: MusicCastRemoteView;
+    until: number;
+  } | null>(null);
+  // Played there, the queue is the next TV's: a later Change from it carries what it plays, not this. Another item
+  // playing there (another phone's cast) is not the track carried.
+  useEffect(() => {
+    const subscription = onCastMediaStatusChanged((status) => {
+      if (
+        status?.playerState === CastMediaPlayerState.PLAYING &&
+        receiverItemId(status) === loadingCarryRef.current?.view.currentTrack.Id
+      )
+        loadingCarryRef.current = null;
+    });
+    return () => subscription.remove();
+  }, []);
+  const remoteTarget = useRemoteTarget();
+  const remoteTargetHeld =
+    remoteTarget.state !== "none" && remoteTarget.target?.kind === "cast";
+  useEffect(() => {
+    if (remoteTargetHeld) return;
+    // A Change the next TV never took goes back to the TV left: the queue goes there, unless that fails too.
+    const wayBack = switchBackInFlight();
+    const sent = loadingCarryRef.current;
+    loadingCarryRef.current = null;
+    if (!wayBack) {
+      switchCarryRef.current = null;
+      return;
+    }
+    // Lost while it loaded, the next TV goes back too: the queue sent to it does.
+    if (!switchCarryRef.current && sent && Date.now() <= sent.until) {
+      switchCarryRef.current = { generation: sent.generation, view: sent.view };
+    }
+    const carried = switchCarryRef.current;
+    void wayBack.then((cameBack) => {
+      if (!cameBack && switchCarryRef.current === carried)
+        switchCarryRef.current = null;
+    });
+  }, [remoteTargetHeld]);
+
+  const handBackFromReceiver = useCallback(
+    (view: MusicCastRemoteView) => {
+      // A way back on its way keeps the queue it carries.
+      switchCarryRef.current =
+        view.isPlaying && remoteTargetHeld
+          ? { generation: sessionGenerationRef.current, view }
+          : switchBackInFlight()
+            ? switchCarryRef.current
+            : null;
+      void releasePhonePlayer();
+      setState((prev) => ({
+        ...prev,
+        queue: view.queue,
+        originalQueue: view.queue,
+        queueIndex: view.queueIndex,
+        currentTrack: view.currentTrack,
+        isPlaying: false,
+        isLoading: false,
+        loadingTrackId: null,
+        progress: view.progress,
+        duration: view.duration,
+        streamUrl: null,
+        playSessionId: null,
+        mediaSource: null,
+        isTranscoding: false,
+      }));
+    },
+    [releasePhonePlayer, remoteTargetHeld],
+  );
   // The receiver plays on through a drop of the phone's own network: only the
   // end of the Cast session hands the queue back. iOS suspends the session
   // while the app is in the background, and the state reads not connected
@@ -1354,7 +1534,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The state and the target come as separate events, the state first on an
   // iPhone: a Cast target still connected holds the session until the target
   // says what became of it.
-  const remoteTarget = useRemoteTarget();
   const sessionHeld =
     castState === CastState.CONNECTED ||
     (remoteTarget.state === "connected" &&
@@ -1365,6 +1544,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     userId: user?.Id,
     ownerKey: sessionKey,
     connected: sessionHeld,
+    repeatMode: state.repeatMode,
     onHandBack: handBackFromReceiver,
   });
   const { begin: beginOnReceiver, end: endOnReceiver } = remote;
@@ -1404,8 +1584,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     async (
       queue: BaseItemDto[],
       startIndex: number,
-      startSeconds = 0,
-      handOff = false,
+      {
+        startSeconds = 0,
+        handOff = false,
+        openExpandedControls = true,
+      }: {
+        startSeconds?: number;
+        handOff?: boolean;
+        openExpandedControls?: boolean;
+      } = {},
     ) => {
       // Read before the pause: the account can switch while the phone stops.
       const generation = sessionGenerationRef.current;
@@ -1418,19 +1605,43 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // The receiver gets at most RECEIVER_MAX_QUEUE_ITEMS tracks: the player
       // shows that same part, not tracks the receiver can never move on to.
       const part = queueWindow(queue, startIndex, RECEIVER_MAX_QUEUE_ITEMS);
-      const sent = beginOnReceiver(part.items, part.startIndex);
+      const sent = beginOnReceiver(part.items, part.startIndex, startSeconds);
       const started = await castQueue({
         queue: part.items,
         startIndex: part.startIndex,
         startPositionTicks: Math.round(startSeconds * 10000000),
         isStale,
+        openExpandedControls,
       });
-      if (!started) endOnReceiver(sent);
-      else if (handOff) endPhoneSessionForReceiver();
+      if (!started) {
+        endOnReceiver(sent);
+        return;
+      }
+      // A session the tap left open (a downloaded track's, which has no play session id to stop) ends here too.
+      if (handOff || phoneSessionOpenRef.current) endPhoneSessionForReceiver();
+      if (isStale()) return;
+      // Taken by the receiver, the phone lets go rather than stay paused: a paused player stays on the lock screen,
+      // the notification and the headset buttons, whose Play started the phone alongside the receiver. Until then it
+      // is what plays if the receiver turns the queue down. A start of the phone's still on its way plays nothing.
+      const sequence = ++startSequenceRef.current;
+      await releasePhonePlayer();
+      // A start of the phone's since (the receiver dropped, then a tap): the spinner and the stream are that one's.
+      if (startSequenceRef.current !== sequence) return;
+      setState((prev) => ({
+        ...prev,
+        isPlaying: false,
+        isLoading: false,
+        loadingTrackId: null,
+        streamUrl: null,
+        playSessionId: null,
+        mediaSource: null,
+        isTranscoding: false,
+      }));
     },
     [
       castQueue,
       state.isPlaying,
+      releasePhonePlayer,
       beginOnReceiver,
       endOnReceiver,
       endPhoneSessionForReceiver,
@@ -1443,7 +1654,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // connected before the session has started, and a send then had nothing to
   // go through while the phone had already stopped (iPhone simulator, 15/11).
   const castReady = castConnected && !!castClient;
-  const wasCastReady = useRef(castReady);
+  // A launch cancelled in the sheet still comes up, and the module ends it out
+  // of the target's sight: only a session the target holds takes the queue the
+  // phone plays, or the phone stopped for a cast that failed on the closed
+  // channel (15/11).
+  const moveReady = castReady && remoteTargetHeld;
+  const wasCastReady = useRef(moveReady);
   // Resumes on their way on the phone: the session can get its client while
   // one still fetches the track, and the move then waits for it as for a load.
   const phoneResumesRef = useRef(0);
@@ -1451,7 +1667,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // phone stops there, and pauses a phone it already started.
   const resumeSequenceRef = useRef(0);
   useEffect(() => {
-    if (!castReady) {
+    if (!moveReady) {
       wasCastReady.current = false;
       return;
     }
@@ -1460,11 +1676,47 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (wasCastReady.current || state.isLoading || phoneResumesRef.current > 0)
       return;
     wasCastReady.current = true;
-    if (!state.isPlaying || state.queue.length === 0) return;
+    const carried = switchCarryRef.current;
+    switchCarryRef.current = null;
+    const playingHere = state.isPlaying && state.queue.length > 0;
+    // What the phone plays meanwhile wins over the queue a switch carries.
+    const carry =
+      !playingHere && carried?.generation === sessionGenerationRef.current
+        ? carried.view
+        : null;
+    if (!playingHere && !carry) return;
+    // A Play pressed while connecting (a film, say) is for the receiver: the phone pauses for it, and the queue stays
+    // here rather than replace it there.
+    if (isPressForTargetHeld()) {
+      if (playingHere && TrackPlayer) {
+        void TrackPlayer.pause().catch(() => {});
+        setState((prev) => ({ ...prev, isPlaying: false }));
+      }
+      return;
+    }
+    if (carry) {
+      loadingCarryRef.current = {
+        generation: sessionGenerationRef.current,
+        view: carry,
+        until: Date.now() + SWITCH_LOAD_WINDOW_MS,
+      };
+      // With its play choice: a Play chosen since (a film) wins over the queue, as over a film carried.
+      markSwitchCarried(carry.currentTrack.Id, currentPlayChoice());
+      // No press asked for the receiver's controls: the user stays on the sheet or the player.
+      void castOnReceiver(carry.queue, carry.queueIndex, {
+        startSeconds: carry.progress,
+        openExpandedControls: false,
+      });
+      return;
+    }
     const index = state.queue.findIndex((t) => t.Id === state.currentTrack?.Id);
-    void castOnReceiver(state.queue, Math.max(index, 0), 0, true);
+    // From where the phone is, as a Play on a paused queue: the ref, as the position would run the effect every second.
+    void castOnReceiver(state.queue, Math.max(index, 0), {
+      startSeconds: progressRef.current,
+      handOff: true,
+    });
   }, [
-    castReady,
+    moveReady,
     castOnReceiver,
     state.isLoading,
     state.isPlaying,
@@ -1484,6 +1736,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       handOff = false,
     ) => {
       wasCastReady.current = true;
+      // The move is spent here, so the queue a switch carried is too: kept, a later suspend and resume would send it.
+      switchCarryRef.current = null;
+      loadingCarryRef.current = null;
       if (phoneStartRef.current === startSequenceRef.current) {
         startSequenceRef.current += 1;
         setState((prev) => ({
@@ -1492,7 +1747,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           loadingTrackId: null,
         }));
       }
-      void castOnReceiver(queue, startIndex, startSeconds, handOff);
+      void castOnReceiver(queue, startIndex, { startSeconds, handOff });
     },
     [castOnReceiver],
   );
@@ -1743,10 +1998,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         api,
         preferLocal,
       );
+      await takeOverFromAudiobook();
+      if (isStale()) return;
       loadedOutOfOrderRef.current = false;
       // The native queue is dropped: a background load still adding to it stops.
       queueGenerationRef.current += 1;
       await TrackPlayer.reset();
+      bookPartsOnPlayerRef.current = false;
       if (isStale()) return;
       setMusicNormalizationTrack(track);
       await TrackPlayer.add(track);
@@ -1803,6 +2061,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     settings?.preferLocalAudio,
     playerReadyForControl,
     loadRemainingTracksInBackground,
+    takeOverFromAudiobook,
     reportPlaybackStart,
     castReady,
     castTapped,
@@ -1907,7 +2166,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       (p: Progress) => p.position,
     );
 
-    if (position > 3) {
+    if (position > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS) {
       await TrackPlayer.seekTo(0);
       setState((prev) => ({ ...prev, progress: 0 }));
       return;
@@ -1995,13 +2254,27 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     }
 
     queueGenerationRef.current += 1;
-    try {
-      if (playerReadyRef.current) await TrackPlayer.reset();
-      // A reattach still in flight ends with a live service: reset behind it.
-      else
-        playerSetupRef.current?.then(() => TrackPlayer.reset()).catch(() => {});
-    } finally {
-      // Even a failed reset must not leave a queue that restores on next launch.
+    // An audiobook holding the player is not this stop's to reset.
+    if (getAudioOwner() !== "audiobook") {
+      try {
+        if (playerReadyRef.current) await TrackPlayer.reset();
+        // A reattach still in flight ends with a live service: reset behind
+        // it, in turn with a book's load, and not once a book took the player.
+        else
+          playerSetupRef.current
+            ?.then(() =>
+              editNativeQueue(async () => {
+                if (getAudioOwner() === "audiobook") return;
+                await TrackPlayer.reset();
+              }),
+            )
+            .catch(() => {});
+      } finally {
+        // Even a failed reset must not leave a queue that restores on next launch.
+        clearPersistedQueue();
+        releaseAudioOwner("music");
+      }
+    } else {
       clearPersistedQueue();
     }
 
@@ -2040,6 +2313,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       const tracksArray = Array.isArray(tracks) ? tracks : [tracks];
       const preferLocal = settings?.preferLocalAudio ?? true;
 
+      // The native queue holds a book's parts while one plays: queueing a song
+      // there would play it inside the book. It starts a queue of its own.
+      if (getAudioOwner() === "audiobook") {
+        loadAndPlayQueue(tracksArray, 0);
+        return;
+      }
+
       const generation = sessionGenerationRef.current;
       const startSequence = startSequenceRef.current;
       // A stop or account switch bumps the generation; a new queue start
@@ -2074,7 +2354,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         originalQueue: [...prev.originalQueue, ...tracksArray],
       }));
     },
-    [api, user?.Id, settings?.preferLocalAudio, playerReadyForControl],
+    [
+      api,
+      user?.Id,
+      settings?.preferLocalAudio,
+      playerReadyForControl,
+      loadAndPlayQueue,
+    ],
   );
 
   const playNext = useCallback(
@@ -2083,6 +2369,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
       const tracksArray = Array.isArray(tracks) ? tracks : [tracks];
       const preferLocal = settings?.preferLocalAudio ?? true;
+
+      // See addToQueue: not into a book's queue.
+      if (getAudioOwner() === "audiobook") {
+        loadAndPlayQueue(tracksArray, 0);
+        return;
+      }
 
       const generation = sessionGenerationRef.current;
       const startSequence = startSequenceRef.current;
@@ -2138,7 +2430,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         };
       });
     },
-    [api, user?.Id, settings?.preferLocalAudio, playerReadyForControl],
+    [
+      api,
+      user?.Id,
+      settings?.preferLocalAudio,
+      playerReadyForControl,
+      loadAndPlayQueue,
+    ],
   );
 
   const removeFromQueue = useCallback(
@@ -2413,6 +2711,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           ...prev,
           queueIndex: index,
           currentTrack: targetItem,
+          // The track jumped to starts from 0: the next progress comes later, and a Cast connection may come first.
+          progress: 0,
           mediaSource: mediaInfo?.mediaSource ?? null,
           isTranscoding: mediaInfo?.isTranscoding ?? false,
         };
@@ -2500,13 +2800,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         ...prev,
         queueIndex: trackIndex,
         currentTrack: prev.queue[trackIndex],
+        progress: activeTrack.id === prev.currentTrack?.Id ? prev.progress : 0,
       }));
     }
   }, [state.queue]);
 
   // Called by playback engine when track ends
   const onTrackEnd = useCallback(() => {
-    if (!TrackPlayer) return;
+    if (!TrackPlayer || getAudioOwner() === "audiobook") return;
     if (state.repeatMode === "one") {
       TrackPlayer.seekTo(0);
       TrackPlayer.play();
@@ -2572,23 +2873,30 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const remotePlaying = remoteView?.isPlaying ?? false;
   const remoteQueue = remoteView?.queue;
   const remoteIndex = remoteView?.queueIndex;
+  // Read only once stopped, where it stands still: it moves on every tick
+  // while the receiver plays.
+  const remoteResumeAt = remote.stopped ? (remoteView?.progress ?? 0) : 0;
   const {
     stopped: stoppedOnReceiver,
     pause: pauseRemote,
     resume: resumeOnReceiver,
     next: nextRemote,
-    previous: previousRemote,
+    previous: previousOnReceiver,
     seek: seekRemote,
     stop: stopOnReceiver,
     setRepeat: setRepeatOnReceiver,
     enqueue: enqueueOnReceiver,
   } = remote;
   // A receiver that stopped the queue plays nothing to resume: play sends the
-  // queue again from the track it stopped on.
+  // queue again from where the player shows it stopped.
   const resumeRemote = useCallback(async () => {
     if (stoppedOnReceiver && remoteQueue && remoteIndex !== undefined) {
       // As for a pick in the queue: the cast settles once the receiver loads.
-      void castOnReceiver(remoteQueue, remoteIndex);
+      // Pressed on the player that drives the receiver: its expanded controls stay closed.
+      void castOnReceiver(remoteQueue, remoteIndex, {
+        startSeconds: remoteResumeAt,
+        openExpandedControls: false,
+      });
       return;
     }
     await resumeOnReceiver();
@@ -2596,9 +2904,55 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     stoppedOnReceiver,
     remoteQueue,
     remoteIndex,
+    remoteResumeAt,
     castOnReceiver,
     resumeOnReceiver,
   ]);
+  // A receiver that stopped the queue ignores seek and PreviousTrack: send the
+  // queue again from the start of this track past the restart threshold, or
+  // from the previous track (wrapping on repeat all).
+  const previousRemote = useCallback(async () => {
+    if (stoppedOnReceiver && remoteQueue && remoteIndex !== undefined) {
+      let targetIndex: number | undefined;
+      if (remoteResumeAt > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS) {
+        targetIndex = remoteIndex;
+      } else if (remoteIndex > 0) {
+        targetIndex = remoteIndex - 1;
+      } else if (state.repeatMode === "all" && remoteQueue.length > 0) {
+        targetIndex = remoteQueue.length - 1;
+      }
+      if (targetIndex !== undefined) {
+        void castOnReceiver(remoteQueue, targetIndex, {
+          openExpandedControls: false,
+        });
+      }
+      return;
+    }
+    await previousOnReceiver();
+  }, [
+    stoppedOnReceiver,
+    remoteQueue,
+    remoteIndex,
+    remoteResumeAt,
+    state.repeatMode,
+    castOnReceiver,
+    previousOnReceiver,
+  ]);
+  // The receiver failed to start the track at its position: the queue goes
+  // again from the top of that track, once, as that send starts at 0.
+  const failedStartId = remote.failedStartId;
+  const retriedStartId = useRef<number | null>(null);
+  useEffect(() => {
+    if (failedStartId === null || retriedStartId.current === failedStartId) {
+      return;
+    }
+    if (!remoteQueue || remoteIndex === undefined) return;
+    retriedStartId.current = failedStartId;
+    // No press behind it: the controls stay as the user left them.
+    void castOnReceiver(remoteQueue, remoteIndex, {
+      openExpandedControls: false,
+    });
+  }, [failedStartId, remoteQueue, remoteIndex, castOnReceiver]);
   const togglePlayPauseRemote = useCallback(
     () => (remotePlaying ? pauseRemote() : resumeRemote()),
     [remotePlaying, pauseRemote, resumeRemote],
@@ -2618,8 +2972,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The receiver keeps one repeat mode for as long as its app runs, whatever
   // it is sent to play: once it plays a cast, it is told the phone's.
   const reportedQueueId = remote.reportedQueueId;
-  const repeatModeRef = useRef(state.repeatMode);
-  repeatModeRef.current = state.repeatMode;
   const setRepeatOnReceiverRef = useRef(setRepeatOnReceiver);
   setRepeatOnReceiverRef.current = setRepeatOnReceiver;
   useEffect(() => {
@@ -2643,7 +2995,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     (index: number) => {
       if (!remoteQueue || index === remoteIndex) return;
       if (index < 0 || index >= remoteQueue.length) return;
-      void castOnReceiver(remoteQueue, index);
+      // Picked in Now Playing, which drives the receiver already.
+      void castOnReceiver(remoteQueue, index, { openExpandedControls: false });
     },
     [remoteQueue, remoteIndex, castOnReceiver],
   );

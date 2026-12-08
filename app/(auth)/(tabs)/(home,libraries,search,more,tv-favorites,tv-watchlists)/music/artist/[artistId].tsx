@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { HorizontalScroll } from "@/components/common/HorizontalScroll";
 import { Text } from "@/components/common/Text";
@@ -28,9 +29,6 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { squareArtworkSide } from "@/utils/artworkSize";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
-
-// Cast is off on TV.
-const Chromecast = Platform.isTV ? null : require("@/components/Chromecast");
 
 export default function ArtistDetailScreen() {
   const { artistId } = useLocalSearchParams<{ artistId: string }>();
@@ -114,13 +112,13 @@ export default function ArtistDetailScreen() {
       headerTransparent: true,
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
-      headerRight: Chromecast
-        ? () => (
+      headerRight: Platform.isTV
+        ? undefined
+        : () => (
             <HeaderButtonGroup>
-              <Chromecast.Chromecast />
+              <OutputButton />
             </HeaderButtonGroup>
-          )
-        : undefined,
+          ),
     });
   }, [artist?.Name, navigation]);
 

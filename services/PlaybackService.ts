@@ -1,36 +1,101 @@
-import TrackPlayer, { Event } from "react-native-track-player";
+import TrackPlayer, { Event, State } from "react-native-track-player";
+import {
+  getAudiobookJumpSeconds,
+  handleAudiobookPlaybackState,
+  handleAudiobookProgress,
+  handleAudiobookRemoteJump,
+  handleAudiobookRemotePause,
+  handleAudiobookRemotePlay,
+  handleAudiobookRemoteSeek,
+  handleAudiobookRemoteSkip,
+  handleAudiobookRemoteStop,
+  handleAudiobookTrackChanged,
+} from "@/services/AudiobookPlayback";
+import { getAudioOwner } from "@/services/audioOwner";
 import {
   applyMusicNormalization,
   setMusicNormalizationTrack,
 } from "@/services/MusicNormalization";
 
+// A spec's double of the module may not carry the enum.
+const PLAYING = State?.Playing ?? "playing";
+const STALLED = [State?.Buffering ?? "buffering", State?.Loading ?? "loading"];
+
+const playingBook = () => getAudioOwner() === "audiobook";
+
 export const PlaybackService = async () => {
-  TrackPlayer.addEventListener(Event.RemotePlay, () => TrackPlayer.play());
+  TrackPlayer.addEventListener(Event.RemotePlay, () =>
+    playingBook() ? handleAudiobookRemotePlay() : TrackPlayer.play(),
+  );
 
-  TrackPlayer.addEventListener(Event.RemotePause, () => TrackPlayer.pause());
+  TrackPlayer.addEventListener(Event.RemotePause, () =>
+    playingBook() ? handleAudiobookRemotePause() : TrackPlayer.pause(),
+  );
 
+  // A book's parts are queued natively, so next and previous would jump a
+  // whole file: they move by chapter instead.
   TrackPlayer.addEventListener(Event.RemoteNext, () =>
-    TrackPlayer.skipToNext(),
+    playingBook()
+      ? handleAudiobookRemoteSkip("next")
+      : TrackPlayer.skipToNext(),
   );
 
   TrackPlayer.addEventListener(Event.RemotePrevious, () =>
-    TrackPlayer.skipToPrevious(),
+    playingBook()
+      ? handleAudiobookRemoteSkip("previous")
+      : TrackPlayer.skipToPrevious(),
   );
+
+  // Jumps are a book's buttons; a jump that reaches music moves its track.
+  // A headset or car key on Android sends one with no event: a book moves by
+  // its own jump, music, which has none, stays where it is.
+  TrackPlayer.addEventListener(Event.RemoteJumpForward, (event) => {
+    if (playingBook()) {
+      handleAudiobookRemoteJump(
+        event?.interval ?? getAudiobookJumpSeconds("forward"),
+      );
+    } else if (event?.interval) TrackPlayer.seekBy(event.interval);
+  });
+
+  TrackPlayer.addEventListener(Event.RemoteJumpBackward, (event) => {
+    if (playingBook()) {
+      handleAudiobookRemoteJump(
+        -(event?.interval ?? getAudiobookJumpSeconds("backward")),
+      );
+    } else if (event?.interval) TrackPlayer.seekBy(-event.interval);
+  });
 
   TrackPlayer.addEventListener(Event.RemoteSeek, (event) =>
-    TrackPlayer.seekTo(event.position),
+    playingBook()
+      ? handleAudiobookRemoteSeek(event.position)
+      : TrackPlayer.seekTo(event.position),
   );
 
-  TrackPlayer.addEventListener(Event.RemoteStop, () => TrackPlayer.reset());
+  TrackPlayer.addEventListener(Event.RemoteStop, () =>
+    playingBook() ? handleAudiobookRemoteStop() : TrackPlayer.reset(),
+  );
 
   // Volume normalization is driven from here and not from a component: this
   // service lives as long as the player, and Android keeps playing the queue
-  // after the app is swiped away and the React tree is gone.
+  // after the app is swiped away and the React tree is gone. The audiobook
+  // sleep timer is driven from here for the same reason.
   TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, (event) => {
     if (event.track) setMusicNormalizationTrack(event.track);
+    handleAudiobookTrackChanged(event.index);
   });
 
   // After a failure iOS builds a new native player, which starts at full
   // volume, and resuming the same track raises no track change to set it from.
-  TrackPlayer.addEventListener(Event.PlaybackState, applyMusicNormalization);
+  TrackPlayer.addEventListener(Event.PlaybackState, (event) => {
+    applyMusicNormalization();
+    handleAudiobookPlaybackState(
+      event?.state === PLAYING,
+      STALLED.includes(event?.state),
+    );
+  });
+
+  // Only sent while an audiobook plays: it sets the report interval.
+  TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, (event) =>
+    handleAudiobookProgress(event),
+  );
 };

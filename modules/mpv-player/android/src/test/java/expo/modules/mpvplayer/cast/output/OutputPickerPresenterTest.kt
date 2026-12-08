@@ -36,6 +36,7 @@ class OutputPickerPresenterTest {
         OutputPickerPresenter.resolvePlayServices = OutputPickerPresenter.defaultResolvePlayServices
         OutputPickerPresenter.receiverTitle = { null }
         OutputPickerPresenter.receiverPlaying = { false }
+        OutputPickerPresenter.receiverGoesOnHere = { false }
         OutputPickerPresenter.onPlayServicesAvailable = {}
     }
 
@@ -70,6 +71,130 @@ class OutputPickerPresenterTest {
         OutputPickerPresenter.presentedController?.remote()
 
         assertEquals(false, presentedAtTheRemote)
+    }
+
+    // The remote JS opens (a queue that just loaded on the TV it connected from the sheet) waits for the sheet the
+    // same way: opened over it, the sheet was back on screen once the remote closed (finding 5 of the TV block 2).
+    @Test
+    fun aRemoteOpenedFromJsTakesTheSheetDownFirst() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null) {}
+        var sheetAtTheRemote: Boolean? = null
+
+        OutputPickerPresenter.openRemote { sheetAtTheRemote = sheetIn(screen.get()) }
+
+        assertEquals(false, sheetAtTheRemote)
+        assertFalse(OutputPickerPresenter.isPresented)
+    }
+
+    @Test
+    fun aRemoteOpensRightAwayWithNoSheet() {
+        var opened = 0
+
+        OutputPickerPresenter.openRemote { opened++ }
+
+        assertEquals(1, opened)
+    }
+
+    // The player's video goes to the TV once the sheet is gone, as the remote does.
+    @Test
+    fun aHandOffClosesTheSheetThenCallsBack() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        var presentedAtTheHandOff: Boolean? = null
+        OutputPickerPresenter.present(
+            screen.get(),
+            anchor = null,
+            playingHere = null,
+            onHandOff = { presentedAtTheHandOff = OutputPickerPresenter.isPresented },
+        ) {}
+        val handOff = OutputPickerPresenter.presentedController?.environment?.handOff
+
+        OutputPickerPresenter.presentedController?.handOff()
+        // Posted: the SDK's session listeners run one after the other, the module's own caching the session JS reads.
+        val calledAtOnce = presentedAtTheHandOff != null
+        shadowOf(getMainLooper()).idle()
+
+        assertEquals(true, handOff)
+        assertEquals(false, calledAtOnce)
+        assertEquals(false, presentedAtTheHandOff)
+    }
+
+    // This phone takes the receiver's video once the sheet is gone, as the remote opens.
+    @Test
+    fun aPlayHereClosesTheSheetThenCallsBack() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        var presentedAtThePlayHere: Boolean? = null
+        OutputPickerPresenter.present(
+            screen.get(),
+            anchor = null,
+            playingHere = null,
+            onPlayHere = { presentedAtThePlayHere = OutputPickerPresenter.isPresented },
+        ) {}
+
+        OutputPickerPresenter.presentedController?.onOutput?.invoke(OutputSheetOutput.PLAY_HERE)
+
+        assertEquals(false, presentedAtThePlayHere)
+    }
+
+    private fun connectFromThePlayerSheet(port: FakeTargetPort, handOffs: () -> Unit) {
+        RemoteTargetHub.shared.install(port)
+        OutputPickerPresenter.checkPlayServices = { ConnectionResult.SUCCESS }
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null, onHandOff = handOffs) {}
+        val sheet = OutputPickerPresenter.presentedController!!
+        sheet.tap((sheet.state as OutputSheetState.List).rows.filterIsInstance<OutputRow.Device>().first { it.id == livingRoom.id })
+    }
+
+    // The player's sheet closed while the receiver it asked for connects: the video still goes once it is connected.
+    @Test
+    fun aSheetClosedWhileItsReceiverConnectsStillHandsOff() {
+        val port = FakeTargetPort(known = listOf(livingRoom), listsOnDiscovery = true)
+        var handOffs = 0
+        connectFromThePlayerSheet(port) { handOffs++ }
+
+        OutputPickerPresenter.dismiss()
+        port.emit("started", livingRoom)
+        shadowOf(getMainLooper()).idle()
+
+        assertEquals(1, handOffs)
+    }
+
+    // The player closing takes its sheet, and a hand-off still waiting for its receiver, with it.
+    @Test
+    fun aSheetClosedWithThePlayerHandsNothingOff() {
+        val port = FakeTargetPort(known = listOf(livingRoom), listsOnDiscovery = true)
+        var handOffs = 0
+        connectFromThePlayerSheet(port) { handOffs++ }
+
+        OutputPickerPresenter.dismissPlayerSheet()
+        port.emit("started", livingRoom)
+        shadowOf(getMainLooper()).idle()
+
+        assertFalse(OutputPickerPresenter.isPresented)
+        assertEquals(0, handOffs)
+    }
+
+    // The app's own sheet stays: only the player's goes with the player.
+    @Test
+    fun aClosingPlayerLeavesTheAppsSheet() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null) {}
+
+        OutputPickerPresenter.dismissPlayerSheet()
+
+        assertTrue(OutputPickerPresenter.isPresented)
+    }
+
+    // A player opening over the app's sheet (a remote Play) takes it down: left above the player, the sheet would
+    // connect a receiver without handing the video off.
+    @Test
+    fun aPlayerOpeningOverTheAppsSheetClosesIt() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null) {}
+
+        OutputPickerPresenter.dismissForPlayer()
+
+        assertFalse(OutputPickerPresenter.isPresented)
     }
 
     // The probe's sheet never takes over one the app opened: the app's remote still answers, and its track stays.
@@ -149,14 +274,33 @@ class OutputPickerPresenterTest {
         var title: String? = "Big Buck Bunny"
         OutputPickerPresenter.receiverTitle = { title }
         OutputPickerPresenter.receiverPlaying = { title != null }
+        OutputPickerPresenter.receiverGoesOnHere = { title != null }
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null) {}
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null, onPlayHere = {}) {}
+        val before = OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere
 
         title = null
         port.emit("ended", livingRoom)
 
+        assertEquals(true, before)
         assertEquals(null, OutputPickerPresenter.presentedController?.environment?.receiverTitle)
         assertEquals(false, OutputPickerPresenter.presentedController?.environment?.receiverPlaying)
+        assertEquals(false, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+    }
+
+    // A sheet opened with no way to take the receiver's video over (the probe, a SyncPlay member) offers none.
+    @Test
+    fun aSheetWithoutPlayHereOffersNoContinueHere() {
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null) {}
+        val without = OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null, onPlayHere = {}) {}
+        val with = OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere
+
+        assertEquals(false, without)
+        assertEquals(true, with)
     }
 
     // The services' dialog runs the same check, which throws where the manifest lacks their version.

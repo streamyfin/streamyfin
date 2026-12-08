@@ -8,6 +8,8 @@ class FakeTargetPort(
     private val listsOnDiscovery: Boolean = false,
     /** Devices whose connection the port answers at once with startFailed, as a disabled route is. */
     var refuses: Set<String> = emptySet(),
+    /** Answers a disconnect with the end the SDK port reports when no session is up yet. */
+    private val endsOnDisconnect: Boolean = false,
 ) : TargetPort {
     // Kept after stop, so a test can play a stale port talking to the hub.
     var events: TargetPortEvents? = null
@@ -47,6 +49,7 @@ class FakeTargetPort(
 
     override fun disconnect(stopPlayback: Boolean) {
         disconnects += stopPlayback
+        if (endsOnDisconnect) events?.sessionEvent("ended", null, null)
     }
 
     override fun setVolume(level: Double) {

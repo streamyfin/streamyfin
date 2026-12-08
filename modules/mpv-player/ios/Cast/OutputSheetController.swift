@@ -1,8 +1,9 @@
 import Foundation
 
-/// What the sheet hands back to the platform: AirPlay's picker, Play Services' dialog, the remote, closing.
+/// What the sheet hands back to the platform: AirPlay's picker, Play Services' dialog, the remote, closing, the
+/// player's video handed off to the receiver, and the receiver's video going on here.
 enum OutputSheetOutput: Equatable {
-  case openAirPlay, resolvePlayServices, remote, dismiss
+  case openAirPlay, resolvePlayServices, remote, dismiss, handOff, playHere
 }
 
 /// What the screen that opened the sheet knows, and the hub does not.
@@ -13,6 +14,9 @@ struct OutputSheetEnvironment {
   var playingHere: String?
   var receiverTitle: String?
   var receiverPlaying = false
+  var receiverGoesOnHere = false
+  /// Opened from the player: a receiver connected from the sheet takes the video instead of drawing the panel.
+  var handOff = false
 }
 
 /// The output sheet's behaviour, on the hub: discovery while it is open, the requests a tap makes, and the
@@ -38,6 +42,8 @@ final class OutputSheetController: RemoteTargetListener {
   private var requestedId: String?
   /// The receiver whose connection brings the panel back over the list "Change" opened.
   private var panelOn: String?
+  /// The receiver the sheet asked for and waits to see connected, if any.
+  var awaitedReceiver: String? { panelOn }
   private var removeListener: (() -> Void)?
   private var cancelSearch: (() -> Void)?
   private var cancelSettle: (() -> Void)?
@@ -90,8 +96,15 @@ final class OutputSheetController: RemoteTargetListener {
     switch row {
     case let .device(id, _, _, _):
       connect(id)
-    case .thisDevice:
-      // Playback comes back to this phone: the target stops (the hand-off at the position comes with B4).
+    case let .thisDevice(_, _, continueHere):
+      // The receiver's video goes on here: JS reads where the receiver is before it stops it.
+      if continueHere {
+        onOutput?(.playHere)
+        return
+      }
+      // Playback comes back to this phone: the target stops (music comes back with its queue in B4).
+      requestedId = nil
+      panelOn = nil
       if hub.snapshot.phase != .none { hub.disconnect(stopPlayback: true) }
       onOutput?(.dismiss)
     case .airPlay:
@@ -159,12 +172,18 @@ final class OutputSheetController: RemoteTargetListener {
   /// sheet, as the Cast SDK's dialog does.
   func stop() {
     requestedId = nil
+    panelOn = nil
     hub.disconnect(stopPlayback: true)
     onOutput?(.dismiss)
   }
 
   func remote() {
     onOutput?(.remote)
+  }
+
+  /// The panel's "Play on", drawn only while it can hand off.
+  func handOff() {
+    onOutput?(.handOff)
   }
 
   func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot) {
@@ -179,14 +198,18 @@ final class OutputSheetController: RemoteTargetListener {
       let took = snapshot.target?.id == asked && (snapshot.phase == .connecting || snapshot.phase == .connected)
       if took || snapshot.failedTarget?.id == asked { requestedId = nil }
     }
+    var arrived = false
     if let panel = panelOn {
       if snapshot.error != nil, snapshot.failedTarget?.id == panel { panelOn = nil }
       if snapshot.phase == .connected, snapshot.target?.id == panel {
         panelOn = nil
         showingList = false
+        arrived = true
       }
     }
     publish()
+    // From the player, the receiver the sheet asked for takes the video as soon as it is connected.
+    if arrived, environment.handOff { onOutput?(.handOff) }
   }
 
   func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) {
@@ -223,8 +246,9 @@ final class OutputSheetController: RemoteTargetListener {
       snapshot: hub.snapshot, devices: hub.devices, discovering: isOpen, searchTimedOut: searchTimedOut,
       playServices: environment.playServices, airPlay: environment.airPlay, thisDevice: environment.thisDevice,
       playingHere: environment.playingHere, receiverTitle: environment.receiverTitle,
-      receiverPlaying: environment.receiverPlaying, showingList: showingList,
-      draggedVolume: dragged ?? held, requestedId: requestedId
+      receiverPlaying: environment.receiverPlaying, receiverGoesOnHere: environment.receiverGoesOnHere,
+      showingList: showingList,
+      draggedVolume: dragged ?? held, requestedId: requestedId, handOff: environment.handOff
     )
   }
 

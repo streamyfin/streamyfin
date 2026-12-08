@@ -11,6 +11,9 @@ enum RemoteTargetConstants {
   /// How long a start that waited on an end waits for its receiver to show in the device list again: after the
   /// SDK ended a lost session, the list could miss the receiver for a few seconds (iPhone, back to the front, 15/11).
   static let receiverBackWaitMs = 20_000.0
+  /// How long a connection may go without an answer before the hub gives it up. Connections took 2.5 to 3.2 s on the
+  /// bench (02/12); past the 20 s above for a receiver to show again, and a Play's own wait.
+  static let connectTimeoutMs = 30_000.0
 
   // Long enough for a tier 1 flow to see each state.
   static let fakeConnectDelayMs = 600.0

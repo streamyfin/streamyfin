@@ -56,6 +56,15 @@ enum CastMapping {
     isPlaying(playerState) ? title : nil
   }
 
+  /// Whether this phone can go on with the receiver's media: a Jellyfin item (media another sender loaded has none),
+  /// neither live TV, whose position means nothing here, nor audio, whose queue goes back with B4. The Jellyfin
+  /// receiver gives its Audio items the music track metadata type, GCKMediaMetadataType 3, and every audio item, an
+  /// audiobook among them (generic metadata), an audio/ content type.
+  static func goesOnHere(metadataType: Int?, contentType: String?, itemId: String?, liveStreamId: String?) -> Bool {
+    itemId != nil && liveStreamId == nil && metadataType != 3
+      && contentType?.lowercased().hasPrefix("audio/") != true
+  }
+
   /// GCKMediaTrackType text is 1. A subtitle change goes over the bus only when the media carries
   /// text tracks; without any, the receiver has to reload the stream to burn the subtitles in.
   static func hasTextTracks(_ trackTypes: [Int]) -> Bool {
@@ -68,6 +77,15 @@ enum CastMapping {
   static func sessionEndError(_ error: Error?) -> String? {
     guard let error = error as NSError? else { return nil }
     return "\(error.domain) \(error.code): \(error.localizedDescription)"
+  }
+
+  /// What a status request answers JS. Nil says the receiver has no media, which only an answer on the client the
+  /// session holds now can say. Unanswered (a timeout, a failure, a resume that handed the session a new client), the
+  /// record held goes as not fresh, and with none held, only that.
+  static func requestedStatus(_ record: [String: Any?]?, answered: Bool) -> [String: Any?]? {
+    guard var record else { return answered ? nil : ["fresh": false] }
+    record["fresh"] = answered
+    return record
   }
 
   /// The receiver id the config plugin wrote to the Info.plist, Jellyfin's receiver by default.

@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.cast
 
 import com.google.android.gms.cast.CastStatusCodes
+import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastReasonCodes
@@ -78,6 +79,25 @@ class CastMappingTest {
         assertFalse(CastMapping.isPlaying(MediaStatus.PLAYER_STATE_UNKNOWN))
     }
 
+    // Only a Jellyfin item goes on on this phone: not media another sender loaded, live TV, nor a music track (B4).
+    @Test
+    fun onlyAJellyfinItemOtherThanMusicGoesOnHere() {
+        assertTrue(CastMapping.goesOnHere(MediaMetadata.MEDIA_TYPE_TV_SHOW, "video/mp4", "item-1", null))
+        assertTrue(CastMapping.goesOnHere(null, null, "item-1", null))
+        assertFalse(CastMapping.goesOnHere(MediaMetadata.MEDIA_TYPE_MOVIE, "video/mp4", null, null))
+        assertFalse(CastMapping.goesOnHere(MediaMetadata.MEDIA_TYPE_GENERIC, "video/mp4", "item-1", "live-1"))
+        assertFalse(CastMapping.goesOnHere(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK, "audio/flac", "item-1", null))
+    }
+
+    // The Jellyfin receiver gives an audiobook the generic metadata type (bench, 06/11: type 0, audio/mp3): its audio
+    // content type tells it from a video, and audio stays on the receiver until B4.
+    @Test
+    fun anAudiobookStaysOnTheReceiver() {
+        assertFalse(CastMapping.goesOnHere(MediaMetadata.MEDIA_TYPE_GENERIC, "audio/mp3", "book-1", null))
+        assertTrue(CastMapping.goesOnHere(MediaMetadata.MEDIA_TYPE_GENERIC, "video/mkv", "item-1", null))
+        assertTrue(CastMapping.goesOnHere(MediaMetadata.MEDIA_TYPE_TV_SHOW, "application/x-mpegURL", "item-1", null))
+    }
+
     // A stop from the TV leaves the idle media with its metadata: the sheet must not offer to stop it again.
     @Test
     fun onlyAPlayingReceiverHasATitle() {
@@ -106,5 +126,16 @@ class CastMappingTest {
         val lost = CastMapping.sessionEndError(2155, CastReasonCodes.NETWORK_ERROR)
         assertNotNull(lost)
         assertTrue(lost!!.endsWith("(2155)"))
+    }
+
+    // A status request the receiver did not answer, or answered on the client a resume replaced, says nothing about
+    // its media: JS stopped the TV when that came back as null (no media), with nothing played on the phone.
+    @Test
+    fun onlyAnAnswerFromTheCurrentClientSaysThereIsNoMedia() {
+        assertNull(CastMapping.requestedStatus(null, answered = true))
+        assertEquals(mapOf("fresh" to false), CastMapping.requestedStatus(null, answered = false))
+        val held = mapOf<String, Any?>("playerState" to "playing")
+        assertEquals(held + ("fresh" to true), CastMapping.requestedStatus(held, answered = true))
+        assertEquals(held + ("fresh" to false), CastMapping.requestedStatus(held, answered = false))
     }
 }

@@ -45,6 +45,9 @@ data class RemoteTargetSnapshot(
     // null as well for a refusal of the port's own.
     val errorCode: Int? = null,
     val failedTarget: RemoteTarget? = null,
+    // Native only: [error] ended a session that was up, or reconnecting. A receiver lost, not a connection that
+    // never took, whatever the code says.
+    val lost: Boolean = false,
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
         "state" to phase.jsName,
@@ -77,6 +80,17 @@ class RemoteTargetMachine {
     // The receiver asked for while another one held the session: the old session's end leads to it.
     private var switchingTo: TargetDevice? = null
 
+    // Whether the session an "ending" announced was up: the SDK can announce an end it takes on an error.
+    private var endingWasUp = false
+
+    // The receiver said it plays nothing, its queue over say. Until it says anything, it counts as playing.
+    private var receiverIdle = false
+
+    // The held session was up, or is coming back: an end on an error then loses a receiver.
+    private val wasUp: Boolean
+        get() = snapshot.phase == TargetPhase.CONNECTED || snapshot.reconnecting ||
+            (snapshot.phase == TargetPhase.ENDING && endingWasUp)
+
     /** A switch is on its way: asking the receiver it leaves is a request again, not a no-op. */
     val isSwitching: Boolean
         get() = switchingTo != null
@@ -100,6 +114,11 @@ class RemoteTargetMachine {
     /** A disconnection asked from this phone: a switch on its way goes with the session. */
     fun disconnectRequested() {
         switchingTo = null
+    }
+
+    /** What the receiver's media status last said: playing, paused or loading something, or nothing. */
+    fun mediaChanged(playing: Boolean) {
+        receiverIdle = !playing
     }
 
     /**
@@ -154,14 +173,23 @@ class RemoteTargetMachine {
         if ((event == "started" || event == "resumed") && device != null && device.id == switching?.id) switchingTo = null
         val target = device?.let(RemoteTarget::cast) ?: snapshot.target
         val next = when (event) {
-            "starting" -> RemoteTargetSnapshot(TargetPhase.CONNECTING, target, reconnecting = false, error = null)
+            "starting" -> {
+                receiverIdle = false
+                RemoteTargetSnapshot(TargetPhase.CONNECTING, target, reconnecting = false, error = null)
+            }
             "started", "resumed" -> RemoteTargetSnapshot(TargetPhase.CONNECTED, target, reconnecting = false, error = null)
             // The SDK keeps trying a suspended session on its own: the same target, reconnecting.
             "suspended" -> RemoteTargetSnapshot(TargetPhase.CONNECTING, snapshot.target, reconnecting = true, error = null)
             "resuming" -> RemoteTargetSnapshot(TargetPhase.CONNECTING, target, reconnecting = true, error = null)
-            "ending" -> RemoteTargetSnapshot(TargetPhase.ENDING, snapshot.target, reconnecting = false, error = null)
-            "ended", "startFailed" ->
-                failed(RemoteTargetSnapshot(TargetPhase.NONE, null, reconnecting = false, error = error), error, code, target)
+            "ending" -> {
+                endingWasUp = wasUp
+                RemoteTargetSnapshot(TargetPhase.ENDING, snapshot.target, reconnecting = false, error = null)
+            }
+            "ended", "startFailed" -> {
+                // A receiver playing nothing closes its app on its own after a while (Google's idle timeout): an end.
+                val cause = error.takeUnless { event == "ended" && wasUp && receiverIdle }
+                failed(RemoteTargetSnapshot(TargetPhase.NONE, null, reconnecting = false, error = cause), cause, code, target, wasUp)
+            }
             // The SDK kept a session it was asked to end: it stays, with the cause.
             "endRefused" -> if (snapshot.phase == TargetPhase.NONE) return false else failed(snapshot.copy(error = error), error, code, snapshot.target)
             else -> return false
@@ -170,8 +198,12 @@ class RemoteTargetMachine {
     }
 
     // An error names the receiver it belongs to and the SDK's code for it; no error names neither.
-    private fun failed(next: RemoteTargetSnapshot, error: String?, code: Int?, target: RemoteTarget?) =
-        if (error == null) next.copy(errorCode = null, failedTarget = null) else next.copy(errorCode = code, failedTarget = target)
+    private fun failed(next: RemoteTargetSnapshot, error: String?, code: Int?, target: RemoteTarget?, lost: Boolean = false) =
+        if (error == null) {
+            next.copy(errorCode = null, failedTarget = null, lost = false)
+        } else {
+            next.copy(errorCode = code, failedTarget = target, lost = lost)
+        }
 
     // The same session keeps the volume the SDK last reported; another target, or none, starts without one.
     private fun update(next: RemoteTargetSnapshot): Boolean {

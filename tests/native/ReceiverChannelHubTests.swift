@@ -2,7 +2,7 @@ import Foundation
 
 // The SDK takes one generic channel per namespace per session: the JS relay and the native engine
 // share it through the hub, which also follows the session through suspends, resumes and ends. The
-// same eleven cases as ReceiverChannelHubTest.kt, plus the four that only iOS has.
+// same thirteen cases as ReceiverChannelHubTest.kt, plus the four that only iOS has.
 @main
 enum ReceiverChannelHubTests {
   static var failures: [String] = []
@@ -161,6 +161,36 @@ enum ReceiverChannelHubTests {
       check(
         "aSendGoesToTheAttachedPortAndToTheObserver",
         port.sent.map { $0.namespace + " " + $0.text } == [ns + " x"] && error == nil && observed == [ns + " x"]
+      )
+    }
+
+    // A load started on one session, sent once another is current, would play on a TV nobody picked
+    // for it: a send names the session it was meant for, and only that session takes it.
+    do {
+      let hub = ReceiverChannelHub()
+      let port = FakeChannelPort(sessionId: "session-2")
+      var observed: [String] = []
+      hub.sendObserver = { namespace, text in observed.append(namespace + " " + text) }
+      _ = hub.subscribe(namespace: ns, listener: Recording())
+      hub.attach(port)
+      var error: String? = "not called"
+      hub.send(namespace: ns, text: "x", sessionId: "session-1") { error = $0 }
+      check(
+        "aSendNamedForAnotherSessionIsRefusedAndNothingGoesOut",
+        error == ReceiverChannelHub.otherSessionError && port.sent.isEmpty && observed.isEmpty
+      )
+    }
+
+    do {
+      let hub = ReceiverChannelHub()
+      let port = FakeChannelPort(sessionId: "session-2")
+      _ = hub.subscribe(namespace: ns, listener: Recording())
+      hub.attach(port)
+      var error: String? = "not called"
+      hub.send(namespace: ns, text: "x", sessionId: "session-2") { error = $0 }
+      check(
+        "aSendNamedForTheCurrentSessionGoesOut",
+        error == nil && port.sent.map { $0.namespace + " " + $0.text } == [ns + " x"]
       )
     }
 
