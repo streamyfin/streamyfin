@@ -40,11 +40,33 @@ test("finds a file saved before the app's data moved", () => {
     "file:///old-container/Library/Caches/streamyfin-subtitles/item-1_Tears%20of%20Steel.srt",
     1,
   );
-  const moved = `${CACHE}/streamyfin-subtitles/item-1_Tears of Steel.srt`;
+  // The uri expo-file-system gives the file in the new container: encoded, as saved.
+  const moved = `${CACHE}/streamyfin-subtitles/item-1_Tears%20of%20Steel.srt`;
   fakeFiles.add(moved);
 
   expect(savedSubtitleFiles("item-1")).toEqual([
     { name: "Tears of Steel", filePath: moved },
+  ]);
+});
+
+// A name with a literal "%20" (as OpenSubtitles sometimes names a file) is
+// saved under a uri that encodes the "%". Decoding the name and building the
+// path again encoded it once more: the file was there, the row was gone.
+const LITERAL_PERCENT = "item-1_Elephants%2520Dream%2520%5B2006%5D.srt";
+test.each([
+  ["where it was saved", `${CACHE}/streamyfin-subtitles/${LITERAL_PERCENT}`],
+  [
+    "after the app's data moved",
+    `file:///old-container/Library/Caches/streamyfin-subtitles/${LITERAL_PERCENT}`,
+  ],
+])("finds a file whose name holds a literal %% %s", (_where, savedPath) => {
+  removeAllSubtitlesForItem("item-1");
+  save("Elephants Dream", savedPath, 1);
+  const onDisk = `${CACHE}/streamyfin-subtitles/${LITERAL_PERCENT}`;
+  fakeFiles.add(onDisk);
+
+  expect(savedSubtitleFiles("item-1")).toEqual([
+    { name: "Elephants Dream", filePath: onDisk },
   ]);
 });
 
