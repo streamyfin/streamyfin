@@ -261,6 +261,7 @@ export const MusicPlaybackEngine: React.FC = () => {
           // this error's. Unlike play(), retry() keeps a pause that reaches
           // the player meanwhile (a hand-off to Cast).
           if (
+            audiobookOwnsPlayer() ||
             !playWhenReady ||
             load !== trackLoadRef.current ||
             replayedLoadRef.current === load

@@ -262,6 +262,27 @@ describe("a playback error on a stream", () => {
     expect(mockHooks.playWhenReady).toBe(false);
   });
 
+  // A book can take the player while the error is read, before its own track
+  // has loaded: the player is the book's, music does not replay on it.
+  test("leaves the player to a book that takes it while the error is read", async () => {
+    let readPlayWhenReady: (value: boolean) => void = () => undefined;
+    mockHooks.getPlayWhenReady.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          readPlayWhenReady = resolve;
+        }),
+    );
+    const error = failPlayback();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    claimAudioOwner("audiobook");
+    readPlayWhenReady(true);
+    await error;
+    releaseAudioOwner("audiobook");
+
+    expect(mockHooks.retry).not.toHaveBeenCalled();
+  });
+
   // The end of a cast reloads the same track each time.
   test("plays again once per load of the track", async () => {
     await failPlayback();
