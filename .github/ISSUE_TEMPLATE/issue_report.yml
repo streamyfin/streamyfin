@@ -26,7 +26,7 @@ body:
           required: true
         - label: I'm using an up-to-date version of Streamyfin. We generally do not support older versions. If possible, please update to the latest version before opening an issue.
           required: true
-        - label:  I agree to follow Streamyfin's [Contribution rules](https://github.com/streamyfin/streamyfin/blob/develop/.github/CONTRIBUTING.md).
+        - label:  I agree to follow Streamyfin's [Contribution rules](https://github.com/streamyfin/streamyfin/blob/develop/CONTRIBUTING.md).
           required: true
         - label: This report addresses only a single issue; If you encounter multiple issues, please create separate reports for each one.
           required: true
