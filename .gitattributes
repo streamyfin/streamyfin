@@ -26,3 +26,6 @@
 *.keystore binary
 *.jks binary
 *.p12 binary
+
+# Written by `bun run settings:manifest`; folded in review diffs
+utils/settings/settings-manifest.json linguist-generated=true
