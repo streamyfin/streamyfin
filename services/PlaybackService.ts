@@ -3,12 +3,12 @@ import {
   applyMusicNormalization,
   setMusicNormalizationTrack,
 } from "@/services/MusicNormalization";
-import { playNative } from "@/utils/music/nativePlay";
+import { pauseNative, playNative } from "@/utils/music/nativePlay";
 
 export const PlaybackService = async () => {
   TrackPlayer.addEventListener(Event.RemotePlay, () => playNative());
 
-  TrackPlayer.addEventListener(Event.RemotePause, () => TrackPlayer.pause());
+  TrackPlayer.addEventListener(Event.RemotePause, () => pauseNative());
 
   TrackPlayer.addEventListener(Event.RemoteNext, () =>
     TrackPlayer.skipToNext(),

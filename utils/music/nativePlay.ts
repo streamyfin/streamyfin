@@ -12,6 +12,16 @@ export const nativeQueueEnded = async (): Promise<boolean> => {
   return state === TrackPlayerModule.State.Ended;
 };
 
+// Counts the pauses asked for: a Play still reading where the player stands gives way to a Pause pressed meanwhile.
+let pauses = 0;
+
+/** Pauses the phone's player, and a Play still on its way with it. */
+export const pauseNative = async (): Promise<void> => {
+  if (!TrackPlayerModule) return;
+  pauses += 1;
+  await TrackPlayerModule.default.pause();
+};
+
 /**
  * Plays the phone's player. Once its queue ran out it stands at the end of the
  * last track, where play() alone plays nothing: iOS sets its rate on a finished
@@ -22,6 +32,7 @@ export const nativeQueueEnded = async (): Promise<boolean> => {
 export const playNative = async (): Promise<boolean> => {
   if (!TrackPlayerModule) return false;
   const { default: TrackPlayer, State } = TrackPlayerModule;
+  const pausesBefore = pauses;
   const [{ state }, { position, duration }] = await Promise.all([
     TrackPlayer.getPlaybackState(),
     TrackPlayer.getProgress(),
@@ -29,7 +40,9 @@ export const playNative = async (): Promise<boolean> => {
   const restart =
     state === State.Ended &&
     duration - position <= MUSIC_RESUME_END_MARGIN_SECONDS;
+  if (pauses !== pausesBefore) return false;
   if (restart) await TrackPlayer.seekTo(0);
+  if (pauses !== pausesBefore) return restart;
   await TrackPlayer.play();
   return restart;
 };
