@@ -152,6 +152,8 @@ export default function DirectPlayerPage() {
   }, []);
   const [showControls, _setShowControls] = useState(true);
   const [isPipMode, setIsPipMode] = useState(false);
+  // What the native view last said, for stop(): isPipMode turns on before it.
+  const pictureInPictureActiveRef = useRef(false);
   const [aspectRatio] = useState<"default" | "16:9" | "4:3" | "1:1" | "21:9">(
     "default",
   );
@@ -808,6 +810,15 @@ export default function DirectPlayerPage() {
     // to: the stream would otherwise stay held until the user leaves it.
     releaseStream(stream);
     markPlaybackStopped();
+    // On Android nothing else closes the picture in picture window: a remote
+    // Stop there left it up with the last frame once MPV was gone.
+    if (Platform.OS === "android" && pictureInPictureActiveRef.current) {
+      videoRef.current?.stopPictureInPicture().catch(() => {});
+      // The native side stops watching for the window once asked to close it,
+      // so no event says it closed: a page left up would keep its controls hidden.
+      pictureInPictureActiveRef.current = false;
+      setIsPipMode(false);
+    }
     // Synchronously destroy the mpv instance + decoder + surface buffers
     // BEFORE the screen unmounts. Otherwise the next screen (or the next
     // episode's player) mounts while the old 4K decoder is still alive,
@@ -1255,6 +1266,7 @@ export default function DirectPlayerPage() {
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean } }) => {
       const { isActive } = e.nativeEvent;
+      pictureInPictureActiveRef.current = isActive;
       setIsPipMode(isActive);
       if (isActive) {
         _setShowControls(false);
