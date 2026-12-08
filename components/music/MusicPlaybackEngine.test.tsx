@@ -18,7 +18,9 @@ const mockContext = {
 const mockHooks = {
   useProgress: jest.fn(() => ({ position: 0, duration: 0 })),
   usePlaybackState: jest.fn(() => ({ state: "none" })),
-  useActiveTrack: jest.fn(() => undefined),
+  useActiveTrack: jest.fn(
+    (): { id: string; audiobookId?: string } | undefined => undefined,
+  ),
   subscribed: [] as string[],
   handlers: new Map<string, (event: unknown) => Promise<void>>(),
 };
@@ -116,7 +118,8 @@ beforeEach(() => {
     duration: 0,
   }));
   mockHooks.usePlaybackState.mockClear();
-  mockHooks.useActiveTrack.mockClear();
+  mockHooks.useActiveTrack.mockReset();
+  mockHooks.useActiveTrack.mockImplementation(() => undefined);
   mockHooks.subscribed = [];
   mockHooks.handlers.clear();
   mockNative.queue = [];
@@ -167,34 +170,52 @@ describe("MusicPlaybackEngine", () => {
 
 // Reported by the iPhone and Android benches of #2532 (M1): a track played
 // after a book was reported at the book's place, then never again: until its
-// next read the hook still held the book's position.
-test("a track after a book is reported from its own position", async () => {
-  const report = jest.fn();
-  const progress = jest.fn();
-  const at = (position: number) =>
-    mockHooks.useProgress.mockReturnValue({ position, duration: 150 });
-  // The context's callbacks change as music starts: the effects run again.
-  const musicStarts = () => {
-    mockContext.reportProgress = () => report();
-    mockContext.setProgress = (value) => progress(value);
-  };
-  mockContext.isPlayerReady = true;
-  claimAudioOwner("audiobook");
-  at(1225.9);
-  const screen = await render(<MusicPlaybackEngine />);
+// next read the hook still held the book's position. The iPhone bench then
+// saw a read come in after music claimed the player, while it still played
+// the book: a later place of the book, as much the track's as the last one.
+test.each([
+  ["the hook still holds the book's last read", []],
+  ["the player still plays the book when the hook reads it", [1226.9]],
+])(
+  "a track after a book is reported from its own position: %s",
+  async (_case, bookReads: number[]) => {
+    const report = jest.fn();
+    const progress = jest.fn();
+    const at = (position: number) =>
+      mockHooks.useProgress.mockReturnValue({ position, duration: 150 });
+    const nativeTrack = (track: { id: string; audiobookId?: string }) =>
+      mockHooks.useActiveTrack.mockReturnValue(track);
+    // The context's callbacks change as music starts: the effects run again.
+    const musicStarts = () => {
+      mockContext.reportProgress = () => report();
+      mockContext.setProgress = (value) => progress(value);
+    };
+    mockContext.isPlayerReady = true;
+    claimAudioOwner("audiobook");
+    nativeTrack({ id: "p1", audiobookId: "book" });
+    at(1225.9);
+    const screen = await render(<MusicPlaybackEngine />);
 
-  claimAudioOwner("music");
-  musicStarts();
-  await screen.rerender(<MusicPlaybackEngine />);
-  at(0.4);
-  await screen.rerender(<MusicPlaybackEngine />);
-  expect(report).not.toHaveBeenCalled();
-  expect(progress.mock.calls).toEqual([[0.4]]);
+    claimAudioOwner("music");
+    musicStarts();
+    await screen.rerender(<MusicPlaybackEngine />);
+    for (const position of bookReads) {
+      at(position);
+      await screen.rerender(<MusicPlaybackEngine />);
+    }
+    // Music's track comes up before the hook reads it.
+    nativeTrack({ id: "m0" });
+    await screen.rerender(<MusicPlaybackEngine />);
+    at(0.4);
+    await screen.rerender(<MusicPlaybackEngine />);
+    expect(report).not.toHaveBeenCalled();
+    expect(progress.mock.calls).toEqual([[0.4]]);
 
-  at(10.5);
-  await screen.rerender(<MusicPlaybackEngine />);
-  expect(report).toHaveBeenCalledTimes(1);
-});
+    at(10.5);
+    await screen.rerender(<MusicPlaybackEngine />);
+    expect(report).toHaveBeenCalledTimes(1);
+  },
+);
 
 // Reported on #2532 by CodeRabbit: a handler that read the music queue, then
 // waited, went on to change the queue of a book that took the player meanwhile.

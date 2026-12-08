@@ -38,13 +38,17 @@ const MusicPlaybackPolling: React.FC = () => {
   } = useMusicPlayer();
 
   const lastReportedProgressRef = useRef(0);
-  // The position read while a book had the player: music taking it back sees
-  // that one until the next read, and it is not the track's.
+  // A read is the book's while it has the player, and while its track is still
+  // the native one after music claimed it: the claim comes before music's queue.
+  const readsBook =
+    audiobookOwnsPlayer() || activeTrack?.audiobookId !== undefined;
+  // The book's last read: music taking the player back sees that one until
+  // the next read, and it is not the track's.
   const bookPositionRef = useRef<number | null>(null);
 
   // Sync progress from TrackPlayer to our state
   useEffect(() => {
-    if (audiobookOwnsPlayer()) {
+    if (readsBook) {
       bookPositionRef.current = position;
       return;
     }
@@ -52,7 +56,7 @@ const MusicPlaybackPolling: React.FC = () => {
     if (position > 0) {
       setProgress(position);
     }
-  }, [position, setProgress]);
+  }, [position, readsBook, setProgress]);
 
   // Sync duration from TrackPlayer to our state
   useEffect(() => {
@@ -78,7 +82,7 @@ const MusicPlaybackPolling: React.FC = () => {
 
   // Report progress every ~10 seconds
   useEffect(() => {
-    if (audiobookOwnsPlayer() || position === bookPositionRef.current) return;
+    if (readsBook || position === bookPositionRef.current) return;
     // Back from a book: the heartbeat counts from the track's own position.
     if (bookPositionRef.current !== null) {
       bookPositionRef.current = null;
@@ -92,7 +96,7 @@ const MusicPlaybackPolling: React.FC = () => {
       lastReportedProgressRef.current = position;
       reportProgress();
     }
-  }, [position, reportProgress]);
+  }, [position, readsBook, reportProgress]);
 
   return null;
 };
