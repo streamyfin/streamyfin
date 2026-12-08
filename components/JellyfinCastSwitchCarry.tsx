@@ -155,7 +155,7 @@ export function JellyfinCastSwitchCarry() {
       // Lost with no target, the video goes back with the way back or nowhere, once the item is read: the target change
       // that starts the way back can come after the end (Android, bench 8).
       backOnly = false,
-      // Marked carried once it reaches another TV, not at the end: see the end heard before the target moved, below.
+      // Marked carried once it reaches another TV: an end heard before the target moved has no next TV to mark yet.
       markOnArrival = false,
     ) => {
       const controller = new AbortController();
@@ -313,7 +313,8 @@ export function JellyfinCastSwitchCarry() {
         // goes to no TV chosen later.
         const backOnly = target.state === "none";
         if (isLatestPlayChoice(sent.choice)) {
-          // Taken on to another TV, the video is that Change's to undo too (A, B, then C): a way back is none.
+          // Taken on to another TV, the video is that Change's to undo too (A, B, then C): a way back is none. Heard
+          // before the target moved, the end marks the TV it leaves: the carry marks it again on the next one.
           if (!backOnly)
             markSwitchCarried(sent.video.request.itemId, sent.choice);
           void carry(
@@ -323,6 +324,7 @@ export function JellyfinCastSwitchCarry() {
             !onNext,
             on,
             backOnly,
+            !backOnly,
           );
           return;
         }

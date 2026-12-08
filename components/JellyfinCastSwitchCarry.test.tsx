@@ -517,46 +517,52 @@ test("a second Change does not carry the film a Play won over, still loading on 
 });
 
 // A, then B, then C before the film played on B: the film goes on to C, and C lost while it loads undoes that Change
-// too, back to B with the film (review of #2580).
-test("a third TV lost while it loads sends the film back to the TV before it", async () => {
-  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-  const THIRD_TV: CastDevice = { ...NEXT_TV, deviceId: "third-tv" };
-  await start();
-  await change();
-  mockCast.mediaStatus = status("buffering");
-  await act(async () => {
-    setCastSession(mockCast, "session-next", NEXT_TV);
-    emitCastSessionEvent(mockCast, "started");
-  });
-  await change({ to: THIRD_TV });
-  expect(mockSend).toHaveBeenCalledTimes(2);
-  await act(async () => {
-    setCastSession(mockCast, "session-third", THIRD_TV);
-    emitCastSessionEvent(mockCast, "started");
-  });
-  now += 3_000;
-  await act(async () => {
-    emitRemoteTarget(mockCast, {
-      ...NO_REMOTE_TARGET,
-      error: "The connection to this device was lost",
-      failedTarget: castDoubleTarget("connected", THIRD_TV).target,
+// too, back to B with the film (review of #2580), whichever comes first of B's end and the target change.
+test.each([
+  ["the target first", false],
+  ["the end first", true],
+])(
+  "a third TV lost while it loads, %s, sends the film back to the TV before it",
+  async (_order, endFirst) => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const THIRD_TV: CastDevice = { ...NEXT_TV, deviceId: "third-tv" };
+    await start();
+    await change();
+    mockCast.mediaStatus = status("buffering");
+    await act(async () => {
+      setCastSession(mockCast, "session-next", NEXT_TV);
+      emitCastSessionEvent(mockCast, "started");
     });
-    emitCastSessionEvent(mockCast, "ended", "Cast controller status (2055)");
-  });
+    await change({ to: THIRD_TV, endFirst });
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      setCastSession(mockCast, "session-third", THIRD_TV);
+      emitCastSessionEvent(mockCast, "started");
+    });
+    now += 3_000;
+    await act(async () => {
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        error: "The connection to this device was lost",
+        failedTarget: castDoubleTarget("connected", THIRD_TV).target,
+      });
+      emitCastSessionEvent(mockCast, "ended", "Cast controller status (2055)");
+    });
 
-  expect(mockCast.connectRequests).toEqual([NEXT_TV.deviceId]);
-  await act(async () => {
-    setCastSession(mockCast, "session-back", NEXT_TV);
-    emitRemoteTarget(mockCast, castDoubleTarget("connecting", NEXT_TV));
-    emitRemoteTarget(mockCast, castDoubleTarget("connected", NEXT_TV));
-  });
-  expect(mockSend).toHaveBeenCalledTimes(3);
-  const [, play, remote] = mockSend.mock.calls[2];
-  expect(play).toMatchObject({
-    item: expect.objectContaining({ Id: "film-1" }),
-  });
-  expect(remote).toMatchObject({ id: NEXT_TV.deviceId });
-});
+    expect(mockCast.connectRequests).toEqual([NEXT_TV.deviceId]);
+    await act(async () => {
+      setCastSession(mockCast, "session-back", NEXT_TV);
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting", NEXT_TV));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected", NEXT_TV));
+    });
+    expect(mockSend).toHaveBeenCalledTimes(3);
+    const [, play, remote] = mockSend.mock.calls[2];
+    expect(play).toMatchObject({
+      item: expect.objectContaining({ Id: "film-1" }),
+    });
+    expect(remote).toMatchObject({ id: NEXT_TV.deviceId });
+  },
+);
 
 // A slow server can still be reading the film when the next TV is lost: the film goes back all the same.
 test.each<[string, LossOrder]>([
