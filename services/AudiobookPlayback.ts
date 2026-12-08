@@ -11,8 +11,10 @@ import {
 } from "@/services/audioOwner";
 import {
   buildChapters,
+  chapterIndexAt,
   chapterSkipTarget,
   locateBookPosition,
+  partOffsets,
   toBookPosition,
 } from "@/utils/audiobooks/books";
 import {
@@ -383,20 +385,31 @@ export const handleAudiobookRemoteSkip = async (
     (_part, i) => index !== undefined && held(i) === index,
   );
   if (partIndex < 0) return;
+  const chapters = buildChapters(book);
   const target = chapterSkipTarget(
-    buildChapters(book),
+    chapters,
     toBookPosition(book, partIndex, progress.position),
     direction,
   );
   if (target === null) return;
   const place = locateBookPosition(book, target);
-  if (place.partIndex === partIndex) {
-    await TrackPlayer.seekTo(place.partPosition).catch(() => {});
-    return;
-  }
   const nativeIndex = held(place.partIndex);
-  if (nativeIndex >= 0) {
-    await TrackPlayer.skip(nativeIndex, place.partPosition).catch(() => {});
+  if (nativeIndex < 0) return;
+  const moved = await (place.partIndex === partIndex
+    ? TrackPlayer.seekTo(place.partPosition)
+    : TrackPlayer.skip(nativeIndex, place.partPosition)
+  ).then(
+    () => true,
+    () => false,
+  );
+  if (!moved) return;
+  // As the provider does: an end of chapter timer waits for this chapter.
+  const chapter = chapters[chapterIndexAt(chapters, target)];
+  if (chapter) {
+    chapterEnd = {
+      nativeIndex: held(chapter.partIndex),
+      partPosition: chapter.end - (partOffsets(book)[chapter.partIndex] ?? 0),
+    };
   }
 };
 

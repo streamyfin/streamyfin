@@ -304,6 +304,72 @@ describe("the lock screen's buttons", () => {
       { Id: "p2", Name: "p2", RunTimeTicks: 36e9 },
     ]);
 
+    /** The book's session, and the native player holding `held` at `position`. */
+    const holdNative = (
+      held: readonly string[],
+      index: number,
+      position: number,
+    ) => {
+      saveSession({
+        account: "a",
+        book,
+        partIndex: 0,
+        partPosition: 0,
+        queue: [],
+      });
+      mockMoves.length = 0;
+      mockGetQueue.mockResolvedValue(
+        held.map((id) => ({ id, audiobookId: book.id })),
+      );
+      mockGetActiveTrackIndex.mockResolvedValue(index);
+      mockGetProgress.mockResolvedValue({ position });
+    };
+
+    // An end of chapter timer waits for the chapter moved to, as it does
+    // with the provider: left on the chapter before, next ran it out at once.
+    test.each([
+      // From chapter A, which ends at 1800, and from B, which ends with p1.
+      ["within the part", 600, 1800, { track: 0, position: 1801 }],
+      ["to the part after", 2000, 3600, { track: 1, position: 1 }],
+    ] as const)(
+      "an end of chapter timer moves with next %s",
+      async (_label, position, endBefore, stillPlaying) => {
+        holdNative(["p1", "p2"], 0, position);
+        handleAudiobookPlaybackState(true);
+        setSleepTimer({ mode: "chapter" });
+        setSleepChapterEnd({ nativeIndex: 0, partPosition: endBefore });
+
+        await handleAudiobookRemoteSkip("next");
+        tick(1000, stillPlaying);
+
+        expect(mockPause).not.toHaveBeenCalled();
+      },
+    );
+
+    test("an end of chapter timer ends with the chapter moved to", async () => {
+      holdNative(["p1", "p2"], 0, 1801);
+      handleAudiobookPlaybackState(true);
+      setSleepTimer({ mode: "chapter" });
+      setSleepChapterEnd({ nativeIndex: 0, partPosition: 3600 });
+
+      await handleAudiobookRemoteSkip("previous");
+      tick(1000, { track: 0, position: 1800 });
+
+      expect(mockPause).toHaveBeenCalledTimes(1);
+    });
+
+    test("an end of chapter timer stays where it was without a move", async () => {
+      holdNative(["p2"], 0, 1);
+      handleAudiobookPlaybackState(true);
+      setSleepTimer({ mode: "chapter" });
+      setSleepChapterEnd({ nativeIndex: 0, partPosition: 3600 });
+
+      await handleAudiobookRemoteSkip("previous");
+      tick(1000, { track: 0, position: 3600 });
+
+      expect(mockPause).toHaveBeenCalledTimes(1);
+    });
+
     test.each([
       ["within the part", ["p1", "p2"], 0, 600, "next", ["seekTo(1800)"]],
       ["to the part after", ["p1", "p2"], 0, 2000, "next", ["skip(1,0)"]],
@@ -334,19 +400,7 @@ describe("the lock screen's buttons", () => {
     ] as const)(
       "%s",
       async (_label, held, index, position, direction, moves) => {
-        saveSession({
-          account: "a",
-          book,
-          partIndex: 0,
-          partPosition: 0,
-          queue: [],
-        });
-        mockMoves.length = 0;
-        mockGetQueue.mockResolvedValue(
-          held.map((id) => ({ id, audiobookId: book.id })),
-        );
-        mockGetActiveTrackIndex.mockResolvedValue(index);
-        mockGetProgress.mockResolvedValue({ position });
+        holdNative(held, index, position);
 
         await handleAudiobookRemoteSkip(direction);
 
