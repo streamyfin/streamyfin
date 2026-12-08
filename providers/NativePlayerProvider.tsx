@@ -1717,7 +1717,9 @@ const NativePlayerProviderInner: React.FC<{
         itemId: session.item.Id!,
         audioIndex: overrides.audioIndex ?? session.currentAudioIndex,
         subtitleIndex: overrides.subtitleIndex ?? session.currentSubtitleIndex,
-        mediaSourceId: session.mediaSourceId,
+        // The source the stream plays, not the one the request named: a channel's page names the channel's own,
+        // which the server matches to none of its tuner's, and asked for none it picks another.
+        mediaSourceId: session.stream.mediaSource.Id ?? session.mediaSourceId,
         bitrateValue: overrides.bitrateValue ?? session.bitrateValue,
         offline: session.offline,
         playbackPositionTicks:

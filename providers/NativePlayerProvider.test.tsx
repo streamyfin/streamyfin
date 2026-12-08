@@ -151,6 +151,11 @@ const mockNegotiation = {
   bitrate: undefined as number | undefined,
   /** Items whose stream negotiation fails. */
   failing: new Set<string>(),
+  /**
+   * The source the server plays a channel from, a tuner's, when a spec sets one: the session keeps the id the
+   * request named, the channel's own.
+   */
+  tunerSourceId: undefined as string | undefined,
 };
 
 /** Seed values a test can set before opening the player. */
@@ -177,7 +182,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     subtitleIndex: params.subtitleIndex,
   }),
   buildNativePlayerConfig: async (params: {
-    req: { itemId: string; bitrateValue?: number };
+    req: { itemId: string; bitrateValue?: number; mediaSourceId?: string };
     item?: object;
     maxStreamingBitrate?: { value?: number };
   }) => {
@@ -209,7 +214,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           url,
           sessionId: playSessionId,
           mediaSource: {
-            Id: `source-${req.itemId}`,
+            Id: mockNegotiation.tunerSourceId ?? `source-${req.itemId}`,
             ...(mockSeed.subtitleIndex !== -1 && {
               MediaStreams: [
                 mockSeed.subtitleIndex,
@@ -583,6 +588,7 @@ beforeEach(() => {
   mockRemoteProgress.held = null;
   mockNegotiation.bitrate = undefined;
   mockNegotiation.failing.clear();
+  mockNegotiation.tunerSourceId = undefined;
   mockSeed.subtitleIndex = -1;
   mockSeed.extraSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
@@ -1736,6 +1742,29 @@ describe("a Live TV stream", () => {
       "stop play-session-1",
     ]);
     expect(liveStreamReleases()).toEqual(["live-play-session-1"]);
+  });
+
+  // Seen on an iPhone simulator (08/12, Jellyfin 10.11): a quality picked on a channel asked for no source, the one
+  // the channel's page named being the channel's own, and the server answered with another of the tuner's sources:
+  // the stream started over from a new transcode.
+  test("a quality picked on a channel asks for the tuner's source it plays", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    mockNegotiation.tunerSourceId = "tuner-source-1";
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 60,
+      }),
+    );
+    await settle();
+
+    const swap = mockNegotiation.params.at(-1) as {
+      req: { mediaSourceId?: string };
+    };
+    expect(swap.req.mediaSourceId).toBe("tuner-source-1");
   });
 
   test("is given back once when a track or bitrate change swaps it", async () => {
