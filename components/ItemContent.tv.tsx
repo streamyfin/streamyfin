@@ -844,7 +844,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                     variant='primary'
                     accessibilityLabel={
                       hasProgress
-                        ? `${remainingTime} ${t("item_card.left")}`
+                        ? `${t("item_card.resume_playback")}, ${remainingTime} ${t("item_card.left")}`
                         : t("common.play")
                     }
                   >

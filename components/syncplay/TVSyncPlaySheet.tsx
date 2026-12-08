@@ -312,6 +312,7 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
                       label={card.label}
                       sublabel={card.sublabel}
                       selected={!!card.selected}
+                      disabled={card.usable === false}
                       hasTVPreferredFocus={first}
                       onPress={press(card)}
                       width={scaleSize(230)}
