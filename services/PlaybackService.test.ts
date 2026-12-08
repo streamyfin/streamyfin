@@ -19,6 +19,7 @@ const mockNative = {
 const mockPlayer = {
   state: "ended",
   position: 30,
+  duration: 30,
   calls: [] as string[],
   listeners: mockListeners,
   // Holds the read of the player's state until a test lets it go.
@@ -40,7 +41,7 @@ jest.mock(
       },
       getProgress: async () => ({
         position: mockPlayer.position,
-        duration: 30,
+        duration: mockPlayer.duration,
         buffered: 0,
       }),
       seekTo: async (position: number) => {
@@ -71,6 +72,7 @@ jest.mock(
       RemoteJumpForward: "remote-jump-forward",
       RemoteJumpBackward: "remote-jump-backward",
       PlaybackState: "playback-state",
+      PlaybackQueueEnded: "playback-queue-ended",
     },
     State: {
       Ended: "ended",
@@ -99,6 +101,7 @@ beforeEach(() => {
   releaseAudioOwner("audiobook");
   mockPlayer.hold = undefined;
   mockPlayer.onSeek = undefined;
+  Object.assign(mockPlayer, { state: "ended", position: 30, duration: 30 });
   mockPlayer.calls = [];
   mockSeekTo.mockClear();
   for (const call of Object.values(mockNative)) call.mockClear();
@@ -112,6 +115,46 @@ test("Play from the lock screen after the queue ran out plays the last track fro
   await mockPlayer.listeners["remote-play"]?.();
 
   expect(mockPlayer.calls).toEqual(["seekTo 0", "play"]);
+});
+
+// iPhone bench of #2581 (E4, 08/12): after seeks and a pause, the track ended 0.1 s short of its duration. iOS took
+// that end for a pause from outside and said paused, not ended, and each Play went on from the end, which ended again.
+// Its end of the queue came before the paused state (89.894 s of 90 s), or after it (89.979 s).
+const endQueuePaused = async (order: string[], position: number) => {
+  Object.assign(mockPlayer, { state: "paused", position, duration: 90 });
+  for (const step of order) {
+    if (step === "queue-ended") {
+      await mockListeners["playback-queue-ended"]?.({ position });
+    } else await mockListeners["playback-state"]({ state: step });
+  }
+};
+const QUEUE_ENDED_FIRST = ["ended", "queue-ended", "paused"];
+test.each([
+  ["before", QUEUE_ENDED_FIRST, 89.894],
+  ["after", ["ended", "paused", "queue-ended"], 89.979],
+])(
+  "Play from the lock screen after a queue iOS says paused at its end, ended %s that state, plays the last track from its start",
+  async (_, order, position) => {
+    await PlaybackService();
+    await endQueuePaused(order, position);
+
+    await mockListeners["remote-play"]?.();
+
+    expect(mockPlayer.calls).toEqual(["seekTo 0", "play"]);
+  },
+);
+
+// The end of the queue holds until the player plays again: a pause near the end of the replay is a pause.
+test("Play from the lock screen after a pause near the end of that replay plays on", async () => {
+  await PlaybackService();
+  await endQueuePaused(QUEUE_ENDED_FIRST, 89.894);
+  await mockListeners["playback-state"]({ state: "playing" });
+  await mockListeners["playback-state"]({ state: "paused" });
+  mockPlayer.position = 89.5;
+
+  await mockListeners["remote-play"]?.();
+
+  expect(mockPlayer.calls).toEqual(["play"]);
 });
 
 // The Play read where the player stood before playing, and a Pause pressed meanwhile was undone by the play() that

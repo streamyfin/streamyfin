@@ -23,6 +23,15 @@ onAudioOwnerChange((next) => {
   if (next === "audiobook") bookTakeovers += 1;
 });
 
+// iOS can say paused, not ended, once its queue ran out: an end short of the track's duration passes there for a pause
+// from outside (iPhone, 08/12, 89.89 s of 90 s). Its end of the queue still comes, and holds until it plays again.
+let queueRanOut = false;
+
+/** Notes that the phone's player played its queue out, or that it plays again since. */
+export const noteNativeQueueRanOut = (ranOut: boolean): void => {
+  queueRanOut = ranOut;
+};
+
 /** Pauses the phone's player, and a Play still on its way with it. */
 export const pauseNative = async (): Promise<void> => {
   if (!TrackPlayerModule) return;
@@ -51,7 +60,7 @@ export const playNative = async (): Promise<
     TrackPlayer.getProgress(),
   ]);
   const restart =
-    state === State.Ended &&
+    (state === State.Ended || queueRanOut) &&
     duration - position <= MUSIC_RESUME_END_MARGIN_SECONDS;
   // A book that took the player during a wait has its own queue on it, or
   // emptied it as it stopped: none of music's Play lands there.

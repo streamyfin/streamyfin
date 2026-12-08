@@ -16,7 +16,11 @@ import {
   applyMusicNormalization,
   setMusicNormalizationTrack,
 } from "@/services/MusicNormalization";
-import { pauseNative, playNative } from "@/utils/music/nativePlay";
+import {
+  noteNativeQueueRanOut,
+  pauseNative,
+  playNative,
+} from "@/utils/music/nativePlay";
 
 // A spec's double of the module may not carry the enum.
 const PLAYING = State?.Playing ?? "playing";
@@ -88,12 +92,18 @@ export const PlaybackService = async () => {
   // After a failure iOS builds a new native player, which starts at full
   // volume, and resuming the same track raises no track change to set it from.
   TrackPlayer.addEventListener(Event.PlaybackState, (event) => {
+    if (event?.state === PLAYING) noteNativeQueueRanOut(false);
     applyMusicNormalization();
     handleAudiobookPlaybackState(
       event?.state === PLAYING,
       STALLED.includes(event?.state),
     );
   });
+
+  // iOS can say paused at the end of its queue: Play learns of that end here.
+  TrackPlayer.addEventListener(Event.PlaybackQueueEnded, () =>
+    noteNativeQueueRanOut(true),
+  );
 
   // Only sent while an audiobook plays: it sets the report interval.
   TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, (event) =>
