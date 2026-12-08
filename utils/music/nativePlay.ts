@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { MUSIC_RESUME_END_MARGIN_SECONDS } from "@/constants/Music";
+import { getAudioOwner } from "@/services/audioOwner";
 
 // The native module does not exist on TV, same guard as MusicPlayerProvider.
 const TrackPlayerModule: typeof import("react-native-track-player") | null =
@@ -28,7 +29,7 @@ export const pauseNative = async (): Promise<void> => {
  * item, ExoPlayer waits for a seek. That track plays again from its start. A
  * seek after the end took it away from there, and it plays on from that point.
  * Says whether it went back to the start, or played nothing because a Pause
- * came meanwhile, and whether it went back to the start before that Pause.
+ * or a book came meanwhile, and whether it went back to the start before.
  */
 export const playNative = async (): Promise<
   "restarted" | "resumed" | "rewound" | "cancelled"
@@ -44,9 +45,13 @@ export const playNative = async (): Promise<
   const restart =
     state === State.Ended &&
     duration - position <= MUSIC_RESUME_END_MARGIN_SECONDS;
-  if (pauses !== pausesBefore) return "cancelled";
+  // A book that took the player during a wait has its own queue on it: none
+  // of music's Play lands there.
+  const givenWay = () =>
+    pauses !== pausesBefore || getAudioOwner() === "audiobook";
+  if (givenWay()) return "cancelled";
   if (restart) await TrackPlayer.seekTo(0);
-  if (pauses !== pausesBefore) return restart ? "rewound" : "cancelled";
+  if (givenWay()) return restart ? "rewound" : "cancelled";
   await TrackPlayer.play();
   return restart ? "restarted" : "resumed";
 };

@@ -23,6 +23,8 @@ const mockPlayer = {
   listeners: mockListeners,
   // Holds the read of the player's state until a test lets it go.
   hold: undefined as Promise<void> | undefined,
+  /** Runs inside a seek, once it reached the player. */
+  onSeek: undefined as (() => void) | undefined,
 };
 
 // Virtual: the package is installed from git without its built entry point,
@@ -43,6 +45,7 @@ jest.mock(
       }),
       seekTo: async (position: number) => {
         mockPlayer.calls.push(`seekTo ${position}`);
+        mockPlayer.onSeek?.();
         await mockSeekTo(position);
       },
       play: async () => {
@@ -84,10 +87,18 @@ import {
   setAudiobookJumpSeconds,
   setAudiobookRemoteHandlers,
 } from "@/services/AudiobookPlayback";
-import { type AudioOwner, claimAudioOwner } from "@/services/audioOwner";
+import {
+  type AudioOwner,
+  claimAudioOwner,
+  releaseAudioOwner,
+} from "@/services/audioOwner";
 import { PlaybackService } from "@/services/PlaybackService";
 
 beforeEach(() => {
+  // The owner is module state: a spec that left a book on the player hands it on.
+  releaseAudioOwner("audiobook");
+  mockPlayer.hold = undefined;
+  mockPlayer.onSeek = undefined;
   mockPlayer.calls = [];
   mockSeekTo.mockClear();
   for (const call of Object.values(mockNative)) call.mockClear();
@@ -121,6 +132,37 @@ test("Pause from the lock screen while its Play reads the player keeps it paused
 
   expect(mockPlayer.calls).toEqual(["pause"]);
 });
+
+// Reported on #2581 by CodeRabbit: the owner was read before Play read where the player stood, and a book that took
+// the player meanwhile got music's seek and play.
+test.each([
+  ["reads where the player stands", "read", []],
+  ["takes the track back to its start", "seek", ["seekTo 0"]],
+])(
+  "a book that takes the player while a lock screen Play %s gets nothing of it",
+  async (_, moment, calls) => {
+    await PlaybackService();
+    claimAudioOwner("music");
+    const bookTakesThePlayer = () => {
+      claimAudioOwner("audiobook");
+    };
+    let release = () => {};
+    if (moment === "read") {
+      mockPlayer.hold = new Promise((resolve) => {
+        release = resolve;
+      });
+    } else {
+      mockPlayer.onSeek = bookTakesThePlayer;
+    }
+
+    const playing = mockListeners["remote-play"]();
+    if (moment === "read") bookTakesThePlayer();
+    release();
+    await playing;
+
+    expect(mockPlayer.calls).toEqual(calls);
+  },
+);
 
 const bookHandlers = () => ({
   jump: jest.fn(),
