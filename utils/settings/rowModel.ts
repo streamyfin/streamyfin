@@ -81,6 +81,15 @@ const WAITS_ON: Partial<Record<SettingKey, string>> = {
   streamyStatsServerUrl: "home.settings.disabled_reasons.no_streamystats_url",
 };
 
+/**
+ * A lock on another setting that locks the row too. Picking an audio language
+ * can turn playDefaultAudioTrack off (the original language does), which that
+ * lock forbids: the profile writer refuses every language then.
+ */
+const LOCKED_WITH: Partial<Record<SettingKey, SettingKey>> = {
+  defaultAudioLanguage: "playDefaultAudioTrack",
+};
+
 const NEEDS_TVOS: Partial<Record<number, string>> = {
   26: "home.settings.disabled_reasons.needs_tvos_26",
 };
@@ -173,8 +182,12 @@ export const resolveRow = <K extends SettingKey>(
     entry.platforms[context.platform] === true &&
     (!entry.visibleWhen || holds(entry.visibleWhen, context));
   // Read row by row, and only on a key an admin can lock: videoPlayer is each device's own.
+  const lockedWith = LOCKED_WITH[key];
   const locked =
-    entry.lockable === true && context.plugin?.[key]?.locked === true;
+    entry.lockable === true &&
+    (context.plugin?.[key]?.locked === true ||
+      (lockedWith !== undefined &&
+        context.plugin?.[lockedWith]?.locked === true));
   const waiting = !!entry.enabledWhen && !holds(entry.enabledWhen, context);
   const disabledReason = locked
     ? DISABLED_BY_ADMIN

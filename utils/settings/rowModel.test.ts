@@ -204,6 +204,35 @@ describe("the admin's lock, row by row", () => {
     });
   });
 
+  // Picking a language can turn playDefaultAudioTrack off (the original
+  // language does), which its lock forbids: updateMediaSettings refuses every
+  // language then. Develop left that row open and dropped the choice silently.
+  it.each(PLATFORM_FAMILIES)(
+    "locks the audio language on %s while the default track is locked",
+    (platform) => {
+      const row = rowOf("defaultAudioLanguage", {
+        platform,
+        plugin: { playDefaultAudioTrack: locked(true) },
+      });
+
+      expect(row).toMatchObject({
+        locked: true,
+        disabled: true,
+        disabledReason: DISABLED_BY_ADMIN,
+        canOpen: false,
+        changed: false,
+      });
+    },
+  );
+
+  it("leaves the audio language open while the default track is free", () => {
+    const row = rowOf("defaultAudioLanguage", {
+      plugin: { playDefaultAudioTrack: offered(false) },
+    });
+
+    expect(row).toMatchObject({ locked: false, canOpen: true });
+  });
+
   // Each device picks its own player: the setting is not lockable.
   it("reads no lock on the video player", () => {
     const row = rowOf("videoPlayer", { plugin: { videoPlayer: locked(0) } });
