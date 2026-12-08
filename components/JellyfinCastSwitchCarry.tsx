@@ -186,10 +186,29 @@ export function JellyfinCastSwitchCarry() {
       loading.current = sent;
       // The target is read once the item is: a TV lost meanwhile stays a loss, whichever TV is chosen by then.
       let lost = false;
+      let unmarkArrival: (() => void) | null = null;
+      const unmark = () => {
+        unmarkArrival?.();
+        unmarkArrival = null;
+      };
       const lossWatch = backOnly
         ? null
         : onRemoteTargetChanged((state) => {
-            if (state.state === "none") lost = true;
+            if (state.state === "none") {
+              lost = true;
+              return;
+            }
+            if (
+              markOnArrival &&
+              !lost &&
+              !unmarkArrival &&
+              !isStale() &&
+              state.state === "connected" &&
+              state.target?.kind === "cast" &&
+              state.target.id !== left
+            ) {
+              unmarkArrival = markSwitchCarried(video.request.itemId, choice);
+            }
           });
       const item = await getUserItemData({
         api: store.get(apiAtom),
@@ -203,6 +222,7 @@ export function JellyfinCastSwitchCarry() {
       lossWatch?.remove();
       // The music queue is the music player's to carry.
       if (!item || item.MediaType === "Audio" || isStale()) {
+        unmark();
         if (loading.current === sent) loading.current = null;
         return;
       }
@@ -259,7 +279,8 @@ export function JellyfinCastSwitchCarry() {
         if (!cameBack) {
           sent.on = settled.target.id;
           sent.until = Date.now() + SWITCH_LOAD_WINDOW_MS;
-          if (markOnArrival) markSwitchCarried(video.request.itemId, choice);
+          if (markOnArrival && !unmarkArrival)
+            markSwitchCarried(video.request.itemId, choice);
         }
         // Alerts are for a press: a carry that does not start leaves the next TV as it was.
         const result = await sendToReceiver(
@@ -284,7 +305,10 @@ export function JellyfinCastSwitchCarry() {
       } finally {
         release();
         // Never sent, the video has nothing to go back from.
-        if (!sent.on && loading.current === sent) loading.current = null;
+        if (!sent.on) {
+          unmark();
+          if (loading.current === sent) loading.current = null;
+        }
       }
     };
 

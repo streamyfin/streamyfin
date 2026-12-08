@@ -23,7 +23,7 @@ type WayBack = Promise<RemoteTargetState | null>;
 
 let inFlight: (() => WayBack | null) | null = null;
 let latest: (() => WayBack | null) | null = null;
-let carrying: ((carried: Carried) => void) | null = null;
+let carrying: ((carried: Carried) => () => void) | null = null;
 
 /** The way back of a failed Change on its way, or null when there is none. */
 export const switchBackInFlight = (): WayBack | null => inFlight?.() ?? null;
@@ -42,7 +42,7 @@ export const currentSwitchBack = (): WayBack | null => latest?.() ?? null;
 export const markSwitchCarried = (
   itemId: string | null | undefined,
   choice?: number,
-): void => carrying?.({ itemId: itemId ?? null, choice });
+): (() => void) => carrying?.({ itemId: itemId ?? null, choice }) ?? (() => {});
 
 /**
  * "Change" in the output sheet ends the session on the TV left before the next one starts
@@ -187,6 +187,10 @@ export const watchSwitchBack = ({
   const carry = (carried: Carried) => {
     if (loading) loading.carried = carried;
     else taken = carried;
+    return () => {
+      if (loading?.carried === carried) loading.carried = null;
+      if (taken === carried) taken = null;
+    };
   };
   carrying = carry;
   const subscription = listen(follow);

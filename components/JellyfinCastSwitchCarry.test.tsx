@@ -955,3 +955,70 @@ test("a way back over a slow read keeps the film through a late end while the TV
     id: castDoubleDevice().deviceId,
   });
 });
+
+// The end of a Change heard first, a slow server still reading the film, and the next TV connected and lost before
+// the read ends: the way back to the TV left is already on its way, and the film goes with it (review of
+// switch-carry's arrival mark, CodeRabbit).
+test("a next TV that fails before a slow read ends takes the film back to the TV left", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  const release = holdFilm();
+  await start();
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
+  });
+  await act(async () => {
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting", NEXT_TV));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected", NEXT_TV));
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      error: "The connection to this device was lost",
+      failedTarget: castDoubleTarget("connected", NEXT_TV).target,
+    });
+  });
+  expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+  await act(async () => {
+    setCastSession(mockCast, "session-back", castDoubleDevice());
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  });
+  await release();
+
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  expect(mockSend.mock.calls[0][2]).toMatchObject({
+    id: castDoubleDevice().deviceId,
+  });
+});
+
+// The same shape, the read failing after the next TV connected: nothing is carried, so a later loss of that TV is a
+// TV lost, not a Change that failed — the app must not go back to the TV left.
+test("a slow read that fails after the next TV connected unmarks the carry", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  api.mock.resetHandlers();
+  api.mock.onGet(/\/Items\/film-1/).reply(async () => {
+    await held;
+    return [500, {}];
+  });
+  await start();
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended", "Unknown (2155)");
+  });
+  await act(async () => {
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting", NEXT_TV));
+    emitRemoteTarget(mockCast, castDoubleTarget("connected", NEXT_TV));
+  });
+  await act(async () => release());
+  await act(async () => {
+    emitRemoteTarget(mockCast, {
+      ...NO_REMOTE_TARGET,
+      error: "The connection to this device was lost",
+      failedTarget: castDoubleTarget("connected", NEXT_TV).target,
+    });
+  });
+
+  expect(mockCast.connectRequests).toEqual([]);
+  expect(mockSend).not.toHaveBeenCalled();
+});
