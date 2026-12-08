@@ -1,0 +1,221 @@
+import { act, render, screen } from "@testing-library/react-native";
+import { createContext, type ReactNode, useState } from "react";
+import { Text } from "react-native";
+import TabLayout from "@/app/(auth)/(tabs)/_layout";
+import {
+  disableTVMenuKeyInterception,
+  enableTVMenuKeyInterception,
+} from "@/hooks/useTVBackPress";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { TabsIndexGate } from "./TabsIndexGate";
+
+// A context stands in for the router's segment store so a test can navigate by
+// updating the value, the way Expo Router notifies `useSegments` at runtime:
+// consumers re-render, the elements above them do not.
+const mockSegmentsContext = createContext<string[]>([
+  "(auth)",
+  "(tabs)",
+  "(home)",
+]);
+jest.mock("expo-router", () => {
+  const { createElement, useContext: readContext } = require("react");
+  const { Text: Label } = require("react-native");
+  return {
+    ...jest.requireActual("@/test-utils/expoRouterModule"),
+    useSegments: () => readContext(mockSegmentsContext),
+    Redirect: ({ href }: { href: string }) =>
+      createElement(Label, null, `redirect:${href}`),
+    Stack: () => null,
+  };
+});
+
+let mockSetSegments: (segments: string[]) => void = () => {};
+const SegmentsProvider = ({
+  initial,
+  children,
+}: {
+  initial: string[];
+  children: ReactNode;
+}) => {
+  const [segments, setSegments] = useState(initial);
+  mockSetSegments = setSegments;
+  return (
+    <mockSegmentsContext.Provider value={segments}>
+      {children}
+    </mockSegmentsContext.Provider>
+  );
+};
+const navigate = async (segments: string[]) => {
+  await act(async () => {
+    mockSetSegments(segments);
+  });
+};
+
+jest.mock("@/components/tv/TVNavBar", () => {
+  const { createElement } = require("react");
+  const { Text: Label } = require("react-native");
+  return { TVNavBar: () => createElement(Label, null, "tv-nav-bar") };
+});
+jest.mock("@/components/music/MiniPlayerBar", () => ({
+  MiniPlayerBar: () => null,
+}));
+jest.mock("@/components/music/MusicPlaybackEngine", () => ({
+  MusicPlaybackEngine: () => null,
+}));
+jest.mock("@/utils/atoms/settings", () =>
+  jest.requireActual("@/test-utils/settings").makeSettingsModule(),
+);
+
+// The native tab bar is not in Jest: a stand-in that counts how often each
+// trigger rendered, since recreating the triggers on every navigation is the
+// regression this guards.
+const mockTriggerRenders: Record<string, number> = {};
+jest.mock("expo-router/native-tabs", () => {
+  const { createElement } = require("react");
+  const { Text: Label } = require("react-native");
+  const Trigger = ({
+    children,
+    name,
+  }: {
+    name: string;
+    children?: ReactNode;
+  }) => {
+    mockTriggerRenders[name] = (mockTriggerRenders[name] ?? 0) + 1;
+    return children;
+  };
+  Trigger.Label = ({ children }: { children?: ReactNode }) =>
+    createElement(Label, null, children);
+  Trigger.Icon = () => null;
+  const NativeTabs = ({ children }: { children?: ReactNode }) => children;
+  NativeTabs.Trigger = Trigger;
+  return { NativeTabs };
+});
+
+const renderLayout = async (
+  segments: string[] = ["(auth)", "(tabs)", "(home)"],
+) => {
+  mockSetSegments = () => {};
+  await render(
+    <SegmentsProvider initial={segments}>
+      <TabLayout />
+    </SegmentsProvider>,
+  );
+};
+
+let childRenders = 0;
+const Child = () => {
+  childRenders++;
+  return <Text>tabs</Text>;
+};
+
+beforeEach(() => {
+  childRenders = 0;
+  for (const name of Object.keys(mockTriggerRenders)) {
+    delete mockTriggerRenders[name];
+  }
+  stubReactNative();
+});
+
+afterEach(() => {
+  stubReactNative();
+});
+
+describe("TabsIndexGate", () => {
+  test("renders its children on a tab", async () => {
+    await render(
+      <SegmentsProvider initial={["(auth)", "(tabs)", "(home)"]}>
+        <TabsIndexGate>
+          <Child />
+        </TabsIndexGate>
+      </SegmentsProvider>,
+    );
+
+    expect(screen.getByText("tabs")).toBeTruthy();
+  });
+
+  test("redirects Home from the tabs group's index route", async () => {
+    await render(
+      <SegmentsProvider initial={["(auth)", "(tabs)"]}>
+        <TabsIndexGate>
+          <Child />
+        </TabsIndexGate>
+      </SegmentsProvider>,
+    );
+
+    expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
+    expect(screen.queryByText("tabs")).toBeNull();
+  });
+
+  // The layout used to subscribe to the segments, so every tab switch rebuilt
+  // the tab triggers. The gate re-renders on a navigation; its children do not.
+  test("does not re-render its children when the segments change", async () => {
+    const children = <Child />;
+    await render(
+      <SegmentsProvider initial={["(auth)", "(tabs)", "(home)"]}>
+        <TabsIndexGate>{children}</TabsIndexGate>
+      </SegmentsProvider>,
+    );
+
+    await navigate(["(auth)", "(tabs)", "(search)"]);
+
+    expect(screen.getByText("tabs")).toBeTruthy();
+    expect(childRenders).toBe(1);
+  });
+});
+
+describe("TabLayout", () => {
+  // Every navigation used to re-render this layout and recreate each trigger.
+  test("a tab switch does not re-render the native tab triggers", async () => {
+    await renderLayout();
+    const rendered = { ...mockTriggerRenders };
+    expect(Object.keys(rendered).length).toBeGreaterThan(0);
+
+    await navigate(["(auth)", "(tabs)", "(search)"]);
+    await navigate(["(auth)", "(tabs)", "(libraries)"]);
+
+    expect(mockTriggerRenders).toEqual(rendered);
+  });
+
+  test("the tabs group's index route redirects Home without mounting the tabs", async () => {
+    await renderLayout(["(auth)", "(tabs)"]);
+
+    expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
+    expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  test("on TV the Menu key is intercepted only off the home tab root", async () => {
+    stubReactNative({ isTV: true });
+    await renderLayout();
+
+    const disable = jest.mocked(disableTVMenuKeyInterception);
+    const enable = jest.mocked(enableTVMenuKeyInterception);
+    expect(disable).toHaveBeenCalledTimes(1);
+    expect(enable).not.toHaveBeenCalled();
+
+    await navigate(["(auth)", "(tabs)", "(search)"]);
+
+    expect(enable).toHaveBeenCalledTimes(1);
+    expect(disable).toHaveBeenCalledTimes(1);
+
+    await navigate(["(auth)", "(tabs)", "(home)"]);
+
+    expect(disable).toHaveBeenCalledTimes(2);
+    expect(enable).toHaveBeenCalledTimes(1);
+  });
+
+  test("on Android TV renders the TV tab bar on a tab route", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    await renderLayout();
+
+    expect(screen.getByText("tv-nav-bar")).toBeTruthy();
+    expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  test("on Android TV the tabs group's index route redirects Home without mounting the TV tab bar", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    await renderLayout(["(auth)", "(tabs)"]);
+
+    expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
+    expect(screen.queryByText("tv-nav-bar")).toBeNull();
+  });
+});

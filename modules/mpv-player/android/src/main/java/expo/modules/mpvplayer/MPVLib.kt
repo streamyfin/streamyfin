@@ -6,7 +6,7 @@ import dev.jdtech.mpv.MPVLib as LibMPV
 /**
  * Per-instance wrapper around the dev.jdtech.mpv.MPVLib class.
  *
- * libmpv 1.0 exposes an instance-based API: each `LibMPV.create(ctx)` returns
+ * libmpv 1.x exposes an instance-based API: each `LibMPV.create(ctx)` returns
  * a fresh, independent handle. Each player creates its own MPVLib instance
  * (Findroid pattern), and its teardown destroys it ([tearDownMpv]).
  *
@@ -25,8 +25,10 @@ class MPVLib private constructor(private val instance: LibMPV) : MpvTeardownHand
 
     private val guard = MpvHandleGuard()
 
-    // Event observer interface — mirrors dev.jdtech.mpv.MPVLib.EventObserver
-    // so MPVLayerRenderer implements a stable, wrapper-owned signature.
+    // Wrapper-owned subset of dev.jdtech.mpv.MPVLib.EventObserver, so
+    // MPVLayerRenderer implements a stable signature. libmpv 1.1 reports
+    // END_FILE through eventEndFile(); MpvEventForwarder passes it on here as
+    // event(MPV_EVENT_END_FILE).
     interface EventObserver {
         fun eventProperty(property: String)
         fun eventProperty(property: String, value: Long)
@@ -38,26 +40,7 @@ class MPVLib private constructor(private val instance: LibMPV) : MpvTeardownHand
 
     private val observers = MpvObservers<EventObserver>()
 
-    // Library event observer that forwards LibMPV callbacks to our observers.
-    private val libObserver = object : LibMPV.EventObserver {
-        override fun eventProperty(property: String) =
-            observers.dispatch { it.eventProperty(property) }
-
-        override fun eventProperty(property: String, value: Long) =
-            observers.dispatch { it.eventProperty(property, value) }
-
-        override fun eventProperty(property: String, value: Boolean) =
-            observers.dispatch { it.eventProperty(property, value) }
-
-        override fun eventProperty(property: String, value: String) =
-            observers.dispatch { it.eventProperty(property, value) }
-
-        override fun eventProperty(property: String, value: Double) =
-            observers.dispatch { it.eventProperty(property, value) }
-
-        override fun event(eventId: Int) =
-            observers.dispatch { it.event(eventId) }
-    }
+    private val libObserver = MpvEventForwarder(observers)
 
     fun addObserver(observer: EventObserver) = observers.add(observer)
 
@@ -158,4 +141,31 @@ class MPVLib private constructor(private val instance: LibMPV) : MpvTeardownHand
         const val MPV_END_FILE_REASON_ERROR = 4
         const val MPV_END_FILE_REASON_REDIRECT = 5
     }
+}
+
+/** Forwards LibMPV callbacks to the observers of one handle. */
+internal class MpvEventForwarder(
+    private val observers: MpvObservers<MPVLib.EventObserver>,
+) : LibMPV.EventObserver {
+    override fun eventProperty(property: String) =
+        observers.dispatch { it.eventProperty(property) }
+
+    override fun eventProperty(property: String, value: Long) =
+        observers.dispatch { it.eventProperty(property, value) }
+
+    override fun eventProperty(property: String, value: Boolean) =
+        observers.dispatch { it.eventProperty(property, value) }
+
+    override fun eventProperty(property: String, value: String) =
+        observers.dispatch { it.eventProperty(property, value) }
+
+    override fun eventProperty(property: String, value: Double) =
+        observers.dispatch { it.eventProperty(property, value) }
+
+    override fun event(eventId: Int) =
+        observers.dispatch { it.event(eventId) }
+
+    // libmpv 1.1 no longer sends END_FILE through event().
+    override fun eventEndFile(reason: Int, error: Int) =
+        observers.dispatch { it.event(MPVLib.MPV_EVENT_END_FILE) }
 }

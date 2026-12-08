@@ -16,6 +16,12 @@ import { getSubtitleProfiles } from "./subtitles";
 export interface TrackPlayerProfileOptions {
   /** Target platform */
   platform?: PlatformType;
+  /**
+   * For a book's parts, which play at the book's own speed: AVPlayer plays a
+   * progressive mp3 transcode at 1x only, with no length and nothing to seek
+   * in, so iOS asks for HLS instead.
+   */
+  audiobook?: boolean;
 }
 
 /**
@@ -24,10 +30,11 @@ export interface TrackPlayerProfileOptions {
  */
 const getDirectPlayProfile = (platform: PlatformType): DirectPlayProfile => {
   if (platform === "ios") {
-    // iOS AVPlayer supported formats
+    // iOS AVPlayer supported formats. m4b is an MP4 audiobook: left out, the
+    // server transcoded a whole book to mp3, which cannot seek ahead.
     return {
       Type: MediaTypes.Audio,
-      Container: "mp3,m4a,aac,flac,alac,wav,aiff,caf",
+      Container: "mp3,m4a,m4b,aac,flac,alac,wav,aiff,caf",
       AudioCodec: "mp3,aac,alac,flac,opus,pcm",
     };
   }
@@ -35,7 +42,7 @@ const getDirectPlayProfile = (platform: PlatformType): DirectPlayProfile => {
   // Android ExoPlayer supported formats
   return {
     Type: MediaTypes.Audio,
-    Container: "mp3,m4a,aac,ogg,flac,wav,webm,mka",
+    Container: "mp3,m4a,m4b,aac,ogg,flac,wav,webm,mka",
     AudioCodec: "mp3,aac,flac,vorbis,opus,pcm",
   };
 };
@@ -78,18 +85,34 @@ export const generateTrackPlayerProfile = (
     CodecProfiles: [getCodecProfile(platform)],
     DirectPlayProfiles: [getDirectPlayProfile(platform)],
     TranscodingProfiles: [
-      {
-        Type: MediaTypes.Audio,
-        Context: "Streaming",
-        Protocol: "http",
-        Container: "mp3",
-        AudioCodec: "mp3",
-        MaxAudioChannels: "2",
-      },
+      options.audiobook && platform === "ios"
+        ? {
+            Type: MediaTypes.Audio,
+            Context: "Streaming",
+            Protocol: "hls",
+            Container: "mp4",
+            AudioCodec: "aac",
+            MaxAudioChannels: "2",
+            MinSegments: 1,
+            BreakOnNonKeyFrames: true,
+          }
+        : {
+            Type: MediaTypes.Audio,
+            Context: "Streaming",
+            Protocol: "http",
+            Container: "mp3",
+            AudioCodec: "mp3",
+            MaxAudioChannels: "2",
+          },
     ],
     SubtitleProfiles: getSubtitleProfiles({ target: "music" }),
   };
 };
+
+/** The profile a book's parts are streamed with. */
+export const audiobookTrackPlayerProfile = generateTrackPlayerProfile({
+  audiobook: true,
+});
 
 // Default export for convenience
 export default generateTrackPlayerProfile();

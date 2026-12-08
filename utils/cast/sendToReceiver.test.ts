@@ -1,4 +1,5 @@
 import { createStore } from "jotai";
+import { CAST_CONNECTED_SESSION_WAIT_MS } from "@/constants/Cast";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { castToJellyfinReceiver } from "@/utils/cast/jellyfinReceiver";
 import { choosePlay } from "@/utils/cast/playTarget";
@@ -8,6 +9,12 @@ import { sendToReceiver } from "./sendToReceiver";
 let mockSession: { id: string; device?: { modelName: string | null } } | null =
   { id: "session-1" };
 let mockSessionError: Error | null = null;
+// What the module says of the target, and who listens to its session events.
+let mockTarget: { state: string; target: { id: string } | null } = {
+  state: "none",
+  target: null,
+};
+const mockSessionListeners = new Set<(payload: { event: string }) => void>();
 // The status the client holds once the receiver loaded: its first buffering report.
 let mockHeldStatus: unknown = null;
 // How the client answers its status read; a test can hold it or act while it runs.
@@ -21,7 +28,11 @@ jest.mock("@/modules/mpv-player/src/cast", () => ({
     getMediaStatus: () => mockReadHeldStatus(),
     onMediaStatusUpdated: () => ({ remove: () => {} }),
   }),
-  onCastSessionEvent: () => ({ remove: () => {} }),
+  onCastSessionEvent: (listener: (payload: { event: string }) => void) => {
+    mockSessionListeners.add(listener);
+    return { remove: () => mockSessionListeners.delete(listener) };
+  },
+  remoteTarget: () => mockTarget,
   currentCastSession: () => {
     if (mockSessionError) throw mockSessionError;
     return mockSession;
@@ -76,6 +87,8 @@ const followed = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(() => {
   mockSession = { id: "session-1" };
   mockSessionError = null;
+  mockTarget = { state: "none", target: null };
+  mockSessionListeners.clear();
   mockHeldStatus = null;
   mockReadHeldStatus = async () => mockHeldStatus;
   watch.mockReset();
@@ -336,6 +349,55 @@ test("says why without a Cast session", async () => {
 
   expect(result).toEqual({ status: "failed", message: "cast.output.failed" });
   expect(load).not.toHaveBeenCalled();
+});
+
+// iOS can tell JS the TV connected before the module holds its session: two SDK listeners write the two, the
+// target's first. The way back of a failed Change sent at once and failed on a Chromecast it reached (bench, 05/12).
+describe("a TV that just connected", () => {
+  const sessionEvent = (event: string) => {
+    for (const listener of [...mockSessionListeners]) listener({ event });
+  };
+
+  beforeEach(() => {
+    mockSession = null;
+    mockTarget = { state: "connected", target: { id: "device-a" } };
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("is sent to once its session started", async () => {
+    const sending = sendToReceiver(deps, play, livingRoom, () => false);
+    await Promise.resolve();
+    mockSession = { id: "session-1" };
+    sessionEvent("started");
+
+    expect(await sending).toEqual({ status: "loaded" });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  test("says why when its session never comes", async () => {
+    jest.useFakeTimers();
+    const sending = sendToReceiver(deps, play, livingRoom, () => false);
+    await jest.advanceTimersByTimeAsync(CAST_CONNECTED_SESSION_WAIT_MS);
+
+    expect(await sending).toEqual({
+      status: "failed",
+      message: "cast.output.failed",
+    });
+    expect(load).not.toHaveBeenCalled();
+    expect(mockSessionListeners.size).toBe(0);
+  });
+
+  test("does not wait for a session of another TV", async () => {
+    mockTarget = { state: "connected", target: { id: "device-b" } };
+
+    const result = await sendToReceiver(deps, play, livingRoom, () => false);
+
+    expect(result).toEqual({ status: "failed", message: "cast.output.failed" });
+    expect(mockSessionListeners.size).toBe(0);
+  });
 });
 
 // On Android the Cast module throws once it lost its React context: the send says why instead of rejecting.
