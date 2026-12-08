@@ -41,7 +41,9 @@ import { useSettings } from "@/utils/atoms/settings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import {
   canPlayInRemoteSession,
+  hasNoSource,
   isPlayableItem,
+  unplayableReasonKey,
 } from "@/utils/jellyfin/media/isPlayableItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { AddToFavorites } from "./AddToFavorites";
@@ -188,7 +190,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
               )}
               {item.Type !== "Program" && (
                 <>
-                  {!Platform.isTV && (
+                  {/* Nothing to fetch for an item with no file. */}
+                  {!Platform.isTV && !hasNoSource(item) && (
                     <DownloadSingleItem item={itemWithSources} size='large' />
                   )}
                   {/* Sends the item's id to another session as a Play
@@ -324,7 +327,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
               </View>
             ) : (
               <Text className='mb-2 text-neutral-400'>
-                {t("player.unsupported_item_type")}
+                {t(unplayableReasonKey(item))}
               </Text>
             )}
           </View>
