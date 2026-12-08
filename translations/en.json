@@ -1146,6 +1146,11 @@
     "issue_details": "Please provide a detailed explanation of the issue you encountered.",
     "submit_button": "Submit",
     "report_issue_button": "Report issue",
+    "all_seasons": "All seasons",
+    "all_episodes": "All episodes",
+    "affected_season": "Affected season",
+    "affected_episode": "Affected episode",
+    "episode_number": "Episode {{episode_number}}",
     "request_button": "Request",
     "request_more": "Request more",
     "request_status": {
