@@ -12,6 +12,8 @@ import {
   type RemoteTarget,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import { userAtom } from "@/providers/JellyfinProvider";
+import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import {
   type CastDoubleState,
   createCastDoubleState,
@@ -29,6 +31,7 @@ import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
+import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
 
@@ -54,6 +57,8 @@ const mockNative = {
   onAdd: undefined as (() => Promise<void>) | undefined,
   onPlay: undefined as (() => Promise<void>) | undefined,
   onReset: undefined as (() => Promise<void>) | undefined,
+  /** Runs inside an updateOptions, before it lands. */
+  onOptions: undefined as (() => Promise<void>) | undefined,
   outOfBounds: () => new Error("The track index is out of bounds"),
   /**
    * Runs between the native side answering a queue read and the caller seeing
@@ -70,6 +75,10 @@ const mockNative = {
   /** How long setupPlayer takes to answer, in milliseconds. */
   setupDelayMs: 0,
   repeatModes: [] as number[],
+  /** The playback speed. Android's reset keeps it, so a book's speed outlives the book. */
+  rate: 1,
+  /** The lock screen buttons each updateOptions asked for, in order. */
+  options: [] as unknown[][],
   notInitialized: () => new Error("The player is not initialized"),
 };
 
@@ -79,7 +88,16 @@ jest.mock(
   "react-native-track-player",
   () => ({
     __esModule: true,
-    Capability: {},
+    Capability: {
+      Play: "play",
+      Pause: "pause",
+      Stop: "stop",
+      SeekTo: "seek",
+      SkipToNext: "next",
+      SkipToPrevious: "previous",
+      JumpForward: "jump-forward",
+      JumpBackward: "jump-backward",
+    },
     RepeatMode: { Off: 0, Track: 1, Queue: 2 },
     default: {
       setupPlayer: async () => {
@@ -97,11 +115,17 @@ jest.mock(
         if (mockNative.setupError) throw mockNative.setupError;
         mockNative.initialized = true;
       },
-      updateOptions: async () => undefined,
+      updateOptions: async (options: { capabilities?: unknown[] }) => {
+        await mockNative.onOptions?.();
+        mockNative.options.push(options.capabilities ?? []);
+      },
       setRepeatMode: async (mode: number) => {
         mockNative.repeatModes.push(mode);
       },
       setVolume: async () => undefined,
+      setRate: async (rate: number) => {
+        mockNative.rate = rate;
+      },
       play: async () => {
         if (!mockNative.initialized) throw mockNative.notInitialized();
         await mockNative.onPlay?.();
@@ -199,7 +223,11 @@ const mockHandlers = new Map<string, (data: unknown) => void>();
 const mockHeldStreams = new Map<string, Array<() => void>>();
 
 /** How long a stream URL request takes, in milliseconds: the network. */
-const mockStream = { delayMs: 0 };
+const mockStream = {
+  delayMs: 0,
+  /** Tracks the server gives no stream for. */
+  missing: new Set<string>(),
+};
 
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async (_api: unknown, _userId: string, itemId: string) => {
@@ -208,6 +236,7 @@ jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
     if (mockStream.delayMs) {
       await new Promise((resolve) => setTimeout(resolve, mockStream.delayMs));
     }
+    if (mockStream.missing.has(itemId)) return null;
     return {
       url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
       sessionId: `session-${itemId}`,
@@ -373,6 +402,8 @@ const startPlaying = async () => {
 
 beforeEach(() => {
   clearMmkv();
+  // Each test starts with a native player that was never set up.
+  resetTrackPlayerSetupForTests();
   mockLocalPaths.clear();
   mockHandlers.clear();
   mockHeldStreams.clear();
@@ -384,6 +415,7 @@ beforeEach(() => {
   mockNative.onAdd = undefined;
   mockNative.onPlay = undefined;
   mockNative.onReset = undefined;
+  mockNative.onOptions = undefined;
   mockNative.afterQueueRead = undefined;
   mockNative.beforeProgress = undefined;
   mockNetwork.isConnected = true;
@@ -393,7 +425,10 @@ beforeEach(() => {
   mockNative.setupError = undefined;
   mockNative.setupDelayMs = 0;
   mockStream.delayMs = 0;
+  mockStream.missing.clear();
   mockNative.repeatModes = [];
+  mockNative.rate = 1;
+  mockNative.options = [];
   (logAndCaptureError as jest.Mock).mockClear();
   getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
   api.mock.reset();
@@ -3808,4 +3843,194 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
       expect(reports(PROGRESS_URL)).toHaveLength(before);
     },
   );
+});
+
+// Reported on #2532 (D3): a stopped book gives the player up to no one, and
+// music only put its own buttons back when it took the player from a book, so
+// the lock screen kept the book's jumps, which do nothing for a song.
+describe("MusicPlayerProvider after an audiobook stopped", () => {
+  // The owner is module state: the next spec starts from music's.
+  afterEach(() => {
+    claimAudioOwner("music");
+    releaseAudioOwner("music");
+  });
+
+  /** Music played, then a book took the player at its own speed and stopped. */
+  const stopABookAfterMusic = async () => {
+    await mount();
+    await run((p) => p.playQueue([TRACK]));
+    await act(async () => {
+      claimAudioOwner("audiobook");
+      mockNative.rate = 1.5;
+      releaseAudioOwner("audiobook");
+    });
+    mockNative.options = [];
+  };
+
+  test("playing a queue puts music's lock screen buttons back", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.options.at(-1)).toEqual(
+      expect.arrayContaining(["next", "previous"]),
+    );
+  });
+
+  test("playing a queue puts the speed back to normal", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.rate).toBe(1);
+  });
+
+  // Found reviewing the D3 and D4 fixes: only the first of two quick starts
+  // saw the book, and the newer one, the one that goes on, had nothing to undo.
+  test("two quick starts still put music's buttons and speed back", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => Promise.all([p.playQueue([TRACK]), p.playQueue(ALBUM)]));
+
+    expect(mockNative.options.at(-1)).toEqual(
+      expect.arrayContaining(["next", "previous"]),
+    );
+    expect(mockNative.rate).toBe(1);
+  });
+
+  // Reported on #2532 by CodeRabbit: on Android a book the service played on
+  // is joined at launch, and music's own setup then put its buttons over it.
+  test("a queue restored while a book holds the player leaves the book's buttons", async () => {
+    persistQueue(ALBUM, 2);
+    claimAudioOwner("audiobook");
+
+    await mount();
+
+    expect(mockNative.initialized).toBe(true);
+    expect(mockNative.options).toEqual([]);
+  });
+
+  // Reported on #2532 by CodeRabbit: a book taking the player while music put
+  // its own options back got music's repeat mode and normal speed after its own.
+  test("a book that takes the player while music restores it keeps its repeat and speed", async () => {
+    await stopABookAfterMusic();
+    const repeatsBefore = mockNative.repeatModes.length;
+    mockNative.onOptions = async () => {
+      mockNative.onOptions = undefined;
+      claimAudioOwner("audiobook");
+      mockNative.rate = 1.25;
+    };
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.rate).toBe(1.25);
+    expect(mockNative.repeatModes).toHaveLength(repeatsBefore);
+  });
+
+  // Reported on #2532 by CodeRabbit: a downloaded track, played without a play
+  // session id, was left playing on the server when a book took the player.
+  test.each([
+    ["streamed", null],
+    ["downloaded", "file:///music/t0.flac"],
+  ])(
+    "a %s track a book takes the player from is reported stopped",
+    async (_, path) => {
+      if (path) mockLocalPaths.set("t0", path);
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 0));
+
+      await act(async () => {
+        claimAudioOwner("audiobook");
+      });
+      await settle();
+
+      expect(reports(STOPPED_URL)).toEqual([
+        expect.objectContaining({ ItemId: "t0" }),
+      ]);
+    },
+  );
+
+  // Reported on #2532 by CodeRabbit: a music start that failed after taking
+  // the player from a book left the book playing on, with no controls in the
+  // app.
+  test("a music start that fails after taking the player from a book stops the book", async () => {
+    await mount();
+    await act(async () => {
+      claimAudioOwner("audiobook");
+    });
+    mockNative.queue = [{ id: "b0", url: "https://server/b0" } as NativeTrack];
+    mockNative.activeIndex = 0;
+    mockNative.playing = true;
+    mockStream.missing.add(TRACK.Id!);
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.queue).toEqual([]);
+    expect(mockNative.playing).toBe(false);
+  });
+
+  // Reported reviewing #2532: a second start, quick behind the first, found
+  // the book's buttons already put back and did not stop the book's parts
+  // when it failed in turn.
+  test("a second quick music start that fails stops the book too", async () => {
+    await mount();
+    await act(async () => {
+      claimAudioOwner("audiobook");
+    });
+    mockNative.queue = [{ id: "b0", url: "https://server/b0" } as NativeTrack];
+    mockNative.activeIndex = 0;
+    mockNative.playing = true;
+    holdStreams(ALBUM[0].Id!);
+    mockStream.missing.add(TRACK.Id!);
+
+    await act(async () => {
+      player.playQueue([ALBUM[0]]);
+    });
+    await settle();
+    await run((p) => p.playQueue([TRACK]));
+    await releaseStreams();
+
+    expect(mockNative.queue).toEqual([]);
+    expect(mockNative.playing).toBe(false);
+  });
+
+  // Reported on #2532 by CodeRabbit: a stop while music's player setup was
+  // still running reset the player once it ended, a book's queue loaded in
+  // between with it.
+  test("a stop during music's setup leaves a book loaded meanwhile", async () => {
+    await mount();
+    let finishSetup = () => {};
+    mockNative.onOptions = () =>
+      new Promise<void>((resolve) => {
+        mockNative.onOptions = undefined;
+        finishSetup = resolve;
+      });
+    await act(async () => {
+      player.playQueue([TRACK]);
+    });
+    await run((p) => p.stop());
+
+    await act(async () => {
+      claimAudioOwner("audiobook");
+      await editNativeQueue(async () => {
+        mockNative.queue = [
+          { id: "b0", url: "https://server/b0" } as NativeTrack,
+        ];
+      });
+    });
+    await act(async () => finishSetup());
+    await settle();
+
+    expect(mockNative.queue.map((track) => track.id)).toEqual(["b0"]);
+  });
+
+  test("music playing on from itself does not set its buttons again", async () => {
+    await mount();
+    await run((p) => p.playQueue([TRACK]));
+    mockNative.options = [];
+
+    await run((p) => p.playQueue(ALBUM));
+
+    expect(mockNative.options).toEqual([]);
+  });
 });

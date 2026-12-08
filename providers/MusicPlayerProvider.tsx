@@ -47,9 +47,18 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
+  claimAudioOwner,
+  getAudioOwner,
+  hasAudiobookOptions,
+  markMusicOptionsRestored,
+  onAudioOwnerChange,
+  releaseAudioOwner,
+} from "@/services/audioOwner";
+import {
   setMusicNormalizationMode,
   setMusicNormalizationTrack,
 } from "@/services/MusicNormalization";
+import { ensureTrackPlayerSetup } from "@/services/trackPlayerSetup";
 import { settingsAtom } from "@/utils/atoms/settings";
 import { queueWindow, receiverItemId } from "@/utils/cast/jellyfinReceiver";
 import {
@@ -431,6 +440,64 @@ const filterQueueForOffline = (
   };
 };
 
+// The lock screen and notification buttons music offers. An audiobook sets
+// its own (jumps instead of skips), so these go back on whenever music takes
+// the native player over from one.
+const applyMusicPlayerOptions = () =>
+  TrackPlayer.updateOptions({
+    capabilities: [
+      Capability.Play,
+      Capability.Pause,
+      Capability.SkipToNext,
+      Capability.SkipToPrevious,
+      Capability.SeekTo,
+      Capability.Stop,
+    ],
+    compactCapabilities: [
+      Capability.Play,
+      Capability.Pause,
+      Capability.SkipToNext,
+      Capability.SkipToPrevious,
+    ],
+  });
+
+/**
+ * Claims the native player for music; true while a book's buttons, repeat
+ * mode and speed are on it, so music puts its own back. A stopped book gives
+ * the player up to no one and leaves its own on it.
+ */
+const claimForMusic = () => {
+  const fromBook = hasAudiobookOptions();
+  claimAudioOwner("music");
+  return fromBook;
+};
+
+const toTrackPlayerRepeatMode = (mode: RepeatMode) => {
+  switch (mode) {
+    case "one":
+      return TPRepeatMode?.Track;
+    case "all":
+      return TPRepeatMode?.Queue;
+    default:
+      return TPRepeatMode?.Off;
+  }
+};
+
+/**
+ * Puts back what a book changed on the native player: music's buttons, its
+ * repeat mode, and the normal speed, which Android's reset keeps. A book that
+ * takes the player meanwhile keeps its own: each write checks the owner with
+ * no wait before it.
+ */
+const restoreMusicPlayer = async (repeatMode: RepeatMode) => {
+  await applyMusicPlayerOptions();
+  if (getAudioOwner() !== "music") return;
+  await TrackPlayer.setRepeatMode(toTrackPlayerRepeatMode(repeatMode));
+  if (getAudioOwner() !== "music") return;
+  await TrackPlayer.setRate(1);
+  markMusicOptionsRestored();
+};
+
 // Convert BaseItemDto to TrackPlayer Track
 const itemToTrack = (
   item: BaseItemDto,
@@ -594,6 +661,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The start still on its way to playing on the phone, if any: a jump shows
   // the same spinner, so isLoading cannot tell them apart.
   const phoneStartRef = useRef<number | null>(null);
+  // A book's parts, left on the native player once music took it from the
+  // book, until music's own reset drops them: a start that fails before then
+  // stops them, or they play on with no controls in the app.
+  const bookPartsOnPlayerRef = useRef(false);
 
   // Set once jumpToIndex has loaded a track ahead of the background load. From
   // then on that load can no longer append: it has to place each track, and
@@ -650,43 +721,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
     const setup = (async () => {
       await initAudioStorage();
-
-      try {
-        await TrackPlayer.setupPlayer({
-          minBuffer: 120, // Minimum 2 minutes buffer for network resilience
-          maxBuffer: 240, // Maximum 4 minutes buffer
-          playBuffer: 5, // Start playback after 5 seconds buffered
-          backBuffer: 30, // Keep 30 seconds behind for seeking
-        });
-      } catch (error) {
-        // A JS reload with the native module alive means the player exists.
-        // On an Android relaunch that finds `MusicService` still running, a new
-        // `MusicModule` instance gets a resolve from `onServiceConnected`, and
-        // only a surviving instance gets `player_already_initialized`. Both
-        // mean the player exists.
-        if (
-          (error as { code?: string } | null)?.code !==
-          "player_already_initialized"
-        ) {
-          throw error;
-        }
-      }
-      await TrackPlayer.updateOptions({
-        capabilities: [
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
-          Capability.SkipToPrevious,
-          Capability.SeekTo,
-          Capability.Stop,
-        ],
-        compactCapabilities: [
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
-          Capability.SkipToPrevious,
-        ],
-      });
+      // Shared with the audiobook player, see services/trackPlayerSetup.ts.
+      await ensureTrackPlayerSetup();
+      // A book the service played on may hold the player already: its buttons
+      // stay, and music puts its own back when it takes the player.
+      if (getAudioOwner() !== "audiobook") await applyMusicPlayerOptions();
       playerReadyRef.current = true;
       setIsPlayerReady(true);
     })().catch((error) => {
@@ -721,29 +760,30 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     setMusicNormalizationMode(normalizationMode);
   }, [normalizationMode]);
 
-  // Sync repeat mode to TrackPlayer
+  // Sync repeat mode to TrackPlayer. Not while an audiobook has the player:
+  // a book's parts must never loop, and music sets it again on taking over.
   useEffect(() => {
     if (!TrackPlayer) return;
 
     const syncRepeatMode = async () => {
-      if (!isPlayerReady) return;
-
-      let tpRepeatMode: typeof TPRepeatMode;
-      switch (state.repeatMode) {
-        case "one":
-          tpRepeatMode = TPRepeatMode?.Track;
-          break;
-        case "all":
-          tpRepeatMode = TPRepeatMode?.Queue;
-          break;
-        default:
-          tpRepeatMode = TPRepeatMode?.Off;
-      }
-      await TrackPlayer.setRepeatMode(tpRepeatMode);
+      if (!isPlayerReady || getAudioOwner() === "audiobook") return;
+      await TrackPlayer.setRepeatMode(
+        toTrackPlayerRepeatMode(state.repeatMode),
+      );
     };
 
     syncRepeatMode();
   }, [state.repeatMode, isPlayerReady]);
+
+  // Read by the audiobook takeover below, which puts back the repeat mode the
+  // book replaced, and by the receiver once it plays a cast.
+  const repeatModeRef = useRef(state.repeatMode);
+  repeatModeRef.current = state.repeatMode;
+  const takeOverFromAudiobook = useCallback(async () => {
+    if (!claimForMusic()) return;
+    bookPartsOnPlayerRef.current = true;
+    await restoreMusicPlayer(repeatModeRef.current);
+  }, []);
 
   // Restore queue on mount (when api is available)
   useEffect(() => {
@@ -820,6 +860,28 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       shuffleEnabled: prevState.shuffleEnabled,
     }));
   }, [sessionKey]);
+
+  // An audiobook took the native player: what music had is gone from it, so
+  // drop the queue here too, without touching the player the book now uses.
+  // Starts and edits still waiting check the generation and give up.
+  const reportStopForOwnerChangeRef = useRef<() => void>(() => {});
+  useEffect(
+    () =>
+      onAudioOwnerChange((next) => {
+        if (next !== "audiobook") return;
+        // The queue is the book's own again.
+        bookPartsOnPlayerRef.current = false;
+        sessionGenerationRef.current += 1;
+        reportStopForOwnerChangeRef.current();
+        clearPersistedQueue();
+        setState((prevState) => ({
+          ...defaultState,
+          repeatMode: prevState.repeatMode,
+          shuffleEnabled: prevState.shuffleEnabled,
+        }));
+      }),
+    [],
+  );
 
   // Save queue whenever it changes.
   // The session teardown above clears storage and resets the state, but this
@@ -974,6 +1036,19 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     },
     [api, user?.Id],
   );
+  // A book took the player: the phone's session ends. A downloaded track's
+  // has no play session id, and ends all the same.
+  reportStopForOwnerChangeRef.current = () => {
+    const open = phoneSessionOpenRef.current;
+    phoneSessionOpenRef.current = false;
+    if (state.currentTrack && (state.playSessionId || open)) {
+      reportPlaybackStopped(
+        state.currentTrack,
+        state.progress * 10000000,
+        state.playSessionId,
+      );
+    }
+  };
 
   // Helper to prepare a single track - checks cache first, then fetches from server
   const prepareTrack = useCallback(
@@ -1226,6 +1301,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         return true;
       };
 
+      // Claimed before the first wait: an audiobook lets go of the native
+      // player at once, so nothing of it acts on this queue.
+      const tookOver = claimForMusic();
+      if (tookOver) bookPartsOnPlayerRef.current = true;
+
       phoneStartRef.current = startSequence;
       try {
         // Wait for the setup before preparing, not after: the starts waiting
@@ -1233,6 +1313,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         // last of them.
         await ensurePlayerReady();
         if (bailIfStale()) return;
+        if (tookOver) {
+          await restoreMusicPlayer(repeatModeRef.current);
+          if (bailIfStale()) return;
+        }
 
         // PHASE 1: Prepare and play the target track immediately
         const targetTrackResult = await prepareTrack(targetItem, preferLocal);
@@ -1240,6 +1324,16 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
         if (!targetTrackResult) {
           clearOwnLoading();
+          // The book let go of the player for this start or one before it:
+          // its parts would play on with no controls in the app. Stopped,
+          // unless a book took the player back meanwhile.
+          if (bookPartsOnPlayerRef.current) {
+            await editNativeQueue(async () => {
+              if (isStale() || getAudioOwner() !== "music") return;
+              await TrackPlayer.reset();
+              bookPartsOnPlayerRef.current = false;
+            });
+          }
           return;
         }
 
@@ -1253,6 +1347,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           // stops instead of adding its tracks to this one.
           queueGenerationRef.current += 1;
           await TrackPlayer.reset();
+          bookPartsOnPlayerRef.current = false;
           if (isStale()) return false;
           // Before the first sample: the track change event that also sets
           // the volume reaches JS only once the track is already loading.
@@ -1903,10 +1998,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         api,
         preferLocal,
       );
+      await takeOverFromAudiobook();
+      if (isStale()) return;
       loadedOutOfOrderRef.current = false;
       // The native queue is dropped: a background load still adding to it stops.
       queueGenerationRef.current += 1;
       await TrackPlayer.reset();
+      bookPartsOnPlayerRef.current = false;
       if (isStale()) return;
       setMusicNormalizationTrack(track);
       await TrackPlayer.add(track);
@@ -1963,6 +2061,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     settings?.preferLocalAudio,
     playerReadyForControl,
     loadRemainingTracksInBackground,
+    takeOverFromAudiobook,
     reportPlaybackStart,
     castReady,
     castTapped,
@@ -2155,13 +2254,27 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     }
 
     queueGenerationRef.current += 1;
-    try {
-      if (playerReadyRef.current) await TrackPlayer.reset();
-      // A reattach still in flight ends with a live service: reset behind it.
-      else
-        playerSetupRef.current?.then(() => TrackPlayer.reset()).catch(() => {});
-    } finally {
-      // Even a failed reset must not leave a queue that restores on next launch.
+    // An audiobook holding the player is not this stop's to reset.
+    if (getAudioOwner() !== "audiobook") {
+      try {
+        if (playerReadyRef.current) await TrackPlayer.reset();
+        // A reattach still in flight ends with a live service: reset behind
+        // it, in turn with a book's load, and not once a book took the player.
+        else
+          playerSetupRef.current
+            ?.then(() =>
+              editNativeQueue(async () => {
+                if (getAudioOwner() === "audiobook") return;
+                await TrackPlayer.reset();
+              }),
+            )
+            .catch(() => {});
+      } finally {
+        // Even a failed reset must not leave a queue that restores on next launch.
+        clearPersistedQueue();
+        releaseAudioOwner("music");
+      }
+    } else {
       clearPersistedQueue();
     }
 
@@ -2200,6 +2313,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       const tracksArray = Array.isArray(tracks) ? tracks : [tracks];
       const preferLocal = settings?.preferLocalAudio ?? true;
 
+      // The native queue holds a book's parts while one plays: queueing a song
+      // there would play it inside the book. It starts a queue of its own.
+      if (getAudioOwner() === "audiobook") {
+        loadAndPlayQueue(tracksArray, 0);
+        return;
+      }
+
       const generation = sessionGenerationRef.current;
       const startSequence = startSequenceRef.current;
       // A stop or account switch bumps the generation; a new queue start
@@ -2234,7 +2354,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         originalQueue: [...prev.originalQueue, ...tracksArray],
       }));
     },
-    [api, user?.Id, settings?.preferLocalAudio, playerReadyForControl],
+    [
+      api,
+      user?.Id,
+      settings?.preferLocalAudio,
+      playerReadyForControl,
+      loadAndPlayQueue,
+    ],
   );
 
   const playNext = useCallback(
@@ -2243,6 +2369,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
       const tracksArray = Array.isArray(tracks) ? tracks : [tracks];
       const preferLocal = settings?.preferLocalAudio ?? true;
+
+      // See addToQueue: not into a book's queue.
+      if (getAudioOwner() === "audiobook") {
+        loadAndPlayQueue(tracksArray, 0);
+        return;
+      }
 
       const generation = sessionGenerationRef.current;
       const startSequence = startSequenceRef.current;
@@ -2298,7 +2430,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         };
       });
     },
-    [api, user?.Id, settings?.preferLocalAudio, playerReadyForControl],
+    [
+      api,
+      user?.Id,
+      settings?.preferLocalAudio,
+      playerReadyForControl,
+      loadAndPlayQueue,
+    ],
   );
 
   const removeFromQueue = useCallback(
@@ -2669,7 +2807,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
   // Called by playback engine when track ends
   const onTrackEnd = useCallback(() => {
-    if (!TrackPlayer) return;
+    if (!TrackPlayer || getAudioOwner() === "audiobook") return;
     if (state.repeatMode === "one") {
       TrackPlayer.seekTo(0);
       TrackPlayer.play();
@@ -2834,8 +2972,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The receiver keeps one repeat mode for as long as its app runs, whatever
   // it is sent to play: once it plays a cast, it is told the phone's.
   const reportedQueueId = remote.reportedQueueId;
-  const repeatModeRef = useRef(state.repeatMode);
-  repeatModeRef.current = state.repeatMode;
   const setRepeatOnReceiverRef = useRef(setRepeatOnReceiver);
   setRepeatOnReceiverRef.current = setRepeatOnReceiver;
   useEffect(() => {

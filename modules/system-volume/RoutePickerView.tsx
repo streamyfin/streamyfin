@@ -10,14 +10,15 @@ export type RoutePickerViewProps = ViewProps & {
 };
 
 /**
- * The system AirPlay picker (`AVRoutePickerView`), looked up on Mac Catalyst
- * only, the one place the app renders it; null in a build without the module.
+ * The system AirPlay picker (`AVRoutePickerView`), looked up on an iPhone, an
+ * iPad and the Mac: the Mac's players and the book player draw it; null on a
+ * TV, on Android and in a build without the module.
  * A build with the module but not this view still gets a component: Expo only
  * warns then, so this script needs a binary built with the view.
  */
 export const RoutePickerView: ComponentType<RoutePickerViewProps> | null =
   (() => {
-    if (!(Platform.OS === "ios" && Platform.isMacCatalyst)) return null;
+    if (Platform.OS !== "ios" || Platform.isTV) return null;
     if (!requireOptionalNativeModule("SystemVolume")) return null;
     try {
       return requireNativeView<RoutePickerViewProps>("SystemVolume");
