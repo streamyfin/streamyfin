@@ -1100,6 +1100,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       // A place asked for (a chapter, a bookmark, a skip) is where play
       // starts: the rewind after a pause is for picking up where it stopped.
       pausedAtRef.current = null;
+      // The load's place is left: its Play no longer stands over a stop.
+      loadPlayRef.current = null;
       setFinished(false);
 
       // A restored book is only on screen: move it there, play loads it.

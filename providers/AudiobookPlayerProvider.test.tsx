@@ -359,6 +359,25 @@ describe("playing a book", () => {
     expect(player.isPlaying).toBe(false);
   });
 
+  // CodeRabbit on #2532: a place picked before the book played on from the
+  // load's kept its Play, so headphones unplugged there did not pause it.
+  test("a place picked right after the load leaves a stop from outside a pause", async () => {
+    const book = bookFromParts([
+      part("p1", { PlaybackPositionTicks: ticks(1245) }),
+    ]);
+    await mount();
+    await run((p) => p.playBook(book));
+    await fire("playback-state", { state: "playing" });
+    await run((p) => p.seekTo(300));
+    await fire("playback-progress-updated", { position: 310, track: 0 });
+    mockNative.calls = [];
+
+    await fire("playback-state", { state: "paused" });
+
+    expect(mockNative.calls).toEqual([]);
+    expect(player.isPlaying).toBe(false);
+  });
+
   // AVPlayer plays a progressive transcode at 1x only (jest-expo runs as iOS).
   test("asks for its parts with a profile that transcodes over HLS", async () => {
     await mount();
