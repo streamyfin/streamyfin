@@ -97,6 +97,7 @@ import {
 } from "@/utils/jellyfin/playMethod";
 import {
   applyMpvSubtitleSelection,
+  externalFilenameMatches,
   getExternalSubtitleUrl,
   getMpvAudioId,
   isImageBasedSubtitle,
@@ -114,6 +115,7 @@ import {
 import {
   isLocalSubtitleIndex,
   localSubtitleIndex,
+  localSubtitlePosition,
   SUBTITLES_OFF,
   toServerSubtitleIndex,
 } from "@/utils/subtitles/subtitleIndex";
@@ -1376,6 +1378,54 @@ export default function DirectPlayerPage() {
     [stream?.mediaSource, offline, api?.basePath],
   );
 
+  // Saved files given to mpv again because it had not kept them, this item.
+  const savedSubtitlesAddedAgainRef = useRef(new Set<string>());
+  // A file added in the player, by the index it was given: the saved list may
+  // not hold it, and the index then names another row.
+  const playerAddedSubtitleRef = useRef<{ index: number; path: string } | null>(
+    null,
+  );
+
+  /**
+   * Selects the saved file a sidecar row points at, by its path. iOS and tvOS
+   * report the load as soon as it is asked for, so the preload reaches mpv
+   * before the file is loaded: mpv refuses the add, or the renderer turns the
+   * subtitles off once the file is loaded. Run on each track list, after that.
+   */
+  const reselectSavedSubtitle = useCallback(
+    async (index: number) => {
+      const player = videoRef.current;
+      const added = playerAddedSubtitleRef.current;
+      const path =
+        added?.index === index
+          ? added.path
+          : itemId
+            ? savedSubtitleFiles(itemId)[localSubtitlePosition(index)]?.filePath
+            : undefined;
+      if (!player || !path) return;
+      try {
+        const tracks = (await player.getSubtitleTracks?.()) ?? [];
+        // A re-download keeps the name: the newest copy is listed last.
+        const track = [...tracks]
+          .reverse()
+          .find(
+            (t) =>
+              t.external && externalFilenameMatches(t.externalFilename, path),
+          );
+        if (track) {
+          await player.setSubtitleTrack?.(track.id);
+          return;
+        }
+        if (savedSubtitlesAddedAgainRef.current.has(path)) return;
+        savedSubtitlesAddedAgainRef.current.add(path);
+        await player.addSubtitleFile?.(path, true);
+      } catch {
+        // Fire and forget, like the server track re-apply.
+      }
+    },
+    [itemId],
+  );
+
   // Re-negotiate the stream with new track params (server re-processes it,
   // e.g. to burn an image sub in or out). Same-item mirror of VideoContext's
   // replacePlayer, resuming at the live position.
@@ -1599,12 +1649,13 @@ export default function DirectPlayerPage() {
       // Set the live index to the new local sub's REAL index BEFORE the add:
       // encode the downloaded path's position, not a blanket sentinel, which
       // would collide with the first local sub and mis-record the selection.
-      // Any local index resolves to notFound on the onTracksReady re-apply, so
-      // it still doesn't clobber the freshly selected track; carry-over now
-      // keeps the correct local sub.
+      // The onTracksReady re-apply selects this file by its path, kept with
+      // the index: a path the saved list does not hold yet still gets row 0.
       const locals = itemId ? savedSubtitleFiles(itemId) : [];
       const pos = locals.findIndex((s) => s.filePath === path);
-      setCurrentSubtitleIndex(localSubtitleIndex(Math.max(pos, 0)));
+      const index = localSubtitleIndex(Math.max(pos, 0));
+      playerAddedSubtitleRef.current = { index, path };
+      setCurrentSubtitleIndex(index);
       await videoRef.current?.addSubtitleFile?.(path, true);
     },
     [itemId],
@@ -1744,6 +1795,8 @@ export default function DirectPlayerPage() {
       return;
 
     const preloadLocalSubtitles = async () => {
+      savedSubtitlesAddedAgainRef.current.clear();
+      playerAddedSubtitleRef.current = null;
       const files = savedSubtitleFiles(itemId);
       // The one picked on the item page plays, found by the file the page
       // showed: a saved file gone since shifts the rows.
@@ -1881,7 +1934,9 @@ export default function DirectPlayerPage() {
                   // Fired after embedded tracks enumerate and again after each
                   // external sub-add; re-resolve so the final fire (full track
                   // list) selects the right track by identity.
-                  void applySubtitleSelection(currentSubtitleIndex);
+                  if (isLocalSubtitleIndex(currentSubtitleIndex))
+                    void reselectSavedSubtitle(currentSubtitleIndex);
+                  else void applySubtitleSelection(currentSubtitleIndex);
                 }}
               />
               <AutoSubtitleNotice

@@ -73,6 +73,7 @@ type ControlsProps = {
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
   subtitleIndex?: number;
+  addSubtitleFile?: (path: string) => Promise<void>;
 };
 let mockControlsProps: ControlsProps | null = null;
 /** What the page does when the seeking flag changes, to run by hand: the
@@ -911,6 +912,91 @@ describe("direct player stop report", () => {
       expect(added().some(([, select]) => select)).toBe(false);
       expect(mockControlsProps?.subtitleIndex).toBe(-1);
       expect(mockPlayer.disableSubtitles).toHaveBeenCalled();
+    });
+
+    // On iOS and tvOS the view reports the load as soon as it is asked for:
+    // the preload runs before mpv has the file, then the renderer turns the
+    // subtitles off once the file is loaded and announces the tracks again.
+    describe("when mpv turns the subtitles off after the preload", () => {
+      const external = (id: number, filePath: string) => ({
+        id,
+        lang: "",
+        title: "",
+        codec: "subrip",
+        external: true,
+        externalFilename: filePath,
+      });
+      const pickFrench = async () => {
+        fakeFiles.add(FRENCH, GERMAN, ENGLISH);
+        mockParams.subtitleIndex = String(localSubtitleIndex(0));
+        mockParams.subtitlePath = FRENCH;
+        await openPlayer();
+        await loadVideo();
+        await waitFor(() => expect(added()).toHaveLength(3));
+        mockPlayer.setSubtitleTrack.mockClear();
+      };
+
+      test("selects the picked file again by its path", async () => {
+        await pickFrench();
+        mockPlayer.getSubtitleTracks.mockResolvedValueOnce([
+          external(3, GERMAN),
+          external(4, ENGLISH),
+          external(5, FRENCH),
+        ]);
+        await announceTracks();
+
+        await waitFor(() =>
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(5),
+        );
+      });
+
+      // mpv refuses a subtitle added while it is still replacing the file.
+      test("adds the picked file again, once, when mpv did not keep it", async () => {
+        await pickFrench();
+        mockPlayer.addSubtitleFile.mockClear();
+        await announceTracks();
+        await announceTracks();
+
+        await waitFor(() => expect(added()).toEqual([[FRENCH, true]]));
+      });
+
+      // A re-download keeps the file's name: mpv lists the old copy first.
+      test("selects the newest track of the picked file", async () => {
+        await pickFrench();
+        mockPlayer.getSubtitleTracks.mockResolvedValueOnce([
+          external(3, FRENCH),
+          external(4, GERMAN),
+          external(5, ENGLISH),
+          external(6, FRENCH),
+        ]);
+        await announceTracks();
+
+        await waitFor(() =>
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(6),
+        );
+      });
+
+      // Downloaded in the player, before the saved list holds it.
+      test("keeps a file downloaded in the player selected", async () => {
+        await pickFrench();
+        const DOWNLOADED = `${CACHE}/streamyfin-subtitles/item-1_it.srt`;
+        await act(async () => {
+          await mockControlsProps?.addSubtitleFile?.(DOWNLOADED);
+        });
+        mockPlayer.setSubtitleTrack.mockClear();
+        mockPlayer.getSubtitleTracks.mockResolvedValueOnce([
+          external(3, GERMAN),
+          external(4, ENGLISH),
+          external(5, FRENCH),
+          external(6, DOWNLOADED),
+        ]);
+        await announceTracks();
+
+        await waitFor(() =>
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(6),
+        );
+        expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalledWith(5);
+      });
     });
   });
 
