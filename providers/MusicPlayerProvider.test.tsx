@@ -4042,6 +4042,32 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL)[starts]).not.toHaveProperty("PositionTicks");
   });
 
+  // A queue read the native side refuses left the session closed and the end marked for good: no heartbeat went out
+  // again, and the rejection went unhandled.
+  test("an end whose native queue cannot be read leaves the session open", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    const progress = reports(PROGRESS_URL).length;
+    mockNative.afterQueueRead = async () => {
+      throw mockNative.notInitialized();
+    };
+
+    await act(async () => {
+      await Promise.resolve(
+        mockNative.listeners.get("playback-queue-ended")?.({
+          track: 4,
+          position: 30,
+        }),
+      ).catch(() => {});
+    });
+    mockNative.afterQueueRead = undefined;
+    await settle();
+    await run((p) => p.reportProgress());
+
+    expect(reports(STOPPED_URL)).toHaveLength(0);
+    expect(reports(PROGRESS_URL)).toHaveLength(progress + 1);
+  });
+
   // The log's messages go to Sentry as breadcrumbs, where a track's title says what the user listens to.
   test("the log of the end and of a replay names no track, and keeps its id locally", async () => {
     await mount();

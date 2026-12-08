@@ -2752,9 +2752,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       generation !== sessionGenerationRef.current ||
       startSequence !== startSequenceRef.current ||
       queueGeneration !== queueGenerationRef.current;
-    const nativeQueue: Track[] = await TrackPlayer.getQueue();
+    const nativeQueue: Track[] | null = await TrackPlayer.getQueue().catch(
+      () => null,
+    );
     if (superseded()) return;
-    if (nativeQueue.length < state.queue.length) {
+    // Unread, the queue is not known to have ended either: the session goes on.
+    if (!nativeQueue || nativeQueue.length < state.queue.length) {
       phoneSessionOpenRef.current = true;
       queueEndedRef.current = false;
       return;
@@ -2780,7 +2783,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     );
   };
   const queueEndRef = useRef(endPhoneSessionAtQueueEnd);
-  queueEndRef.current = endPhoneSessionAtQueueEnd;
+  useEffect(() => {
+    queueEndRef.current = endPhoneSessionAtQueueEnd;
+  });
   useEffect(() => {
     if (!TrackPlayer || !TPEvent) return;
     const subscription = TrackPlayer.addEventListener(
