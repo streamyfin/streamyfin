@@ -70,6 +70,14 @@ const parseLenses = (text: string) =>
 
 const learnedFacts = section(claudeMd, "Learned facts");
 
+/** The category headings of the learned-facts index, without their colon. */
+const learnedFactsCategories = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^[A-Za-z][A-Za-z0-9 &/-]+:$/.test(line))
+    .map((line) => line.slice(0, -1));
+
 const REPO_FILE =
   /\.(md|ts|tsx|js|jsx|mjs|json|lock|ya?ml|patch|txt|grit|sh|swift|kt)$/;
 
@@ -238,6 +246,14 @@ describe("the review-pr skill stays true", () => {
     expect(paths.filter((path) => !exists(path))).toEqual([]);
   });
 
+  // reflect.md has a new category added to the index and to a lens: one
+  // named for a platform starts lowercase.
+  test("reads a learned-facts category whose name starts lowercase", () => {
+    expect(
+      learnedFactsCategories("Navigation:\n- `a` | b\niOS audio:\n- `c` | d"),
+    ).toEqual(["Navigation", "iOS audio"]);
+  });
+
   test("every learned-facts section a lens names is in CLAUDE.md", () => {
     const sections: string[] = [];
     for (const lens of lenses) {
@@ -247,11 +263,7 @@ describe("the review-pr skill stays true", () => {
       sections.push(...lens.sections);
     }
     expect(sections.length).toBeGreaterThan(0);
-    const present = learnedFacts
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => /^[A-Z][A-Za-z0-9 &/-]+:$/.test(line))
-      .map((line) => line.slice(0, -1));
+    const present = learnedFactsCategories(learnedFacts);
     expect(present.length).toBeGreaterThan(0);
     expect(missing(sections, present)).toEqual([]);
     expect(missing(present, sections)).toEqual([]);
