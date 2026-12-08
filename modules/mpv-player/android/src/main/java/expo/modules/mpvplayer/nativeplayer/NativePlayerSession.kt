@@ -286,16 +286,13 @@ class NativePlayerSession(
                 setBackgroundColor(Color.BLACK)
             }
         } else {
-            FrameLayout(activity).apply {
+            val keyHandler = PhoneKeyHandler(viewModel, onExitRequested = { dismiss("closeButton") })
+            PhoneOverlayContainer(activity, keyHandler).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 setBackgroundColor(Color.BLACK)
-                isFocusable = true
-                isFocusableInTouchMode = true
-                val keyHandler = PhoneKeyHandler(viewModel, onExitRequested = { dismiss("closeButton") })
-                setOnKeyListener { _, _, event -> keyHandler.intercept(event) }
             }
         }
         overlayContainer = container
