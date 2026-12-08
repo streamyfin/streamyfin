@@ -134,29 +134,44 @@ test("Pause from the lock screen while its Play reads the player keeps it paused
 });
 
 // Reported on #2581 by CodeRabbit: the owner was read before Play read where the player stood, and a book that took
-// the player meanwhile got music's seek and play.
+// the player meanwhile got music's seek and play; then a book that took it and stopped, giving it up to no one.
+const bookTakesThePlayer = () => {
+  claimAudioOwner("audiobook");
+};
+const bookTakesThePlayerAndStops = () => {
+  claimAudioOwner("audiobook");
+  releaseAudioOwner("audiobook");
+};
 test.each([
-  ["reads where the player stands", "read", []],
-  ["takes the track back to its start", "seek", ["seekTo 0"]],
+  ["reads where the player stands", "read", bookTakesThePlayer, []],
+  [
+    "reads where the player stands, and stops",
+    "read",
+    bookTakesThePlayerAndStops,
+    [],
+  ],
+  [
+    "takes the track back to its start",
+    "seek",
+    bookTakesThePlayer,
+    ["seekTo 0"],
+  ],
 ])(
   "a book that takes the player while a lock screen Play %s gets nothing of it",
-  async (_, moment, calls) => {
+  async (_, moment, book, calls) => {
     await PlaybackService();
     claimAudioOwner("music");
-    const bookTakesThePlayer = () => {
-      claimAudioOwner("audiobook");
-    };
     let release = () => {};
     if (moment === "read") {
       mockPlayer.hold = new Promise((resolve) => {
         release = resolve;
       });
     } else {
-      mockPlayer.onSeek = bookTakesThePlayer;
+      mockPlayer.onSeek = book;
     }
 
     const playing = mockListeners["remote-play"]();
-    if (moment === "read") bookTakesThePlayer();
+    if (moment === "read") book();
     release();
     await playing;
 

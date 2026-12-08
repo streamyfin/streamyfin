@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import { MUSIC_RESUME_END_MARGIN_SECONDS } from "@/constants/Music";
-import { getAudioOwner } from "@/services/audioOwner";
+import { getAudioOwner, onAudioOwnerChange } from "@/services/audioOwner";
 
 // The native module does not exist on TV, same guard as MusicPlayerProvider.
 const TrackPlayerModule: typeof import("react-native-track-player") | null =
@@ -15,6 +15,13 @@ export const nativeQueueEnded = async (): Promise<boolean> => {
 
 // Counts the pauses asked for: a Play still reading where the player stands gives way to a Pause pressed meanwhile.
 let pauses = 0;
+
+// Counts the times a book took the player: a Play still reading where the player stands gives way to one, even one
+// that stopped since and gave the player up to no one.
+let bookTakeovers = 0;
+onAudioOwnerChange((next) => {
+  if (next === "audiobook") bookTakeovers += 1;
+});
 
 /** Pauses the phone's player, and a Play still on its way with it. */
 export const pauseNative = async (): Promise<void> => {
@@ -38,6 +45,7 @@ export const playNative = async (): Promise<
   if (!TrackPlayerModule) return "cancelled";
   const { default: TrackPlayer, State } = TrackPlayerModule;
   const pausesBefore = pauses;
+  const takeoversBefore = bookTakeovers;
   const [{ state }, { position, duration }] = await Promise.all([
     TrackPlayer.getPlaybackState(),
     TrackPlayer.getProgress(),
@@ -45,10 +53,12 @@ export const playNative = async (): Promise<
   const restart =
     state === State.Ended &&
     duration - position <= MUSIC_RESUME_END_MARGIN_SECONDS;
-  // A book that took the player during a wait has its own queue on it: none
-  // of music's Play lands there.
+  // A book that took the player during a wait has its own queue on it, or
+  // emptied it as it stopped: none of music's Play lands there.
   const givenWay = () =>
-    pauses !== pausesBefore || getAudioOwner() === "audiobook";
+    pauses !== pausesBefore ||
+    bookTakeovers !== takeoversBefore ||
+    getAudioOwner() === "audiobook";
   if (givenWay()) return "cancelled";
   if (restart) await TrackPlayer.seekTo(0);
   if (givenWay()) return restart ? "rewound" : "cancelled";
