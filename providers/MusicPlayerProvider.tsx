@@ -2773,14 +2773,21 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       `Music: the queue ended on the phone, stop sent at ${positionSeconds.toFixed(1)} s`,
       { itemId: track.Id },
     );
-    reportPlaybackStopped(track, positionSeconds * 10000000, sessionId);
-    // Closing the player afterwards finds no session to report again.
-    if (!sessionId) return;
-    setState((prev) =>
-      prev.playSessionId === sessionId
-        ? { ...prev, playSessionId: null }
-        : prev,
+    const stopped = reportPlaybackStopped(
+      track,
+      positionSeconds * 10000000,
+      sessionId,
     );
+    // Closing the player afterwards finds no session to report again.
+    if (sessionId) {
+      setState((prev) =>
+        prev.playSessionId === sessionId
+          ? { ...prev, playSessionId: null }
+          : prev,
+      );
+    }
+    // Answered before a replay's start leaves: on its way with it, the stop could land last and end that session.
+    await stopped;
   };
   const queueEndRef = useRef(endPhoneSessionAtQueueEnd);
   useEffect(() => {

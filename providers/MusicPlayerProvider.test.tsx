@@ -4123,6 +4123,40 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(ended.slice(-2)).toEqual([STOPPED_URL, START_URL]);
   });
 
+  // Sent as soon as the end's stop was sent, the replay's start was on its way with it, and a slow network could land
+  // it first: the stop then ended the replay's session at the server (review of 4b95829ae).
+  test("Play after the end reports the replay's start once the server answered the end's stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+
+    await run((p) => p.togglePlayPause());
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+    expect(reports(START_URL)).toHaveLength(starts);
+
+    await act(async () => answerStop());
+    await settle();
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+  });
+
   // The end left the session without a play session id: closing the mini player during the replay sent no stop, and
   // the server listed the phone playing.
   test("closing the player during a replay after the end reports its stop", async () => {
