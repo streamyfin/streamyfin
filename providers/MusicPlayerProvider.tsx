@@ -1658,7 +1658,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // channel (15/11).
   const moveReady = castReady && remoteTargetHeld;
   const wasCastReady = useRef(moveReady);
-  // Picks cast to the receiver: a move still reading the phone's player gives way to one made meanwhile.
+  // Picks cast to the receiver, and sessions that end: a move still reading the phone's player gives way to a pick
+  // made meanwhile, and never pauses the phone for a session gone.
   const castPicksRef = useRef(0);
   // Resumes on their way on the phone: the session can get its client while
   // one still fetches the track, and the move then waits for it as for a load.
@@ -1669,6 +1670,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   useEffect(() => {
     if (!moveReady) {
       wasCastReady.current = false;
+      castPicksRef.current += 1;
       return;
     }
     // A track still loading on the phone, tapped before the session had its

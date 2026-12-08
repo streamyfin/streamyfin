@@ -1147,11 +1147,6 @@ describe("MusicPlayerProvider and a Cast session", () => {
         () => {},
       ],
       [
-        "the session drops while the player is read",
-        () => failStream(),
-        () => disconnectCast(),
-      ],
-      [
         "a Play waits for the receiver while the player is read",
         () => failStream(),
         () => {
@@ -1180,6 +1175,21 @@ describe("MusicPlayerProvider and a Cast session", () => {
         expect(playNows()).toEqual([]);
         // Nor a cast tried and failed: it would say so to the user.
         expect(logAndCaptureError).not.toHaveBeenCalled();
+      },
+    );
+
+    // Reported on #2551 by CodeRabbit: the hand-off still paused the phone for the session that had dropped, so a
+    // stream that came back stayed silent.
+    test.each(["state", "intent"] as const)(
+      "leaves the phone meaning to play when the session drops during the %s read",
+      async (at) => {
+        await failStream();
+
+        await connectWhileRead(() => disconnectCast(), at);
+
+        expect(playNows()).toEqual([]);
+        expect(logAndCaptureError).not.toHaveBeenCalled();
+        expect(mockNative.playing).toBe(true);
       },
     );
 
