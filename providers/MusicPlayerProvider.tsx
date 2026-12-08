@@ -852,6 +852,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const progressInFlightRef = useRef<Promise<unknown>>(Promise.resolve());
   // The handling of the queue's end, until its stop went out.
   const queueEndStopRef = useRef<Promise<unknown>>(Promise.resolve());
+  // The stop of the track a skip left, until the server answered it.
+  const skipStopRef = useRef<Promise<unknown>>(Promise.resolve());
   // Replay starts waiting for the end's stop to be answered.
   const replayStartsWaitingRef = useRef(0);
   const reportPlaybackStart = useCallback(
@@ -957,20 +959,24 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     sendPlaybackProgressRef.current();
   }, [state.repeatMode, state.shuffleEnabled]);
 
-  // A track the native player moved on to by itself, reported at once: the server shows the one before until the
-  // next report, a heartbeat 10 s in. iOS reported it by the pause its reload read as, until that pause went.
+  // A track the native player moved on to by itself, or a skip in the app moved to, reported at once: the server shows
+  // the one before until the next report, a heartbeat 10 s in. iOS reported it by the pause its reload read as, until
+  // that pause went.
   const nativeTrackChangeRef = useRef(false);
   useEffect(() => {
     if (!nativeTrackChangeRef.current) return;
     nativeTrackChangeRef.current = false;
-    if (
-      !phoneSessionOpenRef.current ||
-      !hasLiveTrackRef.current ||
-      queueEndedRef.current
-    ) {
-      return;
-    }
-    sendPlaybackProgressRef.current();
+    // After the server answered the skip's stop: that stop clears whatever the session plays, the new track too.
+    void skipStopRef.current.then(() => {
+      if (
+        !phoneSessionOpenRef.current ||
+        !hasLiveTrackRef.current ||
+        queueEndedRef.current
+      ) {
+        return;
+      }
+      sendPlaybackProgressRef.current();
+    });
   }, [state.currentTrack?.Id]);
 
   // A pause or a play is reported at once, wherever it came from (the lock screen pauses the native player itself):
@@ -2135,13 +2141,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         state.currentTrack &&
         (state.playSessionId || phoneSessionOpenRef.current)
       ) {
-        reportPlaybackStopped(
+        skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
           state.playSessionId,
         );
       }
       await TrackPlayer.skipToNext();
+      nativeTrackChangeRef.current = true;
       setState((prev) => withCurrentTrack(prev, nativeQueue, currentIndex + 1));
     } else if (state.repeatMode === "all" && queueLength > 0) {
       // Wrapping needs a native track to wrap to. A queue restored after a
@@ -2151,13 +2158,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         state.currentTrack &&
         (state.playSessionId || phoneSessionOpenRef.current)
       ) {
-        reportPlaybackStopped(
+        skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
           state.playSessionId,
         );
       }
       await TrackPlayer.skip(0);
+      nativeTrackChangeRef.current = true;
       setState((prev) => withCurrentTrack(prev, nativeQueue, 0));
     }
   }, [
@@ -2197,13 +2205,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         state.currentTrack &&
         (state.playSessionId || phoneSessionOpenRef.current)
       ) {
-        reportPlaybackStopped(
+        skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
           state.playSessionId,
         );
       }
       await TrackPlayer.skipToPrevious();
+      nativeTrackChangeRef.current = true;
       setState((prev) => withCurrentTrack(prev, nativeQueue, currentIndex - 1));
     } else if (state.repeatMode === "all") {
       // Wrap to the last track the native queue holds, not the last one on
@@ -2216,13 +2225,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         state.currentTrack &&
         (state.playSessionId || phoneSessionOpenRef.current)
       ) {
-        reportPlaybackStopped(
+        skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
           state.playSessionId,
         );
       }
       await TrackPlayer.skip(lastIndex);
+      nativeTrackChangeRef.current = true;
       setState((prev) => withCurrentTrack(prev, nativeQueue, lastIndex));
     }
   }, [
@@ -2695,13 +2705,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         state.currentTrack &&
         (state.playSessionId || (!ended && phoneSessionOpenRef.current))
       ) {
-        reportPlaybackStopped(
+        skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
           state.progress * 10000000,
           state.playSessionId,
         );
       }
 
+      nativeTrackChangeRef.current = true;
       setState((prev) => {
         const mediaInfo = prev.trackMediaInfoMap[targetId];
         return {

@@ -3833,6 +3833,87 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     ]);
   });
 
+  // Seen on an iPhone simulator (08/12): after Next or Previous in the app, the server heard the stop of the track
+  // left and nothing of the new one until its first heartbeat, 10 s in. The skip sets the track before the player
+  // says it moved, so the change read for point 16 never came. A downloaded track has no play session id, and its stop
+  // left the server with nothing listed until then.
+  const next = (p: Player) => p.next();
+  const previous = (p: Player) => p.previous();
+  test.each([
+    { skip: next, name: "Next", start: 0, itemId: "t1" },
+    {
+      skip: next,
+      name: "Next on the last track, repeating",
+      start: 4,
+      itemId: "t0",
+    },
+    { skip: previous, name: "Previous", start: 2, itemId: "t1" },
+    {
+      skip: previous,
+      name: "Previous on the first track, repeating",
+      start: 0,
+      itemId: "t4",
+    },
+    {
+      skip: (p: Player) => p.jumpToIndex(3),
+      name: "a jump",
+      start: 0,
+      itemId: "t3",
+    },
+    {
+      skip: next,
+      name: "Next on a downloaded track",
+      start: 0,
+      itemId: "t1",
+      downloaded: true,
+    },
+  ])(
+    "the track $name moves to is reported at once",
+    async ({ skip, start, itemId, downloaded }) => {
+      storage.set("music_player_repeat_mode", "all");
+      if (downloaded) mockLocalPaths.set("t0", "file:///music/t0.flac");
+      await mount();
+      await run((p) => p.playQueue(ALBUM, start));
+      const before = reports(PROGRESS_URL).length;
+
+      await run(skip);
+
+      expect(reports(PROGRESS_URL).slice(before)).toEqual([
+        expect.objectContaining({
+          ItemId: itemId,
+          PositionTicks: 0,
+          IsPaused: false,
+        }),
+      ]);
+    },
+  );
+
+  // The server's stop clears whatever the session plays: landing after the new track's report, it would clear that.
+  test("the track Next moves to is reported once the server answered the stop of the one left", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const before = reports(PROGRESS_URL).length;
+
+    await run((p) => p.next());
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+    expect(reports(PROGRESS_URL)).toHaveLength(before);
+
+    await act(async () => answerStop());
+    await settle();
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({ ItemId: "t1" }),
+    ]);
+  });
+
   // A skip reports the track it leaves stopped, and the next one plays on with its heartbeats and no start of its
   // own: the pauses of that one went unreported again (n° 14).
   test.each([
