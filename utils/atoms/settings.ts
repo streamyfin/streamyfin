@@ -955,6 +955,23 @@ const loadSettings = (): Partial<Settings> => {
     changed = true;
   }
 
+  // A develop build seeded the plugin's remote quality with values that are
+  // not keys, which threw on the quality page: the stored one is cleaned as
+  // the plugin's is.
+  if ("remotePlaybackQuality" in stored) {
+    const quality = normalizePluginValue(
+      "remotePlaybackQuality",
+      stored.remotePlaybackQuality,
+    ) as RemotePlaybackQuality | undefined;
+    if (
+      JSON.stringify(quality) !== JSON.stringify(stored.remotePlaybackQuality)
+    ) {
+      if (quality === undefined) delete stored.remotePlaybackQuality;
+      else stored.remotePlaybackQuality = quality;
+      changed = true;
+    }
+  }
+
   if (changed) {
     storage.set(SETTINGS_KEY, JSON.stringify(stored));
   }
