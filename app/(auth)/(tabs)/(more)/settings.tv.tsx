@@ -1370,7 +1370,7 @@ export default function SettingsTV() {
                 }
               />
 
-              {shouldShowMpvVoDriverSetting(Platform.OS, isMpv) && (
+              {shouldShowMpvVoDriverSetting(isMpv) && (
                 <>
                   <TVSectionHeader title={t("home.settings.vo_driver.title")} />
                   <TVSettingsOptionButton
