@@ -929,7 +929,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     // start opens a session again, not even the position's last tick at the end.
     // Nor while a replay's start waits for that stop: on a slow network the
     // heartbeat went first, and the server listed the replay before its start.
-    if (queueEndedRef.current || replayStartsWaitingRef.current > 0) {
+    // A queue started meanwhile opens its own session, and reports from there.
+    if (
+      queueEndedRef.current ||
+      (replayStartsWaitingRef.current > 0 && !phoneSessionOpenRef.current)
+    ) {
       return false;
     }
     lastReportRef.current = now;

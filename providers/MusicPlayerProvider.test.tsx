@@ -4222,6 +4222,64 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     ).toEqual([STOPPED_URL, START_URL, PROGRESS_URL]);
   });
 
+  // A queue played during that wait ends the replay, but the hold outlived it: the new queue's heartbeats waited for
+  // the end's stop too, ~12 s at 6 s each way (review of 2336dc4cb). Until its own start, it has no session to report.
+  test("a queue played while the replay's start waits for the end's stop sends its heartbeat from its start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const posts = api.mock.history.post.length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    holdStreams("t1");
+    await run((p) => p.playQueue(ALBUM, 1));
+    const heartbeat = async () => {
+      let sent = false;
+      await act(async () => {
+        sent = player.reportProgress();
+      });
+      await settle();
+      return sent;
+    };
+    expect(await heartbeat()).toBe(false);
+    await releaseStreams();
+
+    expect(await heartbeat()).toBe(true);
+    const sessionReports = () =>
+      api.mock.history.post
+        .slice(posts)
+        .filter((request) =>
+          [STOPPED_URL, START_URL, PROGRESS_URL].includes(request.url ?? ""),
+        )
+        .map((request) => [request.url, JSON.parse(request.data).ItemId]);
+    expect(sessionReports()).toEqual([
+      [STOPPED_URL, "t4"],
+      [START_URL, "t1"],
+      [PROGRESS_URL, "t1"],
+    ]);
+    // The replay it ended reports nothing once the stop is answered.
+    await act(async () => answerStop());
+    await settle();
+    expect(sessionReports()).toHaveLength(3);
+  });
+
   // A Pause from the lock screen during Play's reads cancelled that Play, and the app still showed the track playing
   // (review of dbdf2fa9b).
   test("a Pause from the lock screen while Play reads the player leaves the app paused", async () => {
