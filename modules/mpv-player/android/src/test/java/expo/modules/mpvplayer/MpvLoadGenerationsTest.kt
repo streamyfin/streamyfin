@@ -74,6 +74,24 @@ class MpvLoadGenerationsTest {
         assertEquals(second, generations.current)
     }
 
+    // Entry 2 is still waiting, replaced before mpv got to it, when entry 3 starts ahead of
+    // its queue(): the start was dropped, so positions stayed held back for the whole file
+    // and its drop was never reported, also when the idle came before queue().
+    @Test fun startThatBeatsTheLoadToItsEntryCountsWithAnOlderLoadStillWaiting() {
+        for (idleBeforeQueue in listOf(false, true)) {
+            val (generations, _) = playing()
+            generations.load(entryId = 2)
+            val third = generations.begin()
+            generations.onStartFile(3)
+            // mpv sends one idle for the drop: it reports it, or nothing does.
+            val earlyIdle = if (idleBeforeQueue) generations.onIdle() else null
+            generations.queue(third, 3)
+            val reported = if (idleBeforeQueue) earlyIdle else generations.onIdle()
+            assertEquals("idle before queue $idleBeforeQueue", third, generations.current)
+            assertEquals("idle before queue $idleBeforeQueue", third, reported)
+        }
+    }
+
     @Test fun startOfAFileNoLongerInThePlaylistChangesNothing() {
         val (generations, first) = playing()
         generations.onStartFile(null)

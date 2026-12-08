@@ -49,11 +49,7 @@ internal class MpvLoadGenerations {
         // No load waiting: no other file was due to start, so this is the file
         // of the load() still on its way to queue(). Made current now, so that
         // the idle of a drop that also beats queue() is reported.
-        if (pending.isEmpty() && underWay != 0L) {
-            active = underWay
-            started = underWay
-            return@synchronized true
-        }
+        if (pending.isEmpty() && underWay != 0L) return@synchronized activateUnderWay()
         if (entryId == null) {
             // With the latest load the only one waiting, no other file can have
             // started: the dropped file was its own, and onIdle reports it.
@@ -70,9 +66,23 @@ internal class MpvLoadGenerations {
         // still becomes current instead of holding every position back.
         val index = pending.indexOfFirst { it.first == entryId }.takeIf { it >= 0 }
             ?: pending.indexOfFirst { it.first == null }
-        if (index < 0) return@synchronized false
-        activateAt(index)
-        true
+        if (index >= 0) {
+            activateAt(index)
+            return@synchronized true
+        }
+        // An entry no waiting load made is the one the load() on its way to
+        // queue() just made: mpv got to it before the replaced loads still
+        // waiting. Made current now for the same reason as above.
+        if (underWay == 0L) return@synchronized false
+        activateUnderWay()
+    }
+
+    private fun activateUnderWay(): Boolean {
+        active = underWay
+        started = underWay
+        // Every load still waiting was queued before it, so it replaced them.
+        pending.clear()
+        return true
     }
 
     private fun activateAt(index: Int) {
