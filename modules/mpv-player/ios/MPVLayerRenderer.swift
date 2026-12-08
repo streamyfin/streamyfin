@@ -863,7 +863,6 @@ final class MPVLayerRenderer {
             ("sid", MPV_FORMAT_STRING),
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
-            ("current-ao", MPV_FORMAT_STRING),
             ("deinterlace-active", MPV_FORMAT_FLAG)
         ]
         for (name, format) in properties {
@@ -951,6 +950,8 @@ final class MPVLayerRenderer {
                 pendingLoads[index].entryId = Self.playlistEntryId(in: reply.result)
             }
 
+        case MPV_EVENT_AUDIO_RECONFIG:
+            notifyAudioOutputOpened()
         case MPV_EVENT_VIDEO_RECONFIG:
             applySubtitleLayout()
             logDeinterlaceActive(atReconfig: true)
@@ -1106,6 +1107,20 @@ final class MPVLayerRenderer {
         }
     }
     
+    /// mpv sends the event each time it opens its audio output. Observing
+    /// "current-ao" misses some: a file that swaps in at another sample rate
+    /// reopens the same output, and the property's value has not changed.
+    private func notifyAudioOutputOpened() {
+        // It is sent for a closed output too, which has no name.
+        guard let handle = mpv,
+              let aoName = getStringProperty(handle: handle, name: "current-ao") else { return }
+        print("[MPV] 🔊 Audio output selected: \(aoName)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.delegate?.renderer(self, didSelectAudioOutput: aoName)
+        }
+    }
+
     private func refreshProperty(named name: String, event: mpv_event) {
         guard let handle = mpv else { return }
         switch name {
@@ -1204,15 +1219,6 @@ final class MPVLayerRenderer {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.delegate?.renderer(self, didBecomeTracksReady: true)
-                }
-            }
-        case "current-ao":
-            // Audio output is now active - notify delegate
-            if let aoName = getStringProperty(handle: handle, name: name) {
-                print("[MPV] 🔊 Audio output selected: \(aoName)")
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.delegate?.renderer(self, didSelectAudioOutput: aoName)
                 }
             }
         case "deinterlace-active":

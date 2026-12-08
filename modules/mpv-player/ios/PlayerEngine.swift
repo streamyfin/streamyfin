@@ -762,7 +762,8 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		print("[MPV] Audio output ready (\(audioOutput)), syncing Now Playing")
 		// mpv reconfigures the shared AVAudioSession when its audio unit spins up,
 		// overriding what play() set. Until ours is re-applied the system doesn't
-		// treat us as the Now Playing app and drops every info update.
+		// treat us as the Now Playing app and drops every info update, and mpv's
+		// movie mode takes the volume away on wired headphones.
 		activateAudioSession { [weak self] in
 			// A shutdown in between has cleared Now Playing; leave it cleared.
 			guard let self, !self.isShutDown else { return }
