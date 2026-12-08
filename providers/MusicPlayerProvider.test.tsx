@@ -4178,6 +4178,46 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL)).toHaveLength(starts + 1);
   });
 
+  // On a slow network the stop's answer took longer than the replay's first 10 s: its heartbeat went out before its
+  // start, and the server listed the replay playing before it started (iOS simulator, 6 s each way, 08/12).
+  test("a heartbeat while the replay's start waits for the end's stop goes out only after that start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const posts = api.mock.history.post.length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    let sent = true;
+    await act(async () => {
+      sent = player.reportProgress();
+    });
+    expect(sent).toBe(false);
+    await act(async () => answerStop());
+    await settle();
+    await run((p) => p.reportProgress());
+
+    expect(
+      api.mock.history.post.slice(posts).map((request) => request.url),
+    ).toEqual([STOPPED_URL, START_URL, PROGRESS_URL]);
+  });
+
   // A Pause from the lock screen during Play's reads cancelled that Play, and the app still showed the track playing
   // (review of dbdf2fa9b).
   test("a Pause from the lock screen while Play reads the player leaves the app paused", async () => {

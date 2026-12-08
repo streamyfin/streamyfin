@@ -852,6 +852,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const progressInFlightRef = useRef<Promise<unknown>>(Promise.resolve());
   // The handling of the queue's end, until its stop went out.
   const queueEndStopRef = useRef<Promise<unknown>>(Promise.resolve());
+  // Replay starts waiting for the end's stop to be answered.
+  const replayStartsWaitingRef = useRef(0);
   const reportPlaybackStart = useCallback(
     async (
       track: BaseItemDto,
@@ -925,7 +927,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (now - lastReportRef.current < PROGRESS_REPORT_INTERVAL) return false;
     // After the queue ran out the server heard its stop: no heartbeat until a
     // start opens a session again, not even the position's last tick at the end.
-    if (queueEndedRef.current) return false;
+    // Nor while a replay's start waits for that stop: on a slow network the
+    // heartbeat went first, and the server listed the replay before its start.
+    if (queueEndedRef.current || replayStartsWaitingRef.current > 0) {
+      return false;
+    }
     lastReportRef.current = now;
     void sendPlaybackProgress();
     return true;
@@ -981,11 +987,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const startSequence = startSequenceRef.current;
     // Sent after it, the stop of the end would end the replay's session at the server. The track and its position are
     // read once it is answered: a jump during the wait plays another one.
+    // Counted until then, so that no heartbeat goes out before the start: neither wait rejects, and nothing waits
+    // between the count's end and the start.
+    replayStartsWaitingRef.current += 1;
     await queueEndStopRef.current;
     const [active, progress] = await Promise.all([
       TrackPlayer.getActiveTrack().catch(() => undefined),
       TrackPlayer.getProgress().catch(() => undefined),
     ]);
+    replayStartsWaitingRef.current -= 1;
     // A stop or a new queue meanwhile reports what it ends or starts itself.
     if (
       generation !== sessionGenerationRef.current ||
