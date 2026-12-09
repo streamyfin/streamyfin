@@ -13,17 +13,12 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
 
-// The wait on the receiver's load is what goes stale; the module's pure
-// helpers (the queue window, the receiver's name) stay real.
-jest.mock("@/utils/cast/jellyfinReceiver", () => ({
-  ...jest.requireActual("@/utils/cast/jellyfinReceiver"),
-  castToJellyfinReceiver: jest.fn(),
-}));
 jest.mock(
   "@/hooks/useAppRouter",
   () => require("@/test-utils/stubModules").appRouterModule,
 );
-// The receiver's answer to the load: the TV took the queue.
+// The receiver's answer to the load, which is also what goes stale: the TV took the queue. The module's pure helpers
+// (the queue window) stay real.
 jest.mock("@/utils/cast/jellyfinReceiver", () => ({
   ...jest.requireActual("@/utils/cast/jellyfinReceiver"),
   castToJellyfinReceiver: jest.fn(async () => ({ status: "loaded" })),
@@ -148,11 +143,11 @@ describe("a cast that goes stale while the receiver answers", () => {
     return result;
   };
 
-  test("does not open the receiver's controls on a load that finished stale", async () => {
+  test("does not open the music player on a load that finished stale", async () => {
     const result = await castWhileFlippingStale(() => ({ status: "loaded" }));
 
     expect(result).toBe(false);
-    expect(mockCast.dialogs).not.toContain("expandedControls");
+    expect(appRouter.push).not.toHaveBeenCalled();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -169,7 +164,7 @@ describe("a cast that goes stale while the receiver answers", () => {
 
   // The same outcomes on a cast still current behave as they did: the guard
   // must not swallow a live cast's feedback.
-  test("still opens the controls and alerts while the cast is current", async () => {
+  test("still opens the music player while the cast is current", async () => {
     mockCastToReceiver.mockResolvedValue({ status: "loaded" });
     const view = await renderHook(() =>
       useMusicCast({ api: makeApi(), userId: "user-1" }),
@@ -185,6 +180,6 @@ describe("a cast that goes stale while the receiver answers", () => {
     });
 
     expect(result).toBe(true);
-    expect(mockCast.dialogs).toContain("expandedControls");
+    expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
   });
 });
