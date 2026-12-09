@@ -200,6 +200,33 @@ describe("the audio session", () => {
     expect(reports().at(-1)).toBe("progress k0 420000000 paused");
   });
 
+  it("a refusal that comes after another track started leaves that track playing", async () => {
+    const { session, output, reports, reset, leases } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "paused", 42));
+    await flush();
+    let refuse: (error: Error) => void = () => {};
+    output.play = () =>
+      new Promise<void>((_resolve, reject) => {
+        refuse = reject;
+      });
+    const asked = session.play();
+    await flush();
+
+    // The lock screen's next starts the next track while that play waits.
+    await session.next();
+    output.emit(state("k1", "playing", 0));
+    await flush();
+    reset();
+    refuse(new Error("the engine is gone"));
+    await expect(asked).rejects.toThrow("the engine is gone");
+    await flush();
+
+    expect(session.getSnapshot().playWhenReady).toBe(true);
+    expect(leases()).toBe(1);
+    expect(reports()).toEqual([]);
+  });
+
   it("a start report carries the play session id of the resolved track, a replay included", async () => {
     const { session, output, sent } = setup();
     await session.playEntries("music", items("a"), { index: 0 });
