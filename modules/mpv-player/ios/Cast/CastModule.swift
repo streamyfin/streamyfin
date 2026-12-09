@@ -25,6 +25,7 @@ public class CastModule: Module {
   private let remoteTargets = RemoteTargetHub.shared
   private var targetRelay: TargetRelay?
   private var removePlaybackRelay: (() -> Void)?
+  private var removeFailureRelay: (() -> Void)?
   // Set in OnCreate: a module gone with a JS reload stops hearing the remote player requests.
   private var stopHearingRequests: (() -> Void)?
   // Held until the receiver answers or the wait ends: a request keeps its delegate weakly.
@@ -49,8 +50,8 @@ public class CastModule: Module {
 
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
-      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onOutputPickerAction", "onOutputPickerDismissed",
-      "onRemotePlayerRequested"
+      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
+      "onOutputPickerDismissed", "onRemotePlayerRequested"
     )
 
     OnCreate { [weak self] in
@@ -85,9 +86,11 @@ public class CastModule: Module {
       self.stopHearingRequests = nil
       // The holder outlives a JS reload, like the hub: this instance stops hearing it.
       let removePlaybackRelay = self.removePlaybackRelay
+      let removeFailureRelay = self.removeFailureRelay
       DispatchQueue.main.async {
         OutputPickerPresenter.shared.dismiss()
         removePlaybackRelay?()
+        removeFailureRelay?()
       }
     }
 
@@ -320,6 +323,10 @@ public class CastModule: Module {
     _ = remoteTargets.addListener(relay)
     removePlaybackRelay = RemotePlayback.shared.addListener { [weak self] snapshot in
       self?.sendEvent("onRemotePlaybackChanged", snapshot.toDictionary())
+    }
+    // A failure of the TV with no remote screen up, with the state it came in: JS says it.
+    removeFailureRelay = RemotePlayback.shared.addErrorListener { [weak self] error in
+      self?.sendEvent("onRemotePlaybackFailed", ["error": error, "state": RemotePlayback.shared.snapshot.toDictionary()])
     }
     RemoteTargets.installDefault()
     context.sessionManager.add(listener)
@@ -557,8 +564,8 @@ public class CastModule: Module {
 
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
-      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onOutputPickerAction", "onOutputPickerDismissed",
-      "onRemotePlayerRequested"
+      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
+      "onOutputPickerDismissed", "onRemotePlayerRequested"
     )
 
     Function("isAvailable") { false }

@@ -125,6 +125,7 @@ const listeners: { [K in EventName]: Set<Listener<K>> } = {
   onReceiverMessage: new Set(),
   onRemoteTargetChanged: new Set(),
   onRemotePlaybackChanged: new Set(),
+  onRemotePlaybackFailed: new Set(),
   onOutputPickerAction: new Set(),
   onRemotePlayerRequested: new Set(),
 };

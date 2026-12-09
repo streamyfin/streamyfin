@@ -4,6 +4,7 @@ import type {
   ReceiverPlayRequest,
   ReceiverServerRecord,
   RemoteLoadResult,
+  RemotePlaybackFailure,
   RemotePlaybackState,
 } from "./Cast.types";
 import { NO_REMOTE_PLAYBACK } from "./Cast.types";
@@ -22,6 +23,12 @@ export const onRemotePlaybackChanged = (
   listener: (state: RemotePlaybackState) => void,
 ): CastSubscription =>
   subscribeToCast("onRemotePlaybackChanged", (state) => listener(state));
+
+/** Each failure of the TV while no remote player is up, with the state it came in. */
+export const onRemotePlaybackFailed = (
+  listener: (failure: RemotePlaybackFailure) => void,
+): CastSubscription =>
+  subscribeToCast("onRemotePlaybackFailed", (failure) => listener(failure));
 
 /**
  * The account's server, which the remote engine plays from and names in every

@@ -33,6 +33,7 @@ final class RemotePlayback: PlayerEngineDelegate {
   private var suspended = false
   private weak var screen: PlayerEngineDelegate?
   private var listeners: [(token: Int, listener: (RemotePlaybackSnapshot) -> Void)] = []
+  private var errorListeners: [(token: Int, listener: (String) -> Void)] = []
   private var nextToken = 0
 
   // What the engine last said, for a screen that attaches later.
@@ -137,6 +138,14 @@ final class RemotePlayback: PlayerEngineDelegate {
     let token = nextToken
     listeners.append((token, listener))
     return { [weak self] in self?.listeners.removeAll { $0.token == token } }
+  }
+
+  /// The TV's failures while no screen is attached: the module says them to JS, as nothing else would.
+  func addErrorListener(_ listener: @escaping (String) -> Void) -> () -> Void {
+    nextToken += 1
+    let token = nextToken
+    errorListeners.append((token, listener))
+    return { [weak self] in self?.errorListeners.removeAll { $0.token == token } }
   }
 
   /// The engine a session gets: the fake one for a tier 1 build's fake receivers, which have no TV behind them.
@@ -261,7 +270,9 @@ final class RemotePlayback: PlayerEngineDelegate {
   }
 
   func engine(_ engine: TransportEngine, didFailWithError message: String) {
-    screen?.engine(engine, didFailWithError: message)
+    // The screen attached says it; once it closed, only JS can.
+    guard let screen else { return errorListeners.map(\.listener).forEach { $0(message) } }
+    screen.engine(engine, didFailWithError: message)
   }
 
   func engine(_ engine: TransportEngine, didDetectHDRMode mode: HDRMode, fps: Double) {

@@ -105,6 +105,7 @@ final class ScreenDelegate: PlayerEngineDelegate {
 	var pauses: [Bool] = []
 	var loadings: [Bool] = []
 	var readyToSeek = 0
+	var errors: [String] = []
 
 	func engine(_ engine: TransportEngine, didLoad config: VideoLoadConfig) {}
 	func engine(_ engine: TransportEngine, didUpdateProgress position: Double, duration: Double, cacheSeconds: Double) {
@@ -115,7 +116,7 @@ final class ScreenDelegate: PlayerEngineDelegate {
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool) { if ready { readyToSeek += 1 } }
 	func engine(_ engine: TransportEngine, didBecomeTracksReady ready: Bool) {}
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {}
-	func engine(_ engine: TransportEngine, didFailWithError message: String) {}
+	func engine(_ engine: TransportEngine, didFailWithError message: String) { errors.append(message) }
 	func engine(_ engine: TransportEngine, didDetectHDRMode mode: HDRMode, fps: Double) {}
 	func engineDidReachEnd(_ engine: TransportEngine) {}
 }
@@ -274,6 +275,34 @@ enum RemotePlaybackTests {
 				"closingTheScreenSendsNothingAndKeepsTheEngine",
 				lent && bench.playback.engine === engine && bench.made[0].sent.isEmpty && bench.made[0].calls == ["start"]
 					&& bench.screen.positions.count == heard
+			)
+		}
+
+		// A failure of the TV once the screen closed still reaches JS, which says it: nothing else would.
+		do {
+			let bench = Bench()
+			let engine = bench.connected()!
+			var heard: [String] = []
+			let remove = bench.playback.addErrorListener { heard.append($0) }
+			bench.playback.engine(engine, didFailWithError: "The receiver stopped on a playback error")
+			remove()
+			bench.playback.engine(engine, didFailWithError: "Another one")
+			check("anErrorWithNoScreenGoesToTheErrorListeners", heard == ["The receiver stopped on a playback error"])
+		}
+
+		// The screen attached says it itself: JS hearing it too would say it twice.
+		do {
+			let bench = Bench()
+			let engine = bench.connected()!
+			var heard: [String] = []
+			_ = bench.playback.addErrorListener { heard.append($0) }
+			_ = bench.playback.attachScreen(bench.screen)
+			bench.playback.engine(engine, didFailWithError: "Could not play there")
+			bench.playback.detachScreen(bench.screen)
+			bench.playback.engine(engine, didFailWithError: "The receiver stopped on a playback error")
+			check(
+				"anErrorWithAScreenGoesToTheScreenAlone",
+				bench.screen.errors == ["Could not play there"] && heard == ["The receiver stopped on a playback error"]
 			)
 		}
 

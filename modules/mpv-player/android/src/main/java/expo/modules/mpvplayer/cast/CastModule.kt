@@ -72,6 +72,7 @@ class CastModule : Module() {
     )
     private var removeTargetRelay: (() -> Unit)? = null
     private var removePlaybackRelay: (() -> Unit)? = null
+    private var removeFailureRelay: (() -> Unit)? = null
     private var mediaClient: RemoteMediaClient? = null
     // What the output sheet reads of the receiver through a suspension, which drops the media client.
     private val heardStatus = LastHeardStatus<MediaStatus>()
@@ -161,6 +162,7 @@ class CastModule : Module() {
             "onReceiverMessage",
             "onRemoteTargetChanged",
             "onRemotePlaybackChanged",
+            "onRemotePlaybackFailed",
             "onOutputPickerAction",
             "onOutputPickerDismissed",
             "onRemotePlayerRequested",
@@ -482,6 +484,14 @@ class CastModule : Module() {
                 if (!destroyed) sendEvent("onRemotePlaybackChanged", snapshot.toMap())
             }
         }
+        // A failure of the TV with no remote screen up, with the state it came in: JS says it.
+        if (removeFailureRelay == null) {
+            removeFailureRelay = RemotePlayback.shared.addErrorListener { error ->
+                if (!destroyed) {
+                    sendEvent("onRemotePlaybackFailed", mapOf("error" to error, "state" to RemotePlayback.shared.snapshot.toMap()))
+                }
+            }
+        }
         RemoteTargets.installDefault(reactContext, cast)
         cast.sessionManager.addSessionManagerListener(sessionListener, CastSession::class.java)
         cast.sessionManager.currentCastSession?.let { session ->
@@ -546,6 +556,8 @@ class CastModule : Module() {
         removeTargetRelay = null
         removePlaybackRelay?.invoke()
         removePlaybackRelay = null
+        removeFailureRelay?.invoke()
+        removeFailureRelay = null
         detachMedia()
         // The relays hold this instance and the hub outlives it: a live session would keep calling them.
         removeJsSubscriptions()
