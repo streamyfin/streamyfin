@@ -885,7 +885,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       // next heartbeat. The state that follows does not report it again.
       if (lastReportedPaused) reportProgress(position);
       notify();
-      await output.play();
+      try {
+        await output.play();
+      } catch (error) {
+        // Refused (the engine is gone): the session stays paused, and the
+        // server hears it, as Play is there to tap again.
+        playWhenReady = false;
+        updateLease();
+        if (!lastReportedPaused) reportProgress(position);
+        notify();
+        throw error;
+      }
     },
 
     async pause() {
