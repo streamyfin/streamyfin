@@ -49,7 +49,9 @@ describe("iOS player on a Live TV channel", () => {
     [
       "no seek reaches it",
       "NativePlayer/PlayerViewModel.swift",
-      /func seek\(to target: Double\) \{\s*(\/\/.*\s*)*guard target\.isFinite, !isLive else/,
+      // Each comment line is read to its end once: `(\/\/.*\s*)*` backtracked
+      // exponentially on a long run of `//`.
+      /func seek\(to target: Double\) \{\s*(?:\/\/[^\n]*\n\s*)*guard target\.isFinite, !isLive else/,
     ],
     [
       "it plays at 1x, and the engine's and the group's rules still apply",
