@@ -1192,8 +1192,8 @@ describe("technical info from the remote player", () => {
     );
   });
 
-  // A name with no Latin letter reaches the receiver as the fallback alone, the senders naming no id: the
-  // session is looked for under that same name.
+  // A name with no Latin letter reaches the receiver as the fallback with the end of the TV's id, as every sender
+  // names it: the session is looked for under that same name.
   test("a TV whose name is not Latin still finds its session", async () => {
     mockCast.remoteTarget = {
       ...connected,
@@ -1201,7 +1201,7 @@ describe("technical info from the remote player", () => {
     };
     api.mock
       .onGet(SESSIONS)
-      .reply(200, [{ ...receiverSession, DeviceName: "Chromecast" }]);
+      .reply(200, [{ ...receiverSession, DeviceName: "Chromecast 0b9c8d7e" }]);
     await render(<RemotePlayerController />);
     await panel("onTechnicalInfoRequested");
 
@@ -1435,6 +1435,22 @@ describe("subtitle search from the remote player", () => {
         errorMessage: "player.subtitle_apply_failed",
       }),
     );
+  });
+
+  // The reload names the TV as the load did: another name would make the receiver another device on the server.
+  test("a downloaded subtitle reloads a TV whose name is not Latin under the load's name", async () => {
+    mockCast.remoteTarget = {
+      ...connected,
+      target: { ...livingRoom, name: "Гостиная" },
+    };
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, withFrench);
+    await render(<RemotePlayerController />);
+    await download();
+    await poll(1);
+
+    await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([3]));
+    expect(mockCast.reloadCalls[0].receiverName).toBe("Chromecast 0b9c8d7e");
   });
 
   test("a downloaded subtitle reloads the TV with it selected", async () => {

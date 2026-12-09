@@ -328,6 +328,7 @@ export const playOnRemote = async (
   const receiver: RemoteTarget = {
     ...remote,
     id: session.device?.deviceId ?? remote.id,
+    name: session.device?.friendlyName ?? remote.name,
   };
   const settings = deps.store.get(effectiveSettingsAtom);
   const quality = liveTvBitrateRequest(
@@ -411,7 +412,12 @@ export const playOnRemote = async (
       });
       if (superseded()) return { status: "superseded" };
     }
-    const receiverName = receiverNameFor({ friendlyName: remote.name });
+    // The session's TV, with its id: a name the receiver cleans to nothing goes with the end of it, as the stop
+    // reporter and the music casts name the TV, and a press can hold an older render's target.
+    const receiverName = receiverNameFor({
+      friendlyName: receiver.name,
+      deviceId: receiver.id,
+    });
     const sent = toReceiverRequest({
       items: [play.item],
       startPositionTicks: play.positionTicks,

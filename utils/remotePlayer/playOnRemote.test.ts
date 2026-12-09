@@ -351,6 +351,35 @@ test("the envelope carries the bitrate cap of the remote quality setting", async
   });
 });
 
+// The receiver makes its Jellyfin device from the name it is given, keeping its ASCII letters and digits: the name is
+// the session's TV's, with the end of its id when nothing is left, as the stop reporter and the music casts name it.
+// The screen names the session's TV too.
+test.each([
+  [
+    "a name with no ASCII letter goes with the end of the TV's id",
+    { deviceId: "4f0c2b9d8e7a6b5c", friendlyName: "Гостиная" },
+    "Chromecast 8e7a6b5c",
+  ],
+  [
+    "the session's TV is named, not the one an older press held",
+    { deviceId: "bedroom-1", friendlyName: "Bedroom TV" },
+    "Bedroom TV",
+  ],
+])("%s", async (_, device, receiverName) => {
+  setCastSession(mockCast, "session-1", {
+    ...device,
+    modelName: "Chromecast",
+    videoOut: true,
+  });
+
+  await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(mockCast.loadCalls[0].server.receiverName).toBe(receiverName);
+  expect(mockPlayer.remotePresented[0]).toMatchObject({
+    targetName: device.friendlyName,
+  });
+});
+
 // A resume prompt opened on the living room TV and confirmed after the session moved to the bedroom one: the press
 // still names the living room, the load goes to the bedroom, which plays and is shown at its own quality.
 test("uses the quality of the receiver the session is on, not the one the press named", async () => {
