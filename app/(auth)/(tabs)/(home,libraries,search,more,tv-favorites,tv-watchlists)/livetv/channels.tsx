@@ -48,6 +48,7 @@ const ChannelItem: React.FC<{ channel: BaseItemDto; now: number }> = ({
             }}
             contentFit='contain'
             item={channel}
+            width={60}
           />
         </View>
         <View className='flex-1 justify-center'>

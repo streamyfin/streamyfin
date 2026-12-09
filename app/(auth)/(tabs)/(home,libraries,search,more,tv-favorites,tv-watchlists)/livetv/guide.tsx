@@ -111,6 +111,7 @@ const ChannelLogoButton: React.FC<{
           style={{ width: "100%", height: "100%" }}
           contentFit='contain'
           item={channel}
+          width={LIVE_TV_GUIDE_CHANNEL_COLUMN_WIDTH}
         />
         {isFavorite && (
           <View style={{ position: "absolute", bottom: 3, right: 3 }}>

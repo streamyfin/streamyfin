@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import type { TestInstance } from "test-renderer";
 import { channelPlayerHref } from "@/components/livetv/useChannelPress";
 import { SearchChannelCard } from "./SearchChannelCard";
 
@@ -15,13 +16,23 @@ jest.mock("@/components/common/TouchableItemRouter", () => ({
   itemRouter: (item: { Id: string }, from: string) =>
     `${from}/items/${item.Id}`,
 }));
-jest.mock("@/components/common/ItemImage", () => ({ ItemImage: () => null }));
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest
+    .requireActual("@/test-utils/jellyfinProvider")
+    .makeJellyfinAtomsModule({ basePath: "https://jellyfin.example" }),
+);
 
 const channel = {
   Id: "channel-1",
   Name: "Das Erste HD",
   Type: "TvChannel" as const,
+  ImageTags: { Primary: "logo-tag" },
 };
+
+const imageSources = (root: TestInstance | null) =>
+  root!
+    .queryAll((node) => String(node.props.testID ?? "").startsWith("image "))
+    .map((node) => node.props.source);
 
 describe("SearchChannelCard", () => {
   beforeEach(() => mockRouter.push.mockClear());
@@ -44,5 +55,16 @@ describe("SearchChannelCard", () => {
     );
 
     expect(mockRouter.push).toHaveBeenCalledWith("(search)/items/channel-1");
+  });
+
+  // Without a width the server sends the logo at its original size.
+  test("asks for the logo at the size of its box", async () => {
+    const { root } = await render(<SearchChannelCard channel={channel} />);
+
+    expect(imageSources(root)).toEqual([
+      expect.stringMatching(
+        /Items\/channel-1\/Images\/Primary\?fillWidth=\d+&/,
+      ),
+    ]);
   });
 });
