@@ -294,6 +294,10 @@ const LibraryPage = () => {
   // once applied, a reset (or any later run of this effect) has to be free to
   // move away from them, so they only win on the run that first sees them.
   const appliedUrlParamsRef = useRef<string | null>(null);
+  // What a library with no saved sort opens on. A playlist keeps the order its
+  // owner arranged, see buildLibraryItemsQuery; it is only known once the
+  // library has loaded, so the focus effect reads it from a ref.
+  const defaultSortRef = useRef<SortByOption>(SortByOption.SortName);
 
   // Restoring on focus rather than on mount: every filter atom is global and
   // shared by all library screens, so a sibling library that mounts on top
@@ -333,7 +337,7 @@ const LibraryPage = () => {
         _setSortBy([urlSortBy]);
       } else {
         const obp = getSortByPreference(libraryId, sortByPreference);
-        _setSortBy([obp || SortByOption.SortName]);
+        _setSortBy([obp || defaultSortRef.current]);
       }
 
       // Apply filterBy: URL param > saved preference > default
@@ -514,6 +518,28 @@ const LibraryPage = () => {
     staleTime: 60 * 1000,
   });
 
+  // A playlist opens in its own order unless the user chose a sort for it. The
+  // focus effect may have run before the library loaded and applied the name
+  // sort, so the choice is made again here, and only for a playlist with no
+  // saved sort: a sort the user picked is saved and stays.
+  const isPlaylistPage = library?.Type === "Playlist";
+  useEffect(() => {
+    defaultSortRef.current = isPlaylistPage
+      ? SortByOption.Default
+      : SortByOption.SortName;
+    if (!isPlaylistPage || searchParams.sortBy) return;
+    if (getSortByPreference(libraryId, sortByPreference)) return;
+    _setSortBy((current) =>
+      current[0] === SortByOption.SortName ? [SortByOption.Default] : current,
+    );
+  }, [
+    isPlaylistPage,
+    libraryId,
+    sortByPreference,
+    searchParams.sortBy,
+    _setSortBy,
+  ]);
+
   // Collections and playlists that hold items of this library (Jellyfin 12).
   // The policy is covered by utils/library/libraryTabs.test.ts, the counts by
   // hooks/useLibraryTabs.test.tsx.
@@ -664,6 +690,7 @@ const LibraryPage = () => {
         userId: user?.Id,
         libraryId,
         collectionType: library?.CollectionType,
+        isPlaylist: library?.Type === "Playlist",
         sortBy: ownFilters.sortBy[0],
         sortOrder: ownFilters.sortOrder[0],
         filterBy: ownFilters.filterBy as ItemFilter[],
@@ -675,7 +702,14 @@ const LibraryPage = () => {
         subtitleLanguages: ownFilters.subtitleLanguages,
         serverVersion,
       },
-    [user?.Id, libraryId, library?.CollectionType, ownFilters, serverVersion],
+    [
+      user?.Id,
+      libraryId,
+      library?.CollectionType,
+      library?.Type,
+      ownFilters,
+      serverVersion,
+    ],
   );
 
   const fetchItems = useCallback(

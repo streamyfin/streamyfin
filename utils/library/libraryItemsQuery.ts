@@ -18,6 +18,8 @@ export interface LibraryItemsFilter {
   userId?: string;
   libraryId: string;
   collectionType?: CollectionType;
+  /** The page lists the entries of one playlist, not a library. */
+  isPlaylist?: boolean;
   sortBy: ItemSortBy;
   sortOrder: SortOrder;
   filterBy: ItemFilter[];
@@ -94,19 +96,28 @@ export const buildLibraryItemsQuery = ({
   years,
   tags,
   serverVersion,
+  isPlaylist,
 }: LibraryItemsFilter): LibraryApiGetItemsRequest => {
+  // The server answers in the order the user arranged a playlist only to a
+  // request that is not recursive and names no sort key: any key, a name
+  // tie-breaker included, or recursion gives name order. The Default sort of a
+  // playlist is that request, and Play All and Shuffle inherit it from here.
+  const keepsPlaylistOrder = isPlaylist && sortBy === "Default";
+
   return {
     userId,
     parentId: libraryId,
-    sortBy: [
-      serverSortBy(sortBy, collectionType, serverVersion),
-      "SortName",
-      "ProductionYear",
-    ],
-    sortOrder: [sortOrder],
+    sortBy: keepsPlaylistOrder
+      ? undefined
+      : [
+          serverSortBy(sortBy, collectionType, serverVersion),
+          "SortName",
+          "ProductionYear",
+        ],
+    sortOrder: keepsPlaylistOrder ? undefined : [sortOrder],
     filters: filterBy,
     // true is needed for merged versions
-    recursive: true,
+    recursive: !keepsPlaylistOrder,
     genres,
     officialRatings,
     tags,
