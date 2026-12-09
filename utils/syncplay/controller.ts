@@ -1255,8 +1255,11 @@ export class SyncPlayController {
     if (!request || !state?.isReady || state.isBuffering) return;
     this.flushCommand();
     if (this.nativeScheduled?.Command === "Seek") return;
+    // A player that cannot seek never reaches the target: waiting for it held
+    // the group until this member left at the readiness timeout.
     if (
       this.expectedSeek !== null &&
+      state.canSeek !== false &&
       Math.abs(request.PositionTicks - this.expectedSeek) >
         SYNCPLAY_READY_TOLERANCE_TICKS
     )

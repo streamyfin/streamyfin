@@ -394,6 +394,27 @@ describe("a TV that just connected", () => {
     expect(mockSessionListeners.size).toBe(0);
   });
 
+  // The wait ends at any session event: another TV taking the session meanwhile got the load (review of #2580).
+  test.each([
+    ["the target moved to another TV", "device-b", undefined],
+    ["the session started is another TV's", "device-a", "device-b"],
+  ])("sends nothing once %s", async (_name, targetId, deviceId) => {
+    const sending = sendToReceiver(deps, play, livingRoom, () => false);
+    await Promise.resolve();
+    mockTarget = { state: "connected", target: { id: targetId } };
+    mockSession = {
+      id: "session-2",
+      device: deviceId ? { deviceId, modelName: null } : undefined,
+    } as never;
+    sessionEvent("started");
+
+    expect(await sending).toEqual({
+      status: "failed",
+      message: "cast.output.failed",
+    });
+    expect(load).not.toHaveBeenCalled();
+  });
+
   test("does not wait for a session of another TV", async () => {
     mockTarget = { state: "connected", target: { id: "device-b" } };
 

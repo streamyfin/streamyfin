@@ -18,7 +18,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Rational
-import android.view.KeyEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -287,25 +286,13 @@ class NativePlayerSession(
                 setBackgroundColor(Color.BLACK)
             }
         } else {
-            FrameLayout(activity).apply {
+            val keyHandler = PhoneKeyHandler(viewModel, onExitRequested = { dismiss("closeButton") })
+            PhoneOverlayContainer(activity, keyHandler).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 setBackgroundColor(Color.BLACK)
-                isFocusable = true
-                isFocusableInTouchMode = true
-                setOnKeyListener { _, keyCode, event ->
-                    if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                        if (viewModel.showSubtitleScaleOverlay) {
-                            viewModel.showSubtitleScaleOverlay = false
-                            viewModel.scheduleAutoHide()
-                        } else {
-                            dismiss("closeButton")
-                        }
-                        true
-                    } else false
-                }
             }
         }
         overlayContainer = container
@@ -429,14 +416,7 @@ class NativePlayerSession(
             (activity as? ComponentActivity)?.let { owner ->
                 backCallback = object : OnBackPressedCallback(true) {
                     override fun handleOnBackPressed() {
-                        if (viewModel.showSyncPlayQueue) {
-                            viewModel.closeSyncPlayQueue()
-                        } else if (viewModel.showSubtitleScaleOverlay) {
-                            viewModel.showSubtitleScaleOverlay = false
-                            viewModel.scheduleAutoHide()
-                        } else {
-                            dismiss("closeButton")
-                        }
+                        handlePhoneBack(viewModel) { dismiss("closeButton") }
                     }
                 }.also { owner.onBackPressedDispatcher.addCallback(it) }
             }
@@ -581,7 +561,7 @@ class NativePlayerSession(
                 val params = PictureInPictureParams.Builder()
                     .setAutoEnterEnabled(allowPip)
                     .setAspectRatio(Rational(16, 9))
-                    .setActions(PiPActions.buildActions(activity, viewModel.isPlaying))
+                    .setActions(PiPActions.buildActions(activity, viewModel.isPlaying, canSeek = !viewModel.isLive))
                     .build()
                 activity.setPictureInPictureParams(params)
             } catch (e: Exception) {
@@ -654,7 +634,7 @@ class NativePlayerSession(
             try {
                 val params = PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
-                    .setActions(PiPActions.buildActions(activity, viewModel.isPlaying))
+                    .setActions(PiPActions.buildActions(activity, viewModel.isPlaying, canSeek = !viewModel.isLive))
                     .build()
                 activity.enterPictureInPictureMode(params)
             } catch (e: Exception) {
@@ -669,7 +649,7 @@ class NativePlayerSession(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && viewModel.capabilities.pictureInPicture) {
             try {
                 val builder = PictureInPictureParams.Builder()
-                    .setActions(PiPActions.buildActions(activity, isPlaying))
+                    .setActions(PiPActions.buildActions(activity, isPlaying, canSeek = !viewModel.isLive))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     builder.setAutoEnterEnabled(viewModel.uiOptions.allowPip)
                 }
@@ -722,6 +702,9 @@ class NativePlayerSession(
                 // is still buffering. Reset the per-stream flag first so the
                 // swap is treated like an initial load.
                 playbackStarted = false
+                // The PiP window's buttons follow the stream as well as the
+                // play state: a channel loaded over a film has no skip.
+                pipActionsPlaying = null
                 viewModel.prepareForReload()
                 viewModel.apply(config)
                 followCastIfAllowed(activity)
