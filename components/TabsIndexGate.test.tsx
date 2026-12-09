@@ -65,6 +65,7 @@ jest.mock("@/components/music/MusicPlaybackEngine", () => ({
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );
+jest.mock("@/hooks/useShowsLiveTV", () => ({ useShowsLiveTV: () => false }));
 
 // The native tab bar is not in Jest: a stand-in that counts how often each
 // trigger rendered, since recreating the triggers on every navigation is the
