@@ -347,6 +347,7 @@ test("the envelope carries the bitrate cap of the remote quality setting", async
     accessToken: "SECRET_TOKEN",
     userId: "user-1",
     receiverName: "Living Room TV",
+    receiverId: livingRoom.id,
     maxBitrate: 8_000_000,
   });
 });

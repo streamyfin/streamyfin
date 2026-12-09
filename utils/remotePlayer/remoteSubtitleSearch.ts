@@ -194,6 +194,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
           accessToken: current.accessToken,
           userId,
           ...(receiverName ? { receiverName } : {}),
+          ...(remote.id ? { receiverId: remote.id } : {}),
         },
         { subtitleStreamIndex: found.index },
       );

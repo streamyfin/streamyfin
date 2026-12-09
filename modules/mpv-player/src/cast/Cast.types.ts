@@ -320,6 +320,8 @@ export interface ReceiverServerRecord {
   userId: string;
   /** The name the receiver takes as its Jellyfin device name: see `receiverNameFor`. */
   receiverName?: string;
+  /** The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name. */
+  receiverId?: string;
   /** Bit/s; none sends the receiver's own ceiling. */
   maxBitrate?: number;
 }

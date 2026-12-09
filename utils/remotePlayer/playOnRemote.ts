@@ -452,6 +452,7 @@ export const playOnRemote = async (
         accessToken: deps.api.accessToken,
         userId: deps.userId,
         ...(receiverName ? { receiverName } : {}),
+        ...(receiver.id ? { receiverId: receiver.id } : {}),
         maxBitrate: bitrate,
       },
       request,
