@@ -1175,26 +1175,47 @@ describe("the end of chapter timer", () => {
     expect(context.output.argsOf("setStopAt").at(-1)).toBeNull();
   });
 
-  it.each([
-    ["pauses when a part of its own ends", 1000],
-    ["pauses as playback leaves the chapter", 600],
-  ] as const)("the end of chapter timer %s", async (_label, end) => {
-    const context = await playingAt(end === 1000 ? 700 : 30);
+  it("the end of chapter timer pauses as playback leaves the chapter", async () => {
+    const context = await playingAt(30);
     await context.content.setBookSleepTimer({ mode: "chapter" });
-    expect(context.output.argsOf("setStopAt").at(-1)).toBe(end);
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(600);
 
     // The engine stops itself at that place and says so.
     context.output.emit({
       type: "sleepTimer",
       reason: "elapsed",
-      positionSeconds: end,
+      positionSeconds: 600,
     } as OutputEvent);
     await flush();
 
     expect(context.content.getState().sleepTimer).toEqual({ mode: "off" });
     expect(getLocalProgress(ACCOUNT, "p1")).toMatchObject({
       partIndex: 0,
-      partPosition: end,
+      partPosition: 600,
+    });
+  });
+
+  // Found on the bench of task 13: the file of a part ended 0.6 s before the
+  // server's length, the stop point placed there was never reached, and the
+  // next part played.
+  it("the end of chapter timer pauses when a part of its own ends, where its file ends", async () => {
+    const context = await playingAt(700);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    await flush();
+    expect(
+      context.output.argsOf("setStopAt").filter((at) => at !== null),
+    ).toEqual([]);
+
+    // The file is 10 s shorter than the server says.
+    context.output.emit({ type: "ended", key: "k0", positionSeconds: 990 });
+    await flush();
+
+    expect(isPlayingOf(context.session.getSnapshot())).toBe(false);
+    expect(context.starts().filter((start) => start.play)).toHaveLength(1);
+    expect(context.content.getState().sleepTimer).toEqual({ mode: "off" });
+    expect(getLocalProgress(ACCOUNT, "p1")).toMatchObject({
+      partIndex: 1,
+      partPosition: 0,
     });
   });
 
@@ -1227,7 +1248,7 @@ describe("the end of chapter timer", () => {
     context.output.emit(progress("k0", 700));
     await flush();
 
-    expect(context.output.argsOf("setStopAt").at(-1)).toBe(1000);
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
   });
 });
 
@@ -1653,13 +1674,15 @@ describe("the bench cases of the old book player", () => {
     await flush();
     context.output.emit({ type: "seeked", key: "k0", positionSeconds: 600 });
     await flush();
-    expect(context.output.argsOf("setStopAt").at(-1)).toBe(1000);
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
 
     await context.content.previousChapter();
     await flush();
     context.output.emit({ type: "seeked", key: "k0", positionSeconds: 0 });
     await flush();
     expect(context.output.argsOf("setStopAt").at(-1)).toBe(600);
+    // The chapter's stop point takes the place of the part's end.
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("stopAt");
   });
 
   it("the local copy is saved every AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS of progress, with no timer", async () => {

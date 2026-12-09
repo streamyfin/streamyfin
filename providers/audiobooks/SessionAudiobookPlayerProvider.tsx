@@ -63,7 +63,8 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   );
 
   useEffect(() => setBooksOffline(isOffline), [isOffline]);
-  useEffect(() => bookContent.attach(), []);
+  // Never detached: the book plays on, and keeps its rules, once the screens are gone.
+  useEffect(() => bookContent.keepAttached(), []);
 
   const isBook = snapshot.kind === "book";
   const current = isBook ? snapshot.entries[snapshot.index] : undefined;

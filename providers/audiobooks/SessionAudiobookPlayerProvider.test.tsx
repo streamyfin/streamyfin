@@ -397,3 +397,40 @@ test("each part reports its own play method, the next one once it plays", async 
 
   expect(hook.result.current.partMedia?.mediaSource?.Id).toBe("source-p2");
 });
+
+// Found on the bench of task 13: swiping the app away unmounts the React tree
+// while the session plays on, and the book content stopped hearing it.
+test("once the screens are gone, the lock screen title still follows the chapter", async () => {
+  const chaptered: Audiobook = {
+    ...book,
+    parts: [
+      {
+        ...part("p1"),
+        Chapters: [
+          { Name: "One", StartPositionTicks: 0 },
+          { Name: "Two", StartPositionTicks: 600 * TICKS },
+        ],
+      },
+      part("p2"),
+    ],
+  };
+  const hook = await mount();
+  await run(hook, (player) => player.playBook(chaptered, { position: 590 }));
+  await playingAt("k0", 590);
+  await hook.unmount();
+  mockSession.current.output.calls.length = 0;
+
+  await act(async () => {
+    mockSession.current.output.emit({
+      type: "progress",
+      key: "k0",
+      positionSeconds: 601,
+      durationSeconds: 1000,
+    } as OutputEvent);
+  });
+  await flush();
+
+  expect(
+    mockSession.current.output.argsOf("setNowPlaying").at(-1),
+  ).toMatchObject({ title: "Two" });
+});

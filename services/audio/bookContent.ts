@@ -116,6 +116,10 @@ export const createBookContent = ({
   let shownChapter = -1;
   // The book's end is handled once per load.
   let ended = false;
+  // The end of chapter timer waits for the end of the part's file.
+  let stopsAtPartEnd = false;
+  // That end came: settled on the session's next snapshot.
+  let timerSpentAtPartEnd = false;
   // The book's last place, kept for the moment music takes the session; null
   // once the place is saved on purpose.
   let lastPlace: { partIndex: number; partPosition: number } | null = null;
@@ -249,12 +253,22 @@ export const createBookContent = ({
     const chapter = chapters[chapterIndexAt(chapters, position)];
     if (!chapter) return;
     const { partIndex } = locateBookPosition(book, position);
+    const offset = partOffsets(book)[partIndex];
+    const partEnd =
+      offset + ticksToSecondsExact(book.parts[partIndex]?.RunTimeTicks);
+    // A chapter that ends with its part stops where the file really ends: the
+    // server's length can run past it, and a stop point there is never reached.
+    stopsAtPartEnd = chapter.partIndex === partIndex && chapter.end >= partEnd;
+    if (stopsAtPartEnd) {
+      void session
+        .setStopAt(null)
+        .then(() => session.setSleepTimer("endOfTrack"));
+      return;
+    }
     // A chapter that ends in a later part stops there once that part plays.
-    const stopAt =
-      chapter.partIndex === partIndex
-        ? chapter.end - partOffsets(book)[partIndex]
-        : null;
-    void session.setStopAt(stopAt);
+    void session.setStopAt(
+      chapter.partIndex === partIndex ? chapter.end - offset : null,
+    );
   };
 
   const remoteControls = (): AudioRemoteControls => {
@@ -660,6 +674,7 @@ export const createBookContent = ({
   };
 
   const setBookSleepTimer = async (timer: SleepTimer) => {
+    stopsAtPartEnd = false;
     setState({ sleepTimer: timer });
     if (timer.mode === "chapter") {
       await session.setSleepTimer(null);
@@ -693,6 +708,12 @@ export const createBookContent = ({
           void cacheNextPart();
           break;
         case "sleepTimer":
+          // At a part's end, the session's snapshot is not at its new place
+          // yet: the timer is settled once it is.
+          if (stopsAtPartEnd) {
+            timerSpentAtPartEnd = true;
+            break;
+          }
           // The output paused itself: the timer is spent, the place kept.
           pausedAt = now();
           setState({ sleepTimer: SLEEP_TIMER_OFF });
@@ -754,6 +775,17 @@ export const createBookContent = ({
         ended = true;
         finishBook(state.book);
       }
+      if (timerSpentAtPartEnd) {
+        timerSpentAtPartEnd = false;
+        stopsAtPartEnd = false;
+        // At the book's end, finishing it already ended the timer.
+        if (state.sleepTimer.mode !== "off") {
+          pausedAt = now();
+          setState({ sleepTimer: SLEEP_TIMER_OFF });
+          // The session stands at the next part's start, where Play goes on.
+          persist();
+        }
+      }
       const book = isBook();
       if (wasBook && !book) {
         // Music took the session: the book keeps its place, its timer ends.
@@ -778,6 +810,21 @@ export const createBookContent = ({
       unsubscribeReports();
       unsubscribeSnapshot();
     };
+  };
+
+  let kept = false;
+  /**
+   * Attached for the life of the app, as the session is: an app swiped away
+   * unmounts the screens while the book plays on. Again, it only brings back
+   * a book left at launch.
+   */
+  const keepAttached = () => {
+    if (kept) {
+      restoreBook();
+      return;
+    }
+    kept = true;
+    attach();
   };
 
   return {
@@ -813,6 +860,7 @@ export const createBookContent = ({
     handleBookRemoteRequest,
     bookPosition,
     attach,
+    keepAttached,
   };
 };
 
