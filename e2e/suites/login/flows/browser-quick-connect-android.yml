@@ -60,9 +60,24 @@ appId: com.fredrikburmester.streamyfin
     timeout: 30000
 - takeScreenshot: browser-quick-connect-authorize
 - tapOn: "Authorize"
+# Jellyfin Web asks for notifications once signed in. Chrome's prompt hides the whole page from Maestro, and a back
+# with it open would only close the prompt, so it is declined wherever it comes up.
+- extendedWaitUntil:
+    visible: "You have successfully authenticated your device!|Block"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Block"
+    commands:
+      - tapOn: "Block"
 - extendedWaitUntil:
     visible: "You have successfully authenticated your device!"
     timeout: 15000
+- runFlow:
+    when:
+      visible: "Block"
+    commands:
+      - tapOn: "Block"
 # The app signs in on its next poll; the tab stays open, since the app cannot close a Custom Tab.
 - back
 # The intro opens over Home a second after the first sign in.
