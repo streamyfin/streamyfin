@@ -107,13 +107,14 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewModel.followCast()
 		#if !targetEnvironment(macCatalyst)
 		// It opens the Cast sheet over the screen, for Stop and the volume; Continue here is Play here, and Remote
-		// is this screen already.
+		// is this screen already. The reduced player holds no play to go on with: no Continue here, as no Play here.
 		viewModel.onOutputSheetRequested = { [weak self, weak viewModel] anchor in
 			guard let viewModel else { return }
 			self?.openedSheet = true
 			let sheet = OutputPickerPresenter.shared
 			sheet.strings = OutputPickerStrings(viewModel.outputPickerStrings)
-			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: { self?.playHere() }) {}
+			let playsHere: (() -> Void)? = self?.screen.reduced == true ? nil : { self?.playHere() }
+			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: playsHere) {}
 		}
 		#endif
 		if let tint = config.tint { updateTint(tint) }

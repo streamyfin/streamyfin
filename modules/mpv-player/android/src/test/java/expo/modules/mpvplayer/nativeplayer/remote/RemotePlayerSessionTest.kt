@@ -344,6 +344,28 @@ class RemotePlayerSessionTest {
         assertFalse(OutputPickerPresenter.isPresented)
     }
 
+    // The reduced screen holds no play the phone could go on with (review M11): its sheet offers no Continue here,
+    // whose tap would close the sheet and do nothing. A full config brings it back.
+    @Test
+    fun theReducedScreensSheetOffersNoContinueHere() {
+        OutputPickerPresenter.receiverPlaying = { true }
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        try {
+            val session = presented(idle = false, configure = { it.reduced = true })
+
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            assertEquals(false, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+
+            OutputPickerPresenter.dismiss()
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            assertEquals(true, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+        } finally {
+            OutputPickerPresenter.receiverPlaying = { false }
+            OutputPickerPresenter.receiverGoesOnHere = { false }
+        }
+    }
+
     @Test
     fun aTintFromJsReachesTheScreen() {
         val session = presented()
