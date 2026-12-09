@@ -863,8 +863,14 @@ class PlayerViewModel : PlayerEngine.Delegate {
     /** The item the drag started on. A remote target plays on through the drag and may move to its next item. */
     private var scrubItemId: String? = null
 
-    /** A position dragged to belongs to the item it was dragged on: once the target has moved on, it seeks nothing. */
-    private fun scrubbedSameItem(): Boolean = engine?.currentItemId == scrubItemId
+    /**
+     * A position dragged to belongs to the item it was dragged on: once the target has moved from it to another, it
+     * seeks nothing. An item unknown at either end (the target still loading) is no move.
+     */
+    private fun scrubbedSameItem(): Boolean {
+        val now = engine?.currentItemId
+        return scrubItemId == null || now == null || now == scrubItemId
+    }
 
     fun startScrubbing() {
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.

@@ -77,6 +77,24 @@ class PlayerViewModelRemoteTest {
         assertEquals(emptyList<String>(), engine.seeks)
     }
 
+    // The item is unknown while the target loads: only a move from one known item to another drops the drag.
+    @Test
+    fun aDragOverAnUnknownItemStillSeeks() {
+        val engine = RemoteOnlyEngine()
+        val viewModel = remoteViewModel(engine)
+        viewModel.onPauseChanged(isPaused = false)
+
+        viewModel.startScrubbing()
+        engine.currentItemId = "episode-1"
+        viewModel.finishScrubbing(30.0)
+
+        viewModel.startScrubbing()
+        engine.currentItemId = null
+        viewModel.finishScrubbing(40.0)
+
+        assertEquals(listOf("seekTo 30.0", "seekTo 40.0"), engine.seeks)
+    }
+
     @Test
     fun theArtworkDoubleTapSeeksWithThePillWhateverTheSetting() {
         val engine = RemoteOnlyEngine()
