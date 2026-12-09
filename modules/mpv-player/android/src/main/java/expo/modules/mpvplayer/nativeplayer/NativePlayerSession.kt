@@ -17,7 +17,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.util.Rational
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -59,6 +58,7 @@ import expo.modules.mpvplayer.nativeplayer.ui.PlayerScreen
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.tv.TvPlayerScreen
 import expo.modules.mpvplayer.nativeplayer.ui.tv.TvPlayerTheme
+import java.util.concurrent.atomic.AtomicReference
 
 class NativePlayerSession(
     private val emit: (String, Map<String, Any?>) -> Unit,
@@ -72,6 +72,12 @@ class NativePlayerSession(
         // so surfaceCreated has fired and the holder has a valid surface. Same
         // value as MpvPlayerView's TV recovery delay.
         private const val RESUME_RECOVERY_DELAY_MS = 500L
+    }
+
+    private enum class PresentationCancellation(val code: String) {
+        CANCELLED("PRESENT_CANCELLED"),
+        STOPPED("PRESENT_STOPPED"),
+        HOST_LOST("PRESENT_HOST_LOST")
     }
 
     val viewModel = PlayerViewModel()
@@ -90,7 +96,9 @@ class NativePlayerSession(
 
     private var surfaceReady = false
     private var rendererStarted = false
-    private var isDismissing = false
+    private var wasPresented = false
+    private val presentationCancellation = AtomicReference<PresentationCancellation>()
+    private val isDismissing: Boolean get() = presentationCancellation.get() != null
     private var pendingConfig: PlayerPresentConfigRecord? = null
 
     /// Set once playback has begun (isPlaying has been true at least once), so
@@ -100,6 +108,7 @@ class NativePlayerSession(
     private var playbackStarted = false
 
     private var pipReceiverRegistered = false
+    private var pipModeListener: Consumer<PictureInPictureModeChangedInfo>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Resume-recovery: recreate the decoder when returning from the
@@ -167,20 +176,43 @@ class NativePlayerSession(
         }
     }
 
+    private fun runOnMain(action: Runnable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run() else mainHandler.post(action)
+    }
+
+    private fun rejectCancelledPresentation(promise: Promise) {
+        promise.reject(presentationCancellation.get().code, "The player ended before it was presented", null)
+    }
+
     fun present(config: PlayerPresentConfigRecord, promise: Promise) {
-        val activity = presenterProvider() ?: run {
-            promise.reject("NO_PRESENTER", "Could not find an Activity to present the native player from", null)
-            return
-        }
-        hostActivity = activity
-
-        registerLifecycleCallbacks()
-
-        val isTv = DeviceKind.isTelevision(activity)
-        viewModel.isTvChrome = isTv
-
-        activity.runOnUiThread {
+        // React Native can clear currentActivity before the queued setup sees the destroyed host.
+        val presenter = runCatching(presenterProvider)
+        runOnMain {
+            if (isDismissing) {
+                rejectCancelledPresentation(promise)
+                return@runOnMain
+            }
             try {
+                val activity = presenter.getOrThrow() ?: run {
+                    // A Stop that arrived during lookup already owns the module slot's release.
+                    if (teardownImmediately()) {
+                        promise.reject("NO_PRESENTER", "Could not find an Activity to present the native player from", null)
+                    } else {
+                        rejectCancelledPresentation(promise)
+                    }
+                    return@runOnMain
+                }
+                if (isDismissing || activity.isDestroyed || activity.isFinishing) {
+                    dismiss("closeButton", PresentationCancellation.HOST_LOST)
+                    rejectCancelledPresentation(promise)
+                    return@runOnMain
+                }
+                hostActivity = activity
+                registerLifecycleCallbacks()
+
+                val isTv = DeviceKind.isTelevision(activity)
+                viewModel.isTvChrome = isTv
+
                 // A remote Play can open the player over the app's sheet: the sheet goes first, as on iOS.
                 OutputPickerPresenter.dismissForPlayer()
                 val newEngine = createEngine(activity, config)
@@ -234,12 +266,15 @@ class NativePlayerSession(
                 viewModel.onPositionSync = {
                     mediaSessionController?.onPositionTick()
                 }
+                viewModel.onVideoGeometrySync = { updatePiPParams(viewModel.isPlaying) }
 
                 // Setup Overlay Views on MainActivity
                 setupOverlay(activity, config, isTv)
+                // A replacement that disabled PiP must not take over a window it never asked for.
+                if (config.ui.allowPip) PendingPictureInPictureExit.cancel(activity)
 
                 newEngine.start(PlayerEngine.Owner.NATIVE_SESSION) {
-                    if (engine !== newEngine) return@start
+                    if (isDismissing || engine !== newEngine) return@start
                     rendererStarted = true
                     // The engine is the new one here: rendering is its screen, when it has one.
                     surfaceView?.takeIf { it.holder.surface?.isValid == true }?.let { sv ->
@@ -253,11 +288,19 @@ class NativePlayerSession(
                     startStream(configToLoad)
                 }
 
-                promise.resolve(null)
+                if (isDismissing) {
+                    rejectCancelledPresentation(promise)
+                } else {
+                    wasPresented = true
+                    promise.resolve(null)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to present native player: ${e.message}", e)
-                teardownImmediately()
-                promise.reject("PRESENT_FAILED", e.message, e)
+                if (teardownImmediately()) {
+                    promise.reject("PRESENT_FAILED", e.message, e)
+                } else {
+                    rejectCancelledPresentation(promise)
+                }
             }
         }
     }
@@ -332,6 +375,11 @@ class NativePlayerSession(
             val h = bottom - top
             if (w > 0 && h > 0 && (w != (oldRight - oldLeft) || h != (oldBottom - oldTop))) {
                 updateSurfaceGeometry(w, h)
+                // The window grows out of where the picture is: a rotation moves it. Not in the
+                // window, where the layout is the window's own size.
+                val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    hostActivity?.isInPictureInPictureMode == true
+                if (!inPip) updatePiPParams(viewModel.isPlaying)
             }
         }
 
@@ -532,7 +580,14 @@ class NativePlayerSession(
                 }
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                if (activity !== hostActivity) return
+                // The overlay went with the activity while the process, the JS
+                // session and the module live on. Ended as a swipe from recents
+                // is: JS saves the progress, and the next play can present.
+                Log.i(TAG, "Host activity destroyed: closing the player")
+                dismiss("closeButton", PresentationCancellation.HOST_LOST)
+            }
         }
         app.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         lifecycleRegistered = true
@@ -560,7 +615,7 @@ class NativePlayerSession(
             try {
                 val params = PictureInPictureParams.Builder()
                     .setAutoEnterEnabled(allowPip)
-                    .setAspectRatio(Rational(16, 9))
+                    .withVideoGeometry()
                     .setActions(PiPActions.buildActions(activity, viewModel.isPlaying, canSeek = !viewModel.isLive))
                     .build()
                 activity.setPictureInPictureParams(params)
@@ -570,8 +625,10 @@ class NativePlayerSession(
         }
 
         if (activity is OnPictureInPictureModeChangedProvider) {
-            (activity as OnPictureInPictureModeChangedProvider).addOnPictureInPictureModeChangedListener { info: PictureInPictureModeChangedInfo ->
+            pipModeListener = Consumer<PictureInPictureModeChangedInfo> { info ->
                 onPiPModeChanged(info.isInPictureInPictureMode)
+            }.also {
+                activity.addOnPictureInPictureModeChangedListener(it)
             }
         }
     }
@@ -633,7 +690,7 @@ class NativePlayerSession(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && viewModel.capabilities.pictureInPicture) {
             try {
                 val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
+                    .withVideoGeometry()
                     .setActions(PiPActions.buildActions(activity, viewModel.isPlaying, canSeek = !viewModel.isLive))
                     .build()
                 activity.enterPictureInPictureMode(params)
@@ -644,11 +701,13 @@ class NativePlayerSession(
     }
 
     private fun updatePiPParams(isPlaying: Boolean) {
+        if (isDismissing) return
         val activity = hostActivity ?: return
         pipActionsPlaying = isPlaying
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && viewModel.capabilities.pictureInPicture) {
             try {
                 val builder = PictureInPictureParams.Builder()
+                    .withVideoGeometry()
                     .setActions(PiPActions.buildActions(activity, isPlaying, canSeek = !viewModel.isLive))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     builder.setAutoEnterEnabled(viewModel.uiOptions.allowPip)
@@ -658,6 +717,32 @@ class NativePlayerSession(
                 // Ignored
             }
         }
+    }
+
+    /**
+     * The window's shape from the video, and the picture it grows from: the system animates out
+     * of the hint, and the whole screen would start it from the black bars.
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun PictureInPictureParams.Builder.withVideoGeometry(): PictureInPictureParams.Builder {
+        val view = overlayContainer
+        val geometry = pictureInPictureGeometry(
+            viewModel.videoWidth, viewModel.videoHeight, view?.width ?: 0, view?.height ?: 0,
+            zoomedToFill = viewModel.isZoomedToFill
+        )
+        setAspectRatio(geometry.aspectRatio)
+        // In the window the view has the window's size, and a hint taken there names the window
+        // itself. Leave it unset: the layout on the way out sets the full screen one again.
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            hostActivity?.isInPictureInPictureMode == true
+        if (inPip) return this
+        geometry.sourceRectHint?.let { hint ->
+            // The hint is in window coordinates.
+            val origin = IntArray(2).also { view?.getLocationInWindow(it) }
+            hint.offset(origin[0], origin[1])
+            setSourceRectHint(hint)
+        }
+        return this
     }
 
     private fun registerPiPReceiver(context: Context) {
@@ -691,8 +776,9 @@ class NativePlayerSession(
 
     // MARK: - In-Place Stream Swap (load)
     fun load(config: PlayerPresentConfigRecord) {
-        val activity = hostActivity
-        val loadAction = {
+        // Setup and renderer startup use the same queue to assign the host and consume pendingConfig.
+        runOnMain {
+            val activity = hostActivity
             if (!rendererStarted) {
                 pendingConfig = config
             } else {
@@ -710,11 +796,6 @@ class NativePlayerSession(
                 followCastIfAllowed(activity)
                 startStream(config)
             }
-        }
-        if (activity != null && Looper.myLooper() != Looper.getMainLooper()) {
-            activity.runOnUiThread { loadAction() }
-        } else {
-            loadAction()
         }
     }
 
@@ -968,43 +1049,68 @@ class NativePlayerSession(
     }
 
     // MARK: - Teardown
+
+    private fun teardownPiP(activity: Activity) {
+        unregisterPiPReceiver(activity)
+        val listener = pipModeListener
+        listener?.let {
+            (activity as OnPictureInPictureModeChangedProvider).removeOnPictureInPictureModeChangedListener(it)
+        }
+        pipModeListener = null
+        if (activity.isDestroyed || activity.isFinishing) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                activity.setPictureInPictureParams(
+                    PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()
+                )
+            } catch (e: Exception) {
+                // The system can reject updates while the activity leaves the screen.
+                Log.w(TAG, "Failed to disable PiP auto-enter: ${e.message}")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity.isInPictureInPictureMode) {
+            activity.moveTaskToBack(false)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && listener != null &&
+            viewModel.uiOptions.allowPip && activity is ComponentActivity
+        ) {
+            PendingPictureInPictureExit.watch(activity)
+        }
+    }
+
     fun dismiss(reason: String, completion: (() -> Unit)? = null) {
-        if (isDismissing) {
+        val cancellation = if (reason == "programmatic") PresentationCancellation.STOPPED else PresentationCancellation.CANCELLED
+        dismiss(reason, cancellation, completion)
+    }
+
+    private fun dismiss(reason: String, cancellation: PresentationCancellation, completion: (() -> Unit)? = null) {
+        if (!presentationCancellation.compareAndSet(null, cancellation)) {
             completion?.invoke()
             return
         }
-        isDismissing = true
 
-        val activity = hostActivity
-        val dismissAction = {
+        runOnMain {
+            val activity = hostActivity
             viewModel.willTeardown()
             // The sheet the player opened goes with it: left over the app, its hand-off would reach a closed player.
-            OutputPickerPresenter.dismissPlayerSheet()
+            if (activity != null) OutputPickerPresenter.dismissPlayerSheet()
 
-            if (activity != null) {
-                unregisterPiPReceiver(activity)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    try {
-                        activity.setPictureInPictureParams(
-                            PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()
-                        )
-                    } catch (e: Exception) {
-                        // Ignored
-                    }
-                }
+            activity?.let { teardownPiP(it) }
+
+            if (wasPresented) {
+                // The authoritative position, not the UI clock: displayPosition is
+                // interpolated between ticks and, during a touch scrub, moved to
+                // the thumb before any seek is issued (updateScrub), so a dismiss
+                // landing mid-drag would report a position playback never reached.
+                val position = viewModel.authoritativePosition
+                val dur = viewModel.duration
+                emit("onDismiss", mapOf(
+                    "positionSec" to position,
+                    "durationSec" to dur,
+                    "reason" to reason
+                ))
             }
-
-            // The authoritative position, not the UI clock: displayPosition is
-            // interpolated between ticks and, during a touch scrub, moved to
-            // the thumb before any seek is issued (updateScrub), so a dismiss
-            // landing mid-drag would report a position playback never reached.
-            val position = viewModel.authoritativePosition
-            val dur = viewModel.duration
-            emit("onDismiss", mapOf(
-                "positionSec" to position,
-                "durationSec" to dur,
-                "reason" to reason
-            ))
 
             // Remove overlay container on main thread
             backCallback?.remove()
@@ -1044,22 +1150,15 @@ class NativePlayerSession(
             onTornDown()
             completion?.invoke()
         }
-
-        if (activity != null && Looper.myLooper() != Looper.getMainLooper()) {
-            activity.runOnUiThread { dismissAction() }
-        } else {
-            dismissAction()
-        }
     }
 
-    fun teardownImmediately() {
-        if (isDismissing) return
-        isDismissing = true
-        val activity = hostActivity
-        val teardownAction = {
+    fun teardownImmediately(): Boolean {
+        if (!presentationCancellation.compareAndSet(null, PresentationCancellation.CANCELLED)) return false
+        runOnMain {
+            val activity = hostActivity
             viewModel.willTeardown()
             // As in dismiss(): the sheet the player opened goes with it.
-            OutputPickerPresenter.dismissPlayerSheet()
+            if (activity != null) OutputPickerPresenter.dismissPlayerSheet()
             backCallback?.remove()
             backCallback = null
             overlayContainer?.let { container ->
@@ -1069,7 +1168,7 @@ class NativePlayerSession(
             surfaceView = null
             composeView = null
             restoreAppAccessibility()
-            activity?.let { unregisterPiPReceiver(it) }
+            activity?.let { teardownPiP(it) }
             restoreDisplayMode()
             viewModel.brightnessController?.restore()
             viewModel.volumeController?.unregister()
@@ -1082,10 +1181,6 @@ class NativePlayerSession(
             hostActivity = null
             onTornDown()
         }
-        if (activity != null && Looper.myLooper() != Looper.getMainLooper()) {
-            activity.runOnUiThread { teardownAction() }
-        } else {
-            teardownAction()
-        }
+        return true
     }
 }
