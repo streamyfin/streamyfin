@@ -2,7 +2,10 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { REMOTE_PLAYER_REQUEST_HOLD_MS } from "@/constants/RemotePlayer";
+import {
+  REMOTE_ITEM_REREAD_MS,
+  REMOTE_PLAYER_REQUEST_HOLD_MS,
+} from "@/constants/RemotePlayer";
 import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
@@ -370,6 +373,17 @@ export function RemotePlayerController() {
         "Following what the TV plays failed",
       );
     };
+    // Shown reduced because the server could not be asked about the item: read again a while later, while it shows.
+    let reread: ReturnType<typeof setTimeout> | undefined;
+    const readAgainLater = () => {
+      clearTimeout(reread);
+      reread = undefined;
+      if (!store.get(remoteForeignAtom)?.unread) return;
+      reread = setTimeout(
+        () => follow(remotePlayback()),
+        REMOTE_ITEM_REREAD_MS,
+      );
+    };
     const technicalInfo = remoteTechnicalInfoPanel({
       store,
       t: () => latest.current.t,
@@ -473,8 +487,11 @@ export function RemotePlayerController() {
       }),
       onRemotePlaybackChanged(follow),
     ];
+    const unsubscribeForeign = store.sub(remoteForeignAtom, readAgainLater);
     return () => {
       technicalInfo.close();
+      unsubscribeForeign();
+      clearTimeout(reread);
       for (const subscription of subscriptions) subscription?.remove();
     };
   }, [store]);

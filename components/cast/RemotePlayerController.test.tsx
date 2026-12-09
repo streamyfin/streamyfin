@@ -7,6 +7,7 @@ import { act, render, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { NATIVE_AUTO_QUALITY_INDEX } from "@/constants/Bitrate";
 import {
+  REMOTE_ITEM_REREAD_MS,
   REMOTE_PLAYER_REQUEST_HOLD_MS,
   REMOTE_SUBTITLE_POLL_ATTEMPTS,
   REMOTE_SUBTITLE_POLL_MS,
@@ -725,6 +726,42 @@ describe("moving between episodes from the remote player", () => {
       Type: "Movie",
       MediaType: "Video",
     };
+
+    // The server did not answer: the reduced player shows what the TV says, and the item is read again until it does.
+    test("an item the server could not be asked about is read again a while later", async () => {
+      jest.useFakeTimers({
+        doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+      });
+      try {
+        (store.get(apiAtom) as unknown as ReturnType<typeof makeApi>).mock
+          .onGet(/\/Items\/film-1/)
+          .replyOnce(503)
+          .onGet(/\/Items\/film-1/)
+          .reply(200, film);
+        await render(<RemotePlayerController />);
+
+        await tvChanges({
+          itemId: "film-1",
+          queueItemIds: ["film-1"],
+          title: "Film",
+        });
+        await waitFor(() => expect(lastConfig()?.reduced).toBe(true));
+        expect(store.get(remoteForeignAtom)).toMatchObject({
+          itemId: "film-1",
+          unread: true,
+        });
+
+        await act(async () => {
+          jest.advanceTimersByTime(REMOTE_ITEM_REREAD_MS);
+        });
+
+        await waitFor(() => expect(lastConfig()?.reduced).toBeUndefined());
+        expect(lastConfig().metadata.itemId).toBe("film-1");
+        expect(store.get(remoteForeignAtom)).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
 
     test("closing the player while it follows the TV through the list leaves it closed", async () => {
       (

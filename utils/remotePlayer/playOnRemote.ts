@@ -595,7 +595,8 @@ export const showRemoteItem = async (
 
 /**
  * Shows media this server does not know on the reduced player: the Cast status's title and image, the transport and
- * the TV. Nothing for Play here to continue, so no play is held. Refused natively, the error is the caller's.
+ * the TV. Nothing for Play here to continue, so no play is held. An item the server could not be asked about shows
+ * the same way, `unread`, until it is read. Refused natively, the error is the caller's.
  */
 export const showForeignOnRemote = async (
   deps: RemotePlayDeps,
@@ -603,6 +604,7 @@ export const showForeignOnRemote = async (
     itemId: string | null;
     title: string | null;
     imageUrl: string | null;
+    unread?: boolean;
   },
   remote: RemoteTarget,
 ): Promise<void> => {

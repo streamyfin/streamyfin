@@ -28,7 +28,7 @@ const sending = (deps: RemotePlayDeps) =>
 
 /**
  * Shows what the TV plays at `state`, whoever sent it: the full player for an item this account's server returns,
- * the reduced one for media it does not know, `onMusic` for audio, nothing when nothing is loaded. Refused natively,
+ * the reduced one for media it does not know or could not be asked about, `onMusic` for audio, nothing when nothing is loaded. Refused natively,
  * the error is the caller's.
  */
 export const showWhatTheTvPlays = async (
@@ -47,12 +47,14 @@ export const showWhatTheTvPlays = async (
       await showRemoteItem(deps, resolved.item, remote, remotePlayback());
       break;
     case "foreign":
+    case "unread":
       await showForeignOnRemote(
         deps,
         {
           itemId: resolved.itemId,
           title: resolved.title,
           imageUrl: resolved.imageUrl,
+          ...(resolved.kind === "unread" ? { unread: true } : {}),
         },
         remote,
       );
