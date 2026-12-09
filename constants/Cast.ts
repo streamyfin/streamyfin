@@ -58,6 +58,14 @@ export const RECEIVER_MAX_QUEUE_ITEMS = 100;
 export const RECEIVER_LOAD_TIMEOUT_MS = 30_000;
 
 /**
+ * How long a cast waits for the receiver to take a PlayNow sent before it, before it sends its own. The receiver runs
+ * each PlayNow on its own, item read then PlaybackInfo, and loads the one whose reads end last: sent too close, the
+ * older can replace the newer (a Change's film over a Play pressed as the next TV connects). Its first status, within
+ * a few seconds on a home network, says it took it; past this wait it counts as lost and the newer goes anyway.
+ */
+export const RECEIVER_EARLIER_PLAY_WAIT_MS = 10_000;
+
+/**
  * How long a receiver that finished an item, or reloads its stream, may stay
  * idle before it counts as stopped. It runs GET /Items and PlaybackInfo before
  * the next item buffers; until then the queue goes on, and a Play, Next or

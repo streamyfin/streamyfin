@@ -785,6 +785,33 @@ describe("loading the settings", () => {
     });
     expect(storage.get(PLUGIN_APPLIED_DEFAULTS_KEY)).toEqual({});
   });
+
+  // A develop build seeded the plugin's remote quality with its values unchecked: one that is not a key stayed in the
+  // settings and threw on the quality page (review of #2580).
+  test("keeps only the keys of a stored remote quality", async () => {
+    storage.set(
+      SETTINGS_KEY,
+      JSON.stringify({
+        remotePlaybackQuality: {
+          byKind: { cast: { key: "8 Mb/s" } },
+          byTarget: { "device-a": "4 Mb/s", "device-b": 8 },
+          known: [{ id: "device-a", name: "Living room", kind: "cast" }],
+        },
+      }),
+    );
+
+    await renderHook(() => useSettings());
+
+    const expected = {
+      byKind: {},
+      byTarget: { "device-a": "4 Mb/s" },
+      known: [{ id: "device-a", name: "Living room", kind: "cast" }],
+    };
+    expect(store.get(settingsAtom)?.remotePlaybackQuality).toEqual(expected);
+    expect(
+      JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}").remotePlaybackQuality,
+    ).toEqual(expected);
+  });
 });
 
 describe("the stop playback confirmation", () => {
