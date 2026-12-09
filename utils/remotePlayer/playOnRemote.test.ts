@@ -1,7 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import { createStore } from "jotai";
-import { CAST_CONNECTED_SESSION_WAIT_MS } from "@/constants/Cast";
+import {
+  CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_EARLIER_PLAY_WAIT_MS,
+  RECEIVER_LOAD_TIMEOUT_MS,
+} from "@/constants/Cast";
 import type { CastDevice, RemoteTarget } from "@/modules/mpv-player/src/cast";
 import type { RemoteLoadResult } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
@@ -21,6 +25,7 @@ import {
 import { stubReactNative } from "@/test-utils/reactNative";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { settingsAtom } from "@/utils/atoms/settings";
+import { castToJellyfinReceiver } from "@/utils/cast/jellyfinReceiver";
 import { extractImageColor } from "@/utils/imageColors";
 import {
   followOnRemote,
@@ -131,6 +136,44 @@ test("the player opens before the load answers", async () => {
   });
   answer({ outcome: "loaded" });
   await expect(sent).resolves.toEqual({ status: "loaded" });
+});
+
+// The phone's music moved to the TV and its PlayNow is out when a film is played, before the receiver names the track:
+// the film takes the turn, so the music cast neither keeps waiting nor stops the film once its own wait runs out.
+test("a film played while the music's PlayNow is out takes the TV over from it", async () => {
+  jest.useFakeTimers();
+  try {
+    const music = {
+      sessionId: "session-1",
+      stop: jest.fn(async () => {}),
+      getMediaStatus: jest.fn(async () => null),
+      onMediaStatusUpdated: jest.fn(() => ({ remove: () => {} })),
+    };
+    let musicOutcome: unknown = "pending";
+    void castToJellyfinReceiver(
+      music as never,
+      { api, userId: "user-1" },
+      { items: [{ Id: "track-1", Type: "Audio", MediaType: "Audio" }] },
+      RECEIVER_LOAD_TIMEOUT_MS,
+    ).then((outcome) => {
+      musicOutcome = outcome;
+    });
+    await jest.advanceTimersByTimeAsync(0);
+
+    const sent = playOnRemote(deps(), play, livingRoom, fresh);
+    // Sent alongside the music's PlayNow, the film could load first and be replaced by the music.
+    await jest.advanceTimersByTimeAsync(RECEIVER_EARLIER_PLAY_WAIT_MS - 1);
+    expect(mockCast.loadCalls).toHaveLength(0);
+    expect(musicOutcome).toEqual({ status: "superseded" });
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(sent).resolves.toEqual({ status: "loaded" });
+
+    await jest.advanceTimersByTimeAsync(RECEIVER_LOAD_TIMEOUT_MS);
+    expect(music.stop).not.toHaveBeenCalled();
+  } finally {
+    emitCastSessionEvent(mockCast, "ended");
+    jest.useRealTimers();
+  }
 });
 
 const seriesOf = (count: number): BaseItemDto[] =>

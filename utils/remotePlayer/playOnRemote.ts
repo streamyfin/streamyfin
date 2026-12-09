@@ -38,6 +38,7 @@ import { effectiveSettingsAtom, type Settings } from "@/utils/atoms/settings";
 import { type BitrateRequest, liveTvBitrateRequest } from "@/utils/bitrate";
 import {
   receiverNameFor,
+  takeReceiverTurn,
   toReceiverRequest,
 } from "@/utils/cast/jellyfinReceiver";
 import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
@@ -434,6 +435,10 @@ export const playOnRemote = async (
       audioStreamIndex: sent.audioStreamIndex,
       subtitleStreamIndex: sent.subtitleStreamIndex,
     };
+    // A music cast still waiting on the TV would stop this load when its wait runs out, and its PlayNow, still out,
+    // could land after it.
+    await takeReceiverTurn(session.id);
+    if (superseded()) return { status: "superseded" };
     const result = await loadOnReceiver(
       {
         serverAddress: deps.api.basePath,

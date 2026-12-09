@@ -626,6 +626,17 @@ const earlierPlayOn = (sessionId: string): Promise<void> | null =>
   earlierPlay?.sessionId === sessionId ? earlierPlay.taken : null;
 
 /**
+ * Takes the turn for a load the remote player's engine sends on `sessionId`: the cast waiting here is settled as
+ * superseded, so it neither sends nor stops the TV when its own wait runs out, and a PlayNow already out on the session
+ * is let land first. Resolves once the engine may send.
+ */
+export const takeReceiverTurn = async (sessionId: string): Promise<void> => {
+  ++castCount;
+  supersedeCurrentCast?.();
+  await earlierPlayOn(sessionId);
+};
+
+/**
  * Follows a PlayNow about to go out until its receiver takes it: a status naming its item in a play session of its
  * own (idle as it starts loading counts), a load error, the end of its session, or the wait running out. Kept past
  * its cast, which a newer one settles at once. Returns the end of the follow, for a send that did not go out.
