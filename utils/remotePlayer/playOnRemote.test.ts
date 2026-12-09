@@ -1,12 +1,16 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import { createStore } from "jotai";
-import type { RemoteTarget } from "@/modules/mpv-player/src/cast";
+import { CAST_CONNECTED_SESSION_WAIT_MS } from "@/constants/Cast";
+import type { CastDevice, RemoteTarget } from "@/modules/mpv-player/src/cast";
 import type { RemoteLoadResult } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import {
   type CastDoubleState,
+  castDoubleTarget,
   createCastDoubleState,
+  emitCastSessionEvent,
+  emitRemoteTarget,
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -419,6 +423,88 @@ test("a remote player that does not open leaves the failure to the caller", asyn
   expect(mockCast.loadCalls).toEqual([]);
   expect(mockPlayer.remoteFailures).toEqual([]);
   expect(store.get(remotePlayAtom)).toBeNull();
+});
+
+// iOS can tell JS the TV connected before the module holds its session: two SDK listeners write the two, the target's
+// first. The way back of a failed Change sent at once and failed on a Chromecast it reached (bench, 05/12).
+describe("a TV that just connected", () => {
+  const OTHER_TV: CastDevice = {
+    deviceId: "other-tv",
+    friendlyName: "Bedroom TV",
+    modelName: "Google TV Streamer",
+    videoOut: true,
+  };
+  const sessionListeners = () => mockCast.listeners.onSessionEvent.length;
+  let listenersBefore = 0;
+
+  beforeEach(() => {
+    setCastSession(mockCast, null);
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    listenersBefore = sessionListeners();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("is sent to once its session started", async () => {
+    const sent = playOnRemote(deps(), play, livingRoom, fresh);
+    await flush();
+    // Nothing opens or loads before the session is there.
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(mockCast.loadCalls).toEqual([]);
+    setCastSession(mockCast, "session-1");
+    emitCastSessionEvent(mockCast, "started");
+
+    await expect(sent).resolves.toEqual({ status: "loaded" });
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+    expect(mockCast.loadCalls).toHaveLength(1);
+  });
+
+  // Nothing opened: the caller says it, as for a screen refused.
+  test("says why when its session never comes", async () => {
+    jest.useFakeTimers();
+    const sent = playOnRemote(deps(), play, livingRoom, fresh);
+    await jest.advanceTimersByTimeAsync(CAST_CONNECTED_SESSION_WAIT_MS);
+
+    await expect(sent).resolves.toEqual({
+      status: "failed",
+      message: "cast.output.failed",
+    });
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(mockCast.loadCalls).toEqual([]);
+    expect(sessionListeners()).toBe(listenersBefore);
+  });
+
+  // The wait ends at any session event: another TV taking the session meanwhile got the load (review of #2580).
+  test.each([
+    ["the target moved to another TV", OTHER_TV, undefined],
+    ["the session started is another TV's", undefined, OTHER_TV],
+  ])("sends nothing once %s", async (_name, targetTv, sessionTv) => {
+    const sent = playOnRemote(deps(), play, livingRoom, fresh);
+    await flush();
+    if (targetTv)
+      emitRemoteTarget(mockCast, castDoubleTarget("connected", targetTv));
+    setCastSession(mockCast, "session-2", sessionTv);
+    emitCastSessionEvent(mockCast, "started");
+
+    await expect(sent).resolves.toEqual({
+      status: "failed",
+      message: "cast.output.failed",
+    });
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(mockCast.loadCalls).toEqual([]);
+  });
+
+  test("does not wait for a session of another TV", async () => {
+    emitRemoteTarget(mockCast, castDoubleTarget("connected", OTHER_TV));
+
+    const result = await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(result).toEqual({ status: "failed", message: "cast.output.failed" });
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(sessionListeners()).toBe(listenersBefore);
+  });
 });
 
 const foreignFilm = {

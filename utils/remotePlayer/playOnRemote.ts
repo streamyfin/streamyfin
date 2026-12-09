@@ -4,11 +4,16 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
-import { RECEIVER_UNCAPPED_BITRATE } from "@/constants/Cast";
+import {
+  CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_UNCAPPED_BITRATE,
+} from "@/constants/Cast";
 import {
   currentCastSession,
   loadOnReceiver,
+  onCastSessionEvent,
   type RemoteTarget,
+  remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import type {
   ReceiverPlayItem,
@@ -252,6 +257,32 @@ export const receiverBitrateFor = async (
 };
 
 /**
+ * The session of `remote` when the target already says it connected, read again at the next session event or at the
+ * end of the wait. iOS can tell JS a TV connected before the module holds its session (two SDK listeners, the
+ * target's first): the session comes with its "started" (way back of a failed Change, 05/12).
+ */
+const sessionOnceStarted = async (remote: RemoteTarget) => {
+  const onRemote = () => {
+    const target = remoteTarget();
+    return target.state === "connected" && target.target?.id === remote.id;
+  };
+  if (!onRemote()) return null;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+    const subscription = onCastSessionEvent(done);
+    const timer = setTimeout(done, CAST_CONNECTED_SESSION_WAIT_MS);
+  });
+  // Any session event ends the wait: another TV taken meanwhile is not the one this play was for.
+  const session = currentCastSession();
+  const sameTv = (session?.device?.deviceId ?? remote.id) === remote.id;
+  return onRemote() && sameTv ? session : null;
+};
+
+/**
  * Plays on the TV through the remote player: the screen opens at once on the neutral (or takes the new play in place
  * when it is up), then the Cast session's engine loads on the receiver under the account's envelope, at the remote
  * quality's cap. The receiver reports the playback to the server itself: nothing is reported from here. A load the TV
@@ -266,7 +297,12 @@ export const playOnRemote = async (
   if (isStale()) return { status: "superseded" };
   const send = ++sends;
   // The screen opens for this session's TV: a switch to another one by the time the load leaves sends nothing.
-  const session = currentCastSession();
+  const session = currentCastSession() ?? (await sessionOnceStarted(remote));
+  if (isStale() || send !== sends) return { status: "superseded" };
+  // No session for the TV the press named: nothing opened, the caller says it.
+  if (!session) {
+    return { status: "failed", message: deps.t("cast.output.failed") };
+  }
   const settings = deps.store.get(effectiveSettingsAtom);
   const quality = liveTvBitrateRequest(
     play.item,
@@ -327,11 +363,11 @@ export const playOnRemote = async (
       deps.api,
       quality,
       settings,
-      session?.device?.modelName,
+      session.device?.modelName,
     );
     // A press made meanwhile owns the screen now, or another TV took the session: this one sends nothing.
     const superseded = () =>
-      isStale() || send !== sends || currentCastSession()?.id !== session?.id;
+      isStale() || send !== sends || currentCastSession()?.id !== session.id;
     if (superseded()) return { status: "superseded" };
     const listed = await listing;
     if (superseded()) return { status: "superseded" };
