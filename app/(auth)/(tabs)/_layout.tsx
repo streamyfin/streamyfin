@@ -10,6 +10,7 @@ import type { TVNavBarTab } from "@/components/tv/TVNavBar";
 import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
+import { useShowsLiveTV } from "@/hooks/useShowsLiveTV";
 import {
   isAtTabRoot,
   isTabRoute,
@@ -57,18 +58,23 @@ function TVTabLayout() {
   const atTabRoot = isAtTabRoot(segments);
   const { settings } = useSettings();
   const watchlists = showsWatchlists(settings);
+  const liveTV = useShowsLiveTV();
 
   const tabs: TVNavBarTab[] = useMemo(() => {
     const labels: Record<TVTabGroup, string> = {
       "(home)": t("tabs.home"),
       "(search)": t("tabs.search"),
       "(tv-favorites)": t("tabs.favorites"),
+      "(tv-livetv)": t("live_tv.title"),
       "(tv-watchlists)": t("watchlists.title"),
       "(libraries)": t("tabs.library"),
       "(tv-settings)": t("tabs.settings"),
     };
-    return tvTabGroups(watchlists).map((key) => ({ key, label: labels[key] }));
-  }, [t, watchlists]);
+    return tvTabGroups({ watchlists, liveTV }).map((key) => ({
+      key,
+      label: labels[key],
+    }));
+  }, [t, watchlists, liveTV]);
 
   const activeTabKey = currentTab ?? "(home)";
 
@@ -89,9 +95,9 @@ function TVTabLayout() {
   }, [router]);
   useTVTabRootBackHandler(navigateHome, atTabRoot, currentTab);
 
-  // A settings refresh can take Watchlists out of the bar while it is open;
-  // tvOS's native tabs handle that themselves, this JS bar does not.
-  const tabGone = isTVTabGone(currentTab, watchlists);
+  // A settings refresh can take Watchlists or Live TV out of the bar while it
+  // is open; tvOS's native tabs handle that themselves, this JS bar does not.
+  const tabGone = isTVTabGone(currentTab, { watchlists, liveTV });
   useEffect(() => {
     if (tabGone) navigateHome();
   }, [tabGone, navigateHome]);
@@ -128,6 +134,7 @@ function NativeTabsLayout() {
   const { t } = useTranslation();
   const { settings } = useSettings();
   const watchlists = showsWatchlists(settings);
+  const liveTV = useShowsLiveTV();
 
   return (
     <View style={{ flex: 1 }}>
@@ -182,6 +189,16 @@ function NativeTabsLayout() {
             {t("tabs.favorites")}
           </NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf='heart.fill' />
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger
+          name='(tv-livetv)'
+          hidden={!Platform.isTV || !liveTV}
+          disablePopToTop
+        >
+          <NativeTabs.Trigger.Label>
+            {t("live_tv.title")}
+          </NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf='tv.fill' />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name='(tv-watchlists)'

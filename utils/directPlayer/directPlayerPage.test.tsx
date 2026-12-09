@@ -84,6 +84,7 @@ type ControlsProps = {
   onSubtitleIndexChange?: (index: number) => void;
   subtitleIndex?: number;
   addSubtitleFile?: (path: string) => Promise<void>;
+  isBuffering?: boolean;
 };
 let mockControlsProps: ControlsProps | null = null;
 /** What the page does when the seeking flag changes, to run by hand: the
@@ -348,6 +349,17 @@ const announcePlaying = async () => {
   await act(async () => {
     await mockPlayerProps?.onPlaybackStateChange?.({
       nativeEvent: { isPaused: false, isPlaying: true },
+    } as Parameters<
+      NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+    >[0]);
+  });
+};
+
+/** What the native view sends when MPV starts or stops waiting for data. */
+const announceLoading = async (isLoading: boolean) => {
+  await act(async () => {
+    await mockPlayerProps?.onPlaybackStateChange?.({
+      nativeEvent: { isPaused: false, isPlaying: false, isLoading },
     } as Parameters<
       NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
     >[0]);
@@ -665,17 +677,21 @@ describe("direct player stop report", () => {
   // A headset's Previous or fast forward on Live TV jumped to the start of the
   // stream or past its live edge, and on Android the channel opened with a
   // seek to its first timestamp, which a live stream cannot do.
-  test("tells the player a TV channel is live", async () => {
-    api.mock.onGet(/\/Items\/item-1/).reply(200, {
-      Id: "item-1",
-      Type: "TvChannel",
-      UserData: {},
-    });
-    await openPlayer();
+  test.each(["TvChannel", "LiveTvChannel", "Program"])(
+    "tells the player a %s is live",
+    async (type) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: type,
+        UserData: {},
+      });
+      await openPlayer();
 
-    expect(mockPlayerProps?.liveStream).toBe(true);
-    expect(mockPlayerProps?.source?.isLive).toBe(true);
-  });
+      expect(mockPlayerProps?.liveStream).toBe(true);
+      expect(mockPlayerProps?.source?.isLive).toBe(true);
+      expect(JSON.parse(startReports()[0].data).CanSeek).toBe(false);
+    },
+  );
 
   /** MPV announcing the file's tracks, which the first seek waits for. */
   const announceTracks = () =>
@@ -800,6 +816,83 @@ describe("direct player stop report", () => {
       for (const key of ["forwardSkipTime", "rewindSkipTime"])
         delete (mockSettings as Record<string, unknown>)[key];
     }
+  });
+
+  // A live channel keeps fetching segments, and MPV reports each fetch as
+  // loading: once the channel plays, that must not bring the spinner back.
+  describe("live TV buffering", () => {
+    beforeEach(() => {
+      for (const id of ["channel-1", "channel-2"]) {
+        api.mock
+          .onGet(new RegExp(`/Items/${id}`))
+          .reply(200, { Id: id, Type: "TvChannel" });
+      }
+      mockParams.itemId = "channel-1";
+      mockParams.playbackPosition = "";
+    });
+
+    afterEach(() => {
+      mockParams.itemId = "item-1";
+      mockParams.playbackPosition = String(RESUME_TICKS);
+    });
+
+    test("keeps the spinner off for a channel the server opened a live stream for", async () => {
+      mockStreamHold.liveStreamId = "live-1";
+      api.mock.onPost(/\/LiveStreams\/Close/).reply(204);
+      await openPlayer();
+      await announcePlaying();
+      await announceLoading(true);
+
+      expect(mockControlsProps?.isBuffering).toBe(false);
+    });
+
+    // A source that does not require opening comes back without a LiveStreamId.
+    test("keeps the spinner off for a channel streamed without opening", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await announceLoading(true);
+
+      expect(mockControlsProps?.isBuffering).toBe(false);
+    });
+
+    // Jellyfin types a channel TvChannel or LiveTvChannel, depending on the
+    // endpoint that returned it.
+    test("keeps the spinner off for a LiveTvChannel streamed without opening", async () => {
+      api.mock
+        .onGet(/\/Items\/channel-3/)
+        .reply(200, { Id: "channel-3", Type: "LiveTvChannel" });
+      mockParams.itemId = "channel-3";
+      await openPlayer();
+      await announcePlaying();
+      await announceLoading(true);
+
+      expect(mockControlsProps?.isBuffering).toBe(false);
+    });
+
+    test("shows the spinner while the next channel starts", async () => {
+      mockStreamHold.liveStreamId = "live-1";
+      api.mock.onPost(/\/LiveStreams\/Close/).reply(204);
+      await openPlayer();
+      await announcePlaying();
+
+      mockParams.itemId = "channel-2";
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(mockPlayerMounts).toBe(2));
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+      await announceLoading(true);
+
+      expect(mockControlsProps?.isBuffering).toBe(true);
+    });
+
+    test("shows the spinner while a channel starts", async () => {
+      await openPlayer();
+      await announceLoading(false);
+      expect(mockControlsProps?.isBuffering).toBe(false);
+
+      await announceLoading(true);
+
+      expect(mockControlsProps?.isBuffering).toBe(true);
+    });
   });
 
   describe("on TV, where the controls re-negotiate the stream through the page", () => {
