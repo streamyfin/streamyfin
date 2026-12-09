@@ -64,6 +64,31 @@ jest.mock("@/services/audio/AudioSession", () => {
   );
   return { ...actual, audioSession, mockSession };
 });
+// Music's rules are attached once for the life of the app: one content per
+// test session, so a test's session is the one they listen to.
+jest.mock("@/services/audio/musicContent", () => {
+  const actual = jest.requireActual("@/services/audio/musicContent");
+  const { mockSession } = jest.requireMock("@/services/audio/AudioSession");
+  let content: ReturnType<typeof actual.createMusicContent>;
+  let builtFor: unknown = null;
+  const current = () => {
+    if (builtFor !== mockSession.current) {
+      builtFor = mockSession.current;
+      content = actual.createMusicContent({
+        session: mockSession.current.session,
+        stopOldBook: async () => {},
+      });
+    }
+    return content;
+  };
+  return {
+    ...actual,
+    musicContent: new Proxy(
+      {},
+      { get: (_target, name) => current()[name as keyof typeof content] },
+    ),
+  };
+});
 const mockSession = (
   jest.requireMock("@/services/audio/AudioSession") as {
     mockSession: SessionHolder;
@@ -545,4 +570,21 @@ describe("SessionMusicPlayerProvider", () => {
       expect(result.current.repeatMode).toBe("one");
     });
   });
+});
+
+test("once the screens are gone, the lock screen's next still moves the queue", async () => {
+  const hook = await render();
+  const { session } = test$();
+  session.configure({ api, userId: "user-a" });
+  await act(async () => {
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+  });
+  await emit(playing("k0", 10));
+
+  // The app swiped away: the tree unmounts, the session plays on.
+  hook.unmount();
+  await flush();
+  await emit({ type: "remoteRequest", request: "next" });
+
+  expect(session.getSnapshot().index).toBe(1);
 });

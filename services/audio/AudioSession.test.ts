@@ -189,6 +189,25 @@ describe("the audio session", () => {
     expect(reports()).toEqual(["progress k0 420000000"]);
   });
 
+  it("a play the output refuses leaves the session paused, and the server told so", async () => {
+    const { session, output, reports, reset, leases } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    output.emit(state("k0", "paused", 42));
+    await flush();
+    reset();
+    output.play = async () => {
+      throw new Error("the engine is gone");
+    };
+
+    await expect(session.play()).rejects.toThrow("the engine is gone");
+    await flush();
+
+    expect(session.getSnapshot().playWhenReady).toBe(false);
+    expect(isPlayingOf(session.getSnapshot())).toBe(false);
+    expect(leases()).toBe(0);
+    expect(reports().at(-1)).toBe("progress k0 420000000 paused");
+  });
+
   it("a start report carries the play session id of the resolved track, a replay included", async () => {
     const { session, output, sent } = setup();
     await session.playEntries("music", items("a"), { index: 0 });

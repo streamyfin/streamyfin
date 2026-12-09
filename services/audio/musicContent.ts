@@ -300,6 +300,18 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     };
   };
 
+  let kept = false;
+  /**
+   * Attached for the life of the app, as the session is: an app swiped away
+   * unmounts the screens while the music plays on, and the lock screen's
+   * requests still need an answer.
+   */
+  const keepAttached = () => {
+    if (kept) return;
+    kept = true;
+    attach();
+  };
+
   return {
     start,
     stop,
@@ -317,6 +329,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     setSleepTimer,
     sleepTimerOf,
     attach,
+    keepAttached,
   };
 };
 
