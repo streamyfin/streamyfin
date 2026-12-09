@@ -64,8 +64,9 @@ jest.mock(
 jest.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+let mockInGroup = false;
 jest.mock("@/providers/SyncPlayProvider", () => ({
-  useSyncPlay: () => ({ enabled: false }),
+  useSyncPlay: () => ({ enabled: mockInGroup }),
 }));
 const mockPlayMedia = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock("@/hooks/usePlayMedia", () => ({
@@ -134,6 +135,7 @@ const envelope = {
 };
 
 beforeEach(() => {
+  mockInGroup = false;
   mockCast = createCastDoubleState();
   mockCast.remoteTarget = connected;
   setCastSession(mockCast, "session-1");
@@ -213,6 +215,23 @@ test("Play here continues on the phone from the TV's position", async () => {
     { item: episode, itemIsComplete: true },
   );
   expect(store.get(remotePlayAtom)).toBeNull();
+});
+
+// A group joined while the failure is up owns what this phone plays: Play here then plays nothing.
+test("Play here plays nothing once a SyncPlay group was joined with the failure up", async () => {
+  store.set(remotePlayAtom, { play, loaded: true });
+  const view = await render(<RemotePlayerController />);
+  mockInGroup = true;
+  await act(async () => view.rerender(<RemotePlayerController />));
+
+  await act(async () => {
+    emitNativePlayerEvent(mockPlayer, "onPlayHereRequested", {
+      positionSec: 42,
+      remote: true,
+    });
+  });
+
+  expect(mockPlayMedia).not.toHaveBeenCalled();
 });
 
 // A send the TV never started has no TV position: the phone starts where the send asked.
