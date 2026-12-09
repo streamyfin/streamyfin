@@ -1,6 +1,11 @@
 import { act, render } from "@testing-library/react-native";
+import {
+  NO_REMOTE_TARGET,
+  type RemoteTargetState,
+} from "@/modules/mpv-player/src/cast/Cast.types";
 import { audioStorageEvents } from "@/providers/AudioStorage";
 import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import { writeErrorLog } from "@/utils/log";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { MusicPlaybackEngine } from "./MusicPlaybackEngine";
 
@@ -23,11 +28,21 @@ const mockHooks = {
   ),
   subscribed: [] as string[],
   handlers: new Map<string, (event: unknown) => Promise<void>>(),
+  playWhenReady: true,
+  getPlayWhenReady: jest.fn(
+    async (): Promise<boolean> => mockHooks.playWhenReady,
+  ),
+  // As the native player: play() also asks it to play, retry() only reloads.
+  play: jest.fn(async () => {
+    mockHooks.playWhenReady = true;
+  }),
+  retry: jest.fn(async () => undefined),
 };
 
 interface NativeTrack {
   id: string;
   url: string;
+  audiobookId?: string;
 }
 
 /** The native queue, and what changed it or drove the player. */
@@ -70,6 +85,7 @@ jest.mock(
       getQueue: () => mockRead([...mockNative.queue]),
       getActiveTrackIndex: () => mockRead(mockNative.activeIndex),
       getActiveTrack: () => mockRead(mockNative.queue[mockNative.activeIndex]),
+      getPlayWhenReady: () => mockHooks.getPlayWhenReady(),
       remove: async (index: number) => {
         mockNative.calls.push("remove");
         mockNative.queue.splice(index, 1);
@@ -83,7 +99,9 @@ jest.mock(
       },
       play: async () => {
         mockNative.calls.push("play");
+        await mockHooks.play();
       },
+      retry: () => mockHooks.retry(),
       skipToNext: async () => {
         mockNative.calls.push("skipToNext");
       },
@@ -107,8 +125,15 @@ jest.mock("@/providers/AudioStorage", () => {
 jest.mock("@/providers/MusicPlayerProvider", () => ({
   useMusicPlayer: () => mockContext,
 }));
+// Where playback goes, as the native module holds it.
+let mockTarget: RemoteTargetState = NO_REMOTE_TARGET;
+jest.mock("@/modules/mpv-player/src/cast", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/cast"),
+  remoteTarget: () => mockTarget,
+}));
 
 beforeEach(() => {
+  mockTarget = NO_REMOTE_TARGET;
   mockContext.isPlayerReady = false;
   mockContext.setProgress = () => undefined;
   mockContext.reportProgress = () => undefined;
@@ -122,6 +147,7 @@ beforeEach(() => {
   mockHooks.useActiveTrack.mockImplementation(() => undefined);
   mockHooks.subscribed = [];
   mockHooks.handlers.clear();
+  mockHooks.playWhenReady = true;
   mockNative.queue = [];
   mockNative.activeIndex = 0;
   mockNative.calls = [];
@@ -165,6 +191,188 @@ describe("MusicPlaybackEngine", () => {
     await screen.rerender(<MusicPlaybackEngine />);
 
     expect(mockHooks.subscribed).toHaveLength(2);
+  });
+});
+
+// A seek right after loading a stream (a restored queue, the end of a cast)
+// can fail its decoding: the error was dropped and the track stayed paused
+// until a second tap played it again.
+describe("a playback error on a stream", () => {
+  const stream = { id: "track-1", url: "https://server/Audio/track-1/stream" };
+  const emit = (event: string, payload: unknown = {}) =>
+    mockHooks.handlers.get(event)?.(payload);
+  const failPlayback = () =>
+    emit("playback-error", {
+      code: "playback-failed",
+      message: "Cannot Decode",
+    });
+
+  beforeEach(async () => {
+    mockNative.queue = [stream];
+    await render(<MusicPlaybackEngine />);
+  });
+
+  test("is written to the log and the track is played again once", async () => {
+    await failPlayback();
+
+    expect(jest.mocked(writeErrorLog)).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ trackId: "track-1" }),
+    );
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
+  });
+
+  test("leaves a track that plays without an error alone", async () => {
+    await emit("playback-active-track-changed", { track: stream });
+
+    expect(mockHooks.retry).not.toHaveBeenCalled();
+    expect(jest.mocked(writeErrorLog)).not.toHaveBeenCalled();
+  });
+
+  // A seek while paused can fail the same way.
+  test("leaves a paused track paused", async () => {
+    mockHooks.playWhenReady = false;
+    await failPlayback();
+
+    expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(1);
+    expect(mockHooks.retry).not.toHaveBeenCalled();
+  });
+
+  test("does not loop when the track fails again", async () => {
+    await failPlayback();
+    await failPlayback();
+
+    expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(2);
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
+  });
+
+  // iOS reports a FailedToPlayToEnd twice (react-native-track-player 4.1.1),
+  // so both errors are read before either has played.
+  test("plays again once for two errors of the same failure", async () => {
+    await Promise.all([failPlayback(), failPlayback()]);
+
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
+  });
+
+  // A hand-off to Cast pauses the phone: a pause that reaches the player while
+  // the error is read wins, or the phone plays beside the receiver.
+  test("leaves the phone paused when a pause lands while the error is read", async () => {
+    let readPlayWhenReady: (value: boolean) => void = () => undefined;
+    mockHooks.getPlayWhenReady.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          readPlayWhenReady = resolve;
+        }),
+    );
+    const error = failPlayback();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    mockHooks.playWhenReady = false;
+    readPlayWhenReady(true);
+    await error;
+
+    expect(mockHooks.playWhenReady).toBe(false);
+  });
+
+  // A book can take the player while the error is read, before its own track
+  // has loaded: the player is the book's, music does not replay on it.
+  test("leaves the player to a book that takes it while the error is read", async () => {
+    let readPlayWhenReady: (value: boolean) => void = () => undefined;
+    mockHooks.getPlayWhenReady.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          readPlayWhenReady = resolve;
+        }),
+    );
+    const error = failPlayback();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    claimAudioOwner("audiobook");
+    readPlayWhenReady(true);
+    await error;
+    releaseAudioOwner("audiobook");
+
+    expect(mockHooks.retry).not.toHaveBeenCalled();
+  });
+
+  // Reported on #2551 by CodeRabbit: music claims the player before its queue
+  // replaces the book's, so the native track can still be a part of the book.
+  test("leaves a book's track that fails once music has the player", async () => {
+    claimAudioOwner("music");
+    mockNative.queue = [
+      { id: "p1", url: "https://server/Audio/p1/stream", audiobookId: "book" },
+    ];
+
+    await failPlayback();
+    releaseAudioOwner("music");
+
+    expect(mockHooks.retry).not.toHaveBeenCalled();
+  });
+
+  // Reported by the Android bench of #2551: an error, then a Chromecast picked
+  // in the output sheet as the network comes back. The phone played again for
+  // 1.5 to 2 s before the hand-off paused it.
+  test.each(["connecting", "connected"] as const)(
+    "leaves the phone silent for a Cast session %s while the error is read",
+    async (phase) => {
+      let readPlayWhenReady: (value: boolean) => void = () => undefined;
+      mockHooks.getPlayWhenReady.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            readPlayWhenReady = resolve;
+          }),
+      );
+      const error = failPlayback();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      mockTarget = {
+        ...NO_REMOTE_TARGET,
+        state: phase,
+        target: {
+          kind: "cast",
+          id: "receiver",
+          name: "Living room",
+          capabilities: { volume: true },
+        },
+      };
+      readPlayWhenReady(true);
+      await error;
+
+      expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(1);
+      expect(mockHooks.retry).not.toHaveBeenCalled();
+    },
+  );
+
+  // The end of a cast reloads the same track each time.
+  test("plays again once per load of the track", async () => {
+    await failPlayback();
+    await emit("playback-active-track-changed", { track: stream });
+    await failPlayback();
+
+    expect(mockHooks.retry).toHaveBeenCalledTimes(2);
+  });
+
+  // The error of a track can still be read when the next one loads, and play()
+  // acts on whatever track is loaded.
+  test("does not play the next track again for the error of the previous one", async () => {
+    let readPlayWhenReady: (value: boolean) => void = () => undefined;
+    mockHooks.getPlayWhenReady.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          readPlayWhenReady = resolve;
+        }),
+    );
+    const previousError = failPlayback();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const next = { ...stream, id: "track-2" };
+    mockNative.queue = [next];
+    await emit("playback-active-track-changed", { track: next });
+    await failPlayback();
+    readPlayWhenReady(true);
+    await previousError;
+
+    expect(mockHooks.retry).toHaveBeenCalledTimes(1);
   });
 });
 

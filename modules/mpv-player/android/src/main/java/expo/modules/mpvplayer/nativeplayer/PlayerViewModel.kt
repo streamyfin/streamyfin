@@ -1091,6 +1091,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         onDismissRequested?.invoke("closeButton")
     }
 
+    // The error card's Close, under its own reason (iOS parity).
+    fun dismissError() {
+        onDismissRequested?.invoke("error")
+    }
+
     // MARK: - Sleep Timer
     fun setSleepTimer(minutes: Int) {
         if (syncPlayActive) return
@@ -1562,6 +1567,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
             showStillWatching = true
             // The media session and its locks follow the play state.
             onPlaybackStateSync?.invoke()
+            // JS too: it holds the inactivity sign-out while a video plays. mpv pauses itself at
+            // the end of a file and says so, ExoPlayer does not.
+            emit?.invoke("onPlaybackStateChange", mapOf("isPaused" to true, "isPlaying" to false))
         } else {
             emit?.invoke("onPlaybackEnded", mapOf("positionSec" to displayPosition))
             onDismissRequested?.invoke("playbackEnded")

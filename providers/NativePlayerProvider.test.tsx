@@ -15,6 +15,10 @@ import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
+import {
+  localSubtitleIndex,
+  SUBTITLES_OFF,
+} from "@/utils/subtitles/subtitleIndex";
 import { NativePlayerProvider, useNativePlayer } from "./NativePlayerProvider";
 
 jest.mock(
@@ -136,6 +140,7 @@ const mockNegotiation = {
   count: 0,
   /** What each build was asked for, in order. */
   params: [] as Array<{
+    req: { subtitleIndex?: number };
     maxStreamingBitrate?: { value?: number };
     linkInUse?: boolean;
   }>,
@@ -179,7 +184,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     subtitleIndex: params.subtitleIndex,
   }),
   buildNativePlayerConfig: async (params: {
-    req: { itemId: string; bitrateValue?: number };
+    req: { itemId: string; bitrateValue?: number; subtitleIndex?: number };
     item?: object;
     maxStreamingBitrate?: { value?: number };
   }) => {
@@ -351,6 +356,15 @@ jest.mock("@/providers/WebSocketProvider", () => ({
 }));
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => mockOrientation,
+}));
+// The TV's sign-out after inactivity; the provider is a no-op off TV.
+const mockInactivity = {
+  resetInactivityTimer: jest.fn(),
+  pauseInactivityTimer: jest.fn(),
+  resumeInactivityTimer: jest.fn(),
+};
+jest.mock("@/providers/InactivityProvider", () => ({
+  useInactivity: () => mockInactivity,
 }));
 // A close retried after no answer waits before going out again; not here.
 jest.mock("@/constants/Playback", () => ({
@@ -1619,6 +1633,93 @@ describe("the next episode's subtitle warm", () => {
   });
 });
 
+// On TV, a subtitle downloaded from OpenSubtitles is saved for its item and
+// listed on the item page. Picked there, it came back as a sidecar index: the
+// server was asked for a subtitle stream it does not have, and the native
+// player never loaded the file.
+describe("a subtitle saved on the device", () => {
+  const FRENCH = `${CACHE}/streamyfin-subtitles/item-1_fr.srt`;
+  const downloadedSubtitles = jest.requireActual<
+    typeof import("@/utils/atoms/downloadedSubtitles")
+  >("@/utils/atoms/downloadedSubtitles");
+
+  const save = (name: string, filePath: string) =>
+    downloadedSubtitles.addDownloadedSubtitle({
+      id: name,
+      itemId: "item-1",
+      filePath,
+      name,
+      language: name,
+      format: "srt",
+      source: "opensubtitles",
+      downloadedAt: 1,
+    });
+
+  const playSaved = async (subtitleIndex: number, subtitlePath?: string) => {
+    await act(async () => {
+      await player.presentFromRequest({
+        itemId: "item-1",
+        offline: false,
+        subtitleIndex,
+        subtitlePath,
+      });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+    );
+    await settle();
+  };
+
+  const askedIndexes = () =>
+    mockNegotiation.params.map((params) => params.req.subtitleIndex);
+
+  beforeEach(() => {
+    downloadedSubtitles.removeAllSubtitlesForItem("item-1");
+  });
+
+  test("plays over a stream the server gives without subtitles", async () => {
+    save("French", FRENCH);
+    fakeFiles.add(FRENCH);
+    await mount();
+
+    await playSaved(localSubtitleIndex(0));
+
+    expect(askedIndexes()).toEqual([SUBTITLES_OFF]);
+    expect(nativePlayerMock.nativePlayerAddExternalSubtitle.mock.calls).toEqual(
+      [[FRENCH]],
+    );
+  });
+
+  // The item page hands the file it showed: a file gone since shifts the
+  // rows, and the position alone would point past the list.
+  test("plays the file the item page showed, not the row's position", async () => {
+    const ENGLISH = `${CACHE}/streamyfin-subtitles/item-1_en.srt`;
+    save("French", FRENCH);
+    save("English", ENGLISH);
+    fakeFiles.add(FRENCH, ENGLISH);
+    await mount();
+
+    await playSaved(localSubtitleIndex(2), ENGLISH);
+
+    expect(nativePlayerMock.nativePlayerAddExternalSubtitle.mock.calls).toEqual(
+      [[ENGLISH]],
+    );
+  });
+
+  test("is not asked of the server once its file is gone", async () => {
+    save("French", FRENCH);
+    await mount();
+
+    await playSaved(localSubtitleIndex(0));
+
+    expect(askedIndexes()).toEqual([SUBTITLES_OFF]);
+    expect(
+      nativePlayerMock.nativePlayerAddExternalSubtitle,
+    ).not.toHaveBeenCalled();
+  });
+});
+
 // The server shares a channel's stream between everyone watching it, counts
 // one reference per negotiation, and closes the stream when the count reaches
 // zero: a session that gives its reference back twice cuts the stream from
@@ -2602,5 +2703,122 @@ describe("Cast hand-off", () => {
     await settle();
 
     expect(mockCast.dialogs).toEqual(["expandedControls"]);
+  });
+});
+
+// Sign-out after inactivity is a TV setting. Only the JS player held the
+// count while it played, so in the native player a film longer than the
+// delay signed the viewer out mid-play.
+describe("the inactivity sign-out", () => {
+  const playState = (state: { isPlaying?: boolean; isPaused?: boolean }) =>
+    act(async () => mockNative.emit("onPlaybackStateChange", state));
+
+  test("is held while the video plays and counts again on a pause", async () => {
+    await mount();
+    await open("item-1");
+    await playState({ isPlaying: true });
+    await playState({ isPlaying: true });
+
+    expect(mockInactivity.pauseInactivityTimer).toHaveBeenCalledTimes(1);
+    expect(mockInactivity.resumeInactivityTimer).not.toHaveBeenCalled();
+
+    await playState({ isPaused: true });
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+
+    await playState({ isPlaying: true });
+    expect(mockInactivity.pauseInactivityTimer).toHaveBeenCalledTimes(2);
+  });
+
+  test("stays held across a stream swapped in while the video plays", async () => {
+    await mount();
+    await open("item-1");
+    await playState({ isPlaying: true });
+
+    await act(async () => {
+      await play("item-3");
+    });
+    await settle();
+    // A swapped-in stream never pauses or resumes: its play state comes with
+    // its load event.
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+        isPlaying: true,
+      }),
+    );
+    await settle();
+
+    expect(mockInactivity.pauseInactivityTimer).toHaveBeenCalledTimes(1);
+    expect(mockInactivity.resumeInactivityTimer).not.toHaveBeenCalled();
+  });
+
+  test("counts again once the player closes", async () => {
+    await mount();
+    await open("item-1");
+    await playState({ isPlaying: true });
+
+    await startClosing();
+    finishClosing();
+    await settle();
+
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+  });
+
+  // A playback error stops the video and leaves its card up until a tap,
+  // without a play state: iOS sends only the error, and ExoPlayer does not
+  // pause. Held on, the TV never signed out while the card waited.
+  test("counts again on a playback error, and is held again when the video plays on", async () => {
+    await mount();
+    await open("item-1");
+    await playState({ isPlaying: true });
+
+    await act(async () =>
+      mockNative.emit("onError", { error: "Decoder failed" }),
+    );
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+
+    await playState({ isPlaying: true });
+    expect(mockInactivity.pauseInactivityTimer).toHaveBeenCalledTimes(2);
+  });
+
+  // The final reports can wait for their timeout. Released after them, the
+  // count started late, and a JS player that held it meanwhile had it
+  // released under its own playback.
+  test("counts again as soon as the player closes, before its reports are answered", async () => {
+    await mount();
+    await open("item-1");
+    await playState({ isPlaying: true });
+    const heldReports: Array<() => void> = [];
+    mockRemoteProgress.held = heldReports;
+
+    await startClosing();
+    finishClosing();
+    await settle();
+
+    expect(heldReports.length).toBeGreaterThan(0);
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+
+    mockRemoteProgress.held = null;
+    await act(async () => {
+      for (const release of heldReports.splice(0)) release();
+    });
+    await settle();
+    expect(mockInactivity.resumeInactivityTimer).toHaveBeenCalledTimes(1);
+  });
+
+  test("is held by a stream that loads already playing", async () => {
+    await mount();
+    await act(async () => {
+      await play("item-1");
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.presented[mockNative.presented.length - 1],
+        isPlaying: true,
+      }),
+    );
+
+    expect(mockInactivity.pauseInactivityTimer).toHaveBeenCalledTimes(1);
   });
 });
