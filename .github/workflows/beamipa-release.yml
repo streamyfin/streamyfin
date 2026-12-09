@@ -1,0 +1,19 @@
+name: Append BeamIPA Release Badge
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  beamipa-badge:
+    name: Add BeamIPA 1-Click IPA Installer
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Append BeamIPA QR & 1-click link to release notes
+        uses: nonenoobgamer-lab/beamipa-release-action@042843d6f1de8357ebfb214b0dfc9662c9fae13c # v1.0.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
