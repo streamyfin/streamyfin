@@ -1,0 +1,113 @@
+import type {
+  BaseItemDto,
+  MediaSourceInfo,
+} from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  AudioCause,
+  AudioPlaybackState,
+  AudioRemoteControls,
+} from "@/modules/mpv-player";
+
+/**
+ * Where the audio session plays: the phone's own engine, or the TV. The
+ * session decides what plays; an output plays it and says what happened,
+ * always with the position, in the entry keys of the session's queue.
+ */
+
+export interface SessionEntry {
+  key: string;
+  item: BaseItemDto;
+}
+
+/** What the output can do, so the screens offer only that. */
+export interface OutputFeatures {
+  rate: { min: number; max: number } | null;
+  queueEdit: boolean;
+  sleepTimer: boolean;
+}
+
+export type OutputEvent =
+  | {
+      type: "state";
+      key: string | null;
+      state: AudioPlaybackState;
+      playWhenReady: boolean;
+      positionSeconds: number;
+      durationSeconds: number;
+      cause: AudioCause;
+    }
+  | {
+      type: "progress";
+      key: string;
+      positionSeconds: number;
+      durationSeconds: number;
+    }
+  | { type: "seeked"; key: string; positionSeconds: number }
+  | {
+      type: "advanced";
+      fromKey: string;
+      fromPositionSeconds: number;
+      toKey: string;
+    }
+  | { type: "ended"; key: string; positionSeconds: number }
+  | { type: "remoteRequest"; request: "next" | "previous" | "play" }
+  | {
+      type: "sleepTimer";
+      reason: "elapsed" | "stopAt";
+      positionSeconds: number;
+    }
+  /** A track was resolved to what will play, before it plays. */
+  | {
+      type: "resolved";
+      key: string;
+      playSessionId: string | null;
+      mediaSource: MediaSourceInfo | null;
+      isTranscoding: boolean;
+      url: string;
+    }
+  /** `slot` says which of the two failed: the entry playing, or the one armed after it (with repeat one, the same key). */
+  | {
+      type: "error";
+      key: string | null;
+      slot: "current" | "next";
+      message: string;
+    }
+  /** The output went away on its own (a TV that disconnected). */
+  | { type: "lost"; key: string | null; positionSeconds: number };
+
+export interface OutputStart {
+  current: SessionEntry;
+  upcoming: SessionEntry[];
+  startSeconds: number;
+  play: boolean;
+  rate: number;
+}
+
+export interface NowPlayingInfo {
+  title: string;
+  artist?: string;
+  album?: string;
+  artworkUrl?: string;
+}
+
+export interface AudioOutput {
+  readonly id: "phone" | "cast";
+  /** True when the output reports to the server itself (the TV). */
+  readonly reportsItself: boolean;
+  features(): OutputFeatures;
+  start(request: OutputStart): Promise<void>;
+  /** What follows the current entry, in order; an output arms what it can of it. */
+  setUpcoming(upcoming: SessionEntry[]): Promise<void>;
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  seekTo(seconds: number): Promise<void>;
+  setRate(rate: number): Promise<void>;
+  setStopAt(seconds: number | null): Promise<void>;
+  setSleepTimer(
+    timer: { durationMs: number; fadeMs: number } | null,
+  ): Promise<void>;
+  setRemoteControls(controls: AudioRemoteControls): Promise<void>;
+  setNowPlaying(info: NowPlayingInfo): Promise<void>;
+  stop(): Promise<void>;
+  subscribe(listener: (event: OutputEvent) => void): () => void;
+}

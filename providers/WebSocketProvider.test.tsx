@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react-native";
 import type { PropsWithChildren } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import { retainInBackground } from "@/utils/jellyfin/socketLifecycle";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
 let mockApi: { basePath: string; accessToken: string } | null;
@@ -224,6 +225,21 @@ test("retained native PiP permits slow recovery, and releasing the lease stops i
   await advance(120000);
   expect(TestSocket.instances).toHaveLength(7);
   expect(view.result.current.isConnected).toBe(false);
+});
+
+// The audio session plays outside React and takes the same lease through the
+// module, which the provider must have registered its socket into.
+test("a lease taken outside React holds the socket in the background like native PiP", async () => {
+  await renderHook(useWebSocketContext, { wrapper });
+  const release = retainInBackground();
+  await transition("background");
+  await exhaustFastRetries();
+  await advance(60000);
+  expect(TestSocket.instances).toHaveLength(7);
+  await failLatest();
+  await act(async () => release());
+  await advance(120000);
+  expect(TestSocket.instances).toHaveLength(7);
 });
 
 test("a reachable server rejecting upgrades is reported once while slow retries continue", async () => {

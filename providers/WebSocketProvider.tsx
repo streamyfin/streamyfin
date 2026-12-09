@@ -29,7 +29,10 @@ import {
   createSocketFailureRecorder,
   reportSocketFastRetriesExhausted,
 } from "@/utils/jellyfin/socketFailure";
-import { SocketLifecycle } from "@/utils/jellyfin/socketLifecycle";
+import {
+  registerBackgroundRetainer,
+  SocketLifecycle,
+} from "@/utils/jellyfin/socketLifecycle";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 
 // Query keys that depend on the set of library items and should be refreshed
@@ -406,6 +409,14 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       socketLifecycle.cancelReconnect();
     };
   }, [socketLifecycle]);
+
+  // Playback outside React (the audio session) holds this socket in the
+  // background through the module's lease, as native playback does through
+  // the context.
+  useEffect(
+    () => registerBackgroundRetainer(socketLifecycle.retainInBackground),
+    [socketLifecycle],
+  );
 
   // The server-initiated "Play me this item" command is handled by
   // NativePlayerProvider (mounted below this provider): it presents the

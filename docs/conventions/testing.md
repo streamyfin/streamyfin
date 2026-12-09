@@ -262,6 +262,9 @@ jest.mock(
   availability, devices, session, media status, channels and what was sent on them.
   `emitCastEvent()` and `emitCastSessionEvent()` fire its listeners as the module would. The
   JS side of the module runs for real on top of it.
+- `fakeAudioOutput()` (`test-utils/fakeAudioOutput.ts`): an output of the audio session
+  that records its calls and lets the spec play the output's part with `emit(event)`. It
+  announces each entry it is asked to play as resolved, with a play session id of its own.
 
 ### Writing your own mock
 
