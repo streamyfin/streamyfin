@@ -1,15 +1,18 @@
 import { PlayMethod } from "@jellyfin/sdk/lib/generated-client/models";
 import { getUserDataApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 import { useAtomValue } from "jotai";
 import type React from "react";
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { toast } from "sonner-native";
 import { DEFAULT_AUDIOBOOK_PLAYBACK_RATE } from "@/constants/Audiobooks";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
@@ -49,6 +52,10 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const { settings, updateSettings } = useSettings();
+  // useSettings gives a new update at each render: read at the call, it keeps
+  // the context the same while the book plays.
+  const updateSettingsRef = useRef(updateSettings);
+  updateSettingsRef.current = updateSettings;
   const queryClient = useQueryClient();
   const { isConnected, serverConnected } = useNetworkStatus();
   const isOffline = !isConnected || serverConnected === false;
@@ -69,14 +76,20 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   const isBook = snapshot.kind === "book";
   const current = isBook ? snapshot.entries[snapshot.index] : undefined;
   const media = current ? snapshot.media[current.key] : undefined;
-  const partMedia: PartMedia | null = media
-    ? {
-        mediaSource: media.mediaSource,
-        method: media.isTranscoding
-          ? PlayMethod.Transcode
-          : PlayMethod.DirectPlay,
-      }
-    : null;
+  // Kept while the part's media is the same: the position's updates redraw
+  // this provider each second, not the screens reading it.
+  const partMedia = useMemo<PartMedia | null>(
+    () =>
+      media
+        ? {
+            mediaSource: media.mediaSource,
+            method: media.isTranscoding
+              ? PlayMethod.Transcode
+              : PlayMethod.DirectPlay,
+          }
+        : null,
+    [media],
+  );
   const rate =
     settings?.audiobookPlaybackRate ?? DEFAULT_AUDIOBOOK_PLAYBACK_RATE;
 
@@ -121,6 +134,20 @@ export const SessionAudiobookPlayerProvider: React.FC<{
 
   // Positions saved while offline go to the server once it is reachable.
   const account = accountKeyFor(user);
+  // Another account: the previous one's book goes, this one's comes back.
+  useEffect(() => {
+    if (account) bookContent.followAccount();
+  }, [account]);
+
+  // A book that cannot load says so, as the old player did.
+  useEffect(() => {
+    if (!book.error) return;
+    toast.error(
+      i18next.t(
+        isOffline ? "audiobooks.not_downloaded" : "audiobooks.failed_to_load",
+      ),
+    );
+  }, [book.error]);
   useEffect(() => {
     if (isOffline || !api || !account) return;
     void sendPendingBookSaves(api, account).then((sent) => {
@@ -163,7 +190,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       previousChapter: bookContent.previousChapter,
       jumpToChapter: bookContent.jumpToChapter,
       setRate: async (next: number) => {
-        updateSettings({ audiobookPlaybackRate: next });
+        updateSettingsRef.current({ audiobookPlaybackRate: next });
         await bookContent.setBookRate(next);
       },
       setSleepTimer: (timer: SleepTimer) => {
@@ -200,7 +227,6 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       partMedia,
       settings?.audiobookSkipBackSeconds,
       settings?.audiobookSkipForwardSeconds,
-      updateSettings,
       bumpProgress,
       markOnServer,
       user,

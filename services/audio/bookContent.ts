@@ -22,7 +22,7 @@ import {
   ticksToSecondsExact,
   toBookPosition,
 } from "@/utils/audiobooks/books";
-import { readBookParts, withBookDetail } from "@/utils/audiobooks/detail";
+import { readBookParts } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
 import {
   isServerAhead,
@@ -38,6 +38,7 @@ import {
 import {
   accountKeyFor,
   addBookmark,
+  clearSession,
   getLocalProgress,
   loadSession,
   removeLocalProgress,
@@ -122,7 +123,15 @@ export const createBookContent = ({
   let timerSpentAtPartEnd = false;
   // The book's last place, kept for the moment music takes the session; null
   // once the place is saved on purpose.
-  let lastPlace: { partIndex: number; partPosition: number } | null = null;
+  let lastPlace: {
+    owner: string | null;
+    partIndex: number;
+    partPosition: number;
+  } | null = null;
+  // The book a new one took the session from: its last reports are its own.
+  let outgoing: Audiobook | null = null;
+  // The account the book belongs to; another one lets it go.
+  let seenAccount: string | null = null;
   // The book whose detail is being read before it loads.
   let loadingBookId: string | null = null;
   // Bumped by every gesture, so a play waiting on the server gives way to a later pause.
@@ -182,7 +191,8 @@ export const createBookContent = ({
   ) => {
     const { book } = state;
     const owner = account();
-    if (!book || !owner || !isBook()) return;
+    // Signed in as another account and not followed yet: the book is not its own.
+    if (!book || !owner || owner !== seenAccount || !isBook()) return;
     const previous = getLocalProgress(owner, book.id);
     const partIndex = partIndexNow();
     const partId = book.parts[partIndex]?.Id ?? null;
@@ -330,6 +340,11 @@ export const createBookContent = ({
     partPosition: number,
     play: boolean,
   ) => {
+    // The book playing until now keeps where it was, as when music comes.
+    if (state.book && state.book.id !== book.id && isBook()) {
+      persist();
+      outgoing = state.book;
+    }
     setState({
       book,
       chapters: buildChapters(book),
@@ -487,7 +502,7 @@ export const createBookContent = ({
     loadingBookId = listed.id;
     const book =
       lacksPartDetail(listed) && state.book?.id !== listed.id
-        ? await withDetail(listed).catch(() => listed)
+        ? await detailed(listed)
         : listed;
     loadingBookId = null;
     // A Pause while the detail was read: the book loads, and stays paused.
@@ -545,6 +560,10 @@ export const createBookContent = ({
     await session.setRate(Math.min(Math.max(rate, range.min), range.max));
   };
 
+  /** A book from a list, with its chapters; offline it plays as listed. */
+  const detailed = async (listed: Audiobook) =>
+    isOffline() ? listed : await withDetail(listed).catch(() => listed);
+
   /** The last part played out: the book is finished, and the queue goes on, from where each book was left. */
   const finishBook = (book: Audiobook) => {
     const owner = account();
@@ -568,9 +587,15 @@ export const createBookContent = ({
     const [next, ...rest] = state.queue;
     if (!next) return;
     setState({ queue: rest });
-    const point = resolveResumePoint(next, getLocalProgress(owner, next.id));
-    if (point.finished) void load(next, 0, 0, !timerEnds);
-    else void load(next, point.partIndex, point.partPosition, !timerEnds);
+    const nextFrom = book.id;
+    void (async () => {
+      // Queued from a list, it may lack its chapters: read as a book played from there.
+      const book = lacksPartDetail(next) ? await detailed(next) : next;
+      if (state.book?.id !== nextFrom) return;
+      const point = resolveResumePoint(book, getLocalProgress(owner, book.id));
+      if (point.finished) await load(book, 0, 0, !timerEnds);
+      else await load(book, point.partIndex, point.partPosition, !timerEnds);
+    })();
   };
 
   // The book queue: the old player's rules, moved.
@@ -695,6 +720,7 @@ export const createBookContent = ({
   };
 
   const attach = () => {
+    seenAccount = account();
     restoreBook();
     const unsubscribe = session.subscribeEvents((event) => {
       if (!isBook()) return;
@@ -730,6 +756,7 @@ export const createBookContent = ({
     const unsubscribePosition = session.subscribePosition(() => {
       if (!isBook()) return;
       lastPlace = {
+        owner: account(),
         partIndex: partIndexNow(),
         partPosition: session.getPosition(),
       };
@@ -741,7 +768,9 @@ export const createBookContent = ({
     // What the server heard from this device: another device's point is
     // weighed against it on resume.
     const unsubscribeReports = session.subscribeReports((report, sentAt) => {
-      const { book } = state;
+      const book = [state.book, outgoing].find((candidate) =>
+        candidate?.parts.some((item) => item.Id === report.itemId),
+      );
       const owner = account();
       if (!book || !owner) return;
       const partIndex = book.parts.findIndex(
@@ -763,8 +792,19 @@ export const createBookContent = ({
       });
     });
     let wasBook = isBook();
+    let wasPlaying = isPlaying();
     const unsubscribeSnapshot = session.subscribe(() => {
       const snapshot = session.getSnapshot();
+      // A pause from outside the app (lock screen, headset, a call) is a
+      // pause like the app's: saved there, and Play steps back by its length.
+      const playingNow = isPlaying();
+      if (wasPlaying && !playingNow && isBook() && state.book) {
+        pausedAt ??= now();
+        persist();
+      } else if (!wasPlaying && playingNow) {
+        pausedAt = null;
+      }
+      wasPlaying = playingNow;
       if (
         !ended &&
         state.book &&
@@ -788,19 +828,23 @@ export const createBookContent = ({
       }
       const book = isBook();
       if (wasBook && !book) {
-        // Music took the session: the book keeps its place, its timer ends.
-        const owner = account();
+        // The session let the book go: it keeps its place, under the account
+        // it played for, and its timer ends.
+        const owner = lastPlace?.owner;
         if (state.book && owner && lastPlace) {
           setLocalProgress(owner, {
             ...getLocalProgress(owner, state.book.id),
             bookId: state.book.id,
-            ...lastPlace,
+            partIndex: lastPlace.partIndex,
+            partPosition: lastPlace.partPosition,
             updatedAt: now(),
           });
         }
         if (state.sleepTimer.mode !== "off") {
           setState({ sleepTimer: SLEEP_TIMER_OFF });
         }
+        // Music took it: the book is no longer loaded, here or at the next launch.
+        if (snapshot.kind === "music") clearBook();
       }
       wasBook = book;
     });
@@ -810,6 +854,37 @@ export const createBookContent = ({
       unsubscribeReports();
       unsubscribeSnapshot();
     };
+  };
+
+  /** No book loaded: the old player's clear, when music or another account takes over. */
+  const clearBook = () => {
+    intent++;
+    clearSession();
+    pausedAt = null;
+    lastPlace = null;
+    outgoing = null;
+    ended = false;
+    shownChapter = -1;
+    stopsAtPartEnd = false;
+    timerSpentAtPartEnd = false;
+    setState({
+      book: null,
+      chapters: [],
+      error: null,
+      sleepTimer: SLEEP_TIMER_OFF,
+      queue: [],
+      isFinished: false,
+    });
+  };
+
+  /** Another account signed in: the previous one's book goes, this one's comes back. */
+  const followAccount = () => {
+    const next = account();
+    if (next === seenAccount) return;
+    const previous = seenAccount;
+    seenAccount = next;
+    if (previous !== null && state.book) clearBook();
+    restoreBook();
   };
 
   let kept = false;
@@ -861,6 +936,7 @@ export const createBookContent = ({
     bookPosition,
     attach,
     keepAttached,
+    followAccount,
   };
 };
 
@@ -888,7 +964,11 @@ export const bookContent = createBookContent({
     const api = store.get(apiAtom);
     const userId = store.get(userAtom)?.Id;
     if (!api || !userId) return book;
-    return withBookDetail(api, userId, book);
+    return lacksPartDetail(book)
+      ? readBookParts(api, userId, book, {
+          timeout: AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS,
+        })
+      : book;
   },
 });
 

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import type React from "react";
+import { toast } from "sonner-native";
 import type { createAudioSession } from "@/services/audio/AudioSession";
 import type { OutputEvent } from "@/services/audio/output";
 import type { FakeAudioOutput } from "@/test-utils/fakeAudioOutput";
@@ -433,4 +434,61 @@ test("once the screens are gone, the lock screen title still follows the chapter
   expect(
     mockSession.current.output.argsOf("setNowPlaying").at(-1),
   ).toMatchObject({ title: "Two" });
+});
+
+describe("the review of the book provider", () => {
+  test("a book that fails to load says so", async () => {
+    jest.mocked(toast.error).mockClear();
+    const hook = await mount();
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+
+    await emit({
+      type: "error",
+      key: "k0",
+      slot: "current",
+      message: "no stream",
+    });
+
+    expect(jest.mocked(toast.error)).toHaveBeenCalledTimes(1);
+  });
+
+  test("the screens reading the player do not draw again at each second of the book", async () => {
+    let renders = 0;
+    const hook = await renderHook(
+      () => {
+        renders++;
+        return useAudiobookPlayer();
+      },
+      { wrapper },
+    );
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+    await playingAt("k0", 100);
+    const before = renders;
+
+    for (const second of [101, 102, 103]) {
+      await emit({
+        type: "progress",
+        key: "k0",
+        positionSeconds: second,
+        durationSeconds: 1000,
+      });
+    }
+
+    expect(renders).toBe(before);
+  });
+
+  test("another account signed in: the previous account's book is no longer shown", async () => {
+    const hook = await mount();
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+    await playingAt("k0", 100);
+    expect(hook.result.current.book?.id).toBe("p1");
+
+    await act(async () => {
+      store.set(userAtom, { Id: "user-b", ServerId: "server" });
+      mockSession.current.session.configure({ api, userId: "user-b" });
+    });
+    await flush();
+
+    expect(hook.result.current.book).toBeNull();
+  });
 });
