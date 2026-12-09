@@ -1392,6 +1392,54 @@ class CastEngineTest {
         assertEquals(ids, engine.queueItemIds)
     }
 
+    private fun longList(size: Int) = (0 until size).map { ReceiverItem(id = "e$it", type = "Episode", mediaType = "Video") }
+
+    private fun playLastWindows() = port.sent.map { (_, message) -> JSONObject(message) }
+        .filter { it.getString("command") == "PlayLast" }
+        .map { message ->
+            val items = message.getJSONObject("options").getJSONArray("items")
+            (0 until items.length()).map { items.getJSONObject(it).getString("Id") }
+        }
+
+    // An item queued while the first window loads goes after the list, as the receiver plays them.
+    @Test
+    fun anItemQueuedWhileALongListLoadsGoesAfterTheList() {
+        val engine = engine()
+        val list = longList(150)
+        engine.load(SERVER, ReceiverPlayRequest(items = list)) {}
+        engine.enqueue(listOf("x-1"))
+        media.report(snapshot(customData = ours("itemId" to "e0", "playSessionId" to "ps-1")), 0)
+        assertEquals(listOf(list.drop(100).map { it.id }, listOf("x-1")), playLastWindows())
+        assertEquals(list.map { it.id } + "x-1", engine.queueItemIds)
+    }
+
+    // A receiver slower than the wait still plays the list: the rest goes once it reports the load's item.
+    @Test
+    fun aLongListTheReceiverTakesPastTheWaitStillGetsItsRest() {
+        val engine = engine()
+        val list = longList(150)
+        val results = mutableListOf<CastLoadResult>()
+        engine.load(SERVER, ReceiverPlayRequest(items = list)) { results += it }
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.TimedOut)), results)
+        assertEquals(emptyList<List<String>>(), playLastWindows())
+        media.report(snapshot(customData = ours("itemId" to "e0", "playSessionId" to "ps-1")), 0)
+        assertEquals(listOf(list.drop(100).map { it.id }), playLastWindows())
+        assertEquals(list.map { it.id }, engine.queueItemIds)
+    }
+
+    // A list the receiver refused plays nothing: its rest goes nowhere, and what is queued after it goes on.
+    @Test
+    fun aLongListTheReceiverRefusesSendsNoRest() {
+        val engine = engine()
+        val results = mutableListOf<CastLoadResult>()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) { results += it }
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertTrue((results.single() as CastLoadResult.Settled).outcome is ReceiverLoadOutcome.Failed)
+        engine.enqueue(listOf("x-1"))
+        assertEquals(listOf(listOf("x-1")), playLastWindows())
+    }
+
     @Test
     fun aQueueThatPlaysOnFollowsTheCopyOfAnItemQueuedTwice() {
         val engine = engine()

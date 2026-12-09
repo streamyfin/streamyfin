@@ -2071,6 +2071,55 @@ enum CastEngineTests {
       )
     }
 
+    // The windows each PlayLast carried, in the order sent.
+    func playLastWindows(_ bench: Bench) -> [[String]] {
+      bench.sentMessages().filter { $0["command"] as? String == "PlayLast" }.map { message in
+        ((message["options"] as? [String: Any])?["items"] as? [[String: Any]] ?? []).compactMap { $0["Id"] as? String }
+      }
+    }
+    let longList = (0..<150).map { ReceiverItem(id: "e\($0)", type: "Episode", mediaType: "Video") }
+    let longIds = longList.compactMap(\.id)
+
+    // An item queued while the first window loads goes after the list, as the receiver plays them.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      engine.enqueue(itemIds: ["x-1"])
+      bench.media.report(snapshot(customData: ours(["itemId": "e0", "playSessionId": "ps-1"])), position: 0)
+      check(
+        "anItemQueuedWhileALongListLoadsGoesAfterTheList",
+        playLastWindows(bench) == [Array(longIds[100...]), ["x-1"]] && engine.queueItemIds == longIds + ["x-1"]
+      )
+    }
+
+    // A receiver slower than the wait still plays the list: the rest goes once it reports the load's item.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      var results: [String] = []
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { results.append("\($0)") }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      let timedOut = results == ["\(CastLoadResult.settled(.timedOut))"] && playLastWindows(bench).isEmpty
+      bench.media.report(snapshot(customData: ours(["itemId": "e0", "playSessionId": "ps-1"])), position: 0)
+      check(
+        "aLongListTheReceiverTakesPastTheWaitStillGetsItsRest",
+        timedOut && playLastWindows(bench) == [Array(longIds[100...])] && engine.queueItemIds == longIds
+      )
+    }
+
+    // A list the receiver refused plays nothing: its rest goes nowhere, and what is queued after it goes on.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      var results: [String] = []
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { results.append("\($0)") }
+      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      let failed = results.count == 1 && results[0].contains("failed")
+      engine.enqueue(itemIds: ["x-1"])
+      check("aLongListTheReceiverRefusesSendsNoRest", failed && playLastWindows(bench) == [["x-1"]])
+    }
+
     // A send result that comes back after a newer load (Android's Play Services hands it over later)
     // added a PlayLast's items to the new queue, which a reload then cast again.
     do {
