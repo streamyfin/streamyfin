@@ -713,8 +713,8 @@ class NativePlayerSession(
             viewModel.videoWidth, viewModel.videoHeight, view?.width ?: 0, view?.height ?: 0
         )
         setAspectRatio(geometry.aspectRatio)
-        // In the window the view has the window's size: leave the hint unset, and the system keeps
-        // the one taken full screen, which the way back grows into.
+        // In the window the view has the window's size, and a hint taken there names the window
+        // itself. Leave it unset: the layout on the way out sets the full screen one again.
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             hostActivity?.isInPictureInPictureMode == true
         if (inPip) return this

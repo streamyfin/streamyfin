@@ -154,7 +154,7 @@ class PictureInPictureWindowTest {
     }
 
     // The window's play button sets its buttons again while the player is laid out at the
-    // window's size: the hint stays the one taken full screen, which the way back grows into.
+    // window's size: no hint comes from that layout, the last one handed over is full screen's.
     @Test
     fun aPlayButtonInTheWindowLeavesItsHintAlone() {
         val (_, activity) = present(videoWidth = 1920, videoHeight = 1080)
