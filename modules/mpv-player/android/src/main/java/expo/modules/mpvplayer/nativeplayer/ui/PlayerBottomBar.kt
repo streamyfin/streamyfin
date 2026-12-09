@@ -210,7 +210,7 @@ private fun ScrubberBar(
             .clearAndSetSemantics {
                 contentDescription = viewModel.playbackPositionLabel
                 stateDescription = formatTimeSec(position)
-                progressBarRangeInfo = ProgressBarRangeInfo(position.toFloat().coerceIn(0f, lengthSec), 0f..lengthSec)
+                progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue, 0f..lengthSec)
                 if (enabled) setProgress { viewModel.adjustPosition(toward = it) } else disabled()
             },
         contentAlignment = Alignment.CenterStart

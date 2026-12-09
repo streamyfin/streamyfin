@@ -101,7 +101,8 @@ fun RemoteImage(
 ) {
     var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(url) {
+    // Keyed on the headers too: the same URL refused for want of a header is asked again once it comes.
+    LaunchedEffect(url, headers) {
         bitmap = url?.takeIf { it.isNotBlank() }?.let { RemoteImageCache.load(it, headers) }
     }
 
