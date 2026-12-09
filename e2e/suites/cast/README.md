@@ -64,23 +64,9 @@ python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/output-sheet-fake-rece
 `maestro.py` masks the values it echoes; Maestro's own output and its debug files under
 `~/.maestro/tests/` do not, so keep them off anything shared when the account is a real one.
 
-`flows/remote-player-fake-receiver.yml` drives our remote player on the fake receivers of a
-tier 1 build: from a signed-in app it opens an item's page by its id, connects to "Bench TV"
-from the header Cast button, plays the item on it, checks that the remote player shows the
-item's title and the TV's name, pauses, moves the bar, closes the screen, then disconnects.
-It needs an English device and an item the account has never started: the fake TV plays each
-item for 2 minutes from the position the server saved, so an item resumed past them ends at
-once and closes the screen. Two things are not in it, as no gesture reaches them on the fake
-receivers: the screen opened again by Remote (the sheet offers Remote, and Play on the item
-the TV plays opens the screen, only on the Cast SDK's media status, which a fake TV never
-has), and a load the TV refuses, with Play here (the fake TV refuses only an item whose id is
-`fake-fail`). The unit tests cover both (`openRemotePlayer.test.ts`, `FakeRemoteEngineTest`).
-On iOS, start Maestro's runner by hand and run Maestro itself (`e2e/README.md`, "Tiers").
-
-```sh
-python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/remote-player-fake-receiver.yml --device emulator-5554 \
-  --env ITEM_ID=<id> --env "ITEM_NAME=<title>"
-```
+No flow plays on the fake receivers: Play waits for the Cast session of the TV, which the Cast
+SDK never has for a fake one (`e2e/README.md`, "Fake Cast receivers"). The remote player on the
+fake TV is covered by the unit tests (`openRemotePlayer.test.ts`, `FakeRemoteEngineTest`).
 
 `flows/cast-item-on-receiver.yml` goes further than the smoke flow: from a signed-in app on
 the phone emulator it finds an item by name, connects to a receiver from the output sheet,
