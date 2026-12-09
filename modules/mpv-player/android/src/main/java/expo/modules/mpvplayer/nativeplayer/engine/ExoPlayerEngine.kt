@@ -260,6 +260,13 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
     private var subtitleTypeface: Typeface = Typeface.SANS_SERIF
     private var subtitleBorderStyle: String = "outline-and-shadow"
 
+    // What crossed into Media3's SubtitleView, so a test asserts the boundary
+    // instead of the private state the style was parsed into.
+    internal var appliedSubtitleStyle: CaptionStyleCompat? = null
+        private set
+    internal var appliedSubtitleCues: List<Cue> = emptyList()
+        private set
+
     private var isZoomedToFill: Boolean = false
     private var currentVideoAspectRatio: Float? = null
 
@@ -1369,6 +1376,12 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         sv.setApplyEmbeddedStyles(true)
         sv.setApplyEmbeddedFontSizes(false)
         sv.setStyle(style)
+        appliedSubtitleStyle = style
+        applySubtitleCues()
+    }
+
+    internal fun setSubtitleCuesForTest(cues: List<Cue>) {
+        currentSubtitleCues = cues
         applySubtitleCues()
     }
 
@@ -1387,6 +1400,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         }
 
         sv.setCues(styledCues)
+        appliedSubtitleCues = styledCues
     }
 
     // MARK: - Video scaling
