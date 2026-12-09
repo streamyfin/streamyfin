@@ -391,7 +391,8 @@ class CastEngine(
         val generation = ++queueGeneration
         replaced[generation] = QueueState(this.server, queue, playingIndex, heldGeneration)
         heldGeneration = generation
-        loads[generation] = ++enqueueCount
+        val hold = ++enqueueCount
+        loads[generation] = hold
         // The enqueues a replay on its way carries end with it: the receiver may take that replay, which holds them.
         replays.maxOrNull()?.let { replay -> enqueues.keys.removeAll { it < replay } }
         replays.clear()
@@ -408,7 +409,9 @@ class CastEngine(
         // The media on the TV now, read at the send: a status of its play session is never this load.
         val settled: (CastLoadResult) -> Unit = if (later.isEmpty()) onResult else { result ->
             if (result == CastLoadResult.Settled(ReceiverLoadOutcome.Loaded) && generation == queueGeneration) {
-                enqueueWindows(later.chunked(CastEngineConstants.MAX_QUEUE_ITEMS), generation)
+                // The rest of the list goes under the load's own id: ahead of the enqueues asked since.
+                enqueues[hold] = Enqueue(generation, boundSessionId, later.chunked(CastEngineConstants.MAX_QUEUE_ITEMS), waiting = true)
+                resumeEnqueues()
             }
             onResult(result)
         }

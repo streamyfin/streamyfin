@@ -419,7 +419,8 @@ final class CastEngine: RemoteEngine {
     replaced[generation] = QueueState(server: self.server, items: queue, playingIndex: playingIndex, held: heldGeneration)
     heldGeneration = generation
     enqueueCount += 1
-    loads[generation] = enqueueCount
+    let hold = enqueueCount
+    loads[generation] = hold
     // The enqueues a replay on its way carries end with it: the receiver may take that replay, which holds them.
     if let replay = replays.max() { enqueues = enqueues.filter { $0.key > replay } }
     replays = []
@@ -434,7 +435,9 @@ final class CastEngine: RemoteEngine {
     // The media on the TV now, read at the send: a status of its play session is never this load.
     let settled: (CastLoadResult) -> Void = later.isEmpty ? completion : { [weak self] result in
       if case .settled(.loaded) = result, let self, generation == self.queueGeneration {
-        self.enqueueWindows(Self.windows(of: later)[...], generation: generation)
+        // The rest of the list goes under the load's own id: ahead of the enqueues asked since.
+        self.enqueues[hold] = Enqueue(generation: generation, binding: self.boundSessionId, windows: Self.windows(of: later), waiting: true)
+        self.resumeEnqueues()
       }
       completion(result)
     }
