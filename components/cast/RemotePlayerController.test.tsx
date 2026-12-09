@@ -1036,6 +1036,32 @@ describe("tracks and quality from the remote player", () => {
     return (bitrate: number) => act(async () => finish(bitrate));
   };
 
+  // The rows wait for the TV, as the tracks do: a quality it did not take is neither checked nor kept for it.
+  test.each(["timedOut", "failed", "notSent"] as const)(
+    "a quality the TV did not take (%s) is neither checked nor kept",
+    async (outcome) => {
+      mockCast.reloadAnswer = { outcome };
+      await render(<RemotePlayerController />);
+
+      await pickQuality(4_000_000);
+      await waitFor(() => expect(mockCast.reloadCalls).toHaveLength(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(
+        mockPlayer.trackMenuUpdates.map((menus) =>
+          checked((menus as Menus).quality ?? []),
+        ),
+      ).not.toContainEqual([4_000_000]);
+      expect(
+        store.get(settingsAtom)?.remotePlaybackQuality?.byTarget?.[
+          livingRoom.id
+        ],
+      ).toBeUndefined();
+    },
+  );
+
   test("a quality picked while Auto measures is the one the TV gets", async () => {
     const finish = measureLater();
     await render(<RemotePlayerController />);
