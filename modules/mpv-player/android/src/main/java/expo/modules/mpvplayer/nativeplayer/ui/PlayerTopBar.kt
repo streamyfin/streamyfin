@@ -160,7 +160,7 @@ fun PlayerTopBar(
         }
 
         // Speed Menu Button (if not compact)
-        if (!compact && !viewModel.syncPlayActive && viewModel.capabilities.speed) {
+        if (!compact && viewModel.canChangeSpeed && viewModel.capabilities.speed) {
             SpeedMenu(viewModel) { open ->
                 IconButton(
                     onClick = open,

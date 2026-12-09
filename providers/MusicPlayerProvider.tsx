@@ -99,6 +99,7 @@ const TrackPlayerModule = Platform.isTV
 // Extract types and enums from the module (only available on non-TV)
 const Capability = TrackPlayerModule?.Capability;
 const TPRepeatMode = TrackPlayerModule?.RepeatMode;
+const TPState = TrackPlayerModule?.State;
 type Track = NonNullable<typeof TrackPlayerModule>["Track"];
 type Progress = NonNullable<typeof TrackPlayerModule>["Progress"];
 
@@ -1660,6 +1661,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // channel (15/11).
   const moveReady = castReady && remoteTargetHeld;
   const wasCastReady = useRef(moveReady);
+  // Picks cast to the receiver, and sessions that end: a move still reading the phone's player gives way to a pick
+  // made meanwhile, and never pauses the phone for a session gone.
+  const castPicksRef = useRef(0);
   // Resumes on their way on the phone: the session can get its client while
   // one still fetches the track, and the move then waits for it as for a load.
   const phoneResumesRef = useRef(0);
@@ -1669,6 +1673,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   useEffect(() => {
     if (!moveReady) {
       wasCastReady.current = false;
+      castPicksRef.current += 1;
       return;
     }
     // A track still loading on the phone, tapped before the session had its
@@ -1684,7 +1689,45 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       !playingHere && carried?.generation === sessionGenerationRef.current
         ? carried.view
         : null;
-    if (!playingHere && !carry) return;
+    if (!playingHere && !carry) {
+      // A stream error stopped the phone while it meant to play, and the engine does not play it again for a Cast
+      // session (#2551), or a Play loads it again with the network still down: the queue goes as one that plays. Only
+      // the player tells that from a pause.
+      if (!TrackPlayer || state.queue.length === 0) return;
+      const generation = sessionGenerationRef.current;
+      const pick = castPicksRef.current;
+      const queue = state.queue;
+      // The index first: a queue can hold the same track twice.
+      const index =
+        queue[state.queueIndex]?.Id === state.currentTrack?.Id
+          ? state.queueIndex
+          : queue.findIndex((t) => t.Id === state.currentTrack?.Id);
+      void (async () => {
+        const playback = await TrackPlayer.getPlaybackState();
+        // Short of playing; a queue played to its end stays.
+        const stalled = [TPState?.Error, TPState?.Buffering, TPState?.Loading];
+        if (!stalled.includes(playback.state)) return;
+        // Read last: a pause that lands while the state is read counts.
+        const playWhenReady = await TrackPlayer.getPlayWhenReady();
+        if (
+          !playWhenReady ||
+          generation !== sessionGenerationRef.current ||
+          pick !== castPicksRef.current ||
+          getAudioOwner() === "audiobook" ||
+          isPressForTargetHeld()
+        )
+          return;
+        // A stream that comes back would play the phone beside the receiver.
+        void TrackPlayer.pause().catch(() => {});
+        void castOnReceiver(queue, Math.max(index, 0), {
+          startSeconds: progressRef.current,
+          handOff: true,
+        });
+      })()
+        // A player not set up yet (a queue restored at launch) has stopped on nothing.
+        .catch(() => {});
+      return;
+    }
     // A Play pressed while connecting (a film, say) is for the receiver: the phone pauses for it, and the queue stays
     // here rather than replace it there.
     if (isPressForTargetHeld()) {
@@ -1736,6 +1779,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       handOff = false,
     ) => {
       wasCastReady.current = true;
+      castPicksRef.current += 1;
       // The move is spent here, so the queue a switch carried is too: kept, a later suspend and resume would send it.
       switchCarryRef.current = null;
       loadingCarryRef.current = null;
