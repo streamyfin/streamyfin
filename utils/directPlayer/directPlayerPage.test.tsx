@@ -98,6 +98,7 @@ const mockStreamHold: {
   held: boolean;
   release?: () => void;
   liveStreamId?: string;
+  requiredHttpHeaders?: Record<string, string>;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
@@ -241,6 +242,7 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
       },
       sessionId: `session-${item.Id}`,
       url: `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
 }));
@@ -431,6 +433,7 @@ describe("direct player stop report", () => {
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
     mockStreamHold.liveStreamId = undefined;
+    mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockRouter.setParams.mockClear();
@@ -1139,6 +1142,15 @@ describe("direct player stop report", () => {
     });
   });
 
+  // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
+  // with it; sent to the server, it reads as a browser to a proxy in front.
+  test("keeps the headers the tuner requires off a stream the server serves", async () => {
+    mockStreamHold.requiredHttpHeaders = { "User-Agent": "Mozilla/5.0" };
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
+  });
+
   test("reports 0 for an item that starts at the beginning", async () => {
     mockParams.playbackPosition = "0";
     try {
@@ -1451,6 +1463,7 @@ describe("a player left while its stream is negotiated", () => {
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockStreamHold.liveStreamId = undefined;
+    mockStreamHold.requiredHttpHeaders = undefined;
     jest.restoreAllMocks();
   });
 
