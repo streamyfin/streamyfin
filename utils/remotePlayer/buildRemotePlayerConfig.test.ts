@@ -158,8 +158,13 @@ test("the config names the target and the episode list", () => {
 // The image follows the app's own setting, as the Continue Watching cards do, and goes with its shape: lying down,
 // the screen sizes the image's box before the image loads.
 describe("the image", () => {
-  const seriesEpisode: BaseItemDto = {
+  // Images are asked by their tag: an item without one gets no image rather than an untagged request.
+  const stillEpisode: BaseItemDto = {
     ...episode,
+    ImageTags: { Primary: "still" },
+  };
+  const seriesEpisode: BaseItemDto = {
+    ...stillEpisode,
     ParentThumbItemId: "series-1",
     ParentThumbImageTag: "series-thumb",
   };
@@ -186,9 +191,13 @@ describe("the image", () => {
   });
 
   test("an episode whose series has no wide image shows its own", () => {
-    expect(image(episode, false).uri).toContain(
+    expect(image(stillEpisode, false).uri).toContain(
       "/Items/episode-1/Images/Primary",
     );
+  });
+
+  test("an episode without any image shows none", () => {
+    expect(image(episode, false).uri).toBeUndefined();
   });
 
   test.each([
@@ -199,6 +208,7 @@ describe("the image", () => {
       Id: "movie-1",
       Name: "Feature",
       Type: "Movie",
+      ImageTags: { Primary: "poster" },
       PrimaryImageAspectRatio: given,
     };
     const { uri, ratio } = image(movie, true);
@@ -224,29 +234,34 @@ describe("the image's size", () => {
     ImageTags: { Primary: "poster" },
     BackdropImageTags: [],
   };
+  const stillEpisode: BaseItemDto = {
+    ...episode,
+    ImageTags: { Primary: "still" },
+  };
   const fillWidth = (uri: string | undefined) =>
     new URL(uri ?? "").searchParams.get("fillWidth");
   const asked = (item: BaseItemDto) =>
     fillWidth(buildRemotePlayerConfig(params({ item })).metadata.artworkUri);
 
   test.each([
-    ["an iPhone", 402, 874, 3, "500", "1440"],
-    ["a large iPhone", 440, 956, 3, "500", "1440"],
-    ["an Android phone", 412, 915, 2.625, "500", "1260"],
-    ["an iPad", 820, 1180, 2, "984", "1476"],
-    ["an Android tablet", 800, 1280, 2, "960", "1440"],
+    // The pixels drawn, rounded up to the image resolver's cache step (IMAGE_SIZE_STEP_PX).
+    ["an iPhone", 402, 874, 3, "500", "1500"],
+    ["a large iPhone", 440, 956, 3, "500", "1500"],
+    ["an Android phone", 412, 915, 2.625, "500", "1300"],
+    ["an iPad", 820, 1180, 2, "1000", "1500"],
+    ["an Android tablet", 800, 1280, 2, "1000", "1500"],
   ])(
     "%s asks the poster and the episode image at the pixels it draws",
     (_device, width, height, scale, poster, wide) => {
       screen(width, height, scale);
       expect(asked(movie)).toBe(poster);
-      expect(asked(episode)).toBe(wide);
+      expect(asked(stillEpisode)).toBe(wide);
     },
   );
 
   test("an upright iPad asks a wide poster at the box's width, and the local player keeps its request", () => {
     screen(1180, 820, 2);
-    expect(asked({ ...movie, PrimaryImageAspectRatio: 1.5 })).toBe("1476");
+    expect(asked({ ...movie, PrimaryImageAspectRatio: 1.5 })).toBe("1500");
     expect(fillWidth(buildMetadata(movie, makeApi()).artworkUri)).toBe("500");
   });
 });

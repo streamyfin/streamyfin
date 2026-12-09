@@ -29,9 +29,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { type BitrateRequest, bitrateLabel } from "@/utils/bitrate";
 import type { ReceiverPlay } from "@/utils/cast/sendToReceiver";
 import { getJellyfinHeadersForUrl, hasHeaders } from "@/utils/customHeaders";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
-import { getWideImageUrl } from "@/utils/jellyfin/image/getWideImageUrl";
-import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { canSearchServerSubtitles } from "@/utils/jellyfin/subtitleSearchAccess";
 import {
   buildMetadata,
@@ -118,11 +116,9 @@ const remoteMetadata = (item: BaseItemDto, api: Api, settings: Settings) => {
     // Under the maximum, every phone, the poster keeps the local player's request; a tablet's is asked at its width.
     if (artworkMax <= REMOTE_ARTWORK_MAX)
       return { ...metadata, artworkAspectRatio };
-    const artworkUri = getPrimaryImageUrl({
-      api,
-      item,
-      quality: 90,
-      width: toImagePixels(artworkMax * Math.min(1, artworkAspectRatio)),
+    // Sizes in points: the resolver asks the pixels drawn on this screen, rounded up to its cache step.
+    const artworkUri = getItemImageUrl(api, item, "primary", {
+      width: artworkMax * Math.min(1, artworkAspectRatio),
     });
     return {
       ...metadata,
@@ -132,17 +128,14 @@ const remoteMetadata = (item: BaseItemDto, api: Api, settings: Settings) => {
     };
   }
   const wideWidth = Math.max(REMOTE_WIDE_IMAGE_WIDTH, artworkMax);
-  const artworkUri = getWideImageUrl({
-    api,
-    item,
-    useEpisodePoster: settings.useEpisodeImagesForNextUp,
-    fillWidth: toImagePixels(wideWidth),
-    fillHeight: toImagePixels(wideWidth / REMOTE_WIDE_IMAGE_RATIO),
-    quality: 90,
+  const artworkUri = getItemImageUrl(api, item, "wide", {
+    preferEpisodeImage: settings.useEpisodeImagesForNextUp,
+    width: wideWidth,
+    height: wideWidth / REMOTE_WIDE_IMAGE_RATIO,
   });
   return {
     ...metadata,
-    artworkUri,
+    artworkUri: artworkUri ?? undefined,
     artworkHeaders: getJellyfinHeadersForUrl(artworkUri, api.basePath),
     artworkAspectRatio: REMOTE_WIDE_IMAGE_RATIO,
   };
