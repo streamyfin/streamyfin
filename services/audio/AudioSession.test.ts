@@ -204,6 +204,61 @@ describe("the audio session", () => {
     expect(sent[0].report.mediaSourceId).toBe("source-a");
   });
 
+  // After the end the engine starts the track again by itself when the lock
+  // screen, the notification or a headset asks for play (the core's rule 2).
+  it("a play the engine starts on its own after the end is taken up with a start report", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    reset();
+
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    expect(reports()).toEqual(["start k0 0"]);
+    expect(isPlayingOf(session.getSnapshot())).toBe(true);
+    expect(output.callNames()).toEqual([]);
+
+    // A pause that follows is reported as usual.
+    output.emit(state("k0", "paused", 3, false, "remote"));
+    await flush();
+    expect(reports()).toEqual(["start k0 0", "progress k0 30000000 paused"]);
+  });
+
+  it("an engine restart after the end arms the entries added while it sat ended", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    session.append(items("b"));
+    reset();
+
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    const armed = output.argsOf("setUpcoming") as SessionEntry[][];
+    expect(armed.map((list) => keysOf(list))).toEqual([["k1"]]);
+  });
+
+  it("an engine play after the sleep timer's end of the track starts the entry the queue moved to", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    await session.setSleepTimer("endOfTrack");
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    reset();
+
+    // The engine still holds the track that ended and starts it again: it
+    // is silenced before the entry the queue moved to starts.
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    expect(output.callNames().slice(0, 2)).toEqual(["pause", "start"]);
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k1"]);
+    expect(reports()).not.toContain("start k0 0");
+  });
+
   it("holds the socket lease while play is asked and returns it on stop", async () => {
     const { session, output, leases } = setup();
     expect(leases()).toBe(0);
@@ -498,6 +553,23 @@ describe("the audio session", () => {
     expect(start.current.key).toBe("k1");
     expect(start.startSeconds).toBe(42);
     expect(second.reports()).toEqual(["start k1 420000000"]);
+  });
+
+  // A queue saved when its last track ended comes back paused at the end:
+  // played from there it would end at once, with nothing heard.
+  it("a queue restored at the end of its track plays that track from 0", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    first.output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+
+    const second = setup();
+    second.session.configure(accountA);
+    await second.session.play();
+    await flush();
+    expect(startsOf(second.output)[0].startSeconds).toBe(0);
+    expect(second.reports()).toEqual(["start k0 0"]);
   });
 
   it("a new output takes over at the position, and the old one stops", async () => {

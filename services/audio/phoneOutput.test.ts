@@ -321,4 +321,63 @@ describe("the phone output", () => {
     expect(calls()).toEqual(["load", "setNext"]);
     expect(loaded("setNext").map((track) => track?.url)).toEqual(["stream:c"]);
   });
+
+  // Play then Pause at once after the end: the pause lands while the track
+  // resolves, before the engine has it, and the load must not undo it.
+  it.each([
+    { gesture: "pause", play: true, expected: false },
+    { gesture: "play", play: false, expected: true },
+  ] as const)(
+    "a $gesture asked while the current track resolves is the one the load keeps",
+    async ({ gesture, play, expected }) => {
+      let openCurrent = () => {};
+      const { output } = setup(
+        (target) =>
+          new Promise((resolve) => {
+            openCurrent = () => resolve(resolvedFor(target));
+          }),
+      );
+      const starting = output.start({
+        current: entry("k0", "a"),
+        upcoming: [],
+        startSeconds: 0,
+        play,
+        rate: 1,
+      });
+      await output[gesture]();
+      openCurrent();
+      await starting;
+
+      const load = mockAudio.calls.find((call) => call.name === "load");
+      expect(load?.args[1]).toMatchObject({ play: expected });
+    },
+  );
+
+  // The engine still holds the track before: a play would make it heard
+  // until the load replaces it. A pause still silences it.
+  it("a play asked while the current track resolves leaves the engine's previous track alone", async () => {
+    let openCurrent = () => {};
+    const { output, calls } = setup(
+      (target) =>
+        new Promise((resolve) => {
+          openCurrent = () => resolve(resolvedFor(target));
+        }),
+    );
+    const starting = output.start({
+      current: entry("k0", "a"),
+      upcoming: [],
+      startSeconds: 0,
+      play: false,
+      rate: 1,
+    });
+    await output.pause();
+    await output.play();
+    openCurrent();
+    await starting;
+
+    expect(calls().slice(0, 2)).toEqual(["pause", "load"]);
+    expect(calls()).not.toContain("play");
+    const load = mockAudio.calls.find((call) => call.name === "load");
+    expect(load?.args[1]).toMatchObject({ play: true });
+  });
 });

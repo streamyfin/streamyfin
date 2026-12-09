@@ -92,16 +92,21 @@ export const createMusicContent = ({
     return snapshot.kind === "music" && snapshot.live;
   };
 
-  /** Takes the audio from a book the old player holds, before music plays. */
-  const claim = async () => {
-    if (claimAudioOwner("music") !== "audiobook") return;
-    await stopOldBook().catch((error) =>
+  /**
+   * Takes the audio from a book the old player holds, before music plays.
+   * No promise when no book holds it: play then reaches the session in the
+   * same tick, and a toggle right after sees the play asked.
+   */
+  const claim = (): Promise<void> | undefined => {
+    if (claimAudioOwner("music") !== "audiobook") return undefined;
+    return stopOldBook().catch((error) =>
       logAndCaptureError("Stopping the old player's book failed", error),
     );
   };
 
   const play = async () => {
-    await claim();
+    const stoppingBook = claim();
+    if (stoppingBook) await stoppingBook;
     await session.play();
   };
 

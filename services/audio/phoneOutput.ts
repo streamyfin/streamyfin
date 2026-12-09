@@ -53,6 +53,9 @@ export const createPhoneOutput = (deps: {
   // done: a list given meanwhile replaces the one the start came with.
   let startLoading = false;
   let latestUpcoming: SessionEntry[] = [];
+  // Play or pause asked while the current track resolves: the engine does not
+  // have it yet, so the load carries the latest one instead of the start's.
+  let playOnLoad = true;
   // The engine id of the armed next track, which tells its errors from the
   // current track's.
   let nextTrackId: string | null = null;
@@ -210,6 +213,7 @@ export const createPhoneOutput = (deps: {
       upcomingGeneration += 1;
       latestUpcoming = request.upcoming;
       startLoading = true;
+      playOnLoad = request.play;
       const isCurrent = () => generation === startGeneration;
       try {
         const track = await resolveFor(request.current, "current", isCurrent);
@@ -217,7 +221,7 @@ export const createPhoneOutput = (deps: {
         // A load clears the engine's next slot: the next is armed after it.
         await audioLoad(track, {
           startSeconds: request.startSeconds,
-          play: request.play,
+          play: playOnLoad,
           rate: request.rate,
         });
         if (!isCurrent()) return;
@@ -235,8 +239,17 @@ export const createPhoneOutput = (deps: {
       }
       await armNext(upcoming);
     },
-    play: audioPlay,
-    pause: audioPause,
+    play() {
+      playOnLoad = true;
+      // The engine still holds the track before: playing it would be heard
+      // until the load replaces it.
+      if (startLoading) return Promise.resolve();
+      return audioPlay();
+    },
+    pause() {
+      playOnLoad = false;
+      return audioPause();
+    },
     seekTo: audioSeekTo,
     setRate: audioSetRate,
     setVolume: audioSetVolume,

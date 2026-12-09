@@ -21,7 +21,7 @@ import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
-import { createAudioSession } from "./AudioSession";
+import { createAudioSession, isPlayingOf } from "./AudioSession";
 import { createMusicContent } from "./musicContent";
 import type { OutputEvent } from "./output";
 
@@ -320,6 +320,24 @@ describe("music on the audio session", () => {
     content.handleRemoteRequest("play");
     await flush();
     expect(output.callNames()).toContain("play");
+  });
+
+  // Two taps can reach the screen in one batch: the second toggle must see
+  // the play the first one asked, or Play then Pause after the end plays on.
+  it("Play then Pause in one go after the end leaves the music paused", async () => {
+    const { content, session, output } = started(setup());
+    await content.start(items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 150 });
+    await flush();
+    output.calls.length = 0;
+
+    void content.toggle();
+    void content.toggle();
+    await flush();
+
+    expect(isPlayingOf(session.getSnapshot())).toBe(false);
+    expect(output.callNames()).toEqual(["start", "pause"]);
   });
 
   it("the lock screen's requests during a book are left to the book", async () => {

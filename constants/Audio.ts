@@ -36,6 +36,12 @@ export const AUDIO_PHONE_RATE_RANGE = {
 export const AUDIO_UPCOMING_LIMIT = 20;
 
 /**
+ * A track restored or paused this close to its end plays again from 0: from
+ * there it would end at once, with nothing heard (a queue saved at its end).
+ */
+export const AUDIO_RESTART_NEAR_END_SECONDS = 1;
+
+/**
  * The music modes the user last chose, kept across queues and launches. The
  * old player's keys: opening or closing the development gate keeps them.
  */

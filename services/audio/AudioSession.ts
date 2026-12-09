@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   AUDIO_REPORT_INTERVAL_SECONDS,
+  AUDIO_RESTART_NEAR_END_SECONDS,
   AUDIO_SESSION_STORAGE_KEY,
   AUDIO_UPCOMING_LIMIT,
 } from "@/constants/Audio";
@@ -587,6 +588,38 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     notifyPosition();
   };
 
+  /**
+   * After the end the engine starts the track again by itself when the lock
+   * screen, the notification or a headset asks for play (the core's rule 2):
+   * the session takes that start up with its report. When the queue moved on
+   * meanwhile (sleep at the end of the track), its own entry starts instead.
+   */
+  const takeUpEngineRestart = (
+    event: Extract<OutputEvent, { type: "state" }>,
+  ) => {
+    if (playbackState !== "ended" && playbackState !== "paused") return;
+    const entry = currentEntry(queue);
+    if (!entry) return;
+    if (event.key !== entry.key) {
+      // Silenced first: the engine's track would be heard until the load.
+      output.pause().catch(ignore);
+      void startCurrent(0, true);
+      return;
+    }
+    started = true;
+    playbackState = event.state;
+    playWhenReady = true;
+    position = event.positionSeconds;
+    if (event.durationSeconds > 0) durationSeconds = event.durationSeconds;
+    loadingKey = event.state === "loading" ? event.key : null;
+    updateLease();
+    reportStart(entry, position);
+    // Entries added while it sat ended were not armed.
+    rearm();
+    notify();
+    notifyPosition();
+  };
+
   const onAdvanced = (event: Extract<OutputEvent, { type: "advanced" }>) => {
     if (!started) return;
     reportStop(event.fromPositionSeconds);
@@ -685,7 +718,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         break;
       }
       case "state": {
-        if (!started) break;
+        if (!started) {
+          if (event.playWhenReady) takeUpEngineRestart(event);
+          break;
+        }
         if (event.key !== null && event.key !== currentKey()) break;
         // The end is its own event, said once.
         if (event.state === "ended") break;
@@ -887,8 +923,16 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     async play() {
       if (!currentEntry(queue)) return;
       if (!started || playbackState === "ended" || playbackState === "error") {
-        // After the end, play starts the track again from 0 (D-M9).
-        const from = playbackState === "ended" ? 0 : position;
+        // After the end, play starts the track again from 0 (D-M9), and so
+        // does a queue restored at its end.
+        const entry = currentEntry(queue);
+        const length =
+          durationSeconds > 0
+            ? durationSeconds
+            : ticksToSecondsExact(entry?.item.RunTimeTicks);
+        const atEnd =
+          length > 0 && position >= length - AUDIO_RESTART_NEAR_END_SECONDS;
+        const from = playbackState === "ended" || atEnd ? 0 : position;
         await startCurrent(from, true);
         return;
       }
