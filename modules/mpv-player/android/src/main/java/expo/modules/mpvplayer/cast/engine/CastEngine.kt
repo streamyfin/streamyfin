@@ -130,8 +130,16 @@ class CastEngine(
     // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one
     // started. Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the
     // menu marked it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has
-    // settled and the receiver plays, from where it plays.
-    private class QueuedReload(val server: ReceiverServer, val onResult: (CastLoadResult) -> Unit)
+    // settled and the receiver plays, from where it plays. A subtitle the server just downloaded waits the same
+    // way, going with the quality when both wait: [namesCap] is false while only a subtitle asked.
+    private class QueuedReload(
+        val server: ReceiverServer,
+        val onResult: (CastLoadResult) -> Unit,
+        val namesCap: Boolean,
+        val subtitle: QueuedSubtitle? = null,
+    )
+
+    private class QueuedSubtitle(val index: Int, val onResult: (CastLoadResult) -> Unit)
 
     private var queuedReload: QueuedReload? = null
 
@@ -541,24 +549,43 @@ class CastEngine(
      * subtitle the receiver did not load (one the server just downloaded) goes with it, checked at once.
      */
     override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) = runOnMain {
-        if (subtitleStreamIndex == null) {
-            if (reload != null || pendingLoad != null || receiverStarting()) {
-                queuedReload?.onResult?.invoke(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
-                queuedReload = QueuedReload(server, onResult)
-                return@runOnMain
+        if (reload != null || pendingLoad != null || receiverStarting()) {
+            val queued = queuedReload
+            queuedReload = if (subtitleStreamIndex == null) {
+                // The last quality asked goes, a subtitle waiting with it.
+                queued?.onResult?.invoke(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
+                QueuedReload(server, onResult, namesCap = true, subtitle = queued?.subtitle)
+            } else {
+                queued?.subtitle?.onResult?.invoke(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
+                QueuedReload(
+                    queued?.server ?: server,
+                    queued?.onResult ?: {},
+                    namesCap = queued?.namesCap ?: false,
+                    subtitle = QueuedSubtitle(subtitleStreamIndex, onResult),
+                )
             }
+            return@runOnMain
+        }
+        if (subtitleStreamIndex == null) {
             this.server = server
             reloadCurrent(onResult)
             return@runOnMain
         }
         // A subtitle reload names no cap: the TV keeps the one the last load or reload named.
         this.server = server.copy(maxBitrate = server.maxBitrate ?: this.server.maxBitrate)
-        val data = loadedItem() ?: return@runOnMain onResult(CastLoadResult.NotSent(NOTHING_LOADED_ERROR))
+        reloadWithSubtitle(subtitleStreamIndex, onResult)
+    }
+
+    // The item again where it is with a subtitle the receiver did not load, checked at once.
+    private fun reloadWithSubtitle(index: Int, onResult: (CastLoadResult) -> Unit) {
+        val data = loadedItem() ?: return onResult(CastLoadResult.NotSent(NOTHING_LOADED_ERROR))
         val previous = chosenSubtitle
-        chosenSubtitle = subtitleStreamIndex
+        // The reload's play session would drop a pick waiting for the receiver: this subtitle is the one asked.
+        subtitleOnceLoaded = null
+        chosenSubtitle = index
         updateTracks()
-        playAgain(data, currentAudio.takeIf { it >= 0 }, subtitleStreamIndex, onResult) {
-            if (chosenSubtitle == subtitleStreamIndex) chosenSubtitle = previous
+        playAgain(data, currentAudio.takeIf { it >= 0 }, index, onResult) {
+            if (chosenSubtitle == index) chosenSubtitle = previous
         }
     }
 
@@ -581,14 +608,20 @@ class CastEngine(
         // Another one on its way since, or a stream not playing yet: the pick waits for a status past it.
         if (reload != null || pendingLoad != null || playerState == LOADING || receiverStarting()) return
         queuedReload = null
-        server = queued.server
-        reloadCurrent(queued.onResult)
+        server = if (queued.namesCap) queued.server else queued.server.copy(maxBitrate = queued.server.maxBitrate ?: server.maxBitrate)
+        val subtitle = queued.subtitle ?: return reloadCurrent(queued.onResult)
+        reloadWithSubtitle(subtitle.index) { result ->
+            queued.onResult(result)
+            subtitle.onResult(result)
+        }
     }
 
     private fun dropQueuedReload() {
         val queued = queuedReload ?: return
         queuedReload = null
-        queued.onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
+        val superseded = CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)
+        queued.onResult(superseded)
+        queued.subtitle?.onResult?.invoke(superseded)
     }
 
     // Transport

@@ -127,9 +127,13 @@ final class CastEngine: RemoteEngine {
   // Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the menu marked
   // it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has settled and the
   // receiver plays, from where it plays.
+  /// A subtitle the server just downloaded waits the same way, going with the quality when both wait: `namesCap` is
+  /// false while only a subtitle asked.
   private struct QueuedReload {
     let server: ReceiverServer
     let completion: (CastLoadResult) -> Void
+    var namesCap = true
+    var subtitle: (index: Int, completion: (CastLoadResult) -> Void)?
   }
 
   private var queuedReload: QueuedReload?
@@ -590,12 +594,24 @@ final class CastEngine: RemoteEngine {
     server: ReceiverServer, subtitleStreamIndex: Int? = nil, completion: @escaping (CastLoadResult) -> Void = { _ in }
   ) {
     onMain()
-    guard let index = subtitleStreamIndex else {
-      if reload != nil || pendingLoad != nil || receiverStarting() {
-        queuedReload?.completion(.settled(.superseded))
-        queuedReload = QueuedReload(server: server, completion: completion)
-        return
+    if reload != nil || pendingLoad != nil || receiverStarting() {
+      let queued = queuedReload
+      if let index = subtitleStreamIndex {
+        queued?.subtitle?.completion(.settled(.superseded))
+        var next = QueuedReload(server: queued?.server ?? server, completion: queued?.completion ?? { _ in })
+        next.namesCap = queued?.namesCap ?? false
+        next.subtitle = (index, completion)
+        queuedReload = next
+      } else {
+        // The last quality asked goes, a subtitle waiting with it.
+        queued?.completion(.settled(.superseded))
+        var next = QueuedReload(server: server, completion: completion)
+        next.subtitle = queued?.subtitle
+        queuedReload = next
       }
+      return
+    }
+    guard let index = subtitleStreamIndex else {
       self.server = server
       reloadCurrent(completion: completion)
       return
@@ -604,8 +620,15 @@ final class CastEngine: RemoteEngine {
     var next = server
     next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
     self.server = next
+    reloadWithSubtitle(index, completion: completion)
+  }
+
+  /// The item again where it is with a subtitle the receiver did not load, checked at once.
+  private func reloadWithSubtitle(_ index: Int, completion: @escaping (CastLoadResult) -> Void) {
     guard let data = loadedItem() else { return completion(.notSent(Self.nothingLoadedError)) }
     let previous = chosenSubtitle
+    // The reload's play session would drop a pick waiting for the receiver: this subtitle is the one asked.
+    subtitleOnceLoaded = nil
     chosenSubtitle = index
     publishState()
     let audio = read { $0.audio }
@@ -639,14 +662,25 @@ final class CastEngine: RemoteEngine {
       !receiverStarting()
     else { return }
     queuedReload = nil
-    server = queued.server
-    reloadCurrent(completion: queued.completion)
+    if queued.namesCap {
+      server = queued.server
+    } else {
+      var next = queued.server
+      next.maxBitrate = queued.server.maxBitrate ?? server.maxBitrate
+      server = next
+    }
+    guard let subtitle = queued.subtitle else { return reloadCurrent(completion: queued.completion) }
+    reloadWithSubtitle(subtitle.index) { result in
+      queued.completion(result)
+      subtitle.completion(result)
+    }
   }
 
   private func dropQueuedReload() {
     guard let queued = queuedReload else { return }
     queuedReload = nil
     queued.completion(.settled(.superseded))
+    queued.subtitle?.completion(.settled(.superseded))
   }
 
   private func settleLoad(_ load: PendingLoad, _ outcome: ReceiverLoadOutcome) {

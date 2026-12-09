@@ -901,6 +901,41 @@ class CastEngineTest {
         assertEquals(9, options.getInt("subtitleStreamIndex"))
     }
 
+    // A downloaded subtitle applied while the receiver starts a stream waits its turn, as a quality reload does: sent
+    // at once, it went over the stream on its way.
+    @Test
+    fun aSubtitleReloadWhileTheReceiverStartsWaitsItsTurn() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("subtitleStreamIndex" to -1)), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        assertEquals(emptyList<Pair<String, String>>(), commands())
+        media.report(snapshot(customData = ours("subtitleStreamIndex" to -1)), 0)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+        assertEquals(9, JSONObject(port.sent.single().second).getJSONObject("options").getInt("subtitleStreamIndex"))
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "subtitleStreamIndex" to 9)), 0)
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded)), results)
+    }
+
+    // A quality and a downloaded subtitle both waiting go as one reload, under the new cap with the subtitle, and
+    // each hears how it went.
+    @Test
+    fun aQualityAndASubtitleWaitingGoAsOneReload() {
+        val results = mutableListOf<String>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("subtitleStreamIndex" to -1)), 0)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += "quality $it" }
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += "subtitle $it" }
+        media.report(snapshot(customData = ours("subtitleStreamIndex" to -1)), 0)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+        val sent = JSONObject(port.sent.single().second)
+        assertEquals(4_000_000L, sent.getLong("maxBitrate"))
+        assertEquals(9, sent.getJSONObject("options").getInt("subtitleStreamIndex"))
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "subtitleStreamIndex" to 9)), 0)
+        val loaded = CastLoadResult.Settled(ReceiverLoadOutcome.Loaded)
+        assertEquals(listOf("quality $loaded", "subtitle $loaded"), results)
+    }
+
     // The sheet that asked for that subtitle hears whether the TV played it: a refusal and a message the channel
     // could not send are no success.
     @Test

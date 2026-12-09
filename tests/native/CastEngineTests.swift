@@ -1419,6 +1419,53 @@ enum CastEngineTests {
       )
     }
 
+    // A downloaded subtitle applied while the receiver starts a stream waits its turn, as a quality reload does: sent
+    // at once, it went over the stream on its way.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["subtitleStreamIndex": -1])), position: 0)
+      var results: [CastLoadResult] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append($0) }
+      let waited = bench.sentMessages().isEmpty
+      bench.media.report(snapshot(customData: ours(["subtitleStreamIndex": -1])), position: 0)
+      let sent = bench.sentMessages()
+      let options = sent.last?["options"] as? [String: Any]
+      bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2", "subtitleStreamIndex": 9])), position: 0)
+      var loaded = false
+      if results.count == 1, case .settled(.loaded) = results[0] { loaded = true }
+      check(
+        "aSubtitleReloadWhileTheReceiverStartsWaitsItsTurn",
+        waited && sent.map { $0["command"] as? String } == ["PlayNow"] && options?["subtitleStreamIndex"] as? Int == 9
+          && loaded
+      )
+    }
+
+    // A quality and a downloaded subtitle both waiting go as one reload, under the new cap with the subtitle, and each
+    // hears how it went.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["subtitleStreamIndex": -1])), position: 0)
+      var capped = server
+      capped.maxBitrate = 4_000_000
+      var results: [String] = []
+      engine.reloadCurrentItem(server: capped) { results.append("quality \($0)") }
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append("subtitle \($0)") }
+      bench.media.report(snapshot(customData: ours(["subtitleStreamIndex": -1])), position: 0)
+      let sent = bench.sentMessages()
+      let options = sent.last?["options"] as? [String: Any]
+      bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2", "subtitleStreamIndex": 9])), position: 0)
+      let loaded = "\(CastLoadResult.settled(.loaded))"
+      check(
+        "aQualityAndASubtitleWaitingGoAsOneReload",
+        sent.map { $0["command"] as? String } == ["PlayNow"]
+          && (sent.last?["maxBitrate"] as? NSNumber)?.int64Value == 4_000_000
+          && options?["subtitleStreamIndex"] as? Int == 9
+          && results == ["quality \(loaded)", "subtitle \(loaded)"]
+      )
+    }
+
     // The sheet that asked for that subtitle hears whether the TV played it: a refusal and a message the channel could
     // not send are no success.
     do {
