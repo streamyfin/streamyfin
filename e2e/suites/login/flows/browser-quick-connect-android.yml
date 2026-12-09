@@ -1,0 +1,87 @@
+appId: com.fredrikburmester.streamyfin
+# Tier 1: the login through the server's web page (components/login/Login.tsx, "browser"). The button starts Quick
+# Connect and opens the server's Quick Connect page in a Custom Tab; the flow signs in there with the account's
+# password, authorizes the prefilled code and closes the tab, as Android leaves that to the user. The app must reach
+# Home and must not open the page a second time. Needs SERVER_URL, USERNAME and PASSWORD for a server with Quick
+# Connect on that the device reaches (in CI, the throwaway one of e2e/suites/syncplay/setup.py through adb reverse),
+# the release build, and an English device: Jellyfin Web and Chrome are found by their text.
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "login-server-url"
+    timeout: 60000
+- tapOn:
+    id: "login-server-url"
+- inputText: ${SERVER_URL}
+- tapOn:
+    id: "login-connect"
+- extendedWaitUntil:
+    visible:
+      id: "login-browser"
+    timeout: 30000
+- tapOn:
+    id: "login-browser"
+# A fresh emulator's Chrome may first ask about its own terms and sync, even in a Custom Tab.
+- runFlow:
+    when:
+      visible: "Accept & continue"
+    commands:
+      - tapOn: "Accept & continue"
+- runFlow:
+    when:
+      visible: "No thanks"
+    commands:
+      - tapOn: "No thanks"
+- runFlow:
+    when:
+      visible: "Use without an account"
+    commands:
+      - tapOn: "Use without an account"
+# Jellyfin Web sends a visitor without a session to its login page first, and back to the Quick Connect page after.
+# The fixture's accounts may be listed as tiles; the manual form is the same either way.
+- extendedWaitUntil:
+    visible: "Sign In|Manual Login"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Manual Login"
+    commands:
+      - tapOn: "Manual Login"
+- tapOn: "User"
+- inputText: ${USERNAME}
+- tapOn: "Password"
+- inputText: ${PASSWORD}
+- tapOn: "Sign In"
+# The code is filled in from the address, so Authorize is all that is left.
+- extendedWaitUntil:
+    visible: "Authorize"
+    timeout: 30000
+- takeScreenshot: browser-quick-connect-authorize
+- tapOn: "Authorize"
+- extendedWaitUntil:
+    visible: "You have successfully authenticated your device!"
+    timeout: 15000
+# The app signs in on its next poll; the tab stays open, since the app cannot close a Custom Tab.
+- back
+# The intro opens over Home a second after the first sign in.
+- scrollUntilVisible:
+    element:
+      id: "intro-done"
+    timeout: 60000
+- tapOn:
+    id: "intro-done"
+- extendedWaitUntil:
+    notVisible:
+      id: "intro-done"
+    timeout: 15000
+# The reopen after a closed tab waits 1.5 s and then asks the server; a code already approved must not open a second
+# tab over Home.
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "Authorize"
+- assertNotVisible: "Sign In"
+- assertNotVisible:
+    id: "login-browser"
+- takeScreenshot: browser-quick-connect-home
