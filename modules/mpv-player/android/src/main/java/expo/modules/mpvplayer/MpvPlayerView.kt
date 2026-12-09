@@ -26,6 +26,20 @@ import expo.modules.mpvplayer.playback.MediaPlaybackController
 import expo.modules.mpvplayer.playback.MediaPlaybackTarget
 import expo.modules.mpvplayer.playback.NowPlayingInfo
 
+internal class PendingSourceLoad(private val load: (VideoLoadConfig) -> Unit) {
+    private var pendingSource: VideoLoadConfig? = null
+
+    fun stage(config: VideoLoadConfig) {
+        pendingSource = config
+    }
+
+    fun flush() {
+        val config = pendingSource ?: return
+        pendingSource = null
+        load(config)
+    }
+}
+
 /**
  * MpvPlayerView - ExpoView that hosts the MPV player.
  *
@@ -77,6 +91,10 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     private val playsOnAfterRecovery: Boolean
         get() = shouldPlayAfterResumeRecovery(intendedPlayState, renderer?.lastRequestPaused == true)
     private var surfaceReady: Boolean = false
+    // The source prop's config, loaded once every prop of the update is in
+    // (OnViewDidUpdateProps): props apply in no fixed order, and the start has
+    // to know whether this view is a preview.
+    private val pendingSourceLoad = PendingSourceLoad(::loadVideo)
     private var pendingConfig: VideoLoadConfig? = null
     // The clip playing, to take it back after a player borrowed mpv.
     private var loadedConfig: VideoLoadConfig? = null
@@ -357,6 +375,14 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
     // MARK: - Video Loading
 
+    fun setPendingSource(config: VideoLoadConfig) {
+        pendingSourceLoad.stage(config)
+    }
+
+    fun flushPendingSource() {
+        pendingSourceLoad.flush()
+    }
+
     fun loadVideo(config: VideoLoadConfig) {
         // Skip reload if same URL and loop flag are already playing
         if (currentUrl == config.url && currentLoop == config.loop) {
@@ -405,9 +431,10 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         backward?.takeIf { it > 0 }?.let { sessionSkipBack = it }
     }
 
-    /** Set before the renderer starts: it is read when the renderer claims mpv. */
+    /** Read when the renderer claims mpv; a live renderer follows it too. */
     fun setPreview(enabled: Boolean) {
         preview = enabled
+        renderer?.onPreempted = giveMpvUp.takeIf { enabled }
     }
 
     /** Turns the media session and service on or off, before a load or after it. */

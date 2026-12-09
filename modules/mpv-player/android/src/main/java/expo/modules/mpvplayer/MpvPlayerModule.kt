@@ -62,7 +62,7 @@ class MpvPlayerModule : Module() {
                     demuxerMaxBackBytes = (cacheConfig?.get("maxBackBytes") as? Number)?.toInt()
                 )
                 
-                view.loadVideo(config)
+                view.setPendingSource(config)
             }
 
             // Now Playing metadata for the media notification and lock screen.
@@ -82,6 +82,10 @@ class MpvPlayerModule : Module() {
             // The subtitle preview: gives mpv up to a player (MpvPlayerView.setPreview).
             Prop("preview") { view: MpvPlayerView, enabled: Boolean? ->
                 view.setPreview(enabled == true)
+            }
+
+            OnViewDidUpdateProps { view: MpvPlayerView ->
+                view.flushPendingSource()
             }
 
             // Live TV: no seek from the media session or the notification.
