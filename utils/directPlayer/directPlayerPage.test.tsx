@@ -1126,6 +1126,8 @@ describe("direct player stop report", () => {
       await openPlayer();
 
       expect(mockPlayerProps?.liveStream).toBe(true);
+      expect(mockPlayerProps?.source?.isLive).toBe(true);
+      expect(JSON.parse(startReports()[0].data).CanSeek).toBe(false);
     },
   );
 
