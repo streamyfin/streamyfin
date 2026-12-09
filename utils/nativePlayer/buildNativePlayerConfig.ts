@@ -174,6 +174,9 @@ export const buildNativePlayerStrings = (
   reconnecting: t("cast.output.reconnecting"),
   // The position bar's name for a screen reader; its value is the elapsed time.
   playbackPosition: t("accessibility.playback_position"),
+  // The play button's name for a screen reader, read even while it shows a loading ring.
+  play: t("syncplay.play"),
+  pause: t("syncplay.pause"),
   unlock: t("player.unlock"),
   stillWatching: t("player.still_watching"),
   continueWatching: t("player.continue_watching"),
