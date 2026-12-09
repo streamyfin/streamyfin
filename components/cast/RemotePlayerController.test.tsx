@@ -1730,7 +1730,8 @@ describe("the remote player asked from outside the app's screens", () => {
     mockCast.remoteTarget = NO_REMOTE_TARGET;
     mockCast.pendingRemotePlayerRequest = true;
     await render(<RemotePlayerController />);
-    expect(mockCast.pendingRemotePlayerRequest).toBe(true);
+    // Taken at once: its wait counts from the request.
+    expect(mockCast.pendingRemotePlayerRequest).toBe(false);
 
     await act(async () => emitRemoteTarget(mockCast, connected));
 
@@ -1793,6 +1794,41 @@ describe("the remote player asked from outside the app's screens", () => {
     } finally {
       now.mockRestore();
     }
+  });
+
+  // Remote tapped as the session dropped: the request waited with no time limit, and a connection much later, to
+  // whatever the TV then played, opened the remote player by itself.
+  test("a request made with no TV lapses like one the TV never answered", async () => {
+    const tvPlays = mockCast.remotePlayback;
+    mockCast.remoteTarget = NO_REMOTE_TARGET;
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000);
+    try {
+      await render(<RemotePlayerController />);
+      await act(async () => requestRemotePlayer(mockCast));
+
+      now.mockReturnValue(1_000 + REMOTE_PLAYER_REQUEST_HOLD_MS + 1);
+      mockCast.remoteTarget = connected;
+      mockCast.remotePlayback = tvPlays;
+      await act(async () => {
+        emitRemoteTarget(mockCast, connected);
+        emitCastEvent(mockCast, "onRemotePlaybackChanged", tvPlays);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockPlayer.remotePresented).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("a request made with no TV opens the player once the TV is back in time", async () => {
+    mockCast.remoteTarget = NO_REMOTE_TARGET;
+    await render(<RemotePlayerController />);
+    await act(async () => requestRemotePlayer(mockCast));
+
+    await act(async () => emitRemoteTarget(mockCast, connected));
+
+    await shownOnce();
   });
 
   // The Cast notification while the local player is up: native refuses a remote player over it, every tap went to
