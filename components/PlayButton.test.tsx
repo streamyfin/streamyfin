@@ -707,7 +707,7 @@ test("a server switch while waiting suppresses the failure alert", async () => {
     emitTarget({ ...mockNoTarget, error: "lost", failedTarget: mockSalon }),
   );
   expect(Alert.alert).not.toHaveBeenCalled();
-  expect(castToJellyfinReceiver).not.toHaveBeenCalled();
+  expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
 // The label stays the button's; its value says where a press plays.
@@ -755,10 +755,18 @@ test("a download played from the downloads never casts", async () => {
   expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
-// The load waits for the remote quality's measure: a sign-out by then sends nothing.
-test("the load to the receiver goes stale with the account that pressed", async () => {
+// The load waits for the remote quality's measure: a sign-out by then, or the same user Id on another server, sends
+// nothing, or the next account's TV would get the item and token of the one that pressed.
+test.each([
+  ["a sign-out", null],
+  ["a server switch", { Id: "user-1", ServerId: "server-2" }],
+])("the load to the receiver goes stale with %s", async (_label, next) => {
+  getDefaultStore().set(
+    userAtom as never,
+    { Id: "user-1", ServerId: "server-1" } as never,
+  );
   jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
-    getDefaultStore().set(userAtom as never, null as never);
+    getDefaultStore().set(userAtom as never, next as never);
     return 4_000_000;
   });
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
