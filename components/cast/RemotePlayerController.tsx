@@ -43,6 +43,7 @@ import {
 } from "@/utils/remotePlayer/openRemotePlayer";
 import {
   followOnRemote,
+  forgetRemotePlay,
   playOnRemote,
 } from "@/utils/remotePlayer/playOnRemote";
 import { INITIAL_REMOTE_AUTO_SUBTITLE } from "@/utils/remotePlayer/remoteAutoSubtitle";
@@ -459,8 +460,7 @@ export function RemotePlayerController() {
       }),
       addRemotePlayerListener("onDismiss", () => {
         technicalInfo.close();
-        store.set(remotePlayAtom, null);
-        store.set(remoteForeignAtom, null);
+        forgetRemotePlay(store);
       }),
       onRemotePlaybackChanged((state) => {
         followRemoteTracks(

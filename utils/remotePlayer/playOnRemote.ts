@@ -92,6 +92,20 @@ let sends = 0;
 /** The tint the newest send faded in, carried by the config that later takes the screen in place. */
 let shownTint: { send: number; tint: RemotePlayerTint } | null = null;
 
+/** Where the sends are: one made or a close since a mark moves it, and what was read before lands nowhere. */
+export const remoteSendMark = (): number => sends;
+
+/**
+ * The remote player closed: the play it showed is forgotten, and a send or a follow still on its way writes nothing,
+ * so a later change on the TV does not open the screen again by itself.
+ */
+export const forgetRemotePlay = (store: RemotePlayDeps["store"]): void => {
+  sends += 1;
+  shownTint = null;
+  store.set(remotePlayAtom, null);
+  store.set(remoteForeignAtom, null);
+};
+
 /** The sentence for a load the TV did not start, or null when it did or a later load replaced it. */
 const notStartedMessage = (
   deps: RemotePlayDeps,

@@ -6,6 +6,7 @@ import type { RemotePlaybackState } from "@/modules/mpv-player/src/cast/Cast.typ
 import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import {
   type RemotePlayDeps,
+  remoteSendMark,
   showForeignOnRemote,
   showRemoteItem,
 } from "./playOnRemote";
@@ -13,9 +14,14 @@ import { type RemoteItem, resolveRemoteItem } from "./resolveRemoteItem";
 
 /**
  * `moved`: the TV went on to another item while the server answered. `sending`: a send of this phone owns the
- * screen; it presents its own once the TV takes it, and showing anything over it would supersede it.
+ * screen; it presents its own once the TV takes it, and showing anything over it would supersede it. `superseded`:
+ * the screen closed, or a send of this phone took it, while the server answered.
  */
-export type ShownRemoteItem = RemoteItem["kind"] | "moved" | "sending";
+export type ShownRemoteItem =
+  | RemoteItem["kind"]
+  | "moved"
+  | "sending"
+  | "superseded";
 
 const sending = (deps: RemotePlayDeps) =>
   deps.store.get(remotePlayAtom)?.loaded === false;
@@ -30,9 +36,11 @@ export const showWhatTheTvPlays = async (
   remote: RemoteTarget,
   state: RemotePlaybackState,
 ): Promise<ShownRemoteItem> => {
+  const mark = remoteSendMark();
   const resolved = await resolveRemoteItem(deps, state);
   if (remotePlayback().itemId !== state.itemId) return "moved";
   if (sending(deps)) return "sending";
+  if (remoteSendMark() !== mark) return "superseded";
   switch (resolved.kind) {
     case "known":
       // Read again: the TV's list and tracks may have moved while the server answered.

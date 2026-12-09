@@ -695,6 +695,70 @@ describe("moving between episodes from the remote player", () => {
       expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
     });
 
+    // The server answers a moment later: what it says lands on no screen, and a later change of the TV opens none.
+    const answeredLater = (path: RegExp) => {
+      let answer: (reply: [number, object]) => void = () => undefined;
+      (store.get(apiAtom) as unknown as ReturnType<typeof makeApi>).mock
+        .onGet(path)
+        .reply(() => new Promise((resolve) => (answer = resolve)));
+      return (body: object) =>
+        act(async () => {
+          answer([200, body]);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+    };
+    const closeScreen = async () => {
+      await act(async () => {
+        emitNativePlayerEvent(mockPlayer, "onDismiss", {
+          positionSec: 42,
+          durationSec: 120,
+          reason: "closeButton",
+          remote: true,
+        });
+      });
+      // Gone: native has no remote screen to update.
+      mockPlayer.remoteUpdateAnswer = false;
+    };
+    const film = {
+      Id: "film-1",
+      Name: "Film",
+      Type: "Movie",
+      MediaType: "Video",
+    };
+
+    test("closing the player while it follows the TV through the list leaves it closed", async () => {
+      (
+        store.get(apiAtom) as unknown as ReturnType<typeof makeApi>
+      ).mock.resetHandlers();
+      serve(/\/Shows\/series-1\/Episodes/, 200, { Items: series });
+      const answer = answeredLater(/\/Items\/s1e1/);
+      serve(/\/Items\/film-1/, 200, film);
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "s1e1", queueItemIds: sentList.list.itemIds });
+      await closeScreen();
+      await answer(fullItem("s1e1"));
+      await tvChanges({ itemId: "film-1", queueItemIds: ["film-1"] });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+
+      expect(store.get(remotePlayAtom)).toBeNull();
+      expect(mockPlayer.remotePresented).toEqual([]);
+    });
+
+    test("closing the player while the server answers leaves it closed", async () => {
+      const answer = answeredLater(/\/Items\/film-1/);
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "film-1", queueItemIds: ["film-1"] });
+      await closeScreen();
+      await answer(film);
+
+      expect(mockPlayer.remotePresented).toEqual([]);
+      expect(store.get(remotePlayAtom)).toBeNull();
+    });
+
     test("a change to music closes the remote player", async () => {
       serve(/\/Items\/track-1/, 200, {
         Id: "track-1",
