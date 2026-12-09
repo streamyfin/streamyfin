@@ -11,10 +11,15 @@ enum PlayerConstants {
 	static let fakeRemoteItemSec: Double = 120
 
 	/// The remote player's layout (RemoteLayout, RemoteMetrics), by size class and never by device model, in
-	/// points: Android's REMOTE_*_DP, the same numbers. A window shorter than remoteCompactHeight is couched;
-	/// otherwise one at least remoteWideMinWidth wide puts the artwork beside the controls.
+	/// points: Android's REMOTE_*_DP, the same numbers. A window shorter than remoteCompactHeight is couched
+	/// (at least remoteCouchedMinWidth wide); otherwise one at least remoteWideMinWidth wide puts the artwork beside
+	/// the controls.
 	static let remoteCompactHeight: Double = 480
 	static let remoteWideMinWidth: Double = 600
+	/// A short window narrower than this stands upright instead of couched: couched, the column beside the artwork
+	/// (remoteLandscapeArtworkFraction of the width, then three side margins) would be narrower than the five
+	/// transport buttons with no gap between them (RemoteLayoutTests.theCouchedColumnHoldsTheTransport).
+	static let remoteCouchedMinWidth: Double = 560
 	/// The artwork takes what the rest leaves, between these two; it gives up its height before anything else.
 	static let remoteArtworkMin: Double = 96
 	static let remoteArtworkMax: Double = 420

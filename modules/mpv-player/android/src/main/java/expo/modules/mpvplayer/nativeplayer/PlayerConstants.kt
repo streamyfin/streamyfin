@@ -41,10 +41,14 @@ object PlayerConstants {
     const val FAKE_REMOTE_ITEM_SEC = 120.0
 
     // The remote player's layout (RemoteLayout, RemoteMetrics), by size class and never by device model. A
-    // window shorter than REMOTE_COMPACT_HEIGHT_DP is couched; otherwise one at least REMOTE_WIDE_MIN_WIDTH_DP
-    // wide puts the artwork beside the controls. iOS: the same numbers in points, PlayerConstants.remote*.
+    // window shorter than REMOTE_COMPACT_HEIGHT_DP is couched (at least REMOTE_COUCHED_MIN_WIDTH_DP wide);
+    // otherwise one at least REMOTE_WIDE_MIN_WIDTH_DP wide puts the artwork beside the controls. iOS: the same numbers in points, PlayerConstants.remote*.
     const val REMOTE_COMPACT_HEIGHT_DP = 480.0
     const val REMOTE_WIDE_MIN_WIDTH_DP = 600.0
+    // A short window narrower than this stands upright instead of couched: couched, the column beside the
+    // artwork (REMOTE_LANDSCAPE_ARTWORK_FRACTION of the width, then three side margins) would be narrower than
+    // the five transport buttons with no gap between them (RemoteLayoutTest.theCouchedColumnHoldsTheTransport).
+    const val REMOTE_COUCHED_MIN_WIDTH_DP = 560.0
     // The artwork takes what the rest leaves, between these two; it gives up its height before anything else.
     const val REMOTE_ARTWORK_MIN_DP = 96.0
     const val REMOTE_ARTWORK_MAX_DP = 420.0

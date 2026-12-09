@@ -1,15 +1,18 @@
 import Foundation
 
 /// The remote screen's three layouts (design §3.1, §3.2), chosen from the window's size class, never from the
-/// device model: a short window is couched, a wide one puts the artwork beside the controls, the rest stands
-/// upright. iOS points and Android dp are worth the same here. Twin: RemoteLayout.kt.
+/// device model: a short window is couched when wide enough, a wide one puts the artwork beside the controls, the
+/// rest stands upright. iOS points and Android dp are worth the same here. Twin: RemoteLayout.kt.
 enum RemoteLayout: Equatable {
 	case portrait
 	case landscape
 	case wide
 
 	static func of(width: Double, height: Double) -> RemoteLayout {
-		if height < PlayerConstants.remoteCompactHeight { return .landscape }
+		// Short, the window is couched only when the controls still fit beside the artwork.
+		if height < PlayerConstants.remoteCompactHeight && width >= PlayerConstants.remoteCouchedMinWidth {
+			return .landscape
+		}
 		if width >= PlayerConstants.remoteWideMinWidth { return .wide }
 		return .portrait
 	}
