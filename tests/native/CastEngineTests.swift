@@ -798,6 +798,20 @@ enum CastEngineTests {
       )
     }
 
+    // A send of the item the TV holds stopped, refused: the stop the TV still shows is the one from before the
+    // send, not one of the send's. The next load takes that back.
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      let before = !engine.afterFailedLoad
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-1")])) { _ in }
+      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      let refused = engine.phase == .stopped && engine.afterFailedLoad
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-1")])) { _ in }
+      check("aRefusedSendLeavesWhatTheTvShowsToBeforeIt", before && refused && !engine.afterFailedLoad)
+    }
+
     // The receiver could not reload for the new audio track, or never said so: the getters go back to
     // the track it plays.
     do {

@@ -170,6 +170,7 @@ class RemotePlayback(
             imageUrl = engine?.mediaImageUrl,
             playMethod = engine?.playMethod,
             stopRequested = engine?.stopRequested == true,
+            afterFailedLoad = engine?.afterFailedLoad == true,
         )
         if (next.itemId == null) readyToSeek = false
         if (next == state) return

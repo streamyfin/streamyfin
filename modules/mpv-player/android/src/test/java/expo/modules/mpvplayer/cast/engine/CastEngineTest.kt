@@ -2236,6 +2236,21 @@ class CastEngineTest {
         assertEquals(2, changes())
     }
 
+    // A send of the item the TV holds stopped, refused: the stop the TV still shows is the one from before the send,
+    // not one of the send's. The next load takes that back.
+    @Test
+    fun aRefusedSendLeavesWhatTheTvShowsToBeforeIt() {
+        val engine = playing(42_500)
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        assertFalse(engine.afterFailedLoad)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-1")))) {}
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertEquals(RemotePhase.STOPPED, engine.phase)
+        assertTrue(engine.afterFailedLoad)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-1")))) {}
+        assertFalse(engine.afterFailedLoad)
+    }
+
     @Test
     fun aSuspendedSessionKeepsTheEngineAndSaysReconnecting() {
         val engine = playing()

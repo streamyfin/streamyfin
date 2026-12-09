@@ -98,6 +98,9 @@ class CastEngine(
 
     private var playSessionId: String? = null
     private var idleReason: String? = null
+
+    // A load of ours failed and the TV shows what it held before it: see [afterFailedLoad].
+    private var failedLoadLeft = false
     private var reportedPause: Boolean? = null
     private var reportedLoading: Boolean? = null
     private var readyToSeekFor: String? = null
@@ -449,6 +452,7 @@ class CastEngine(
         val previous = pendingLoad
         // The new load is pending before the old one settles, so loading never blinks off between them.
         pendingLoad = load
+        failedLoadLeft = false
         previous?.let { it.tracker.supersede()?.let { outcome -> settleLoad(it, outcome) } }
         load.cancelTimer = schedule(CastEngineConstants.LOAD_TIMEOUT_MS) {
             if (pendingLoad === load) load.tracker.timeOut()?.let { settleLoad(load, it) }
@@ -479,6 +483,7 @@ class CastEngine(
             log("PlayNow not sent: $error")
             load.cancelTimer()
             pendingLoad = null
+            failedLoadLeft = true
             setLoading(isBuffering())
             notifyState()
             onResult(CastLoadResult.NotSent(error))
@@ -820,6 +825,9 @@ class CastEngine(
     override val stopRequested: Boolean
         get() = (phase == RemotePhase.STOPPED || phase == RemotePhase.NONE) && idleReason == CANCELLED
 
+    override val afterFailedLoad: Boolean
+        get() = failedLoadLeft
+
     override val reconnecting: Boolean
         get() = suspended
 
@@ -1090,6 +1098,8 @@ class CastEngine(
         val wasFinished = playerState == IDLE && idleReason == FINISHED
         playerState = state
         idleReason = reason
+        // The TV plays or loads something again: what it shows is no longer what a failed load left.
+        if (state != IDLE) failedLoadLeft = false
         when (state) {
             PLAYING -> {
                 setPause(false)
@@ -1144,6 +1154,8 @@ class CastEngine(
         log("load settled ${outcome.wireName}")
         load.cancelTimer()
         if (pendingLoad === load) pendingLoad = null
+        // Refused or never started: the stop or the end the TV still shows is from before the send (an item it held).
+        if (outcome is ReceiverLoadOutcome.Failed || outcome == ReceiverLoadOutcome.TimedOut) failedLoadLeft = true
         setLoading(isBuffering())
         notifyState()
         load.onResult(CastLoadResult.Settled(outcome))
@@ -1183,6 +1195,7 @@ class CastEngine(
             reload?.takeIf { it.tracker === tracker }?.let { pending -> pending.tracker.timeOut()?.let { settleReload(pending, it, recompute = true) } }
         }
         reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult)
+        failedLoadLeft = false
         position = target
         setLoading(true)
         notifyState()

@@ -200,7 +200,8 @@ final class RemotePlayback: PlayerEngineDelegate {
       durationSec: 0, audioIndex: audio, subtitleIndex: subtitle, queueItemIds: engine?.queueItemIds ?? [],
       playingIndex: engine?.playingIndex ?? -1, foreign: engine?.foreign == true, title: engine?.mediaTitle,
       imageUrl: engine?.mediaImageUrl,
-      playMethod: engine?.playMethod, stopRequested: engine?.stopRequested == true
+      playMethod: engine?.playMethod, stopRequested: engine?.stopRequested == true,
+      afterFailedLoad: engine?.afterFailedLoad == true
     )
     if next.itemId == nil { readyToSeek = false }
     lock.lock()

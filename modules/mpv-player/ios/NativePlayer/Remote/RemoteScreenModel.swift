@@ -88,7 +88,8 @@ struct RemoteScreenModel: Equatable {
 		let reconnecting = snapshot.reconnecting
 		// Something is loaded on the TV, so a seek or a track change has something to act on.
 		let itemLoaded = [.loading, .playing, .paused].contains(snapshot.phase)
-		let ended = snapshot.phase == .ended && sawPlayback
+		// What a load of ours that failed left on the TV ends or stops nothing of it: the failure JS says stays.
+		let ended = snapshot.phase == .ended && sawPlayback && !snapshot.afterFailedLoad
 		// The reduced player knows nothing after what plays, nor how to play it on the phone.
 		let next = hasNext && !reduced
 		let playHere = failure != nil && canPlayHere && !reduced
@@ -97,7 +98,7 @@ struct RemoteScreenModel: Equatable {
 			closes = .remoteEnded
 		} else if ended, !next {
 			closes = .playbackEnded
-		} else if snapshot.stopRequested, !reconnecting, sawPlayback, failure == nil {
+		} else if snapshot.stopRequested, !snapshot.afterFailedLoad, !reconnecting, sawPlayback, failure == nil {
 			// A Stop, not an error: an error waits for its failure from JS, and a failure shown stays.
 			closes = .remoteStopped
 		} else {

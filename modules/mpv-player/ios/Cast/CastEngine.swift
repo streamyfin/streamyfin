@@ -62,6 +62,8 @@ final class CastEngine: RemoteEngine {
   private var imageUrl: String?
   private var playerState = State.unknown
   private var idleReason: String?
+  // A load of ours failed and the TV shows what it held before it: see `afterFailedLoad`.
+  private var failedLoadLeft = false
   private var position = 0.0
   private var itemDuration = 0.0
   private var volume: Double?
@@ -485,6 +487,7 @@ final class CastEngine: RemoteEngine {
     let previous = pendingLoad
     // The new load is pending before the old one settles, so loading never blinks off between them.
     pendingLoad = load
+    failedLoadLeft = false
     if let previous, let outcome = previous.tracker.supersede() { settleLoad(previous, outcome) }
     load.cancelTimer = deliver(CastEngineConstants.loadTimeoutMs) { [weak self] in
       guard let self, self.pendingLoad === load, let outcome = load.tracker.timeOut() else { return }
@@ -517,6 +520,7 @@ final class CastEngine: RemoteEngine {
       guard self.pendingLoad === load else { return }
       load.cancelTimer()
       self.pendingLoad = nil
+      self.failedLoadLeft = true
       self.setLoading(self.isBuffering())
       self.notifyState()
       load.completion(.notSent(error))
@@ -628,6 +632,11 @@ final class CastEngine: RemoteEngine {
     log("load settled \(outcome.wireName)")
     load.cancelTimer()
     if pendingLoad === load { pendingLoad = nil }
+    // Refused or never started: the stop or the end the TV still shows is from before the send (an item it held).
+    switch outcome {
+    case .failed, .timedOut: failedLoadLeft = true
+    case .loaded, .superseded: break
+    }
     setLoading(isBuffering())
     notifyState()
     load.completion(.settled(outcome))
@@ -1018,6 +1027,8 @@ final class CastEngine: RemoteEngine {
 
   var stopRequested: Bool { (phase == .stopped || phase == .none) && idleReason == Reason.cancelled }
 
+  var afterFailedLoad: Bool { failedLoadLeft }
+
   var reconnecting: Bool { suspended }
 
   // One entry per queued item, so `playingIndex` addresses it: an item without an id stays as "".
@@ -1254,6 +1265,8 @@ final class CastEngine: RemoteEngine {
     let wasFinished = playerState == State.idle && idleReason == Reason.finished
     playerState = state
     idleReason = reason
+    // The TV plays or loads something again: what it shows is no longer what a failed load left.
+    if state != State.idle { failedLoadLeft = false }
     switch state {
     case State.playing:
       intendedPlayState = true
@@ -1332,6 +1345,7 @@ final class CastEngine: RemoteEngine {
       self.settleReload(pending, outcome, recompute: true)
     }
     reload = Reload(tracker: tracker, cancelTimer: cancelTimer, undo: undoAll, itemId: data.itemId, completion: completion)
+    failedLoadLeft = false
     position = target
     setLoading(true)
     publishState()

@@ -194,6 +194,7 @@ private final class LoggingRemoteEngine: RemoteEngine {
 	}
 	var phase: RemotePhase { inner.phase }
 	var stopRequested: Bool { inner.stopRequested }
+	var afterFailedLoad: Bool { inner.afterFailedLoad }
 	var reconnecting: Bool { inner.reconnecting }
 	var queueItemIds: [String] { inner.queueItemIds }
 	var playingIndex: Int { inner.playingIndex }

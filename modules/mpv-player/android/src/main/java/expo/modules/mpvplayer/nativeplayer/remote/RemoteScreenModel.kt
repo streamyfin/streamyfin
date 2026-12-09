@@ -98,7 +98,8 @@ data class RemoteScreenModel(
             val reconnecting = snapshot.reconnecting
             // Something is loaded on the TV, so a seek or a track change has something to act on.
             val itemLoaded = snapshot.phase in setOf(RemotePhase.LOADING, RemotePhase.PLAYING, RemotePhase.PAUSED)
-            val ended = snapshot.phase == RemotePhase.ENDED && sawPlayback
+            // What a load of ours that failed left on the TV ends or stops nothing of it: the failure JS says stays.
+            val ended = snapshot.phase == RemotePhase.ENDED && sawPlayback && !snapshot.afterFailedLoad
             // The reduced player knows nothing after what plays, nor how to play it on the phone.
             val next = hasNext && !reduced
             val playHere = failure != null && canPlayHere && !reduced
@@ -121,7 +122,8 @@ data class RemoteScreenModel(
                     !snapshot.connected -> RemoteClose.REMOTE_ENDED
                     ended && !next -> RemoteClose.PLAYBACK_ENDED
                     // A Stop, not an error: an error waits for its failure from JS, and a failure shown stays.
-                    snapshot.stopRequested && !reconnecting && sawPlayback && failure == null -> RemoteClose.REMOTE_STOPPED
+                    snapshot.stopRequested && !snapshot.afterFailedLoad && !reconnecting && sawPlayback && failure == null ->
+                        RemoteClose.REMOTE_STOPPED
                     else -> null
                 },
             )
