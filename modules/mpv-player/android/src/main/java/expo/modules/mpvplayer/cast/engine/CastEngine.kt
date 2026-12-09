@@ -98,6 +98,9 @@ class CastEngine(
 
     private var playSessionId: String? = null
     private var idleReason: String? = null
+
+    // A load of ours failed and the TV shows what it held before it: see [afterFailedLoad].
+    private var failedLoadLeft = false
     private var reportedPause: Boolean? = null
     private var reportedLoading: Boolean? = null
     private var readyToSeekFor: String? = null
@@ -488,6 +491,7 @@ class CastEngine(
         val previous = pendingLoad
         // The new load is pending before the old one settles, so loading never blinks off between them.
         pendingLoad = load
+        failedLoadLeft = false
         previous?.let { it.tracker.supersede()?.let { outcome -> settleLoad(it, outcome) } }
         load.cancelTimer = schedule(CastEngineConstants.LOAD_TIMEOUT_MS) {
             if (pendingLoad === load) load.tracker.timeOut()?.let { settleLoad(load, it) }
@@ -518,6 +522,7 @@ class CastEngine(
             log("PlayNow not sent: $error")
             load.cancelTimer()
             pendingLoad = null
+            failedLoadLeft = true
             setLoading(isBuffering())
             notifyState()
             onResult(CastLoadResult.NotSent(error))
@@ -907,6 +912,9 @@ class CastEngine(
     override val stopRequested: Boolean
         get() = (phase == RemotePhase.STOPPED || phase == RemotePhase.NONE) && idleReason == CANCELLED
 
+    override val afterFailedLoad: Boolean
+        get() = failedLoadLeft
+
     override val reconnecting: Boolean
         get() = suspended
 
@@ -1051,7 +1059,7 @@ class CastEngine(
         // The receiver moved to another item (a skip, the queue going on, another sender): a reload of
         // the old one never settles on its statuses, and held the position for thirty seconds.
         reload?.let { pending ->
-            if (data?.itemId != null && data.itemId != pending.itemId) settleReload(pending, ReceiverLoadOutcome.Superseded, recompute = false)
+            if (data?.itemId != null && data.itemId != pending.itemId) settleReload(pending, ReceiverLoadOutcome.Superseded, recompute = false, publish = false)
         }
         // Until a load settles, its start is the place: a status of what played before is not the queue moving.
         // A new play session after an end is the queue going on, to the next copy of an item queued twice.
@@ -1061,7 +1069,7 @@ class CastEngine(
         val loaded = pendingLoad?.let { load -> load.tracker.onMediaStatus(data, status.playerState)?.let { load to it } }
         val lateLoaded = lateRest?.takeIf { it.tracker.onMediaStatus(data, status.playerState) == ReceiverLoadOutcome.Loaded }
         val settled = reload?.let { pending -> pending.tracker.onMediaStatus(data, status.playerState)?.let { pending to it } }
-        settled?.let { (pending, outcome) -> settleReload(pending, outcome, recompute = false) }
+        settled?.let { (pending, outcome) -> settleReload(pending, outcome, recompute = false, publish = false) }
         data?.playSessionId?.let { playSession ->
             val ownLoad = loaded?.second == ReceiverLoadOutcome.Loaded || settled?.second == ReceiverLoadOutcome.Loaded
             val ownQueueWentOn = wentOn && ownPlaySession != null && finishedPlaySession == ownPlaySession &&
@@ -1200,6 +1208,8 @@ class CastEngine(
         val wasFinished = playerState == IDLE && idleReason == FINISHED
         playerState = state
         idleReason = reason
+        // The TV plays or loads something again: what it shows is no longer what a failed load left.
+        if (state != IDLE) failedLoadLeft = false
         when (state) {
             PLAYING -> {
                 setPause(false)
@@ -1254,6 +1264,8 @@ class CastEngine(
         log("load settled ${outcome.wireName}")
         load.cancelTimer()
         if (pendingLoad === load) pendingLoad = null
+        // Refused or never started: the stop or the end the TV still shows is from before the send (an item it held).
+        if (outcome is ReceiverLoadOutcome.Failed || outcome == ReceiverLoadOutcome.TimedOut) failedLoadLeft = true
         setLoading(isBuffering())
         notifyState()
         load.onResult(CastLoadResult.Settled(outcome))
@@ -1293,6 +1305,7 @@ class CastEngine(
             reload?.takeIf { it.tracker === tracker }?.let { pending -> pending.tracker.timeOut()?.let { settleReload(pending, it, recompute = true) } }
         }
         reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult)
+        failedLoadLeft = false
         position = target
         setLoading(true)
         notifyState()
@@ -1313,7 +1326,10 @@ class CastEngine(
         }
     }
 
-    private fun settleReload(pending: Reload, outcome: ReceiverLoadOutcome, recompute: Boolean) {
+    // Inside a status, `publish` is false: the state goes out once that status is the engine's. Published before, it
+    // held the old stream's state with no reload on its way, a stop when the receiver ended that stream as cancelled,
+    // and the remote player closed on a quality change (bench, 09/12).
+    private fun settleReload(pending: Reload, outcome: ReceiverLoadOutcome, recompute: Boolean, publish: Boolean = true) {
         log("reload settled ${outcome.wireName}")
         pending.cancelTimer()
         reload = null
@@ -1328,7 +1344,7 @@ class CastEngine(
             ReceiverLoadOutcome.Loaded, ReceiverLoadOutcome.Superseded -> Unit
         }
         if (recompute) recomputePosition()
-        notifyState()
+        if (publish) notifyState()
         pending.onResult(CastLoadResult.Settled(outcome))
         afterStreamSettled()
     }

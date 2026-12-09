@@ -730,6 +730,29 @@ class CastEngineTest {
         assertEquals(listOf(8_000_000L, 2_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
     }
 
+    // The Jellyfin receiver ends the old stream of a reload as cancelled, not interrupted (bench, 09/12): the reload's
+    // settle publishes no stop before the new stream's status is the engine's, or the remote player, which closes on a
+    // stop, closes on a quality change.
+    private fun assertNoStopAcrossAReloadEndedBy(oldStream: CastMediaSnapshot) {
+        val engine = playing(42_500)
+        val stops = mutableListOf<Boolean>()
+        engine.onStateChanged = { stops += engine.stopRequested }
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        media.report(oldStream, 0)
+        media.report(snapshot(playerState = "loading", customData = ours("playSessionId" to "ps-2")), 0)
+        assertTrue(stops.isNotEmpty())
+        assertEquals(listOf<Boolean>(), stops.filter { it })
+        assertEquals(RemotePhase.LOADING, engine.phase)
+    }
+
+    @Test
+    fun aReloadSettledAfterACancelledStreamPublishesNoStop() =
+        assertNoStopAcrossAReloadEndedBy(snapshot(playerState = "idle", idleReason = "cancelled"))
+
+    @Test
+    fun aReloadSettledAfterACancelledStreamWithoutMediaPublishesNoStop() =
+        assertNoStopAcrossAReloadEndedBy(snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false))
+
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
     @Test
     fun aQualityPickedWhileALoadIsOnItsWayGoesOnceItSettles() {
@@ -2409,6 +2432,21 @@ class CastEngineTest {
 
         assertTrue(engine.stopRequested)
         assertEquals(1, changes())
+    }
+
+    // A send of the item the TV holds stopped, refused: the stop the TV still shows is the one from before the send,
+    // not one of the send's. The next load takes that back.
+    @Test
+    fun aRefusedSendLeavesWhatTheTvShowsToBeforeIt() {
+        val engine = playing(42_500)
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        assertFalse(engine.afterFailedLoad)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-1")))) {}
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertEquals(RemotePhase.STOPPED, engine.phase)
+        assertTrue(engine.afterFailedLoad)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-1")))) {}
+        assertFalse(engine.afterFailedLoad)
     }
 
     @Test

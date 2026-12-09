@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { act, render, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import { Alert, type AlertButton, AppState } from "react-native";
 import { NATIVE_AUTO_QUALITY_INDEX } from "@/constants/Bitrate";
 import {
   REMOTE_ITEM_REREAD_MS,
@@ -33,10 +34,11 @@ import {
   emitNativePlayerEvent,
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
+import { choosePlay } from "@/utils/cast/playTarget";
 import { NO_REMOTE_QUALITY } from "@/utils/cast/remoteQuality";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import {
@@ -190,7 +192,8 @@ test("a suspended session keeps the server it had", async () => {
   expect(mockCast.remoteServerCalls).toEqual([envelope]);
 });
 
-// Play here, under a failure: the screen closes, the TV is let go, and the phone plays from where the TV was.
+// Play here, under a failure: the screen closes, the TV is let go, and the phone plays from where the TV was. The item
+// held may carry only the version sent (an item page's choice), so the player reads it again, as develop's notice let it.
 test("Play here continues on the phone from the TV's position", async () => {
   store.set(remotePlayAtom, { play, loaded: true });
   await render(<RemotePlayerController />);
@@ -213,7 +216,7 @@ test("Play here continues on the phone from the TV's position", async () => {
       playbackPositionTicks: 420_000_000,
       offline: false,
     }),
-    { item: episode, itemIsComplete: true },
+    { item: episode },
   );
   expect(store.get(remotePlayAtom)).toBeNull();
 });
@@ -275,6 +278,24 @@ test("an error after the load shows the failure", async () => {
   ]);
 });
 
+// A SyncPlay member's phone plays what the group plays: Play here would stop the TV and play nothing, as develop knew.
+test("an error after the load in a SyncPlay group shows the failure without Play here", async () => {
+  mockInGroup = true;
+  store.set(remotePlayAtom, { play, loaded: true });
+  await render(<RemotePlayerController />);
+
+  await act(async () => {
+    emitNativePlayerEvent(mockPlayer, "onError", {
+      error: "The receiver stopped on a playback error",
+      remote: true,
+    });
+  });
+
+  expect(mockPlayer.remoteFailures).toEqual([
+    { message: "player.chromecast_playback_failed", canPlayHere: false },
+  ]);
+});
+
 test("closing the player sends nothing to the TV", async () => {
   store.set(remotePlayAtom, { play, loaded: true });
   store.set(remoteForeignAtom, { itemId: null, title: "Clip", imageUrl: null });
@@ -296,6 +317,266 @@ test("closing the player sends nothing to the TV", async () => {
   expect(mockCast.reloadCalls).toEqual([]);
   expect(mockCast.disconnectCalls).toEqual([]);
   expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
+// The TV failing once the remote player closed: no screen says it any more, so the controller does, as develop's
+// notice did, and offers to go on here from where the TV was.
+describe("the TV failing once the remote player closed", () => {
+  const failedThere: RemotePlaybackState = {
+    ...NO_REMOTE_PLAYBACK,
+    connected: true,
+    phase: "stopped",
+    itemId: "episode-1",
+    positionSec: 42,
+  };
+  const alertButtons = (): AlertButton[] =>
+    jest.mocked(Alert.alert).mock.calls[0]?.[2] ?? [];
+
+  const closeThePlayer = async () => {
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onDismiss", {
+        positionSec: 42,
+        durationSec: 1320,
+        reason: "closeButton",
+        remote: true,
+      });
+    });
+  };
+  const tvFails = async (state: RemotePlaybackState = failedThere) => {
+    await act(async () => {
+      emitCastEvent(mockCast, "onRemotePlaybackFailed", {
+        error: "The receiver stopped on a playback error",
+        state,
+      });
+    });
+  };
+  /** The screen showed `held` and closed: what the TV does next is not on screen. */
+  const closedOn = async (held = { play, loaded: true }) => {
+    store.set(remotePlayAtom, held);
+    const view = await render(<RemotePlayerController />);
+    await closeThePlayer();
+    return view;
+  };
+
+  const originalState = Object.getOwnPropertyDescriptor(
+    AppState,
+    "currentState",
+  );
+  const appGoes = async (state: "active" | "background") => {
+    Object.defineProperty(AppState, "currentState", {
+      value: state,
+      configurable: true,
+    });
+    await act(async () => emitAppState(state));
+  };
+
+  beforeEach(() => {
+    Object.defineProperty(AppState, "currentState", {
+      value: "active",
+      configurable: true,
+    });
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    jest.mocked(writeErrorLog).mockClear();
+    jest.mocked(logAndCaptureError).mockClear();
+  });
+  afterEach(() => {
+    jest.mocked(Alert.alert).mockRestore();
+  });
+  afterAll(() => {
+    if (originalState)
+      Object.defineProperty(AppState, "currentState", originalState);
+  });
+
+  test("it says so and offers to play it here", async () => {
+    await closedOn();
+    await tvFails();
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    const [title, message] = jest.mocked(Alert.alert).mock.calls[0];
+    expect(title).toBe("cast.output.receiver_failed_title");
+    expect(message).toBe(
+      "cast.output.receiver_failed cast.output.receiver_failed_play_here",
+    );
+    expect(alertButtons().map((button) => button.text)).toEqual([
+      "common.ok",
+      "player.play_here",
+    ]);
+    expect(jest.mocked(writeErrorLog)).toHaveBeenCalledTimes(1);
+  });
+
+  test("Play here lets the TV go and plays it here from where the TV was", async () => {
+    await closedOn();
+    await tvFails();
+
+    await act(async () => alertButtons()[1].onPress?.());
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        itemId: "episode-1",
+        mediaSourceId: "source-1",
+        audioIndex: 1,
+        subtitleIndex: 2,
+        playbackPositionTicks: 420_000_000,
+        offline: false,
+      }),
+      { item: episode },
+    );
+  });
+
+  test("a play here that fails is reported", async () => {
+    mockPlayMedia.mockRejectedValueOnce(new Error("no stream"));
+    await closedOn();
+    await tvFails();
+
+    await act(async () => alertButtons()[1].onPress?.());
+
+    expect(jest.mocked(logAndCaptureError)).toHaveBeenCalledTimes(1);
+  });
+
+  // The alert stays up while something else happens: its Play here would then replace what plays.
+  test.each([
+    ["a later play was chosen", () => choosePlay()],
+    ["another account signed in", () => store.set(userAtom, { Id: "user-2" })],
+  ])(
+    "Play here plays nothing once %s with the alert up",
+    async (_label, change) => {
+      await closedOn();
+      await tvFails();
+      await act(async () => change());
+
+      await act(async () => alertButtons()[1].onPress?.());
+
+      expect(mockPlayMedia).not.toHaveBeenCalled();
+    },
+  );
+
+  test("Play here plays nothing once a SyncPlay group was joined with the alert up", async () => {
+    const view = await closedOn();
+    await tvFails();
+    mockInGroup = true;
+    await act(async () => view.rerender(<RemotePlayerController />));
+
+    await act(async () => alertButtons()[1].onPress?.());
+
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
+  // Old news: played here or elsewhere since, another account, the TV on something else, or nothing the phone held.
+  test.each([
+    [
+      "a later play was chosen",
+      async () => {
+        choosePlay();
+      },
+    ],
+    [
+      "another account signed in",
+      async () => store.set(userAtom, { Id: "user-2" }),
+    ],
+    [
+      "the TV went on to another item",
+      async () =>
+        emitCastEvent(mockCast, "onRemotePlaybackChanged", {
+          ...failedThere,
+          phase: "playing",
+          itemId: "episode-2",
+        }),
+    ],
+    [
+      "the TV took media of another sender",
+      async () =>
+        emitCastEvent(mockCast, "onRemotePlaybackChanged", {
+          ...failedThere,
+          phase: "playing",
+          itemId: null,
+          foreign: true,
+        }),
+    ],
+  ])("it says nothing once %s", async (_label, change) => {
+    await closedOn();
+    await act(change);
+    await tvFails();
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  test("it says nothing of a failure on another item", async () => {
+    await closedOn();
+    await tvFails({ ...failedThere, itemId: "episode-2" });
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  test("it says nothing when the screen held no play of the phone", async () => {
+    store.set(remotePlayAtom, null);
+    await render(<RemotePlayerController />);
+    await closeThePlayer();
+    await tvFails();
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  // iOS's SDK drops the media from the status the TV stops on: the failure names no item.
+  test("a failure that names no item is the play's", async () => {
+    await closedOn();
+    await tvFails({ ...failedThere, itemId: null });
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  test("it says it once", async () => {
+    await closedOn();
+    await tvFails();
+    await tvFails();
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  // A member plays the group's video, and audio goes on in the music player: neither gets Play here.
+  test.each([
+    ["in a SyncPlay group", () => (mockInGroup = true), episode],
+    [
+      "for an audio item",
+      () => {},
+      { ...episode, MediaType: "Audio" } as BaseItemDto,
+    ],
+  ])("it only says so %s", async (_label, setUp, item) => {
+    setUp();
+    await closedOn({ play: { ...play, item }, loaded: true });
+    await tvFails();
+
+    const [, message] = jest.mocked(Alert.alert).mock.calls[0];
+    expect(message).toBe("cast.output.receiver_failed");
+    expect(alertButtons().map((button) => button.text)).toEqual(["common.ok"]);
+  });
+
+  // An alert asked for while the app is away is lost on Android: it waits for the app to be back.
+  test("a failure while the app is away says so once it is back", async () => {
+    await closedOn();
+    await appGoes("background");
+    await tvFails();
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await appGoes("active");
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+
+    await appGoes("background");
+    await appGoes("active");
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failure gone stale while the app was away says nothing", async () => {
+    await closedOn();
+    await appGoes("background");
+    await tvFails();
+    choosePlay();
+
+    await appGoes("active");
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
 });
 
 describe("moving between episodes from the remote player", () => {
@@ -1403,8 +1684,8 @@ describe("technical info from the remote player", () => {
     );
   });
 
-  // A name with no Latin letter reaches the receiver as the fallback alone, the senders naming no id: the
-  // session is looked for under that same name.
+  // A name with no Latin letter reaches the receiver as the fallback with the end of the TV's id, as every sender
+  // names it: the session is looked for under that same name.
   test("a TV whose name is not Latin still finds its session", async () => {
     mockCast.remoteTarget = {
       ...connected,
@@ -1412,7 +1693,7 @@ describe("technical info from the remote player", () => {
     };
     api.mock
       .onGet(SESSIONS)
-      .reply(200, [{ ...receiverSession, DeviceName: "Chromecast" }]);
+      .reply(200, [{ ...receiverSession, DeviceName: "Chromecast 0b9c8d7e" }]);
     await render(<RemotePlayerController />);
     await panel("onTechnicalInfoRequested");
 
@@ -1775,6 +2056,22 @@ describe("subtitle search from the remote player", () => {
 
     await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([0]));
     expect(mockCast.reloadAudios).toEqual([3]);
+  });
+
+  // The reload names the TV as the load did: another name would make the receiver another device on the server.
+  test("a downloaded subtitle reloads a TV whose name is not Latin under the load's name", async () => {
+    mockCast.remoteTarget = {
+      ...connected,
+      target: { ...livingRoom, name: "Гостиная" },
+    };
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, withFrench);
+    await render(<RemotePlayerController />);
+    await download();
+    await poll(1);
+
+    await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([3]));
+    expect(mockCast.reloadCalls[0].receiverName).toBe("Chromecast 0b9c8d7e");
   });
 
   test("a downloaded subtitle reloads the TV with it selected", async () => {

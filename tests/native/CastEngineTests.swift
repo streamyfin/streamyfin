@@ -819,6 +819,20 @@ enum CastEngineTests {
       )
     }
 
+    // A send of the item the TV holds stopped, refused: the stop the TV still shows is the one from before the
+    // send, not one of the send's. The next load takes that back.
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      let before = !engine.afterFailedLoad
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-1")])) { _ in }
+      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      let refused = engine.phase == .stopped && engine.afterFailedLoad
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-1")])) { _ in }
+      check("aRefusedSendLeavesWhatTheTvShowsToBeforeIt", before && refused && !engine.afterFailedLoad)
+    }
+
     // The receiver could not reload for the new audio track, or never said so: the getters go back to
     // the track it plays.
     do {
@@ -1244,6 +1258,26 @@ enum CastEngineTests {
       bench.media.report(snapshot(playerState: "loading", customData: ours(["playSessionId": "ps-2"])), position: 0)
       bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2"])), position: 42.5)
       check("onlyTheLastQualityPickedWhileAReloadIsOnItsWayGoes", superseded && caps(bench) == [8_000_000, 2_000_000])
+    }
+
+    // The Jellyfin receiver ends the old stream of a reload as cancelled, not interrupted (bench, 09/12), and iOS's SDK
+    // can drop its media: the reload's settle publishes no stop before the new stream's status is the engine's, or the
+    // remote player, which closes on a stop, closes on a quality change.
+    for oldStream in [
+      snapshot(playerState: "idle", idleReason: "cancelled"),
+      snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false),
+    ] {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      var stops: [Bool] = []
+      engine.onStateChanged = { stops.append(engine.stopRequested) }
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      bench.media.report(oldStream, position: 0)
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["playSessionId": "ps-2"])), position: 0)
+      check(
+        "aReloadSettledAfterACancelledStreamPublishesNoStop (media \(oldStream.hasMedia))",
+        !stops.isEmpty && !stops.contains(true) && engine.phase == .loading
+      )
     }
 
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.

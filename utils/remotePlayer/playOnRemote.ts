@@ -39,6 +39,7 @@ import { effectiveSettingsAtom, type Settings } from "@/utils/atoms/settings";
 import { type BitrateRequest, liveTvBitrateRequest } from "@/utils/bitrate";
 import {
   receiverNameFor,
+  takeReceiverTurn,
   toReceiverRequest,
 } from "@/utils/cast/jellyfinReceiver";
 import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
@@ -323,7 +324,8 @@ export const castSessionFor = async (
  * does not start is said on the screen, with Play here; only a screen that could not open is the caller's to say.
  */
 export const playOnRemote = async (
-  deps: RemotePlayDeps,
+  // A SyncPlay member's phone plays what the group plays: its failures offer no Play here.
+  deps: RemotePlayDeps & { inGroup: () => boolean },
   play: ReceiverPlay,
   remote: RemoteTarget,
   isStale: () => boolean,
@@ -342,6 +344,7 @@ export const playOnRemote = async (
   const receiver: RemoteTarget = {
     ...remote,
     id: session.device?.deviceId ?? remote.id,
+    name: session.device?.friendlyName ?? remote.name,
   };
   const settings = deps.store.get(effectiveSettingsAtom);
   const quality = liveTvBitrateRequest(
@@ -394,7 +397,7 @@ export const playOnRemote = async (
   const failed = async (message: string): Promise<SendResult> => {
     if (send === sends) {
       failureShown = true;
-      await showRemotePlayerFailure({ message, canPlayHere: true });
+      await showRemotePlayerFailure({ message, canPlayHere: !deps.inGroup() });
     }
     return { status: "notStarted", message };
   };
@@ -434,7 +437,12 @@ export const playOnRemote = async (
       });
       if (superseded()) return giveUp();
     }
-    const receiverName = receiverNameFor({ friendlyName: remote.name });
+    // The session's TV, with its id: a name the receiver cleans to nothing goes with the end of it, as the stop
+    // reporter and the music casts name the TV, and a press can hold an older render's target.
+    const receiverName = receiverNameFor({
+      friendlyName: receiver.name,
+      deviceId: receiver.id,
+    });
     const sent = toReceiverRequest({
       items: [play.item],
       startPositionTicks: play.positionTicks,
@@ -459,6 +467,10 @@ export const playOnRemote = async (
       audioStreamIndex: sent.audioStreamIndex,
       subtitleStreamIndex: sent.subtitleStreamIndex,
     };
+    // A music cast still waiting on the TV would stop this load when its wait runs out, and its PlayNow, still out,
+    // could land after it.
+    await takeReceiverTurn(session.id);
+    if (superseded()) return { status: "superseded" };
     const result = await loadOnReceiver(
       {
         serverAddress: deps.api.basePath,

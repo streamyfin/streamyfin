@@ -210,15 +210,20 @@ enum RemoteScreenModelTests {
 		check(model(next, sawPlayback: overRest).closes == .remoteStopped, "\(what): over a TV at rest")
 	}
 
-	// Known limit: a send of the item the TV holds already, stopped or ended, loads under that item's id, so the
-	// screen counts it seen; when that send fails, the TV goes back to what it held and the screen closes.
-	static func knownLimitAFailedResendOfTheItemTheTvHoldsCloses() {
-		let what = "knownLimitAFailedResendOfTheItemTheTvHoldsCloses"
+	// A send of the item the TV holds already, stopped or ended, loads under that item's id, so the screen counts it
+	// seen. When that send fails, the stop or the end the TV shows is from before it: the screen stays for the failure
+	// JS says, with Play here, as develop's notice said it.
+	static func aFailedResendOfTheItemTheTvHoldsKeepsThePlayer() {
+		let what = "aFailedResendOfTheItemTheTvHoldsKeepsThePlayer"
 		var stopped = tv(.stopped)
 		stopped.stopRequested = true
 		let ended = tv(.ended)
-		check(model(stopped, sawPlayback: seen("episode-1", stopped, tv(.loading), stopped)).closes == .remoteStopped, "\(what): stopped")
-		check(model(ended, sawPlayback: seen("episode-1", ended, tv(.loading), ended)).closes == .playbackEnded, "\(what): ended")
+		var stoppedAfter = stopped
+		stoppedAfter.afterFailedLoad = true
+		var endedAfter = ended
+		endedAfter.afterFailedLoad = true
+		check(model(stoppedAfter, sawPlayback: seen("episode-1", stopped, tv(.loading), stoppedAfter)).closes == nil, "\(what): stopped")
+		check(model(endedAfter, sawPlayback: seen("episode-1", ended, tv(.loading), endedAfter)).closes == nil, "\(what): ended")
 	}
 
 	static func aFinishedConnectionClosesThePlayer() {
@@ -332,7 +337,7 @@ enum RemoteScreenModelTests {
 		aFailedSendOverAnotherItemKeepsTheScreenForItsFailure()
 		aSendOverAnotherItemFollowsTheNewOne()
 		aStopWhileTheNewItemLoadsClosesThePlayer()
-		knownLimitAFailedResendOfTheItemTheTvHoldsCloses()
+		aFailedResendOfTheItemTheTvHoldsKeepsThePlayer()
 		theScreenSeesOnlyItsOwnItemPlay()
 		aFinishedConnectionClosesThePlayer()
 		aFailureShowsItsMessage()

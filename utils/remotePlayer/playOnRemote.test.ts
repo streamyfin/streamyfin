@@ -1,7 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import { createStore } from "jotai";
-import { CAST_CONNECTED_SESSION_WAIT_MS } from "@/constants/Cast";
+import {
+  CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_EARLIER_PLAY_WAIT_MS,
+  RECEIVER_LOAD_TIMEOUT_MS,
+} from "@/constants/Cast";
 import type { CastDevice, RemoteTarget } from "@/modules/mpv-player/src/cast";
 import type { RemoteLoadResult } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
@@ -21,6 +25,7 @@ import {
 import { stubReactNative } from "@/test-utils/reactNative";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { settingsAtom } from "@/utils/atoms/settings";
+import { castToJellyfinReceiver } from "@/utils/cast/jellyfinReceiver";
 import { extractImageColor } from "@/utils/imageColors";
 import {
   followOnRemote,
@@ -94,7 +99,14 @@ type Shown = { metadata: { itemId: string }; segments: unknown[] };
 
 let api = makeApi();
 let store = createStore();
-const deps = () => ({ api, userId: "user-1", store, t });
+let inGroup = false;
+const deps = () => ({
+  api,
+  userId: "user-1",
+  store,
+  t,
+  inGroup: () => inGroup,
+});
 const fresh = () => false;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -108,6 +120,7 @@ beforeEach(() => {
   // No segments unless a test gives some: they are read for every item shown.
   api.mock.onGet(SEGMENTS).reply(200, { Items: [] });
   store = createStore();
+  inGroup = false;
   stubReactNative({ OS: "android" });
   jest.mocked(extractImageColor).mockResolvedValue(null);
 });
@@ -131,6 +144,44 @@ test("the player opens before the load answers", async () => {
   });
   answer({ outcome: "loaded" });
   await expect(sent).resolves.toEqual({ status: "loaded" });
+});
+
+// The phone's music moved to the TV and its PlayNow is out when a film is played, before the receiver names the track:
+// the film takes the turn, so the music cast neither keeps waiting nor stops the film once its own wait runs out.
+test("a film played while the music's PlayNow is out takes the TV over from it", async () => {
+  jest.useFakeTimers();
+  try {
+    const music = {
+      sessionId: "session-1",
+      stop: jest.fn(async () => {}),
+      getMediaStatus: jest.fn(async () => null),
+      onMediaStatusUpdated: jest.fn(() => ({ remove: () => {} })),
+    };
+    let musicOutcome: unknown = "pending";
+    void castToJellyfinReceiver(
+      music as never,
+      { api, userId: "user-1" },
+      { items: [{ Id: "track-1", Type: "Audio", MediaType: "Audio" }] },
+      RECEIVER_LOAD_TIMEOUT_MS,
+    ).then((outcome) => {
+      musicOutcome = outcome;
+    });
+    await jest.advanceTimersByTimeAsync(0);
+
+    const sent = playOnRemote(deps(), play, livingRoom, fresh);
+    // Sent alongside the music's PlayNow, the film could load first and be replaced by the music.
+    await jest.advanceTimersByTimeAsync(RECEIVER_EARLIER_PLAY_WAIT_MS - 1);
+    expect(mockCast.loadCalls).toHaveLength(0);
+    expect(musicOutcome).toEqual({ status: "superseded" });
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(sent).resolves.toEqual({ status: "loaded" });
+
+    await jest.advanceTimersByTimeAsync(RECEIVER_LOAD_TIMEOUT_MS);
+    expect(music.stop).not.toHaveBeenCalled();
+  } finally {
+    emitCastSessionEvent(mockCast, "ended");
+    jest.useRealTimers();
+  }
 });
 
 const seriesOf = (count: number): BaseItemDto[] =>
@@ -253,6 +304,18 @@ test("a timed out load shows the failure with Play here", async () => {
   expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
 });
 
+// A SyncPlay member's phone plays what the group plays: Play here would stop the TV and play nothing, as develop knew.
+test("a load that fails in a SyncPlay group shows the failure without Play here", async () => {
+  inGroup = true;
+  mockCast.loadAnswer = { outcome: "timedOut" };
+
+  await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(mockPlayer.remoteFailures).toEqual([
+    { message: "player.remote_did_not_start", canPlayHere: false },
+  ]);
+});
+
 test("a refused send shows the failure", async () => {
   mockCast.loadAnswer = { outcome: "failed", error: "playback_failed" };
   await playOnRemote(deps(), play, livingRoom, fresh);
@@ -287,6 +350,35 @@ test("the envelope carries the bitrate cap of the remote quality setting", async
     userId: "user-1",
     receiverName: "Living Room TV",
     maxBitrate: 8_000_000,
+  });
+});
+
+// The receiver makes its Jellyfin device from the name it is given, keeping its ASCII letters and digits: the name is
+// the session's TV's, with the end of its id when nothing is left, as the stop reporter and the music casts name it.
+// The screen names the session's TV too.
+test.each([
+  [
+    "a name with no ASCII letter goes with the end of the TV's id",
+    { deviceId: "4f0c2b9d8e7a6b5c", friendlyName: "Гостиная" },
+    "Chromecast 8e7a6b5c",
+  ],
+  [
+    "the session's TV is named, not the one an older press held",
+    { deviceId: "bedroom-1", friendlyName: "Bedroom TV" },
+    "Bedroom TV",
+  ],
+])("%s", async (_, device, receiverName) => {
+  setCastSession(mockCast, "session-1", {
+    ...device,
+    modelName: "Chromecast",
+    videoOut: true,
+  });
+
+  await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(mockCast.loadCalls[0].server.receiverName).toBe(receiverName);
+  expect(mockPlayer.remotePresented[0]).toMatchObject({
+    targetName: device.friendlyName,
   });
 });
 

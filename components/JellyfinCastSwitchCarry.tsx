@@ -14,6 +14,7 @@ import {
   useCastMediaStatus,
 } from "@/modules/mpv-player/src/cast";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { receiverItemId } from "@/utils/cast/jellyfinReceiver";
 import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
 import {
@@ -60,6 +61,9 @@ export function JellyfinCastSwitchCarry() {
   // Read through a ref: a language change must not drop a carry on its way.
   const tRef = useRef(t);
   tRef.current = t;
+  const { enabled: inGroup } = useSyncPlay();
+  const inGroupRef = useRef(inGroup);
+  inGroupRef.current = inGroup;
   const deviceId = useCastDevice()?.deviceId;
   const deviceRef = useRef(deviceId);
   deviceRef.current = deviceId;
@@ -285,7 +289,13 @@ export function JellyfinCastSwitchCarry() {
         }
         // Alerts are for a press: a load the next TV does not start is said on the remote player, with Play here.
         const result = await playOnRemote(
-          { api, userId, store, t: tRef.current },
+          {
+            api,
+            userId,
+            store,
+            t: tRef.current,
+            inGroup: () => inGroupRef.current,
+          },
           {
             item,
             positionTicks,

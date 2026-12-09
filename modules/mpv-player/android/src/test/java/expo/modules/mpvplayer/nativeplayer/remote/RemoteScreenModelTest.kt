@@ -222,15 +222,18 @@ class RemoteScreenModelTest {
         assertEquals(RemoteClose.REMOTE_STOPPED, model(stopped, sawPlayback = overRest).closes)
     }
 
-    // Known limit: a send of the item the TV holds already, stopped or ended, loads under that item's id, so the
-    // screen counts it seen; when that send fails, the TV goes back to what it held and the screen closes.
+    // A send of the item the TV holds already, stopped or ended, loads under that item's id, so the screen counts it
+    // seen. When that send fails, the stop or the end the TV shows is from before it: the screen stays for the failure
+    // JS says, with Play here, as develop's notice said it.
     @Test
-    fun knownLimitAFailedResendOfTheItemTheTvHoldsCloses() {
+    fun aFailedResendOfTheItemTheTvHoldsKeepsThePlayer() {
         val stopped = tv(RemotePhase.STOPPED).copy(stopRequested = true)
         val ended = tv(RemotePhase.ENDED)
+        val stoppedAfter = stopped.copy(afterFailedLoad = true)
+        val endedAfter = ended.copy(afterFailedLoad = true)
 
-        assertEquals(RemoteClose.REMOTE_STOPPED, model(stopped, sawPlayback = seen("episode-1", stopped, tv(RemotePhase.LOADING), stopped)).closes)
-        assertEquals(RemoteClose.PLAYBACK_ENDED, model(ended, sawPlayback = seen("episode-1", ended, tv(RemotePhase.LOADING), ended)).closes)
+        assertNull(model(stoppedAfter, sawPlayback = seen("episode-1", stopped, tv(RemotePhase.LOADING), stoppedAfter)).closes)
+        assertNull(model(endedAfter, sawPlayback = seen("episode-1", ended, tv(RemotePhase.LOADING), endedAfter)).closes)
     }
 
     @Test

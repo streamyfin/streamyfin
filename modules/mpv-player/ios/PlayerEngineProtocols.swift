@@ -233,6 +233,9 @@ protocol RemoteEngine: TransportEngine, QueueEngine {
 	/// Idle on a Stop, from the TV's remote or a sender, not on an error: `phase` is `stopped`, or `none` once nothing
 	/// is left (iOS drops a foreign item's media).
 	var stopRequested: Bool { get }
+	/// What the TV shows is from before a load of ours that failed (refused, or never started): its stop or its end is
+	/// not that load's. Until the next load or the TV playing.
+	var afterFailedLoad: Bool { get }
 	/// True from a suspension of the session to its resume: what the engine holds may be stale.
 	var reconnecting: Bool { get }
 	/// The list the engine cast, and where in it the TV plays, -1 when nowhere in it.
@@ -280,4 +283,9 @@ func isRemoteEngine(_ engine: ChromeEngine?) -> Bool {
 func readTechnicalInfo(from engine: ChromeEngine?, completion: @escaping ([String: Any]) -> Void) {
 	guard let rendering = engine as? RenderingEngine else { return completion([:]) }
 	rendering.getTechnicalInfo(completion: completion)
+}
+
+extension RemoteEngine {
+	/// An engine with no receiver of its own to refuse a load (the fake TV) never shows what one left.
+	var afterFailedLoad: Bool { false }
 }

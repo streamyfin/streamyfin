@@ -118,7 +118,10 @@ export type HandOffResult = SendResult & { localKept?: true };
  * no Cast session for the TV, stops before the local player closes (`localKept`), as develop's send did.
  */
 export const handOffToRemote = async (
-  deps: RemotePlayDeps & { closeLocalPlayer: () => Promise<void> },
+  deps: RemotePlayDeps & {
+    inGroup: () => boolean;
+    closeLocalPlayer: () => Promise<void>;
+  },
   session: HandOffSession,
   positionSec: number,
   remote: RemoteTarget,

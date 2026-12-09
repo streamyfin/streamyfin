@@ -169,6 +169,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
     onReceiverMessage: [],
     onRemoteTargetChanged: [],
     onRemotePlaybackChanged: [],
+    onRemotePlaybackFailed: [],
     onOutputPickerAction: [],
     onRemotePlayerRequested: [],
   },

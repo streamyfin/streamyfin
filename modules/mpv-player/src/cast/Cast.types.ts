@@ -294,6 +294,12 @@ export const NO_REMOTE_PLAYBACK: RemotePlaybackState = Object.freeze({
   playMethod: null,
 }) as RemotePlaybackState;
 
+/** The TV failing while no remote player is up, with the state it failed in: the closed screen can no longer say it. */
+export interface RemotePlaybackFailure {
+  error: string;
+  state: RemotePlaybackState;
+}
+
 /** The envelope every receiver message carries, which native needs to play from the account's server. */
 export interface ReceiverServerRecord {
   serverAddress: string;
@@ -422,6 +428,7 @@ export type CastNativeEvents = {
   onRemoteTargetChanged: (payload: RemoteTargetState) => void;
   /** Carries the new state, sent on each change but the position; remotePlayback() reads the present. */
   onRemotePlaybackChanged: (payload: RemotePlaybackState) => void;
+  onRemotePlaybackFailed: (payload: RemotePlaybackFailure) => void;
   onOutputPickerAction: (payload: { action: OutputPickerAction }) => void;
   /** The Cast notification (Android) or the local player's Remote, the local player gone; kept natively too. */
   onRemotePlayerRequested: (payload: Record<string, never>) => void;

@@ -10,6 +10,7 @@ import {
 import useRouter from "@/hooks/useAppRouter";
 import {
   CastState,
+  dismissOutputPicker,
   PlayServicesState,
   playServicesState,
   showPlayServicesErrorDialog,
@@ -121,8 +122,13 @@ export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
         }
         if (outcome.status !== "loaded") return false;
 
-        // The route the music mini player opens.
-        if (openMusicPlayer) router.push("/(auth)/now-playing");
+        if (openMusicPlayer) {
+          // A queue moved from the output sheet: the sheet goes first, as it went for develop's expanded controls,
+          // or the music player opens under it.
+          await dismissOutputPicker();
+          // The route the music mini player opens.
+          router.push("/(auth)/now-playing");
+        }
         return true;
       } catch (error) {
         logAndCaptureError("Casting music queue failed", error);

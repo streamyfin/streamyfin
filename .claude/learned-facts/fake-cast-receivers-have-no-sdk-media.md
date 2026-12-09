@@ -1,36 +1,35 @@
-# The fake Cast receivers have a fake TV, but no media for the Cast SDK
+# The fake Cast receivers have a fake TV, but no session nor media for the Cast SDK
 
-**Date**: 2026-11-19
+**Date**: 2026-11-19, corrected 2026-12-09
 **Category**: testing
-**Key files**: `modules/mpv-player/android/src/main/java/expo/modules/mpvplayer/nativeplayer/remote/FakeRemoteEngine.kt`, `modules/mpv-player/ios/NativePlayer/Remote/FakeRemoteEngine.swift`, `modules/mpv-player/android/src/main/java/expo/modules/mpvplayer/cast/CastModule.kt`, `components/PlayButton.tsx`, `e2e/suites/cast/flows/remote-player-fake-receiver.yml`
+**Key files**: `modules/mpv-player/android/src/main/java/expo/modules/mpvplayer/nativeplayer/remote/FakeRemoteEngine.kt`, `modules/mpv-player/ios/NativePlayer/Remote/FakeRemoteEngine.swift`, `modules/mpv-player/android/src/main/java/expo/modules/mpvplayer/cast/CastModule.kt`, `utils/remotePlayer/playOnRemote.ts`
 
 ## Detail
 
 In a tier 1 build (`e2e/README.md`, "Fake Cast receivers") a connected fake receiver drives a
-`FakeRemoteEngine` in place of the Cast engine. Play opens the remote player on it and the fake TV
-plays, pauses and seeks, but only the `RemotePlayback` holder hears it: the Cast SDK has no session
-media, so its media status stays empty. Everything that reads that status is missing on the fake
-receivers:
+`FakeRemoteEngine` in place of the Cast engine. The fake TV plays, pauses and seeks, but only the
+`RemotePlayback` holder hears it: the Cast SDK has no session for a fake receiver
+(`getCurrentSession` reads the SDK's), so it has no media status either. Everything that reads them
+is missing on the fake receivers:
 
+- Play with the fake TV connected: `playOnRemote` waits for the Cast session of the TV
+  (`castSessionFor`, `CAST_CONNECTED_SESSION_WAIT_MS`) and, with none, opens nothing and says
+  "The connection failed". So no flow plays on a fake TV;
 - the output sheet's Remote row and its Stop playback (`receiverPlaying`, `CastModule.kt`): the sheet
-  offers Disconnect only, even while the fake TV plays;
-- Play on the item the TV plays (`receiverPlaysItem`, `PlayButton.tsx`), which opens the remote player
-  on it like Remote: on a fake it loads the item again, from the position the server saved;
+  offers Disconnect only;
 - the SDK's media notification, which asks for the remote player through `RemotePlayerRequests`.
 
-So no gesture opens the remote player again on a fake TV once it is closed: that path is proven on a
-real receiver. `openRemotePlayer` itself reads the holder and works on the fake TV.
+`openRemotePlayer` itself reads the holder and works on the fake TV, which the unit tests prove
+(`openRemotePlayer.test.ts`, `FakeRemoteEngineTest` and `tests/native/FakeRemoteEngineTests.swift`),
+with the fake TV's own clock: each item lasts `FAKE_REMOTE_ITEM_SEC` (120 s) from the position the
+load asks for, and the load fails only for an item whose id is exactly `fake-fail`
+(`FAKE_REMOTE_FAIL_ID`).
 
-The fake TV also has its own clock: each item lasts `FAKE_REMOTE_ITEM_SEC` (120 s) and starts at the
-position the load asks for, which is the position the server saved. An item the account resumes past
-2 minutes is past its end at the first tick: the list ends, the screen closes as at the end of
-playback, a second after it opened. A tier 1 flow plays an item its account has never started.
-
-The load fails only for an item whose id is exactly `fake-fail` (`FAKE_REMOTE_FAIL_ID`), which no
-server item has: the failure and Play here are proven by the native tests, not by a flow.
+What the fake receivers still prove in a flow is the target: discovery, connection, the sheet's
+connected panel and Disconnect (`e2e/suites/cast/flows/output-sheet-fake-receivers.yml`).
 
 ## Symptom pattern
 
-On a tier 1 build, Play shows the remote player for a second and the item page comes back, with no
-error in the logs (an item resumed past 2 minutes). Or a flow waits for "Remote" in the output sheet
-while the fake TV plays, and the sheet shows only Disconnect.
+On a tier 1 build, Play with "Bench TV" connected waits up to two seconds and shows "The connection
+failed", with nothing opened. Or a flow waits for "Remote" in the output sheet while a fake TV is
+connected, and the sheet shows only Disconnect.

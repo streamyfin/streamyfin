@@ -27,6 +27,8 @@ struct RemotePlaybackSnapshot: Equatable {
   var playMethod: String? = nil
   /// Idle on a Stop (TV remote or a sender), not on an error, which `stopped` also covers. Native only.
   var stopRequested = false
+  /// What the TV shows is from before a load of ours that failed: its stop or its end is not that load's. Native only.
+  var afterFailedLoad = false
 
   func toDictionary() -> [String: Any?] {
     [

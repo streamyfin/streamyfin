@@ -65,6 +65,7 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   consumePendingRemotePlayerRequest(): number | null;
   /** The output sheet: true once on screen, false on a TV or a Mac, which have none. */
   presentOutputPicker(options: OutputPickerOptions): Promise<boolean>;
+  /** Closes the output sheet at once, for a player about to open over it. */
   dismissOutputPicker(): Promise<void>;
   addChannel(
     namespace: string,

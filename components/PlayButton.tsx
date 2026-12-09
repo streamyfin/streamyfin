@@ -90,6 +90,9 @@ export const PlayButton: React.FC<Props> = ({
   const lightHapticFeedback = useHaptic("light");
   const playMedia = usePlayMedia();
   const { enabled: inSyncPlayGroup } = useSyncPlay();
+  // Read when a failure comes back, which can be after a group was joined.
+  const inGroupRef = useRef(inSyncPlayGroup);
+  inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
   const router = useRouter();
   // One remote opening at a time: a second press while it opens would be refused natively and reported.
@@ -148,7 +151,13 @@ export const PlayButton: React.FC<Props> = ({
             now?.ServerId !== user.ServerId
           );
         };
-        const deps = { api, userId: user.Id, store, t };
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          inGroup: () => inGroupRef.current,
+        };
         const play = {
           // The item page loads its item without media sources; the remote menus read the one chosen here.
           item:

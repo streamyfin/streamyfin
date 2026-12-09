@@ -88,6 +88,7 @@ test("handing the local player off opens the remote player where it was", async 
       api: makeApi(),
       userId: "user-1",
       store: createStore(),
+      inGroup: () => false,
       t,
       closeLocalPlayer: async () => {
         shownWhenClosed = mockPlayer.remotePresented.length;
@@ -121,6 +122,7 @@ describe("a hand-off that cannot go", () => {
         api: makeApi(),
         userId: "user-1",
         store: createStore(),
+        inGroup: () => false,
         t,
         closeLocalPlayer,
       },

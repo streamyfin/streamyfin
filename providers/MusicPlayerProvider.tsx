@@ -1745,7 +1745,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       };
       // With its play choice: a Play chosen since (a film) wins over the queue, as over a film carried.
       markSwitchCarried(carry.currentTrack.Id, currentPlayChoice());
-      // No press asked for the receiver's controls: the user stays on the sheet or the player.
+      // No press asked for the music player: the user stays on the sheet or the player.
       void castOnReceiver(carry.queue, carry.queueIndex, {
         startSeconds: carry.progress,
         openMusicPlayer: false,
@@ -2992,7 +2992,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     }
     if (!remoteQueue || remoteIndex === undefined) return;
     retriedStartId.current = failedStartId;
-    // No press behind it: the controls stay as the user left them.
+    // No press behind it: nothing opens over what the user looks at.
     void castOnReceiver(remoteQueue, remoteIndex, {
       openMusicPlayer: false,
     });
