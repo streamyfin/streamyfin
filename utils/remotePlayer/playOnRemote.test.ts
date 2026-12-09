@@ -338,6 +338,49 @@ test("a stale send presents nothing", async () => {
   expect(mockCast.loadCalls).toEqual([]);
 });
 
+// Review M10: a play chosen meanwhile that sends nothing to the TV (a Play from another client, a Next whose item could
+// not be read) overtook the send after its screen opened. The screen showed an item the TV never got, with no error
+// and no Play here; it goes with the play.
+test("a send overtaken after its screen opened closes it and holds nothing", async () => {
+  const { resolveMaxStreamingBitrate } = jest.requireMock(
+    "@/utils/jellyfin/maxStreamingBitrate",
+  );
+  let stale = false;
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    stale = true;
+    return 30_000_000;
+  });
+
+  const result = await playOnRemote(deps(), play, livingRoom, () => stale);
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(mockPlayer.dismissals).toBe(1);
+  expect(store.get(remotePlayAtom)).toBeNull();
+  expect(mockCast.loadCalls).toEqual([]);
+});
+
+// A newer send owns the screen: the one it overtook leaves it alone.
+test("a send overtaken by a newer send leaves the screen to it", async () => {
+  const { resolveMaxStreamingBitrate } = jest.requireMock(
+    "@/utils/jellyfin/maxStreamingBitrate",
+  );
+  let newer: Promise<unknown> = Promise.resolve();
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    mockPlayer.remoteUpdateAnswer = true;
+    newer = playOnRemote(deps(), seriesPlay, livingRoom, fresh);
+    await flush();
+    return 30_000_000;
+  });
+
+  const result = await playOnRemote(deps(), play, livingRoom, fresh);
+  await newer;
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.dismissals).toBe(0);
+  expect(store.get(remotePlayAtom)?.play.item.Id).toBe("s1e1");
+});
+
 // A switch to another TV records no play choice: only the session read at the press may get the send.
 test("a TV switched while Auto measures gets nothing", async () => {
   const { resolveMaxStreamingBitrate } = jest.requireMock(

@@ -22,6 +22,7 @@ import type {
   RemoteLoadResult,
   RemotePlaybackState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
+import { dismissNativePlayer } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import {
   presentRemotePlayer,
   showRemotePlayerFailure,
@@ -407,9 +408,18 @@ export const playOnRemote = async (
     // A press made meanwhile owns the screen now, or another TV took the session: this one sends nothing.
     const superseded = () =>
       isStale() || send !== sends || currentCastSession()?.id !== session.id;
-    if (superseded()) return { status: "superseded" };
+    // Overtaken by what does not take the screen (a play chosen that sends nothing to the TV, another TV): the screen
+    // this send holds shows an item the TV never got, so it goes with the play. A newer send keeps it.
+    const giveUp = async (): Promise<SendResult> => {
+      if (send === sends) {
+        forgetRemotePlay(deps.store);
+        await dismissNativePlayer();
+      }
+      return { status: "superseded" };
+    };
+    if (superseded()) return giveUp();
     const listed = await listing;
-    if (superseded()) return { status: "superseded" };
+    if (superseded()) return giveUp();
     if (listed) {
       const nextUp = listed.episodes.find(
         ({ id }) => id === listed.queue.nextUpId,
@@ -422,7 +432,7 @@ export const playOnRemote = async (
         ),
         nextEpisode: remoteNextUp(deps.api, nextUp),
       });
-      if (superseded()) return { status: "superseded" };
+      if (superseded()) return giveUp();
     }
     const receiverName = receiverNameFor({ friendlyName: remote.name });
     const sent = toReceiverRequest({
