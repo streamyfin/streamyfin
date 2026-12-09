@@ -151,6 +151,25 @@ describe("a hand-off that cannot go", () => {
     expect(mockPlayer.remotePresented).toEqual([]);
   });
 
+  // Android throws on the read once the module lost its React context: develop's send said it as a failed load.
+  test("with a session read that throws keeps the local player and says why", async () => {
+    const castModule = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    ) as { CastNative: { getCurrentSession: jest.Mock } };
+    castModule.CastNative.getCurrentSession.mockImplementationOnce(() => {
+      throw new Error("no React context");
+    });
+    const { result, closeLocalPlayer } = handOffWith(() => false);
+
+    await expect(result).resolves.toEqual({
+      status: "failed",
+      message: "cast.output.failed",
+      localKept: true,
+    });
+    expect(closeLocalPlayer).not.toHaveBeenCalled();
+    expect(mockPlayer.remotePresented).toEqual([]);
+  });
+
   test("stale before it starts keeps the local player", async () => {
     setCastSession(mockCast, "session-1");
     const { result, closeLocalPlayer } = handOffWith(() => true);

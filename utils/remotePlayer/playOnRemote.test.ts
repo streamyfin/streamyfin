@@ -489,6 +489,22 @@ describe("a TV that just connected", () => {
     expect(mockCast.loadCalls).toHaveLength(1);
   });
 
+  // Android throws on the read once the module lost its React context: develop's send said it as a failed load.
+  test("says why when the session read throws, with nothing opened", async () => {
+    const castModule = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    ) as { CastNative: { getCurrentSession: jest.Mock } };
+    castModule.CastNative.getCurrentSession.mockImplementationOnce(() => {
+      throw new Error("no React context");
+    });
+
+    await expect(
+      playOnRemote(deps(), play, livingRoom, fresh),
+    ).resolves.toEqual({ status: "failed", message: "cast.output.failed" });
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(mockCast.loadCalls).toEqual([]);
+  });
+
   // Nothing opened: the caller says it, as for a screen refused.
   test("says why when its session never comes", async () => {
     jest.useFakeTimers();

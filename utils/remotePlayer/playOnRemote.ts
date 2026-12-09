@@ -285,11 +285,20 @@ const sessionOnceStarted = async (
   return onRemote() && sameTv ? session : null;
 };
 
-/** The Cast session to play on `remote`: the current one, or the one a TV that just connected is starting. */
+/**
+ * The Cast session to play on `remote`: the current one, or the one a TV that just connected is starting. None when
+ * the read throws (Android, once the module lost its React context), which the callers say as develop's send did.
+ */
 export const castSessionFor = async (
   remote: RemoteTarget,
-): Promise<CastSessionInfo | null> =>
-  currentCastSession() ?? (await sessionOnceStarted(remote));
+): Promise<CastSessionInfo | null> => {
+  try {
+    return currentCastSession() ?? (await sessionOnceStarted(remote));
+  } catch (error) {
+    logAndCaptureError("The Cast session could not be read", error);
+    return null;
+  }
+};
 
 /**
  * Plays on the TV through the remote player: the screen opens at once on the neutral (or takes the new play in place
@@ -306,7 +315,7 @@ export const playOnRemote = async (
   if (isStale()) return { status: "superseded" };
   const send = ++sends;
   // The screen opens for this session's TV: a switch to another one by the time the load leaves sends nothing.
-  const session = currentCastSession() ?? (await sessionOnceStarted(remote));
+  const session = await castSessionFor(remote);
   if (isStale() || send !== sends) return { status: "superseded" };
   // No session for the TV the press named: nothing opened, the caller says it.
   if (!session) {
