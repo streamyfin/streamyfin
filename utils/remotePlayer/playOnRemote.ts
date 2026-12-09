@@ -308,7 +308,8 @@ export const castSessionFor = async (
  * does not start is said on the screen, with Play here; only a screen that could not open is the caller's to say.
  */
 export const playOnRemote = async (
-  deps: RemotePlayDeps,
+  // A SyncPlay member's phone plays what the group plays: its failures offer no Play here.
+  deps: RemotePlayDeps & { inGroup: () => boolean },
   play: ReceiverPlay,
   remote: RemoteTarget,
   isStale: () => boolean,
@@ -379,7 +380,7 @@ export const playOnRemote = async (
   const failed = async (message: string): Promise<SendResult> => {
     if (send === sends) {
       failureShown = true;
-      await showRemotePlayerFailure({ message, canPlayHere: true });
+      await showRemotePlayerFailure({ message, canPlayHere: !deps.inGroup() });
     }
     return { status: "notStarted", message };
   };

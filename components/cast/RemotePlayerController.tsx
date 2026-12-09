@@ -258,7 +258,13 @@ export function RemotePlayerController() {
         store.get(effectiveSettingsAtom),
       );
       const result = await playOnRemote(
-        { api, userId, store, t: latest.current.t },
+        {
+          api,
+          userId,
+          store,
+          t: latest.current.t,
+          inGroup: () => latest.current.inGroup,
+        },
         {
           item,
           positionTicks: 0,
@@ -453,8 +459,10 @@ export function RemotePlayerController() {
       addRemotePlayerListener("onError", ({ error }) => {
         void showRemotePlayerFailure({
           message: remoteErrorMessage(latest.current.t, error),
-          // Play here needs the play the screen shows, which a screen opened elsewhere has none of.
-          canPlayHere: store.get(remotePlayAtom) !== null,
+          // Play here needs the play the screen shows, which a screen opened elsewhere has none of, and a SyncPlay
+          // member's phone plays what the group plays.
+          canPlayHere:
+            store.get(remotePlayAtom) !== null && !latest.current.inGroup,
         });
       }),
       addRemotePlayerListener("onDismiss", () => {

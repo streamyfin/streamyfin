@@ -2869,6 +2869,7 @@ const NativePlayerProviderInner: React.FC<{
               userId,
               store,
               t,
+              inGroup: () => syncRef.current.enabled,
               closeLocalPlayer: async () => {
                 closing = true;
                 // A dismissal that fails still hands off: native refuses the remote screen over a player still up,

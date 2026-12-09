@@ -274,6 +274,24 @@ test("an error after the load shows the failure", async () => {
   ]);
 });
 
+// A SyncPlay member's phone plays what the group plays: Play here would stop the TV and play nothing, as develop knew.
+test("an error after the load in a SyncPlay group shows the failure without Play here", async () => {
+  mockInGroup = true;
+  store.set(remotePlayAtom, { play, loaded: true });
+  await render(<RemotePlayerController />);
+
+  await act(async () => {
+    emitNativePlayerEvent(mockPlayer, "onError", {
+      error: "The receiver stopped on a playback error",
+      remote: true,
+    });
+  });
+
+  expect(mockPlayer.remoteFailures).toEqual([
+    { message: "player.chromecast_playback_failed", canPlayHere: false },
+  ]);
+});
+
 test("closing the player sends nothing to the TV", async () => {
   store.set(remotePlayAtom, { play, loaded: true });
   store.set(remoteForeignAtom, { itemId: null, title: "Clip", imageUrl: null });

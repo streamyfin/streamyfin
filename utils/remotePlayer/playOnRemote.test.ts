@@ -99,7 +99,14 @@ type Shown = { metadata: { itemId: string }; segments: unknown[] };
 
 let api = makeApi();
 let store = createStore();
-const deps = () => ({ api, userId: "user-1", store, t });
+let inGroup = false;
+const deps = () => ({
+  api,
+  userId: "user-1",
+  store,
+  t,
+  inGroup: () => inGroup,
+});
 const fresh = () => false;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -113,6 +120,7 @@ beforeEach(() => {
   // No segments unless a test gives some: they are read for every item shown.
   api.mock.onGet(SEGMENTS).reply(200, { Items: [] });
   store = createStore();
+  inGroup = false;
   stubReactNative({ OS: "android" });
   jest.mocked(extractImageColor).mockResolvedValue(null);
 });
@@ -292,6 +300,18 @@ test("a timed out load shows the failure with Play here", async () => {
     { message: "player.chromecast_did_not_start", canPlayHere: true },
   ]);
   expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
+});
+
+// A SyncPlay member's phone plays what the group plays: Play here would stop the TV and play nothing, as develop knew.
+test("a load that fails in a SyncPlay group shows the failure without Play here", async () => {
+  inGroup = true;
+  mockCast.loadAnswer = { outcome: "timedOut" };
+
+  await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(mockPlayer.remoteFailures).toEqual([
+    { message: "player.chromecast_did_not_start", canPlayHere: false },
+  ]);
 });
 
 test("a refused send shows the failure", async () => {
