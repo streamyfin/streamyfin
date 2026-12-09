@@ -208,6 +208,8 @@ final class CastEngine: RemoteEngine {
 
   // After IDLE + FINISHED the receiver fetches the next item before it buffers: the end waits.
   private var cancelEndWait: (() -> Void)?
+  // A stop held while our item buffered, said when this fires: media back first cancels it.
+  private var stopConfirm: (() -> Void)?
 
   // The play session the end waits after, kept past a status without media: the next item is this
   // engine's when that one was.
@@ -345,6 +347,7 @@ final class CastEngine: RemoteEngine {
     replays = []
     loads = [:]
     lateRest = nil
+    cancelStopConfirm()
     suspended = false
     media?.listener = nil
     media = nil
@@ -1124,7 +1127,11 @@ final class CastEngine: RemoteEngine {
       let finished = port.status?.playerState == State.idle && port.status?.idleReason == Reason.finished
       if finished, !(playerState == State.idle && idleReason == Reason.finished) { endWait(true) }
       let wasError = playerState == State.idle && idleReason == Reason.error
-      if keepsStopped(port.status) { return holdStopped() }
+      if keepsStopped(port.status) {
+        // A stop held already stays said; one held while it waits goes on waiting.
+        let sure = port.status?.idleReason == Reason.cancelled || (keptStopped && stopConfirm == nil)
+        return holdStopped(sure: sure)
+      }
       if hasMedia { log("media dropped on \(port.status.map { "\($0.playerState) \($0.idleReason)" } ?? "no status")") }
       clearMedia(port.status?.playerState ?? State.idle)
       idleReason = port.status?.idleReason
@@ -1136,6 +1143,8 @@ final class CastEngine: RemoteEngine {
       notifyState()
       return
     }
+    // Media back: a stop held while our item buffered was a stream starting again.
+    cancelStopConfirm()
     let data = status.customData.map(ReceiverProtocol.parseCustomData)
     // The receiver moved to another item (a skip, the queue going on, another sender): a reload of the
     // old one never settles on its statuses, and held the position for thirty seconds.
@@ -1298,6 +1307,7 @@ final class CastEngine: RemoteEngine {
   }
 
   private func clearMedia(_ state: String) {
+    cancelStopConfirm()
     hasMedia = false
     ours = nil
     title = nil
@@ -1331,16 +1341,37 @@ final class CastEngine: RemoteEngine {
     return status.idleReason == Reason.cancelled || (held && status.idleReason == Reason.none)
   }
 
-  private func holdStopped() {
+  /// `sure`: the receiver said it stopped. Otherwise the media went while our item buffered, which a stream the
+  /// receiver starts again does too: the item shows loading, and the stop is said once nothing brings media back.
+  private func holdStopped(sure: Bool) {
     if !keptStopped { log("stopped without media, item kept") }
     hasMedia = false
     playerState = State.idle
-    idleReason = Reason.cancelled
     stopTicking()
     setPause(true)
-    setLoading(awaitingReceiver())
+    if sure {
+      cancelStopConfirm()
+      idleReason = Reason.cancelled
+      setLoading(awaitingReceiver())
+    } else if stopConfirm == nil {
+      idleReason = Reason.interrupted
+      setLoading(true)
+      stopConfirm = deliver(CastEngineConstants.stopConfirmMs) { [weak self] in
+        guard let self, self.stopConfirm != nil, self.keptStopped else { return }
+        self.stopConfirm = nil
+        self.idleReason = Reason.cancelled
+        self.setLoading(self.awaitingReceiver())
+        self.publishState()
+        self.notifyState()
+      }
+    }
     publishState()
     notifyState()
+  }
+
+  private func cancelStopConfirm() {
+    stopConfirm?()
+    stopConfirm = nil
   }
 
   private func reportState(_ state: String, reason: String, data: ReceiverCustomData?) {

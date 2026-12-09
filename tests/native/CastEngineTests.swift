@@ -3063,19 +3063,39 @@ enum CastEngineTests {
     }
 
     // iOS only: stopped from the TV while our item buffers, the SDK drops the media with no reason, or the status
-    // itself (the bench, 25/11): a stop all the same, the item stays and Play casts it again.
+    // itself (the bench, 25/11): a stop all the same once nothing with media follows, the item stays and Play casts it
+    // again.
     for drop in [snapshot(playerState: "idle", customData: nil, hasMedia: false), nil] as [CastMediaSnapshot?] {
       let bench = Bench()
       let engine = bench.playing()
       bench.media.report(snapshot(playerState: "buffering", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0)
       if let drop { bench.media.report(drop, position: 0) } else { bench.media.reportNoStatus() }
-      let stopped = engine.phase == .stopped && engine.stopRequested && engine.currentItemId == "item-2"
+      let held = engine.phase == .loading && !engine.stopRequested && engine.currentItemId == "item-2"
+      bench.clock.advance(CastEngineConstants.stopConfirmMs)
+      let stopped = held && engine.phase == .stopped && engine.stopRequested && engine.currentItemId == "item-2"
       engine.play()
       let options = bench.sentMessages().first?["options"] as? [String: Any] ?? [:]
       let ids = (options["items"] as? [[String: Any]] ?? []).map { $0["Id"] as? String }
       check(
         "aStopWhileOurItemBuffersStaysStoppedAndPlayCastsItAgain \(drop == nil ? "no status" : "idle")",
         stopped && ids == ["item-2"] && bench.logs.filter { $0 == "stopped without media, item kept" }.count == 1
+      )
+    }
+
+    // The same drop while our item buffers can be a stream the receiver starts again (a transcode restarting), the
+    // item playing on: no stop is said, and the remote player does not close.
+    for drop in [snapshot(playerState: "idle", customData: nil, hasMedia: false), nil] as [CastMediaSnapshot?] {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "buffering", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0)
+      if let drop { bench.media.report(drop, position: 0) } else { bench.media.reportNoStatus() }
+      // The remote player closes on a stop said: none until the wait is over.
+      let held = engine.phase == .loading && !engine.stopRequested
+      bench.media.report(snapshot(customData: ours(["itemId": "item-2", "playSessionId": "ps-3"])), position: 0)
+      bench.clock.advance(CastEngineConstants.stopConfirmMs)
+      check(
+        "aDropWhileOurItemBuffersThenPlaysOnIsNoStop \(drop == nil ? "no status" : "idle")",
+        held && engine.phase == .playing && !engine.stopRequested && engine.currentItemId == "item-2"
       )
     }
 
