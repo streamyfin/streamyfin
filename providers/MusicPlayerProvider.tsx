@@ -1030,11 +1030,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
   // A track the native player moved on to by itself, or a skip in the app moved to, reported at once: the server shows
   // the one before until the next report, a heartbeat 10 s in. iOS reported it by the pause its reload read as, until
-  // that pause went.
-  const nativeTrackChangeRef = useRef(false);
+  // that pause went. Counted, not read from the track's id: a skip to the next copy of a track, or to a lone track
+  // repeating, keeps the id, and its stop left the server with nothing listed until that heartbeat.
+  const [trackChanges, setTrackChanges] = useState(0);
   useEffect(() => {
-    if (!nativeTrackChangeRef.current) return;
-    nativeTrackChangeRef.current = false;
+    if (trackChanges === 0) return;
     // After the server answered the skip's stop: that stop clears whatever the session plays, the new track too. And
     // after the report on its way, a Play's of the track left: sent together, the server kept that one listed until
     // the next heartbeat (Android emulator, 08/12).
@@ -1050,7 +1050,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         sendPlaybackProgressRef.current();
       },
     );
-  }, [state.currentTrack?.Id]);
+  }, [trackChanges]);
 
   // A pause or a play is reported at once, wherever it came from (the lock screen pauses the native player itself):
   // the heartbeat counts seconds of playback, and a paused track plays none, so the server showed it playing (n° 14).
@@ -2324,7 +2324,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         );
       }
       await TrackPlayer.skipToNext();
-      nativeTrackChangeRef.current = true;
+      setTrackChanges((count) => count + 1);
       setState((prev) => withCurrentTrack(prev, nativeQueue, currentIndex + 1));
     } else if (state.repeatMode === "all" && queueLength > 0) {
       // Wrapping needs a native track to wrap to. A queue restored after a
@@ -2341,7 +2341,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         );
       }
       await TrackPlayer.skip(0);
-      nativeTrackChangeRef.current = true;
+      setTrackChanges((count) => count + 1);
       setState((prev) => withCurrentTrack(prev, nativeQueue, 0));
     }
   }, [
@@ -2388,7 +2388,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         );
       }
       await TrackPlayer.skipToPrevious();
-      nativeTrackChangeRef.current = true;
+      setTrackChanges((count) => count + 1);
       setState((prev) => withCurrentTrack(prev, nativeQueue, currentIndex - 1));
     } else if (state.repeatMode === "all") {
       // Wrap to the last track the native queue holds, not the last one on
@@ -2408,7 +2408,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         );
       }
       await TrackPlayer.skip(lastIndex);
-      nativeTrackChangeRef.current = true;
+      setTrackChanges((count) => count + 1);
       setState((prev) => withCurrentTrack(prev, nativeQueue, lastIndex));
     }
   }, [
@@ -2927,7 +2927,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         );
       }
 
-      nativeTrackChangeRef.current = true;
+      setTrackChanges((count) => count + 1);
       setState((prev) => {
         const mediaInfo = prev.trackMediaInfoMap[targetId];
         return {
@@ -3020,7 +3020,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const trackIndex = state.queue.findIndex((t) => t.Id === activeTrack.id);
     if (trackIndex >= 0) {
       if (activeTrack.id !== state.currentTrack?.Id) {
-        nativeTrackChangeRef.current = true;
+        setTrackChanges((count) => count + 1);
       }
       setState((prev) => ({
         ...prev,

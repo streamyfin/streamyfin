@@ -4206,13 +4206,38 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
       itemId: "t1",
       downloaded: true,
     },
+    // A skip to the same track again changes no id: a lone track repeating, or the next copy of it in the queue.
+    {
+      skip: next,
+      name: "Next on a lone downloaded track, repeating,",
+      queue: [ALBUM[0]],
+      start: 0,
+      itemId: "t0",
+      downloaded: true,
+    },
+    {
+      skip: previous,
+      name: "Previous on a lone downloaded track, repeating,",
+      queue: [ALBUM[0]],
+      start: 0,
+      itemId: "t0",
+      downloaded: true,
+    },
+    {
+      skip: next,
+      name: "Next on a downloaded track followed by a copy of it",
+      queue: [ALBUM[0], ALBUM[0], ALBUM[1]],
+      start: 0,
+      itemId: "t0",
+      downloaded: true,
+    },
   ])(
     "the track $name moves to is reported at once",
-    async ({ skip, start, itemId, downloaded }) => {
+    async ({ skip, queue, start, itemId, downloaded }) => {
       storage.set("music_player_repeat_mode", "all");
       if (downloaded) mockLocalPaths.set("t0", "file:///music/t0.flac");
       await mount();
-      await run((p) => p.playQueue(ALBUM, start));
+      await run((p) => p.playQueue(queue ?? ALBUM, start));
       const before = reports(PROGRESS_URL).length;
 
       await run(skip);
