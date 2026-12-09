@@ -431,6 +431,73 @@ describe("moving between episodes from the remote player", () => {
     });
   });
 
+  // The tracks the TV plays go on to the episode the phone sends, as the local player carries them to its next one:
+  // fresher than the series memory, which they beat.
+  test("each send made by the phone carries the tracks the TV plays", async () => {
+    store.set(settingsAtom, {
+      rememberAudioSelections: true,
+      rememberSubtitleSelections: true,
+    } as never);
+    rememberSeriesTrack("series-1", { audioLang: "fra", subtitleLang: "off" });
+    const withSubtitles = (id: string) => {
+      const item = fullItem(id);
+      const [source] = item.MediaSources;
+      return {
+        ...item,
+        MediaSources: [
+          {
+            ...source,
+            MediaStreams: [
+              ...source.MediaStreams,
+              { Type: "Subtitle", Index: 3, Language: "fra", Codec: "subrip" },
+              { Type: "Subtitle", Index: 4, Language: "eng", Codec: "subrip" },
+            ],
+          },
+        ],
+      } as BaseItemDto;
+    };
+    const api = store.get(apiAtom) as unknown as ReturnType<typeof makeApi>;
+    api.mock.resetHandlers();
+    api.mock.onGet(/\/Shows\/series-1\/Episodes/).reply(200, { Items: series });
+    api.mock
+      .onGet(/\/Items\/(s1e\d)/)
+      .reply((config) => [
+        200,
+        withSubtitles(/\/Items\/(s1e\d)/.exec(config.url ?? "")?.[1] ?? ""),
+      ]);
+    store.set(remotePlayAtom, {
+      play: {
+        item: withSubtitles("s1e2"),
+        positionTicks: 0,
+        mediaSourceId: "source-s1e2",
+        audioIndex: 1,
+        subtitleIndex: 4,
+      },
+      loaded: true,
+    });
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      audioIndex: 1,
+      subtitleIndex: 4,
+    };
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 300,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    expect(mockCast.loadCalls[0].request).toMatchObject({
+      mediaSourceId: "source-s1e3",
+      audioStreamIndex: 1,
+      subtitleStreamIndex: 4,
+    });
+  });
+
   // The phone sent the first three episodes; the fourth comes after them.
   const sentList = {
     play: { item: series[0], positionTicks: 0 },

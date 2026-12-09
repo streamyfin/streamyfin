@@ -36,6 +36,7 @@ import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
 import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
 import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import { mediaSourceOf } from "@/utils/remotePlayer/buildRemotePlayerConfig";
 import {
   followForeignMedia,
   followRemoteItem,
@@ -247,7 +248,8 @@ export function RemotePlayerController() {
         () => latest.current.inGroup || store.get(userAtom)?.Id !== user?.Id,
       );
     };
-    // An episode from its start, its tracks from the play settings (the language remembered for the series).
+    // An episode from its start, with the tracks the TV plays carried as the local player carries them to its next
+    // one, else the play settings' (the language remembered for the series).
     const sendEpisode = async (itemId: string, remote: RemoteTarget) => {
       const api = store.get(apiAtom);
       const userId = store.get(userAtom)?.Id;
@@ -257,9 +259,21 @@ export function RemotePlayerController() {
         itemId,
         userId,
       });
+      // Read once the item is here: the TV's tracks as they are now.
+      const held = store.get(remotePlayAtom)?.play;
+      const heldSource = held ? mediaSourceOf(held) : null;
       const { mediaSource, audioIndex, subtitleIndex } = getDefaultPlaySettings(
         item,
         store.get(effectiveSettingsAtom),
+        held && heldSource
+          ? {
+              indexes: {
+                audioIndex: held.audioIndex,
+                subtitleIndex: held.subtitleIndex,
+              },
+              source: heldSource,
+            }
+          : undefined,
       );
       const result = await playOnRemote(
         { api, userId, store, t: latest.current.t },
