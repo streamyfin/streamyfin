@@ -322,6 +322,10 @@ final class MPVLayerRenderer {
             self?.logAudioRoute("route change, reason=\(reason)")
         }
 
+        // https certificates are checked from the start; each load then names
+        // the CAs iOS trusts for its server.
+        MpvTlsOptions.apply(caFile: nil, { mpv_set_option_string(handle, $0, $1) }) { Logger.shared.log($0, type: "Warn") }
+
         // Pass the AVSampleBufferDisplayLayer to mpv via --wid
         // The vo_avfoundation driver expects this. It does not retain the
         // layer; stop() keeps it alive until the handle is destroyed.
@@ -744,6 +748,12 @@ final class MPVLayerRenderer {
                 }
             } else {
                 self.disableSubtitles()
+            }
+            // The CAs iOS trusts for this server, before mpv connects. The first
+            // load from a server holds this queue for one TLS handshake.
+            let caFile = MpvTrustAnchors.shared.caFile(for: url)
+            MpvTlsOptions.apply(caFile: caFile, { mpv_set_property_string(handle, $0, $1) }) {
+                Logger.shared.log($0, type: "Warn")
             }
             let target = url.isFileURL ? url.path : url.absoluteString
             self.pendingLoads.append((loadGeneration, nil))
