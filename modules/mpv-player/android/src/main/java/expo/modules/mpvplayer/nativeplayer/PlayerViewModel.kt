@@ -440,6 +440,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     private var subtitleMarginY: Int? = null
     private var subtitleVideoWidth = 0
     private var subtitleVideoHeight = 0
+    /** The size the decoder reported for the stream that plays, 0 until it does. */
+    private var decoderVideoWidth = 0
+    private var decoderVideoHeight = 0
     /** The video's size: the media source's until the decoder reports it, 0 when neither knows. */
     val videoWidth: Int get() = subtitleVideoWidth
     val videoHeight: Int get() = subtitleVideoHeight
@@ -521,10 +524,20 @@ class PlayerViewModel : PlayerEngine.Delegate {
         subtitlesAtTop = config.subtitleStyle?.alignY == "top"
         subtitleMarginY = config.subtitleStyle?.marginY
         // The engine skips a load of the stream it plays (an audio or subtitle change), so the
-        // decoder reports no size again: keep the one it gave for that stream.
+        // decoder reports no size again: keep the one it gave for that stream. It wins over the
+        // media source's, the stored size, which an anamorphic video does not show.
         val sameStream = previousUrl == config.stream.url
-        subtitleVideoWidth = config.stream.videoWidth ?: if (sameStream) subtitleVideoWidth else 0
-        subtitleVideoHeight = config.stream.videoHeight ?: if (sameStream) subtitleVideoHeight else 0
+        if (!sameStream) {
+            decoderVideoWidth = 0
+            decoderVideoHeight = 0
+        }
+        if (decoderVideoWidth > 0 && decoderVideoHeight > 0) {
+            subtitleVideoWidth = decoderVideoWidth
+            subtitleVideoHeight = decoderVideoHeight
+        } else {
+            subtitleVideoWidth = config.stream.videoWidth ?: if (sameStream) subtitleVideoWidth else 0
+            subtitleVideoHeight = config.stream.videoHeight ?: if (sameStream) subtitleVideoHeight else 0
+        }
         onVideoDimensionsSync?.invoke()
 
         val startPos = config.stream.startPositionSec ?: 0.0
@@ -1539,6 +1552,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     override fun onVideoDimensionsChanged(width: Int, height: Int) {
         Log.i(TAG, "Video dimensions changed: ${width}x${height}")
+        decoderVideoWidth = width
+        decoderVideoHeight = height
         subtitleVideoWidth = width
         subtitleVideoHeight = height
         applySubtitleGeometry()

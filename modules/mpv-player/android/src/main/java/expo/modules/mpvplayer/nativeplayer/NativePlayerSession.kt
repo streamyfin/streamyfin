@@ -713,6 +713,11 @@ class NativePlayerSession(
             viewModel.videoWidth, viewModel.videoHeight, view?.width ?: 0, view?.height ?: 0
         )
         setAspectRatio(geometry.aspectRatio)
+        // In the window the view has the window's size: leave the hint unset, and the system keeps
+        // the one taken full screen, which the way back grows into.
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            hostActivity?.isInPictureInPictureMode == true
+        if (inPip) return this
         geometry.sourceRectHint?.let { hint ->
             // The hint is in window coordinates.
             val origin = IntArray(2).also { view?.getLocationInWindow(it) }

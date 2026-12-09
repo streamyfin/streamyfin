@@ -2,6 +2,7 @@ package expo.modules.mpvplayer.nativeplayer
 
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.util.Rational
@@ -12,6 +13,7 @@ import androidx.activity.ComponentActivity
 import expo.modules.kotlin.Promise
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -151,6 +153,24 @@ class PictureInPictureWindowTest {
         assertEquals(sets, activity.params.size)
     }
 
+    // The window's play button sets its buttons again while the player is laid out at the
+    // window's size: the hint stays the one taken full screen, which the way back grows into.
+    @Test
+    fun aPlayButtonInTheWindowLeavesItsHintAlone() {
+        val (_, activity) = present(videoWidth = 1920, videoHeight = 1080)
+        val view = playerView(activity)
+        view.layout(0, 0, 1080, 1920)
+        activity.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+        view.layout(0, 0, 320, 180)
+        val sets = activity.params.size
+
+        activity.sendBroadcast(Intent(PiPActions.ACTION_PIP_PLAY_PAUSE).setPackage(activity.packageName))
+        PlayerTestLooper.run()
+
+        assertTrue(activity.params.size > sets)
+        assertEquals(pictureIn(view, 1080, 1920), activity.sourceRectHint)
+    }
+
     // An audio or subtitle change loads the same stream again, without a size when its media
     // source had none. The engine skips a load of the stream it already plays, so no size comes
     // back from the decoder: the window went back to 16:9.
@@ -163,6 +183,19 @@ class PictureInPictureWindowTest {
         PlayerTestLooper.run()
 
         assertEquals(Rational(4, 3), activity.aspectRatio)
+    }
+
+    // The media source carries the stored size, 1440x1080 for an anamorphic file shown at 16:9.
+    // Loaded again with it, the same stream got no size back from the decoder: the window went 4:3.
+    @Test
+    fun theDecodersShapeWinsOverTheStoredSizeWhenTheSameStreamLoadsAgain() {
+        val (session, activity) = present(videoWidth = 1440, videoHeight = 1080)
+        session.viewModel.onVideoDimensionsChanged(1920, 1080)
+
+        session.load(config(videoWidth = 1440, videoHeight = 1080))
+        PlayerTestLooper.run()
+
+        assertEquals(Rational(16, 9), activity.aspectRatio)
     }
 
     @Test
