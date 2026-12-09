@@ -47,6 +47,8 @@ class PhoneOverlayContainerTest {
             ui = UIOptionsRecord().apply { seekForwardSec = 30.0 }
         })
         it.displayPosition = 100.0
+        it.isReadyToSeek = true
+        it.duration = 600.0
     }
 
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()

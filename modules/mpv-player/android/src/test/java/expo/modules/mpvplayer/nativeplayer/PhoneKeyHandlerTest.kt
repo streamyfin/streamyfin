@@ -46,6 +46,8 @@ class PhoneKeyHandlerTest {
             }
         })
         it.displayPosition = 100.0
+        it.isReadyToSeek = true
+        it.duration = 600.0
     }
 
     private var exits = 0
@@ -58,7 +60,16 @@ class PhoneKeyHandlerTest {
         return down && up
     }
 
+    private fun assertModifiedPressPassesThrough(keyCode: Int, metaState: Int) {
+        assertFalse(handler.intercept(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState)))
+        assertFalse(handler.intercept(KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState)))
+    }
+
+    private fun back(): Boolean = handler.intercept(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+
     private fun seeks() = engineCalls.filter { it.startsWith("seek") }
+
+    private fun playbackCalls() = engineCalls.filter { it == "play" || it == "pause" || it.startsWith("seek") }
 
     @Test
     fun spacePlaysAndPauses() {
@@ -101,12 +112,110 @@ class PhoneKeyHandlerTest {
     @Test
     fun backStillClosesTheScaleOverlayThenThePlayer() {
         viewModel.showSubtitleScaleOverlay = true
-        assertTrue(handler.intercept(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        assertTrue(back())
         assertFalse(viewModel.showSubtitleScaleOverlay)
         assertEquals(0, exits)
 
-        assertTrue(handler.intercept(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        assertTrue(back())
         assertEquals(1, exits)
+    }
+
+    @Test
+    fun lockedControlsKeepThePlaybackKeysButNotBack() {
+        viewModel.controlsLocked = true
+
+        assertFalse(press(KeyEvent.KEYCODE_SPACE))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertTrue(back())
+
+        assertEquals(emptyList<String>(), playbackCalls())
+        assertEquals(1, exits)
+    }
+
+    @Test
+    fun aScrubKeepsThePlaybackKeys() {
+        viewModel.isScrubbing = true
+
+        assertFalse(press(KeyEvent.KEYCODE_SPACE))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_RIGHT))
+
+        assertEquals(emptyList<String>(), playbackCalls())
+    }
+
+    @Test
+    fun technicalInfoKeepsThePlaybackKeysAndBackClosesIt() {
+        viewModel.showTechnicalInfo = true
+
+        assertFalse(press(KeyEvent.KEYCODE_SPACE))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertTrue(back())
+
+        assertFalse(viewModel.showTechnicalInfo)
+        assertEquals(0, exits)
+        assertEquals(emptyList<String>(), playbackCalls())
+    }
+
+    @Test
+    fun theScaleOverlayKeepsTheArrowsWhileSpaceStillPlays() {
+        viewModel.showSubtitleScaleOverlay = true
+
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertTrue(press(KeyEvent.KEYCODE_SPACE))
+        assertTrue(back())
+
+        assertEquals(listOf("play"), engineCalls.filter { it == "play" || it == "pause" })
+        assertEquals(emptyList<String>(), seeks())
+        assertFalse(viewModel.showSubtitleScaleOverlay)
+        assertEquals(0, exits)
+    }
+
+    @Test
+    fun backClosesTheSyncPlayQueueBeforeThePlayer() {
+        viewModel.showSyncPlayQueue = true
+
+        assertTrue(back())
+
+        assertFalse(viewModel.showSyncPlayQueue)
+        assertEquals(0, exits)
+    }
+
+    @Test
+    fun aStreamThatIsNotReadyToSeekKeepsTheArrows() {
+        viewModel.isReadyToSeek = false
+
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertTrue(press(KeyEvent.KEYCODE_SPACE))
+
+        assertEquals(emptyList<String>(), seeks())
+        assertEquals(listOf("play"), engineCalls.filter { it == "play" || it == "pause" })
+    }
+
+    @Test
+    fun aStreamWithoutDurationKeepsTheArrows() {
+        viewModel.duration = 0.0
+
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertFalse(press(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertTrue(press(KeyEvent.KEYCODE_SPACE))
+
+        assertEquals(emptyList<String>(), seeks())
+        assertEquals(listOf("play"), engineCalls.filter { it == "play" || it == "pause" })
+    }
+
+    @Test
+    fun modifiedPlaybackShortcutsPassThrough() {
+        listOf(KeyEvent.META_ALT_ON, KeyEvent.META_CTRL_ON, KeyEvent.META_META_ON).forEach { metaState ->
+            assertModifiedPressPassesThrough(KeyEvent.KEYCODE_SPACE, metaState)
+            assertModifiedPressPassesThrough(KeyEvent.KEYCODE_DPAD_LEFT, metaState)
+            assertModifiedPressPassesThrough(KeyEvent.KEYCODE_DPAD_RIGHT, metaState)
+        }
+
+        assertEquals(emptyList<String>(), playbackCalls())
     }
 
     @Test

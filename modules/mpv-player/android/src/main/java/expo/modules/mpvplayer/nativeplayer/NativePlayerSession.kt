@@ -416,14 +416,7 @@ class NativePlayerSession(
             (activity as? ComponentActivity)?.let { owner ->
                 backCallback = object : OnBackPressedCallback(true) {
                     override fun handleOnBackPressed() {
-                        if (viewModel.showSyncPlayQueue) {
-                            viewModel.closeSyncPlayQueue()
-                        } else if (viewModel.showSubtitleScaleOverlay) {
-                            viewModel.showSubtitleScaleOverlay = false
-                            viewModel.scheduleAutoHide()
-                        } else {
-                            dismiss("closeButton")
-                        }
+                        handlePhoneBack(viewModel) { dismiss("closeButton") }
                     }
                 }.also { owner.onBackPressedDispatcher.addCallback(it) }
             }
