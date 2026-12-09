@@ -777,12 +777,18 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekTo(target)
     }
 
+    /** The value the position bar publishes to TalkBack: the position shown, as a Float, within the length. */
+    val positionBarValue: Float
+        get() = (if (isScrubbing) scrubPosition else displayPosition).toFloat()
+            .coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
+
     /** TalkBack's adjustment of the position bar: one skip step toward the value it asks for, as VoiceOver's
      *  adjustable action on iOS, rather than the 5% of the length Compose would derive. */
     fun adjustPosition(toward: Float): Boolean {
-        val target = toward.toDouble()
-        if (target == displayPosition) return false
-        seekBy(if (target > displayPosition) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
+        // Compared as the bar published it: a Float within the length, never the Double it came from.
+        val current = positionBarValue
+        if (toward == current) return false
+        seekBy(if (toward > current) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
         return true
     }
 
