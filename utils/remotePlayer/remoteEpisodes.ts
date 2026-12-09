@@ -3,7 +3,7 @@ import type {
   NativePlayerEpisodeListItem,
   NativePlayerNextEpisode,
 } from "@/modules/mpv-player/src/NativePlayerPresentation.types";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { SeriesEpisode } from "./seriesEpisodes";
 
 const neighbourOf = <T extends { id: string }>(
@@ -29,6 +29,11 @@ export const episodeBefore = <T extends { id: string }>(
   currentId: string | null,
 ): T | null => neighbourOf(episodes, currentId, -1);
 
+// The size the local player asks for its episode list and next episode card.
+const episodeImageUrl = (api: Api, item: SeriesEpisode["item"]) =>
+  getItemImageUrl(api, item, "primary", { width: 300, pixels: true }) ??
+  undefined;
+
 /** The series as the remote screen lists it, its previous and next buttons reading it too. */
 export const remoteEpisodeList = (
   api: Api,
@@ -39,8 +44,7 @@ export const remoteEpisodeList = (
     itemId: id,
     title: item.Name ?? "",
     indexNumber: item.IndexNumber ?? undefined,
-    imageUrl:
-      getPrimaryImageUrl({ api, item, quality: 80, width: 300 }) ?? undefined,
+    imageUrl: episodeImageUrl(api, item),
     progressPercent: item.UserData?.PlayedPercentage ?? 0,
     isCurrent: id === currentId,
   }));
@@ -54,9 +58,7 @@ export const remoteNextUp = (
     ? {
         itemId: episode.id,
         title: episode.item.Name ?? "",
-        imageUrl:
-          getPrimaryImageUrl({ api, item: episode.item, quality: 80 }) ??
-          undefined,
+        imageUrl: episodeImageUrl(api, episode.item),
         countdownSeconds: 0,
       }
     : null;
