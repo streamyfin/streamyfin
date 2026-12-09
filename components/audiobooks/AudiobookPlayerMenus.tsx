@@ -20,12 +20,16 @@ import {
 export const AudiobookSpeedMenu: React.FC<{
   rate: number;
   onSelect: (rate: number) => void;
-}> = ({ rate, onSelect }) => {
+  /** The speeds the output can play; all of them when left out. */
+  range?: { min: number; max: number } | null;
+}> = ({ rate, onSelect, range }) => {
   const { t } = useTranslation();
   const groups = useMemo(
     () => [
       {
-        options: AUDIOBOOK_PLAYBACK_RATES.map((value) => ({
+        options: AUDIOBOOK_PLAYBACK_RATES.filter(
+          (value) => !range || (value >= range.min && value <= range.max),
+        ).map((value) => ({
           type: "radio" as const,
           label: formatRate(value),
           value: String(value),
@@ -34,7 +38,7 @@ export const AudiobookSpeedMenu: React.FC<{
         })),
       },
     ],
-    [rate, onSelect],
+    [rate, onSelect, range],
   );
 
   return (

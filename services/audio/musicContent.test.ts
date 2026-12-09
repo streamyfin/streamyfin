@@ -11,7 +11,6 @@ import {
   getLocalPath,
   setMaxCacheSizeMB,
 } from "@/providers/AudioStorage";
-import { claimAudioOwner } from "@/services/audioOwner";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -68,15 +67,13 @@ const setup = () => {
     nextKey: () => `k${keyCount++}`,
   });
   session.configure({ api, userId: "user-a" });
-  const stopOldBook = jest.fn(() => Promise.resolve());
-  const content = createMusicContent({ session, stopOldBook });
+  const content = createMusicContent({ session });
   const detach = content.attach();
   return {
     output,
     session,
     content,
     sent,
-    stopOldBook,
     detach,
     /** Forgets what was sent and called so far. */
     reset: () => {
@@ -444,38 +441,6 @@ describe("music on the audio session", () => {
     });
   });
 
-  describe("the old player's book, until books move to the session", () => {
-    it("starting music stops the book, even when the music fails to start", async () => {
-      const { content, session, stopOldBook } = started(setup());
-      claimAudioOwner("audiobook");
-      jest
-        .spyOn(session, "playEntries")
-        .mockRejectedValueOnce(new Error("no engine"));
-      await expect(content.start(items("a"), { index: 0 })).rejects.toThrow(
-        "no engine",
-      );
-      expect(stopOldBook).toHaveBeenCalledTimes(1);
-    });
-
-    it("starting music with no book on the old player stops nothing", async () => {
-      const { content, stopOldBook } = started(setup());
-      claimAudioOwner("music");
-      await content.start(items("a"), { index: 0 });
-      expect(stopOldBook).not.toHaveBeenCalled();
-    });
-
-    it("a book started on the old player stops the music", async () => {
-      const { content, session, output, reset } = started(setup());
-      await content.start(items("a", "b"), { index: 0 });
-      await flush();
-      reset();
-      claimAudioOwner("audiobook");
-      await flush();
-      expect(output.callNames()).toContain("stop");
-      expect(session.getSnapshot().entries).toEqual([]);
-    });
-  });
-
   it("a command is left alone for a queue restored at launch and never played", async () => {
     const { session, output } = started(setup());
     await session.playEntries("music", items("a", "b"), { index: 0 });
@@ -497,27 +462,6 @@ describe("music on the audio session", () => {
     expect(relaunched.output.callNames()).toEqual([]);
     expect(relaunched.session.getSnapshot().entries).toHaveLength(2);
   });
-
-  it.each([
-    ["play", (content: ReturnType<typeof setup>["content"]) => content.play()],
-    [
-      "a jump",
-      (content: ReturnType<typeof setup>["content"]) => content.jumpToIndex(1),
-    ],
-  ])(
-    "%s with a book on the old player stops the book first",
-    async (_, act) => {
-      const { content, session, output, stopOldBook } = started(setup());
-      // A book plays on the old player, then a song is added: the session has
-      // music, not started.
-      claimAudioOwner("audiobook");
-      session.append(items("a", "b"));
-      await act(content);
-      await flush();
-      expect(stopOldBook).toHaveBeenCalledTimes(1);
-      expect(output.callNames()).toContain("start");
-    },
-  );
 
   it("applies the audio cache size from the settings, and each change of it", async () => {
     store.set(settingsAtom, { audioMaxCacheSizeMB: 300 });

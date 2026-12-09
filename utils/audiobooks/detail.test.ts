@@ -1,7 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { bookFromParts } from "@/utils/audiobooks/books";
-import { withBookDetail } from "@/utils/audiobooks/detail";
+import { readBookParts, withBookDetail } from "@/utils/audiobooks/detail";
 
 // The SDK puts the query in the URL.
 const ITEMS = /^https:\/\/jellyfin\.example\.com\/Items\?/;
@@ -53,4 +53,15 @@ test("reads the detail of a book of hundreds of files", async () => {
   for (const request of api.mock.history.get ?? []) {
     expect(request.url?.length).toBeLessThanOrEqual(MAX_REQUEST_LINE);
   }
+});
+
+// The resume check of the audio session has no JS timer: its limit rides the request.
+test("puts the time limit it is given on each request", async () => {
+  const book = bookFromParts([part(1), part(2)]);
+
+  await readBookParts(api, "user", book, { timeout: 2_000 });
+
+  const requests = api.mock.history.get ?? [];
+  expect(requests.length).toBeGreaterThan(0);
+  for (const request of requests) expect(request.timeout).toBe(2_000);
 });
