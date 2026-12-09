@@ -863,6 +863,41 @@ describe("moving between episodes from the remote player", () => {
       expect(store.get(remotePlayAtom)).toBeNull();
     });
 
+    // Held again, the play would read as the open screen's: music on the TV would close the player shown over it.
+    test("closing the player while the TV loads a send holds nothing, and music on the TV closes no player", async () => {
+      const loadOnReceiver = jest.requireMock(
+        "@/modules/mpv-player/src/cast/CastModule",
+      ).CastNative.loadOnReceiver as jest.Mock;
+      let loaded: (result: { outcome: "loaded" }) => void = () => undefined;
+      loadOnReceiver.mockImplementationOnce(
+        () => new Promise((resolve) => (loaded = resolve)),
+      );
+      serve(/\/Items\/track-1/, 200, {
+        Id: "track-1",
+        Type: "Audio",
+        MediaType: "Audio",
+      });
+      await render(<RemotePlayerController />);
+
+      await act(async () => {
+        emitNativePlayerEvent(mockPlayer, "onEpisodeSelected", {
+          itemId: "s1e4",
+          positionSec: 300,
+          remote: true,
+        });
+      });
+      await waitFor(() => expect(loadOnReceiver).toHaveBeenCalledTimes(1));
+      await closeScreen();
+      await act(async () => loaded({ outcome: "loaded" }));
+
+      expect(store.get(remotePlayAtom)).toBeNull();
+      await tvChanges({ itemId: "track-1", queueItemIds: ["track-1"] });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(mockPlayer.dismissals).toBe(0);
+    });
+
     test("a change to music closes the remote player", async () => {
       serve(/\/Items\/track-1/, 200, {
         Id: "track-1",
