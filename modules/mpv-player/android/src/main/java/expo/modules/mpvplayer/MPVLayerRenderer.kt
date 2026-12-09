@@ -122,6 +122,13 @@ class MPVLayerRenderer(
     @Volatile private var pendingOwnershipToken: Any? = null
     @Volatile private var activeOwnershipToken: Any? = null
 
+    /**
+     * Set by a preview's embedded view: how it gives mpv up when a player
+     * wants it (it stops this renderer, which hands the token over).
+     * Null for the player screen, whose film is never asked. Read at claim time.
+     */
+    var onPreempted: (() -> Unit)? = null
+
     // This renderer's own mpv handle. Per-instance (not singleton) — each
     // player screen gets a fresh mpv handle, which stop() hands to the
     // teardown thread to stop and destroy (tearDownMpv). Only one player
@@ -236,7 +243,7 @@ class MPVLayerRenderer(
         val ownershipToken = Any()
         pendingOwnershipToken = ownershipToken
 
-        MpvOwnership.claim(mpvOwner, ownershipToken) {
+        MpvOwnership.claim(mpvOwner, ownershipToken, onPreempted = onPreempted) {
             // Reading the CA store parses every certificate, so it runs off
             // the main thread, and before mpv exists: no https open beats it.
             caFileExecutor.execute {

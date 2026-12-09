@@ -18,7 +18,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Rational
-import android.view.KeyEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -287,25 +286,13 @@ class NativePlayerSession(
                 setBackgroundColor(Color.BLACK)
             }
         } else {
-            FrameLayout(activity).apply {
+            val keyHandler = PhoneKeyHandler(viewModel, onExitRequested = { dismiss("closeButton") })
+            PhoneOverlayContainer(activity, keyHandler).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 setBackgroundColor(Color.BLACK)
-                isFocusable = true
-                isFocusableInTouchMode = true
-                setOnKeyListener { _, keyCode, event ->
-                    if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                        if (viewModel.showSubtitleScaleOverlay) {
-                            viewModel.showSubtitleScaleOverlay = false
-                            viewModel.scheduleAutoHide()
-                        } else {
-                            dismiss("closeButton")
-                        }
-                        true
-                    } else false
-                }
             }
         }
         overlayContainer = container
@@ -429,14 +416,7 @@ class NativePlayerSession(
             (activity as? ComponentActivity)?.let { owner ->
                 backCallback = object : OnBackPressedCallback(true) {
                     override fun handleOnBackPressed() {
-                        if (viewModel.showSyncPlayQueue) {
-                            viewModel.closeSyncPlayQueue()
-                        } else if (viewModel.showSubtitleScaleOverlay) {
-                            viewModel.showSubtitleScaleOverlay = false
-                            viewModel.scheduleAutoHide()
-                        } else {
-                            dismiss("closeButton")
-                        }
+                        handlePhoneBack(viewModel) { dismiss("closeButton") }
                     }
                 }.also { owner.onBackPressedDispatcher.addCallback(it) }
             }
