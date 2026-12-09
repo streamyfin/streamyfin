@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { Alert } from "react-native";
+import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import { type CastDoubleState, createCastDoubleState } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { appRouter } from "@/test-utils/stubModules";
@@ -51,6 +52,29 @@ test("casting music opens the music player", async () => {
   expect(result).toBe(true);
   expect(mockCast.dialogs).toEqual([]);
   expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
+});
+
+// A queue moved from the output sheet: the sheet closes first, as develop's expanded controls closed it, or the
+// music player opens under it (Android) and the sheet's discovery runs on (iOS).
+test("the output sheet closes before the music player opens", async () => {
+  const order: string[] = [];
+  jest
+    .mocked(CastNative!.dismissOutputPicker)
+    .mockImplementationOnce(async () => {
+      order.push("sheet closed");
+    });
+  appRouter.push.mockImplementationOnce(() => {
+    order.push("music player");
+  });
+  const view = await renderHook(() =>
+    useMusicCast({ api: makeApi(), userId: "user-1" }),
+  );
+
+  await act(async () => {
+    await view.result.current.castQueue({ queue: [track], startIndex: 0 });
+  });
+
+  expect(order).toEqual(["sheet closed", "music player"]);
 });
 
 // A phone whose Play Services are behind cannot cast: the SDK's own dialog says

@@ -355,8 +355,9 @@ class CastModule : Module() {
             }
         }.runOnQueue(Queues.MAIN)
 
+        // Its caller opens a player over the sheet (the music player after a queue moved from it).
         AsyncFunction("dismissOutputPicker") {
-            OutputPickerPresenter.dismiss()
+            OutputPickerPresenter.dismissForPlayer()
         }.runOnQueue(Queues.MAIN)
 
         // A request kept while JS did not listen (the app started from the notification), given once.

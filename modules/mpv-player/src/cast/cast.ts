@@ -107,6 +107,13 @@ export const presentOutputPicker = (
 ): Promise<boolean> =>
   CastNative?.presentOutputPicker(options) ?? Promise.resolve(false);
 
+/**
+ * Closes the output sheet at once, letting go of its discovery: a player about to open over it (the music player
+ * after a queue moved from it) is presented from the screen under it. Nothing to do when it is not up.
+ */
+export const dismissOutputPicker = (): Promise<void> =>
+  CastNative?.dismissOutputPicker() ?? Promise.resolve();
+
 type EventName = keyof CastNativeEvents;
 type Listener<K extends EventName> = CastNativeEvents[K];
 

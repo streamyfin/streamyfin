@@ -227,8 +227,10 @@ public class CastModule: Module {
       }
     }.runOnQueue(.main)
 
+    // Its caller opens a player over the sheet (the music player after a queue moved from it): gone without
+    // animation, the sheet leaves no dismissal running under the player's presentation.
     AsyncFunction("dismissOutputPicker") {
-      OutputPickerPresenter.shared.dismiss()
+      OutputPickerPresenter.shared.dismissForPlayer()
     }.runOnQueue(.main)
 
     // The hub adds the namespace's channel to every session it is given, a resume included, so
