@@ -598,6 +598,22 @@ class RemotePlayerSessionTest {
         assertEquals("remoteStopped", events.single { it.first == "onDismiss" }.second["reason"])
     }
 
+    // The same send, stopped from the TV while the new item buffers: the screen closes as a stop during playback does.
+    @Test
+    fun aStopWhileTheSentItemLoadsClosesTheScreen() {
+        presented(configure = { it.metadata!!.itemId = "next-film" })
+
+        playback.load(server, ReceiverPlayRequest(listOf(ReceiverItem("next-film")))) {}
+        fake.simulateBuffering()
+        shadowOf(getMainLooper()).idle()
+        assertTrue(hasScreen())
+
+        fake.simulateStoppedFromReceiver()
+        shadowOf(getMainLooper()).idle()
+        assertEquals("remoteStopped", events.single { it.first == "onDismiss" }.second["reason"])
+        assertFalse("a stop is no end of playback: $events", events.any { it.first == "onPlaybackEnded" })
+    }
+
     // Each config JS sends says whether the TV plays media our server does not know (PR 6): a full one after a
     // reduced one brings the menus back, and the other way round.
     @Test

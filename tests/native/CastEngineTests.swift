@@ -751,7 +751,8 @@ enum CastEngineTests {
       let fromCustomData = subtitle(engine) == 3 && audio(engine) == 1
       bench.port.deliver(#"{"type":"playbackprogress","data":{"PlayState":{"SubtitleStreamIndex":5,"AudioStreamIndex":2,"PlaySessionId":"ps-1"}}}"#)
       let fromBus = subtitle(engine) == 5 && audio(engine) == 2
-      bench.media.report(snapshot(playerState: "idle", customData: nil, hasMedia: false))
+      // Dropped for another load: a drop with no reason is a stop, which keeps the item and its tracks.
+      bench.media.report(snapshot(playerState: "idle", idleReason: "interrupted", customData: nil, hasMedia: false))
       var lists: [[[String: Any]]] = []
       engine.getSubtitleTracks { lists.append($0) }
       engine.getAudioTracks { lists.append($0) }
@@ -1785,6 +1786,7 @@ enum CastEngineTests {
           "seek 20.0 path=bus",
           "send Seek",
           "idle finished, end of the queue",
+          "media dropped on idle finished",
           "binding lost session=session-1 error=nil",
           "detached from session session-1",
         ]
@@ -2940,6 +2942,41 @@ enum CastEngineTests {
         stopped && still && sent.count == 1 && sent[0]["command"] as? String == "PlayNow" && ids == ["item-1"]
           && (options["startPositionTicks"] as? NSNumber)?.int64Value == 425_000_000 && bench.media.calls.isEmpty
           && bench.logs.filter { $0 == "stopped without media, item kept" }.count == 1
+      )
+    }
+
+    // iOS only: stopped from the TV while our item buffers, the SDK drops the media with no reason, or the status
+    // itself (the bench, 25/11): a stop all the same, the item stays and Play casts it again.
+    for drop in [snapshot(playerState: "idle", customData: nil, hasMedia: false), nil] as [CastMediaSnapshot?] {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "buffering", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0)
+      if let drop { bench.media.report(drop, position: 0) } else { bench.media.reportNoStatus() }
+      let stopped = engine.phase == .stopped && engine.stopRequested && engine.currentItemId == "item-2"
+      engine.play()
+      let options = bench.sentMessages().first?["options"] as? [String: Any] ?? [:]
+      let ids = (options["items"] as? [[String: Any]] ?? []).map { $0["Id"] as? String }
+      check(
+        "aStopWhileOurItemBuffersStaysStoppedAndPlayCastsItAgain \(drop == nil ? "no status" : "idle")",
+        stopped && ids == ["item-2"] && bench.logs.filter { $0 == "stopped without media, item kept" }.count == 1
+      )
+    }
+
+    // Media dropped on anything else is let go, as before: an interruption, no status while it plays, or while a
+    // load is on its way. The log says on what.
+    let interrupted = snapshot(playerState: "idle", idleReason: "interrupted", customData: nil, hasMedia: false)
+    for (what, buffers, loads, drop) in [
+      ("interrupted", false, false, interrupted), ("no status, playing", false, false, nil), ("no status, loading", true, true, nil),
+    ] as [(String, Bool, Bool, CastMediaSnapshot?)] {
+      let bench = Bench()
+      let engine = bench.playing()
+      if buffers { bench.media.report(snapshot(playerState: "buffering"), position: 0) }
+      if loads { engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")])) { _ in } }
+      if let drop { bench.media.report(drop, position: 0) } else { bench.media.reportNoStatus() }
+      let line = drop == nil ? "media dropped on no status" : "media dropped on idle interrupted"
+      check(
+        "mediaDroppedOnAnythingElseIsLetGoAndLogged \(what)",
+        engine.currentItemId == nil && !engine.stopRequested && bench.logs.contains(line)
       )
     }
 

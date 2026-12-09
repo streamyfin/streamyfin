@@ -108,7 +108,8 @@ enum RemoteScreenModelTests {
 		check(RemoteScreenModel.sawPlaybackOnUpdate(itemId: "episode-1", snapshot: tv(.paused)), "onUpdate: paused")
 		check(!RemoteScreenModel.sawPlaybackOnUpdate(itemId: "episode-2", snapshot: tv(.playing)), "onUpdate: other")
 		check(!RemoteScreenModel.sawPlaybackOnUpdate(itemId: "episode-1", snapshot: tv(.ended)), "onUpdate: ended")
-		check(!RemoteScreenModel.sawPlaybackOnUpdate(itemId: "episode-1", snapshot: tv(.loading)), "onUpdate: loading")
+		check(RemoteScreenModel.sawPlaybackOnUpdate(itemId: "episode-1", snapshot: tv(.loading)), "onUpdate: loading")
+		check(!RemoteScreenModel.sawPlaybackOnUpdate(itemId: "episode-2", snapshot: tv(.loading)), "onUpdate: other loading")
 		check(!RemoteScreenModel.sawPlaybackOnUpdate(itemId: nil, snapshot: tv(.playing)), "onUpdate: no item")
 	}
 
@@ -156,8 +157,8 @@ enum RemoteScreenModelTests {
 		statuses.reduce(false) { RemoteScreenModel.sawPlayback(before: $0, itemId: itemId, snapshot: $1, reduced: reduced) }
 	}
 
-	// Only the screen's own item playing counts as it follows the TV, or anything with the reduced player; once seen
-	// it stays seen. The end of another item does not close the screen.
+	// Only the screen's own item loading or playing counts as it follows the TV, or anything playing with the reduced
+	// player; once seen it stays seen. The end of another item does not close the screen.
 	static func theScreenSeesOnlyItsOwnItemPlay() {
 		let what = "theScreenSeesOnlyItsOwnItemPlay"
 		check(seen("episode-1", tv(.playing)), "\(what): its item")
@@ -191,6 +192,33 @@ enum RemoteScreenModelTests {
 		next.phase = .stopped
 		next.stopRequested = true
 		check(model(next, sawPlayback: sawPlayback).closes == .remoteStopped, "\(what): its stop closes")
+	}
+
+	// The same send, stopped from the TV while the new item loads, on a TV that played another or rested: the screen
+	// closes as a stop during playback does.
+	static func aStopWhileTheNewItemLoadsClosesThePlayer() {
+		let what = "aStopWhileTheNewItemLoadsClosesThePlayer"
+		var dropped = tv(.stopped)
+		dropped.stopRequested = true
+		var next = tv(.loading)
+		next.itemId = "episode-2"
+		let overAnother = seen("episode-2", tv(.playing), tv(.loading), dropped, next)
+		let overRest = seen("episode-2", tv(.none), next)
+		next.phase = .stopped
+		next.stopRequested = true
+		check(model(next, sawPlayback: overAnother).closes == .remoteStopped, "\(what): over another")
+		check(model(next, sawPlayback: overRest).closes == .remoteStopped, "\(what): over a TV at rest")
+	}
+
+	// Known limit: a send of the item the TV holds already, stopped or ended, loads under that item's id, so the
+	// screen counts it seen; when that send fails, the TV goes back to what it held and the screen closes.
+	static func knownLimitAFailedResendOfTheItemTheTvHoldsCloses() {
+		let what = "knownLimitAFailedResendOfTheItemTheTvHoldsCloses"
+		var stopped = tv(.stopped)
+		stopped.stopRequested = true
+		let ended = tv(.ended)
+		check(model(stopped, sawPlayback: seen("episode-1", stopped, tv(.loading), stopped)).closes == .remoteStopped, "\(what): stopped")
+		check(model(ended, sawPlayback: seen("episode-1", ended, tv(.loading), ended)).closes == .playbackEnded, "\(what): ended")
 	}
 
 	static func aFinishedConnectionClosesThePlayer() {
@@ -303,6 +331,8 @@ enum RemoteScreenModelTests {
 		aTvStoppedOnAnErrorKeepsTheScreenForItsFailure()
 		aFailedSendOverAnotherItemKeepsTheScreenForItsFailure()
 		aSendOverAnotherItemFollowsTheNewOne()
+		aStopWhileTheNewItemLoadsClosesThePlayer()
+		knownLimitAFailedResendOfTheItemTheTvHoldsCloses()
 		theScreenSeesOnlyItsOwnItemPlay()
 		aFinishedConnectionClosesThePlayer()
 		aFailureShowsItsMessage()
