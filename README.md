@@ -5,7 +5,7 @@
 <h3 align="center">Your Jellyfin library, beautifully at home on every screen</h3>
 
 <p align="center">
-  Movies, shows, music and audiobooks on iPhone, iPad, Android, Apple TV and Android TV.<br>
+  Movies and shows on iPhone, iPad, Android, Apple TV and Android TV, plus music and audiobooks on phones.<br>
   Stream from your own server, or download and watch offline.
 </p>
 
@@ -111,7 +111,7 @@
 | **iPhone and iPad** | Install it from the [App Store](https://apps.apple.com/app/streamyfin/id6593660679?l=en-GB). It needs iOS 16.4 or later. |
 | **Apple TV** | Install it from the App Store on your Apple TV. |
 | **Android phone** | Install it from [Google Play](https://play.google.com/store/apps/details?id=com.fredrikburmester.streamyfin), or download the phone APK from the [latest release](https://github.com/streamyfin/streamyfin/releases/latest). It needs Android 8.0 or later. |
-| **Android TV** | Download `streamyfin-android-tv-apk.apk` from the [latest release](https://github.com/streamyfin/streamyfin/releases/latest) and sideload it. |
+| **Android TV** | Download `streamyfin-android-tv-apk.apk` from the [releases page](https://github.com/streamyfin/streamyfin/releases) and sideload it. If the newest release doesn't list it, take it from the most recent release that does. |
 
 Streamyfin connects to **Jellyfin 10.10 or later**. Sign in with a Jellyfin user that can see the libraries you want to watch.
 
@@ -128,7 +128,7 @@ The beta is for Member tier supporters (or higher) on [Patreon](https://www.patr
 <br>
 
 **Why can't I see my libraries?**
-Update your Jellyfin server to 10.10 or later. Streamyfin refuses to connect to an older server.
+Update your Jellyfin server to 10.10 or later, because Streamyfin refuses to connect to an older server. If a library is still missing, open Settings > Appearance > Hide libraries in Streamyfin and check that it isn't hidden.
 
 **Where is the roadmap?**
 The [roadmap](https://github.com/orgs/streamyfin/projects/3/views/1) lists what is being built next. Ideas and feature requests are welcome on [GitHub Issues](https://github.com/streamyfin/streamyfin/issues) or [Discord](https://discord.gg/BuGG9ZNhaE).
