@@ -438,12 +438,14 @@ const mockPlayOnRemote = jest.fn(
     return { status: "loaded" as const };
   },
 );
-// The TV's Cast session as the hand-off reads it before the player closes.
+// The TV's Cast session as the hand-off reads it before the player closes; a queued wait answers one read each, as a
+// TV that just connected does when its session starts.
 let mockCastSession: { id: string } | null = { id: "session-1" };
+let mockCastSessionWaits: Promise<{ id: string } | null>[] = [];
 jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
   playOnRemote: (...args: Parameters<typeof mockPlayOnRemote>) =>
     mockPlayOnRemote(...args),
-  castSessionFor: async () => mockCastSession,
+  castSessionFor: async () => mockCastSessionWaits.shift() ?? mockCastSession,
 }));
 
 const api: ReturnType<typeof makeApi> = jest.requireMock(
@@ -619,6 +621,7 @@ beforeEach(() => {
   mockPlayOnRemote.mockClear();
   mockRemoteOpens.length = 0;
   mockCastSession = { id: "session-1" };
+  mockCastSessionWaits = [];
 });
 
 afterEach(() => {
@@ -2496,6 +2499,60 @@ describe("Cast hand-off", () => {
     expect(mockNative.session).not.toBeNull();
     expect(notice).toHaveBeenCalledWith("cast.output.failed");
     expect(resume).toHaveBeenCalled();
+  });
+
+  // A session the hand-off waits for, started when the test says.
+  const waitForCastSession = () => {
+    let start: (cast: { id: string } | null) => void = () => {};
+    mockCastSessionWaits.push(
+      new Promise((resolve) => {
+        start = resolve;
+      }),
+    );
+    return (cast: { id: string } | null = { id: "session-1" }) =>
+      act(async () => start(cast));
+  };
+
+  // The wait for the TV's session runs with the player up, as develop's did: a player closed meanwhile is the user's.
+  test("a player closed while the hand-off waits for the TV's session plays nothing on the TV", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    const sessionStarts = waitForCastSession();
+
+    await mount();
+    await open("item-1");
+    await handOff();
+    await startClosing();
+    // The module let go of its player.
+    mockNative.session = null;
+    await sessionStarts();
+    await settle();
+
+    expect(mockPlayOnRemote).not.toHaveBeenCalled();
+    expect(mockRemoteOpens).toEqual([]);
+  });
+
+  // Develop's later hand-off owned the player: the earlier one left it alone.
+  test("a hand-off overtaken by a second press leaves the player to it, without playing it on", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    const firstStarts = waitForCastSession();
+    const secondStarts = waitForCastSession();
+
+    await mount();
+    await open("item-1");
+    const resume = jest.spyOn(nativePlayerMock, "nativePlayerPlay");
+    await handOff();
+    await handOff();
+    await firstStarts();
+    await settle();
+
+    expect(resume).not.toHaveBeenCalled();
+    expect(mockNative.session).not.toBeNull();
+
+    await secondStarts();
+    await settle();
+
+    expect(resume).not.toHaveBeenCalled();
+    expect(mockRemoteOpens).toEqual(["item-1"]);
   });
 
   test("opens the remote player without an unhandled rejection if dismissNativePlayer rejects", async () => {

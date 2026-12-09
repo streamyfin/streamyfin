@@ -2811,6 +2811,8 @@ const NativePlayerProviderInner: React.FC<{
           // Read as the player starts closing: a play this player is asked for while it closes (another Jellyfin
           // client's) owns the screen, and the play choice does not count it.
           const token = playRequestTokenRef.current;
+          // Until the hand-off closes the player itself, a player closed or moved to another item is the user's.
+          let closing = false;
           void handOffToRemote(
             {
               api: currentApi,
@@ -2818,6 +2820,7 @@ const NativePlayerProviderInner: React.FC<{
               store,
               t,
               closeLocalPlayer: async () => {
+                closing = true;
                 // A dismissal that fails still hands off: native refuses the remote screen over a player still up,
                 // which the failure below then says.
                 await dismissNativePlayer().catch((error) =>
@@ -2836,14 +2839,15 @@ const NativePlayerProviderInner: React.FC<{
               !isLatestPlayChoice(choice) ||
               token !== playRequestTokenRef.current ||
               syncRef.current.enabled ||
-              userRef.current?.Id !== userId,
+              userRef.current?.Id !== userId ||
+              (!closing && sessionRef.current !== session),
           ).then((result) => {
             if (result.localKept) {
-              // Stopped with the player up: it says why and plays on, as at a refusal. One that moved on meanwhile
-              // (another item, a play from elsewhere) keeps going.
-              if (sessionRef.current !== session) return;
-              if (result.status === "failed")
-                void nativePlayerShowNotice(result.message);
+              // Stopped with the player up: a failure says why and plays on, as at a refusal. A stale one leaves the
+              // player to what overtook it (a later hand-off, a play from elsewhere), as develop's did.
+              if (result.status !== "failed" || sessionRef.current !== session)
+                return;
+              void nativePlayerShowNotice(result.message);
               const step = stepAfterRefusal({
                 ...request,
                 inSyncPlay: syncRef.current.enabled,
