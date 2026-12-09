@@ -60,73 +60,83 @@ export const SubtitlePreview = React.memo(() => {
     loadAsset();
   }, [loadAsset]);
 
-  const applyStyle = useCallback(async () => {
-    const player = playerRef.current;
-    if (!player || playerStarts === 0) return;
+  const applyStyle = useCallback(
+    async (isCancelled: () => boolean) => {
+      const player = playerRef.current;
+      if (!player || playerStarts === 0) return;
 
-    const rawOpacity = Number(settings.subtitleBackgroundOpacity ?? 60);
-    const opacity = Math.min(
-      Math.max(Number.isFinite(rawOpacity) ? rawOpacity : 60, 0),
-      100,
-    );
-    const alpha = Math.round((opacity / 100) * 255)
-      .toString(16)
-      .padStart(2, "0")
-      .toUpperCase();
-
-    const effectiveScale = getEffectiveSubtitleScale(
-      settings.subtitleSize ?? 1,
-      SUBTITLE_PREVIEW_VIDEO_WIDTH,
-      SUBTITLE_PREVIEW_VIDEO_HEIGHT,
-      windowWidth * PixelRatio.get(),
-      windowHeight * PixelRatio.get(),
-    );
-
-    const previewScaleMultiplier =
-      Platform.OS === "ios" ? 1.25 : Platform.OS === "android" ? 1.1 : 1;
-    const commands: Array<() => Promise<void>> = [
-      () => player.setSubtitleScale(effectiveScale * previewScaleMultiplier),
-      () =>
-        player.setSubtitleStyle({
-          color: settings.subtitleColor,
-          font: settings.subtitleFont,
-          background: settings.subtitleBackground ? `#${alpha}000000` : "",
-          backgroundPadding: settings.subtitleBackgroundPadding ?? 8,
-        }),
-    ];
-
-    const { subtitleMarginY, subtitleAlignX, subtitleAlignY } = settings;
-    if (subtitleMarginY !== undefined) {
-      commands.push(() =>
-        player.setSubtitleMarginY(getEffectiveSubtitleMarginY(subtitleMarginY)),
+      const rawOpacity = Number(settings.subtitleBackgroundOpacity ?? 60);
+      const opacity = Math.min(
+        Math.max(Number.isFinite(rawOpacity) ? rawOpacity : 60, 0),
+        100,
       );
-    }
-    if (subtitleAlignX !== undefined) {
-      commands.push(() => player.setSubtitleAlignX(subtitleAlignX));
-    }
-    if (subtitleAlignY !== undefined) {
-      commands.push(() => player.setSubtitleAlignY(subtitleAlignY));
-    }
+      const alpha = Math.round((opacity / 100) * 255)
+        .toString(16)
+        .padStart(2, "0")
+        .toUpperCase();
 
-    commands.push(() =>
-      player.setSubtitleAssOverride(
-        hasCustomSubtitleStyle(settings) ? "force" : "no",
-      ),
-    );
+      const effectiveScale = getEffectiveSubtitleScale(
+        settings.subtitleSize ?? 1,
+        SUBTITLE_PREVIEW_VIDEO_WIDTH,
+        SUBTITLE_PREVIEW_VIDEO_HEIGHT,
+        windowWidth * PixelRatio.get(),
+        windowHeight * PixelRatio.get(),
+      );
 
-    for (const command of commands) {
-      try {
-        await command();
-      } catch (error) {
-        console.error("Failed to apply subtitle preview style:", error);
+      const previewScaleMultiplier =
+        Platform.OS === "ios" ? 1.25 : Platform.OS === "android" ? 1.1 : 1;
+      const commands: Array<() => Promise<void>> = [
+        () => player.setSubtitleScale(effectiveScale * previewScaleMultiplier),
+        () =>
+          player.setSubtitleStyle({
+            color: settings.subtitleColor,
+            font: settings.subtitleFont,
+            background: settings.subtitleBackground ? `#${alpha}000000` : "",
+            backgroundPadding: settings.subtitleBackgroundPadding ?? 8,
+          }),
+      ];
+
+      const { subtitleMarginY, subtitleAlignX, subtitleAlignY } = settings;
+      if (subtitleMarginY !== undefined) {
+        commands.push(() =>
+          player.setSubtitleMarginY(
+            getEffectiveSubtitleMarginY(subtitleMarginY),
+          ),
+        );
       }
-    }
-  }, [settings, windowWidth, windowHeight, playerStarts, playerRef]);
+      if (subtitleAlignX !== undefined) {
+        commands.push(() => player.setSubtitleAlignX(subtitleAlignX));
+      }
+      if (subtitleAlignY !== undefined) {
+        commands.push(() => player.setSubtitleAlignY(subtitleAlignY));
+      }
+
+      commands.push(() =>
+        player.setSubtitleAssOverride(
+          hasCustomSubtitleStyle(settings) ? "force" : "no",
+        ),
+      );
+
+      for (const command of commands) {
+        if (isCancelled()) return;
+        try {
+          await command();
+        } catch (error) {
+          console.error("Failed to apply subtitle preview style:", error);
+        }
+      }
+    },
+    [settings, windowWidth, windowHeight, playerStarts, playerRef],
+  );
 
   useEffect(() => {
-    applyStyle().catch((err: unknown) =>
+    let cancelled = false;
+    applyStyle(() => cancelled).catch((err: unknown) =>
       console.error("Failed to apply subtitle style:", err),
     );
+    return () => {
+      cancelled = true;
+    };
   }, [applyStyle, assetUri]);
 
   if (isLoading) {

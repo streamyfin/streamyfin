@@ -51,6 +51,14 @@ describe("SubtitlePreview", () => {
     mockPlayerProps.length = 0;
   });
 
+  const tracksReady = () =>
+    act(async () => {
+      const onTracksReady = mockPlayerProps.at(-1)?.onTracksReady as
+        | (() => void)
+        | undefined;
+      onTracksReady?.();
+    });
+
   // The clip has no sound and only shows subtitles: as a player for the user's
   // media it stopped their music on iOS and opened in picture in picture when
   // they left the app.
@@ -70,13 +78,6 @@ describe("SubtitlePreview", () => {
   it("styles the clip each time it starts", async () => {
     await render(<SubtitlePreview />);
     await screen.findByTestId("mpv-player");
-    const tracksReady = () =>
-      act(async () => {
-        const onTracksReady = mockPlayerProps.at(-1)?.onTracksReady as
-          | (() => void)
-          | undefined;
-        onTracksReady?.();
-      });
 
     await tracksReady();
     await waitFor(() =>
@@ -87,6 +88,37 @@ describe("SubtitlePreview", () => {
     await waitFor(() =>
       expect(mockPlayer.setSubtitleStyle).toHaveBeenCalledTimes(2),
     );
+  });
+
+  // mpv reports tracks once when its list fills and again when the file is
+  // loaded. The first run's remaining commands must not land over the second's.
+  it("stops a stale style run when the clip reports its tracks again", async () => {
+    let releaseFirstScale: (() => void) | undefined;
+    mockPlayer.setSubtitleScale.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          releaseFirstScale = () => resolve(undefined);
+        }),
+    );
+
+    await render(<SubtitlePreview />);
+    await screen.findByTestId("mpv-player");
+
+    await tracksReady();
+    await waitFor(() =>
+      expect(mockPlayer.setSubtitleScale).toHaveBeenCalledTimes(1),
+    );
+
+    await tracksReady();
+    await waitFor(() =>
+      expect(mockPlayer.setSubtitleScale).toHaveBeenCalledTimes(2),
+    );
+
+    releaseFirstScale?.();
+    await waitFor(() =>
+      expect(mockPlayer.setSubtitleAssOverride).toHaveBeenCalledTimes(1),
+    );
+    expect(mockPlayer.setSubtitleStyle).toHaveBeenCalledTimes(1);
   });
 
   it("lets a player take the renderer from the clip", async () => {
