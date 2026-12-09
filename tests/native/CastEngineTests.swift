@@ -2204,6 +2204,21 @@ enum CastEngineTests {
       check("anItemSentWhileAnotherPlaysShowsWhereItWasSent", close(engine.getCurrentPosition(), 30))
     }
 
+    // Past the wait, with still no status of its own, the progress of the item before does not move it either (the
+    // bench, 09/12: a send to a session that stopped answering failed showing 5:00, the end of the item before).
+    do {
+      let bench = Bench()
+      let engine = bench.playing(119)
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")], startPositionTicks: 300_000_000)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      bench.media.approximatePosition = 300
+      bench.clock.advance(CastEngineConstants.progressIntervalMs)
+      check(
+        "anItemSentThatTimedOutWhileAnotherPlaysStaysWhereItWasSent",
+        close(engine.getCurrentPosition(), 30) && bench.delegate.positions.last.map { close($0, 30) } == true
+      )
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     do {
       let bench = Bench()

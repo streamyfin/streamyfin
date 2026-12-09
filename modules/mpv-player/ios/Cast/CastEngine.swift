@@ -123,6 +123,10 @@ final class CastEngine: RemoteEngine {
 
   private var pendingLoad: PendingLoad?
 
+  // Sent and no status since: the media still there is the item before, its progress is not the item sent's, during
+  // the load or after it failed (the bench, 09/12: a send that timed out showed 5:00, the end of the item before).
+  private var sentAwaitsStatus = false
+
   // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one started.
   // Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the menu marked
   // it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has settled and the
@@ -486,6 +490,7 @@ final class CastEngine: RemoteEngine {
     // plays, nor that one's duration (the bench, 09/12: a load the receiver never answered showed 1:59).
     position = Double(first.startPositionTicks ?? 0) / ReceiverProtocol.ticksPerSecond
     itemDuration = 0
+    sentAwaitsStatus = true
     publishState()
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     reload?.cancelTimer()
@@ -1211,6 +1216,7 @@ final class CastEngine: RemoteEngine {
     }
     ours = data
     hasMedia = true
+    sentAwaitsStatus = false
     title = status.title
     imageUrl = status.imageUrl
     itemDuration = Self.duration(of: data, streamDuration: status.streamDuration)
@@ -1268,8 +1274,11 @@ final class CastEngine: RemoteEngine {
   // No progress listener on iOS: the engine reads the media channel every second while it has media.
   private func tick() {
     guard hasMedia, let port = media, let status = port.status, status.hasMedia else { return }
-    // A load on its way: the media still there is the item before, the position stays where the load was sent.
-    if !holdsPosition(playerState), pendingLoad == nil { position = currentPosition(of: status, port: port, data: ours) }
+    // A load on its way, or one with no status since: the media still there is the item before, the position stays
+    // where the load was sent.
+    if !holdsPosition(playerState), pendingLoad == nil, !sentAwaitsStatus {
+      position = currentPosition(of: status, port: port, data: ours)
+    }
     publishState()
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     scheduleTick()

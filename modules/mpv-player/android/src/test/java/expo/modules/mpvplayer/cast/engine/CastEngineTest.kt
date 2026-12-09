@@ -1501,6 +1501,18 @@ class CastEngineTest {
         assertEquals(30.0, engine.currentPosition, 0.0)
     }
 
+    // Past the wait, with still no status of its own, the progress of the item before does not move it either (the
+    // bench, 09/12: a send to a session that stopped answering failed showing 5:00, the end of the item before).
+    @Test
+    fun anItemSentThatTimedOutWhileAnotherPlaysStaysWhereItWasSent() {
+        val engine = playing(119_000)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")), startPositionTicks = 300_000_000)) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        media.tick(300_000)
+        assertEquals(30.0, engine.currentPosition, 0.0)
+        assertEquals(30.0, delegate.positions.last(), 0.0)
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     @Test
     fun anItemQueuedWhileALongListLoadsGoesAfterTheList() {
