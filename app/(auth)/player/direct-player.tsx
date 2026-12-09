@@ -110,6 +110,7 @@ import {
   getMpvAudioId,
   isImageBasedSubtitle,
   type PlayerAudioTrack,
+  playerAudioRowIndex,
   resolveAudioSwitch,
   serverAudioIndex,
   withPlayerAudioTracks,
@@ -523,15 +524,27 @@ export default function DirectPlayerPage() {
   // A stream re-negotiated for a subtitle or a bitrate is asked for without
   // a track the server does not list (serverAudioIndex), so mpv starts it on
   // the default track: put it back on the selected one once the merged list
-  // says which that is.
+  // says which that is. A track the route carries by its position may be
+  // listed by the server since, even in a list with nothing to merge: the
+  // count of tracks mpv found tells.
   useEffect(() => {
     if (!tracksReady || currentAudioIndex === undefined) return;
-    const target = resolveAudioSwitch(trackMediaSource, currentAudioIndex);
+    const index = playerAudioRowIndex(
+      trackMediaSource,
+      currentAudioIndex,
+      playerAudioTracks.length,
+    );
+    if (index !== currentAudioIndex) {
+      setCurrentAudioIndex(index);
+      // The phone's controls read the route.
+      router.setParams({ audioIndex: String(index) });
+    }
+    const target = resolveAudioSwitch(trackMediaSource, index);
     // A switch mpv refuses leaves it on the track it plays.
     if (!target.reload) {
       videoRef.current?.setAudioTrack?.(target.mpvId).catch(() => {});
     }
-  }, [trackMediaSource]);
+  }, [trackMediaSource, playerAudioTracks.length]);
   // A transcode carries only the track the server encoded into it, so a
   // track only mpv found falls back to the server's default, in the route
   // too: the phone's controls re-negotiate from it.

@@ -1011,6 +1011,57 @@ describe("direct player stop report", () => {
       }
     });
 
+    // The server lists English since the route was written (it probed the
+    // file meanwhile): the track the route carries is the file's second, which
+    // the new list gives English's own index, whether the list still misses a
+    // track or names them all. The route takes it too, for the controls that
+    // read it.
+    test.each([
+      [
+        "misses one",
+        [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+        ],
+      ],
+      [
+        "names them all",
+        [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+          { Type: "Audio", Index: 3, Language: "ger" },
+        ],
+      ],
+    ])(
+      "follows a track the route carries onto the row the server now lists it under, when its list %s",
+      async (_, audio) => {
+        mockServerStreams = [
+          { Type: "Video", Index: 0 },
+          ...audio,
+        ] as MediaStream[];
+        mockAudioTracks = [
+          { id: 1, lang: "fre" },
+          { id: 2, lang: "eng" },
+          { id: 3, lang: "ger" },
+        ];
+        mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+        try {
+          await openPlayer();
+          await tracksReady();
+
+          await waitFor(() =>
+            expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+          );
+          expect(mockControlsProps?.audioIndex).toBe(2);
+          expect(mockRouter.setParams).toHaveBeenCalledWith({
+            audioIndex: "2",
+          });
+        } finally {
+          mockParams.audioIndex = "";
+        }
+      },
+    );
+
     // A switch mpv refuses is the player's to report: the effect that asked
     // for it leaves no rejection unhandled, which Jest fails the test on.
     test("leaves no unhandled rejection when mpv refuses to go back to a track only it found", async () => {

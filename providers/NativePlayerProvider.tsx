@@ -151,6 +151,7 @@ import {
   isImageBasedSubtitle,
   type PlayerAudioTrack,
   pickAutoSubtitleTrack,
+  playerAudioRowIndex,
   resolveAudioSwitch,
   type SubtitleSelectablePlayer,
   serverAudioIndex,
@@ -1992,13 +1993,19 @@ const NativePlayerProviderInner: React.FC<{
         session.stream.mediaSource,
         tracks,
       );
-      if (mediaSource === session.stream.mediaSource) return;
+      // A track carried by its position may be listed by the server now.
+      const selected = session.currentAudioIndex;
+      const index =
+        selected === undefined
+          ? undefined
+          : playerAudioRowIndex(mediaSource, selected, tracks.length);
+      if (mediaSource === session.stream.mediaSource && index === selected) {
+        return;
+      }
       session.playerAudioTracks = tracks;
-      if (session.currentAudioIndex !== undefined) {
-        const target = resolveAudioSwitch(
-          mediaSource,
-          session.currentAudioIndex,
-        );
+      if (index !== undefined) {
+        session.currentAudioIndex = index;
+        const target = resolveAudioSwitch(mediaSource, index);
         // A switch mpv refuses leaves it on the track it plays; the menus and
         // the mute automation after this still go on.
         if (!target.reload) {

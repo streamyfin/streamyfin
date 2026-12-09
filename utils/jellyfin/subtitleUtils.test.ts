@@ -12,6 +12,7 @@ import {
   langEq,
   type PlayerSubtitleTrack,
   pickAutoSubtitleTrack,
+  playerAudioRowIndex,
   requiresStreamRestart,
   resolveAudioSwitch,
   resolveSubtitleTrack,
@@ -1266,6 +1267,75 @@ describe("withPlayerAudioTracks", () => {
       expect(serverAudioIndex(named, s.Index)).toBeUndefined();
     }
     expect(serverAudioIndex({}, 7)).toBe(7);
+  });
+
+  // The server lists English since the selection was made (it probed the
+  // file meanwhile): the file's second track is English's listed row now.
+  it("moves a track only the player found onto the row the server now lists it under", () => {
+    const tracks = [{ lang: "fre" }, { lang: "eng" }, { lang: "ger" }];
+    const merged = withPlayerAudioTracks(
+      {
+        MediaStreams: [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+        ] as MediaStream[],
+      },
+      tracks,
+    );
+    expect(playerAudioRowIndex(merged, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(2);
+    expect(playerAudioRowIndex(merged, PLAYER_AUDIO_INDEX_BASE + 2, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 2,
+    );
+    expect(playerAudioRowIndex(merged, 1, 3)).toBe(1);
+    expect(playerAudioRowIndex(merged, PLAYER_AUDIO_INDEX_BASE + 5, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 5,
+    );
+    // A server that lists them all now leaves nothing to merge, in the file's
+    // order.
+    const probed = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Audio", Index: 3, Language: "ger" },
+      ] as MediaStream[],
+    };
+    expect(withPlayerAudioTracks(probed, tracks)).toBe(probed);
+    expect(playerAudioRowIndex(probed, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(2);
+    // An external audio file is none of the file's tracks.
+    const withExternal = withPlayerAudioTracks(
+      {
+        MediaStreams: [
+          { Type: "Audio", Index: 5, IsExternal: true },
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+        ] as MediaStream[],
+      },
+      tracks,
+    );
+    expect(
+      playerAudioRowIndex(withExternal, PLAYER_AUDIO_INDEX_BASE + 1, 3),
+    ).toBe(2);
+  });
+
+  // The server's own list holds French and German for a file whose second
+  // track is English: its second row says nothing of the file's second track.
+  it("leaves a track only the player found alone on a list that misses some of the file's", () => {
+    const listed = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "ger" },
+      ] as MediaStream[],
+    };
+    expect(playerAudioRowIndex(listed, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 1,
+    );
+    // The player's tracks are not known yet.
+    expect(playerAudioRowIndex(listed, PLAYER_AUDIO_INDEX_BASE + 1, 0)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 1,
+    );
+    expect(playerAudioRowIndex(undefined, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 1,
+    );
   });
 
   // The stream's own position went to another stream by language: it moves

@@ -966,6 +966,29 @@ export const withPlayerAudioTracks = (
 };
 
 /**
+ * The row that holds the track `index` names. An index from
+ * {@link PLAYER_AUDIO_INDEX_BASE} up is the track's position in the file, so
+ * once the server lists that track as well, its row carries the server's
+ * index: a selection carried from an earlier list moves onto that row. Only a
+ * list with a row for each of the player's `trackCount` tracks holds them in
+ * the file's order (one {@link withPlayerAudioTracks} merged, or a server's
+ * that names them all); any other list leaves `index` as is, and so does a
+ * server's index, which falls before the first position.
+ */
+export const playerAudioRowIndex = (
+  mediaSource: MediaSourceInfo | null | undefined,
+  index: number,
+  trackCount: number,
+): number => {
+  const audio =
+    mediaSource?.MediaStreams?.filter(
+      (s) => s.Type === "Audio" && !s.IsExternal,
+    ) ?? [];
+  if (audio.length !== trackCount) return index;
+  return audio[index - PLAYER_AUDIO_INDEX_BASE]?.Index ?? index;
+};
+
+/**
  * The audio index the server is told about: `index` when the server's own
  * list has it, undefined for a track only the player found (see
  * {@link withPlayerAudioTracks}). The server resolves an index it does not

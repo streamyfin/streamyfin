@@ -62,6 +62,10 @@ const mockNative = {
   audioMenu: [] as number[],
   /** The rows of the audio menu last built, pushed or not. */
   builtAudioMenu: [] as number[],
+  /** The row selected in the last audio menu pushed to the player. */
+  audioSelected: undefined as number | undefined,
+  /** The row selected in the audio menu last built, pushed or not. */
+  builtAudioSelected: undefined as number | undefined,
   /** The mpv id of every audio switch. */
   audioSwitches: [] as number[],
   /** Keeps dismissNativePlayer pending, as the dismissal animation does. */
@@ -157,6 +161,7 @@ jest.mock("@/modules/mpv-player", () => {
     updateNativePlayerTrackMenus: jest.fn(async () => {
       mockNative.menuPushes += 1;
       mockNative.audioMenu = mockNative.builtAudioMenu;
+      mockNative.audioSelected = mockNative.builtAudioSelected;
     }),
   };
 });
@@ -220,9 +225,13 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     const { buildTrackMenus } = jest.requireActual(
       "@/utils/nativePlayer/buildNativePlayerConfig",
     );
-    mockNative.builtAudioMenu = buildTrackMenus(params).audio.map(
+    const { audio } = buildTrackMenus(params);
+    mockNative.builtAudioMenu = audio.map(
       (row: { jellyfinIndex: number }) => row.jellyfinIndex,
     );
+    mockNative.builtAudioSelected = audio.find(
+      (row: { selected: boolean }) => row.selected,
+    )?.jellyfinIndex;
     return { subtitleIndex: params.subtitleIndex };
   },
   buildNativePlayerConfig: async (params: {
@@ -650,6 +659,8 @@ beforeEach(() => {
   mockNative.menuPushes = 0;
   mockNative.audioMenu = [];
   mockNative.builtAudioMenu = [];
+  mockNative.audioSelected = undefined;
+  mockNative.builtAudioSelected = undefined;
   mockNative.audioSwitches = [];
   mockNative.refuseAudioSwitch = false;
   mockNative.holdDismiss = false;
@@ -1004,6 +1015,73 @@ describe("audio tracks only mpv found", () => {
     expect(mockNative.loaded).toHaveLength(1);
     expect(mockNative.audioSwitches.at(-1)).toBe(2);
   });
+
+  // The server lists English since the pick (it probed the file meanwhile):
+  // the pick carried over is the file's second track, which the new list
+  // gives English's own index, whether the list still misses a track or
+  // names them all.
+  test.each([
+    [
+      "misses one",
+      [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+      ],
+      [1, 2, PLAYER_AUDIO_INDEX_BASE + 2],
+    ],
+    [
+      "names them all",
+      [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Audio", Index: 3, Language: "ger" },
+      ],
+      [1, 2, 3],
+    ],
+  ])(
+    "follow one carried over a quality change onto the row the server now lists it under, when its list %s",
+    async (_, streams, menu) => {
+      mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+      mockNative.audioTracks = [
+        { lang: "fre" },
+        { lang: "eng" },
+        { lang: "ger" },
+      ];
+      await mount();
+      await open("item-1");
+      await act(async () => mockNative.emit("onTracksReady", {}));
+      await settle();
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "audio",
+          jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+          positionSec: 0,
+        }),
+      );
+      await settle();
+      const switches = mockNative.audioSwitches.length;
+
+      mockNegotiation.streams = streams;
+      await act(async () =>
+        mockNative.emit("onQualitySelected", {
+          bitrateValue: 4_000_000,
+          positionSec: 30,
+        }),
+      );
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+      await act(async () => mockNative.emit("onTracksReady", {}));
+      await settle();
+
+      expect(mockNative.audioMenu).toEqual(menu);
+      expect(mockNative.audioSwitches.slice(switches)).toEqual([2]);
+      expect(mockNative.audioSelected).toBe(2);
+    },
+  );
 
   // The old session takes picks until its stop report is in and the new
   // stream is handed the player.
