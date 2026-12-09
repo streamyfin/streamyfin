@@ -63,7 +63,8 @@ const mockReportProgress = jest.fn(async (_info: unknown) => {});
 let mockAudioTracks: MpvAudioTrack[] = [];
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
-  getAudioTracks: jest.fn(async () => mockAudioTracks),
+  // A new list on each call, as the native bridge hands one.
+  getAudioTracks: jest.fn(async () => [...mockAudioTracks]),
   setAudioTrack: jest.fn(async () => {}),
   seekTo: jest.fn(),
   play: jest.fn(),
@@ -1061,6 +1062,40 @@ describe("direct player stop report", () => {
         }
       },
     );
+
+    // The first tracksReady comes as the file opens; at FILE_LOADED mpv then
+    // goes back to the stream's initial track, the server's default, and
+    // announces the tracks again, as many as before.
+    test("puts mpv back on a track the route carries once the loaded file resets its track", async () => {
+      mockServerStreams = [
+        { Type: "Video", Index: 0 },
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Audio", Index: 3, Language: "ger" },
+      ] as MediaStream[];
+      mockAudioTracks = [
+        { id: 1, lang: "fre" },
+        { id: 2, lang: "eng" },
+        { id: 3, lang: "ger" },
+      ];
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      try {
+        await openPlayer();
+        await tracksReady();
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+        mockPlayer.setAudioTrack.mockClear();
+
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
 
     // A switch mpv refuses is the player's to report: the effect that asked
     // for it leaves no rejection unhandled, which Jest fails the test on.

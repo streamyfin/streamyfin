@@ -526,7 +526,9 @@ export default function DirectPlayerPage() {
   // the default track: put it back on the selected one once the merged list
   // says which that is. A track the route carries by its position may be
   // listed by the server since, even in a list with nothing to merge: the
-  // count of tracks mpv found tells.
+  // count of tracks mpv found tells. Each new list mpv gives puts it back on
+  // the selected track: one may follow FILE_LOADED, where mpv goes back to the
+  // stream's initial track, and setting the track it plays changes nothing.
   useEffect(() => {
     if (!tracksReady || currentAudioIndex === undefined) return;
     const index = playerAudioRowIndex(
@@ -544,7 +546,7 @@ export default function DirectPlayerPage() {
     if (!target.reload) {
       videoRef.current?.setAudioTrack?.(target.mpvId).catch(() => {});
     }
-  }, [trackMediaSource, playerAudioTracks.length]);
+  }, [trackMediaSource, playerAudioTracks]);
   // A transcode carries only the track the server encoded into it, so a
   // track only mpv found falls back to the server's default, in the route
   // too: the phone's controls re-negotiate from it.

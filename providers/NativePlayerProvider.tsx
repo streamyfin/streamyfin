@@ -225,6 +225,21 @@ const trackSource = (session: NativeSession) =>
   withPlayerAudioTracks(session.stream.mediaSource, session.playerAudioTracks);
 
 /**
+ * Puts mpv on the selected audio track when the stream carries it. A switch
+ * mpv refuses leaves it on the track it plays.
+ */
+const putMpvOnAudio = async (
+  mediaSource: NativeSession["stream"]["mediaSource"],
+  index: number | undefined,
+) => {
+  if (index === undefined) return;
+  const target = resolveAudioSwitch(mediaSource, index);
+  if (!target.reload) {
+    await nativePlayerSetAudioTrack(target.mpvId).catch(() => {});
+  }
+};
+
+/**
  * One presented native-player session. Mirrors the ref discipline of
  * direct-player.tsx: everything the event handlers read must live here, not
  * in React state, so a tick already in flight can't observe a stale value.
@@ -1988,7 +2003,15 @@ const NativePlayerProviderInner: React.FC<{
       if (session.offline) return;
       const tracks = await nativePlayerGetAudioTracks().catch(() => []);
       if (sessionRef.current !== session) return;
-      if (tracks.length === session.playerAudioTracks.length) return;
+      // Known since a merge or a carried pick: this tracksReady may follow
+      // FILE_LOADED, where mpv goes back to the stream's initial track. Not
+      // awaited: the mute automation after this need not wait on it.
+      if (tracks.length === session.playerAudioTracks.length) {
+        if (tracks.length > 0) {
+          void putMpvOnAudio(trackSource(session), session.currentAudioIndex);
+        }
+        return;
+      }
       const mediaSource = withPlayerAudioTracks(
         session.stream.mediaSource,
         tracks,
@@ -2003,17 +2026,11 @@ const NativePlayerProviderInner: React.FC<{
         return;
       }
       session.playerAudioTracks = tracks;
-      if (index !== undefined) {
-        session.currentAudioIndex = index;
-        const target = resolveAudioSwitch(mediaSource, index);
-        // A switch mpv refuses leaves it on the track it plays; the menus and
-        // the mute automation after this still go on.
-        if (!target.reload) {
-          await nativePlayerSetAudioTrack(target.mpvId).catch(() => {});
-        }
-        // Another play may have taken the player during that hop.
-        if (sessionRef.current !== session) return;
-      }
+      session.currentAudioIndex = index;
+      // The menus and the mute automation after this go on whatever mpv did.
+      await putMpvOnAudio(mediaSource, index);
+      // Another play may have taken the player during that hop.
+      if (sessionRef.current !== session) return;
       pushTrackMenus(session);
     },
     [pushTrackMenus],
