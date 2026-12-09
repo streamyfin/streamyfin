@@ -17,7 +17,8 @@ data class PictureInPictureGeometry(
 
 /**
  * The PiP window for a video of this size shown in a view of this size: 16:9 until the size is
- * known, no hint until the view is laid out. Same math as the JS player's PiPController.
+ * known, hint included, and no hint until the view is laid out. Same math as the JS player's
+ * PiPController.
  */
 fun pictureInPictureGeometry(
     videoWidth: Int,
@@ -25,7 +26,10 @@ fun pictureInPictureGeometry(
     viewWidth: Int,
     viewHeight: Int
 ): PictureInPictureGeometry {
-    if (videoWidth <= 0 || videoHeight <= 0) return PictureInPictureGeometry(Rational(16, 9), null)
+    // Android keeps a hint it is not handed again: with no size, the last video's would stay.
+    if (videoWidth <= 0 || videoHeight <= 0) {
+        return pictureInPictureGeometry(16, 9, viewWidth, viewHeight)
+    }
     val aspectRatio = Rational(
         videoWidth.coerceAtMost((videoHeight * MAX_PIP_ASPECT).toInt()),
         videoHeight.coerceAtMost((videoWidth * MAX_PIP_ASPECT).toInt())

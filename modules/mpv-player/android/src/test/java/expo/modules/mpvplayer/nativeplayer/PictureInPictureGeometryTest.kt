@@ -18,12 +18,14 @@ class PictureInPictureGeometryTest {
         assertEquals(Rational(4, 3), pictureInPictureGeometry(1440, 1080, 0, 0).aspectRatio)
     }
 
+    // The hint follows the window's 16:9 too: none would leave the last video's in place, as
+    // Android keeps a hint it is not handed again.
     @Test
     fun withNoSizeYetTheWindowIsSixteenByNine() {
         val geometry = pictureInPictureGeometry(0, 0, 2400, 1080)
 
         assertEquals(Rational(16, 9), geometry.aspectRatio)
-        assertNull(geometry.sourceRectHint)
+        assertEquals(Rect(240, 0, 2160, 1080), geometry.sourceRectHint)
     }
 
     // Android refuses a window past 2.39:1 either way: setting it throws.

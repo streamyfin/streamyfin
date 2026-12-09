@@ -198,6 +198,21 @@ class PictureInPictureWindowTest {
         assertEquals(Rational(16, 9), activity.aspectRatio)
     }
 
+    // Another stream with no size in its media source: the window falls back to 16:9, and so
+    // must the hint, or the window would grow out of where the last video was.
+    @Test
+    fun anotherStreamWithNoSizeDropsTheHintOfTheLastOne() {
+        val (session, activity) = present(videoWidth = 1440, videoHeight = 1080)
+        val view = playerView(activity)
+        view.layout(0, 0, 2400, 1080)
+
+        session.load(config(videoWidth = null, videoHeight = null, url = "http://127.0.0.1:9/Videos/other/stream.mkv"))
+        PlayerTestLooper.run()
+
+        // The frames that ran laid the view out again at its own size.
+        assertEquals(pictureIn(view, view.width, view.height), activity.sourceRectHint)
+    }
+
     @Test
     fun anotherStreamDropsTheShapeOfTheLastOne() {
         val (session, activity) = present(videoWidth = null, videoHeight = null)
