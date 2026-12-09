@@ -36,6 +36,7 @@ jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
 }));
+jest.mock("@/hooks/useShowsLiveTV", () => ({ useShowsLiveTV: () => false }));
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,
 }));
