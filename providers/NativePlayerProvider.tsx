@@ -95,6 +95,7 @@ import {
 import { OrientationLock } from "@/packages/expo-screen-orientation";
 import { useDownload } from "@/providers/DownloadProvider";
 import type { MediaTimeSegment } from "@/providers/Downloads/types";
+import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
@@ -139,6 +140,7 @@ import {
 } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { subtitleSearchErrorMessage } from "@/utils/jellyfin/subtitleSearchAccess";
 import {
@@ -520,6 +522,19 @@ const NativePlayerProviderInner: React.FC<{
   const syncPlay = useSyncPlay();
   const syncRef = useRef(syncPlay);
   syncRef.current = syncPlay;
+  // TV only: a playing video holds the sign-out after inactivity, as the JS
+  // player does. The controls change with the timeout setting, so they ride a
+  // ref; the hold ref keeps each pause and resume to one call.
+  const inactivity = useInactivity();
+  const inactivityRef = useRef(inactivity);
+  inactivityRef.current = inactivity;
+  const holdsInactivityRef = useRef(false);
+  const holdInactivity = useCallback((hold: boolean) => {
+    if (holdsInactivityRef.current === hold) return;
+    holdsInactivityRef.current = hold;
+    if (hold) inactivityRef.current.pauseInactivityTimer();
+    else inactivityRef.current.resumeInactivityTimer();
+  }, []);
   const [syncBufferingReporter] = useState(
     () =>
       new NativeSyncPlayBufferingReporter((buffering) => {
@@ -633,6 +648,8 @@ const NativePlayerProviderInner: React.FC<{
           isPlaying: session?.isPlaying ?? false,
           isReady: !!session && !session.awaitingLoad && session.isReady,
           isBuffering: session?.isBuffering ?? false,
+          // The native player leaves a Seek on a channel unapplied.
+          canSeek: !isLiveTvItem(session?.item),
         };
       },
       pause: async () => {
@@ -765,7 +782,8 @@ const NativePlayerProviderInner: React.FC<{
       PlayMethod: session.playMethod,
       PlaySessionId: session.stream.sessionId,
       IsMuted: session.isMuted,
-      CanSeek: true,
+      // A channel has nowhere to seek to: other devices offer no bar for it.
+      CanSeek: !isLiveTvItem(session.item),
       RepeatMode: syncRef.current.enabled
         ? syncRef.current.repeatMode
         : RepeatMode.RepeatNone,
@@ -1610,12 +1628,14 @@ const NativePlayerProviderInner: React.FC<{
           setIsActive(false);
           revalidateProgressCache();
           unlockOrientation();
+          holdInactivity(false);
         } else if (outcome === "unpresented" || outcome === "cancelled") {
           // Only a new player goes unpresented, with no session left behind:
           // a request whose own player closed has none to restore.
           releaseLiveStream(session);
           sessionRef.current = null;
           unlockOrientation();
+          holdInactivity(false);
         }
         // "closed": onDismiss or a newer request already moved sessionRef and
         // released this session's stream. It, "player-gone" and "cancelled"
@@ -1671,6 +1691,7 @@ const NativePlayerProviderInner: React.FC<{
       t,
       lockOrientation,
       unlockOrientation,
+      holdInactivity,
       reportPlaybackStart,
       reportPlaybackStopped,
       releaseLiveStream,
@@ -1807,6 +1828,9 @@ const NativePlayerProviderInner: React.FC<{
         sessionRef.current = null;
         setActiveItem(null);
         setIsActive(false);
+        // Not after the reports: they can wait for their timeout, and a JS
+        // player that holds the count meanwhile would have it released.
+        holdInactivity(false);
       }
       const positionMs = resolveTeardownReport(session, finalPositionSec);
       if (positionMs !== null) {
@@ -1845,6 +1869,7 @@ const NativePlayerProviderInner: React.FC<{
       releaseLiveStream,
       revalidateProgressCache,
       unlockOrientation,
+      holdInactivity,
     ],
   );
 
@@ -2449,6 +2474,7 @@ const NativePlayerProviderInner: React.FC<{
           );
           return;
         }
+        holdInactivity(session.isPlaying);
         if (session.localSubtitle?.active) {
           // The swap's loadfile dropped the sub-added sidecar — re-attach it
           // (selection re-applies on onTracksReady) and restore its menu
@@ -2529,6 +2555,7 @@ const NativePlayerProviderInner: React.FC<{
         const nowPlaying = payload.isPlaying ?? !payload.isPaused;
         const changed = session.isPlaying !== nowPlaying;
         session.isPlaying = nowPlaying;
+        holdInactivity(nowPlaying);
         if (nowPlaying) session.hasPlaybackStarted = true;
         // Pause/resume transitions report immediately (mirror of the
         // state-transition effect in direct-player).
@@ -2812,6 +2839,10 @@ const NativePlayerProviderInner: React.FC<{
 
       addNativePlayerListener("onError", (payload) => {
         const session = sessionRef.current;
+        // The error stops the video and its card waits for a tap, with no play
+        // state on iOS or ExoPlayer. A video that plays on is held again by
+        // its next play state.
+        holdInactivity(false);
         logAndCaptureError("NativePlayer playback error", payload.error, {
           container: session?.stream?.mediaSource?.Container,
           transcoding: !!session?.stream?.mediaSource?.TranscodingUrl,
@@ -2980,6 +3011,7 @@ const NativePlayerProviderInner: React.FC<{
     updateSettings,
     lockOrientation,
     syncBufferingReporter,
+    holdInactivity,
     store,
     t,
   ]);
@@ -3054,6 +3086,9 @@ const NativePlayerProviderInner: React.FC<{
             void sync.requestStop().catch(() => {});
             return;
           case "Seek": {
+            // A channel has nowhere to seek to, and the group's Seek would
+            // reach every member.
+            if (isLiveTvItem(session.item)) return;
             const ticks = Number(args?.SeekPositionTicks);
             if (Number.isFinite(ticks))
               void sync.requestSeek(ticks).catch(() => {});

@@ -12,6 +12,11 @@ export interface SyncPlayPlayerState {
   isPlaying: boolean;
   isReady: boolean;
   isBuffering: boolean;
+  /**
+   * False when the stream has nowhere to seek to (a live channel): the player
+   * leaves a Seek unapplied and is ready where it is.
+   */
+  canSeek?: boolean;
 }
 
 /** These methods operate locally. User controls send requests separately. */

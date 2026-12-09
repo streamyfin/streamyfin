@@ -150,10 +150,12 @@ export function JellyfinCastStopReporter() {
         signal: controller.signal,
         // A Play on a page during the check that follows would send the resume point from before the cast.
         onFirstCheck: readResumePointsAgain,
-        // Written as it goes through, beside the server's line: the looks after a stop take 20 s.
+        // Written as it goes through, beside the server's line: the looks after a stop take 20 s. The TV's name, which
+        // its owner gave it, stays in the local data: the line itself is a Sentry breadcrumb.
         onStop: (which) =>
           writeInfoLog(
-            `Cast: reported the stop the receiver "${last.deviceName}" could not${STOP_LOG_SUFFIX[which]}`,
+            `Cast: reported the stop the receiver could not${STOP_LOG_SUFFIX[which]}`,
+            { receiver: last.deviceName },
           ),
       })
         .catch((reportError) => {
@@ -196,7 +198,8 @@ export function JellyfinCastStopReporter() {
       const check = reportReceiverStop(last, false);
       if (!check) return;
       writeInfoLog(
-        `Cast: "${last.deviceName}" finished its item, checking the server took its stop`,
+        "Cast: the receiver finished its item, checking the server took its stop",
+        { receiver: last.deviceName },
       );
       finishedCheck.current = { key: step.key, controller: check.controller };
       void check.reported.then((stopped) => {

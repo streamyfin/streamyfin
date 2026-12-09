@@ -178,16 +178,17 @@ test("the pages read the resume point again once the first stop is in, and after
 });
 
 // The looks after a stop take 20 s: written once they were done, the line came 20 s after the server's stop, which it
-// seemed to follow nothing (Android bench, 06/12). It is written as each stop goes through, saying which.
+// seemed to follow nothing (Android bench, 06/12). It is written as each stop goes through, saying which. A line is a
+// Sentry breadcrumb too: the TV's name, which its owner gave it, stays in its local data (review of #2580).
 test.each([
-  ["first", 'Cast: reported the stop the receiver "Living Room TV" could not'],
+  ["first", "Cast: reported the stop the receiver could not"],
   [
     "again",
-    'Cast: reported the stop the receiver "Living Room TV" could not, again after a late report of it',
+    "Cast: reported the stop the receiver could not, again after a late report of it",
   ],
   [
     "last",
-    'Cast: reported the stop the receiver "Living Room TV" could not, again once it stayed silent',
+    "Cast: reported the stop the receiver could not, again once it stayed silent",
   ],
 ])("logs the %s stop of a receiver as it goes through", async (which, line) => {
   mockReport.mockImplementation((input) => {
@@ -201,7 +202,9 @@ test.each([
     emitCastSessionEvent(mockCast, "ended");
   });
 
-  expect(jest.mocked(writeInfoLog).mock.calls).toEqual([[line]]);
+  expect(jest.mocked(writeInfoLog).mock.calls).toEqual([
+    [line, { receiver: "Living Room TV" }],
+  ]);
 });
 
 test("a stop report that fails still has the pages read the resume point again", async () => {
@@ -404,6 +407,21 @@ test("checks the server once the receiver finished its last item", async () => {
     playSessionId: "ps-1",
   });
   expect(pendingSignal(0).aborted).toBe(false);
+});
+
+test("logs the check of a finished item with the TV's name kept out of the line", async () => {
+  holdReports();
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => finishItem());
+
+  expect(jest.mocked(writeInfoLog).mock.calls).toEqual([
+    [
+      "Cast: the receiver finished its item, checking the server took its stop",
+      { receiver: "Living Room TV" },
+    ],
+  ]);
 });
 
 // The receiver sends its status again on a volume change.
