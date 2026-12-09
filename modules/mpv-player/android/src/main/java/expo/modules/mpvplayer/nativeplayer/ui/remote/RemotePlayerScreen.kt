@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -132,6 +133,13 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenModel) {
     }
 }
 
+/**
+ * Where the double tap's pill shows on the artwork: on the half that seeks that way. Absolute, as the halves are
+ * (RemoteGestures.artworkTapSeek): right to left, the forward half is still the right one.
+ */
+internal fun seekPillAlignment(forward: Boolean): Alignment =
+    if (forward) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
+
 /** One slot, alone in its place: the column, the side or the bottom band. The top bar draws its own three. */
 @Composable
 private fun Slot(slot: RemoteSlot, viewModel: PlayerViewModel, screen: RemoteScreenModel, layout: RemoteLayout, artwork: Dp) {
@@ -143,7 +151,7 @@ private fun Slot(slot: RemoteSlot, viewModel: PlayerViewModel, screen: RemoteScr
                 RemoteArtwork(viewModel, artwork, screen.imageHeaders, Modifier.seekOnDoubleTap(viewModel))
                 // The chrome's pill, on the half that was tapped.
                 viewModel.doubleTapSeekForward?.let { forward ->
-                    Box(Modifier.matchParentSize(), contentAlignment = if (forward) Alignment.CenterEnd else Alignment.CenterStart) {
+                    Box(Modifier.matchParentSize(), contentAlignment = seekPillAlignment(forward)) {
                         DoubleTapSeekPill(
                             forward = forward,
                             seconds = if (forward) viewModel.uiOptions.seekForwardSec else viewModel.uiOptions.seekBackwardSec,
