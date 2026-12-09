@@ -777,12 +777,18 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekTo(target)
     }
 
+    /** The value the position bar publishes to TalkBack: the position shown, as a Float, within the length. */
+    val positionBarValue: Float
+        get() = (if (isScrubbing) scrubPosition else displayPosition).toFloat()
+            .coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
+
     /** TalkBack's adjustment of the position bar: one skip step toward the value it asks for, as VoiceOver's
      *  adjustable action on iOS, rather than the 5% of the length Compose would derive. */
     fun adjustPosition(toward: Float): Boolean {
-        val target = toward.toDouble()
-        if (target == displayPosition) return false
-        seekBy(if (target > displayPosition) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
+        // Compared as the bar published it: a Float within the length, never the Double it came from.
+        val current = positionBarValue
+        if (toward == current) return false
+        seekBy(if (toward > current) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
         return true
     }
 
@@ -854,10 +860,23 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     // MARK: - Scrubbing (Phone Touch)
+    /** The item the drag started on. A remote target plays on through the drag and may move to its next item. */
+    private var scrubItemId: String? = null
+
+    /**
+     * A position dragged to belongs to the item it was dragged on: once the target has moved from it to another, it
+     * seeks nothing. An item unknown at either end (the target still loading) is no move.
+     */
+    private fun scrubbedSameItem(): Boolean {
+        val now = engine?.currentItemId
+        return scrubItemId == null || now == null || now == scrubItemId
+    }
+
     fun startScrubbing() {
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
         if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
+        scrubItemId = engine?.currentItemId
         isScrubbing = true
         scrubPosition = displayPosition
         scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
@@ -873,7 +892,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun finishScrubbing(targetPosition: Double) {
         val clamped = max(0.0, targetPosition)
         isScrubbing = false
-        seekTo(clamped)
+        if (scrubbedSameItem()) seekTo(clamped)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -885,6 +904,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (isScrubbing) return
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
         if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
+        scrubItemId = engine?.currentItemId
         isScrubbing = true
         scrubPosition = displayPosition
         autoHideJob?.cancel()
@@ -900,7 +920,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        seekTo(target)
+        if (scrubbedSameItem()) seekTo(target)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -911,7 +931,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        seekTo(target)
+        if (scrubbedSameItem()) seekTo(target)
         play()
         scheduleAutoHide()
     }

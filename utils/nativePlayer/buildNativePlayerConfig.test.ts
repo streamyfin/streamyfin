@@ -717,3 +717,19 @@ describe("the remote player's TV button", () => {
     );
   });
 });
+
+// The remote screen's play button shows a loading ring while the TV buffers, with no image to take a name
+// from: VoiceOver reads these instead.
+describe("the native player's play button", () => {
+  test("has a name for each action, whatever it shows", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    const strings = buildNativePlayerStrings(english.t);
+    expect([strings.play, strings.pause]).toEqual(["Play", "Pause"]);
+  });
+});
