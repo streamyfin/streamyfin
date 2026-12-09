@@ -54,6 +54,29 @@ class PlayerViewModelRemoteTest {
         assertEquals(listOf("seekTo 40.0", "seekTo 45.0"), engine.seeks)
     }
 
+    // The TV moves on by itself while a drag is held: the position dragged to was the last item's, so the
+    // release seeks nothing.
+    @Test
+    fun aDragHeldWhileTheTargetChangesItemsSeeksNothingOnRelease() {
+        val engine = RemoteOnlyEngine().apply { currentItemId = "episode-1" }
+        val viewModel = remoteViewModel(engine)
+        viewModel.onPauseChanged(isPaused = false)
+
+        viewModel.startScrubbing()
+        viewModel.updateScrub(90.0)
+        engine.currentItemId = "episode-2"
+        viewModel.finishScrubbing(90.0)
+        assertFalse(viewModel.isScrubbing)
+
+        viewModel.beginScrub()
+        viewModel.nudgeScrub(5.0)
+        engine.currentItemId = "episode-3"
+        viewModel.commitScrub()
+
+        assertFalse(viewModel.isScrubbing)
+        assertEquals(emptyList<String>(), engine.seeks)
+    }
+
     @Test
     fun theArtworkDoubleTapSeeksWithThePillWhateverTheSetting() {
         val engine = RemoteOnlyEngine()

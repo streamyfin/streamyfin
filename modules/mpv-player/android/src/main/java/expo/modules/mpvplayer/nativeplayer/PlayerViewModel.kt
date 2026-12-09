@@ -860,10 +860,17 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     // MARK: - Scrubbing (Phone Touch)
+    /** The item the drag started on. A remote target plays on through the drag and may move to its next item. */
+    private var scrubItemId: String? = null
+
+    /** A position dragged to belongs to the item it was dragged on: once the target has moved on, it seeks nothing. */
+    private fun scrubbedSameItem(): Boolean = engine?.currentItemId == scrubItemId
+
     fun startScrubbing() {
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
         if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
+        scrubItemId = engine?.currentItemId
         isScrubbing = true
         scrubPosition = displayPosition
         scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
@@ -879,7 +886,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun finishScrubbing(targetPosition: Double) {
         val clamped = max(0.0, targetPosition)
         isScrubbing = false
-        seekTo(clamped)
+        if (scrubbedSameItem()) seekTo(clamped)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -891,6 +898,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (isScrubbing) return
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
         if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
+        scrubItemId = engine?.currentItemId
         isScrubbing = true
         scrubPosition = displayPosition
         autoHideJob?.cancel()
@@ -906,7 +914,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        seekTo(target)
+        if (scrubbedSameItem()) seekTo(target)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -917,7 +925,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        seekTo(target)
+        if (scrubbedSameItem()) seekTo(target)
         play()
         scheduleAutoHide()
     }
