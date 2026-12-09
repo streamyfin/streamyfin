@@ -1,17 +1,23 @@
 name: 🏷️🔀Merge Conflict Labeler
 
+# pull_request_target is blocked by default on public repositories since 2026-12-02.
+# workflow_run still runs from the base branch with the base repo's token, so the
+# label is refreshed after a push to any PR, forks included (same pattern as
+# pr-title-comment.yml). The action re-checks every open PR and reads nothing from
+# the run that triggered it.
 on:
   push:
     branches: [develop]
-  pull_request_target:
-    branches: [develop]
-    types: [synchronize]
+  workflow_run:
+    workflows: ["📝 PR Title"]
+    types: [completed]
 
 jobs:
   label:
     name: 🏷️ Labeling Merge Conflicts
     runs-on: ubuntu-26.04
-    if: ${{ github.repository == 'streamyfin/streamyfin' }}
+    # PR Title also runs in the merge queue: only its pull request runs matter here.
+    if: ${{ github.repository == 'streamyfin/streamyfin' && (github.event_name == 'push' || github.event.workflow_run.event == 'pull_request') }}
     permissions:
       contents: read
       pull-requests: write

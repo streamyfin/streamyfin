@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   RECEIVER_CHANNEL_OPEN_ATTEMPTS,
+  RECEIVER_EARLIER_PLAY_WAIT_MS,
   RECEIVER_FALLBACK_ID_LENGTH,
   RECEIVER_FALLBACK_NAME,
   RECEIVER_UNCAPPED_BITRATE,
@@ -582,6 +583,10 @@ export const parseReceiverCustomData = (
   };
 };
 
+/** The item a status says the Jellyfin receiver plays; null for media it did not load. */
+export const receiverItemId = (status: CastMediaStatus | null): string | null =>
+  parseReceiverCustomData(status?.mediaInfo?.customData).itemId;
+
 const TICKS_PER_SECOND = 10_000_000;
 
 /**
@@ -612,6 +617,66 @@ const receiverMediaData = (
 let supersedeCurrentCast: (() => void) | null = null;
 /** Counts casts, so that one a newer cast overtook can tell. */
 let castCount = 0;
+
+/** The PlayNow last sent, until its receiver took it: a newer one sent before then can load first and lose. */
+let earlierPlay: { sessionId: string; taken: Promise<void> } | null = null;
+
+/** Settles once the receiver took the PlayNow sent before on this session; null when none is out. */
+const earlierPlayOn = (sessionId: string): Promise<void> | null =>
+  earlierPlay?.sessionId === sessionId ? earlierPlay.taken : null;
+
+/**
+ * Follows a PlayNow about to go out until its receiver takes it: a status naming its item in a play session of its
+ * own (idle as it starts loading counts), a load error, the end of its session, or the wait running out. Kept past
+ * its cast, which a newer one settles at once. Returns the end of the follow, for a send that did not go out.
+ */
+const followPlayTaken = (
+  client: CastClient,
+  itemId: string | undefined,
+  previous: ReceiverMediaData | undefined,
+): (() => void) => {
+  let done = () => {};
+  const entry = {
+    sessionId: client.sessionId,
+    taken: new Promise<void>((resolve) => {
+      done = resolve;
+    }),
+  };
+  let statusUpdates: { remove: () => void } | undefined;
+  let sessionEvents: { remove: () => void } | undefined;
+  let stopListening = () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finish = () => {
+    clearTimeout(timer);
+    statusUpdates?.remove();
+    sessionEvents?.remove();
+    stopListening();
+    if (earlierPlay === entry) earlierPlay = null;
+    done();
+  };
+  earlierPlay = entry;
+  statusUpdates = client.onMediaStatusUpdated((status) => {
+    const media = receiverMediaData(status);
+    if (
+      itemId &&
+      media?.itemId === itemId &&
+      media.playSessionId !== previous?.playSessionId
+    )
+      finish();
+  });
+  sessionEvents = onCastSessionEvent(({ event, sessionId }) => {
+    if (
+      event === "ended" &&
+      (sessionId === null || sessionId === client.sessionId)
+    )
+      finish();
+  });
+  stopListening = subscribeToJellyfinReceiverMessages((message) => {
+    if (loadErrorOf(message)) finish();
+  });
+  timer = setTimeout(finish, RECEIVER_EARLIER_PLAY_WAIT_MS);
+  return finish;
+};
 
 /**
  * Waits for what a cast needs before it is sent: settled at once by a newer
@@ -669,24 +734,31 @@ export const castToJellyfinReceiver = async (
   // Refused before it counts as a cast: nothing reaches the TV, so the cast
   // still loading there is not replaced.
   refuseContainers(request.items);
+  // The send goes to whatever session is current: another TV picked since
+  // the cast started gets nothing.
+  const movedOn = () =>
+    currentCastSession()?.id !== client.sessionId || !!isStale?.();
+  // A caller that moved on before the call, waking after a newer cast, would
+  // replace that cast and then send nothing itself.
+  if (movedOn()) return { status: "superseded" };
   const cast = ++castCount;
   supersedeCurrentCast?.();
 
   const sent = toReceiverRequest(request);
   const itemId = sent.items[sent.startIndex ?? 0]?.Id;
   // Every load gets a new play session, which is what tells a recast of the
-  // item already on the TV from the media it replaces.
+  // item already on the TV from the media it replaces. Read once the receiver
+  // took a PlayNow sent before this one: sent alongside it, this one could
+  // load first and be replaced by it.
+  const readStatus = () => client.getMediaStatus().catch(() => null);
+  const earlier = earlierPlayOn(client.sessionId);
   const waited = await untilReady(
-    Promise.all([session, client.getMediaStatus().catch(() => null)]),
+    Promise.all([session, earlier ? earlier.then(readStatus) : readStatus()]),
     timeoutMs,
   );
   if ("status" in waited) return waited;
   const [ready, status] = waited.ready;
   const previous = receiverMediaData(status);
-  // The send goes to whatever session is current: another TV picked since
-  // the cast started gets nothing.
-  const movedOn = () =>
-    currentCastSession()?.id !== client.sessionId || !!isStale?.();
   // A cast started while this one got ready owns the TV now: sending this one
   // after it would replace it there.
   if (cast !== castCount || movedOn()) return { status: "superseded" };
@@ -732,23 +804,27 @@ export const castToJellyfinReceiver = async (
     let statusUpdates: { remove: () => void } | undefined;
     let sessionEvents: { remove: () => void } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Followed from before the send: a newer cast that starts while it is out waits for it.
+    const endFollow = followPlayTaken(client, itemId, previous);
 
-    const settle = (finish: () => void) => {
+    // Settled by a newer cast, the PlayNow out is still the receiver's to take: the follow stays for that cast.
+    const settle = (finish: () => void, keepFollow = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       statusUpdates?.remove();
       sessionEvents?.remove();
       stopWatchingErrors();
+      if (!keepFollow) endFollow();
       if (supersedeCurrentCast === supersede) supersedeCurrentCast = null;
       finish();
     };
-    const abandon = (status: "superseded" | "timed_out") =>
+    const abandon = (status: "superseded" | "timed_out", keepFollow = false) =>
       settle(() => {
         abandoned = true;
         resolve({ status });
-      });
-    const supersede = () => abandon("superseded");
+      }, keepFollow);
+    const supersede = () => abandon("superseded", true);
     supersedeCurrentCast = supersede;
 
     stopWatchingErrors = watchReceiverLoadErrors(
@@ -787,10 +863,17 @@ export const castToJellyfinReceiver = async (
     )
       .then((sent) => {
         sentOut = sent;
-        if (!sent) settle(() => resolve({ status: "superseded" }));
+        if (!sent) {
+          // Nothing went out: the follow a newer cast's settle kept ends as well.
+          endFollow();
+          settle(() => resolve({ status: "superseded" }));
+        }
         // A newer cast by then takes the TV over: the Stop would end that one.
         else if (timedOut && cast === castCount) stopLateLoad();
       })
-      .catch((error) => settle(() => reject(error)));
+      .catch((error) => {
+        endFollow();
+        settle(() => reject(error));
+      });
   });
 };

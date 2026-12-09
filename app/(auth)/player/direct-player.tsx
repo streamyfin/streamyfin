@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import {
   type BaseItemDto,
   type MediaSourceInfo,
@@ -17,6 +18,7 @@ import {
   Alert,
   PixelRatio,
   Platform,
+  TouchableOpacity,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -25,11 +27,16 @@ import {
   useAnimatedReaction,
   useSharedValue,
 } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { AutoSubtitleNotice } from "@/components/video-player/controls/AutoSubtitleNotice";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
+import {
+  HEADER_LAYOUT,
+  ICON_SIZES,
+} from "@/components/video-player/controls/constants";
 import { PlayerProvider } from "@/components/video-player/controls/contexts/PlayerContext";
 import { VideoProvider } from "@/components/video-player/controls/contexts/VideoContext";
 import {
@@ -91,6 +98,7 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import {
   getPlayMethod,
@@ -133,6 +141,7 @@ export default function DirectPlayerPage() {
   const api = useAtomValue(apiAtom);
   const { t } = useTranslation();
   const router = useRouter();
+  const safeAreaInsets = useSafeAreaInsets();
   const { settings, updateSettings } = useSettings();
   // Decides where a matched alternate version starts, see
   // getAdjacentStartTicks. Whatever is cached will do: a server does not go
@@ -397,7 +406,8 @@ export default function DirectPlayerPage() {
 
     const ticks = initialPlaybackTicksRef.current;
 
-    if (ticks > 0) {
+    // A channel opens at its live edge, whatever position its route carries.
+    if (ticks > 0 && !isLiveTvItem(item)) {
       videoRef.current.seekTo(ticksToSeconds(ticks));
     }
   }, [tracksReady]);
@@ -958,7 +968,8 @@ export default function DirectPlayerPage() {
       PlayMethod: getPlayMethod(stream, offline),
       PlaySessionId: stream.sessionId,
       IsMuted: isMuted,
-      CanSeek: true,
+      // A channel has nowhere to seek to: other devices offer no bar for it.
+      CanSeek: !isLiveTvItem(item),
       RepeatMode: RepeatMode.RepeatNone,
       PlaybackOrder: PlaybackOrder.Default,
     };
@@ -1176,6 +1187,7 @@ export default function DirectPlayerPage() {
     const source: MpvVideoSource = {
       url: stream.url,
       startPosition: startPos,
+      isLive: isLiveTvItem(item),
       autoplay: true,
       initialAudioId,
       // Pass cache/buffer settings from user preferences
@@ -1235,6 +1247,7 @@ export default function DirectPlayerPage() {
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
     startTicks,
+    item?.Type,
     api?.basePath,
     api?.accessToken,
     audioIndex,
@@ -1818,11 +1831,31 @@ export default function DirectPlayerPage() {
     preloadLocalSubtitles();
   }, [isVideoLoaded, itemId]);
 
+  // iOS keeps the back swipe off for the player (playerRouteOptions), so the
+  // screens shown before it has a stream carry their own way out. TV leaves
+  // through the remote's back key.
+  const closeBeforePlayback = Platform.isTV ? null : (
+    <TouchableOpacity
+      onPress={() => router.back()}
+      accessibilityRole='button'
+      accessibilityLabel={t("common.close")}
+      className='absolute aspect-square items-center justify-center rounded-xl'
+      style={{
+        top: safeAreaInsets.top + HEADER_LAYOUT.CONTAINER_PADDING,
+        right: safeAreaInsets.right + HEADER_LAYOUT.CONTAINER_PADDING,
+        padding: HEADER_LAYOUT.CONTAINER_PADDING,
+      }}
+    >
+      <Ionicons name='close' size={ICON_SIZES.HEADER} color='white' />
+    </TouchableOpacity>
+  );
+
   // Show error UI first, before checking loading/missing‐data
   if (itemStatus.isError || streamStatus.isError) {
     return (
       <View className='w-screen h-screen flex flex-col items-center justify-center bg-black'>
         <Text className='text-white'>{t("player.error")}</Text>
+        {closeBeforePlayback}
       </View>
     );
   }
@@ -1833,6 +1866,7 @@ export default function DirectPlayerPage() {
     return (
       <View className='w-screen h-screen flex flex-col items-center justify-center bg-black'>
         <Loader />
+        {closeBeforePlayback}
       </View>
     );
   }

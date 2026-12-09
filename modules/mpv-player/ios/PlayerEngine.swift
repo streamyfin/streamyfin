@@ -787,6 +787,14 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 			self.delegate?.engineDidReachEnd(self)
 		}
 	}
+
+	func renderer(_: MPVLayerRenderer, didFailToLoad message: String, loadGeneration: UInt) {
+		DispatchQueue.main.async { [weak self] in
+			// A loadVideo() or a destroy() can land between the two hops.
+			guard let self, loadGeneration == self.loadGeneration else { return }
+			self.delegate?.engine(self, didFailWithError: message)
+		}
+	}
 }
 
 // MARK: - PiPControllerDelegate

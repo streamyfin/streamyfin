@@ -206,6 +206,22 @@ describe("pendingPluginDefaults", () => {
     );
     expect(pending).toEqual({});
   });
+
+  // Seeded, the admin's quality was written over the device's whole remote
+  // quality, which dropped the receivers this device met and their own qualities.
+  test("never seeds the remote quality", () => {
+    const pending = pendingPluginDefaults(
+      plugin({
+        remotePlaybackQuality: {
+          locked: false,
+          value: { byKind: { cast: "8 Mb/s" }, byTarget: {}, known: [] },
+        },
+      }),
+      {},
+      identity,
+    );
+    expect(pending).toEqual({});
+  });
 });
 
 describe("pluginRefreshOverlay", () => {

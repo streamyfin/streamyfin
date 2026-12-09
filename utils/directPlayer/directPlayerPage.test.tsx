@@ -2,7 +2,13 @@
 // to the page because Expo Router turns every file under app/ into a route.
 
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import i18next from "i18next";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
@@ -44,7 +50,11 @@ let mockPreventRemove: { held: boolean; onRemove?: MockRemoval } = {
   held: false,
 };
 const mockRepeat = jest.fn();
-const mockRouter = { setParams: jest.fn(), replace: jest.fn() };
+const mockRouter = {
+  setParams: jest.fn(),
+  replace: jest.fn(),
+  back: jest.fn(),
+};
 const mockReportProgress = jest.fn(async (_info: unknown) => {});
 /** The audio tracks mpv finds in the file once it is open. */
 let mockAudioTracks: MpvAudioTrack[] = [];
@@ -122,6 +132,9 @@ jest.mock("react-native-reanimated", () => ({
   useAnimatedReaction: (_prepare: unknown, react: typeof mockSeekReaction) => {
     mockSeekReaction = react;
   },
+}));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
@@ -659,10 +672,12 @@ describe("direct player stop report", () => {
     await openPlayer();
 
     expect(mockPlayerProps?.liveStream).toBe(false);
+    expect(mockPlayerProps?.source?.isLive).toBe(false);
   });
 
   // A headset's Previous or fast forward on Live TV jumped to the start of the
-  // stream or past its live edge.
+  // stream or past its live edge, and on Android the channel opened with a
+  // seek to its first timestamp, which a live stream cannot do.
   test("tells the player a TV channel is live", async () => {
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
       Id: "item-1",
@@ -672,6 +687,55 @@ describe("direct player stop report", () => {
     await openPlayer();
 
     expect(mockPlayerProps?.liveStream).toBe(true);
+    expect(mockPlayerProps?.source?.isLive).toBe(true);
+  });
+
+  /** MPV announcing the file's tracks, which the first seek waits for. */
+  const announceTracks = () =>
+    act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+  test("takes an episode to the route's position once its tracks are in", async () => {
+    await openPlayer();
+    await announceTracks();
+
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(RESUME_TICKS / 10_000_000);
+  });
+
+  // A channel opens at its live edge. A position in its route (a link made by
+  // hand, a remote Play that carried one) moved it off that edge.
+  test("leaves a TV channel at its live edge whatever position the route carries", async () => {
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "TvChannel",
+      UserData: {},
+    });
+    await openPlayer();
+    await announceTracks();
+
+    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
+  // Other devices offer a seek bar on a session the server says can seek,
+  // and a seek sent to a channel goes nowhere.
+  test("tells the server an episode can seek", async () => {
+    await openPlayer();
+
+    expect(JSON.parse(startReports()[0].data).CanSeek).toBe(true);
+  });
+
+  test("tells the server a TV channel cannot seek", async () => {
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "TvChannel",
+      UserData: {},
+    });
+    await openPlayer();
+
+    expect(JSON.parse(startReports()[0].data).CanSeek).toBe(false);
   });
 
   // The server shares a channel's stream between everyone watching it and
@@ -1319,6 +1383,58 @@ describe("direct player quality", () => {
     expect(
       new URLSearchParams(String(href).split("?")[1]).get("bitrateValue"),
     ).toBe("max");
+  });
+});
+
+// iOS keeps the back swipe off for the player (playerRouteOptions): the screens
+// shown before it has a stream were left with no way out on an iPhone.
+describe("direct player before it has a stream", () => {
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockRouter.back.mockClear();
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Episode",
+      RunTimeTicks: RUNTIME_TICKS,
+    });
+  });
+
+  afterEach(() => {
+    screen.unmount();
+    mockStreamHold.held = false;
+    mockStreamHold.release = undefined;
+    stubReactNative();
+    jest.restoreAllMocks();
+  });
+
+  const itemRequestFails = () => {
+    api.mock.onGet(/\/Items\/item-1/).reply(500);
+  };
+  const streamOnItsWay = () => {
+    mockStreamHold.held = true;
+  };
+
+  test.each([
+    ["the item request failed", itemRequestFails],
+    ["the stream is still on its way", streamOnItsWay],
+  ])("offers a close button when %s", async (_state, arrange) => {
+    arrange();
+    await render(<DirectPlayerPage />);
+
+    fireEvent.press(await screen.findByLabelText("common.close"));
+
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  // The remote's back key leaves it, and a button would take the focus.
+  test("offers none on TV", async () => {
+    stubReactNative({ isTV: true });
+    itemRequestFails();
+    await render(<DirectPlayerPage />);
+
+    await waitFor(() => expect(api.mock.history.get.length).toBeGreaterThan(0));
+    expect(screen.queryByLabelText("common.close")).toBeNull();
   });
 });
 
