@@ -1,6 +1,7 @@
 import type {
   BaseItemDto,
   MediaSourceInfo,
+  MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSubtitleApi } from "@jellyfin/sdk/lib/utils/api";
 import { isAxiosError } from "axios";
@@ -38,12 +39,26 @@ interface SearchDeps {
   target: () => RemoteTarget | null;
 }
 
-const subtitleIndexes = (source: MediaSourceInfo | null) =>
-  new Set(
-    source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(
-      (s) => s.Index,
-    ),
-  );
+/**
+ * A subtitle as itself, whatever index it has: Jellyfin lists external subtitles first, in file order, and numbers
+ * every stream again when it reads the item again, so a saved file can take the index an older track had. An external
+ * one is its file; an embedded one, or a file the server does not name, what describes it.
+ */
+const subtitleKey = (stream: MediaStream) =>
+  stream.IsExternal && stream.Path
+    ? `file:${stream.Path}`
+    : [
+        stream.IsExternal ? "external" : "embedded",
+        stream.Language,
+        stream.Codec,
+        stream.Title,
+        stream.IsForced,
+        stream.IsHearingImpaired,
+      ].join("|");
+
+const subtitleKeys = (source: MediaSourceInfo | null) =>
+  source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(subtitleKey) ??
+  [];
 
 /**
  * The remote player's subtitle search: the server searches and downloads (the phone's own lookup adds a file to a
@@ -102,7 +117,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
   const waitForNewSubtitle = async (
     itemId: string,
     language: string,
-    before: Set<number | undefined>,
+    before: readonly string[],
     mediaSourceId: string | undefined,
   ): Promise<{ item: BaseItemDto; index: number } | null> => {
     for (let attempt = 0; attempt < REMOTE_SUBTITLE_POLL_ATTEMPTS; attempt++) {
@@ -118,9 +133,15 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       const source = item
         ? mediaSourceOf({ item, positionTicks: 0, mediaSourceId })
         : null;
-      const fresh = source?.MediaStreams?.filter(
-        (s) => s.Type === "Subtitle" && !before.has(s.Index),
-      );
+      // Each subtitle the item had accounts for one listed now; what is left over is new.
+      const left = [...before];
+      const fresh = source?.MediaStreams?.filter((s) => {
+        if (s.Type !== "Subtitle") return false;
+        const had = left.indexOf(subtitleKey(s));
+        if (had < 0) return true;
+        left.splice(had, 1);
+        return false;
+      });
       const match = fresh?.find((s) => s.Language === language) ?? fresh?.[0];
       if (item && match?.Index != null) return { item, index: match.Index };
     }
@@ -152,7 +173,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
     const found = await waitForNewSubtitle(
       itemId,
       result.language,
-      subtitleIndexes(mediaSourceOf(held.play)),
+      subtitleKeys(mediaSourceOf(held.play)),
       held.play.mediaSourceId,
     );
     if (!found) {

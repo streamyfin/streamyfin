@@ -1587,6 +1587,70 @@ describe("subtitle search from the remote player", () => {
     );
   });
 
+  // Jellyfin lists external subtitles first, in file order, and numbers every stream again when it reads the item
+  // again (10.11 and 13 on the bench): the saved file can take an index an older track had.
+  test("a downloaded subtitle is found by its file, not by an index that was free", async () => {
+    const external = (index: number, language: string, file: string) => ({
+      Type: "Subtitle" as const,
+      Index: index,
+      Language: language,
+      Codec: "subrip",
+      IsExternal: true,
+      Path: `/media/Show/${file}`,
+    });
+    const before: BaseItemDto = {
+      ...item,
+      MediaSources: [
+        {
+          Id: "source-s1",
+          MediaStreams: [
+            external(0, "jpn", "Pilot.ja.srt"),
+            { Type: "Video", Index: 1 },
+            { Type: "Audio", Index: 2, Language: "eng" },
+            { Type: "Subtitle", Index: 3, Language: "fre", Codec: "subrip" },
+          ],
+        },
+      ],
+    };
+    const after: BaseItemDto = {
+      ...item,
+      MediaSources: [
+        {
+          Id: "source-s1",
+          MediaStreams: [
+            external(0, "fre", "Pilot.fr.srt"),
+            external(1, "jpn", "Pilot.ja.srt"),
+            { Type: "Video", Index: 2 },
+            { Type: "Audio", Index: 3, Language: "eng" },
+            { Type: "Subtitle", Index: 4, Language: "fre", Codec: "subrip" },
+          ],
+        },
+      ],
+    };
+    store.set(remotePlayAtom, {
+      play: {
+        item: before,
+        positionTicks: 0,
+        mediaSourceId: "source-s1",
+        audioIndex: 2,
+        subtitleIndex: -1,
+      },
+      loaded: true,
+    });
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      audioIndex: 2,
+      subtitleIndex: -1,
+    };
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, after);
+    await render(<RemotePlayerController />);
+    await download();
+    await poll(1);
+
+    await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([0]));
+  });
+
   test("a downloaded subtitle reloads the TV with it selected", async () => {
     api.mock.onPost(DOWNLOAD).reply(204);
     api.mock.onGet(ITEM).reply(200, withFrench);
