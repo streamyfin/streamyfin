@@ -121,7 +121,8 @@ export const SessionMusicPlayerProvider: React.FC<{
     audioSession.configure(api && user?.Id ? { api, userId: user.Id } : null);
   }, [api, user?.Id]);
 
-  useEffect(() => musicContent.attach(), []);
+  // Never detached: the music plays on, and keeps its rules, once the screens are gone.
+  useEffect(() => musicContent.keepAttached(), []);
 
   useEffect(() => {
     const unsubscribeGeneral = subscribe("GeneralCommand", (data) =>
