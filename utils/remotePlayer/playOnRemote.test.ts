@@ -236,6 +236,8 @@ test("a superseded load says nothing and keeps the player open", async () => {
   expect(mockPlayer.remotePresented).toHaveLength(1);
 });
 
+// A TV that cannot reach the server and a Cast connection gone deaf (a joined session after a short drop, the bench of
+// 09/12) both end in a timeout the phone cannot tell apart: the sentence names both, connecting again first.
 test("a timed out load shows the failure with Play here", async () => {
   mockCast.loadAnswer = { outcome: "timedOut" };
 
@@ -243,10 +245,10 @@ test("a timed out load shows the failure with Play here", async () => {
 
   expect(result).toEqual({
     status: "notStarted",
-    message: "player.chromecast_did_not_start",
+    message: "player.remote_did_not_start",
   });
   expect(mockPlayer.remoteFailures).toEqual([
-    { message: "player.chromecast_did_not_start", canPlayHere: true },
+    { message: "player.remote_did_not_start", canPlayHere: true },
   ]);
   expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
 });

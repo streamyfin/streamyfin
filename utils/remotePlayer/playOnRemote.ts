@@ -113,7 +113,8 @@ const notStartedMessage = (
 ): string | null => {
   switch (result.outcome) {
     case "timedOut":
-      return deps.t("player.chromecast_did_not_start");
+      // A TV that cannot reach the server and a Cast connection gone deaf time out alike: the sentence names both.
+      return deps.t("player.remote_did_not_start");
     case "failed":
       return remoteErrorMessage(deps.t, result.error);
     case "notSent":
