@@ -29,6 +29,8 @@ data class VideoLoadConfig(
     val contentFrameRate: Double? = null,
     /** Stop decoding video while the surface is gone (screen off, background). */
     val audioOnlyWhenHidden: Boolean = false,
+    /** A Live TV channel: the stream starts where it is, no seek to its start. */
+    val isLive: Boolean = false,
 )
 
 /**

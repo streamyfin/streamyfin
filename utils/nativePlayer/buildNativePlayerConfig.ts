@@ -45,6 +45,7 @@ import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -176,6 +177,7 @@ export const buildNativePlayerStrings = (
   // Native substitutes %TIME% (appends the time when a translation lacks
   // the placeholder, e.g. sv "slutar").
   endsAt: t("player.ends_at", { time: "%TIME%" }),
+  live: t("player.live"),
   // Exit confirmation (TV Menu press — mirror of useRemoteControl's alert).
   // Native substitutes %TITLE% with the current item's title.
   stop: t("common.stop"),
@@ -678,6 +680,9 @@ export async function buildNativePlayerConfig(params: {
       // with no way to turn it off.
       audioOnlyWhenHidden:
         !Platform.isTV && settings.audioOnlyWhenScreenOff !== false,
+      // The native chrome never sees the item: this is all it knows of a
+      // channel, which it would otherwise open as a film.
+      isLive: isLiveTvItem(item),
     },
     // Same source of truth as the device profile above: the engine the
     // chrome must decode with. Ignored by iOS's mpv-only chrome.

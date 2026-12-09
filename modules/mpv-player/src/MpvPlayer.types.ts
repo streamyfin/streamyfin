@@ -59,6 +59,11 @@ export type VideoSource = {
   headers?: Record<string, string>;
   externalSubtitles?: string[];
   startPosition?: number;
+  /**
+   * A Live TV channel: Android opens it where it airs instead of seeking to
+   * its first timestamp, which a live stream cannot do. Ignored on iOS.
+   */
+  isLive?: boolean;
   autoplay?: boolean;
   /** Whether to loop the video indefinitely */
   loop?: boolean;
