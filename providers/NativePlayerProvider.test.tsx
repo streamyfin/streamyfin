@@ -438,9 +438,12 @@ const mockPlayOnRemote = jest.fn(
     return { status: "loaded" as const };
   },
 );
+// The TV's Cast session as the hand-off reads it before the player closes.
+let mockCastSession: { id: string } | null = { id: "session-1" };
 jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
   playOnRemote: (...args: Parameters<typeof mockPlayOnRemote>) =>
     mockPlayOnRemote(...args),
+  castSessionFor: async () => mockCastSession,
 }));
 
 const api: ReturnType<typeof makeApi> = jest.requireMock(
@@ -454,6 +457,8 @@ const { File } = jest.requireActual("@/test-utils/fileSystem")
   .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
 const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   dismissNativePlayer: () => Promise<void>;
+  nativePlayerPlay: () => Promise<void>;
+  nativePlayerShowNotice: (text: string) => Promise<void>;
   nativePlayerAddExternalSubtitle: jest.Mock;
   nativePlayerDisableSubtitles: jest.Mock;
   nativePlayerGetSubtitleTracks: jest.Mock;
@@ -613,6 +618,7 @@ beforeEach(() => {
   mockCast = nextCastDoubleState(mockCast);
   mockPlayOnRemote.mockClear();
   mockRemoteOpens.length = 0;
+  mockCastSession = { id: "session-1" };
 });
 
 afterEach(() => {
@@ -2472,6 +2478,24 @@ describe("Cast hand-off", () => {
     await settle();
 
     expect(mockRemoteOpens).toEqual([]);
+  });
+
+  // Read while the player is up: a hand-off that cannot go leaves it, says why and plays on, as develop's did.
+  test("with no session for the TV, the player stays, says why and plays on", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    mockCastSession = null;
+
+    await mount();
+    await open("item-1");
+    const notice = jest.spyOn(nativePlayerMock, "nativePlayerShowNotice");
+    const resume = jest.spyOn(nativePlayerMock, "nativePlayerPlay");
+    await handOff();
+    await settle();
+
+    expect(mockRemoteOpens).toEqual([]);
+    expect(mockNative.session).not.toBeNull();
+    expect(notice).toHaveBeenCalledWith("cast.output.failed");
+    expect(resume).toHaveBeenCalled();
   });
 
   test("opens the remote player without an unhandled rejection if dismissNativePlayer rejects", async () => {

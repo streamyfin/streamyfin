@@ -13,6 +13,7 @@ import type {
   SendResult,
 } from "@/utils/remotePlayer/playOnRemote";
 import {
+  castSessionFor,
   playOnRemote,
   type RemotePlayDeps,
 } from "@/utils/remotePlayer/playOnRemote";
@@ -107,10 +108,14 @@ export const stepAfterRefusal = (request: HandOffRequest): HandOffStep =>
     ? { kind: "none" }
     : { kind: "resume" };
 
+/** How a hand-off went; `localKept` when it stopped while the local player was still up, which is then the caller's. */
+export type HandOffResult = SendResult & { localKept?: true };
+
 /**
  * The hand-off once it goes: the local player closes, then the remote player opens on the TV where it was, and the
  * TV loads it. Native refuses the remote screen over the local one. A load the TV does not start is said on the remote
- * screen, with Play here; only a screen that could not open is the caller's to say.
+ * screen, with Play here; only a screen that could not open is the caller's to say. A hand-off already stale, or with
+ * no Cast session for the TV, stops before the local player closes (`localKept`), as develop's send did.
  */
 export const handOffToRemote = async (
   deps: RemotePlayDeps & { closeLocalPlayer: () => Promise<void> },
@@ -118,9 +123,20 @@ export const handOffToRemote = async (
   positionSec: number,
   remote: RemoteTarget,
   isStale: () => boolean,
-): Promise<SendResult> => {
+): Promise<HandOffResult> => {
   // Read before the player closes: the session goes with it.
   const play = resolveCastHandOff(session, positionSec);
+  if (isStale()) return { status: "superseded", localKept: true };
+  // A TV that just connected can still be starting its session: waited for with the player up.
+  const cast = await castSessionFor(remote);
+  if (isStale()) return { status: "superseded", localKept: true };
+  if (!cast) {
+    return {
+      status: "failed",
+      message: deps.t("cast.output.failed"),
+      localKept: true,
+    };
+  }
   await deps.closeLocalPlayer();
   return playOnRemote(deps, play, remote, isStale);
 };

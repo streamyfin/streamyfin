@@ -16,6 +16,7 @@ import {
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import type {
+  CastSessionInfo,
   ReceiverPlayItem,
   ReceiverPlayRequest,
   RemoteLoadResult,
@@ -261,7 +262,9 @@ export const receiverBitrateFor = async (
  * end of the wait. iOS can tell JS a TV connected before the module holds its session (two SDK listeners, the
  * target's first): the session comes with its "started" (way back of a failed Change, 05/12).
  */
-const sessionOnceStarted = async (remote: RemoteTarget) => {
+const sessionOnceStarted = async (
+  remote: RemoteTarget,
+): Promise<CastSessionInfo | null> => {
   const onRemote = () => {
     const target = remoteTarget();
     return target.state === "connected" && target.target?.id === remote.id;
@@ -281,6 +284,12 @@ const sessionOnceStarted = async (remote: RemoteTarget) => {
   const sameTv = (session?.device?.deviceId ?? remote.id) === remote.id;
   return onRemote() && sameTv ? session : null;
 };
+
+/** The Cast session to play on `remote`: the current one, or the one a TV that just connected is starting. */
+export const castSessionFor = async (
+  remote: RemoteTarget,
+): Promise<CastSessionInfo | null> =>
+  currentCastSession() ?? (await sessionOnceStarted(remote));
 
 /**
  * Plays on the TV through the remote player: the screen opens at once on the neutral (or takes the new play in place

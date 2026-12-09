@@ -2838,6 +2838,19 @@ const NativePlayerProviderInner: React.FC<{
               syncRef.current.enabled ||
               userRef.current?.Id !== userId,
           ).then((result) => {
+            if (result.localKept) {
+              // Stopped with the player up: it says why and plays on, as at a refusal. One that moved on meanwhile
+              // (another item, a play from elsewhere) keeps going.
+              if (sessionRef.current !== session) return;
+              if (result.status === "failed")
+                void nativePlayerShowNotice(result.message);
+              const step = stepAfterRefusal({
+                ...request,
+                inSyncPlay: syncRef.current.enabled,
+              });
+              if (step.kind === "resume") void nativePlayerPlay();
+              return;
+            }
             // The local player is gone: a remote screen that could not open is said here.
             if (result.status === "failed")
               Alert.alert(t("player.client_error"), result.message);

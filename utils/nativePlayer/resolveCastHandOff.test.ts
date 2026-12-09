@@ -111,6 +111,58 @@ test("handing the local player off opens the remote player where it was", async 
   });
 });
 
+// Checked while the local player is still up: a hand-off that cannot go leaves it to the caller, which plays it on
+// with a word, as develop's send did.
+describe("a hand-off that cannot go", () => {
+  const handOffWith = (isStale: () => boolean) => {
+    const closeLocalPlayer = jest.fn(async () => undefined);
+    const result = handOffToRemote(
+      {
+        api: makeApi(),
+        userId: "user-1",
+        store: createStore(),
+        t,
+        closeLocalPlayer,
+      },
+      session,
+      61.5,
+      livingRoom,
+      isStale,
+    );
+    return { result, closeLocalPlayer };
+  };
+
+  beforeEach(() => {
+    mockCast = createCastDoubleState();
+    mockPlayer = createNativePlayerDoubleState();
+    stubReactNative({ OS: "android" });
+  });
+
+  test("with no session for the TV keeps the local player", async () => {
+    setCastSession(mockCast, null);
+    const { result, closeLocalPlayer } = handOffWith(() => false);
+
+    await expect(result).resolves.toEqual({
+      status: "failed",
+      message: "cast.output.failed",
+      localKept: true,
+    });
+    expect(closeLocalPlayer).not.toHaveBeenCalled();
+    expect(mockPlayer.remotePresented).toEqual([]);
+  });
+
+  test("stale before it starts keeps the local player", async () => {
+    setCastSession(mockCast, "session-1");
+    const { result, closeLocalPlayer } = handOffWith(() => true);
+
+    await expect(result).resolves.toEqual({
+      status: "superseded",
+      localKept: true,
+    });
+    expect(closeLocalPlayer).not.toHaveBeenCalled();
+  });
+});
+
 test("the hand-off sends the session's streams at the position", () => {
   expect(resolveCastHandOff(session, 61.5)).toEqual({
     item,
