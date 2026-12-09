@@ -480,6 +480,12 @@ final class CastEngine: RemoteEngine {
     self.server = server
     queue = receiverRequest.items
     playingIndex = receiverRequest.startIndex ?? 0
+    // The item sent shows where it was sent until a status of its own: not where the one before stopped or still
+    // plays, nor that one's duration (the bench, 09/12: a load the receiver never answered showed 1:59).
+    position = Double(first.startPositionTicks ?? 0) / ReceiverProtocol.ticksPerSecond
+    itemDuration = 0
+    publishState()
+    delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     reload?.cancelTimer()
     reload = nil
     // Another send carries the cap of its own envelope.
@@ -1260,7 +1266,8 @@ final class CastEngine: RemoteEngine {
   // No progress listener on iOS: the engine reads the media channel every second while it has media.
   private func tick() {
     guard hasMedia, let port = media, let status = port.status, status.hasMedia else { return }
-    if !holdsPosition(playerState) { position = currentPosition(of: status, port: port, data: ours) }
+    // A load on its way: the media still there is the item before, the position stays where the load was sent.
+    if !holdsPosition(playerState), pendingLoad == nil { position = currentPosition(of: status, port: port, data: ours) }
     publishState()
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     scheduleTick()

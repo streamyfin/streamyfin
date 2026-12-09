@@ -2179,6 +2179,31 @@ enum CastEngineTests {
     let longList = (0..<150).map { ReceiverItem(id: "e\($0)", type: "Episode", mediaType: "Video") }
     let longIds = longList.compactMap(\.id)
 
+    // After an item that failed on the TV, one the receiver never answers shows where it was sent, not where the failed
+    // one stopped (the bench, 09/12: an episode sent at 0:00 showed the 1:59 of the one before), nor its duration.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(119)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "error"), position: 119)
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")], startPositionTicks: 300_000_000)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      check(
+        "anItemSentAfterAFailedOneShowsWhereItWasSent",
+        close(engine.getCurrentPosition(), 30) && engine.getDuration() == 0
+          && bench.delegate.positions.last.map { close($0, 30) } == true
+      )
+    }
+
+    // While the TV still plays the item before, the one sent shows where it was sent until a status of its own.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(119)
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")], startPositionTicks: 300_000_000)) { _ in }
+      bench.media.approximatePosition = 121
+      bench.clock.advance(CastEngineConstants.progressIntervalMs)
+      check("anItemSentWhileAnotherPlaysShowsWhereItWasSent", close(engine.getCurrentPosition(), 30))
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     do {
       let bench = Bench()

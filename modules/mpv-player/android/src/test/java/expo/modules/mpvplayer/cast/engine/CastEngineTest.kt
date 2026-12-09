@@ -1479,6 +1479,28 @@ class CastEngineTest {
             (0 until items.length()).map { items.getJSONObject(it).getString("Id") }
         }
 
+    // After an item that failed on the TV, one the receiver never answers shows where it was sent, not where the failed
+    // one stopped (the bench, 09/12: an episode sent at 0:00 showed the 1:59 of the one before), nor its duration.
+    @Test
+    fun anItemSentAfterAFailedOneShowsWhereItWasSent() {
+        val engine = playing(119_000)
+        media.report(snapshot(playerState = "idle", idleReason = "error", streamDurationMs = 2_400_000), 119_000)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")), startPositionTicks = 300_000_000)) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        assertEquals(30.0, engine.currentPosition, 0.0)
+        assertEquals(0.0, engine.duration, 0.0)
+        assertEquals(30.0, delegate.positions.last(), 0.0)
+    }
+
+    // While the TV still plays the item before, the one sent shows where it was sent until a status of its own.
+    @Test
+    fun anItemSentWhileAnotherPlaysShowsWhereItWasSent() {
+        val engine = playing(119_000)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")), startPositionTicks = 300_000_000)) {}
+        media.tick(121_000)
+        assertEquals(30.0, engine.currentPosition, 0.0)
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     @Test
     fun anItemQueuedWhileALongListLoadsGoesAfterTheList() {

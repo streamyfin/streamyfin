@@ -445,6 +445,11 @@ class CastEngine(
         this.server = server
         queue = receiverRequest.items
         playingIndex = receiverRequest.startIndex ?: 0
+        // The item sent shows where it was sent until a status of its own: not where the one before stopped or still
+        // plays, nor that one's duration (the bench, 09/12: a load the receiver never answered showed 1:59).
+        position = (first.startPositionTicks ?: 0L).toDouble() / ReceiverProtocol.TICKS_PER_SECOND
+        itemDuration = 0.0
+        delegate?.onPositionChanged(position, itemDuration, 0.0)
         reload?.cancelTimer?.invoke()
         reload = null
         // Another send carries the cap of its own envelope.
@@ -1123,7 +1128,10 @@ class CastEngine(
 
     private fun onTick(positionMs: Long) {
         if (!hasMedia) return
-        if (!holdsPosition(playerState)) position = ReceiverProtocol.positionInItem(positionMs / 1000.0, ours ?: ReceiverCustomData())
+        // A load on its way: the media still there is the item before, the position stays where the load was sent.
+        if (!holdsPosition(playerState) && pendingLoad == null) {
+            position = ReceiverProtocol.positionInItem(positionMs / 1000.0, ours ?: ReceiverCustomData())
+        }
         delegate?.onPositionChanged(position, itemDuration, 0.0)
     }
 
