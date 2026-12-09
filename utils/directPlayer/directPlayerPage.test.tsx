@@ -1,6 +1,12 @@
 // Spec for app/(auth)/player/direct-player.tsx. It lives here rather than next
 // to the page because Expo Router turns every file under app/ into a route.
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import i18next from "i18next";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import type { MpvPlayerViewProps } from "@/modules";
@@ -41,7 +47,11 @@ let mockPreventRemove: { held: boolean; onRemove?: MockRemoval } = {
   held: false,
 };
 const mockRepeat = jest.fn();
-const mockRouter = { setParams: jest.fn(), replace: jest.fn() };
+const mockRouter = {
+  setParams: jest.fn(),
+  replace: jest.fn(),
+  back: jest.fn(),
+};
 const mockReportProgress = jest.fn(async (_info: unknown) => {});
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
@@ -109,6 +119,9 @@ jest.mock("react-native-reanimated", () => ({
   useAnimatedReaction: (_prepare: unknown, react: typeof mockSeekReaction) => {
     mockSeekReaction = react;
   },
+}));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
@@ -1184,6 +1197,58 @@ describe("direct player quality", () => {
     expect(
       new URLSearchParams(String(href).split("?")[1]).get("bitrateValue"),
     ).toBe("max");
+  });
+});
+
+// iOS keeps the back swipe off for the player (playerRouteOptions): the screens
+// shown before it has a stream were left with no way out on an iPhone.
+describe("direct player before it has a stream", () => {
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockRouter.back.mockClear();
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Episode",
+      RunTimeTicks: RUNTIME_TICKS,
+    });
+  });
+
+  afterEach(() => {
+    screen.unmount();
+    mockStreamHold.held = false;
+    mockStreamHold.release = undefined;
+    stubReactNative();
+    jest.restoreAllMocks();
+  });
+
+  const itemRequestFails = () => {
+    api.mock.onGet(/\/Items\/item-1/).reply(500);
+  };
+  const streamOnItsWay = () => {
+    mockStreamHold.held = true;
+  };
+
+  test.each([
+    ["the item request failed", itemRequestFails],
+    ["the stream is still on its way", streamOnItsWay],
+  ])("offers a close button when %s", async (_state, arrange) => {
+    arrange();
+    await render(<DirectPlayerPage />);
+
+    fireEvent.press(await screen.findByLabelText("common.close"));
+
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  // The remote's back key leaves it, and a button would take the focus.
+  test("offers none on TV", async () => {
+    stubReactNative({ isTV: true });
+    itemRequestFails();
+    await render(<DirectPlayerPage />);
+
+    await waitFor(() => expect(api.mock.history.get.length).toBeGreaterThan(0));
+    expect(screen.queryByLabelText("common.close")).toBeNull();
   });
 });
 
