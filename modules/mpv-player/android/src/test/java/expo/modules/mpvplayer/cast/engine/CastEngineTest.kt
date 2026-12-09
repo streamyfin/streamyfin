@@ -384,6 +384,24 @@ class CastEngineTest {
         assertEquals(listOf("PlayNow", "PlayNow"), commands().map { it.first })
     }
 
+    // An audio change reloads under a new play session, which plays what its own load named: a subtitle picked while
+    // the receiver started went with the old session. The item now plays again with both.
+    @Test
+    fun anAudioChangeWhileASubtitlePickWaitsCarriesThePick() {
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("subtitleStreamIndex" to -1)), 0)
+        engine.setSubtitleTrack(3)
+        engine.setAudioTrack(2)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+        val options = JSONObject(port.sent.single().second).getJSONObject("options")
+        assertEquals(2, options.getInt("audioStreamIndex"))
+        assertEquals(3, options.getInt("subtitleStreamIndex"))
+        assertEquals(2, engine.getCurrentAudioTrack())
+        assertEquals(3, engine.getCurrentSubtitleTrack())
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "audioStreamIndex" to 2, "subtitleStreamIndex" to 3)), 0)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+    }
+
     @Test
     fun anAudioChangeSendsSetAudioStreamIndexAndWaitsForTheReload() {
         val engine = playing()

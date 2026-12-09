@@ -689,8 +689,20 @@ class CastEngine(
         val previous = chosenAudio
         chosenAudio = trackId
         updateTracks()
+        val undo = { if (chosenAudio == trackId) chosenAudio = previous }
+        // The new play session plays what its own load named: a subtitle picked while the receiver starts would be
+        // lost with the session this change ends, so the item plays again with both.
+        val waiting = subtitleOnceLoaded
+        if (waiting != null) {
+            subtitleOnceLoaded = null
+            playAgain(data, trackId, waiting.index, undo = {
+                undo()
+                if (chosenSubtitle == waiting.index) chosenSubtitle = waiting.previous
+            })
+            return@runOnMain
+        }
         // The receiver always reloads for an audio change, under a new play session.
-        startReload(position, null, data, undo = { if (chosenAudio == trackId) chosenAudio = previous }) {
+        startReload(position, null, data, undo = undo) {
             send("SetAudioStreamIndex", JSONObject().put("index", trackId), it)
         }
     }

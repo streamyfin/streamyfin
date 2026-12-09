@@ -720,6 +720,27 @@ enum CastEngineTests {
       )
     }
 
+    // An audio change reloads under a new play session, which plays what its own load named: a subtitle picked while
+    // the receiver started went with the old session. The item now plays again with both.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["subtitleStreamIndex": -1])), position: 0)
+      engine.setSubtitleTrack(3)
+      engine.setAudioTrack(2)
+      let commands = bench.sentMessages().map { $0["command"] as? String ?? "?" }
+      let options = bench.sentMessages().last?["options"] as? [String: Any]
+      let marked = audio(engine) == 2 && subtitle(engine) == 3
+      bench.media.report(
+        snapshot(customData: ours(["playSessionId": "ps-2", "audioStreamIndex": 2, "subtitleStreamIndex": 3])), position: 0
+      )
+      check(
+        "anAudioChangeWhileASubtitlePickWaitsCarriesThePick",
+        commands == ["PlayNow"] && options?["audioStreamIndex"] as? Int == 2
+          && options?["subtitleStreamIndex"] as? Int == 3 && marked && bench.sentMessages().count == 1
+      )
+    }
+
     do {
       let bench = Bench()
       let engine = bench.playing()

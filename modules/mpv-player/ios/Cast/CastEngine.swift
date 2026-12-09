@@ -787,6 +787,17 @@ final class CastEngine: RemoteEngine {
       guard let self, self.chosenAudio == trackId else { return }
       self.chosenAudio = previous
     }
+    // The new play session plays what its own load named: a subtitle picked while the receiver starts would be lost
+    // with the session this change ends, so the item plays again with both.
+    if let waiting = subtitleOnceLoaded {
+      subtitleOnceLoaded = nil
+      playAgain(data, audio: trackId, subtitle: waiting.index, undo: { [weak self] in
+        undo()
+        guard let self, self.chosenSubtitle == waiting.index else { return }
+        self.chosenSubtitle = waiting.previous
+      })
+      return
+    }
     // The receiver always reloads for an audio change, under a new play session.
     startReload(target: position, data: data, undo: undo) { failed in
       self.send("SetAudioStreamIndex", ["index": trackId], failed: failed)
