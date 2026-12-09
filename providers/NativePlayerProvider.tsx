@@ -2808,6 +2808,9 @@ const NativePlayerProviderInner: React.FC<{
           }
           // A later hand-off or play, a group joined or another account by then: nothing goes to the TV.
           const choice = choosePlay();
+          // Read as the player starts closing: a play this player is asked for while it closes (another Jellyfin
+          // client's) owns the screen, and the play choice does not count it.
+          const token = playRequestTokenRef.current;
           void handOffToRemote(
             {
               api: currentApi,
@@ -2815,7 +2818,14 @@ const NativePlayerProviderInner: React.FC<{
               store,
               t,
               closeLocalPlayer: async () => {
-                await dismissNativePlayer();
+                // A dismissal that fails still hands off: native refuses the remote screen over a player still up,
+                // which the failure below then says.
+                await dismissNativePlayer().catch((error) =>
+                  writeErrorLog(
+                    "Cast hand-off: the player did not close",
+                    error,
+                  ),
+                );
                 await waitForClosingNativePlayer();
               },
             },
@@ -2824,6 +2834,7 @@ const NativePlayerProviderInner: React.FC<{
             target.target,
             () =>
               !isLatestPlayChoice(choice) ||
+              token !== playRequestTokenRef.current ||
               syncRef.current.enabled ||
               userRef.current?.Id !== userId,
           ).then((result) => {

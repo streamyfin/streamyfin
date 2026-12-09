@@ -423,11 +423,24 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
-const mockSendToReceiver = jest.fn(async (..._args: unknown[]) => ({
-  status: "loaded" as const,
-}));
-jest.mock("@/utils/cast/sendToReceiver", () => ({
-  sendToReceiver: (...args: unknown[]) => mockSendToReceiver(...args),
+// What the remote player shows and loads is the remote play's own spec; here, whether it opens. A play the hand-off's
+// staleness check refuses opens nothing, as the remote play returns before it presents.
+const mockRemoteOpens: string[] = [];
+const mockPlayOnRemote = jest.fn(
+  async (
+    _deps: unknown,
+    play: { item: { Id?: string } },
+    _remote: unknown,
+    isStale: () => boolean,
+  ) => {
+    if (isStale()) return { status: "superseded" as const };
+    mockRemoteOpens.push(play.item.Id ?? "");
+    return { status: "loaded" as const };
+  },
+);
+jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
+  playOnRemote: (...args: Parameters<typeof mockPlayOnRemote>) =>
+    mockPlayOnRemote(...args),
 }));
 
 const api: ReturnType<typeof makeApi> = jest.requireMock(
@@ -598,8 +611,8 @@ beforeEach(() => {
   warmUpcomingSubtitles.mockClear();
   warmUpcomingSubtitles.mockImplementation(async () => true);
   mockCast = nextCastDoubleState(mockCast);
-  mockSendToReceiver.mockReset();
-  mockSendToReceiver.mockResolvedValue({ status: "loaded" });
+  mockPlayOnRemote.mockClear();
+  mockRemoteOpens.length = 0;
 });
 
 afterEach(() => {
@@ -2370,25 +2383,27 @@ describe("background sidecar delivery", () => {
 });
 
 describe("Cast hand-off", () => {
-  test("waits for dismissNativePlayer to finish before showing expanded controls", async () => {
+  const handOff = (itemId: string | null = "item-1") =>
+    act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId,
+        wasPlaying: true,
+      });
+    });
+
+  // Native refuses the remote screen over the local one, which iOS also tears down while it dismisses.
+  test("waits for the local player to close before opening the remote player", async () => {
     mockCast.remoteTarget = castDoubleTarget("connected");
     mockNative.holdDismiss = true;
 
     await mount();
     await open("item-1");
-    await act(async () => {
-      mockNative.emit("onCastHandOffRequested", {
-        positionSec: 60,
-        itemId: "item-1",
-        wasPlaying: true,
-      });
-    });
+    await handOff();
     await settle();
 
-    expect(mockSendToReceiver).toHaveBeenCalledTimes(1);
     expect(mockNative.pendingDismisses).toHaveLength(1);
-    // iOS tears down expanded controls presented over a dismissing player VC.
-    expect(mockCast.dialogs).toEqual([]);
+    expect(mockPlayOnRemote).not.toHaveBeenCalled();
 
     await act(async () => {
       for (const release of mockNative.pendingDismisses.splice(0)) release();
@@ -2396,7 +2411,7 @@ describe("Cast hand-off", () => {
     await settle();
 
     expect(mockNative.session).toBeNull();
-    expect(mockCast.dialogs).toEqual(["expandedControls"]);
+    expect(mockRemoteOpens).toEqual(["item-1"]);
   });
 
   // An Android build that knows no item id sends it as null, which read as
@@ -2406,33 +2421,21 @@ describe("Cast hand-off", () => {
 
     await mount();
     await open("item-1");
-    await act(async () => {
-      mockNative.emit("onCastHandOffRequested", {
-        positionSec: 60,
-        itemId: null,
-        wasPlaying: true,
-      });
-    });
+    await handOff(null);
     await settle();
 
-    expect(mockSendToReceiver).toHaveBeenCalledTimes(1);
+    expect(mockRemoteOpens).toEqual(["item-1"]);
   });
 
-  // A play from another Jellyfin client landing during the dismissal: the Cast
-  // controls would open over the new playback.
-  test("leaves the expanded controls closed when a play starts while the player closes", async () => {
+  // A play from another Jellyfin client landing during the dismissal: the
+  // remote player would open over the new playback.
+  test("leaves the remote player closed when a play starts while the player closes", async () => {
     mockCast.remoteTarget = castDoubleTarget("connected");
     mockNative.holdDismiss = true;
 
     await mount();
     await open("item-1");
-    await act(async () => {
-      mockNative.emit("onCastHandOffRequested", {
-        positionSec: 60,
-        itemId: "item-1",
-        wasPlaying: true,
-      });
-    });
+    await handOff();
     await settle();
     expect(mockNative.pendingDismisses).toHaveLength(1);
 
@@ -2442,73 +2445,25 @@ describe("Cast hand-off", () => {
       for (const release of mockNative.pendingDismisses.splice(0)) release();
     });
     await settle();
-    expect(mockCast.dialogs).toEqual([]);
+    expect(mockRemoteOpens).toEqual([]);
 
     await releaseNegotiations();
     await act(async () => {
       await next.done;
     });
-    expect(mockCast.dialogs).toEqual([]);
+    expect(mockRemoteOpens).toEqual([]);
     expect(mockNative.session).not.toBeNull();
-  });
-
-  // A play asked for while the receiver loads is a swap of the player the
-  // hand-off then closes, which drops it: nothing plays over the Cast controls,
-  // which open. Reading the play request token at the start of the hand-off
-  // would leave the user on neither.
-  test("opens the expanded controls when a play started while the receiver loads goes with the player", async () => {
-    mockCast.remoteTarget = castDoubleTarget("connected");
-    mockNative.holdDismiss = true;
-    let answerLoad = () => {};
-    mockSendToReceiver.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          answerLoad = () => resolve({ status: "loaded" });
-        }),
-    );
-
-    await mount();
-    await open("item-1");
-    await act(async () => {
-      mockNative.emit("onCastHandOffRequested", {
-        positionSec: 60,
-        itemId: "item-1",
-        wasPlaying: true,
-      });
-    });
-    await settle();
-    holdNegotiations();
-    const next = await start(() => play("item-2"));
-    await act(async () => answerLoad());
-    await settle();
-    await act(async () => {
-      for (const release of mockNative.pendingDismisses.splice(0)) release();
-    });
-    await settle();
-    await releaseNegotiations();
-    await act(async () => {
-      await next.done;
-    });
-
-    expect(mockNative.session).toBeNull();
-    expect(mockCast.dialogs).toEqual(["expandedControls"]);
   });
 
   // A play chosen elsewhere (a WebSocket Play the JS player takes) does not
   // go through this player's play request token.
-  test("leaves the expanded controls closed when a play is chosen while the player closes", async () => {
+  test("leaves the remote player closed when a play is chosen while the player closes", async () => {
     mockCast.remoteTarget = castDoubleTarget("connected");
     mockNative.holdDismiss = true;
 
     await mount();
     await open("item-1");
-    await act(async () => {
-      mockNative.emit("onCastHandOffRequested", {
-        positionSec: 60,
-        itemId: "item-1",
-        wasPlaying: true,
-      });
-    });
+    await handOff();
     await settle();
     choosePlay();
     await act(async () => {
@@ -2516,27 +2471,25 @@ describe("Cast hand-off", () => {
     });
     await settle();
 
-    expect(mockCast.dialogs).toEqual([]);
+    expect(mockRemoteOpens).toEqual([]);
   });
 
-  test("shows expanded controls without an unhandled rejection if dismissNativePlayer rejects", async () => {
+  test("opens the remote player without an unhandled rejection if dismissNativePlayer rejects", async () => {
     mockCast.remoteTarget = castDoubleTarget("connected");
 
     await mount();
     await open("item-1");
+    // The player went away, and the call still rejected.
     jest
       .spyOn(nativePlayerMock, "dismissNativePlayer")
-      .mockRejectedValueOnce(new Error("dismiss failed"));
-
-    await act(async () => {
-      mockNative.emit("onCastHandOffRequested", {
-        positionSec: 60,
-        itemId: "item-1",
-        wasPlaying: true,
+      .mockImplementationOnce(async () => {
+        mockNative.session = null;
+        throw new Error("dismiss failed");
       });
-    });
+
+    await handOff();
     await settle();
 
-    expect(mockCast.dialogs).toEqual(["expandedControls"]);
+    expect(mockRemoteOpens).toEqual(["item-1"]);
   });
 });
