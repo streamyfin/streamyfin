@@ -138,6 +138,25 @@ class PictureInPictureWindowTest {
         assertEquals(pictureIn(view, 1080, 1920), activity.sourceRectHint)
     }
 
+    @Test
+    fun aZoomedPictureSuppliesAViewportCropWithTheWindowShape() {
+        val (session, activity) = present(videoWidth = 1800, videoHeight = 600)
+        val view = playerView(activity)
+        view.layout(0, 0, 1920, 1080)
+        val fittedHint = activity.sourceRectHint
+
+        session.viewModel.toggleZoomToFill()
+
+        val origin = IntArray(2).also { view.getLocationInWindow(it) }
+        val viewport = Rect(0, 0, 1920, 1080).apply { offset(origin[0], origin[1]) }
+        val hint = checkNotNull(activity.sourceRectHint)
+        val aspectRatio = checkNotNull(activity.aspectRatio)
+        assertTrue(viewport.contains(hint))
+        assertTrue(hint.height() > checkNotNull(fittedHint).height())
+        assertEquals(Rect(0, 138, 1920, 941).apply { offset(origin[0], origin[1]) }, hint)
+        assertEquals(aspectRatio.toDouble(), hint.width().toDouble() / hint.height(), 0.01)
+    }
+
     // In the window the player is laid out at the window's size: a hint taken from that layout
     // would grow the next window out of a thumbnail.
     @Test

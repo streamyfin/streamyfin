@@ -83,8 +83,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var onMetadataSync: (() -> Unit)? = null
     /** Each position report, for the media session to catch a seek or stall. */
     var onPositionSync: (() -> Unit)? = null
-    /** The video's size changed, for the picture in picture window to take its shape. */
-    var onVideoDimensionsSync: (() -> Unit)? = null
+    /** Keep the picture in picture parameters in sync with the displayed picture. */
+    var onVideoGeometrySync: (() -> Unit)? = null
     var isTvChrome: Boolean = false
 
     /**
@@ -538,7 +538,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
             subtitleVideoWidth = config.stream.videoWidth ?: if (sameStream) subtitleVideoWidth else 0
             subtitleVideoHeight = config.stream.videoHeight ?: if (sameStream) subtitleVideoHeight else 0
         }
-        onVideoDimensionsSync?.invoke()
+        onVideoGeometrySync?.invoke()
 
         val startPos = config.stream.startPositionSec ?: 0.0
         authoritativePosition = startPos
@@ -977,6 +977,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         haptic()
         isZoomedToFill = !isZoomedToFill
         applyZoomState()
+        onVideoGeometrySync?.invoke()
         scheduleAutoHide()
     }
 
@@ -1562,7 +1563,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         subtitleVideoWidth = width
         subtitleVideoHeight = height
         applySubtitleGeometry()
-        onVideoDimensionsSync?.invoke()
+        onVideoGeometrySync?.invoke()
     }
 
     override fun onChaptersChanged(chapters: List<Map<String, Any>>) {

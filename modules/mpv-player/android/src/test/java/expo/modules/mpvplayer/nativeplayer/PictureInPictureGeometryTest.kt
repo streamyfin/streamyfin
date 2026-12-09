@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.util.Rational
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,6 +38,22 @@ class PictureInPictureGeometryTest {
     @Test
     fun aTallVideoGetsTheTallestWindowAndroidAllows() {
         assertEquals(Rational(100, 239), pictureInPictureGeometry(800, 1920, 0, 0).aspectRatio)
+    }
+
+    @Test
+    fun theWindowCapDoesNotIncludeBlackBarsInTheTransition() {
+        val wide = pictureInPictureGeometry(1800, 600, 1920, 1080)
+        val tall = pictureInPictureGeometry(600, 1800, 1080, 1920)
+
+        val wideHint = checkNotNull(wide.sourceRectHint)
+        assertTrue(Rect(0, 220, 1920, 860).contains(wideHint))
+        assertEquals(Rect(195, 220, 1724, 860), wideHint)
+        assertEquals(wide.aspectRatio.toDouble(), wideHint.width().toDouble() / wideHint.height(), 0.01)
+
+        val tallHint = checkNotNull(tall.sourceRectHint)
+        assertTrue(Rect(220, 0, 860, 1920).contains(tallHint))
+        assertEquals(Rect(220, 195, 860, 1724), tallHint)
+        assertEquals(tall.aspectRatio.toDouble(), tallHint.width().toDouble() / tallHint.height(), 0.01)
     }
 
     // The system grows the window out of this rectangle: the whole view would start it from the

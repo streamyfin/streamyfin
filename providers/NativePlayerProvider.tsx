@@ -266,6 +266,7 @@ interface NativeSession extends NativePlayerSessionSeed {
    * but still loading moment.
    */
   committed: boolean;
+  pendingPresentation?: Promise<void>;
   lastProgressReportAt: number;
   /** Results of the last remote-subtitle search — download taps key into it. */
   subtitleSearchResults: SubtitleSearchResult[] | null;
@@ -1578,8 +1579,26 @@ const NativePlayerProviderInner: React.FC<{
             previous.isBuffering = true;
             syncRef.current.notifyBuffering(true);
           }
+          session.pendingPresentation =
+            Platform.OS === "android"
+              ? previous.pendingPresentation
+              : undefined;
           sessionRef.current = session;
-          await loadNativePlayerStream(built.config);
+          const load = loadNativePlayerStream(built.config);
+          if (session.pendingPresentation) {
+            // Android can acknowledge load before setup, then cancel without onDismiss.
+            const [presented, loaded] = await Promise.allSettled([
+              session.pendingPresentation,
+              load,
+            ]);
+            if (presented.status === "rejected") {
+              swapIn = false;
+              throw presented.reason;
+            }
+            if (loaded.status === "rejected") throw loaded.reason;
+          } else {
+            await load;
+          }
         } else {
           // iOS refuses a new player while the one that closed is still
           // fading out, after it has emitted onDismiss.
@@ -1599,11 +1618,16 @@ const NativePlayerProviderInner: React.FC<{
             lockOrientation(currentSettings.defaultVideoOrientation);
           }
           sessionRef.current = session;
-          await presentNativePlayer(built.config);
+          session.pendingPresentation = presentNativePlayer(built.config);
+          await session.pendingPresentation;
         }
       } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        const hostLost = code === "PRESENT_HOST_LOST";
         const cancelled =
-          (error as { code?: string } | null)?.code === "PRESENT_CANCELLED";
+          hostLost ||
+          code === "PRESENT_STOPPED" ||
+          code === "PRESENT_CANCELLED";
         if (String(error).includes("NoActivePlayerException")) {
           // The user dismissed the player while the replace negotiation was
           // still in flight — a routine race, recovered below.
@@ -1611,8 +1635,8 @@ const NativePlayerProviderInner: React.FC<{
             replace: !!options.replace,
           });
         } else if (cancelled) {
-          // Ended before it was presented, a routine race as well: its
-          // onDismiss is still on the way.
+          // JS owns cleanup here because the player never opened and native
+          // has no onDismiss to send.
           writeErrorLog("NativePlayer present raced dismissal");
         } else {
           logAndCaptureError("NativePlayer present/load failed", error, {
@@ -1653,6 +1677,8 @@ const NativePlayerProviderInner: React.FC<{
           // a request whose own player closed has none to restore.
           releaseLiveStream(session);
           sessionRef.current = null;
+          if (hostLost && syncRef.current.enabled)
+            void syncRef.current.stopWatching().catch(() => {});
           unlockOrientation();
           holdInactivity(false);
         }
@@ -1668,6 +1694,7 @@ const NativePlayerProviderInner: React.FC<{
         );
       }
 
+      session.pendingPresentation = undefined;
       // The player can go away while the native call is in flight (a close
       // tap, or the outgoing stream reaching its end; iOS load() still
       // resolves during the dismiss fade). onDismiss has already torn this

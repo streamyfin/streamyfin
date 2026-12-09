@@ -17,18 +17,18 @@ data class PictureInPictureGeometry(
 
 /**
  * The PiP window for a video of this size shown in a view of this size: 16:9 until the size is
- * known, hint included, and no hint until the view is laid out. Same math as the JS player's
- * PiPController.
+ * known, hint included, and no hint until the view is laid out.
  */
 fun pictureInPictureGeometry(
     videoWidth: Int,
     videoHeight: Int,
     viewWidth: Int,
-    viewHeight: Int
+    viewHeight: Int,
+    zoomedToFill: Boolean = false
 ): PictureInPictureGeometry {
     // Android keeps a hint it is not handed again: with no size, the last video's would stay.
     if (videoWidth <= 0 || videoHeight <= 0) {
-        return pictureInPictureGeometry(16, 9, viewWidth, viewHeight)
+        return pictureInPictureGeometry(16, 9, viewWidth, viewHeight, zoomedToFill)
     }
     val aspectRatio = Rational(
         videoWidth.coerceAtMost((videoHeight * MAX_PIP_ASPECT).toInt()),
@@ -36,16 +36,17 @@ fun pictureInPictureGeometry(
     )
     if (viewWidth <= 0 || viewHeight <= 0) return PictureInPictureGeometry(aspectRatio, null)
 
-    val ratio = aspectRatio.toFloat()
-    val hint = if (viewWidth.toFloat() / viewHeight < ratio) {
-        // Wider than the view: bars above and below.
-        val height = (viewWidth / ratio).toInt()
-        val top = (viewHeight - height) / 2
-        Rect(0, top, viewWidth, top + height)
-    } else {
-        val width = (viewHeight * ratio).toInt()
-        val left = (viewWidth - width) / 2
-        Rect(left, 0, left + width, viewHeight)
-    }
+    val viewport = Rect(0, 0, viewWidth, viewHeight)
+    val visibleVideo = if (zoomedToFill) viewport else viewport.fitInside(Rational(videoWidth, videoHeight))
+    // Android can discard a hint whose shape differs from the destination window.
+    val hint = visibleVideo.fitInside(aspectRatio).takeUnless { it.isEmpty }
     return PictureInPictureGeometry(aspectRatio, hint)
+}
+
+private fun Rect.fitInside(aspectRatio: Rational): Rect {
+    val width = minOf(width().toLong(), height().toLong() * aspectRatio.numerator / aspectRatio.denominator).toInt()
+    val height = minOf(height().toLong(), width().toLong() * aspectRatio.denominator / aspectRatio.numerator).toInt()
+    val left = left + (width() - width) / 2
+    val top = top + (height() - height) / 2
+    return Rect(left, top, left + width, top + height)
 }

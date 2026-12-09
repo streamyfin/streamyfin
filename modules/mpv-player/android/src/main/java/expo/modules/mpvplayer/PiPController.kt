@@ -22,6 +22,7 @@ import android.view.View
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.mpvplayer.nativeplayer.MAX_PIP_ASPECT
+import expo.modules.mpvplayer.nativeplayer.PendingPictureInPictureExit
 
 class PiPController(private val context: Context, private val appContext: AppContext? = null) {
 
@@ -127,6 +128,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
                 return
             }
 
+            PendingPictureInPictureExit.cancel(activity)
             isInPiPMode = true
             pipEntryNotified = true
             delegate?.onPictureInPictureModeChanged(true)
@@ -199,6 +201,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
             if (activity != null) {
                 try {
                     activity.setPictureInPictureParams(buildPiPParams())
+                    if (autoEnterEnabled) PendingPictureInPictureExit.cancel(activity)
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to update PiP params: ${e.message}")
                 }
