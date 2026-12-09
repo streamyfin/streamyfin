@@ -8,7 +8,6 @@ import {
   RepeatMode,
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
-import { File } from "expo-file-system";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useAtomValue } from "jotai";
@@ -71,7 +70,6 @@ import { DownloadedItem } from "@/providers/Downloads/types";
 import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
-import { getSubtitlesForItem } from "@/utils/atoms/downloadedSubtitles";
 import { getActivePlayerType, useSettings } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
@@ -107,6 +105,7 @@ import {
 } from "@/utils/jellyfin/playMethod";
 import {
   applyMpvSubtitleSelection,
+  externalFilenameMatches,
   getExternalSubtitleUrl,
   getMpvAudioId,
   isImageBasedSubtitle,
@@ -121,8 +120,14 @@ import {
   getEffectiveSubtitleScale,
 } from "@/utils/subtitles";
 import {
+  savedSubtitleFiles,
+  savedSubtitleFor,
+} from "@/utils/subtitles/savedSubtitles";
+import {
   isLocalSubtitleIndex,
   localSubtitleIndex,
+  localSubtitlePosition,
+  SUBTITLES_OFF,
   toServerSubtitleIndex,
 } from "@/utils/subtitles/subtitleIndex";
 import {
@@ -237,6 +242,7 @@ export default function DirectPlayerPage() {
     bitrateValue: bitrateValueStr,
     offline: offlineStr,
     playbackPosition: playbackPositionFromUrl,
+    subtitlePath,
   } = useLocalSearchParams<{
     itemId: string;
     audioIndex: string;
@@ -246,6 +252,8 @@ export default function DirectPlayerPage() {
     offline: string;
     /** Playback position in ticks. */
     playbackPosition?: string;
+    /** The file of a saved subtitle picked on the item page. */
+    subtitlePath?: string;
   }>();
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
@@ -690,7 +698,9 @@ export default function DirectPlayerPage() {
             ),
             maxStreamingBitrate,
             mediaSourceId: mediaSourceId,
-            subtitleStreamIndex: subtitleIndex,
+            // A subtitle saved on the TV is no server stream: the stream
+            // comes without one and the preload below plays the file.
+            subtitleStreamIndex: toServerSubtitleIndex(subtitleIndex),
             // Match the device profile to the player that will render the
             // stream so the server picks a codec/container the player can
             // actually decode.
@@ -1449,6 +1459,54 @@ export default function DirectPlayerPage() {
     [stream?.mediaSource, offline, api?.basePath],
   );
 
+  // Saved files given to mpv again because it had not kept them, this item.
+  const savedSubtitlesAddedAgainRef = useRef(new Set<string>());
+  // A file added in the player, by the index it was given: the saved list may
+  // not hold it, and the index then names another row.
+  const playerAddedSubtitleRef = useRef<{ index: number; path: string } | null>(
+    null,
+  );
+
+  /**
+   * Selects the saved file a sidecar row points at, by its path. iOS and tvOS
+   * report the load as soon as it is asked for, so the preload reaches mpv
+   * before the file is loaded: mpv refuses the add, or the renderer turns the
+   * subtitles off once the file is loaded. Run on each track list, after that.
+   */
+  const reselectSavedSubtitle = useCallback(
+    async (index: number) => {
+      const player = videoRef.current;
+      const added = playerAddedSubtitleRef.current;
+      const path =
+        added?.index === index
+          ? added.path
+          : itemId
+            ? savedSubtitleFiles(itemId)[localSubtitlePosition(index)]?.filePath
+            : undefined;
+      if (!player || !path) return;
+      try {
+        const tracks = (await player.getSubtitleTracks?.()) ?? [];
+        // A re-download keeps the name: the newest copy is listed last.
+        const track = [...tracks]
+          .reverse()
+          .find(
+            (t) =>
+              t.external && externalFilenameMatches(t.externalFilename, path),
+          );
+        if (track) {
+          await player.setSubtitleTrack?.(track.id);
+          return;
+        }
+        if (savedSubtitlesAddedAgainRef.current.has(path)) return;
+        savedSubtitlesAddedAgainRef.current.add(path);
+        await player.addSubtitleFile?.(path, true);
+      } catch {
+        // Fire and forget, like the server track re-apply.
+      }
+    },
+    [itemId],
+  );
+
   // Re-negotiate the stream with new track params (server re-processes it,
   // e.g. to burn an image sub in or out). Same-item mirror of VideoContext's
   // replacePlayer, resuming at the live position.
@@ -1671,12 +1729,13 @@ export default function DirectPlayerPage() {
       // Set the live index to the new local sub's REAL index BEFORE the add:
       // encode the downloaded path's position, not a blanket sentinel, which
       // would collide with the first local sub and mis-record the selection.
-      // Any local index resolves to notFound on the onTracksReady re-apply, so
-      // it still doesn't clobber the freshly selected track; carry-over now
-      // keeps the correct local sub.
-      const locals = itemId ? getSubtitlesForItem(itemId) : [];
+      // The onTracksReady re-apply selects this file by its path, kept with
+      // the index: a path the saved list does not hold yet still gets row 0.
+      const locals = itemId ? savedSubtitleFiles(itemId) : [];
       const pos = locals.findIndex((s) => s.filePath === path);
-      setCurrentSubtitleIndex(localSubtitleIndex(Math.max(pos, 0)));
+      const index = localSubtitleIndex(Math.max(pos, 0));
+      playerAddedSubtitleRef.current = { index, path };
+      setCurrentSubtitleIndex(index);
       await videoRef.current?.addSubtitleFile?.(path, true);
     },
     [itemId],
@@ -1816,16 +1875,29 @@ export default function DirectPlayerPage() {
       return;
 
     const preloadLocalSubtitles = async () => {
-      const localSubs = getSubtitlesForItem(itemId);
-      for (const sub of localSubs) {
-        // Verify file still exists (cache may have been cleared)
-        const subtitleFile = new File(sub.filePath);
-        if (!subtitleFile.exists) {
-          continue;
-        }
-        // Add subtitle file to MPV without selecting it (select: false)
-        await videoRef.current?.addSubtitleFile?.(sub.filePath, false);
+      savedSubtitlesAddedAgainRef.current.clear();
+      playerAddedSubtitleRef.current = null;
+      const files = savedSubtitleFiles(itemId);
+      // The one picked on the item page plays, found by the file the page
+      // showed: a saved file gone since shifts the rows.
+      const picked = savedSubtitleFor(itemId, subtitleIndex, subtitlePath);
+      if (isLocalSubtitleIndex(subtitleIndex)) {
+        // The menu lists today's files. A picked file gone since plays no
+        // subtitle, as in the native player: the track re-apply turns off
+        // whichever file mpv selected.
+        const row = files.findIndex((f) => f.filePath === picked?.filePath);
+        setCurrentSubtitleIndex(
+          row >= 0 ? localSubtitleIndex(row) : SUBTITLES_OFF,
+        );
       }
+      // mpv selects a file added with select off too ("cached"): the last one
+      // added plays, so the picked one goes last.
+      for (const saved of files) {
+        if (saved.filePath === picked?.filePath) continue;
+        await videoRef.current?.addSubtitleFile?.(saved.filePath, false);
+      }
+      if (picked)
+        await videoRef.current?.addSubtitleFile?.(picked.filePath, true);
     };
 
     preloadLocalSubtitles();
@@ -1964,7 +2036,9 @@ export default function DirectPlayerPage() {
                   // Fired after embedded tracks enumerate and again after each
                   // external sub-add; re-resolve so the final fire (full track
                   // list) selects the right track by identity.
-                  void applySubtitleSelection(currentSubtitleIndex);
+                  if (isLocalSubtitleIndex(currentSubtitleIndex))
+                    void reselectSavedSubtitle(currentSubtitleIndex);
+                  else void applySubtitleSelection(currentSubtitleIndex);
                 }}
               />
               <AutoSubtitleNotice

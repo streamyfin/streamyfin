@@ -13,12 +13,14 @@ import i18next from "i18next";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import type { MpvAudioTrack, MpvPlayerViewProps } from "@/modules";
+import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
   holdSharedValueWrites,
   releaseSharedValueWrites,
 } from "@/test-utils/reanimated";
+import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
 jest.mock(
   "@/hooks/useNetworkStatus",
@@ -39,6 +41,7 @@ const mockParams = {
   bitrateValue: "",
   offline: "false",
   playbackPosition: String(RESUME_TICKS),
+  subtitlePath: "",
 };
 type MockRemoval = (options: {
   data: { action: { type: string } };
@@ -73,6 +76,7 @@ const mockPlayer = {
   ]),
   setSubtitleTrack: jest.fn(async (_id: number) => {}),
   disableSubtitles: jest.fn(async () => {}),
+  addSubtitleFile: jest.fn(async (_path: string, _select: boolean) => {}),
 };
 let mockPlayerProps: MpvPlayerViewProps | null = null;
 /** How many MPV views have mounted: each one loads its source from scratch. */
@@ -87,6 +91,8 @@ type ControlsProps = {
   onSubtitleIndexChange?: (index: number) => void;
   mediaSource?: { MediaStreams?: MediaStream[] | null } | null;
   audioIndex?: number;
+  subtitleIndex?: number;
+  addSubtitleFile?: (path: string) => Promise<void>;
 };
 let mockControlsProps: ControlsProps | null = null;
 /** What the page does when the seeking flag changes, to run by hand: the
@@ -110,6 +116,8 @@ const mockStreamHold: {
 const mockAskedBitrates: (number | undefined)[] = [];
 const mockSettings: { defaultBitrate?: { key: string; value?: number } } = {};
 let mockDownloads: Record<string, unknown> = {};
+/** The subtitles saved on this device for the item, as the item page lists them. */
+let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
 /** The commands the page handed the session socket. */
 let mockSocketCommands: {
@@ -215,7 +223,7 @@ jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({ settings: mockSettings, updateSettings: mockNoop }),
 }));
 jest.mock("@/utils/atoms/downloadedSubtitles", () => ({
-  getSubtitlesForItem: () => [],
+  getSubtitlesForItem: () => mockSavedSubtitles,
 }));
 jest.mock("@/utils/profiles/native", () => ({
   generateDeviceProfile: () => ({}),
@@ -1066,6 +1074,180 @@ describe("direct player stop report", () => {
     } finally {
       mockParams.audioIndex = "";
     }
+  });
+
+  describe("on TV, with subtitles saved on the TV", () => {
+    const FRENCH = `${CACHE}/streamyfin-subtitles/item-1_fr.srt`;
+    const GERMAN = `${CACHE}/streamyfin-subtitles/item-1_de.srt`;
+    const ENGLISH = `${CACHE}/streamyfin-subtitles/item-1_en.srt`;
+
+    beforeEach(() => {
+      stubReactNative({ isTV: true });
+      mockPlayer.addSubtitleFile.mockClear();
+      mockPlayer.disableSubtitles.mockClear();
+      // The rows the item page showed.
+      mockSavedSubtitles = [
+        { name: "French", filePath: FRENCH },
+        { name: "German", filePath: GERMAN },
+        { name: "English", filePath: ENGLISH },
+      ];
+    });
+    afterEach(() => {
+      stubReactNative();
+      fakeFiles.clear();
+      mockSavedSubtitles = [];
+      mockParams.subtitleIndex = "";
+      mockParams.subtitlePath = "";
+    });
+
+    /** MPV has opened the file: the page adds the saved subtitles to it. */
+    const loadVideo = () =>
+      act(async () => {
+        mockPlayerProps?.onLoad?.({ nativeEvent: {} } as Parameters<
+          NonNullable<MpvPlayerViewProps["onLoad"]>
+        >[0]);
+      });
+    /** MPV announcing its track list, as it does after each subtitle added. */
+    const announceTracks = () =>
+      act(async () => {
+        mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+          NonNullable<MpvPlayerViewProps["onTracksReady"]>
+        >[0]);
+      });
+    const added = () => mockPlayer.addSubtitleFile.mock.calls;
+
+    // mpv selects a subtitle added with select off as well ("cached"), so
+    // the last file added is the one that plays.
+    test("adds the picked file last, so it is the one that plays", async () => {
+      fakeFiles.add(FRENCH, GERMAN, ENGLISH);
+      mockParams.subtitleIndex = String(localSubtitleIndex(0));
+      mockParams.subtitlePath = FRENCH;
+      await openPlayer();
+      await loadVideo();
+
+      await waitFor(() => expect(added()).toHaveLength(3));
+      expect(added()).toEqual([
+        [GERMAN, false],
+        [ENGLISH, false],
+        [FRENCH, true],
+      ]);
+    });
+
+    // French went away between the pick and the play: the row's position
+    // now points at English.
+    test("plays the file the item page showed after another one went away", async () => {
+      fakeFiles.add(GERMAN, ENGLISH);
+      mockParams.subtitleIndex = String(localSubtitleIndex(1));
+      mockParams.subtitlePath = GERMAN;
+      await openPlayer();
+      await loadVideo();
+
+      await waitFor(() => expect(added()).toHaveLength(2));
+      expect(added().at(-1)).toEqual([GERMAN, true]);
+      // The controls list today's files: German is their first row.
+      expect(mockControlsProps?.subtitleIndex).toBe(localSubtitleIndex(0));
+    });
+
+    // The native player starts with no subtitle then. Every saved file is
+    // still added for the menu, and mpv selects the last one.
+    test("plays no subtitle when the picked file went away", async () => {
+      fakeFiles.add(FRENCH, ENGLISH);
+      mockParams.subtitleIndex = String(localSubtitleIndex(1));
+      mockParams.subtitlePath = GERMAN;
+      await openPlayer();
+      await loadVideo();
+      await waitFor(() => expect(added()).toHaveLength(2));
+      await announceTracks();
+
+      expect(added().some(([, select]) => select)).toBe(false);
+      expect(mockControlsProps?.subtitleIndex).toBe(-1);
+      expect(mockPlayer.disableSubtitles).toHaveBeenCalled();
+    });
+
+    // On iOS and tvOS the view reports the load as soon as it is asked for:
+    // the preload runs before mpv has the file, then the renderer turns the
+    // subtitles off once the file is loaded and announces the tracks again.
+    describe("when mpv turns the subtitles off after the preload", () => {
+      const external = (id: number, filePath: string) => ({
+        id,
+        lang: "",
+        title: "",
+        codec: "subrip",
+        external: true,
+        externalFilename: filePath,
+      });
+      const pickFrench = async () => {
+        fakeFiles.add(FRENCH, GERMAN, ENGLISH);
+        mockParams.subtitleIndex = String(localSubtitleIndex(0));
+        mockParams.subtitlePath = FRENCH;
+        await openPlayer();
+        await loadVideo();
+        await waitFor(() => expect(added()).toHaveLength(3));
+        mockPlayer.setSubtitleTrack.mockClear();
+      };
+
+      test("selects the picked file again by its path", async () => {
+        await pickFrench();
+        mockPlayer.getSubtitleTracks.mockResolvedValueOnce([
+          external(3, GERMAN),
+          external(4, ENGLISH),
+          external(5, FRENCH),
+        ]);
+        await announceTracks();
+
+        await waitFor(() =>
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(5),
+        );
+      });
+
+      // mpv refuses a subtitle added while it is still replacing the file.
+      test("adds the picked file again, once, when mpv did not keep it", async () => {
+        await pickFrench();
+        mockPlayer.addSubtitleFile.mockClear();
+        await announceTracks();
+        await announceTracks();
+
+        await waitFor(() => expect(added()).toEqual([[FRENCH, true]]));
+      });
+
+      // A re-download keeps the file's name: mpv lists the old copy first.
+      test("selects the newest track of the picked file", async () => {
+        await pickFrench();
+        mockPlayer.getSubtitleTracks.mockResolvedValueOnce([
+          external(3, FRENCH),
+          external(4, GERMAN),
+          external(5, ENGLISH),
+          external(6, FRENCH),
+        ]);
+        await announceTracks();
+
+        await waitFor(() =>
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(6),
+        );
+      });
+
+      // Downloaded in the player, before the saved list holds it.
+      test("keeps a file downloaded in the player selected", async () => {
+        await pickFrench();
+        const DOWNLOADED = `${CACHE}/streamyfin-subtitles/item-1_it.srt`;
+        await act(async () => {
+          await mockControlsProps?.addSubtitleFile?.(DOWNLOADED);
+        });
+        mockPlayer.setSubtitleTrack.mockClear();
+        mockPlayer.getSubtitleTracks.mockResolvedValueOnce([
+          external(3, GERMAN),
+          external(4, ENGLISH),
+          external(5, FRENCH),
+          external(6, DOWNLOADED),
+        ]);
+        await announceTracks();
+
+        await waitFor(() =>
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(6),
+        );
+        expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalledWith(5);
+      });
+    });
   });
 
   // What a top shelf play link or a remote Play command opens the route with.

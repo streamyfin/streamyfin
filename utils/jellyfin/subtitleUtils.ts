@@ -135,7 +135,7 @@ const normalizeUrl = (url: string): string => {
   return u.replace(/^file:\/\//, "");
 };
 
-const externalFilenameMatches = (
+export const externalFilenameMatches = (
   trackFilename: string | undefined,
   expectedUrl: string | undefined,
 ): boolean => {
