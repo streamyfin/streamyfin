@@ -221,8 +221,11 @@ jest.mock(
         mockNative.calls.push("reset");
         if (!mockNative.initialized) throw mockNative.notInitialized();
         await mockNative.onReset?.();
-        // RNTP's reset stops what plays as it clears the queue.
+        // RNTP's reset stops what plays as it clears the queue, and a queue that ran out with it: the next one plays.
         mockNative.playing = false;
+        mockNative.ended = false;
+        mockNative.position = 0;
+        mockNative.duration = 0;
         mockNative.queue = [];
         mockNative.activeIndex = undefined;
       },
@@ -5020,6 +5023,8 @@ describe("MusicPlayerProvider at the end of a queue played on the phone", () => 
     expect(reports(START_URL).slice(starts)).toEqual([
       expect.objectContaining({ ItemId: "t2" }),
     ]);
+    expect(nativeActiveId()).toBe("t2");
+    expect(mockNative.playing).toBe(true);
   });
 
   // Seen on an iPhone simulator (08/12): after the end, a track tapped in the queue stood at 0:00, Play showing, and
