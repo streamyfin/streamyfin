@@ -189,7 +189,8 @@ test("a suspended session keeps the server it had", async () => {
   expect(mockCast.remoteServerCalls).toEqual([envelope]);
 });
 
-// Play here, under a failure: the screen closes, the TV is let go, and the phone plays from where the TV was.
+// Play here, under a failure: the screen closes, the TV is let go, and the phone plays from where the TV was. The item
+// held may carry only the version sent (an item page's choice), so the player reads it again, as develop's notice let it.
 test("Play here continues on the phone from the TV's position", async () => {
   store.set(remotePlayAtom, { play, loaded: true });
   await render(<RemotePlayerController />);
@@ -212,7 +213,7 @@ test("Play here continues on the phone from the TV's position", async () => {
       playbackPositionTicks: 420_000_000,
       offline: false,
     }),
-    { item: episode, itemIsComplete: true },
+    { item: episode },
   );
   expect(store.get(remotePlayAtom)).toBeNull();
 });

@@ -241,6 +241,8 @@ export function RemotePlayerController() {
         },
         play.item,
         () => latest.current.inGroup || store.get(userAtom)?.Id !== user?.Id,
+        // The play's item can carry only the version sent (an item page's choice).
+        false,
       );
     };
     // An episode from its start, its tracks from the play settings (the language remembered for the series).

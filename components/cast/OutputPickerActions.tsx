@@ -54,13 +54,15 @@ const within = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
 /**
  * Stops the receiver, then plays its video here from `from`, unless the tap went stale while the stop took its
  * moment (a later choice, another account, a group joined). Continue here's last step, and the remote player's Play
- * here. Resolves with whether the video plays here, and with nothing when the tap went stale.
+ * here. Resolves with whether the video plays here, and with nothing when the tap went stale. `itemIsComplete` says
+ * `item` was read whole: an item that carries only the version sent is read again by the player.
  */
 export const stopAndPlayHere = async (
   { store, playMedia }: { store: Pick<Store, "get">; playMedia: PlayMedia },
   from: Omit<PlayRequest, "offline">,
   item: BaseItemDto,
   goneStale: () => boolean,
+  itemIsComplete: boolean,
 ): Promise<boolean | undefined> => {
   await disconnectRemoteTarget({ stopPlayback: true });
   if (goneStale()) return undefined;
@@ -70,7 +72,7 @@ export const stopAndPlayHere = async (
       bitrateValue: store.get(effectiveSettingsAtom).defaultBitrate?.value,
       offline: false,
     },
-    { item, itemIsComplete: true },
+    itemIsComplete ? { item, itemIsComplete } : { item },
   );
 };
 
@@ -165,6 +167,8 @@ const continueReceiverHere = async (
     from,
     item,
     () => tapGoneStale() || inGroup(),
+    // Read whole just above.
+    true,
   );
   // Nothing plays here after all (a native player still presented): the receiver is stopped, so the user is told.
   if (plays === false) stoppedThere();
