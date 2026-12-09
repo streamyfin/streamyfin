@@ -32,6 +32,25 @@ enum RemoteLayoutTests {
 		check(RemoteLayout.of(width: 360, height: 800) == .portrait, "aFoldedThenUnfoldedPhoneChangesLayout: folded again")
 	}
 
+	// Couched, a narrow window would leave the controls beside the artwork less width than they need.
+	static func aShortNarrowWindowStandsUpright() {
+		check(RemoteLayout.of(width: 360, height: 400) == .portrait, "aShortNarrowWindowStandsUpright: 360")
+		check(RemoteLayout.of(width: PlayerConstants.remoteCouchedMinWidth - 1, height: 400) == .portrait,
+		      "aShortNarrowWindowStandsUpright: under the minimum")
+		check(RemoteLayout.of(width: PlayerConstants.remoteCouchedMinWidth, height: 400) == .landscape,
+		      "aShortNarrowWindowStandsUpright: at the minimum")
+		// The narrowest phone held sideways is still couched.
+		check(RemoteLayout.of(width: 667, height: 375) == .landscape, "aShortNarrowWindowStandsUpright: phone sideways")
+	}
+
+	static func theCouchedColumnHoldsTheTransport() {
+		let width = PlayerConstants.remoteCouchedMinWidth
+		let column = width * (1 - PlayerConstants.remoteLandscapeArtworkFraction) - 3 * PlayerConstants.remoteHorizontalPadding
+		let t = RemoteTransport.of(.landscape)
+		let buttons = 2 * t.side + 2 * t.seek + t.play
+		check(column >= buttons, "theCouchedColumnHoldsTheTransport: column \(column) under the buttons \(buttons)")
+	}
+
 	static func aNarrowSplitViewOnATabletIsPortrait() {
 		check(RemoteLayout.of(width: 400, height: 1024) == .portrait, "aNarrowSplitViewOnATabletIsPortrait")
 	}
@@ -156,6 +175,8 @@ enum RemoteLayoutTests {
 		aShortScreenTakesTheLandscapeLayout()
 		aWideScreenPutsTheArtworkBesideTheControls()
 		aFoldedThenUnfoldedPhoneChangesLayout()
+		aShortNarrowWindowStandsUpright()
+		theCouchedColumnHoldsTheTransport()
 		aNarrowSplitViewOnATabletIsPortrait()
 		theArtworkShrinksBeforeAnythingIsCut()
 		theUprightChromeMatchesTheMeasuredScreen()

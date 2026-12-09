@@ -33,6 +33,26 @@ class RemoteLayoutTest {
         assertEquals(RemoteLayout.PORTRAIT, RemoteLayout.of(360.0, 800.0))
     }
 
+    // Couched, a narrow window would leave the controls beside the artwork less width than they need.
+    @Test
+    fun aShortNarrowWindowStandsUpright() {
+        assertEquals(RemoteLayout.PORTRAIT, RemoteLayout.of(360.0, 400.0))
+        assertEquals(RemoteLayout.PORTRAIT, RemoteLayout.of(PlayerConstants.REMOTE_COUCHED_MIN_WIDTH_DP - 1, 400.0))
+        assertEquals(RemoteLayout.LANDSCAPE, RemoteLayout.of(PlayerConstants.REMOTE_COUCHED_MIN_WIDTH_DP, 400.0))
+        // The narrowest phone held sideways is still couched.
+        assertEquals(RemoteLayout.LANDSCAPE, RemoteLayout.of(640.0, 360.0))
+    }
+
+    @Test
+    fun theCouchedColumnHoldsTheTransport() {
+        val width = PlayerConstants.REMOTE_COUCHED_MIN_WIDTH_DP
+        val column = width * (1 - PlayerConstants.REMOTE_LANDSCAPE_ARTWORK_FRACTION) -
+            3 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP
+        val t = RemoteTransport.of(RemoteLayout.LANDSCAPE)
+        val buttons = 2 * t.sideDp + 2 * t.seekDp + t.playDp
+        assertTrue("column $column under the buttons $buttons", column >= buttons)
+    }
+
     @Test
     fun aNarrowSplitViewOnATabletIsPortrait() {
         assertEquals(RemoteLayout.PORTRAIT, RemoteLayout.of(400.0, 1024.0))
