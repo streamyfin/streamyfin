@@ -1114,6 +1114,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         onDismissRequested?.invoke("closeButton")
     }
 
+    // The error card's Close, under its own reason (iOS parity).
+    fun dismissError() {
+        onDismissRequested?.invoke("error")
+    }
+
     // MARK: - Sleep Timer
     fun setSleepTimer(minutes: Int) {
         if (syncPlayActive) return
