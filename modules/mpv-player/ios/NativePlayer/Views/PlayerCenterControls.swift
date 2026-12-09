@@ -187,6 +187,8 @@ struct PlayerCenterControls: View {
 				.frame(width: s.play, height: s.play)
 				.contentShape(Circle())
 			}
+			// Named for VoiceOver: while the TV buffers, the loading ring leaves no image to take a name from.
+			.accessibilityLabel(viewModel.isPlaying ? viewModel.str("pause", "Pause") : viewModel.str("play", "Play"))
 
 			seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: 28, frame: s.seek) {
 				viewModel.seekForward()

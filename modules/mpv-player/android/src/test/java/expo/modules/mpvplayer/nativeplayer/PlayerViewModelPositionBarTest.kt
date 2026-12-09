@@ -37,12 +37,17 @@ class PlayerViewModelPositionBarTest {
         )
     }
 
+    // The bar publishes a Float: a request for that same value comes back as the Float, never the Double it
+    // was made from, and past the length it comes back as the length.
     @Test
     fun anAdjustmentToWhereItIsSeeksNothing() {
-        val engine = RemoteOnlyEngine()
-        val viewModel = viewModelAt(100.0, engine)
+        listOf(100.0 to 100f, 100.1 to 100.1f, 600.4 to 600f).forEach { (positionSec, published) ->
+            val engine = RemoteOnlyEngine()
+            val viewModel = viewModelAt(positionSec, engine)
 
-        assertFalse(viewModel.adjustPosition(toward = 100f))
-        assertEquals(emptyList<String>(), engine.seeks)
+            assertEquals(published, viewModel.positionBarValue)
+            assertFalse(viewModel.adjustPosition(toward = published))
+            assertEquals("at $positionSec", emptyList<String>(), engine.seeks)
+        }
     }
 }
