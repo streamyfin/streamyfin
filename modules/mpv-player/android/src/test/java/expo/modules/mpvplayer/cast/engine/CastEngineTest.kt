@@ -884,6 +884,19 @@ class CastEngineTest {
         assertEquals(9, engine.getCurrentSubtitleTrack())
     }
 
+    // The server lists the saved file first, so the audio the TV plays takes a new index too: the reload names that
+    // one, the old index now being another language, and the menu checks it at once.
+    @Test
+    fun aSubtitleReloadCanNameTheAudioByItsNewIndex() {
+        val engine = playing(42_500)
+        port.deliver("""{"type":"playbackprogress","data":{"PlayState":{"AudioStreamIndex":2,"SubtitleStreamIndex":5}}}""")
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 0, audioStreamIndex = 3)
+        val options = JSONObject(port.sent.single().second).getJSONObject("options")
+        assertEquals(3, options.getInt("audioStreamIndex"))
+        assertEquals(0, options.getInt("subtitleStreamIndex"))
+        assertEquals(3, engine.getCurrentAudioTrack())
+    }
+
     // Mid-list, that reload carries the list the engine cast, from the item the TV plays, where it is.
     @Test
     fun thatReloadKeepsTheRestOfTheListAndThePosition() {
@@ -915,6 +928,18 @@ class CastEngineTest {
         assertEquals(9, JSONObject(port.sent.single().second).getJSONObject("options").getInt("subtitleStreamIndex"))
         media.report(snapshot(customData = ours("playSessionId" to "ps-2", "subtitleStreamIndex" to 9)), 0)
         assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded)), results)
+    }
+
+    // A subtitle that waits keeps the audio it named.
+    @Test
+    fun aSubtitleWaitingKeepsTheAudioItNamed() {
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("audioStreamIndex" to 2)), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 0, audioStreamIndex = 3)
+        media.report(snapshot(customData = ours("audioStreamIndex" to 2)), 0)
+        val options = JSONObject(port.sent.single().second).getJSONObject("options")
+        assertEquals(3, options.getInt("audioStreamIndex"))
+        assertEquals(0, options.getInt("subtitleStreamIndex"))
     }
 
     // A quality and a downloaded subtitle both waiting go as one reload, under the new cap with the subtitle, and

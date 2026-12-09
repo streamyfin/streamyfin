@@ -139,7 +139,7 @@ class CastEngine(
         val subtitle: QueuedSubtitle? = null,
     )
 
-    private class QueuedSubtitle(val index: Int, val onResult: (CastLoadResult) -> Unit)
+    private class QueuedSubtitle(val index: Int, val audio: Int?, val onResult: (CastLoadResult) -> Unit)
 
     private var queuedReload: QueuedReload? = null
 
@@ -546,9 +546,15 @@ class CastEngine(
 
     /**
      * The item again where it is, under [server]: how a quality change applies the envelope's new cap. A
-     * subtitle the receiver did not load (one the server just downloaded) goes with it, checked at once.
+     * subtitle the receiver did not load (one the server just downloaded) goes with it, checked at once, and with it
+     * the audio the receiver plays under the index the server gives it now.
      */
-    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) = runOnMain {
+    override fun reloadCurrentItem(
+        server: ReceiverServer,
+        subtitleStreamIndex: Int?,
+        audioStreamIndex: Int?,
+        onResult: (CastLoadResult) -> Unit,
+    ) = runOnMain {
         if (reload != null || pendingLoad != null || receiverStarting()) {
             val queued = queuedReload
             queuedReload = if (subtitleStreamIndex == null) {
@@ -561,7 +567,7 @@ class CastEngine(
                     queued?.server ?: server,
                     queued?.onResult ?: {},
                     namesCap = queued?.namesCap ?: false,
-                    subtitle = QueuedSubtitle(subtitleStreamIndex, onResult),
+                    subtitle = QueuedSubtitle(subtitleStreamIndex, audioStreamIndex, onResult),
                 )
             }
             return@runOnMain
@@ -573,19 +579,23 @@ class CastEngine(
         }
         // A subtitle reload names no cap: the TV keeps the one the last load or reload named.
         this.server = server.copy(maxBitrate = server.maxBitrate ?: this.server.maxBitrate)
-        reloadWithSubtitle(subtitleStreamIndex, onResult)
+        reloadWithSubtitle(subtitleStreamIndex, audioStreamIndex, onResult)
     }
 
-    // The item again where it is with a subtitle the receiver did not load, checked at once.
-    private fun reloadWithSubtitle(index: Int, onResult: (CastLoadResult) -> Unit) {
+    // The item again where it is with a subtitle the receiver did not load, checked at once. The server numbered its
+    // streams again with that file first: [audio] is the receiver's track under its new index, checked at once too.
+    private fun reloadWithSubtitle(index: Int, audio: Int?, onResult: (CastLoadResult) -> Unit) {
         val data = loadedItem() ?: return onResult(CastLoadResult.NotSent(NOTHING_LOADED_ERROR))
         val previous = chosenSubtitle
+        val previousAudio = chosenAudio
         // The reload's play session would drop a pick waiting for the receiver: this subtitle is the one asked.
         subtitleOnceLoaded = null
         chosenSubtitle = index
+        if (audio != null) chosenAudio = audio
         updateTracks()
         playAgain(data, currentAudio.takeIf { it >= 0 }, index, onResult) {
             if (chosenSubtitle == index) chosenSubtitle = previous
+            if (audio != null && chosenAudio == audio) chosenAudio = previousAudio
         }
     }
 
@@ -610,7 +620,7 @@ class CastEngine(
         queuedReload = null
         server = if (queued.namesCap) queued.server else queued.server.copy(maxBitrate = queued.server.maxBitrate ?: server.maxBitrate)
         val subtitle = queued.subtitle ?: return reloadCurrent(queued.onResult)
-        reloadWithSubtitle(subtitle.index) { result ->
+        reloadWithSubtitle(subtitle.index, subtitle.audio) { result ->
             queued.onResult(result)
             subtitle.onResult(result)
         }

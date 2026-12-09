@@ -1401,6 +1401,37 @@ enum CastEngineTests {
       )
     }
 
+    // The server lists the saved file first, so the audio the TV plays takes a new index too: the reload names that
+    // one, the old index now being another language, and the menu checks it at once.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      bench.port.deliver(#"{"type":"playbackprogress","data":{"PlayState":{"AudioStreamIndex":2,"SubtitleStreamIndex":5}}}"#)
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 0, audioStreamIndex: 3)
+      let sent = bench.sentMessages()
+      let options = sent.last?["options"] as? [String: Any]
+      check(
+        "aSubtitleReloadCanNameTheAudioByItsNewIndex",
+        sent.count == 1 && options?["audioStreamIndex"] as? Int == 3 && options?["subtitleStreamIndex"] as? Int == 0
+          && audio(engine) == 3
+      )
+    }
+
+    // A subtitle that waits keeps the audio it named.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["audioStreamIndex": 2])), position: 0)
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 0, audioStreamIndex: 3)
+      bench.media.report(snapshot(customData: ours(["audioStreamIndex": 2])), position: 0)
+      let sent = bench.sentMessages()
+      let options = sent.last?["options"] as? [String: Any]
+      check(
+        "aSubtitleWaitingKeepsTheAudioItNamed",
+        sent.count == 1 && options?["audioStreamIndex"] as? Int == 3 && options?["subtitleStreamIndex"] as? Int == 0
+      )
+    }
+
     // Mid-list, that reload carries the list the engine cast, from the item the TV plays, where it is.
     do {
       let bench = Bench()

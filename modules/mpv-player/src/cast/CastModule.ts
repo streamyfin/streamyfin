@@ -43,10 +43,14 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
     server: ReceiverServerRecord,
     request: ReceiverPlayRequest,
   ): Promise<RemoteLoadResult>;
-  /** Reloads what the TV plays under this server, from where it is; resolves once it settles, as a load. */
+  /**
+   * Reloads what the TV plays under this server, from where it is; resolves once it settles, as a load. The audio
+   * index goes only with a subtitle.
+   */
   reloadOnReceiver(
     server: ReceiverServerRecord,
     subtitleStreamIndex: number | null,
+    audioStreamIndex: number | null,
   ): Promise<RemoteLoadResult>;
   /** Next or previous inside the receiver's queue, through the session's engine. */
   skipOnReceiver(direction: "next" | "previous"): Promise<void>;

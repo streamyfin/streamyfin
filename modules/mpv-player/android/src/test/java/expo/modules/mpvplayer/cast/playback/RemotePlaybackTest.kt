@@ -62,11 +62,14 @@ private class RecordingRemoteEngine(val inner: FakeRemoteEngine) : RemoteEngine 
 
     /** The subtitle index each reload carried, null for the one the TV plays. */
     val reloadSubtitles = mutableListOf<Int?>()
-    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) {
+    /** The audio index each reload carried, null for the one the TV plays. */
+    val reloadAudios = mutableListOf<Int?>()
+    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) {
         calls += "reload"
         servers += server
         reloadSubtitles += subtitleStreamIndex
-        inner.reloadCurrentItem(server, subtitleStreamIndex, onResult)
+        reloadAudios += audioStreamIndex
+        inner.reloadCurrentItem(server, subtitleStreamIndex, audioStreamIndex, onResult)
     }
     override fun setAudioTrack(trackId: Int) { calls += "setAudioTrack $trackId"; inner.setAudioTrack(trackId) }
     override fun setSubtitleTrack(trackId: Int) { calls += "setSubtitleTrack $trackId"; inner.setSubtitleTrack(trackId) }
@@ -329,7 +332,9 @@ class RemotePlaybackTest {
         connected()
         playback.reload(SERVER)
         playback.reload(SERVER, subtitleStreamIndex = 9)
-        assertEquals(listOf(null, 9), made.single().reloadSubtitles)
+        playback.reload(SERVER, subtitleStreamIndex = 0, audioStreamIndex = 3)
+        assertEquals(listOf(null, 9, 0), made.single().reloadSubtitles)
+        assertEquals(listOf(null, null, 3), made.single().reloadAudios)
     }
 
     // What JS reads of a load: the outcome under the names of RemoteLoadResult, the failure's code, the text of a

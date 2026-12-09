@@ -87,10 +87,17 @@ final class RemotePlayback: PlayerEngineDelegate {
     engine.load(server: server, request: request, completion: completion)
   }
 
-  /// The TV's item again where it is, under `server`, with `subtitleStreamIndex` when named; nothing without an engine.
-  func reload(server: ReceiverServer, subtitleStreamIndex: Int? = nil, completion: @escaping (CastLoadResult) -> Void = { _ in }) {
+  /// The TV's item again where it is, under `server`, with `subtitleStreamIndex` and, with it, `audioStreamIndex` when
+  /// named; nothing without an engine.
+  func reload(
+    server: ReceiverServer, subtitleStreamIndex: Int? = nil, audioStreamIndex: Int? = nil,
+    completion: @escaping (CastLoadResult) -> Void = { _ in }
+  ) {
     guard let engine else { return completion(.notSent(Self.noEngineError)) }
-    engine.reloadCurrentItem(server: server, subtitleStreamIndex: subtitleStreamIndex, completion: completion)
+    engine.reloadCurrentItem(
+      server: server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex,
+      completion: completion
+    )
   }
 
   /// The audio track the remote player's menu chose, by Jellyfin index; nothing without an engine.

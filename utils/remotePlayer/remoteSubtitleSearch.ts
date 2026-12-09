@@ -40,25 +40,44 @@ interface SearchDeps {
 }
 
 /**
- * A subtitle as itself, whatever index it has: Jellyfin lists external subtitles first, in file order, and numbers
+ * A stream as itself, whatever index it has: Jellyfin lists external subtitles first, in file order, and numbers
  * every stream again when it reads the item again, so a saved file can take the index an older track had. An external
  * one is its file; an embedded one, or a file the server does not name, what describes it.
  */
-const subtitleKey = (stream: MediaStream) =>
+const streamKey = (stream: MediaStream) =>
   stream.IsExternal && stream.Path
     ? `file:${stream.Path}`
     : [
+        stream.Type,
         stream.IsExternal ? "external" : "embedded",
         stream.Language,
         stream.Codec,
         stream.Title,
+        stream.Channels,
         stream.IsForced,
         stream.IsHearingImpaired,
       ].join("|");
 
 const subtitleKeys = (source: MediaSourceInfo | null) =>
-  source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(subtitleKey) ??
+  source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(streamKey) ??
   [];
+
+/**
+ * The stream at this index in `from`, as `to` numbers it: the same one, told from those alike by its rank among
+ * them. Undefined when `to` does not list it.
+ */
+const sameStreamIndex = (
+  from: MediaSourceInfo | null,
+  to: MediaSourceInfo | null,
+  index: number,
+): number | undefined => {
+  const streams = from?.MediaStreams ?? [];
+  const stream = streams.find((s) => s.Index === index);
+  if (!stream) return undefined;
+  const key = streamKey(stream);
+  const rank = streams.filter((s) => streamKey(s) === key).indexOf(stream);
+  return to?.MediaStreams?.filter((s) => streamKey(s) === key)[rank]?.Index;
+};
 
 /**
  * The remote player's subtitle search: the server searches and downloads (the phone's own lookup adds a file to a
@@ -137,7 +156,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       const left = [...before];
       const fresh = source?.MediaStreams?.filter((s) => {
         if (s.Type !== "Subtitle") return false;
-        const had = left.indexOf(subtitleKey(s));
+        const had = left.indexOf(streamKey(s));
         if (had < 0) return true;
         left.splice(had, 1);
         return false;
@@ -197,6 +216,13 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       await failed(deps.t()("player.subtitle_apply_failed"));
       return;
     }
+    // The saved file went first, so the audio the TV plays has a new index too: the reload names it, or the TV would
+    // take the track that index named before.
+    const audioStreamIndex = sameStreamIndex(
+      mediaSourceOf(now.play),
+      mediaSourceOf({ ...now.play, item: found.item }),
+      remotePlayback().audioIndex,
+    );
     // The menus take the new subtitle from the item read again; it is checked once the TV reports it.
     deps.store.set(remotePlayAtom, {
       ...now,
@@ -212,7 +238,10 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
           userId,
           ...(receiverName ? { receiverName } : {}),
         },
-        { subtitleStreamIndex: found.index },
+        {
+          subtitleStreamIndex: found.index,
+          ...(audioStreamIndex != null ? { audioStreamIndex } : {}),
+        },
       );
       // Nothing of ours loaded (stopped from the TV), a PlayNow refused or replaced: the TV did not play it.
       if (reloaded.outcome !== "loaded") {

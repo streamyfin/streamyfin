@@ -137,10 +137,15 @@ test("reloadOnReceiver hands native the server", async () => {
   expect(mockCast.reloadCalls).toEqual([{ ...server, maxBitrate: 4_000_000 }]);
 });
 
-test("reloadOnReceiver hands native the subtitle it names, null without one", async () => {
+test("reloadOnReceiver hands native the subtitle and the audio it names, null without them", async () => {
   await reloadOnReceiver(server);
   await reloadOnReceiver(server, { subtitleStreamIndex: 9 });
-  expect(mockCast.reloadSubtitles).toEqual([null, 9]);
+  await reloadOnReceiver(server, {
+    subtitleStreamIndex: 0,
+    audioStreamIndex: 3,
+  });
+  expect(mockCast.reloadSubtitles).toEqual([null, 9, 0]);
+  expect(mockCast.reloadAudios).toEqual([null, null, 3]);
 });
 
 test("a track choice hands native its Jellyfin index", async () => {

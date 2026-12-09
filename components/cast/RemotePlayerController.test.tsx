@@ -1677,6 +1677,71 @@ describe("subtitle search from the remote player", () => {
     await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([0]));
   });
 
+  // The saved file goes first too, so every audio track takes a new index: the TV keeps the language it plays.
+  test("a downloaded subtitle keeps the audio the TV plays, under its new index", async () => {
+    const streams = (shift: number) => [
+      { Type: "Video" as const, Index: shift },
+      {
+        Type: "Audio" as const,
+        Index: shift + 1,
+        Language: "eng",
+        Codec: "aac",
+      },
+      {
+        Type: "Audio" as const,
+        Index: shift + 2,
+        Language: "fre",
+        Codec: "aac",
+      },
+    ];
+    const before: BaseItemDto = {
+      ...item,
+      MediaSources: [{ Id: "source-s1", MediaStreams: streams(0) }],
+    };
+    const after: BaseItemDto = {
+      ...item,
+      MediaSources: [
+        {
+          Id: "source-s1",
+          MediaStreams: [
+            {
+              Type: "Subtitle",
+              Index: 0,
+              Language: "fre",
+              Codec: "subrip",
+              IsExternal: true,
+              Path: "/media/Show/Pilot.fr.srt",
+            },
+            ...streams(1),
+          ],
+        },
+      ],
+    };
+    store.set(remotePlayAtom, {
+      play: {
+        item: before,
+        positionTicks: 0,
+        mediaSourceId: "source-s1",
+        audioIndex: 2,
+        subtitleIndex: -1,
+      },
+      loaded: true,
+    });
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      audioIndex: 2,
+      subtitleIndex: -1,
+    };
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, after);
+    await render(<RemotePlayerController />);
+    await download();
+    await poll(1);
+
+    await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([0]));
+    expect(mockCast.reloadAudios).toEqual([3]);
+  });
+
   test("a downloaded subtitle reloads the TV with it selected", async () => {
     api.mock.onPost(DOWNLOAD).reply(204);
     api.mock.onGet(ITEM).reply(200, withFrench);

@@ -293,10 +293,11 @@ class CastModule : Module() {
         }.runOnQueue(Queues.MAIN)
 
         // The TV's item again where it is, under the server given: how a quality change applies its cap, and a
-        // subtitle the server just downloaded plays (null keeps the TV's). Answered once it settles, as a load.
-        AsyncFunction("reloadOnReceiver") { server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise ->
+        // subtitle the server just downloaded plays (null keeps the TV's), with the audio as the server numbers it now
+        // (null keeps the index the TV plays). Answered once it settles, as a load.
+        AsyncFunction("reloadOnReceiver") { server: ReceiverServerRecord, subtitleStreamIndex: Int?, audioStreamIndex: Int?, promise: Promise ->
             ensureContext()
-            RemotePlayback.shared.reload(server.toServer(), subtitleStreamIndex) { result ->
+            RemotePlayback.shared.reload(server.toServer(), subtitleStreamIndex, audioStreamIndex) { result ->
                 promise.resolve(RemotePlayback.resultForJs(result))
             }
         }.runOnQueue(Queues.MAIN)

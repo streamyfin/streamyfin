@@ -144,10 +144,14 @@ public class CastModule: Module {
     }.runOnQueue(.main)
 
     // The TV's item again where it is, under the server given: how a quality change applies its cap, and a subtitle
-    // the server just downloaded plays (nil keeps the TV's). Answered once it settles, as a load.
-    AsyncFunction("reloadOnReceiver") { (server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise) in
+    // the server just downloaded plays (nil keeps the TV's), with the audio as the server numbers it now (nil keeps the
+    // index the TV plays). Answered once it settles, as a load.
+    AsyncFunction("reloadOnReceiver") {
+      (server: ReceiverServerRecord, subtitleStreamIndex: Int?, audioStreamIndex: Int?, promise: Promise) in
       self.ensureListening()
-      RemotePlayback.shared.reload(server: server.server, subtitleStreamIndex: subtitleStreamIndex) { result in
+      RemotePlayback.shared.reload(
+        server: server.server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex
+      ) { result in
         promise.resolve(RemotePlayback.resultForJs(result))
       }
     }.runOnQueue(.main)
@@ -572,7 +576,7 @@ public class CastModule: Module {
     AsyncFunction("loadOnReceiver") { (_: [String: Any], _: [String: Any]) -> [String: Any] in
       ["outcome": "notSent", "error": "No Cast on this platform"]
     }
-    AsyncFunction("reloadOnReceiver") { (_: [String: Any], _: Int?) -> [String: Any] in
+    AsyncFunction("reloadOnReceiver") { (_: [String: Any], _: Int?, _: Int?) -> [String: Any] in
       ["outcome": "notSent", "error": "No Cast on this platform"]
     }
     AsyncFunction("skipOnReceiver") { (_: String) in }

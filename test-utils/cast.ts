@@ -96,6 +96,8 @@ export interface CastDoubleState {
   reloadCalls: ReceiverServerRecord[];
   /** The subtitle index each `reloadOnReceiver` carried, null for the one the TV plays. */
   reloadSubtitles: (number | null)[];
+  /** The audio index each `reloadOnReceiver` carried, null for the one the TV plays. */
+  reloadAudios: (number | null)[];
   /** Directions handed to `skipOnReceiver`, in order. */
   skipCalls: ("next" | "previous")[];
   /** Tracks handed to `setRemoteAudioTrack` and `setRemoteSubtitleTrack`, in order. */
@@ -150,6 +152,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
   reloadAnswer: { outcome: "loaded" },
   reloadCalls: [],
   reloadSubtitles: [],
+  reloadAudios: [],
   skipCalls: [],
   trackCalls: [],
   outputPickerCalls: [],
@@ -347,9 +350,11 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     async (
       server: ReceiverServerRecord,
       subtitleStreamIndex: number | null,
+      audioStreamIndex: number | null,
     ) => {
       state().reloadCalls.push(server);
       state().reloadSubtitles.push(subtitleStreamIndex);
+      state().reloadAudios.push(audioStreamIndex);
       return { ...state().reloadAnswer };
     },
   ),
