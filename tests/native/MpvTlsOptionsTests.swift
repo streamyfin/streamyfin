@@ -16,7 +16,7 @@ enum MpvTlsOptionsTests {
         expect(set, ["tls-verify=yes", "tls-ca-file=/tmp/mpv-ca/host_443.pem"], "options with a CA file")
         expect(warnings, [], "no warning when mpv takes them")
 
-        // No CA file (http, or a server iOS does not trust): the check stays on, and the
+        // No CA file (a server iOS does not trust): the check stays on, and the
         // previous load's file is cleared so it never vouches for another server.
         set = []
         MpvTlsOptions.apply(caFile: nil, record) { warnings.append($0) }
@@ -27,6 +27,38 @@ enum MpvTlsOptionsTests {
         MpvTlsOptions.apply(caFile: "/tmp/x.pem", { _, _ in -5 }) { warnings.append($0) }
         expect(warnings.count, 2, "one warning per refused option")
         precondition(warnings[0].contains("tls-verify") && warnings[1].contains("tls-ca-file"), "warnings name the option")
+
+        // A load sets the options for its own URL. A server saved as http behind a proxy
+        // that redirects to https had mpv follow the redirect with the check on and no
+        // CA file, and every stream failed: a stream that starts in clear http is not
+        // checked, as before. https keeps the check and its server's CA file.
+        var steps: [String] = []
+        let caFile: (URL) -> String? = { url in
+            steps.append("probe \(url.scheme ?? "")")
+            return url.scheme == "https" ? "/tmp/mpv-ca/host_443.pem" : nil
+        }
+        let current: () -> Bool = { steps.append("current?"); return true }
+        for (url, expected) in [
+            ("http://media.example:8096/Videos/a/stream", ["tls-verify=no", "tls-ca-file="]),
+            ("HTTP://media.example/Videos/a/stream", ["tls-verify=no", "tls-ca-file="]),
+            ("https://media.example/Videos/a/stream", ["tls-verify=yes", "tls-ca-file=/tmp/mpv-ca/host_443.pem"]),
+        ] {
+            set = []
+            let goesOn = MpvTlsOptions.prepareLoad(of: URL(string: url)!, caFile: caFile, isCurrent: current, record) { warnings.append($0) }
+            expect(set, expected, "options for a load of \(url)")
+            expect(goesOn, true, "a playing player loads \(url)")
+        }
+
+        // The first load from a server waits for a TLS handshake, up to its timeout. A
+        // player stopped meanwhile still got the load, on a handle being torn down: it is
+        // asked again after the probe, and a stopped player gets no option and no load.
+        set = []
+        steps = []
+        let stopped = MpvTlsOptions.prepareLoad(of: URL(string: "https://media.example/a")!, caFile: caFile,
+                                                isCurrent: { steps.append("current?"); return false }, record) { warnings.append($0) }
+        expect(stopped, false, "a player stopped during the probe does not load")
+        expect(set, [], "a player stopped during the probe gets no option")
+        expect(steps, ["probe https", "current?"], "the player is asked after the probe, not before")
 
         // Only https has a certificate to check; the port is part of the server.
         expect(MpvTlsOptions.serverKey(for: URL(string: "https://media.example:8920/Videos/a/stream")!),

@@ -10,13 +10,38 @@ import Foundation
 enum MpvTlsOptions {
     /// Sets the check and the CA file before a load. A nil file clears the one of
     /// the previous load, so it never vouches for another server.
-    static func apply(caFile: String?, _ setOption: (String, String) -> Int32, warn: (String) -> Void) {
-        for (name, value) in [("tls-verify", "yes"), ("tls-ca-file", caFile ?? "")] {
+    static func apply(
+        caFile: String?,
+        verify: Bool = true,
+        _ setOption: (String, String) -> Int32,
+        warn: (String) -> Void
+    ) {
+        for (name, value) in [("tls-verify", verify ? "yes" : "no"), ("tls-ca-file", caFile ?? "")] {
             let result = setOption(name, value)
             if result < 0 {
                 warn("mpv refused \(name)=\(value) (error \(result)), https streams may not open")
             }
         }
+    }
+
+    /// Sets the options for a load of `url`; false when the load must not go on.
+    ///
+    /// `caFile` can block for a TLS handshake, up to its timeout, and the player can be
+    /// stopped meanwhile: `isCurrent` is asked after it, and a stopped player gets no
+    /// option and no load. A stream that starts in clear http is not checked: anyone
+    /// who can answer that request can already serve any stream, and a server saved as
+    /// http behind a proxy redirecting to https would otherwise fail with no CA file.
+    static func prepareLoad(
+        of url: URL,
+        caFile: (URL) -> String?,
+        isCurrent: () -> Bool,
+        _ setOption: (String, String) -> Int32,
+        warn: (String) -> Void
+    ) -> Bool {
+        let file = caFile(url)
+        guard isCurrent() else { return false }
+        apply(caFile: file, verify: url.scheme?.lowercased() != "http", setOption, warn: warn)
+        return true
     }
 
     /// `host:port` of the server whose certificate mpv checks for `url`; nil when

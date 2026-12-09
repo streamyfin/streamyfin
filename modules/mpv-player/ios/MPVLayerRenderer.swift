@@ -750,10 +750,17 @@ final class MPVLayerRenderer {
                 self.disableSubtitles()
             }
             // The CAs iOS trusts for this server, before mpv connects. The first
-            // load from a server holds this queue for one TLS handshake.
-            let caFile = MpvTrustAnchors.shared.caFile(for: url)
-            MpvTlsOptions.apply(caFile: caFile, { mpv_set_property_string(handle, $0, $1) }) {
-                Logger.shared.log($0, type: "Warn")
+            // load from a server holds this queue for one TLS handshake, and a
+            // player stopped meanwhile must not get the load.
+            let goesOn = MpvTlsOptions.prepareLoad(
+                of: url,
+                caFile: MpvTrustAnchors.shared.caFile(for:),
+                isCurrent: { self.mpv == handle && !self.isStopping },
+                { mpv_set_property_string(handle, $0, $1) }
+            ) { Logger.shared.log($0, type: "Warn") }
+            guard goesOn else {
+                Logger.shared.log("Player stopped while the stream's server was checked: load dropped", type: "Info")
+                return
             }
             let target = url.isFileURL ? url.path : url.absoluteString
             self.pendingLoads.append((loadGeneration, nil))
