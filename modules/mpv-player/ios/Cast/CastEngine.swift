@@ -1068,7 +1068,7 @@ final class CastEngine: RemoteEngine {
     // The receiver moved to another item (a skip, the queue going on, another sender): a reload of the
     // old one never settles on its statuses, and held the position for thirty seconds.
     if let pending = reload, let itemId = data?.itemId, itemId != pending.itemId {
-      settleReload(pending, .superseded, recompute: false)
+      settleReload(pending, .superseded, recompute: false, publish: false)
     }
     // Until a load settles, its start is the place: a status of what played before is not the queue moving.
     // A new play session after an end is the queue going on, to the next copy of an item queued twice.
@@ -1080,7 +1080,7 @@ final class CastEngine: RemoteEngine {
     var reloadOutcome: ReceiverLoadOutcome?
     if let pending = reload, let outcome = pending.tracker.onMediaStatus(customData: data, playerState: status.playerState) {
       reloadOutcome = outcome
-      settleReload(pending, outcome, recompute: false)
+      settleReload(pending, outcome, recompute: false, publish: false)
     }
     if let playSession = data?.playSessionId {
       var ownLoad = false
@@ -1366,7 +1366,10 @@ final class CastEngine: RemoteEngine {
     }
   }
 
-  private func settleReload(_ pending: Reload, _ outcome: ReceiverLoadOutcome, recompute: Bool) {
+  /// Inside a status, `publish` is false: the state goes out once that status is the engine's. Published before, it
+  /// held the old stream's state with no reload on its way, a stop when the receiver ended that stream as cancelled,
+  /// and the remote player closed on a quality change (bench, 09/12).
+  private func settleReload(_ pending: Reload, _ outcome: ReceiverLoadOutcome, recompute: Bool, publish: Bool = true) {
     log("reload settled \(outcome.wireName)")
     pending.cancelTimer()
     reload = nil
@@ -1383,7 +1386,7 @@ final class CastEngine: RemoteEngine {
     case .loaded, .superseded: break
     }
     if recompute { recomputePosition() }
-    notifyState()
+    if publish { notifyState() }
     pending.completion(.settled(outcome))
     afterStreamSettled()
   }
