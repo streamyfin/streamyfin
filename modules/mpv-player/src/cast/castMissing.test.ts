@@ -30,7 +30,7 @@ test("every call is a no-op when the native module is missing", async () => {
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
-  expect(consumePendingRemotePlayerRequest()).toBe(false);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
 
   const channel = await addCastChannel("urn:x-cast:com.connectsdk", () => {});
   expect(channel.connected).toBe(false);

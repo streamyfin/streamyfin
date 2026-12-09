@@ -169,9 +169,11 @@ export function RemotePlayerController() {
   const wantedSince = useRef<number | undefined>(undefined);
   useEffect(() => {
     const note = () => {
-      // Taken even while one opens: a second tap on the notification opens nothing later.
-      if (consumePendingRemotePlayerRequest() && !openingRequested.current)
-        wantedSince.current = Date.now();
+      // Taken even while one opens: a second tap on the notification opens nothing later. Dated from when native
+      // took it: one kept while no JS listened has waited already.
+      const age = consumePendingRemotePlayerRequest();
+      if (age !== null && !openingRequested.current)
+        wantedSince.current = Date.now() - age;
     };
     note();
     // Subscribed before the TV's effect below: a request is noted before it is read.

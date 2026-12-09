@@ -108,6 +108,8 @@ export interface CastDoubleState {
   outputPickerAnswer: boolean;
   /** A remote player request native keeps until JS takes it (`requestRemotePlayer`). */
   pendingRemotePlayerRequest: boolean;
+  /** How long ago native says the kept request was made, in ms, when JS takes it. */
+  pendingRemotePlayerRequestAgeMs: number;
   /** Listeners registered through `addListener`, by event. */
   listeners: { [K in keyof CastNativeEvents]: CastNativeEvents[K][] };
 }
@@ -158,6 +160,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
   outputPickerCalls: [],
   outputPickerAnswer: true,
   pendingRemotePlayerRequest: false,
+  pendingRemotePlayerRequestAgeMs: 0,
   listeners: {
     onCastStateChanged: [],
     onDevicesChanged: [],
@@ -370,7 +373,7 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
   consumePendingRemotePlayerRequest: jest.fn(() => {
     const kept = state().pendingRemotePlayerRequest;
     state().pendingRemotePlayerRequest = false;
-    return kept;
+    return kept ? state().pendingRemotePlayerRequestAgeMs : null;
   }),
   presentOutputPicker: jest.fn(async (options: OutputPickerOptions) => {
     state().outputPickerCalls.push(options);

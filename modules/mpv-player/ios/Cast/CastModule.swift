@@ -205,8 +205,8 @@ public class CastModule: Module {
       return self.cached { self.cachedSession }
     }
 
-    // A request kept while JS did not listen (a JS reload), given once.
-    Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.shared.consume() }
+    // A request kept while JS did not listen (a JS reload), given once: its age in ms.
+    Function("consumePendingRemotePlayerRequest") { () -> Double? in RemotePlayerRequests.shared.consume() }
 
     // The output sheet (Cast receivers, AirPlay, this device): true once on screen, false where it cannot show.
     AsyncFunction("presentOutputPicker") { (options: [String: Any]) -> Bool in
@@ -570,7 +570,7 @@ public class CastModule: Module {
     Function("getCurrentSession") { () -> [String: Any]? in nil }
     Function("getRemoteTarget") { () -> [String: Any?] in RemoteTargetSnapshot.none.toDictionary() }
     Function("getRemotePlayback") { () -> [String: Any?] in RemotePlaybackSnapshot.none.toDictionary() }
-    Function("consumePendingRemotePlayerRequest") { false }
+    Function("consumePendingRemotePlayerRequest") { () -> Double? in nil }
     AsyncFunction("setRemoteServer") { (_: [String: Any]?) in }
     // No Cast here: a load is never sent.
     AsyncFunction("loadOnReceiver") { (_: [String: Any], _: [String: Any]) -> [String: Any] in

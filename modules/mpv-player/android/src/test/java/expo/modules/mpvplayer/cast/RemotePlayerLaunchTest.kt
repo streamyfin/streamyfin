@@ -1,10 +1,11 @@
 package expo.modules.mpvplayer.cast
 
 import android.content.Intent
+import android.os.SystemClock
 import expo.modules.mpvplayer.nativeplayer.NativePlayerSession
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -41,7 +42,7 @@ class RemotePlayerLaunchTest {
         assertEquals(Intent.ACTION_MAIN, started.action)
         assertTrue(started.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         assertTrue(activity.isFinishing)
-        assertTrue(RemotePlayerRequests.consume())
+        assertNotNull(RemotePlayerRequests.consume())
     }
 
     // The SDK opens it through TaskStackBuilder, which adds NEW_TASK | CLEAR_TASK | TASK_ON_HOME: in the app's own task
@@ -73,7 +74,24 @@ class RemotePlayerLaunchTest {
         RemotePlayerRequests.request()
 
         assertEquals(0, heard)
-        assertTrue(RemotePlayerRequests.consume())
+        assertNotNull(RemotePlayerRequests.consume())
+    }
+
+    // A request kept while no JS listened says how old it is (lot 5 review, M8): JS counts its wait from the request,
+    // so a JS instance started much later opens nothing by itself. The clock counts deep sleep.
+    @Test
+    fun aKeptRequestSaysHowOldItIs() {
+        var now = 1_000L
+        RemotePlayerRequests.clock = { now }
+        try {
+            RemotePlayerRequests.request()
+            now += 45_000L
+
+            assertEquals(45_000L, RemotePlayerRequests.consume())
+            assertNull(RemotePlayerRequests.consume())
+        } finally {
+            RemotePlayerRequests.clock = { SystemClock.elapsedRealtime() }
+        }
     }
 
     // The event and the mount both ask for it: only one of them opens the player.
@@ -85,8 +103,8 @@ class RemotePlayerLaunchTest {
         RemotePlayerRequests.request()
 
         assertEquals(1, heard)
-        assertTrue(RemotePlayerRequests.consume())
-        assertFalse(RemotePlayerRequests.consume())
+        assertNotNull(RemotePlayerRequests.consume())
+        assertNull(RemotePlayerRequests.consume())
         stop()
     }
 
@@ -105,7 +123,7 @@ class RemotePlayerLaunchTest {
         session.openRemotePlayer()
 
         assertEquals(listOf("dismiss:closeButton", "tornDown", "requested"), events)
-        assertTrue(RemotePlayerRequests.consume())
+        assertNotNull(RemotePlayerRequests.consume())
         stop()
     }
 }

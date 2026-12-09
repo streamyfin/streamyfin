@@ -360,8 +360,8 @@ class CastModule : Module() {
             OutputPickerPresenter.dismiss()
         }.runOnQueue(Queues.MAIN)
 
-        // A request kept while JS did not listen (the app started from the notification), given once.
-        Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.consume() }
+        // A request kept while JS did not listen (the app started from the notification), given once: its age in ms.
+        Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.consume()?.toDouble() }
 
         // The hub registers the namespace on every session it is given, a resume included, so the
         // relay hears the receiver from the next session on as well.

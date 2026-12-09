@@ -1915,6 +1915,22 @@ describe("the remote player asked from outside the app's screens", () => {
     await shownOnce();
   });
 
+  // Native kept the request while no JS listened (review M8): its wait counts from the request, not from the mount, or
+  // a JS instance started much later opened the remote player by itself.
+  test("a request native kept past the wait opens nothing at mount", async () => {
+    mockCast.pendingRemotePlayerRequest = true;
+    mockCast.pendingRemotePlayerRequestAgeMs =
+      REMOTE_PLAYER_REQUEST_HOLD_MS + 1;
+
+    await render(<RemotePlayerController />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockCast.pendingRemotePlayerRequest).toBe(false);
+    expect(mockPlayer.remotePresented).toEqual([]);
+  });
+
   // The app started from the notification resumes the Cast session after JS mounts: the request waits for it.
   test("a kept request waits for the TV's session", async () => {
     mockCast.remoteTarget = NO_REMOTE_TARGET;
