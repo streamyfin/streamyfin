@@ -1169,8 +1169,12 @@ export default function DirectPlayerPage() {
       );
 
       // What the source requires is for whoever fetches it: the server, unless
-      // the player streams the source's own Path.
-      if (isRemoteStream && stream?.requiredHttpHeaders) {
+      // the player streams the source's own Path (remote and not transcoded).
+      if (
+        isRemoteStream &&
+        !mediaSource?.TranscodingUrl &&
+        stream?.requiredHttpHeaders
+      ) {
         Object.assign(headers, stream.requiredHttpHeaders);
       }
 
