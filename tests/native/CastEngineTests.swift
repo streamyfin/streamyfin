@@ -3096,6 +3096,21 @@ enum CastEngineTests {
       )
     }
 
+    // Two statuses without media in a row (review M13): only the second says a stop was asked, and nothing else the
+    // listener hears changes with it. It is heard all the same, or the remote screen never closes as stopped.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      bench.media.report(snapshot(playerState: "idle", customData: nil, hasMedia: false), position: 0)
+      let before = !engine.stopRequested
+      let changes = countStateChanges(engine)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false), position: 0)
+      check(
+        "aStopAfterAnotherStatusWithoutMediaTellsTheStateListener",
+        before && engine.stopRequested && changes() == 1
+      )
+    }
+
     // iOS only: the SDK drops the media from the status the receiver stops on, then the status itself
     // (the bench, 17/11: idle cancelled without media, then none). The item stays, stopped, and Play
     // casts it again where it stopped, as on Android where the status keeps the media.

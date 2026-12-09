@@ -239,6 +239,8 @@ class CastEngine(
         val title: String?,
         val imageUrl: String?,
         val playMethod: String?,
+        // The screen closes on a Stop: one said by a status that changes nothing else is heard all the same.
+        val stopRequested: Boolean,
     )
 
     private val busListener = object : ReceiverBusListener {
@@ -1385,7 +1387,7 @@ class CastEngine(
     private fun notifyState() {
         val state = HeardState(
             phase, suspended, ours?.itemId, queueItemIds, playingIndex, currentAudio, currentSubtitle, foreign, title, imageUrl,
-            ours?.playMethod,
+            ours?.playMethod, stopRequested,
         )
         if (state == heardState) return
         heardState = state

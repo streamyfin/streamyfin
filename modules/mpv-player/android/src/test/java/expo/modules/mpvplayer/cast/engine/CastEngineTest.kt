@@ -2384,6 +2384,21 @@ class CastEngineTest {
         assertEquals(2, changes())
     }
 
+    // Two statuses without media in a row (review M13): only the second says a stop was asked, and nothing else the
+    // listener hears changes with it. It is heard all the same, or the remote screen never closes as stopped.
+    @Test
+    fun aStopAfterAnotherStatusWithoutMediaTellsTheStateListener() {
+        val engine = playing()
+        media.report(snapshot(playerState = "idle", customData = null, hasMedia = false))
+        assertFalse(engine.stopRequested)
+        val changes = engine.countStateChanges()
+
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false))
+
+        assertTrue(engine.stopRequested)
+        assertEquals(1, changes())
+    }
+
     @Test
     fun aSuspendedSessionKeepsTheEngineAndSaysReconnecting() {
         val engine = playing()

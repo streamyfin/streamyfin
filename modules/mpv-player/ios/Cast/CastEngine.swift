@@ -246,6 +246,8 @@ final class CastEngine: RemoteEngine {
     let title: String?
     let imageUrl: String?
     let playMethod: String?
+    // The screen closes on a Stop: one said by a status that changes nothing else is heard all the same.
+    let stopRequested: Bool
   }
 
   private var heardState: HeardState?
@@ -1602,7 +1604,7 @@ final class CastEngine: RemoteEngine {
       phase: phase, reconnecting: suspended, itemId: ours?.itemId, queue: queueItemIds, playingIndex: playingIndex,
       audio: ours == nil ? -1 : chosenAudio ?? ours?.audioStreamIndex ?? -1,
       subtitle: ours == nil ? -1 : chosenSubtitle ?? ours?.subtitleStreamIndex ?? -1,
-      foreign: foreign, title: title, imageUrl: imageUrl, playMethod: ours?.playMethod
+      foreign: foreign, title: title, imageUrl: imageUrl, playMethod: ours?.playMethod, stopRequested: stopRequested
     )
     guard state != heardState else { return }
     heardState = state
