@@ -175,6 +175,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   buildTrackMenus: (params: { subtitleIndex?: number }) => ({
     subtitleIndex: params.subtitleIndex,
   }),
+  trackTagLabels: () => ({}),
   buildNativePlayerConfig: async (params: {
     req: { itemId: string; bitrateValue?: number };
     item?: object;
