@@ -2026,6 +2026,25 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(player.seek).not.toHaveBeenCalled();
   });
 
+  // A live channel has nowhere to seek to: the native player ignores the
+  // Seek. Waiting for its position to reach the target held the group until
+  // the member left it at the readiness timeout.
+  test("a member that cannot seek reports Ready after a Seek it could not apply", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 288_000_000);
+    await settle();
+
+    expect(transport.ready).toHaveBeenCalledTimes(1);
+    await tick(60_000);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
+  });
+
   test("superseded native seek rejection cannot leave current group", async () => {
     let cancelOld!: () => void;
     player.scheduleCommand = jest

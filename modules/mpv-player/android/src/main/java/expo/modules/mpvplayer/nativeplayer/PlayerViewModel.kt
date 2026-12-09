@@ -170,6 +170,14 @@ class PlayerViewModel : PlayerEngine.Delegate {
         emit?.invoke("onCastHandOffRequested", payload)
     }
 
+    /**
+     * A Live TV channel: the stream has no start, no end and no resume point,
+     * so nothing seeks it and the chrome shows LIVE where a film has its bar
+     * and its times.
+     */
+    var isLive by mutableStateOf(false)
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -323,7 +331,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         },
         execute = { command, position ->
             if (isTearingDown || engine == null) false else {
-                forceSyncSpeed()
+                forceNormalSpeed()
                 when (command.command) {
                     "Pause" -> {
                         pauseLocal()
@@ -363,7 +371,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (active == null) {
             showSyncPlayQueue = false
         } else {
-            forceSyncSpeed()
+            forceNormalSpeed()
             cancelCountdown()
             countdownRemaining = null
             showStillWatching = false
@@ -381,7 +389,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun cancelSyncPlayCommands() = syncScheduler.cancel()
 
-    private fun forceSyncSpeed() {
+    private fun forceNormalSpeed() {
         isHoldSpeedActive = false
         speedBeforeHold = null
         speed = 1.0
@@ -471,6 +479,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun apply(config: PlayerPresentConfigRecord) {
+        // Before the group: a change of group syncs the play state, and the picture in picture
+        // window's buttons read the stream's seek on that sync.
+        isLive = config.stream.isLive
         updateSyncPlay(config.syncPlay)
         val newItemId = config.metadata?.itemId
         if (newItemId == null || newItemId != currentItemId) {
@@ -717,6 +728,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun seekTo(positionSec: Double) {
+        // Before the group branch: in a group the seek never reaches
+        // seekLocal's guard, it goes to everyone on the channel.
+        if (isLive) return
         if (syncPlayActive) {
             val target = max(0.0, if (duration > 0) min(positionSec, duration) else positionSec)
             syncPlayAction("seek", mapOf("positionSec" to target))
@@ -727,6 +741,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun seekLocal(positionSec: Double, trackOnly: Boolean = !syncPlayActive) {
+        // Every seek ends here: the screen, the remote, a headset, the lock
+        // screen, the picture in picture window, a Seek from another device.
+        if (isLive) return
         val clamped = max(0.0, if (duration > 0) min(positionSec, duration) else positionSec)
         val requestId = pendingSeekReport.request(clamped)
         if (trackOnly) {
@@ -784,7 +801,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun doubleTapSeek(forward: Boolean) {
-        if (!uiOptions.doubleTapToSeekEnabled) return
+        if (!uiOptions.doubleTapToSeekEnabled || isLive) return
         seekWithPill(forward)
     }
 
@@ -801,11 +818,18 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
     }
 
+    /**
+     * Whether the speed menu is offered. A group plays at one speed, and a
+     * live stream plays as it airs: faster drains what is buffered.
+     */
+    val canChangeSpeed: Boolean get() = !syncPlayActive && !isLive
+
     @JvmName("applySpeed")
     fun setSpeed(newSpeed: Double) {
         // Before SyncPlay's own rule: an engine that cannot change speed gets no speed at all.
         if (!capabilities.speed) return
-        if (syncPlayActive) { forceSyncSpeed(); return }
+        // Not told to JS: the speed the viewer saved stays theirs.
+        if (!canChangeSpeed) { forceNormalSpeed(); return }
         speed = newSpeed
         engine?.setSpeed(newSpeed)
         emit?.invoke("onSpeedChange", mapOf("speed" to newSpeed))
@@ -814,7 +838,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun startHoldSpeed() {
-        if (!capabilities.speed || syncPlayActive || !uiOptions.holdToSpeedEnabled || isHoldSpeedActive || isScrubbing) return
+        if (!capabilities.speed || !canChangeSpeed || !uiOptions.holdToSpeedEnabled || isHoldSpeedActive || isScrubbing) return
         haptic()
         speedBeforeHold = speed
         isHoldSpeedActive = true
@@ -1087,6 +1111,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun close() {
         onDismissRequested?.invoke("closeButton")
+    }
+
+    // The error card's Close, under its own reason (iOS parity).
+    fun dismissError() {
+        onDismissRequested?.invoke("error")
     }
 
     // MARK: - Sleep Timer
@@ -1435,8 +1464,13 @@ class PlayerViewModel : PlayerEngine.Delegate {
         // exists to prevent.
         if (isTearingDown) return
         authoritativePosition = position
-        if (this.duration != duration) {
-            this.duration = duration
+        // mpv gives as a live stream's duration how far it has read, which
+        // grows with every tick: each new value republished the session's
+        // metadata and the notification, some 25 times a second. A live
+        // stream has no length, so it keeps the 0 of an unknown one.
+        val length = if (isLive) 0.0 else duration
+        if (this.duration != length) {
+            this.duration = length
             onMetadataSync?.invoke()
         }
         this.cacheSeconds = cacheSeconds
@@ -1557,6 +1591,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
             showStillWatching = true
             // The media session and its locks follow the play state.
             onPlaybackStateSync?.invoke()
+            // JS too: it holds the inactivity sign-out while a video plays. mpv pauses itself at
+            // the end of a file and says so, ExoPlayer does not.
+            emit?.invoke("onPlaybackStateChange", mapOf("isPaused" to true, "isPlaying" to false))
         } else {
             emit?.invoke("onPlaybackEnded", mapOf("positionSec" to displayPosition))
             onDismissRequested?.invoke("playbackEnded")
