@@ -303,17 +303,23 @@ export const playOnRemote = async (
   if (!session) {
     return { status: "failed", message: deps.t("cast.output.failed") };
   }
+  // The quality is the session's own receiver's: a press can hold an older render's target (a resume prompt left open
+  // while another receiver took the session over).
+  const receiver: RemoteTarget = {
+    ...remote,
+    id: session.device?.deviceId ?? remote.id,
+  };
   const settings = deps.store.get(effectiveSettingsAtom);
   const quality = liveTvBitrateRequest(
     play.item,
-    bitrateRequestFor(remote, settings?.remotePlaybackQuality),
+    bitrateRequestFor(receiver, settings?.remotePlaybackQuality),
   );
   let config: RemotePlayerPresentConfig;
   deps.store.set(remotePlayAtom, { play, loaded: false });
   deps.store.set(remoteForeignAtom, null);
   try {
     // An episode's list and what comes after it follow once the series is read.
-    config = configFor(deps, play, remote, [], null);
+    config = configFor(deps, play, receiver, [], null);
     if (!(await updateRemotePlayer(config))) await presentRemotePlayer(config);
   } catch (error) {
     // Refused natively (no remote engine for the session, a player already up), or no config to show: nothing
@@ -335,7 +341,7 @@ export const playOnRemote = async (
     shown = {
       ...shown,
       ...more,
-      tracks: configFor(deps, current, remote, [], null).tracks,
+      tracks: configFor(deps, current, receiver, [], null).tracks,
       tint: shownTint?.send === send ? shownTint.tint : config.tint,
     };
     await updateRemotePlayer(shown);

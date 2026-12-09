@@ -288,6 +288,34 @@ test("the envelope carries the bitrate cap of the remote quality setting", async
   });
 });
 
+// A resume prompt opened on the living room TV and confirmed after the session moved to the bedroom one: the press
+// still names the living room, the load goes to the bedroom, which plays and is shown at its own quality.
+test("uses the quality of the receiver the session is on, not the one the press named", async () => {
+  setCastSession(mockCast, "session-1", {
+    deviceId: "bedroom-tv",
+    friendlyName: "Bedroom TV",
+    modelName: "Google TV Streamer",
+    videoOut: true,
+  });
+  store.set(settingsAtom, {
+    remotePlaybackQuality: {
+      byKind: { cast: "4 Mb/s" },
+      byTarget: { [livingRoom.id]: "8 Mb/s", "bedroom-tv": "2 Mb/s" },
+      known: [],
+    },
+  });
+
+  await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(mockCast.loadCalls[0].server.maxBitrate).toBe(2_000_000);
+  const shown = mockPlayer.remotePresented[0] as {
+    tracks: { quality: { jellyfinIndex: number; selected: boolean }[] };
+  };
+  expect(
+    shown.tracks.quality.find(({ selected }) => selected)?.jellyfinIndex,
+  ).toBe(2_000_000);
+});
+
 // The receiver reports the playback to the server itself; a report from the phone would be a second session.
 test("no playback report is sent for a remote play", async () => {
   await playOnRemote(deps(), play, livingRoom, fresh);
