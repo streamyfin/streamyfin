@@ -102,6 +102,8 @@ export interface AudioOutput {
   pause(): Promise<void>;
   seekTo(seconds: number): Promise<void>;
   setRate(rate: number): Promise<void>;
+  /** 0 to 1, for what plays now; a track armed next keeps the volume it was armed with. */
+  setVolume(volume: number): Promise<void>;
   setStopAt(seconds: number | null): Promise<void>;
   setSleepTimer(
     timer: { durationMs: number; fadeMs: number } | null,

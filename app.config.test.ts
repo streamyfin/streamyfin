@@ -181,3 +181,56 @@ test("leaves the build number alone outside a repack", () => {
   } as ConfigContext);
   expect(resolved.ios?.buildNumber).toBe(appJson.expo.ios?.buildNumber);
 });
+
+// The audio session is for development and bench builds until the old player
+// is removed: a store build never opens it, whatever lingers in its environment.
+describe.each(["production", "production-apk"])(
+  "the audio session gate on the %s profile",
+  (profile) => {
+    const keys = ["EAS_BUILD_PROFILE", "EXPO_PUBLIC_AUDIO_SESSION"] as const;
+    const previous = keys.map((key) => process.env[key]);
+
+    afterEach(() => {
+      keys.forEach((key, index) => {
+        if (previous[index] === undefined) delete process.env[key];
+        else process.env[key] = previous[index];
+      });
+    });
+
+    const resolve = () =>
+      resolveConfig({
+        config: structuredClone(appJson.expo),
+      } as ConfigContext);
+
+    test("refuses EXPO_PUBLIC_AUDIO_SESSION on a production profile", () => {
+      process.env.EAS_BUILD_PROFILE = profile;
+      process.env.EXPO_PUBLIC_AUDIO_SESSION = "1";
+      expect(resolve).toThrow(`'${profile}'`);
+    });
+
+    test("builds without it", () => {
+      process.env.EAS_BUILD_PROFILE = profile;
+      delete process.env.EXPO_PUBLIC_AUDIO_SESSION;
+      expect(resolve).not.toThrow();
+    });
+  },
+);
+
+test("a bench profile may open the audio session gate", () => {
+  const keys = ["EAS_BUILD_PROFILE", "EXPO_PUBLIC_AUDIO_SESSION"] as const;
+  const previous = keys.map((key) => process.env[key]);
+  process.env.EAS_BUILD_PROFILE = "preview";
+  process.env.EXPO_PUBLIC_AUDIO_SESSION = "1";
+  try {
+    expect(() =>
+      resolveConfig({
+        config: structuredClone(appJson.expo),
+      } as ConfigContext),
+    ).not.toThrow();
+  } finally {
+    keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    });
+  }
+});

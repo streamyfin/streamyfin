@@ -159,6 +159,21 @@ describe("MusicPlaybackEngine", () => {
     ]);
   });
 
+  // Behind the development gate the audio session plays music: the old
+  // engine must not answer track-player's events on top of it.
+  test("renders nothing and listens to nothing with the audio session gate open", async () => {
+    const previous = process.env.EXPO_PUBLIC_AUDIO_SESSION;
+    process.env.EXPO_PUBLIC_AUDIO_SESSION = "1";
+    try {
+      mockContext.isPlayerReady = true;
+      await render(<MusicPlaybackEngine />);
+      expect(mockHooks.subscribed).toEqual([]);
+      expect(mockHooks.useProgress).not.toHaveBeenCalled();
+    } finally {
+      process.env.EXPO_PUBLIC_AUDIO_SESSION = previous;
+    }
+  });
+
   test("keeps the listeners when the polling hooks mount", async () => {
     const screen = await render(<MusicPlaybackEngine />);
     mockContext.isPlayerReady = true;

@@ -103,6 +103,8 @@ export interface AudioSessionSnapshot {
   rate: number;
   sleepTimer: { mode: SleepMode; remainingMs: number | null };
   output: "phone" | "cast";
+  /** The output has the queue since a start: false for a session restored at launch and left alone. */
+  live: boolean;
   features: OutputFeatures;
   media: Record<string, SessionMedia>;
 }
@@ -130,6 +132,9 @@ export interface AudioSession {
       startSeconds?: number;
       play?: boolean;
       rate?: number;
+      /** Music: the modes to start with; repeat defaults to the one in effect. */
+      repeat?: RepeatMode;
+      shuffled?: boolean;
     },
   ): Promise<void>;
   play(): Promise<void>;
@@ -150,6 +155,8 @@ export interface AudioSession {
   setRepeat(mode: RepeatMode): void;
   setShuffled(shuffled: boolean): void;
   setRate(rate: number): Promise<void>;
+  /** The volume of what plays now (normalization changed mid-track). */
+  setVolume(volume: number): Promise<void>;
   setStopAt(seconds: number | null): Promise<void>;
   setSleepTimer(
     timer: { durationMs: number; fadeMs: number } | "endOfTrack" | null,
@@ -274,6 +281,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rate,
     sleepTimer: sleep,
     output: output.id,
+    live: started,
     features: output.features(),
     media,
   });
@@ -535,6 +543,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     position = 0;
     durationSeconds = 0;
     playbackState = "idle";
+    // The engine drops its timer on stop; a timer kept here would show, or
+    // stop the next queue after its first track.
+    sleep = { mode: "off", remainingMs: null };
     clearStored();
   };
 
@@ -863,9 +874,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       armedMedia = {};
       queue = createQueue(items, {
         index: options.index,
-        repeat: keepRepeat ? queue.repeat : "off",
+        repeat: options.repeat ?? (keepRepeat ? queue.repeat : "off"),
         nextKey,
       });
+      // Shuffled before the start, so the output gets the shuffled order and no mode report follows the start.
+      if (options.shuffled) queue = setQueueShuffled(queue, true);
       rate = options.rate ?? 1;
       persistQueue();
       await startCurrent(options.startSeconds ?? 0, options.play ?? true);
@@ -970,6 +983,14 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (started) await output.setRate(next);
     },
 
+    async setVolume(volume) {
+      if (!started) return;
+      await output.setVolume(volume);
+      // The next track was armed with the old volume: armed again, it resolves with the new one.
+      armedNextKey = null;
+      rearm();
+    },
+
     async setStopAt(seconds) {
       const was = sleep.mode;
       if (seconds === null) {
@@ -1041,6 +1062,16 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
 // ------------------------------------------------------------ the app's one instance
 
+/** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */
+export const localCopyOf = (itemId: string | undefined): string | null => {
+  if (store.get(settingsAtom)?.preferLocalAudio === false) return null;
+  // Required on first use: AudioStorage loads the native downloader, which
+  // a spec of the session has no reason to stand up.
+  return (
+    require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage")
+  ).getLocalPath(itemId);
+};
+
 let appAccount: AudioAccount | null = null;
 let appSession: AudioSession | null = null;
 
@@ -1059,12 +1090,7 @@ const appOutput = createPhoneOutput({
       api: account.api,
       userId: account.userId,
       profile: generateAudioProfile(),
-      // Required on first use: AudioStorage loads the native downloader, which
-      // a spec of the session has no reason to stand up.
-      localPath: (itemId) =>
-        (
-          require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage")
-        ).getLocalPath(itemId),
+      localPath: localCopyOf,
       // Normalization is for music; a book plays at its own level.
       volumeFor: (item) =>
         appSession?.getSnapshot().kind === "music" ? musicVolume(item) : 1,

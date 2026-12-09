@@ -16,6 +16,7 @@ import {
   audioSetRemoteControls,
   audioSetSleepTimer,
   audioSetStopAt,
+  audioSetVolume,
   audioStop,
 } from "@/modules/mpv-player/src/audio/audio";
 import type { AudioOutput, OutputEvent, SessionEntry } from "./output";
@@ -238,6 +239,7 @@ export const createPhoneOutput = (deps: {
     pause: audioPause,
     seekTo: audioSeekTo,
     setRate: audioSetRate,
+    setVolume: audioSetVolume,
     setStopAt: audioSetStopAt,
     setSleepTimer: audioSetSleepTimer,
     setRemoteControls: audioSetRemoteControls,

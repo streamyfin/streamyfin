@@ -1475,7 +1475,9 @@
       "minutes_one": "{{count}} minute",
       "minutes_other": "{{count}} minutes",
       "end_of_chapter": "End of chapter",
-      "chapter_short": "Chapter"
+      "chapter_short": "Chapter",
+      "end_of_track": "End of track",
+      "track_short": "Track"
     },
     "settings": {
       "playback_title": "Playback",

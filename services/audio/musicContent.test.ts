@@ -1,0 +1,538 @@
+import type { Api } from "@jellyfin/sdk";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  AUDIO_REPORT_INTERVAL_SECONDS,
+  MUSIC_REPEAT_STORAGE_KEY,
+  MUSIC_SHUFFLE_STORAGE_KEY,
+} from "@/constants/Audio";
+import { AUDIOBOOK_SLEEP_FADE_MS } from "@/constants/Audiobooks";
+import {
+  downloadTrack,
+  getLocalPath,
+  setMaxCacheSizeMB,
+} from "@/providers/AudioStorage";
+import { claimAudioOwner } from "@/services/audioOwner";
+import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { settingsAtom } from "@/utils/atoms/settings";
+import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
+import { storage } from "@/utils/mmkv";
+import { store } from "@/utils/store";
+import { enterVideoSession } from "@/utils/videoSession";
+import { createAudioSession } from "./AudioSession";
+import { createMusicContent } from "./musicContent";
+import type { OutputEvent } from "./output";
+
+jest.mock("@/providers/AudioStorage", () => ({
+  getLocalPath: jest.fn(() => null),
+  isDownloading: jest.fn(() => false),
+  downloadTrack: jest.fn(() => Promise.resolve()),
+  setMaxCacheSizeMB: jest.fn(),
+}));
+jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
+  getAudioStreamUrl: jest.fn(),
+}));
+
+const api = { basePath: "https://a.example" } as Api;
+
+const item = (id: string, gains: Partial<BaseItemDto> = {}): BaseItemDto => ({
+  Id: id,
+  Name: `Track ${id}`,
+  RunTimeTicks: 2_000_000_000,
+  ...gains,
+});
+const items = (...ids: string[]) => ids.map((id) => item(id));
+
+const flush = async () => {
+  for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+};
+
+const progress = (key: string, positionSeconds: number): OutputEvent => ({
+  type: "progress",
+  key,
+  positionSeconds,
+  durationSeconds: 200,
+});
+
+const setup = () => {
+  const output = fakeAudioOutput();
+  const sent: PlaybackReport[] = [];
+  let keyCount = 0;
+  const session = createAudioSession({
+    output,
+    send: async (_api, report) => {
+      sent.push(report);
+    },
+    nextKey: () => `k${keyCount++}`,
+  });
+  session.configure({ api, userId: "user-a" });
+  const stopOldBook = jest.fn(() => Promise.resolve());
+  const content = createMusicContent({ session, stopOldBook });
+  const detach = content.attach();
+  return {
+    output,
+    session,
+    content,
+    sent,
+    stopOldBook,
+    detach,
+    /** Forgets what was sent and called so far. */
+    reset: () => {
+      sent.length = 0;
+      output.calls.length = 0;
+    },
+  };
+};
+
+const repeatCommand = (mode: "RepeatAll" | "RepeatOne" | "RepeatNone") => ({
+  Name: "SetRepeatMode",
+  Arguments: { RepeatMode: mode },
+});
+const shuffleCommand = (mode: "Shuffle" | "Sorted") => ({
+  Name: "SetShuffleQueue",
+  Arguments: { ShuffleMode: mode },
+});
+
+let detachAll: (() => void)[] = [];
+const started = (context: ReturnType<typeof setup>) => {
+  detachAll.push(context.detach);
+  return context;
+};
+
+beforeEach(() => {
+  clearMmkv();
+  store.set(apiAtom, api);
+  store.set(userAtom, { Id: "user-a" });
+  store.set(settingsAtom, {});
+  jest.mocked(getLocalPath).mockReturnValue(null);
+  jest.mocked(downloadTrack).mockClear();
+  jest.mocked(getAudioStreamUrl).mockReset();
+});
+
+afterEach(() => {
+  for (const detach of detachAll) detach();
+  detachAll = [];
+});
+
+describe("music on the audio session", () => {
+  it("the start report carries the modes saved from before", async () => {
+    const { content, sent } = started(setup());
+    content.setRepeat("all");
+    content.setShuffled(true);
+    expect(storage.getString(MUSIC_REPEAT_STORAGE_KEY)).toBe("all");
+    expect(storage.getBoolean(MUSIC_SHUFFLE_STORAGE_KEY)).toBe(true);
+    // Nothing played: no report for the mode changes.
+    expect(sent).toEqual([]);
+
+    await content.start(items("a", "b", "c"), { index: 0 });
+    await flush();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      kind: "start",
+      repeat: "all",
+      shuffled: true,
+    });
+  });
+
+  it("a shuffle asked by the screen wins over the saved one", async () => {
+    const { content, session } = started(setup());
+    content.setShuffled(true);
+    await content.start(items("a", "b"), { index: 0, shuffled: false });
+    expect(session.getSnapshot().shuffled).toBe(false);
+  });
+
+  it.each([
+    ["repeat", repeatCommand("RepeatAll"), { repeat: "all" }],
+    ["shuffle", shuffleCommand("Shuffle"), { shuffled: true }],
+  ])(
+    "a %s command from the server is applied and reported at once",
+    async (_, command, expected) => {
+      const { content, session, sent, reset } = started(setup());
+      await content.start(items("a", "b", "c"), { index: 0 });
+      await flush();
+      reset();
+      content.handleServerCommand("GeneralCommand", command);
+      await flush();
+      expect(session.getSnapshot()).toMatchObject(expected);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ kind: "progress", ...expected });
+    },
+  );
+
+  it("a command for the mode already in effect changes nothing", async () => {
+    const { content, session, sent, reset } = started(setup());
+    content.setShuffled(true);
+    await content.start(items("a", "b", "c"), { index: 0 });
+    await flush();
+    const order = session.getSnapshot().entries;
+    reset();
+    content.handleServerCommand("GeneralCommand", shuffleCommand("Shuffle"));
+    content.handleServerCommand("GeneralCommand", repeatCommand("RepeatNone"));
+    await flush();
+    // Not reshuffled, nothing reported.
+    expect(session.getSnapshot().entries).toBe(order);
+    expect(sent).toEqual([]);
+  });
+
+  it("a mode report does not hold back the next heartbeat", async () => {
+    const { content, output, sent, reset } = started(setup());
+    await content.start(items("a", "b"), { index: 0 });
+    await flush();
+    output.emit({
+      type: "state",
+      key: "k0",
+      state: "playing",
+      playWhenReady: true,
+      positionSeconds: 0,
+      durationSeconds: 200,
+      cause: "app",
+    });
+    await flush();
+    reset();
+    for (let second = 1; second < AUDIO_REPORT_INTERVAL_SECONDS; second++) {
+      output.emit(progress("k0", second));
+    }
+    content.handleServerCommand("GeneralCommand", repeatCommand("RepeatOne"));
+    output.emit(progress("k0", AUDIO_REPORT_INTERVAL_SECONDS));
+    await flush();
+    // The mode's report, then the heartbeat on its usual count.
+    expect(sent.map((report) => report.kind)).toEqual(["progress", "progress"]);
+    expect(sent[1].positionTicks).toBe(AUDIO_REPORT_INTERVAL_SECONDS * 1e7);
+  });
+
+  it("a command is left alone while no music plays", async () => {
+    const { content, session } = started(setup());
+    content.handleServerCommand("GeneralCommand", repeatCommand("RepeatAll"));
+    expect(session.getSnapshot().repeat).toBe("off");
+    // A book plays: its modes are not music's.
+    await session.playEntries("book", items("p1"), { index: 0 });
+    content.handleServerCommand("GeneralCommand", repeatCommand("RepeatAll"));
+    expect(session.getSnapshot().repeat).toBe("off");
+  });
+
+  it("a command is left to the video while one is on screen", async () => {
+    const { content, session, sent, reset } = started(setup());
+    await content.start(items("a", "b"), { index: 0 });
+    await flush();
+    await session.pause();
+    // The video stops the music with its report (#1727); what follows is the video's.
+    const leave = enterVideoSession();
+    await flush();
+    reset();
+    try {
+      content.handleServerCommand("GeneralCommand", repeatCommand("RepeatAll"));
+      content.handleServerCommand("Playstate", { Command: "PlayPause" });
+      await flush();
+      expect(session.getSnapshot().repeat).toBe("off");
+      expect(sent).toEqual([]);
+    } finally {
+      leave();
+    }
+  });
+
+  it.each([
+    ["PlayPause", "pause"],
+    ["Pause", "pause"],
+    ["NextTrack", "start"],
+  ])("a %s from the server drives the music", async (command, call) => {
+    const { content, output, reset } = started(setup());
+    await content.start(items("a", "b"), { index: 0 });
+    await flush();
+    reset();
+    content.handleServerCommand("Playstate", { Command: command });
+    await flush();
+    expect(output.callNames()).toContain(call);
+  });
+
+  it("a seek from the server moves the music to its position", async () => {
+    const { content, output, reset } = started(setup());
+    await content.start(items("a"), { index: 0 });
+    await flush();
+    reset();
+    content.handleServerCommand("Playstate", {
+      Command: "Seek",
+      SeekPositionTicks: 300_000_000,
+    });
+    await flush();
+    expect(output.argsOf("seekTo")).toEqual([30]);
+  });
+
+  it("a start puts music's lock screen buttons and normal speed back, each time", async () => {
+    const { content, session, output } = started(setup());
+    // A book left its speed.
+    await session.playEntries("book", items("p1"), { index: 0, rate: 1.5 });
+    await content.start(items("a", "b"), { index: 0 });
+    await content.start(items("c"), { index: 0 });
+    await flush();
+    const controls = output.argsOf("setRemoteControls");
+    expect(controls).toHaveLength(2);
+    // Next and previous on the lock screen, never the book's jumps or rewind.
+    expect(controls[1]).toMatchObject({
+      kind: "music",
+      askPlayAfterPausedMs: null,
+    });
+    const starts = output.argsOf("start") as { rate: number }[];
+    expect(starts.at(-1)?.rate).toBe(1);
+  });
+
+  it("an advance does not set the buttons again", async () => {
+    const { content, output, reset } = started(setup());
+    await content.start(items("a", "b"), { index: 0 });
+    await flush();
+    reset();
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 200,
+      toKey: "k1",
+    });
+    await flush();
+    expect(output.argsOf("setRemoteControls")).toEqual([]);
+  });
+
+  it.each([
+    [5, "seekTo"],
+    [2, "start"],
+  ])("previous from the lock screen at %is: %s", async (position, call) => {
+    const { content, session, output, reset } = started(setup());
+    await content.start(items("a", "b"), { index: 1 });
+    await flush();
+    output.emit(progress("k1", position));
+    reset();
+    content.handleRemoteRequest("previous");
+    await flush();
+    expect(output.callNames()).toEqual([call]);
+    if (call === "start") expect(session.getSnapshot().index).toBe(0);
+  });
+
+  it("next and play from the lock screen reach the session", async () => {
+    const { content, session, output, reset } = started(setup());
+    await content.start(items("a", "b"), { index: 0 });
+    await flush();
+    reset();
+    content.handleRemoteRequest("next");
+    await flush();
+    expect(session.getSnapshot().index).toBe(1);
+    await session.pause();
+    reset();
+    content.handleRemoteRequest("play");
+    await flush();
+    expect(output.callNames()).toContain("play");
+  });
+
+  it("the lock screen's requests during a book are left to the book", async () => {
+    const { session, output, reset } = started(setup());
+    await session.playEntries("book", items("p1", "p2"), { index: 0 });
+    await flush();
+    reset();
+    output.emit({ type: "remoteRequest", request: "next" });
+    await flush();
+    expect(session.getSnapshot().index).toBe(0);
+  });
+
+  describe("volume normalization", () => {
+    const loud = item("loud", { NormalizationGain: -6 } as BaseItemDto);
+
+    it("a mode change applies to the track that plays", async () => {
+      const { content, output, reset } = started(setup());
+      store.set(settingsAtom, { musicNormalizationMode: "off" });
+      await content.start([loud], { index: 0 });
+      await flush();
+      reset();
+      store.set(settingsAtom, { musicNormalizationMode: "track" });
+      await flush();
+      const [volume] = output.argsOf("setVolume") as number[];
+      expect(volume).toBeLessThan(1);
+      store.set(settingsAtom, { musicNormalizationMode: "off" });
+      await flush();
+      expect(output.argsOf("setVolume").at(-1)).toBe(1);
+    });
+
+    it("a track the server has no gain for plays at full volume", async () => {
+      const { content, output, reset } = started(setup());
+      await content.start(items("plain"), { index: 0 });
+      await flush();
+      reset();
+      store.set(settingsAtom, { musicNormalizationMode: "track" });
+      await flush();
+      expect(output.argsOf("setVolume")).toEqual([1]);
+    });
+
+    it("a mode change with nothing playing touches nothing", async () => {
+      const { output } = started(setup());
+      store.set(settingsAtom, { musicNormalizationMode: "track" });
+      await flush();
+      expect(output.argsOf("setVolume")).toEqual([]);
+    });
+  });
+
+  describe("the look-ahead cache", () => {
+    const direct = (itemId: string) => ({
+      url: `https://a.example/Audio/${itemId}`,
+      sessionId: null,
+      mediaSource: { Container: "flac" },
+      isTranscoding: false,
+    });
+
+    it("caches the next track at the start and at each advance", async () => {
+      jest
+        .mocked(getAudioStreamUrl)
+        .mockImplementation(async (_api, _user, itemId) => direct(itemId));
+      const { content, output } = started(setup());
+      await content.start(items("a", "b", "c"), { index: 0 });
+      await flush();
+      expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual([
+        "b",
+      ]);
+      output.emit({
+        type: "advanced",
+        fromKey: "k0",
+        fromPositionSeconds: 200,
+        toKey: "k1",
+      });
+      await flush();
+      expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual([
+        "b",
+        "c",
+      ]);
+      expect(jest.mocked(downloadTrack).mock.calls[0][2]).toMatchObject({
+        permanent: false,
+        container: "flac",
+      });
+    });
+
+    it("leaves a transcoded stream, a stored track, and everything when it is off", async () => {
+      jest.mocked(getAudioStreamUrl).mockImplementation(async (_a, _u, id) => ({
+        ...direct(id),
+        isTranscoding: id === "b",
+      }));
+      jest
+        .mocked(getLocalPath)
+        .mockImplementation((id) => (id === "c" ? "file:///c" : null));
+      const { content } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 3 });
+      await content.start(items("a", "b", "c", "d"), { index: 0 });
+      await flush();
+      expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual([
+        "d",
+      ]);
+      jest.mocked(downloadTrack).mockClear();
+      store.set(settingsAtom, { audioLookaheadEnabled: false });
+      content.triggerLookahead();
+      await flush();
+      expect(downloadTrack).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the old player's book, until books move to the session", () => {
+    it("starting music stops the book, even when the music fails to start", async () => {
+      const { content, session, stopOldBook } = started(setup());
+      claimAudioOwner("audiobook");
+      jest
+        .spyOn(session, "playEntries")
+        .mockRejectedValueOnce(new Error("no engine"));
+      await expect(content.start(items("a"), { index: 0 })).rejects.toThrow(
+        "no engine",
+      );
+      expect(stopOldBook).toHaveBeenCalledTimes(1);
+    });
+
+    it("starting music with no book on the old player stops nothing", async () => {
+      const { content, stopOldBook } = started(setup());
+      claimAudioOwner("music");
+      await content.start(items("a"), { index: 0 });
+      expect(stopOldBook).not.toHaveBeenCalled();
+    });
+
+    it("a book started on the old player stops the music", async () => {
+      const { content, session, output, reset } = started(setup());
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      reset();
+      claimAudioOwner("audiobook");
+      await flush();
+      expect(output.callNames()).toContain("stop");
+      expect(session.getSnapshot().entries).toEqual([]);
+    });
+  });
+
+  it("a command is left alone for a queue restored at launch and never played", async () => {
+    const { session, output } = started(setup());
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit({
+      type: "state",
+      key: "k0",
+      state: "paused",
+      playWhenReady: false,
+      positionSeconds: 12,
+      durationSeconds: 200,
+      cause: "app",
+    });
+    await flush();
+    const relaunched = started(setup());
+    expect(relaunched.session.getSnapshot().entries).toHaveLength(2);
+    relaunched.content.handleServerCommand("Playstate", { Command: "Unpause" });
+    relaunched.content.handleServerCommand("Playstate", { Command: "Stop" });
+    await flush();
+    expect(relaunched.output.callNames()).toEqual([]);
+    expect(relaunched.session.getSnapshot().entries).toHaveLength(2);
+  });
+
+  it.each([
+    ["play", (content: ReturnType<typeof setup>["content"]) => content.play()],
+    [
+      "a jump",
+      (content: ReturnType<typeof setup>["content"]) => content.jumpToIndex(1),
+    ],
+  ])(
+    "%s with a book on the old player stops the book first",
+    async (_, act) => {
+      const { content, session, output, stopOldBook } = started(setup());
+      // A book plays on the old player, then a song is added: the session has
+      // music, not started.
+      claimAudioOwner("audiobook");
+      session.append(items("a", "b"));
+      await act(content);
+      await flush();
+      expect(stopOldBook).toHaveBeenCalledTimes(1);
+      expect(output.callNames()).toContain("start");
+    },
+  );
+
+  it("applies the audio cache size from the settings, and each change of it", async () => {
+    store.set(settingsAtom, { audioMaxCacheSizeMB: 300 });
+    started(setup());
+    expect(setMaxCacheSizeMB).toHaveBeenLastCalledWith(300);
+    store.set(settingsAtom, { audioMaxCacheSizeMB: 200 });
+    expect(setMaxCacheSizeMB).toHaveBeenLastCalledWith(200);
+  });
+
+  describe("the sleep timer", () => {
+    it.each([
+      [{ mode: "chapter" } as const, "endOfTrack"],
+      [
+        { mode: "duration", remainingMs: 900_000, totalMs: 900_000 } as const,
+        "duration",
+      ],
+      [{ mode: "off" } as const, "off"],
+    ])("%o sets the music's timer to %s", async (timer, mode) => {
+      const { content, session, output } = started(setup());
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      await content.setSleepTimer(timer);
+      expect(session.getSnapshot().sleepTimer.mode).toBe(mode);
+      if (mode === "duration") {
+        expect(output.argsOf("setSleepTimer").at(-1)).toEqual({
+          durationMs: 900_000,
+          fadeMs: AUDIOBOOK_SLEEP_FADE_MS,
+        });
+        expect(content.sleepTimerOf(session.getSnapshot())).toMatchObject({
+          mode: "duration",
+          totalMs: 900_000,
+        });
+      }
+    });
+  });
+});

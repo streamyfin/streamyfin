@@ -34,3 +34,10 @@ export const AUDIO_PHONE_RATE_RANGE = {
  * phone arms only the first; a TV holds a short queue of its own.
  */
 export const AUDIO_UPCOMING_LIMIT = 20;
+
+/**
+ * The music modes the user last chose, kept across queues and launches. The
+ * old player's keys: opening or closing the development gate keeps them.
+ */
+export const MUSIC_REPEAT_STORAGE_KEY = "music_player_repeat_mode";
+export const MUSIC_SHUFFLE_STORAGE_KEY = "music_player_shuffle_enabled";
