@@ -794,3 +794,36 @@ describe("the phone's own copy of a track", () => {
     expect(localCopyOf("a")).toBe(expected);
   });
 });
+
+describe("the reports the server took", () => {
+  it("are heard with the time each was sent; one that failed is not", async () => {
+    const output = fakeAudioOutput();
+    let clock = 1_000;
+    let refuse = false;
+    let keyCount = 0;
+    const session = createAudioSession({
+      output,
+      send: async () => {
+        clock += 50;
+        if (refuse) throw new Error("offline");
+      },
+      nextKey: () => `k${keyCount++}`,
+      now: () => clock,
+    });
+    session.configure(accountA);
+    const heard: string[] = [];
+    session.subscribeReports((report, sentAt) =>
+      heard.push(`${describeReport(report)} @${sentAt}`),
+    );
+
+    await session.playEntries("music", items("a"), { index: 0, play: true });
+    await flush();
+    output.emit(state("k0", "playing", 0));
+    await flush();
+    refuse = true;
+    output.emit(state("k0", "paused", 12));
+    await flush();
+
+    expect(heard).toEqual(["start k0 0 @1000"]);
+  });
+});

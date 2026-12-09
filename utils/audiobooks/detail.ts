@@ -30,6 +30,8 @@ export const readBookParts = async (
   api: Api,
   userId: string,
   book: Audiobook,
+  /** The time limit, on the requests themselves. */
+  options: { timeout?: number } = {},
 ): Promise<Audiobook> => {
   const ids = book.parts
     .map((part) => part.Id)
@@ -42,13 +44,16 @@ export const readBookParts = async (
   }
   const answers = await Promise.all(
     batches.map((batch) =>
-      getLibraryApi(api).getItems({
-        userId,
-        ids: batch,
-        fields: [...AUDIOBOOK_DETAIL_FIELDS],
-        enableImageTypes: ["Primary"],
-        imageTypeLimit: 1,
-      }),
+      getLibraryApi(api).getItems(
+        {
+          userId,
+          ids: batch,
+          fields: [...AUDIOBOOK_DETAIL_FIELDS],
+          enableImageTypes: ["Primary"],
+          imageTypeLimit: 1,
+        },
+        options,
+      ),
     ),
   );
   return withPartDetail(

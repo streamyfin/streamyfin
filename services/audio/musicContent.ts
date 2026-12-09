@@ -7,7 +7,6 @@ import {
 import { AUDIOBOOK_SLEEP_FADE_MS } from "@/constants/Audiobooks";
 import { DEFAULT_MUSIC_NORMALIZATION_MODE } from "@/constants/Music";
 import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.types";
-import { claimAudioOwner, onAudioOwnerChange } from "@/services/audioOwner";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { RepeatMode } from "@/utils/audio/queue";
@@ -16,7 +15,6 @@ import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { parsePlaybackModeCommand } from "@/utils/jellyfin/playbackModes";
-import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
   getNormalizationVolume,
@@ -69,13 +67,9 @@ const musicVolume = (item: BaseItemDto) =>
 export interface MusicContentDeps {
   session: AudioSession;
   /** Stops a book the old player still holds (until books move to the session). */
-  stopOldBook: () => Promise<void>;
 }
 
-export const createMusicContent = ({
-  session,
-  stopOldBook,
-}: MusicContentDeps) => {
+export const createMusicContent = ({ session }: MusicContentDeps) => {
   // What the duration timer was set to: the session keeps what is left only.
   let sleepTotalMs = 0;
   // A start waits on the old book and the buttons before it plays: a newer
@@ -92,21 +86,7 @@ export const createMusicContent = ({
     return snapshot.kind === "music" && snapshot.live;
   };
 
-  /**
-   * Takes the audio from a book the old player holds, before music plays.
-   * No promise when no book holds it: play then reaches the session in the
-   * same tick, and a toggle right after sees the play asked.
-   */
-  const claim = (): Promise<void> | undefined => {
-    if (claimAudioOwner("music") !== "audiobook") return undefined;
-    return stopOldBook().catch((error) =>
-      logAndCaptureError("Stopping the old player's book failed", error),
-    );
-  };
-
   const play = async () => {
-    const stoppingBook = claim();
-    if (stoppingBook) await stoppingBook;
     await session.play();
   };
 
@@ -170,7 +150,6 @@ export const createMusicContent = ({
     startGeneration += 1;
     const generation = startGeneration;
     // The old player's book stops first, whatever happens to this start.
-    await claim();
     await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     if (generation !== startGeneration) return;
     await session.playEntries("music", items, {
@@ -194,18 +173,15 @@ export const createMusicContent = ({
   };
 
   const next = async () => {
-    await claim();
     await session.next();
   };
 
   /** The session goes back to the start of the track past PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS, to the one before otherwise. */
   const previous = async () => {
-    await claim();
     await session.previous();
   };
 
   const jumpToIndex = async (index: number) => {
-    await claim();
     await session.jumpToIndex(index);
   };
 
@@ -317,15 +293,10 @@ export const createMusicContent = ({
     };
     applyCacheSize();
     const unsubscribeCacheSize = store.sub(settingsAtom, applyCacheSize);
-    // A book started on the old player: the music stops.
-    const unsubscribeOwner = onAudioOwnerChange((next) => {
-      if (next === "audiobook" && isMusic()) void session.stop();
-    });
     return () => {
       unsubscribeEvents();
       unsubscribeSettings();
       unsubscribeCacheSize();
-      unsubscribeOwner();
     };
   };
 
@@ -351,16 +322,9 @@ export const createMusicContent = ({
 
 export type MusicContent = ReturnType<typeof createMusicContent>;
 
-/** Stops what the old player holds for a book (the native player of react-native-track-player). */
-const stopOldPlayerBook = async () => {
-  const TrackPlayer = require("react-native-track-player").default;
-  await TrackPlayer.reset();
-};
-
 /** Music on the app's one audio session. */
 export const musicContent = createMusicContent({
   session: audioSession,
-  stopOldBook: stopOldPlayerBook,
 });
 
 export const startMusic = musicContent.start;

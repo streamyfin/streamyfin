@@ -1,0 +1,399 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react-native";
+import { Provider } from "jotai";
+import type React from "react";
+import type { createAudioSession } from "@/services/audio/AudioSession";
+import type { OutputEvent } from "@/services/audio/output";
+import type { FakeAudioOutput } from "@/test-utils/fakeAudioOutput";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { settingsAtom } from "@/utils/atoms/settings";
+import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import type { Audiobook } from "@/utils/audiobooks/books";
+import {
+  getLocalProgress,
+  loadSession,
+  saveSession,
+  setLocalProgress,
+} from "@/utils/audiobooks/storage";
+import { store } from "@/utils/store";
+import { useAudiobookPlayer } from "./AudiobookPlayerContext";
+import { SessionAudiobookPlayerProvider } from "./SessionAudiobookPlayerProvider";
+
+interface TestSession {
+  output: FakeAudioOutput;
+  sent: PlaybackReport[];
+  session: ReturnType<typeof createAudioSession>;
+}
+
+// A new session over a fake output for every test, read by the provider and
+// by the book content through `audioSession`: the app's singletons would
+// carry a book from one test to the next.
+jest.mock("@/services/audio/AudioSession", () => {
+  const actual = jest.requireActual("@/services/audio/AudioSession");
+  const { fakeAudioOutput } = jest.requireActual(
+    "@/test-utils/fakeAudioOutput",
+  );
+  const mockSession: { current: TestSession; fresh: () => void } = {
+    current: undefined as unknown as TestSession,
+    fresh: () => {
+      const output = fakeAudioOutput();
+      const sent: PlaybackReport[] = [];
+      let keys = 0;
+      const session = actual.createAudioSession({
+        output,
+        send: async (_api: unknown, report: PlaybackReport) => {
+          sent.push(report);
+        },
+        nextKey: () => `k${keys++}`,
+      });
+      mockSession.current = { output, sent, session };
+    },
+  };
+  mockSession.fresh();
+  const audioSession = new Proxy(
+    {},
+    {
+      get: (_target, name) => Reflect.get(mockSession.current.session, name),
+    },
+  );
+  return { ...actual, audioSession, mockSession };
+});
+const mockSession = (
+  jest.requireMock("@/services/audio/AudioSession") as {
+    mockSession: { current: TestSession; fresh: () => void };
+  }
+).mockSession;
+
+/** The detail of a book from a list, held until the test lets it go. */
+const mockDetail: { held: Promise<void> | null } = { held: null };
+// The book content of each test's session; the server is never asked for the
+// book's point here (its rules are proven in bookContent.test.ts).
+jest.mock("@/services/audio/bookContent", () => {
+  const actual = jest.requireActual("@/services/audio/bookContent");
+  const { store } = jest.requireActual("@/utils/store");
+  const { userAtom } = jest.requireActual("@/utils/atoms/api");
+  const { accountKeyFor } = jest.requireActual("@/utils/audiobooks/storage");
+  const { mockSession } = jest.requireMock("@/services/audio/AudioSession");
+  let offline = false;
+  let content: ReturnType<typeof actual.createBookContent>;
+  let builtFor: unknown = null;
+  const current = () => {
+    if (builtFor !== mockSession.current.session) {
+      builtFor = mockSession.current.session;
+      content = actual.createBookContent({
+        session: mockSession.current.session,
+        readBook: async () => null,
+        account: () => accountKeyFor(store.get(userAtom)),
+        now: () => Date.now(),
+        isOffline: () => offline,
+        withDetail: async (book: unknown) => {
+          await mockDetail.held;
+          return book;
+        },
+      });
+    }
+    return content;
+  };
+  return {
+    ...actual,
+    bookContent: new Proxy(
+      {},
+      { get: (_target, name) => current()[name as keyof typeof content] },
+    ),
+    setBooksOffline: (next: boolean) => {
+      offline = next;
+    },
+  };
+});
+
+const mockNetwork = { isConnected: true, serverConnected: true };
+jest.mock("@/providers/NetworkStatusProvider", () => ({
+  useNetworkStatus: () => mockNetwork,
+}));
+jest.mock("@/providers/AudioStorage", () => ({
+  getLocalPath: jest.fn(() => null),
+  isDownloading: jest.fn(() => false),
+  downloadTrack: jest.fn(() => Promise.resolve()),
+}));
+const mockMarkPlayed = jest.fn((_request: { datePlayed?: string }) =>
+  Promise.resolve(),
+);
+jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
+  ...jest.requireActual("@jellyfin/sdk/lib/utils/api"),
+  getUserDataApi: () => ({
+    markPlayedItem: mockMarkPlayed,
+    markUnplayedItem: jest.fn(() => Promise.resolve()),
+  }),
+}));
+jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
+  getAudioStreamUrl: jest.fn(() => Promise.resolve(null)),
+}));
+
+const api = makeApi();
+const TICKS = 10_000_000;
+const part = (id: string): BaseItemDto => ({
+  Id: id,
+  Name: id,
+  RunTimeTicks: 1000 * TICKS,
+});
+const book: Audiobook = {
+  id: "p1",
+  title: "The book",
+  authors: [],
+  narrators: [],
+  imageItemId: null,
+  folderId: "folder",
+  parts: [part("p1"), part("p2"), part("p3")],
+};
+
+const flush = async () => {
+  await act(async () => {
+    for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  });
+};
+
+const queryClient = new QueryClient();
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider client={queryClient}>
+    <Provider store={store}>
+      <SessionAudiobookPlayerProvider>
+        {children}
+      </SessionAudiobookPlayerProvider>
+    </Provider>
+  </QueryClientProvider>
+);
+
+beforeEach(() => {
+  clearMmkv();
+  mockSession.fresh();
+  mockDetail.held = null;
+  mockNetwork.isConnected = true;
+  api.mock.reset();
+  api.mock.resetHistory();
+  store.set(apiAtom, api);
+  store.set(userAtom, { Id: "user-a", ServerId: "server" });
+  store.set(settingsAtom, {} as never);
+  mockSession.current.session.configure({ api, userId: "user-a" });
+  mockMarkPlayed.mockClear();
+});
+
+test("marked finished while it plays, it stops, stays finished, and each part is marked played later than the one before", async () => {
+  const hook = await renderHook(() => useAudiobookPlayer(), { wrapper });
+  await act(async () => {
+    await hook.result.current.playBook(book, { position: 1500 });
+  });
+  await flush();
+  await act(async () => {
+    mockSession.current.output.emit({
+      type: "state",
+      key: "k1",
+      state: "playing",
+      playWhenReady: true,
+      positionSeconds: 500,
+      durationSeconds: 1000,
+      cause: "app",
+    } as OutputEvent);
+  });
+  await flush();
+
+  await act(async () => {
+    await hook.result.current.markFinished(book);
+  });
+  await flush();
+
+  expect(hook.result.current.isFinished).toBe(true);
+  expect(hook.result.current.isPlaying).toBe(false);
+  expect(getLocalProgress("server:user-a", "p1")?.finished).toBe(true);
+  const dates = mockMarkPlayed.mock.calls.map((call) =>
+    Date.parse(call[0].datePlayed ?? ""),
+  );
+  expect(dates).toHaveLength(3);
+  expect(dates[0]).toBeLessThan(dates[1]);
+  expect(dates[1]).toBeLessThan(dates[2]);
+});
+
+const mount = () => renderHook(() => useAudiobookPlayer(), { wrapper });
+type Hook = Awaited<ReturnType<typeof mount>>;
+const run = async (
+  hook: Hook,
+  gesture: (player: Hook["result"]["current"]) => Promise<unknown> | unknown,
+) => {
+  await act(async () => {
+    await gesture(hook.result.current);
+  });
+  await flush();
+};
+const emit = async (event: OutputEvent) => {
+  await act(async () => {
+    mockSession.current.output.emit(event);
+  });
+  await flush();
+};
+const playingAt = (key: string, positionSeconds: number) =>
+  emit({
+    type: "state",
+    key,
+    state: "playing",
+    playWhenReady: true,
+    positionSeconds,
+    durationSeconds: 1000,
+    cause: "app",
+  } as OutputEvent);
+/** The book playing in its last part, then played to its end. */
+const playedToItsEnd = async (hook: Hook) => {
+  await run(hook, (player) => player.playBook(book, { position: 2990 }));
+  await playingAt("k2", 990);
+  await emit({ type: "ended", key: "k2", positionSeconds: 1000 });
+};
+const saved = () => getLocalProgress("server:user-a", "p1");
+
+test("marked finished while it loads, it does not play", async () => {
+  const hook = await mount();
+  let release = () => {};
+  mockDetail.held = new Promise((resolve) => {
+    release = resolve;
+  });
+  let loading: Promise<void> | undefined;
+  await act(async () => {
+    loading = hook.result.current.playBook(book);
+  });
+  await flush();
+
+  await run(hook, (player) => player.markFinished(book));
+  release();
+  await act(async () => {
+    await loading;
+  });
+  await flush();
+
+  expect(mockSession.current.output.callNames()).not.toContain("start");
+  expect(hook.result.current.isPlaying).toBe(false);
+  expect(hook.result.current.isLoading).toBe(false);
+  expect(saved()).toMatchObject({ finished: true, partIndex: 2 });
+  expect(mockMarkPlayed).toHaveBeenCalledTimes(3);
+});
+
+test("played to its end, it stays finished once closed", async () => {
+  const hook = await mount();
+  await playedToItsEnd(hook);
+
+  await run(hook, (player) => player.stop());
+
+  expect(saved()?.finished).toBe(true);
+});
+
+test.each([
+  ["marked finished", (hook: Hook) => run(hook, (p) => p.markFinished(book))],
+  [
+    "played to its end",
+    (_hook: Hook) => emit({ type: "ended", key: "k2", positionSeconds: 1000 }),
+  ],
+])("%s, it shows as finished until it plays again", async (_label, end) => {
+  const hook = await mount();
+  await run(hook, (player) => player.playBook(book, { position: 2990 }));
+  await playingAt("k2", 990);
+
+  await end(hook);
+  expect(hook.result.current.isFinished).toBe(true);
+  await run(hook, (player) => player.play());
+
+  expect(hook.result.current.isFinished).toBe(false);
+});
+
+test("brought back after a restart, it still shows as finished", async () => {
+  saveSession({
+    account: "server:user-a",
+    book,
+    partIndex: 2,
+    partPosition: 1000,
+    queue: [],
+  });
+  setLocalProgress("server:user-a", {
+    bookId: "p1",
+    partIndex: 2,
+    partPosition: 1000,
+    updatedAt: Date.now(),
+    finished: true,
+  });
+
+  const hook = await mount();
+
+  expect(hook.result.current.book?.id).toBe("p1");
+  expect(hook.result.current.isFinished).toBe(true);
+});
+
+test("marked unfinished after its end, it starts from the beginning", async () => {
+  const hook = await mount();
+  await playedToItsEnd(hook);
+
+  await run(hook, (player) => player.markUnfinished(book));
+  expect(hook.result.current.isFinished).toBe(false);
+  // Until the next save, the session kept the end, where a restart brought the book back.
+  expect(loadSession()).toMatchObject({ partIndex: 0, partPosition: 0 });
+  await run(hook, (player) => player.stop());
+
+  expect(saved()).toMatchObject({ finished: false, partPosition: 0 });
+  await run(hook, (player) => player.play());
+  const start = mockSession.current.output.argsOf("start").at(-1) as {
+    current: { item: { Id: string } };
+    startSeconds: number;
+  };
+  expect(start.current.item.Id).toBe("p1");
+  expect(start.startSeconds).toBe(0);
+});
+
+test("the position stays unset while the book loads", async () => {
+  const hook = await mount();
+
+  await run(hook, (player) => player.playBook(book, { position: 1500 }));
+  expect(hook.result.current.isLoading).toBe(true);
+  await playingAt("k1", 500);
+
+  expect(hook.result.current.isLoading).toBe(false);
+});
+
+test("a position saved offline goes to the server once the network is back", async () => {
+  api.mock.onPost(/\/Sessions\/Playing\/Stopped$/).reply(204);
+  mockNetwork.isConnected = false;
+  setLocalProgress("server:user-a", {
+    bookId: "p1",
+    partIndex: 1,
+    partPosition: 120,
+    updatedAt: 1,
+    pendingSyncItemId: "p2",
+  });
+  const hook = await mount();
+  await flush();
+  expect(api.mock.history.post ?? []).toEqual([]);
+
+  mockNetwork.isConnected = true;
+  await hook.rerender({});
+  await flush();
+
+  const sent = (api.mock.history.post ?? []).map((request) =>
+    JSON.parse(request.data),
+  );
+  expect(sent).toEqual([{ ItemId: "p2", PositionTicks: 1_200_000_000 }]);
+  expect(saved()?.pendingSyncItemId).toBeNull();
+});
+
+test("each part reports its own play method, the next one once it plays", async () => {
+  const hook = await mount();
+  await run(hook, (player) => player.playBook(book, { position: 0 }));
+  expect(hook.result.current.partMedia).toEqual({
+    mediaSource: { Id: "source-p1" },
+    method: "DirectPlay",
+  });
+
+  await emit({
+    type: "advanced",
+    fromKey: "k0",
+    fromPositionSeconds: 1000,
+    toKey: "k1",
+  });
+
+  expect(hook.result.current.partMedia?.mediaSource?.Id).toBe("source-p2");
+});
