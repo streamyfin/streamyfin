@@ -33,6 +33,18 @@ enum PlayerAudioSessionTests {
       held.signal()
     }
 
+    // Music, then a video, then a book: each request runs in the order it was asked, so the last player
+    // started is the one the session is set for. The completions come back on main, drained here.
+    do {
+      var order: [String] = []
+      PlayerAudioSession.shared.activate(for: .music) { order.append("music") }
+      PlayerAudioSession.shared.activate { order.append("video") }
+      PlayerAudioSession.shared.activate(for: .spokenAudio) { order.append("spokenAudio") }
+      PlayerAudioSession.shared.waitForPendingChanges()
+      RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+      check("activationsForDifferentPurposesRunInTheOrderTheyWereAsked", order == ["music", "video", "spokenAudio"])
+    }
+
     if failures.isEmpty {
       print("PASS: player audio session (" + String(cases) + " cases)")
     } else {

@@ -3,7 +3,7 @@ name: 🧪 Native tests
 # Unit tests of the native modules (JUnit under modules/*/android/src/test), one Gradle task
 # per module that has some: workflows.test.ts fails when one is left out, and the standalone
 # Swift checks (scripts/ios/test-*.sh) on macOS. They only run when a module, a check or the
-# receiver vectors they replay change: the Android project has to be generated first, which
+# receiver or audio engine vectors they replay change: the Android project has to be generated first, which
 # costs minutes.
 
 on:
@@ -44,6 +44,7 @@ jobs:
               - 'tests/native/**'
               - 'scripts/ios/**'
               - 'e2e/fixtures/receiver-protocol/**'
+              - 'e2e/fixtures/audio-engine/**'
               - '.github/workflows/native-tests.yml'
 
   android-unit:

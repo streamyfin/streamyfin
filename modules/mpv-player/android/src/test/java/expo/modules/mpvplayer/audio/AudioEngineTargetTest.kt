@@ -1,0 +1,167 @@
+package expo.modules.mpvplayer.audio
+
+import android.media.AudioAttributes
+import android.os.Looper
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * The audio engine as the lock screen, the notification, a headset and the audio focus see it
+ * (MediaPlaybackTarget): every command goes through the core as a remote one, so it is carried out
+ * at once and told to the app with its cause. The core is fed by hand, mpv stays out.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AudioEngineTargetTest {
+    private class RecordingPlayer : AudioPlayerPort {
+        val calls = mutableListOf<String>()
+        override fun load(track: AudioTrack, startSeconds: Double, paused: Boolean) {
+            calls += "load ${track.id}"
+        }
+        override fun setNext(track: AudioTrack?) {
+            calls += "next ${track?.id}"
+        }
+        override fun setPaused(paused: Boolean) {
+            calls += "paused $paused"
+        }
+        override fun seek(seconds: Double) {
+            calls += "seek $seconds"
+        }
+        override fun setSpeed(rate: Double) {}
+        override fun setVolume(volume: Double) {}
+        override fun stop() {
+            calls += "stop"
+        }
+    }
+
+    private val app = RuntimeEnvironment.getApplication()
+    private val events = mutableListOf<AudioEvent>()
+    private val player = RecordingPlayer()
+    private val engines = mutableListOf<AudioEngine>()
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun engine(kind: String) =
+        AudioEngine(app, { events += it }, Looper.getMainLooper(), player).also {
+            engines += it
+            it.setRemoteControls(kind, 15.0, 30.0, null)
+        }
+
+    /** A track playing, as the player would report it. */
+    private fun playing(engine: AudioEngine) = engine.also {
+        it.core.load(AudioTrack(id = "a", url = "https://server.test/a", title = "A"), 0.0, true, 1.0)
+        it.core.onFileStarted("a")
+        it.core.onFileLoaded("a", 90.0)
+        idle()
+    }
+
+    private fun lastState() = events.filterIsInstance<AudioEvent.State>().last()
+
+    @After
+    fun release() {
+        engines.forEach { it.release() }
+        idle()
+    }
+
+    @Test
+    fun musicOffersNextAndPreviousAndNoJumps() {
+        val engine = engine("music")
+
+        assertTrue(engine.canSkipToNext)
+        assertTrue(engine.canSkipToPrevious)
+        assertFalse(engine.jumpControls)
+        assertEquals(AudioAttributes.CONTENT_TYPE_MUSIC, engine.focusContentType)
+    }
+
+    @Test
+    fun aBookJumpsByTheGivenSeconds() {
+        val engine = engine("book")
+
+        assertTrue(engine.jumpControls)
+        assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, engine.focusContentType)
+        assertEquals(15.0, engine.seekBackSeconds, 0.0)
+        assertEquals(30.0, engine.seekForwardSeconds, 0.0)
+    }
+
+    @Test
+    fun theTargetCommandsGoThroughTheCoreAsRemoteOnes() {
+        val engine = playing(engine("music"))
+        assertTrue(engine.isPlaying)
+
+        engine.pause()
+        idle()
+        assertEquals("paused true", player.calls.last())
+        assertEquals(AudioCause.REMOTE, lastState().cause)
+        assertFalse(engine.isPlaying)
+
+        engine.play()
+        idle()
+        assertEquals("paused false", player.calls.last())
+        assertEquals(AudioState.PLAYING, lastState().state)
+        assertEquals(AudioCause.REMOTE, lastState().cause)
+
+        engine.seekTo(42.0)
+        engine.seekBy(-10.0)
+        idle()
+        assertEquals(listOf("seek 42.0", "seek 32.0"), player.calls.takeLast(2))
+    }
+
+    @Test
+    fun nextAndPreviousAreAskedOfTheApp() {
+        val engine = playing(engine("music"))
+
+        engine.skipToNext()
+        engine.skipToPrevious()
+        idle()
+
+        assertEquals(
+            listOf("next", "previous"),
+            events.filterIsInstance<AudioEvent.RemoteRequest>().map { it.request },
+        )
+    }
+
+    @Test
+    fun anInterruptionPausesAndItsEndResumes() {
+        val engine = playing(engine("music"))
+
+        engine.pauseForInterruption()
+        idle()
+        assertEquals(AudioState.PAUSED, lastState().state)
+        assertEquals(AudioCause.INTERRUPTION, lastState().cause)
+
+        engine.resumeAfterInterruption()
+        idle()
+        assertEquals(AudioState.PLAYING, lastState().state)
+        assertEquals(AudioCause.INTERRUPTION, lastState().cause)
+    }
+
+    @Test
+    fun theServiceStaysWhenTheAppIsSwipedAway() {
+        assertTrue(engine("music").keepsServiceAfterTaskRemoved)
+    }
+
+    // mpv 0.38 put an index before the per-file options of loadfile; before, the options came third.
+    @Test
+    fun loadfilePutsTheIndexBeforeTheOptionsFromMpv038() {
+        assertEquals(
+            listOf("loadfile", "u", "replace", "-1", "start=42"),
+            AudioEngine.loadfileCommand("u", "replace", "start=42", "mpv v0.40.0").toList(),
+        )
+        assertEquals(
+            listOf("loadfile", "u", "replace", "start=42"),
+            AudioEngine.loadfileCommand("u", "replace", "start=42", "mpv 0.37.0").toList(),
+        )
+        assertEquals(
+            listOf("loadfile", "u", "append"),
+            AudioEngine.loadfileCommand("u", "append", null, "mpv v0.40.0").toList(),
+        )
+    }
+}

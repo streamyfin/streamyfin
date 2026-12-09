@@ -68,6 +68,10 @@ class MediaPlaybackController(
         // no more often than this, so it shows up once the network is back.
         private const val ARTWORK_RETRY_MS = 30_000L
         private const val ARTWORK_TIMEOUT_MS = 8000
+
+        // Session custom actions of a target with jump controls (a book).
+        internal const val CUSTOM_ACTION_JUMP_BACK = "expo.modules.mpvplayer.playback.JUMP_BACK"
+        internal const val CUSTOM_ACTION_JUMP_FORWARD = "expo.modules.mpvplayer.playback.JUMP_FORWARD"
     }
 
     private val context: Context = context.applicationContext
@@ -80,6 +84,8 @@ class MediaPlaybackController(
 
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    // Lost for a while (a call): its return resumes what the loss paused.
+    private var focusLostTransiently = false
     private var isDucked = false
     private var noisyReceiverRegistered = false
 
@@ -140,6 +146,7 @@ class MediaPlaybackController(
                     if (target.canSkipToPrevious && target.canSeek) target.skipToPrevious()
                 }
                 override fun onStop() = target.stop()
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) = handleCustomAction(action)
             })
             launchPendingIntent()?.let { setSessionActivity(it) }
             isActive = true
@@ -170,8 +177,8 @@ class MediaPlaybackController(
 
     // MARK: - State
 
-    fun updatePlaybackState() {
-        val session = mediaSession ?: return
+    /** The state the session publishes, built from the target. */
+    internal fun buildPlaybackState(): PlaybackState {
         val playing = target.isPlaying
         val state = when {
             target.isBuffering && playing -> PlaybackState.STATE_BUFFERING
@@ -193,15 +200,41 @@ class MediaPlaybackController(
         }
         if (target.canSkipToNext) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
 
-        session.setPlaybackState(
-            PlaybackState.Builder()
-                .setActions(actions)
-                .setState(state, positionMs, speed)
-                .build()
-        )
-        publishedPositionMs = positionMs
+        val builder = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(state, positionMs, speed)
+        if (target.jumpControls && target.canSeek) {
+            builder.addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    CUSTOM_ACTION_JUMP_BACK, "Back ${target.seekBackSeconds.toInt()} s", android.R.drawable.ic_media_rew,
+                ).build()
+            )
+            builder.addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    CUSTOM_ACTION_JUMP_FORWARD, "Forward ${target.seekForwardSeconds.toInt()} s", android.R.drawable.ic_media_ff,
+                ).build()
+            )
+        }
+        return builder.build()
+    }
+
+    /** A session custom action, pressed on the lock screen or the notification. */
+    internal fun handleCustomAction(action: String) {
+        if (!target.canSeek) return
+        when (action) {
+            CUSTOM_ACTION_JUMP_BACK -> target.seekBy(-target.seekBackSeconds)
+            CUSTOM_ACTION_JUMP_FORWARD -> target.seekBy(target.seekForwardSeconds)
+        }
+    }
+
+    fun updatePlaybackState() {
+        val session = mediaSession ?: return
+        val playing = target.isPlaying
+        val published = buildPlaybackState()
+        session.setPlaybackState(published)
+        publishedPositionMs = published.position
         publishedAtRealtime = SystemClock.elapsedRealtime()
-        publishedSpeed = speed
+        publishedSpeed = published.playbackSpeed
 
         if (playing) {
             // Never play over whoever holds the focus (a call): refused,
@@ -419,6 +452,8 @@ class MediaPlaybackController(
         }
     }
 
+    internal val keepsServiceAfterTaskRemoved: Boolean get() = target.keepsServiceAfterTaskRemoved
+
     /** The user swiped the app away from recents. */
     internal fun onTaskRemoved() {
         target.onTaskRemoved()
@@ -458,6 +493,7 @@ class MediaPlaybackController(
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Log.i(TAG, "Audio focus lost — pausing")
                 hasAudioFocus = false
+                focusLostTransiently = false
                 target.pauseForInterruption()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
@@ -465,6 +501,7 @@ class MediaPlaybackController(
                 // asks for the focus again instead of playing over it.
                 Log.i(TAG, "Audio focus lost transiently — pausing")
                 hasAudioFocus = false
+                focusLostTransiently = true
                 target.pauseForInterruption()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -477,6 +514,10 @@ class MediaPlaybackController(
                     isDucked = false
                     target.duck(null)
                 }
+                if (focusLostTransiently) {
+                    focusLostTransiently = false
+                    target.resumeAfterInterruption()
+                }
             }
         }
     }
@@ -485,7 +526,7 @@ class MediaPlaybackController(
     private fun requestAudioFocus(): Boolean {
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+            .setContentType(target.focusContentType)
             .build()
         val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attributes)

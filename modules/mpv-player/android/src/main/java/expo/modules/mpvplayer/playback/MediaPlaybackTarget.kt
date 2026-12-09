@@ -1,5 +1,7 @@
 package expo.modules.mpvplayer.playback
 
+import android.media.AudioAttributes
+
 /**
  * What a player exposes to [MediaPlaybackController]: its state for the
  * media session and notification, and the commands that come back from the
@@ -41,6 +43,21 @@ interface MediaPlaybackTarget {
     /** Previous restarts the item when solo, so it is offered by default. */
     val canSkipToPrevious: Boolean get() = true
 
+    /**
+     * Music goes on when the app is swiped away: the service stays and the
+     * player is told nothing. A video pauses (or ends itself) instead.
+     */
+    val keepsServiceAfterTaskRemoved: Boolean get() = false
+
+    /**
+     * Jump back and forward by [seekBackSeconds] and [seekForwardSeconds] as
+     * session custom actions, which Android 13+ draws beside play and pause.
+     */
+    val jumpControls: Boolean get() = false
+
+    /** What the audio focus request says is playing. */
+    val focusContentType: Int get() = AudioAttributes.CONTENT_TYPE_MOVIE
+
     fun play()
     fun pause()
 
@@ -55,6 +72,9 @@ interface MediaPlaybackTarget {
      * Defaults to [pauseForInterruption].
      */
     fun pauseForRefusedFocus() = pauseForInterruption()
+
+    /** The focus came back after a transient loss (a call ended). */
+    fun resumeAfterInterruption() {}
 
     fun seekTo(seconds: Double)
     fun seekBy(seconds: Double)
