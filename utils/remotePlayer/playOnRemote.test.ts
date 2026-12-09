@@ -335,7 +335,12 @@ test("the tint follows once the artwork's color is known", async () => {
 // back to the neutral.
 test("following the TV keeps the tint shown", async () => {
   jest.mocked(extractImageColor).mockResolvedValue("#1F6F8B");
-  await playOnRemote(deps(), play, livingRoom, fresh);
+  // The first episode has a primary image, so the screen shows its tint.
+  const withArtwork = {
+    ...play,
+    item: { ...episode, ImageTags: { Primary: "primary-tag" } },
+  };
+  await playOnRemote(deps(), withArtwork, livingRoom, fresh);
   await flush();
   jest.mocked(extractImageColor).mockResolvedValue(null);
   api.mock
