@@ -162,6 +162,11 @@ describe("liveTvBitrateRequest", () => {
     expect(liveTvBitrateRequest(program, undefined)).toBe("max");
   });
 
+  // The channel list and search answer with LiveTvChannel, not TvChannel.
+  test("plays a channel typed LiveTvChannel without a cap too", () => {
+    expect(liveTvBitrateRequest({ Type: "LiveTvChannel" }, "auto")).toBe("max");
+  });
+
   test("keeps a bitrate picked by hand for live television", () => {
     expect(liveTvBitrateRequest(channel, 4_000_000)).toBe(4_000_000);
   });

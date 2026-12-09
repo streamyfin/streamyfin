@@ -485,11 +485,7 @@ export default function DirectPlayerPage() {
   }
 
   const [stream, setStream] = useState<Stream | null>(null);
-  // Jellyfin types a channel TvChannel or LiveTvChannel, by endpoint.
-  const isLiveItem =
-    item?.Type === "Program" ||
-    item?.Type === "TvChannel" ||
-    item?.Type === "LiveTvChannel";
+  const isLiveItem = isLiveTvItem(item);
   // A channel whose source needs no opening comes back without a LiveStreamId.
   const isLiveStream = isLiveItem || !!stream?.mediaSource?.LiveStreamId;
   const [streamStatus, setStreamStatus] = useState({
