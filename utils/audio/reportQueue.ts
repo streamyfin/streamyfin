@@ -1,3 +1,5 @@
+import type { RepeatMode } from "./queue";
+
 /**
  * Playback reports go to the server one at a time, in the order they were
  * made: a stop sent after the next start would end the new session. No JS
@@ -15,6 +17,9 @@ export interface PlaybackReport {
   positionTicks: number;
   isPaused: boolean;
   playMethod: "DirectPlay" | "DirectStream" | "Transcode";
+  /** The queue's modes, which a remote control shows from the reports. */
+  repeat?: RepeatMode;
+  shuffled?: boolean;
 }
 
 export interface ReportQueue {

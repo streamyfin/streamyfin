@@ -1,3 +1,4 @@
+import { AUDIOBOOK_PLAYBACK_RATES } from "@/constants/Audiobooks";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 
 /**
@@ -18,3 +19,18 @@ export const AUDIO_REPORT_INTERVAL_SECONDS = PROGRESS_REPORT_INTERVAL / 1000;
 
 /** MMKV key of the audio session restored at launch: entries, index, position. */
 export const AUDIO_SESSION_STORAGE_KEY = "audio_session.v1";
+
+/**
+ * The speeds the phone's engine plays at: the range of the audiobook speed
+ * choices, which mpv plays with the pitch kept.
+ */
+export const AUDIO_PHONE_RATE_RANGE = {
+  min: AUDIOBOOK_PLAYBACK_RATES[0],
+  max: AUDIOBOOK_PLAYBACK_RATES[AUDIOBOOK_PLAYBACK_RATES.length - 1],
+} as const;
+
+/**
+ * How many entries after the current one the session hands its output. The
+ * phone arms only the first; a TV holds a short queue of its own.
+ */
+export const AUDIO_UPCOMING_LIMIT = 20;

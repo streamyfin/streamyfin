@@ -1,0 +1,637 @@
+import type { Api } from "@jellyfin/sdk";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  AUDIO_REPORT_INTERVAL_SECONDS,
+  AUDIO_SESSION_STORAGE_KEY,
+} from "@/constants/Audio";
+import {
+  type FakeAudioOutput,
+  fakeAudioOutput,
+} from "@/test-utils/fakeAudioOutput";
+import { clearMmkv } from "@/test-utils/mmkv";
+import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import { storage } from "@/utils/mmkv";
+import { enterVideoSession } from "@/utils/videoSession";
+import {
+  type AudioSessionSnapshot,
+  createAudioSession,
+  isPlayingOf,
+} from "./AudioSession";
+import type { OutputEvent, OutputStart, SessionEntry } from "./output";
+
+const apiA = { basePath: "https://a.example" } as Api;
+const apiB = { basePath: "https://b.example" } as Api;
+const accountA = { api: apiA, userId: "user-a" };
+
+const item = (id: string): BaseItemDto => ({
+  Id: id,
+  Name: `Track ${id}`,
+  RunTimeTicks: 2_000_000_000,
+});
+const items = (...ids: string[]) => ids.map(item);
+const keysOf = (entries: unknown) =>
+  (entries as SessionEntry[]).map((entry) => entry.key);
+
+/** One line per report: kind, key, ticks, and whether it says paused. */
+const describeReport = (report: PlaybackReport) =>
+  `${report.kind} ${report.key} ${report.positionTicks}${
+    report.kind !== "stop" && report.isPaused ? " paused" : ""
+  }`;
+
+const flush = async () => {
+  for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+};
+
+const setup = (
+  outputOptions: Parameters<typeof fakeAudioOutput>[0] = {},
+  account: typeof accountA | null = accountA,
+) => {
+  const output = fakeAudioOutput(outputOptions);
+  const sent: { api: Api; report: PlaybackReport }[] = [];
+  let leases = 0;
+  let keyCount = 0;
+  const session = createAudioSession({
+    output,
+    send: async (api, report) => {
+      sent.push({ api, report });
+    },
+    retainInBackground: () => {
+      leases += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        leases -= 1;
+      };
+    },
+    nextKey: () => `k${keyCount++}`,
+  });
+  if (account) session.configure(account);
+  const events: OutputEvent[] = [];
+  session.subscribeEvents((event) => events.push(event));
+  return {
+    output,
+    session,
+    sent,
+    events,
+    reports: () => sent.map(({ report }) => describeReport(report)),
+    /** Forgets what was sent and called so far. */
+    reset: () => {
+      sent.length = 0;
+      output.calls.length = 0;
+    },
+    leases: () => leases,
+  };
+};
+
+const state = (
+  key: string,
+  playbackState: AudioSessionSnapshot["state"],
+  positionSeconds: number,
+  playWhenReady = playbackState !== "paused",
+  cause: "app" | "remote" | "interruption" = "app",
+): OutputEvent => ({
+  type: "state",
+  key,
+  state: playbackState,
+  playWhenReady,
+  positionSeconds,
+  durationSeconds: 200,
+  cause,
+});
+
+const startsOf = (output: FakeAudioOutput) =>
+  output.argsOf("start") as OutputStart[];
+
+beforeEach(() => {
+  clearMmkv();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe("the audio session", () => {
+  it("an advance reports the stop of the track left at its final position, then the start of the next", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    reset();
+
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 90,
+      toKey: "k1",
+    });
+    await flush();
+
+    expect(reports()).toEqual(["stop k0 900000000", "start k1 0"]);
+    expect(session.getSnapshot().index).toBe(1);
+    expect(keysOf(output.argsOf("setUpcoming").at(-1))).toEqual(["k2"]);
+  });
+
+  it("buffering is never reported as a pause", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    reset();
+
+    output.emit(state("k0", "playing", 5));
+    output.emit(state("k0", "buffering", 6));
+    output.emit(state("k0", "playing", 6));
+    await flush();
+
+    expect(reports()).toEqual([]);
+    expect(isPlayingOf(session.getSnapshot())).toBe(true);
+  });
+
+  // E1 on Android: a lock screen pause came as several states in a row.
+  it("a pause is reported once, at the position of the event", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    output.emit(state("k0", "playing", 40));
+    await flush();
+    reset();
+
+    output.emit(state("k0", "paused", 42, false, "remote"));
+    output.emit(state("k0", "paused", 42.3));
+    await flush();
+
+    expect(reports()).toEqual(["progress k0 420000000 paused"]);
+    expect(session.getPosition()).toBe(42.3);
+  });
+
+  // Books, case 4, and E5 on the iPhone: the server showed a book paused
+  // until the next heartbeat.
+  it("a play after a pause sends one progress report, at once", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    output.emit(state("k0", "paused", 42));
+    await flush();
+    reset();
+
+    await session.play();
+    await flush();
+    expect(reports()).toEqual(["progress k0 420000000"]);
+    expect(output.callNames()).toEqual(["play"]);
+
+    output.emit(state("k0", "playing", 42));
+    await flush();
+    expect(reports()).toEqual(["progress k0 420000000"]);
+  });
+
+  it("a start report carries the play session id of the resolved track, a replay included", async () => {
+    const { session, output, sent } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    await session.play();
+    await flush();
+
+    expect(
+      sent.map(({ report }) => `${report.kind} ${report.playSessionId}`),
+    ).toEqual(["start ps-k0-1", "stop ps-k0-1", "start ps-k0-2"]);
+    expect(sent[0].report.mediaSourceId).toBe("source-a");
+  });
+
+  it("holds the socket lease while play is asked and returns it on stop", async () => {
+    const { session, output, leases } = setup();
+    expect(leases()).toBe(0);
+    await session.playEntries("music", items("a"), { index: 0 });
+    expect(leases()).toBe(1);
+    await session.play();
+    output.emit(state("k0", "playing", 1));
+    expect(leases()).toBe(1);
+
+    await session.pause();
+    expect(leases()).toBe(0);
+    await session.play();
+    expect(leases()).toBe(1);
+
+    await session.stop();
+    expect(leases()).toBe(0);
+  });
+
+  it("a seek reports the position reached", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    reset();
+
+    await session.seekTo(30);
+    await flush();
+    expect(reports()).toEqual([]);
+    expect(output.argsOf("seekTo")).toEqual([30]);
+
+    output.emit({ type: "seeked", key: "k0", positionSeconds: 30.4 });
+    await flush();
+    expect(reports()).toEqual(["progress k0 304000000"]);
+  });
+
+  it("reports progress every AUDIO_REPORT_INTERVAL_SECONDS progress events, with no timer", async () => {
+    jest.useFakeTimers();
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    reset();
+
+    const tick = (second: number) =>
+      output.emit({
+        type: "progress",
+        key: "k0",
+        positionSeconds: second,
+        durationSeconds: 200,
+      });
+    for (let second = 1; second < AUDIO_REPORT_INTERVAL_SECONDS; second++) {
+      tick(second);
+    }
+    await flush();
+    expect(reports()).toEqual([]);
+
+    tick(AUDIO_REPORT_INTERVAL_SECONDS);
+    await flush();
+    expect(reports()).toEqual([
+      `progress k0 ${AUDIO_REPORT_INTERVAL_SECONDS * 10_000_000}`,
+    ]);
+    expect(session.getPosition()).toBe(AUDIO_REPORT_INTERVAL_SECONDS);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it("editing later entries does not touch the output; editing what comes next rearms it", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c", "d", "e"), {
+      index: 0,
+    });
+    await flush();
+    reset();
+
+    session.removeAt(3);
+    session.move(3, 2);
+    session.append(items("f"));
+    expect(output.callNames()).toEqual([]);
+
+    // k0 plays, then k1, k4 (moved before k2), k2, k5.
+    session.removeAt(1);
+    expect(output.callNames()).toEqual(["setUpcoming"]);
+    expect(keysOf(output.argsOf("setUpcoming")[0])).toEqual(["k4", "k2", "k5"]);
+
+    session.insertNext(items("x"));
+    expect(keysOf(output.argsOf("setUpcoming")[1])[0]).toBe("k6");
+  });
+
+  it("an advance onto an entry that is no longer next is corrected at once", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    session.removeAt(1);
+    reset();
+
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 199.5,
+      toKey: "k1",
+    });
+    await flush();
+
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k2"]);
+    expect(startsOf(output)[0].startSeconds).toBe(0);
+    expect(session.getSnapshot().index).toBe(1);
+  });
+
+  // D-M9: after the end, play started nothing or the first track.
+  it("the end of the queue reports a stop, and play starts the last track again", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 1 });
+    await flush();
+    reset();
+
+    output.emit({ type: "ended", key: "k1", positionSeconds: 199.8 });
+    await flush();
+    expect(reports()).toEqual(["stop k1 1998000000"]);
+    expect(session.getSnapshot().state).toBe("ended");
+
+    await session.play();
+    await flush();
+    const [start] = startsOf(output);
+    expect(start.current.key).toBe("k1");
+    expect(start.startSeconds).toBe(0);
+    expect(start.play).toBe(true);
+    expect(reports()).toEqual(["stop k1 1998000000", "start k1 0"]);
+  });
+
+  // Review focus 1: the next track does not open (network gone, token
+  // expired, file deleted).
+  it("a failing next track is skipped for music and stops a book", async () => {
+    const music = setup();
+    await music.session.playEntries("music", items("a", "b", "c"), {
+      index: 0,
+    });
+    await flush();
+    music.reset();
+    music.output.emit({
+      type: "error",
+      key: "k1",
+      slot: "next",
+      message: "not found",
+    });
+    await flush();
+    expect(keysOf(music.output.argsOf("setUpcoming")[0])).toEqual(["k2"]);
+    expect(music.reports()).toEqual([]);
+
+    const book = setup();
+    await book.session.playEntries("book", items("p1", "p2"), { index: 0 });
+    await flush();
+    book.reset();
+    book.output.emit({
+      type: "error",
+      key: "k1",
+      slot: "next",
+      message: "not found",
+    });
+    await flush();
+    expect(book.output.argsOf("setUpcoming")).toEqual([[]]);
+    expect(book.events).toContainEqual({
+      type: "error",
+      key: "k1",
+      slot: "next",
+      message: "not found",
+    });
+
+    // The part that plays finishes, then the book stops there.
+    book.output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    expect(book.reports()).toEqual(["stop k0 1999000000"]);
+    expect(book.output.callNames()).not.toContain("start");
+    expect(isPlayingOf(book.session.getSnapshot())).toBe(false);
+  });
+
+  // #1727: the music went on under a video.
+  it("a video opening stops the audio with its stop report", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "playing", 12));
+    await flush();
+    reset();
+
+    const leave = enterVideoSession();
+    await flush();
+    leave();
+
+    expect(output.callNames()).toEqual(["stop"]);
+    expect(reports()).toEqual(["stop k0 120000000"]);
+    expect(isPlayingOf(session.getSnapshot())).toBe(false);
+    // The queue stays, so play takes it up again where it was.
+    await session.play();
+    expect(startsOf(output)[0].startSeconds).toBe(12);
+  });
+
+  // Review focus 3: another account or server signs in while it plays.
+  it("another account stops the session and sends nothing with the new token", async () => {
+    const { session, output, sent, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "playing", 12));
+    await flush();
+    reset();
+
+    session.configure({ api: apiB, userId: "user-b" });
+    output.emit(state("k0", "paused", 12.5));
+    output.emit({
+      type: "progress",
+      key: "k0",
+      positionSeconds: 13,
+      durationSeconds: 200,
+    });
+    await session.play();
+    await flush();
+
+    expect(sent.map(({ api, report }) => [api, report.kind])).toEqual([
+      [apiA, "stop"],
+    ]);
+    expect(output.callNames()).toEqual(["stop"]);
+    expect(session.getSnapshot().entries).toEqual([]);
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeUndefined();
+  });
+
+  it("sleep at the end of the track clears the next slot and stops at the end instead of advancing", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    reset();
+
+    await session.setSleepTimer("endOfTrack");
+    expect(output.argsOf("setUpcoming")).toEqual([[]]);
+    expect(session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
+    // A queue edit meanwhile keeps the slot empty.
+    session.append(items("d"));
+    expect(output.argsOf("setUpcoming")).toEqual([[]]);
+
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    expect(reports()).toEqual(["stop k0 1999000000"]);
+    expect(output.callNames()).not.toContain("start");
+    const snapshot = session.getSnapshot();
+    expect(snapshot.sleepTimer.mode).toBe("off");
+    expect(snapshot.index).toBe(1);
+    expect(isPlayingOf(snapshot)).toBe(false);
+
+    // The next play takes up the track after the one that ended.
+    await session.play();
+    expect(startsOf(output)[0].current.key).toBe("k1");
+  });
+
+  // D-M5: a track loading looked paused.
+  it.each([
+    ["loading", true, true],
+    ["buffering", true, true],
+    ["playing", true, true],
+    ["paused", false, false],
+    ["ended", true, false],
+    ["error", true, false],
+    ["idle", true, false],
+  ] as const)(
+    "isPlayingOf is %s with play asked %s: %s",
+    (playbackState, playWhenReady, expected) => {
+      const { session } = setup();
+      expect(
+        isPlayingOf({
+          ...session.getSnapshot(),
+          state: playbackState,
+          playWhenReady,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it("restores the entries and the position paused at launch, without starting the output", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b", "c"), {
+      index: 1,
+    });
+    first.output.emit(state("k1", "paused", 42));
+    await flush();
+
+    const second = setup();
+    second.session.configure(accountA);
+    const snapshot = second.session.getSnapshot();
+    expect(keysOf(snapshot.entries)).toEqual(["k0", "k1", "k2"]);
+    expect(snapshot.index).toBe(1);
+    expect(snapshot.kind).toBe("music");
+    expect(isPlayingOf(snapshot)).toBe(false);
+    expect(second.session.getPosition()).toBe(42);
+    expect(second.output.calls).toEqual([]);
+    expect(second.sent).toEqual([]);
+
+    await second.session.play();
+    await flush();
+    const [start] = startsOf(second.output);
+    expect(start.current.key).toBe("k1");
+    expect(start.startSeconds).toBe(42);
+    expect(second.reports()).toEqual(["start k1 420000000"]);
+  });
+
+  it("a new output takes over at the position, and the old one stops", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "playing", 30));
+    await flush();
+    reset();
+
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await session.setOutput(tv);
+    await flush();
+
+    expect(output.callNames()).toEqual(["stop"]);
+    expect(output.listenerCount()).toBe(0);
+    const [start] = startsOf(tv);
+    expect(start.current.key).toBe("k0");
+    expect(start.startSeconds).toBe(30);
+    expect(session.getSnapshot().output).toBe("cast");
+  });
+
+  it("sends nothing while the output reports itself", async () => {
+    const { session, output, sent } = setup({ reportsItself: true });
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "paused", 3));
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 9,
+      toKey: "k1",
+    });
+    await flush();
+    expect(sent).toEqual([]);
+  });
+
+  // Review: with repeat one the armed next entry is the current one; its
+  // failure must not cut off the track that plays.
+  it("a next slot that fails on repeat one leaves the track playing, and plays it again at its end", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    session.setRepeat("one");
+    await flush();
+    reset();
+
+    output.emit({ type: "error", key: "k0", slot: "next", message: "offline" });
+    await flush();
+    expect(reports()).toEqual([]);
+    expect(output.callNames()).not.toContain("start");
+    expect(isPlayingOf(session.getSnapshot())).toBe(true);
+
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k0"]);
+    expect(reports()).toEqual(["stop k0 1999000000", "start k0 0"]);
+  });
+
+  it("removing the current entry while nothing plays starts the next one from its beginning", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    output.emit(state("k0", "paused", 200));
+    const leave = enterVideoSession();
+    leave();
+    await flush();
+    reset();
+
+    session.removeAt(0);
+    expect(session.getPosition()).toBe(0);
+    await session.play();
+    expect(startsOf(output)[0].current.key).toBe("k1");
+    expect(startsOf(output)[0].startSeconds).toBe(0);
+  });
+
+  it("songs added to an emptied queue are music, kept for the next launch", async () => {
+    const { session } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await session.stop();
+    session.append(items("b"));
+    expect(session.getSnapshot().kind).toBe("music");
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toContain(
+      '"kind":"music"',
+    );
+  });
+
+  it("keeps the restored session through a signed-out first configure and an edit before sign-in", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b"), { index: 1 });
+    first.output.emit(state("k1", "paused", 42));
+    await flush();
+
+    const second = setup({}, null);
+    second.session.configure(null);
+    await second.session.setRate(1.5);
+    second.session.configure(accountA);
+    expect(keysOf(second.session.getSnapshot().entries)).toEqual(["k0", "k1"]);
+    expect(second.session.getPosition()).toBe(42);
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toContain(
+      '"rate":1.5',
+    );
+  });
+
+  it.each([
+    [
+      "the end of the track, then a stop point, arms the next entry again",
+      async (session: ReturnType<typeof setup>["session"]) => {
+        await session.setSleepTimer("endOfTrack");
+        await session.setStopAt(100);
+      },
+      (output: FakeAudioOutput) => {
+        expect(keysOf(output.argsOf("setUpcoming").at(-1))[0]).toBe("k1");
+        expect(output.argsOf("setStopAt")).toEqual([100]);
+      },
+    ],
+    [
+      "a duration, then a stop point, cancels the duration",
+      async (session: ReturnType<typeof setup>["session"]) => {
+        await session.setSleepTimer({ durationMs: 60_000, fadeMs: 5_000 });
+        await session.setStopAt(100);
+      },
+      (output: FakeAudioOutput) => {
+        expect(output.argsOf("setSleepTimer")).toEqual([
+          { durationMs: 60_000, fadeMs: 5_000 },
+          null,
+        ]);
+      },
+    ],
+    [
+      "a stop point, then the end of the track, clears the stop point",
+      async (session: ReturnType<typeof setup>["session"]) => {
+        await session.setStopAt(100);
+        await session.setSleepTimer("endOfTrack");
+      },
+      (output: FakeAudioOutput) => {
+        expect(output.argsOf("setStopAt")).toEqual([100, null]);
+        expect(output.argsOf("setUpcoming")).toEqual([[]]);
+      },
+    ],
+  ])("switching sleep modes: %s", async (_name, act, check) => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    reset();
+    await act(session);
+    check(output);
+  });
+});
