@@ -88,6 +88,7 @@ export const fakeAudioOutput = (
     pause: record("pause"),
     seekTo: record("seekTo"),
     setRate: record("setRate"),
+    setVolume: record("setVolume"),
     setStopAt: record("setStopAt"),
     setSleepTimer: record("setSleepTimer"),
     setRemoteControls: record("setRemoteControls"),

@@ -1,0 +1,590 @@
+import type { Api } from "@jellyfin/sdk";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { act, renderHook } from "@testing-library/react-native";
+import { Provider } from "jotai";
+import type React from "react";
+import {
+  AUDIO_SESSION_STORAGE_KEY,
+  MUSIC_REPEAT_STORAGE_KEY,
+} from "@/constants/Audio";
+import { getLocalPath } from "@/providers/AudioStorage";
+import { useMusicPlayer } from "@/providers/music/MusicPlayerContext";
+import type { createAudioSession } from "@/services/audio/AudioSession";
+import type { OutputEvent } from "@/services/audio/output";
+import type { FakeAudioOutput } from "@/test-utils/fakeAudioOutput";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { settingsAtom } from "@/utils/atoms/settings";
+import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import { storage } from "@/utils/mmkv";
+import { store } from "@/utils/store";
+import { SessionMusicPlayerProvider } from "./SessionMusicPlayerProvider";
+
+interface TestSession {
+  output: FakeAudioOutput;
+  sent: PlaybackReport[];
+  session: ReturnType<typeof createAudioSession>;
+}
+
+interface SessionHolder {
+  current: TestSession | null;
+  renew: () => void;
+}
+
+// The app's one session, built over a fake output; `renew` builds the next
+// one, as a launch does, so a test can restore what MMKV holds.
+jest.mock("@/services/audio/AudioSession", () => {
+  const actual = jest.requireActual("@/services/audio/AudioSession");
+  const { fakeAudioOutput } = jest.requireActual(
+    "@/test-utils/fakeAudioOutput",
+  );
+  const mockSession: SessionHolder = { current: null, renew: () => {} };
+  mockSession.renew = () => {
+    const output = fakeAudioOutput();
+    const sent: PlaybackReport[] = [];
+    let keys = 0;
+    const session = actual.createAudioSession({
+      output,
+      send: async (_api: unknown, report: PlaybackReport) => {
+        sent.push(report);
+      },
+      nextKey: () => `k${keys++}`,
+    });
+    mockSession.current = { output, sent, session };
+  };
+  mockSession.renew();
+  const audioSession = new Proxy(
+    {},
+    {
+      get: (_, name) =>
+        (mockSession.current as TestSession).session[
+          name as keyof TestSession["session"]
+        ],
+    },
+  );
+  return { ...actual, audioSession, mockSession };
+});
+// Music's rules are attached once for the life of the app: one content per
+// test session, so a test's session is the one they listen to.
+jest.mock("@/services/audio/musicContent", () => {
+  const actual = jest.requireActual("@/services/audio/musicContent");
+  const { mockSession } = jest.requireMock("@/services/audio/AudioSession");
+  let content: ReturnType<typeof actual.createMusicContent>;
+  let builtFor: unknown = null;
+  const current = () => {
+    if (builtFor !== mockSession.current) {
+      builtFor = mockSession.current;
+      content = actual.createMusicContent({
+        session: mockSession.current.session,
+        stopOldBook: async () => {},
+      });
+    }
+    return content;
+  };
+  return {
+    ...actual,
+    musicContent: new Proxy(
+      {},
+      { get: (_target, name) => current()[name as keyof typeof content] },
+    ),
+  };
+});
+const mockSession = (
+  jest.requireMock("@/services/audio/AudioSession") as {
+    mockSession: SessionHolder;
+  }
+).mockSession;
+
+const mockSubscribers = new Map<string, (data: unknown) => void>();
+jest.mock("@/providers/WebSocketProvider", () => ({
+  useWebSocketContext: () => ({
+    subscribe: (type: string, listener: (data: unknown) => void) => {
+      mockSubscribers.set(type, listener);
+      return () => mockSubscribers.delete(type);
+    },
+  }),
+}));
+const mockNetwork = { isConnected: true, serverConnected: true };
+jest.mock("@/providers/NetworkStatusProvider", () => ({
+  useNetworkStatus: () => mockNetwork,
+}));
+jest.mock("@/providers/AudioStorage", () => ({
+  getLocalPath: jest.fn(() => null),
+  isDownloading: jest.fn(() => false),
+  downloadTrack: jest.fn(() => Promise.resolve()),
+}));
+const mockGetItems = jest.fn();
+jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
+  ...jest.requireActual("@jellyfin/sdk/lib/utils/api"),
+  getLibraryApi: () => ({ getItems: mockGetItems }),
+}));
+jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
+  getAudioStreamUrl: jest.fn(() => Promise.resolve(null)),
+}));
+
+const api = { basePath: "https://a.example" } as Api;
+
+const item = (id: string): BaseItemDto => ({
+  Id: id,
+  Name: `Track ${id}`,
+  RunTimeTicks: 2_000_000_000,
+});
+const items = (...ids: string[]) => ids.map(item);
+const idsOf = (list: BaseItemDto[]) => list.map((entry) => entry.Id);
+
+const flush = async () => {
+  await act(async () => {
+    for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+  });
+};
+
+const test$ = () => mockSession.current as TestSession;
+const emit = async (event: OutputEvent) => {
+  await act(async () => {
+    test$().output.emit(event);
+  });
+  await flush();
+};
+const playing = (
+  key: string,
+  positionSeconds = 0,
+): Extract<OutputEvent, { type: "state" }> => ({
+  type: "state",
+  key,
+  state: "playing",
+  playWhenReady: true,
+  positionSeconds,
+  durationSeconds: 200,
+  cause: "app",
+});
+const progress = (key: string, positionSeconds: number): OutputEvent => ({
+  type: "progress",
+  key,
+  positionSeconds,
+  durationSeconds: 200,
+});
+
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <Provider store={store}>
+    <SessionMusicPlayerProvider>{children}</SessionMusicPlayerProvider>
+  </Provider>
+);
+
+const render = async () => {
+  const hook = await renderHook(() => useMusicPlayer(), { wrapper });
+  await flush();
+  return hook;
+};
+
+/** Leaves a paused queue in storage, as a session that stopped mid-track at the last launch did. */
+const leaveQueueFromLastLaunch = async () => {
+  const { session, output } = test$();
+  session.configure({ api, userId: "user-a" });
+  await session.playEntries("music", items("a", "b", "c"), { index: 1 });
+  output.emit(playing("k1"));
+  output.emit({ ...playing("k1", 42), state: "paused", playWhenReady: false });
+  for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+  mockSession.renew();
+};
+
+beforeEach(() => {
+  clearMmkv();
+  mockSession.renew();
+  mockSubscribers.clear();
+  mockNetwork.isConnected = true;
+  mockNetwork.serverConnected = true;
+  jest.mocked(getLocalPath).mockReturnValue(null);
+  mockGetItems.mockReset();
+  store.set(apiAtom, api);
+  store.set(userAtom, { Id: "user-a" });
+  store.set(settingsAtom, {});
+});
+
+describe("SessionMusicPlayerProvider", () => {
+  it("a start plays at once, with no player to set up first", async () => {
+    const { result } = await render();
+    expect(result.current.isPlayerReady).toBe(true);
+    await act(async () => result.current.playQueue(items("a", "b"), 1));
+    await flush();
+    expect(test$().output.argsOf("start")).toHaveLength(1);
+    expect(result.current.currentTrack?.Id).toBe("b");
+    expect(idsOf(result.current.queue)).toEqual(["a", "b"]);
+  });
+
+  // D-M5: the button showed play while the next track loaded.
+  it("the play button shows playing while a track loads", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playTrack(item("a")));
+    await flush();
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isPlaying).toBe(true);
+    expect(result.current.loadingTrackId).toBe("a");
+    await emit(playing("k0"));
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isPlaying).toBe(true);
+  });
+
+  it("two quick starts leave the last tap playing", async () => {
+    const { result } = await render();
+    await act(async () => {
+      result.current.playQueue(items("a", "b"), 0);
+      result.current.playQueue(items("c", "d"), 1);
+    });
+    await flush();
+    expect(result.current.currentTrack?.Id).toBe("d");
+    const starts = test$().output.argsOf("start") as {
+      current: { item: BaseItemDto };
+    }[];
+    expect(starts.at(-1)?.current.item.Id).toBe("d");
+  });
+
+  it("a stop right after a start leaves nothing playing", async () => {
+    const { result } = await render();
+    await act(async () => {
+      result.current.playQueue(items("a"), 0);
+      result.current.stop();
+    });
+    await flush();
+    expect(result.current.currentTrack).toBeNull();
+    expect(result.current.isPlaying).toBe(false);
+    // The start was still on its way: it never reaches the output.
+    expect(test$().output.callNames()).not.toContain("start");
+  });
+
+  it("an album plays in track order, from the track tapped", async () => {
+    mockGetItems.mockResolvedValue({ data: { Items: items("a", "b", "c") } });
+    const { result } = await render();
+    await act(async () => result.current.playAlbum("album-1", 2));
+    await flush();
+    expect(mockGetItems).toHaveBeenCalledWith(
+      expect.objectContaining({ parentId: "album-1", sortBy: ["IndexNumber"] }),
+    );
+    expect(result.current.currentTrack?.Id).toBe("c");
+  });
+
+  it("offline, only the downloaded tracks play, from the one tapped", async () => {
+    mockNetwork.isConnected = false;
+    jest
+      .mocked(getLocalPath)
+      .mockImplementation((id) =>
+        id === "b" || id === "c" ? "file:///x" : null,
+      );
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b", "c"), 2));
+    await flush();
+    expect(idsOf(result.current.queue)).toEqual(["b", "c"]);
+    expect(result.current.currentTrack?.Id).toBe("c");
+  });
+
+  it.each([
+    [5, 1, "the start of the same track"],
+    [2, 0, "the track before"],
+  ])("previous at %is goes to %s (%s)", async (position, index) => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b"), 1));
+    await flush();
+    await emit(playing("k1"));
+    await emit(progress("k1", position));
+    test$().output.calls.length = 0;
+    await act(async () => result.current.previous());
+    await flush();
+    expect(result.current.queueIndex).toBe(index);
+    expect(test$().output.callNames()).toEqual([
+      index === 1 ? "seekTo" : "start",
+    ]);
+  });
+
+  it("previous on the first track with repeat all goes to the last copy of a track queued twice", async () => {
+    const { result } = await render();
+    await act(async () => {
+      result.current.setRepeatMode("all");
+      result.current.playQueue([item("a"), item("b"), item("a")], 0);
+    });
+    await flush();
+    await act(async () => result.current.previous());
+    await flush();
+    expect(result.current.queueIndex).toBe(2);
+  });
+
+  it("jumps to the second copy of a track queued twice", async () => {
+    const { result } = await render();
+    await act(async () =>
+      result.current.playQueue([item("a"), item("b"), item("a")], 0),
+    );
+    await flush();
+    await act(async () => result.current.jumpToIndex(2));
+    await flush();
+    expect(result.current.queueIndex).toBe(2);
+    const starts = test$().output.argsOf("start") as {
+      current: { key: string };
+    }[];
+    expect(starts.at(-1)?.current.key).toBe("k2");
+  });
+
+  it("a seek reaches the output", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a"), 0));
+    await flush();
+    await act(async () => result.current.seek(30));
+    await flush();
+    expect(test$().output.argsOf("seekTo")).toEqual([30]);
+  });
+
+  it("play next puts the tracks right after the one playing", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b", "c"), 1));
+    await flush();
+    await act(async () => result.current.playNext(items("x", "y")));
+    await act(async () => result.current.addToQueue(item("z")));
+    expect(idsOf(result.current.queue)).toEqual(["a", "b", "x", "y", "c", "z"]);
+  });
+
+  it("removing, moving and reordering edit the queue in place", async () => {
+    const { result } = await render();
+    await act(async () =>
+      result.current.playQueue(items("a", "b", "c", "d"), 0),
+    );
+    await flush();
+    await act(async () => result.current.removeFromQueue(3));
+    await act(async () => result.current.moveInQueue(2, 1));
+    expect(idsOf(result.current.queue)).toEqual(["a", "c", "b"]);
+    // The screen hands the whole list back after one drag.
+    const dragged = [...result.current.queue];
+    const [moved] = dragged.splice(0, 1);
+    dragged.splice(2, 0, moved);
+    await act(async () => result.current.reorderQueue(dragged));
+    expect(idsOf(result.current.queue)).toEqual(["c", "b", "a"]);
+    expect(result.current.currentTrack?.Id).toBe("a");
+    expect(result.current.canEditQueue).toBe(true);
+  });
+
+  it("clearing the queue keeps only the track that plays", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b", "c"), 1));
+    await flush();
+    await act(async () => result.current.clearQueue());
+    expect(idsOf(result.current.queue)).toEqual(["b"]);
+    expect(result.current.queueIndex).toBe(0);
+  });
+
+  it("the shuffle and repeat buttons report at once while music plays", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b", "c"), 0));
+    await flush();
+    test$().sent.length = 0;
+    await act(async () => result.current.setRepeatMode("one"));
+    await act(async () => result.current.toggleShuffle());
+    await flush();
+    expect(test$().sent.map((report) => report.kind)).toEqual([
+      "progress",
+      "progress",
+    ]);
+    expect(test$().sent[1]).toMatchObject({ repeat: "one", shuffled: true });
+    expect(result.current.repeatMode).toBe("one");
+    expect(result.current.shuffleEnabled).toBe(true);
+  });
+
+  it("a mode changed with nothing playing reports nothing, and applies to the next queue", async () => {
+    const { result } = await render();
+    await act(async () => result.current.setRepeatMode("all"));
+    await flush();
+    expect(test$().sent).toEqual([]);
+    expect(storage.getString(MUSIC_REPEAT_STORAGE_KEY)).toBe("all");
+    await act(async () => result.current.playQueue(items("a"), 0));
+    await act(async () => result.current.stop());
+    await act(async () => result.current.playQueue(items("b"), 0));
+    await flush();
+    expect(result.current.repeatMode).toBe("all");
+  });
+
+  it("a mode from the server's socket reaches the music", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b"), 0));
+    await flush();
+    await emit(playing("k0"));
+    await act(async () =>
+      mockSubscribers.get("GeneralCommand")?.({
+        Name: "SetRepeatMode",
+        Arguments: { RepeatMode: "RepeatAll" },
+      }),
+    );
+    expect(result.current.repeatMode).toBe("all");
+  });
+
+  it("the sleep timer entry sets a timer for the music (#2488)", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b"), 0));
+    await flush();
+    expect(result.current.sleepTimer).toEqual({ mode: "off" });
+    await act(async () => result.current.setSleepTimer({ mode: "chapter" }));
+    await flush();
+    expect(result.current.sleepTimer).toEqual({ mode: "chapter" });
+    await act(async () =>
+      result.current.setSleepTimer({
+        mode: "duration",
+        remainingMs: 600_000,
+        totalMs: 600_000,
+      }),
+    );
+    await flush();
+    expect(result.current.sleepTimer).toMatchObject({
+      mode: "duration",
+      totalMs: 600_000,
+    });
+  });
+
+  it("the queue keeps its identity while the position moves", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b"), 0));
+    await flush();
+    await emit(playing("k0"));
+    const { queue, originalQueue } = result.current;
+    await emit(progress("k0", 5));
+    expect(result.current.progress).toBe(5);
+    expect(result.current.queue).toBe(queue);
+    expect(result.current.originalQueue).toBe(originalQueue);
+  });
+
+  it("the sleep countdown runs only while the music plays, and starts over when the same time is picked again", async () => {
+    jest.useFakeTimers();
+    try {
+      const { result } = await render();
+      await act(async () => result.current.playQueue(items("a", "b"), 0));
+      await flush();
+      await emit(playing("k0"));
+      const tenMinutes = {
+        mode: "duration",
+        remainingMs: 600_000,
+        totalMs: 600_000,
+      } as const;
+      await act(async () => result.current.setSleepTimer(tenMinutes));
+      await flush();
+      await act(async () => jest.advanceTimersByTime(5_000));
+      expect(result.current.sleepTimer).toMatchObject({ remainingMs: 595_000 });
+      await emit({
+        ...playing("k0", 5),
+        state: "paused",
+        playWhenReady: false,
+      });
+      await act(async () => jest.advanceTimersByTime(10_000));
+      expect(result.current.sleepTimer).toMatchObject({ remainingMs: 595_000 });
+      await act(async () => result.current.setSleepTimer(tenMinutes));
+      await flush();
+      expect(result.current.sleepTimer).toMatchObject({ remainingMs: 600_000 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("another account stops the music and drops its queue", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a"), 0));
+    await flush();
+    await act(async () => {
+      store.set(apiAtom, { basePath: "https://b.example" } as Api);
+      store.set(userAtom, { Id: "user-b" });
+    });
+    await flush();
+    expect(result.current.currentTrack).toBeNull();
+  });
+
+  describe("a queue restored at launch", () => {
+    beforeEach(leaveQueueFromLastLaunch);
+
+    it("shows where it stopped, sets no lock screen buttons and reports nothing before it plays", async () => {
+      const { result } = await render();
+      expect(result.current.currentTrack?.Id).toBe("b");
+      expect(result.current.progress).toBe(42);
+      expect(result.current.isPlaying).toBe(false);
+      expect(test$().output.callNames()).toEqual([]);
+      expect(test$().sent).toEqual([]);
+    });
+
+    it("plays its track where it stopped, the next armed, and reports that start", async () => {
+      const { result } = await render();
+      await act(async () => result.current.resume());
+      await flush();
+      const [start] = test$().output.argsOf("start") as {
+        current: { item: BaseItemDto };
+        upcoming: { item: BaseItemDto }[];
+        startSeconds: number;
+      }[];
+      expect(start.current.item.Id).toBe("b");
+      expect(start.startSeconds).toBe(42);
+      expect(start.upcoming[0].item.Id).toBe("c");
+      expect(test$().sent).toEqual([
+        expect.objectContaining({ kind: "start", positionTicks: 420_000_000 }),
+      ]);
+    });
+
+    it("follows the position and the passages once it plays", async () => {
+      const { result } = await render();
+      await act(async () => result.current.resume());
+      await flush();
+      await emit(playing("k1", 42));
+      await emit(progress("k1", 50));
+      expect(result.current.progress).toBe(50);
+      expect(result.current.duration).toBe(200);
+      await emit({
+        type: "advanced",
+        fromKey: "k1",
+        fromPositionSeconds: 200,
+        toKey: "k2",
+      });
+      expect(result.current.currentTrack?.Id).toBe("c");
+    });
+
+    it.each([
+      ["jumps to another of its tracks", "jump", "c"],
+      ["walks to the next track", "next", "c"],
+    ])("%s", async (_, how, expected) => {
+      const { result } = await render();
+      await act(async () =>
+        how === "jump" ? result.current.jumpToIndex(2) : result.current.next(),
+      );
+      await flush();
+      expect(result.current.currentTrack?.Id).toBe(expected);
+    });
+
+    it("a seek moves its position without playing it", async () => {
+      const { result } = await render();
+      await act(async () => result.current.seek(90));
+      await flush();
+      expect(result.current.progress).toBe(90);
+      expect(test$().output.callNames()).toEqual([]);
+    });
+
+    it("a stop clears it, for the next launch too", async () => {
+      const { result } = await render();
+      await act(async () => result.current.stop());
+      await flush();
+      expect(result.current.queue).toEqual([]);
+      expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeUndefined();
+    });
+
+    it("keeps the repeat mode it had", async () => {
+      mockSession.current?.session.configure({ api, userId: "user-a" });
+      mockSession.current?.session.setRepeat("one");
+      mockSession.renew();
+      const { result } = await render();
+      expect(result.current.repeatMode).toBe("one");
+    });
+  });
+});
+
+test("once the screens are gone, the lock screen's next still moves the queue", async () => {
+  const hook = await render();
+  const { session } = test$();
+  session.configure({ api, userId: "user-a" });
+  await act(async () => {
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+  });
+  await emit(playing("k0", 10));
+
+  // The app swiped away: the tree unmounts, the session plays on.
+  hook.unmount();
+  await flush();
+  await emit({ type: "remoteRequest", request: "next" });
+
+  expect(session.getSnapshot().index).toBe(1);
+});

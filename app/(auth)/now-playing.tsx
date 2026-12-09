@@ -19,6 +19,7 @@ import { Slider } from "react-native-awesome-slider";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextTicker from "react-native-text-ticker";
+import { AudiobookSleepMenu } from "@/components/audiobooks/AudiobookPlayerMenus";
 import { OutputButton } from "@/components/cast/OutputButton";
 import {
   DraggableQueueList,
@@ -43,6 +44,7 @@ import {
   useMusicPlayer,
 } from "@/providers/MusicPlayerProvider";
 import { squareArtworkSide } from "@/utils/artworkSize";
+import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatDuration } from "@/utils/time";
 
@@ -81,6 +83,8 @@ export default function NowPlayingScreen() {
     reorderQueue,
     canEditQueue,
     stop,
+    sleepTimer,
+    setSleepTimer,
   } = useMusicPlayer();
 
   const { isFavorite, toggleFavorite } = useFavorite(
@@ -277,6 +281,8 @@ export default function NowPlayingScreen() {
             isFavorite={isFavorite}
             onToggleFavorite={toggleFavorite}
             onOptionsPress={handleOptionsPress}
+            sleepTimer={sleepTimer}
+            onSelectSleepTimer={setSleepTimer}
           />
         ) : (
           <QueueView
@@ -341,6 +347,9 @@ interface PlayerViewProps {
   isFavorite: boolean | undefined;
   onToggleFavorite: () => void;
   onOptionsPress: () => void;
+  /** Null where the player has no sleep timer for music (the old player). */
+  sleepTimer: SleepTimer | null;
+  onSelectSleepTimer: (timer: SleepTimer) => void;
 }
 
 const PlayerView: React.FC<PlayerViewProps> = ({
@@ -370,6 +379,8 @@ const PlayerView: React.FC<PlayerViewProps> = ({
   isFavorite,
   onToggleFavorite,
   onOptionsPress,
+  sleepTimer,
+  onSelectSleepTimer,
 }) => {
   const windowSize = useWindowDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.
@@ -465,6 +476,14 @@ const PlayerView: React.FC<PlayerViewProps> = ({
               color={isFavorite ? "#ec4899" : "white"}
             />
           </TouchableOpacity>
+          {sleepTimer && (
+            <AudiobookSleepMenu
+              timer={sleepTimer}
+              onSelect={onSelectSleepTimer}
+              accent='#9334E9'
+              endOf='track'
+            />
+          )}
           <TouchableOpacity onPress={onOptionsPress} className='p-2'>
             <Ionicons name='ellipsis-horizontal' size={24} color='white' />
           </TouchableOpacity>

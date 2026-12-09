@@ -6,10 +6,8 @@ import type {
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtomValue } from "jotai";
 import React, {
-  createContext,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -44,8 +42,17 @@ import {
   setMaxCacheSizeMB,
 } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  defaultState,
+  MusicPlayerContext,
+  type MusicPlayerContextType,
+  type MusicPlayerState,
+  type RepeatMode,
+  type TrackMediaInfo,
+} from "@/providers/music/MusicPlayerContext";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
+import { audioSessionRouted } from "@/services/audio/gate";
 import {
   claimAudioOwner,
   getAudioOwner,
@@ -71,7 +78,6 @@ import { markExpectedError } from "@/utils/errors";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import {
-  type MusicRepeatMode,
   parsePlaybackModeCommand,
   toJellyfinRepeatMode,
   toPlaybackOrder,
@@ -118,13 +124,6 @@ const sessionKeyFor = (
   user?: { Id?: string | null; ServerId?: string | null } | null,
 ) => (user?.Id ? `${user.ServerId ?? ""}:${user.Id}` : null);
 
-export type RepeatMode = MusicRepeatMode;
-
-interface TrackMediaInfo {
-  mediaSource: MediaSourceInfo | null;
-  isTranscoding: boolean;
-}
-
 interface PreparedTrack {
   track: Track;
   sessionId: string | null;
@@ -133,105 +132,8 @@ interface PreparedTrack {
   mediaInfo: TrackMediaInfo | null;
 }
 
-interface MusicPlayerState {
-  currentTrack: BaseItemDto | null;
-  queue: BaseItemDto[];
-  originalQueue: BaseItemDto[]; // Original order before shuffle
-  queueIndex: number;
-  isPlaying: boolean;
-  isLoading: boolean;
-  loadingTrackId: string | null; // Track ID being loaded
-  progress: number;
-  duration: number;
-  streamUrl: string | null;
-  playSessionId: string | null;
-  repeatMode: RepeatMode;
-  shuffleEnabled: boolean;
-  mediaSource: MediaSourceInfo | null;
-  isTranscoding: boolean;
-  trackMediaInfoMap: Record<string, TrackMediaInfo>;
-}
-
-interface MusicPlayerContextType extends MusicPlayerState {
-  // The native player exists. Nothing may poll it before this is true.
-  isPlayerReady: boolean;
-
-  // Playback control
-  playTrack: (track: BaseItemDto, queue?: BaseItemDto[]) => void;
-  playQueue: (queue: BaseItemDto[], startIndex?: number) => void;
-  playAlbum: (albumId: string, startIndex?: number) => void;
-  playPlaylist: (playlistId: string, startIndex?: number) => void;
-  pause: () => void;
-  resume: () => void;
-  togglePlayPause: () => void;
-  next: () => void;
-  previous: () => void;
-  seek: (position: number) => void;
-  stop: () => void;
-
-  // Queue management
-  addToQueue: (tracks: BaseItemDto | BaseItemDto[]) => void;
-  playNext: (tracks: BaseItemDto | BaseItemDto[]) => void;
-  removeFromQueue: (index: number) => void;
-  moveInQueue: (fromIndex: number, toIndex: number) => void;
-  reorderQueue: (newQueue: BaseItemDto[]) => void;
-  clearQueue: () => void;
-  jumpToIndex: (index: number) => void;
-  /**
-   * Whether tracks can be taken out of the queue, moved or shuffled: not while
-   * a Cast receiver plays it, which has no command for any of those.
-   */
-  canEditQueue: boolean;
-
-  // Modes
-  setRepeatMode: (mode: RepeatMode) => void;
-  toggleShuffle: () => void;
-
-  // Internal setters (for playback engine)
-  setProgress: (progress: number) => void;
-  setDuration: (duration: number) => void;
-  setIsPlaying: (isPlaying: boolean) => void;
-  reportProgress: () => void;
-  onTrackEnd: () => void;
-  syncFromTrackPlayer: () => void;
-
-  // Audio caching
-  triggerLookahead: () => void;
-}
-
-const defaultState: MusicPlayerState = {
-  currentTrack: null,
-  queue: [],
-  originalQueue: [],
-  queueIndex: 0,
-  isPlaying: false,
-  isLoading: false,
-  loadingTrackId: null,
-  progress: 0,
-  duration: 0,
-  streamUrl: null,
-  playSessionId: null,
-  repeatMode: "off",
-  shuffleEnabled: false,
-  mediaSource: null,
-  isTranscoding: false,
-  trackMediaInfoMap: {},
-};
-
 // No-op function for TV stub
 const noop = () => {};
-
-const MusicPlayerContext = createContext<MusicPlayerContextType | undefined>(
-  undefined,
-);
-
-export const useMusicPlayer = () => {
-  const context = useContext(MusicPlayerContext);
-  if (!context) {
-    throw new Error("useMusicPlayer must be used within MusicPlayerProvider");
-  }
-  return context;
-};
 
 interface MusicPlayerProviderProps {
   children: ReactNode;
@@ -272,6 +174,8 @@ const TVMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     onTrackEnd: noop,
     syncFromTrackPlayer: noop,
     triggerLookahead: noop,
+    sleepTimer: null,
+    setSleepTimer: noop,
   };
 
   return (
@@ -3034,6 +2938,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       onTrackEnd,
       syncFromTrackPlayer,
       triggerLookahead,
+      // The old player has no sleep timer for music.
+      sleepTimer: null,
+      setSleepTimer: noop,
     }),
     [
       state,
@@ -3088,6 +2995,18 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   );
 };
 
-// Export the appropriate provider based on platform
+export {
+  type RepeatMode,
+  useMusicPlayer,
+} from "@/providers/music/MusicPlayerContext";
+
+// The TV has no music player. Behind the development gate music plays through
+// the audio session; required only then, so a store build never loads it.
 export const MusicPlayerProvider: React.FC<MusicPlayerProviderProps> =
-  Platform.isTV ? TVMusicPlayerProvider : MobileMusicPlayerProvider;
+  Platform.isTV
+    ? TVMusicPlayerProvider
+    : audioSessionRouted()
+      ? (
+          require("@/providers/music/SessionMusicPlayerProvider") as typeof import("@/providers/music/SessionMusicPlayerProvider")
+        ).SessionMusicPlayerProvider
+      : MobileMusicPlayerProvider;

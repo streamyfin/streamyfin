@@ -9,14 +9,22 @@ import {
   fakeAudioOutput,
 } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import { storage } from "@/utils/mmkv";
+import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import {
   type AudioSessionSnapshot,
   createAudioSession,
   isPlayingOf,
+  localCopyOf,
 } from "./AudioSession";
+
+jest.mock("@/providers/AudioStorage", () => ({
+  getLocalPath: (itemId: string) => `file:///cache/${itemId}`,
+}));
+
 import type { OutputEvent, OutputStart, SessionEntry } from "./output";
 
 const apiA = { basePath: "https://a.example" } as Api;
@@ -240,6 +248,61 @@ describe("the audio session", () => {
       sent.map(({ report }) => `${report.kind} ${report.playSessionId}`),
     ).toEqual(["start ps-k0-1", "stop ps-k0-1", "start ps-k0-2"]);
     expect(sent[0].report.mediaSourceId).toBe("source-a");
+  });
+
+  // After the end the engine starts the track again by itself when the lock
+  // screen, the notification or a headset asks for play (the core's rule 2).
+  it("a play the engine starts on its own after the end is taken up with a start report", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    reset();
+
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    expect(reports()).toEqual(["start k0 0"]);
+    expect(isPlayingOf(session.getSnapshot())).toBe(true);
+    expect(output.callNames()).toEqual([]);
+
+    // A pause that follows is reported as usual.
+    output.emit(state("k0", "paused", 3, false, "remote"));
+    await flush();
+    expect(reports()).toEqual(["start k0 0", "progress k0 30000000 paused"]);
+  });
+
+  it("an engine restart after the end arms the entries added while it sat ended", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    session.append(items("b"));
+    reset();
+
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    const armed = output.argsOf("setUpcoming") as SessionEntry[][];
+    expect(armed.map((list) => keysOf(list))).toEqual([["k1"]]);
+  });
+
+  it("an engine play after the sleep timer's end of the track starts the entry the queue moved to", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    await session.setSleepTimer("endOfTrack");
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    reset();
+
+    // The engine still holds the track that ended and starts it again: it
+    // is silenced before the entry the queue moved to starts.
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    expect(output.callNames().slice(0, 2)).toEqual(["pause", "start"]);
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k1"]);
+    expect(reports()).not.toContain("start k0 0");
   });
 
   it("holds the socket lease while play is asked and returns it on stop", async () => {
@@ -538,6 +601,23 @@ describe("the audio session", () => {
     expect(second.reports()).toEqual(["start k1 420000000"]);
   });
 
+  // A queue saved when its last track ended comes back paused at the end:
+  // played from there it would end at once, with nothing heard.
+  it("a queue restored at the end of its track plays that track from 0", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    first.output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+
+    const second = setup();
+    second.session.configure(accountA);
+    await second.session.play();
+    await flush();
+    expect(startsOf(second.output)[0].startSeconds).toBe(0);
+    expect(second.reports()).toEqual(["start k0 0"]);
+  });
+
   it("a new output takes over at the position, and the old one stops", async () => {
     const { session, output, reset } = setup();
     await session.playEntries("music", items("a", "b"), { index: 0 });
@@ -590,6 +670,72 @@ describe("the audio session", () => {
     await flush();
     expect(startsOf(output).map((start) => start.current.key)).toEqual(["k0"]);
     expect(reports()).toEqual(["stop k0 1999000000", "start k0 0"]);
+  });
+
+  it("a music start with its modes gives the output the shuffled order and reports no mode change", async () => {
+    const { session, output, reports } = setup();
+    await session.playEntries("music", items("a", "b", "c", "d"), {
+      index: 1,
+      repeat: "all",
+      shuffled: true,
+    });
+    await flush();
+    const snapshot = session.getSnapshot();
+    expect(snapshot.shuffled).toBe(true);
+    expect(snapshot.repeat).toBe("all");
+    // The tapped track plays first, the rest follow shuffled.
+    expect(startsOf(output)[0].current.item.Id).toBe("b");
+    // Repeat all: the upcoming list wraps, the first lap is the shuffled rest.
+    expect(keysOf(startsOf(output)[0].upcoming.slice(0, 3))).toEqual(
+      keysOf(snapshot.entries.slice(1)),
+    );
+    expect(reports()).toEqual(["start k1 0"]);
+  });
+
+  it("a stop ends the sleep timer, so a new queue neither shows it nor stops after its first track", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await session.setSleepTimer("endOfTrack");
+    await session.stop();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    output.calls.length = 0;
+    await session.playEntries("music", items("c", "d"), { index: 0 });
+    await flush();
+    expect(startsOf(output)[0].upcoming.map((entry) => entry.item.Id)).toEqual([
+      "d",
+    ]);
+    await session.setSleepTimer({ durationMs: 60_000, fadeMs: 1_000 });
+    await session.stop();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+  });
+
+  it("a volume change arms the next track again, so it plays at the new volume too", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    output.calls.length = 0;
+    await session.setVolume(0.5);
+    expect(output.callNames()).toEqual(["setVolume", "setUpcoming"]);
+    expect(keysOf(output.argsOf("setUpcoming")[0])).toEqual(["k1"]);
+  });
+
+  it("says whether it plays since a start, which a session restored at launch does not", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b"), { index: 0 });
+    expect(first.session.getSnapshot().live).toBe(true);
+    first.output.emit(state("k0", "paused", 12));
+    const restored = setup();
+    expect(restored.session.getSnapshot().entries).toHaveLength(2);
+    expect(restored.session.getSnapshot().live).toBe(false);
+  });
+
+  it("a volume change reaches the output only while something plays", async () => {
+    const { session, output } = setup();
+    await session.setVolume(0.5);
+    expect(output.argsOf("setVolume")).toEqual([]);
+    await session.playEntries("music", items("a"), { index: 0 });
+    await session.setVolume(0.5);
+    expect(output.argsOf("setVolume")).toEqual([0.5]);
   });
 
   it("removing the current entry while nothing plays starts the next one from its beginning", async () => {
@@ -679,5 +825,18 @@ describe("the audio session", () => {
     reset();
     await act(session);
     check(output);
+  });
+});
+
+describe("the phone's own copy of a track", () => {
+  afterEach(() => store.set(settingsAtom, null));
+
+  it.each([
+    [undefined, "file:///cache/a"],
+    [true, "file:///cache/a"],
+    [false, null],
+  ])("with preferLocalAudio %s plays from %s", (preferLocalAudio, expected) => {
+    store.set(settingsAtom, { preferLocalAudio });
+    expect(localCopyOf("a")).toBe(expected);
   });
 });

@@ -13,6 +13,7 @@ import {
   getLocalPath,
 } from "@/providers/AudioStorage";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
+import { audioSessionRouted } from "@/services/audio/gate";
 import { getAudioOwner } from "@/services/audioOwner";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
 
@@ -109,7 +110,7 @@ const MusicPlaybackPolling: React.FC = () => {
 
 // The listeners need no player and must exist before the first track is added,
 // or the first track change is missed.
-export const MusicPlaybackEngine: React.FC = () => {
+const TrackPlayerEngine: React.FC = () => {
   const { isPlayerReady, onTrackEnd, triggerLookahead } = useMusicPlayer();
 
   // Listen for track changes (native -> JS)
@@ -282,3 +283,10 @@ export const MusicPlaybackEngine: React.FC = () => {
   // No visual component needed - TrackPlayer is headless
   return isPlayerReady ? <MusicPlaybackPolling /> : null;
 };
+
+/**
+ * The old player's engine. Behind the development gate the audio session
+ * plays music and answers its own engine: this one renders nothing then.
+ */
+export const MusicPlaybackEngine: React.FC = () =>
+  audioSessionRouted() ? null : <TrackPlayerEngine />;

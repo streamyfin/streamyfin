@@ -57,13 +57,26 @@ export const AudiobookSpeedMenu: React.FC<{
   );
 };
 
-/** The book player's sleep timer menu; `accent` marks a timer that runs. */
+/**
+ * The sleep timer menu; `accent` marks a timer that runs. A book stops at the
+ * end of its chapter, music at the end of its track (`endOf`): the "chapter"
+ * mode stands for either.
+ */
 export const AudiobookSleepMenu: React.FC<{
   timer: SleepTimer;
   onSelect: (timer: SleepTimer) => void;
   accent: string;
-}> = ({ timer, onSelect, accent }) => {
+  endOf?: "chapter" | "track";
+}> = ({ timer, onSelect, accent, endOf = "chapter" }) => {
   const { t } = useTranslation();
+  const endLabel =
+    endOf === "track"
+      ? t("audiobooks.sleep.end_of_track")
+      : t("audiobooks.sleep.end_of_chapter");
+  const endShort =
+    endOf === "track"
+      ? t("audiobooks.sleep.track_short")
+      : t("audiobooks.sleep.chapter_short");
   const groups = useMemo(
     () => [
       {
@@ -85,7 +98,7 @@ export const AudiobookSleepMenu: React.FC<{
           })),
           {
             type: "radio" as const,
-            label: t("audiobooks.sleep.end_of_chapter"),
+            label: endLabel,
             value: "chapter",
             selected: timer.mode === "chapter",
             onPress: () => onSelect({ mode: "chapter" }),
@@ -93,14 +106,14 @@ export const AudiobookSleepMenu: React.FC<{
         ],
       },
     ],
-    [timer, onSelect, t],
+    [timer, onSelect, t, endLabel],
   );
 
   const label =
     timer.mode === "duration"
       ? formatClock(timer.remainingMs / 1000)
       : timer.mode === "chapter"
-        ? t("audiobooks.sleep.chapter_short")
+        ? endShort
         : t("audiobooks.sleep.title");
 
   // Read out in full: the short label is "Sleep" when the timer is off.
@@ -108,7 +121,7 @@ export const AudiobookSleepMenu: React.FC<{
     timer.mode === "duration"
       ? label
       : timer.mode === "chapter"
-        ? t("audiobooks.sleep.end_of_chapter")
+        ? endLabel
         : t("audiobooks.sleep.off");
 
   return (
