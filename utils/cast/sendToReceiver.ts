@@ -108,10 +108,11 @@ const followLoad = async (
  * target's first): the session comes with its "started" (way back of a failed Change, 05/12).
  */
 const sessionOnceStarted = async (remote: RemoteTarget) => {
-  const target = remoteTarget();
-  if (target.state !== "connected" || target.target?.id !== remote.id) {
-    return null;
-  }
+  const onRemote = () => {
+    const target = remoteTarget();
+    return target.state === "connected" && target.target?.id === remote.id;
+  };
+  if (!onRemote()) return null;
   await new Promise<void>((resolve) => {
     const done = () => {
       clearTimeout(timer);
@@ -121,7 +122,10 @@ const sessionOnceStarted = async (remote: RemoteTarget) => {
     const subscription = onCastSessionEvent(done);
     const timer = setTimeout(done, CAST_CONNECTED_SESSION_WAIT_MS);
   });
-  return currentCastSession();
+  // Any session event ends the wait: another TV taken meanwhile is not the one this send was for.
+  const session = currentCastSession();
+  const sameTv = (session?.device?.deviceId ?? remote.id) === remote.id;
+  return onRemote() && sameTv ? session : null;
 };
 
 /**

@@ -305,5 +305,8 @@ fun PlayerScreen(
         if (viewModel.showSyncPlayQueue) {
             SyncPlayQueuePhoneSheet(viewModel)
         }
+
+        // Layer 13: Playback error, above everything (iOS parity)
+        PlayerErrorOverlay(viewModel = viewModel)
     }
 }
