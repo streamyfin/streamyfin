@@ -28,6 +28,7 @@ export const SearchChannelCard = ({ channel }: { channel: BaseItemDto }) => {
           style={{ width: "100%", height: "100%" }}
           contentFit='contain'
           item={channel}
+          width={84}
         />
       </View>
       <Text numberOfLines={2} className='mt-2 text-xs'>

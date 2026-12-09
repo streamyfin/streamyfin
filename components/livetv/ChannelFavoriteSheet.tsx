@@ -53,6 +53,7 @@ const ChannelFavoriteSheetContent: React.FC<ContentProps> = ({
             style={{ width: "100%", height: "100%" }}
             contentFit='contain'
             item={channel}
+            width={52}
           />
         </View>
         <Text
