@@ -40,20 +40,29 @@ appId: com.fredrikburmester.streamyfin
     commands:
       - tapOn: "Use without an account"
 # Jellyfin Web sends a visitor without a session to its login page first, and back to the Quick Connect page after.
-# The fixture's accounts may be listed as tiles; the manual form is the same either way.
+# Chrome keeps the session of an earlier run on the same emulator, and then the Quick Connect page comes up at once,
+# so the sign in only runs when the login page shows. The fixture's accounts may be listed as tiles; the manual form
+# is the same either way.
 - extendedWaitUntil:
-    visible: "Sign In|Manual Login"
+    visible: "Sign In|Manual Login|Authorize"
     timeout: 60000
 - runFlow:
     when:
       visible: "Manual Login"
     commands:
       - tapOn: "Manual Login"
-- tapOn: "User"
-- inputText: ${USERNAME}
-- tapOn: "Password"
-- inputText: ${PASSWORD}
-- tapOn: "Sign In"
+      - extendedWaitUntil:
+          visible: "Sign In"
+          timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign In"
+    commands:
+      - tapOn: "User"
+      - inputText: ${USERNAME}
+      - tapOn: "Password"
+      - inputText: ${PASSWORD}
+      - tapOn: "Sign In"
 # The code is filled in from the address, so Authorize is all that is left.
 - extendedWaitUntil:
     visible: "Authorize"
