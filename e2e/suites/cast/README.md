@@ -36,6 +36,9 @@ keeps playing a case the run has already measured. Every message carries a bitra
 uncapped 120 Mb/s the app sends when no cap is picked, so the receiver runs no bandwidth
 measurement of its own: a case that depends on the link, E10 say, plays under that cap.
 
+`--app-id` measures another Cast receiver app than the Streamyfin stable receiver, the default,
+eight hexadecimal digits: the same cases run once with each give the comparison, case by case.
+
 ## Flows (tier 1)
 
 Maestro flows for simulators and emulators live in `flows/`. They need a build that embeds
@@ -186,7 +189,7 @@ computer's, the single ones keep a name with a space whole on the phone.
 The log reads `armed for "<name>" state=none …`, `found <device>`, then one line per state,
 `state=<none|connecting|connected|ending> target=<device> reconnecting=<bool> error=<…>`:
 connecting, connected, then, after 5 s, `disconnecting`, ending, none, and `done`. The TV
-shows the Jellyfin receiver, then its home screen. A `failed: <reason>` line ends a run that
+shows the Streamyfin receiver, then its home screen. A `failed: <reason>` line ends a run that
 did not get there: no such device within 15 s, a connection the SDK refused (with its
 error), none within 30 s, or no end within 20 s.
 

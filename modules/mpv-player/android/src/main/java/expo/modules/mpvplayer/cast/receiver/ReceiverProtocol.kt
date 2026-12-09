@@ -16,6 +16,8 @@ data class ReceiverServer(
     val accessToken: String,
     val userId: String,
     val receiverName: String? = null,
+    /** The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name. */
+    val receiverId: String? = null,
     /** Bit/s; none sends [ReceiverProtocol.UNCAPPED_BITRATE]. */
     val maxBitrate: Long? = null,
 )
@@ -67,13 +69,13 @@ class ReceiverContainerRefused(val item: ReceiverItem) : IllegalArgumentExceptio
 )
 
 enum class ReceiverLoadError(val wireName: String) {
-    /** connectionerror: its PlaybackInfo request failed (network, 401, 400, 500). */
+    /** connectionerror: its PlaybackInfo request or the item lookups before it failed, an unreachable server included. */
     PLAYBACK_INFO_FAILED("playback_info_failed"),
 
     /** playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded. */
     PLAYBACK_FAILED("playback_failed"),
 
-    /** error: the message lacked a required field. */
+    /** error: the message lacked a required field, or named a command the receiver does not know. */
     REJECTED("rejected"),
 }
 
@@ -93,8 +95,9 @@ data class ReceiverCustomData(
 )
 
 /**
- * The Jellyfin receiver's protocol (F007D354, receiver 1.3.2), as utils/cast/jellyfinReceiver.ts
- * speaks it: both replay e2e/fixtures/receiver-protocol, so they cannot drift apart.
+ * The Streamyfin receiver's protocol, kept from the Jellyfin receiver 1.3.2 it forks, as
+ * utils/cast/jellyfinReceiver.ts speaks it: both replay e2e/fixtures/receiver-protocol, so they
+ * cannot drift apart.
  */
 object ReceiverProtocol {
     const val NAMESPACE = "urn:x-cast:com.connectsdk"
@@ -143,6 +146,7 @@ object ReceiverProtocol {
             put("accessToken", server.accessToken)
             put("userId", server.userId)
             server.receiverName?.takeIf { it.isNotEmpty() }?.let { put("receiverName", it) }
+            server.receiverId?.takeIf { it.isNotEmpty() }?.let { put("receiverId", it) }
             put("maxBitrate", server.maxBitrate?.takeIf { it > 0 } ?: UNCAPPED_BITRATE)
             put("options", sent)
         }

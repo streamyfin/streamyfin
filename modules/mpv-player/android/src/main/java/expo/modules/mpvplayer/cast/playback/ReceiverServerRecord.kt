@@ -15,7 +15,8 @@ class ReceiverServerRecord : Record {
     @Field val receiverName: String? = null
     @Field val maxBitrate: Double? = null
 
-    fun toServer() = ReceiverServer(serverAddress, accessToken, userId, receiverName, ReceiverProtocol.wholeFromJs(maxBitrate))
+    fun toServer() =
+        ReceiverServer(serverAddress, accessToken, userId, receiverName, maxBitrate = ReceiverProtocol.wholeFromJs(maxBitrate))
 }
 
 /** One item of a load (ReceiverPlayItem in Cast.types.ts): what the receiver reads, it fetches the rest. */

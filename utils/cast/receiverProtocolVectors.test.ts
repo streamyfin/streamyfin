@@ -9,6 +9,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { CastClient } from "@/modules/mpv-player/src/cast";
 import {
+  castDoubleDevice,
   createCastDoubleState,
   lastCastChannel,
   receiveOnChannel,
@@ -82,6 +83,16 @@ describe("play-now.json", () => {
   const { cases } = vectors("play-now.json");
   test.each(table(cases))("%s", async (_name, vector) => {
     const castSession = sessionFrom(vector.session);
+    // The sender reads receiverId off the Cast session's device at send time,
+    // so the vector's id goes there; a vector without one has no device.
+    const { receiverId } = vector.session;
+    setCastSession(
+      mockCast,
+      mockCast.session?.id ?? null,
+      receiverId === undefined
+        ? null
+        : { ...castDoubleDevice(), deviceId: receiverId },
+    );
     if (vector.expected.refused === "container") {
       await expect(
         playOnJellyfinReceiver(castSession, vector.request),

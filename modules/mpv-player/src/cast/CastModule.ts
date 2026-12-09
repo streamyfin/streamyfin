@@ -3,10 +3,12 @@ import type {
   CastDevice,
   CastMediaStatus,
   CastNativeEvents,
+  CastReceiverChannel,
   CastSessionInfo,
   CastStateValue,
   OutputPickerOptions,
   PlayServicesStateValue,
+  ReceiverChannelState,
   ReceiverPlayRequest,
   ReceiverServerRecord,
   RemoteLoadResult,
@@ -20,6 +22,13 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   isAvailable(): boolean;
   getCastState(): CastStateValue | null;
   getPlayServicesState(): PlayServicesStateValue | null;
+  /** Null on a TV. */
+  getReceiverChannel(): ReceiverChannelState | null;
+  /** Keeps the choice natively, null to follow the build's default again. iOS applies it at the next launch;
+   * Android at once, which ends a cast in progress when the receiver changes. */
+  setReceiverChannel(
+    channel: CastReceiverChannel | null,
+  ): Promise<ReceiverChannelState | null>;
   /** Absent from the tvOS stub, and called without isAvailable() first. */
   showPlayServicesErrorDialog?(state: PlayServicesStateValue): Promise<void>;
   getDevices(): CastDevice[];

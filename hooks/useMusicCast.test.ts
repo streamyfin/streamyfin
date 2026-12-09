@@ -2,7 +2,12 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
-import { type CastDoubleState, createCastDoubleState } from "@/test-utils/cast";
+import {
+  CAST_DOUBLE_DEVICE_ID,
+  type CastDoubleState,
+  createCastDoubleState,
+  emitCastEvent,
+} from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { appRouter } from "@/test-utils/stubModules";
 import { castToJellyfinReceiver } from "@/utils/cast/jellyfinReceiver";
@@ -206,4 +211,38 @@ describe("a cast that goes stale while the receiver answers", () => {
     expect(result).toBe(true);
     expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
   });
+});
+
+// The receiver takes the Cast device's id as its DeviceId: a queue sent
+// without it would put the TV on the server twice, once for video and once
+// for music.
+test("sends the queue with the Cast device's id", async () => {
+  mockCastToReceiver.mockImplementation(
+    jest.requireActual("@/utils/cast/jellyfinReceiver").castToJellyfinReceiver,
+  );
+  const view = await renderHook(() =>
+    useMusicCast({ api: makeApi(), userId: "user-1" }),
+  );
+
+  let cast: Promise<boolean> | undefined;
+  await act(async () => {
+    cast = view.result.current.castQueue({ queue: [track], startIndex: 0 });
+  });
+  const [playNow] = mockCast.sent.map((entry) => JSON.parse(entry.message));
+  // The receiver playing the track settles the load, so nothing is left waiting.
+  await act(async () => {
+    const status = {
+      playerState: "playing",
+      mediaInfo: { customData: { itemId: "track-1", playSessionId: "ps-1" } },
+    } as never;
+    mockCast.mediaStatus = status;
+    emitCastEvent(mockCast, "onMediaStatusChanged", { status });
+    await cast;
+  });
+
+  expect(playNow).toMatchObject({
+    command: "PlayNow",
+    receiverId: CAST_DOUBLE_DEVICE_ID,
+  });
+  expect(await cast).toBe(true);
 });

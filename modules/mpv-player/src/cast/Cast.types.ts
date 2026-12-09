@@ -4,6 +4,19 @@
  * library left; the values are the strings the native side emits.
  */
 
+// Type-only: nothing of the config plugin is bundled into the app.
+import type { CastReceiverChannel } from "@/plugins/withCast";
+
+export type { CastReceiverChannel };
+
+/** The receiver channel as the native copy holds it; a TV, which has no Cast, has none. */
+export interface ReceiverChannelState {
+  /** What the next launch uses; on Android, what the SDK uses now. */
+  channel: CastReceiverChannel;
+  /** The build's default, followed while nothing is chosen. */
+  defaultChannel: CastReceiverChannel;
+}
+
 export const CastState = {
   NO_DEVICES_AVAILABLE: "noDevicesAvailable",
   NOT_CONNECTED: "notConnected",
@@ -95,7 +108,7 @@ export interface CastMediaInfo {
   /** What the receiver put on its media: item id, play session, play method. */
   customData: Record<string, unknown> | null;
   metadata: CastMediaMetadata | null;
-  /** The ids of the media's text tracks; the Jellyfin receiver names each by its subtitle stream index. */
+  /** The ids of the media's text tracks; the receiver names each by its subtitle stream index. */
   textTrackIds?: number[];
 }
 

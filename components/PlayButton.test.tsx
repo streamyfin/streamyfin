@@ -300,7 +300,7 @@ test("the target's name stays on one line inside the button", async () => {
   );
 });
 
-/** The receiver's status for an item it loaded, as the Jellyfin receiver names it in its custom data. */
+/** The receiver's status for an item it loaded, as the receiver names it in its custom data. */
 const receiverPlays = (itemId: string, playerState = "playing") => ({
   playerState,
   mediaInfo: {

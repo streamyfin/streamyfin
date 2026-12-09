@@ -127,6 +127,13 @@ class RemoteTargetHub {
         if (discoveryOwners.remove(owner) && discoveryOwners.isEmpty()) port?.stopDiscovery()
     }
 
+    /** A scan keeps the route selector it started with: after a receiver change, one in progress starts again. */
+    fun restartDiscovery() {
+        if (discoveryOwners.isEmpty()) return
+        port?.stopDiscovery()
+        port?.startDiscovery()
+    }
+
     // Each port gets its own events: one replaced, or stopped late, is no longer heard.
     private fun eventsFor(port: TargetPort) = object : TargetPortEvents {
         override fun sessionEvent(event: String, device: TargetDevice?, error: String?) =

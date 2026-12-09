@@ -8,7 +8,7 @@ from bench.config import CAST_KINDS
 from bench.jellyfin import JellyfinHttpError
 from bench.sender import BusMessage, MediaSample, SenderTimeout
 from bench.sessions import SessionView
-from bench.tests.fakes import NO_WAIT_TIME, RECEIVER_APP_ID, FakeClient, FakeReceiver, FakeServer, FakeStatus, bench_run
+from bench.tests.fakes import NO_WAIT_TIME, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeReceiver, FakeServer, FakeStatus, bench_run
 from suites.cast import matrix
 from suites.cast.matrix import CastDriver, Row, evaluate, load_cases, run, to_markdown
 
@@ -547,6 +547,36 @@ class MatrixMainTests(unittest.TestCase):
         self.assertEqual(server.live, ["tok1"])
         self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["token"], "tok1")
         self.assertIn("SenderTimeout: timed out waiting for the receiver to stop", errors)
+
+    def test_the_matrix_drives_the_app_it_is_given(self):
+        server = FakeServer()
+        receiver = FakeReceiver(app_id=RECEIVER_APP_ID)
+        driver = FakeDriver()
+        # Not seen idle at the end: the run keeps the token it handed, and writes it.
+        driver.stop_obeyed = False
+        with bench_run(server, receiver) as result, mock.patch.object(matrix, "CastDriver", lambda *_args, **_kwargs: driver):
+            matrix.main(["--server", "beta13", "--target", "Living room", "--app-id", OTHER_APP_ID, "--cases", "V01"])
+            stored = json.loads((result.root / "receiver-tokens.local.json").read_text())
+            [report] = result.reports(".json")
+            steps = json.loads(report.read_text())["steps"]
+        self.assertEqual(receiver.app_id, OTHER_APP_ID)
+        self.assertEqual(next(step["data"] for step in steps if step["step"] == "receiver")["app_id"], OTHER_APP_ID)
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["appId"], OTHER_APP_ID)
+
+    def test_a_stop_report_wait_cut_short_keeps_the_token_under_the_app_given(self):
+        # Kept under the official app, the token belonged to an app the receiver did not run.
+        from bench import sender
+
+        driver = FakeDriver()
+        with (
+            bench_run(FakeServer(), FakeReceiver()) as result,
+            mock.patch.object(matrix, "CastDriver", lambda *_args, **_kwargs: driver),
+            mock.patch.object(sender, "wait_for_stop_report", side_effect=KeyboardInterrupt),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                matrix.main(["--server", "beta13", "--target", "Living room", "--app-id", OTHER_APP_ID, "--cases", "V01"])
+            stored = json.loads((result.root / "receiver-tokens.local.json").read_text())
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["appId"], OTHER_APP_ID)
 
     def test_a_matrix_run_revokes_the_orphans_an_earlier_run_left(self):
         # Only the sender swept the orphans: a token a matrix run orphaned stayed valid on the
