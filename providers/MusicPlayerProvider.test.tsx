@@ -1549,7 +1549,6 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(nativeIds()).toEqual([]);
     // Picked in Now Playing, the player that drives the receiver already: it does not open again.
     expect(appRouter.push).toHaveBeenCalledTimes(1);
-    expect(mockCast.dialogs).toEqual([]);
   });
 
   // As on Spotify: the queue comes back to the phone, paused where the TV was.
@@ -2529,18 +2528,18 @@ describe("MusicPlayerProvider and a Cast session", () => {
   );
 
   // Play on the music player after the receiver stopped sends the queue again: the user drives the receiver from
-  // that player already, as for a pick in the queue, so its expanded controls stay closed.
-  test("play after the receiver stopped opens no expanded controls", async () => {
+  // that player already, as for a pick in the queue, so it does not open again.
+  test("play after the receiver stopped opens no music player", async () => {
     await castAlbum();
     await receiverStatus("t1", "playing", 40);
     await receiverIdle("t1", "cancelled");
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.togglePlayPause());
     await receiverStatus("t1", "buffering", 40, "ps-2");
 
     expect(playNows()).toHaveLength(2);
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
   });
 
   // The receiver sends a status again on a change of volume, say: the place
@@ -2611,7 +2610,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await receiverStatus("t1", "playing", 40);
     await receiverIdle("t1", "cancelled");
     castNative().seek.mockClear();
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.previous());
 
@@ -2619,7 +2618,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()[1].options.startIndex).toBe(1);
     expect(startSeconds(1)).toBe(0);
     expect(castNative().seek).not.toHaveBeenCalled();
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
     await receiverStatus("t1", "playing", 0, "ps-2");
   });
 
@@ -2630,7 +2629,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await receiverStatus("t1", "playing", 2);
     await receiverIdle("t1", "cancelled");
     castNative().seek.mockClear();
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.previous());
 
@@ -2638,7 +2637,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()[1].options.startIndex).toBe(0);
     expect(startSeconds(1)).toBe(0);
     expect(castNative().seek).not.toHaveBeenCalled();
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
     await receiverStatus("t0", "playing", 0, "ps-2");
   });
 
@@ -2670,14 +2669,14 @@ describe("MusicPlayerProvider and a Cast session", () => {
   test("previous on the stopped first track with repeat all wraps to the last track", async () => {
     storage.set("music_player_repeat_mode", "all");
     await stoppedOnFirstTrack();
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.previous());
 
     expect(playNows()).toHaveLength(2);
     expect(playNows()[1].options.startIndex).toBe(4);
     expect(startSeconds(1)).toBe(0);
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
     await receiverStatus("t4", "playing", 0, "ps-2");
   });
 
@@ -2703,7 +2702,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     "a receiver that fails to start a track at a position gets it again from its top, once, the status %s",
     async (_, withMedia) => {
       await castFromPosition();
-      const dialogs = mockCast.dialogs.length;
+      const opened = appRouter.push.mock.calls.length;
 
       await receiverIdle("t2", "error", {
         playSessionId: "ps-cast",
@@ -2716,7 +2715,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
       await receiverStatus("t2", "playing", 0, "ps-retry");
       expect(player.isPlaying).toBe(true);
       // Sent again with no press: nothing opens over what the user looks at.
-      expect(mockCast.dialogs).toHaveLength(dialogs);
+      expect(appRouter.push).toHaveBeenCalledTimes(opened);
 
       // The track fails from its top too: no more tries on its own.
       await receiverIdle("t2", "error", {
