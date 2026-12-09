@@ -128,7 +128,7 @@ The beta is for Member tier supporters (or higher) on [Patreon](https://www.patr
 <br>
 
 **Why can't I see my libraries?**
-Update your Jellyfin server to 10.10 or later, because Streamyfin refuses to connect to an older server. If a library is still missing, open Settings > Appearance > Hide libraries in Streamyfin and check that it isn't hidden.
+Update your Jellyfin server to 10.10 or later, because Streamyfin refuses to connect to an older server. If a library is still missing on a phone or tablet, open Settings > Appearance > Hide libraries in Streamyfin and check that it isn't hidden. The TV apps have no Hide libraries setting.
 
 **Where is the roadmap?**
 The [roadmap](https://github.com/orgs/streamyfin/projects/3/views/1) lists what is being built next. Ideas and feature requests are welcome on [GitHub Issues](https://github.com/streamyfin/streamyfin/issues) or [Discord](https://discord.gg/BuGG9ZNhaE).
