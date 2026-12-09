@@ -77,6 +77,29 @@ describe("evaluateRemoteAutoSubtitle", () => {
     ).toEqual({ kind: "revert" });
   });
 
+  // Once the TV showed the track, an off it reports is the user turning it off: hands off for the item, as the local
+  // players are, so a mute after the sound came back applies nothing.
+  test("subtitles the user turned off once the TV showed them stay off for the item", () => {
+    const steps: [boolean, number][] = [
+      [true, 3], // the TV shows the track applied
+      [true, -1], // the user turns subtitles off
+      [false, -1], // the sound comes back
+      [true, -1], // and goes again
+    ];
+    let current = mutedOn("a").next;
+    const actions = steps.map(([muted, subtitleIndex]) => {
+      const { next, action } = evaluateRemoteAutoSubtitle(current, {
+        muted,
+        play: play("a", subtitleIndex),
+        settings,
+      });
+      current = next;
+      return action.kind;
+    });
+    expect(actions).toEqual(["none", "none", "none", "none"]);
+    expect(current.state.released).toBe(true);
+  });
+
   test("the setting off keeps the mute it saw, so turning it on later is no mute", () => {
     const { next, action } = evaluateRemoteAutoSubtitle(
       INITIAL_REMOTE_AUTO_SUBTITLE,
