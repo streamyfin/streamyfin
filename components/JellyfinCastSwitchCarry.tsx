@@ -22,7 +22,6 @@ import {
   isLatestPlayChoice,
   waitForTarget,
 } from "@/utils/cast/playTarget";
-import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import {
   currentSwitchBack,
   markSwitchCarried,
@@ -31,6 +30,7 @@ import {
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { writeErrorLog } from "@/utils/log";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { msToTicks } from "@/utils/time";
 
 interface PlayingVideo {
@@ -45,7 +45,8 @@ interface PlayingVideo {
  * Mounted once for the whole app, next to the stop reporter. "Change" in the output sheet ends the session on the TV
  * left before the next one starts (cast-switch-ends-the-old-session): a video that TV was playing goes on on the next,
  * from where it was, as the music player carries its queue. A paused one stays, a Play chosen meanwhile wins, and an
- * end with no Cast TV asked for carries nothing to a later connection. Renders nothing.
+ * end with no Cast TV asked for carries nothing to a later connection. The video goes through the remote player, which
+ * takes it in place when it is up and opens on it otherwise. Renders nothing.
  */
 export function JellyfinCastSwitchCarry() {
   // Read from the store when used: the app rebuilds its api for the same account when the server address changes
@@ -282,8 +283,8 @@ export function JellyfinCastSwitchCarry() {
           if (markOnArrival && !unmarkArrival)
             markSwitchCarried(video.request.itemId, choice);
         }
-        // Alerts are for a press: a carry that does not start leaves the next TV as it was.
-        const result = await sendToReceiver(
+        // Alerts are for a press: a load the next TV does not start is said on the remote player, with Play here.
+        const result = await playOnRemote(
           { api, userId, store, t: tRef.current },
           {
             item,
@@ -295,7 +296,7 @@ export function JellyfinCastSwitchCarry() {
           settled.target,
           isStale,
         );
-        // The send logs a load the TV refused, not a session gone before it.
+        // Only a remote player that could not open is the caller's to tell: logged, as a carry has no alert.
         if (result.status === "failed") {
           writeErrorLog(
             "Cast: the video a switch carries was not sent",
