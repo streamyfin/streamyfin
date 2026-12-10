@@ -1378,6 +1378,10 @@ describe("audio tracks only mpv found", () => {
     await act(async () => mockNative.emit("onTracksReady", {}));
     await settle();
 
+    // The server is asked for the track the command named.
+    expect(
+      mockNegotiation.params[mockNegotiation.params.length - 1].req.audioIndex,
+    ).toBe(1);
     expect(mockNative.loaded).toHaveLength(1);
     expect(mockNative.audioSwitches).toEqual([2, 1]);
   });
