@@ -40,6 +40,7 @@ import {
   getJellyfinHeadersForUrl,
   hasHeaders,
 } from "@/utils/customHeaders";
+import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -185,19 +186,6 @@ export const buildNativePlayerStrings = (
   stopPlayingTitle: t("player.stopPlayingTitle", { title: "%TITLE%" }),
   stopPlayingConfirm: t("player.stopPlayingConfirm"),
 });
-
-/**
- * The route/player validates the resume position as a whole non-negative
- * integer (deep-linkable params), falling back to the item's stored resume
- * position — mirror of direct-player.tsx startTicks.
- */
-const resolveStartTicks = (
-  raw: number | undefined,
-  item: BaseItemDto,
-): number => {
-  if (raw !== undefined && Number.isInteger(raw) && raw >= 0) return raw;
-  return item.UserData?.PlaybackPositionTicks ?? 0;
-};
 
 const mapOrientationLock = (
   lock: OrientationLockType | undefined,
@@ -491,7 +479,11 @@ export async function buildNativePlayerConfig(params: {
   }
   if (!item?.Id) return null;
 
-  const startTicks = resolveStartTicks(req.playbackPositionTicks, item);
+  const startTicks = resolveStartTicks(
+    req.playbackPositionTicks,
+    item.UserData?.PlaybackPositionTicks,
+    item,
+  );
   // Callers that already resolved tracks (the item pages) pass them in; the
   // ones that can't — top shelf, WebSocket Play commands, any bare
   // playMedia({ itemId }) — would otherwise fall through to the server's

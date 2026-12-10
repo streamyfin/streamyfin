@@ -172,6 +172,8 @@ final class MPVLayerRenderer {
     private var activeLoadTlsRetryAttempted = false
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
     private var skippedReplacedFileUpdates = 0
+    /// Queue-confined: whether the file the latest load() asked for is a live stream.
+    private var currentIsLive = false
     /// `Deinterlace on/off` lines already written for this file, read and written on `queue`.
     private var deinterlaceLog = DeinterlaceLog()
 
@@ -720,6 +722,7 @@ final class MPVLayerRenderer {
         cacheSeconds: Int? = nil,
         demuxerMaxBytes: Int? = nil,
         demuxerMaxBackBytes: Int? = nil,
+        isLive: Bool = false,
         loadGeneration: UInt
     ) {
         requestedLoadGeneration = loadGeneration
@@ -740,6 +743,7 @@ final class MPVLayerRenderer {
             self.initialSubtitleSelectionGeneration = self.subtitleSelectionGeneration
             self.pendingInitialSubtitlesGeneration = nil
             self.initialAudioId = initialAudioId
+            self.currentIsLive = isLive
             self.isLoading = true
             self.isReadyToSeek = false
             // Fresh file, fresh recovery budget (see performDecoderReset)
@@ -777,12 +781,8 @@ final class MPVLayerRenderer {
                 self.setProperty(name: "demuxer-max-back-bytes", value: "\(maxBackBytes)MiB")
             }
 
-            // Set start position
-            if let startPos = startPosition, startPos > 0 {
-                self.setProperty(name: "start", value: String(format: "%.2f", startPos))
-            } else {
-                self.setProperty(name: "start", value: "0")
-            }
+            self.setProperty(
+                name: "start", value: mpvStartOption(startPosition: startPosition, isLive: isLive))
             // Until the first time-pos arrives the file is where it was told
             // to start. The duration event emits this cache as the position,
             // and left at 0 (or at the previous file's position) it told the
@@ -1266,6 +1266,10 @@ final class MPVLayerRenderer {
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_DOUBLE, value: &value)
             if status >= 0 {
                 cachedDuration = value
+                // A live stream's duration is how far mpv has read, and it moves
+                // many times a second: posting each one sent JS a full tick for
+                // nothing. Its position still ticks with time-pos.
+                guard !currentIsLive else { break }
                 let generation = activeLoadGeneration
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }

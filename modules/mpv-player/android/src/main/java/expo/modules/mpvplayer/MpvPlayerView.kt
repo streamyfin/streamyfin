@@ -81,8 +81,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     private var rendererVoDriver: String? = null
     private var pipController: PiPController? = null
 
-    private var currentUrl: String? = null
-    private var currentLoop: Boolean = false
+    private val currentUrl: String? get() = loadedConfig?.url
     private var cachedPosition: Double = 0.0
     private var cachedDuration: Double = 0.0
     private var intendedPlayState: Boolean = false
@@ -304,7 +303,6 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         Log.i(TAG, "Giving mpv to the player")
         renderer?.stop()
         rendererStarted = false
-        currentUrl = null
         loadedConfig = null
         // Gone with its screen: nothing to take back.
         if (clip == null || !isAttachedToWindow) return
@@ -384,8 +382,10 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     fun loadVideo(config: VideoLoadConfig) {
-        // Skip reload if same URL and loop flag are already playing
-        if (currentUrl == config.url && currentLoop == config.loop) {
+        val loaded = loadedConfig
+        if (loaded != null && loaded.url == config.url &&
+            loaded.loop == config.loop && loaded.isLive == config.isLive
+        ) {
             return
         }
 
@@ -396,8 +396,6 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     private fun loadVideoInternal(config: VideoLoadConfig) {
-        currentUrl = config.url
-        currentLoop = config.loop
         loadedConfig = config
         playbackFailed = false
         ensureMediaPlayback()
@@ -527,7 +525,6 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         rendererStarted = false
         pendingConfig = null
         loadedConfig = null
-        currentUrl = null
         activeSurface = null
         // After rendererStarted: the renderer keeps its last pause state, so
         // the session would otherwise go on saying "playing" and hold the
@@ -899,7 +896,6 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         surfaceReady = false
         pendingConfig = null
         loadedConfig = null
-        currentUrl = null
         rendererStarted = false
     }
 
