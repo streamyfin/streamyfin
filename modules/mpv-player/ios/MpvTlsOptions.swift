@@ -13,6 +13,10 @@ enum MpvTlsOptions {
         let fromCache: Bool
     }
 
+    enum PrepareLoadOutcome: Equatable {
+        case proceed, stopped, refused
+    }
+
     /// Sets the check and the CA file before a load. A nil file clears the one of
     /// the previous load, so it never vouches for another server.
     static func apply(
@@ -20,21 +24,21 @@ enum MpvTlsOptions {
         verify: Bool = true,
         _ setOption: (String, String) -> Int32,
         warn: (String) -> Void
-    ) {
+    ) -> Bool {
+        var accepted = true
         for (name, value) in [("tls-verify", verify ? "yes" : "no"), ("tls-ca-file", caFile ?? "")] {
             let result = setOption(name, value)
             if result < 0 {
+                accepted = false
                 warn("mpv refused \(name)=\(value) (error \(result)), https streams may not open")
             }
         }
+        return accepted
     }
 
-    /// Sets the options for a load of `url`; false when the load must not go on.
-    ///
     /// `caFile` can block for a TLS handshake, up to its timeout, and the player can be
-    /// stopped meanwhile: `isCurrent` is asked after it, and a stopped player gets no
-    /// option and no load. A stream that starts in clear http is not checked: anyone
-    /// who can answer that request can already serve any stream, and a server saved as
+    /// stopped or receive a newer load meanwhile, so `isCurrent` is checked after it.
+    /// Anyone who can answer a clear HTTP request can already serve any stream, and a server saved as
     /// http behind a proxy redirecting to https would otherwise fail with no CA file.
     static func prepareLoad(
         of url: URL,
@@ -42,29 +46,34 @@ enum MpvTlsOptions {
         isCurrent: () -> Bool,
         _ setOption: (String, String) -> Int32,
         warn: (String) -> Void
-    ) -> Bool {
-        prepareLoad(of: url, extraURLs: [], caFile: { primary, _ in caFile(primary) },
-                    isCurrent: isCurrent, setOption, warn: warn)
+    ) -> PrepareLoadOutcome {
+        let file = caFile(url)
+        guard isCurrent() else { return .stopped }
+        if serverKey(for: url) != nil && file == nil {
+            _ = apply(caFile: nil, verify: true, setOption, warn: warn)
+            return .refused
+        }
+        let ok = apply(caFile: file, verify: url.scheme?.lowercased() != "http", setOption, warn: warn)
+        return ok ? .proceed : .refused
     }
 
-    static func prepareLoad(
-        of url: URL,
-        extraURLs: [URL],
-        caFile: (URL, [URL]) -> String?,
-        isCurrent: () -> Bool,
-        _ setOption: (String, String) -> Int32,
-        warn: (String) -> Void
-    ) -> Bool {
-        let file = caFile(url, extraURLs)
-        guard isCurrent() else { return false }
-        apply(caFile: file, verify: url.scheme?.lowercased() != "http", setOption, warn: warn)
-        return true
+    static func sameOrigin(_ a: URL, _ b: URL) -> Bool {
+        guard let scheme = a.scheme?.lowercased(), scheme == b.scheme?.lowercased(),
+              let host = a.host?.lowercased(), !host.isEmpty, host == b.host?.lowercased()
+        else { return false }
+        let defaultPort: Int
+        switch scheme {
+        case "https": defaultPort = 443
+        case "http": defaultPort = 80
+        default: return false
+        }
+        return (a.port ?? defaultPort) == (b.port ?? defaultPort)
     }
 
     /// `host:port` of the server whose certificate mpv checks for `url`; nil when
     /// `url` is not https.
     static func serverKey(for url: URL) -> String? {
-        guard url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty else { return nil }
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(), !host.isEmpty else { return nil }
         return "\(host):\(url.port ?? 443)"
     }
 
@@ -75,29 +84,12 @@ enum MpvTlsOptions {
         chain.count > 1 ? Array(chain.dropFirst()) : chain
     }
 
-    static func uniqueAnchors(from groups: [[Data]]) -> [Data] {
-        var seen = Set<Data>()
-        return groups.joined().filter { seen.insert($0).inserted }
-    }
-
-    static func combinedCacheKey(for keys: [String]) -> String {
-        Set(keys).sorted().joined(separator: "+")
-    }
-
-    static func isTlsVerificationError(component: String, text: String) -> Bool {
-        component.lowercased() == "ffmpeg"
-            && text.localizedCaseInsensitiveContains("certificate")
-            && (text.localizedCaseInsensitiveContains("failed verification")
-                || text.localizedCaseInsensitiveContains("verify failed"))
-    }
-
     static func shouldRetryAfterTlsFailure(
         url: URL,
         usedCachedCaFile: Bool,
-        sawTlsVerificationFailure: Bool,
         alreadyRetried: Bool
     ) -> Bool {
-        serverKey(for: url) != nil && usedCachedCaFile && sawTlsVerificationFailure && !alreadyRetried
+        serverKey(for: url) != nil && usedCachedCaFile && !alreadyRetried
     }
 
     /// DER certificates as PEM, the format of mpv's tls-ca-file.

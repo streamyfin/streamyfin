@@ -70,11 +70,17 @@ final class MPVLayerRenderer {
     }()
     
     private var pendingExternalSubtitles: [String] = []
+    private let subtitleDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mpv-subtitles-\(UUID().uuidString)", isDirectory: true)
+    private var subtitleSession: URLSession?
+    private var subtitleLocalToOriginalURL: [String: String] = [:]
+    private var activeVideoHeaders: [String: String]?
     private var initialSubtitleId: Int?
     private var initialAudioId: Int?
     
     private var _isRunning = false
     private var _isStopping = false
+    private var _requestedLoadGeneration: UInt = 0
     private var _isMuted = false
     private var routeChangeObserver: NSObjectProtocol?
 
@@ -97,6 +103,20 @@ final class MPVLayerRenderer {
                 return
             }
             stateQueue.sync(flags: .barrier) { _isStopping = newValue }
+        }
+    }
+
+    private var requestedLoadGeneration: UInt {
+        get {
+            if isOnStateQueue { return _requestedLoadGeneration }
+            return stateQueue.sync { _requestedLoadGeneration }
+        }
+        set {
+            if isOnStateQueue {
+                _requestedLoadGeneration = newValue
+                return
+            }
+            stateQueue.sync(flags: .barrier) { _requestedLoadGeneration = newValue }
         }
     }
 
@@ -144,10 +164,8 @@ final class MPVLayerRenderer {
     private var latestLoadGeneration: UInt = 0
     private var activeLoadGeneration: UInt = 0
     private var activeTlsVideoURL: URL?
-    private var activeTlsExtraURLs: [URL] = []
     private var activeLoadUsedCachedCaFile = false
     private var activeLoadTlsRetryAttempted = false
-    private var sawTlsVerificationFailure = false
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
     private var skippedReplacedFileUpdates = 0
     /// `Deinterlace on/off` lines already written for this file, read and written on `queue`.
@@ -297,6 +315,7 @@ final class MPVLayerRenderer {
     
     deinit {
         stop()
+        subtitleSession?.invalidateAndCancel()
     }
     
     func start() throws {
@@ -329,7 +348,7 @@ final class MPVLayerRenderer {
 
         // https certificates are checked from the start; each load then names
         // the CAs iOS trusts for its server.
-        MpvTlsOptions.apply(caFile: nil, { mpv_set_option_string(handle, $0, $1) }) { Logger.shared.log($0, type: "Warn") }
+        _ = MpvTlsOptions.apply(caFile: nil, { mpv_set_option_string(handle, $0, $1) }) { Logger.shared.log($0, type: "Warn") }
 
         // Pass the AVSampleBufferDisplayLayer to mpv via --wid
         // The vo_avfoundation driver expects this. It does not retain the
@@ -590,6 +609,7 @@ final class MPVLayerRenderer {
         if !isRunning, mpv == nil { return }
         isRunning = false
         isStopping = true
+        requestedLoadGeneration = 0
 
         // Stop observing display layer status
         statusObservation?.invalidate()
@@ -600,16 +620,21 @@ final class MPVLayerRenderer {
             self.routeChangeObserver = nil
         }
 
-        queue.async { [weak self] in
-            self?.pendingLoads.removeAll()
-            self?.latestLoadGeneration = 0
-            self?.activeLoadGeneration = 0
-            self?.activeTlsVideoURL = nil
-            self?.activeTlsExtraURLs.removeAll()
-            self?.activeLoadUsedCachedCaFile = false
-            self?.activeLoadTlsRetryAttempted = false
-            self?.sawTlsVerificationFailure = false
-            self?.skippedReplacedFileUpdates = 0
+        queue.async { [weak self, subtitleDirectory] in
+            guard let self else {
+                try? FileManager.default.removeItem(at: subtitleDirectory)
+                return
+            }
+            self.resetSubtitleDownloads()
+            self.pendingExternalSubtitles.removeAll()
+            self.pendingLoads.removeAll()
+            self.latestLoadGeneration = 0
+            self.activeLoadGeneration = 0
+            self.activeTlsVideoURL = nil
+            self.activeVideoHeaders = nil
+            self.activeLoadUsedCachedCaFile = false
+            self.activeLoadTlsRetryAttempted = false
+            self.skippedReplacedFileUpdates = 0
         }
 
         // Clear wakeup callback first to stop event processing
@@ -689,16 +714,18 @@ final class MPVLayerRenderer {
         demuxerMaxBackBytes: Int? = nil,
         loadGeneration: UInt
     ) {
+        requestedLoadGeneration = loadGeneration
         queue.async { [weak self] in
-            guard let self else { return }
+            guard let self, self.requestedLoadGeneration == loadGeneration, !self.isStopping else { return }
             // Assigned on the queue, not the caller's thread: these values are
             // read by event handlers and reloads that also run on this queue.
+            self.resetSubtitleDownloads()
             self.pendingExternalSubtitles = externalSubtitles ?? []
+            self.latestLoadGeneration = loadGeneration
             self.activeTlsVideoURL = url
-            self.activeTlsExtraURLs = (externalSubtitles ?? []).compactMap(URL.init(string:))
+            self.activeVideoHeaders = headers
             self.activeLoadUsedCachedCaFile = false
             self.activeLoadTlsRetryAttempted = false
-            self.sawTlsVerificationFailure = false
             self.initialSubtitleId = initialSubtitleId
             self.initialAudioId = initialAudioId
             self.isLoading = true
@@ -706,7 +733,7 @@ final class MPVLayerRenderer {
             // Fresh file, fresh recovery budget (see performDecoderReset)
             self.decoderResetCount = 0
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+                guard let self, self.requestedLoadGeneration == loadGeneration else { return }
                 self.delegate?.renderer(self, didChangeLoading: true)
             }
 
@@ -714,7 +741,7 @@ final class MPVLayerRenderer {
             // not open its audio output before that has finished.
             PlayerAudioSession.shared.waitForPendingChanges()
 
-            guard let handle = self.mpv else { return }
+            guard let handle = self.mpv, !self.isStopping, self.requestedLoadGeneration == loadGeneration else { return }
 
             self.apply(commands: preset.commands, on: handle)
             // Stop previous playback before loading new file
@@ -764,25 +791,28 @@ final class MPVLayerRenderer {
             } else {
                 self.disableSubtitles()
             }
-            // A player stopped during the TLS probes must not get the load.
-            let goesOn = MpvTlsOptions.prepareLoad(
+            let outcome = MpvTlsOptions.prepareLoad(
                 of: url,
-                extraURLs: self.activeTlsExtraURLs,
-                caFile: { primary, extras in
-                    let resolution = MpvTrustAnchors.shared.caFile(for: primary, extraURLs: extras)
+                caFile: { primary in
+                    let resolution = MpvTrustAnchors.shared.caFile(for: primary)
                     self.activeLoadUsedCachedCaFile = resolution.fromCache
                     return resolution.path
                 },
-                isCurrent: { self.mpv == handle && !self.isStopping },
+                isCurrent: { self.mpv == handle && !self.isStopping && self.requestedLoadGeneration == loadGeneration },
                 { mpv_set_property_string(handle, $0, $1) }
             ) { Logger.shared.log($0, type: "Warn") }
-            guard goesOn else {
-                Logger.shared.log("Player stopped while the stream's server was checked: load dropped", type: "Info")
+            switch outcome {
+            case .stopped:
+                Logger.shared.log("Player stopped or load superseded while the stream's server was checked: load dropped", type: "Info")
                 return
+            case .refused:
+                self.notifyLoadFailure(generation: loadGeneration)
+                return
+            case .proceed:
+                break
             }
             let target = url.isFileURL ? url.path : url.absoluteString
             self.pendingLoads.append((loadGeneration, nil))
-            self.latestLoadGeneration = loadGeneration
             // Async like the stop above, so mpv runs the two in order. The
             // reply, tagged with the generation, names the new playlist entry.
             let status = self.command(handle, ["loadfile", target, "replace"], replyUserdata: UInt64(loadGeneration))
@@ -791,6 +821,7 @@ final class MPVLayerRenderer {
                 // positions stay held back, as they belong to another item.
                 self.pendingLoads.removeAll { $0.generation == loadGeneration }
                 Logger.shared.log("loadfile was refused (\(status)), positions stay held back", type: "Error")
+                self.notifyLoadFailure(generation: loadGeneration)
             }
         }
     }
@@ -974,6 +1005,15 @@ final class MPVLayerRenderer {
         }
     }
     
+    private func notifyLoadFailure(generation: UInt) {
+        isLoading = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.requestedLoadGeneration == generation else { return }
+            self.delegate?.renderer(self, didChangeLoading: false)
+            self.delegate?.renderer(self, didFailToLoad: MpvLoadFailure.message, loadGeneration: generation)
+        }
+    }
+
     private func handleEvent(_ event: mpv_event) {
         switch event.event_id {
         case MPV_EVENT_COMMAND_REPLY:
@@ -983,7 +1023,12 @@ final class MPVLayerRenderer {
             else { break }
             if event.error < 0 {
                 // mpv refused the file: nothing will start for this load.
+                let generation = pendingLoads[index].generation
                 pendingLoads.remove(at: index)
+                if pendingLoads.isEmpty && generation == latestLoadGeneration && !isStopping {
+                    Logger.shared.log("mpv rejected loadfile (\(event.error))", type: "Error")
+                    notifyLoadFailure(generation: generation)
+                }
             } else if let reply = event.data?.assumingMemoryBound(to: mpv_event_command.self).pointee {
                 pendingLoads[index].entryId = Self.playlistEntryId(in: reply.result)
             }
@@ -1013,23 +1058,9 @@ final class MPVLayerRenderer {
             }
 
         case MPV_EVENT_FILE_LOADED:
+            guard !isLoadPending, requestedLoadGeneration == activeLoadGeneration, let handle = mpv else { break }
             applySubtitleLayout()
-            // Add external subtitles now that the file is loaded
-            if !pendingExternalSubtitles.isEmpty, let handle = mpv {
-                for (index, subUrl) in pendingExternalSubtitles.enumerated() {
-                    print("🔧 Adding external subtitle [\(index)]: \(subUrl)")
-                    // Use commandSync to ensure subs are added in exact order (not async)
-                    // "auto" flag = add without auto-selecting
-                    commandSync(handle, ["sub-add", subUrl, "auto"])
-                }
-                pendingExternalSubtitles = []
-            }
-            // Apply the initial audio/subtitle selection now that the file's
-            // tracks are enumerated. Setting sid/aid before `loadfile` does not
-            // reliably stick for embedded tracks (the selection is silently
-            // dropped), so we (re)apply here for embedded and external alike.
-            // This is what makes a carried-over subtitle show up on the next
-            // episode without a manual re-selection.
+            // Setting sid/aid before loadfile does not reliably stick for embedded tracks.
             if let audioId = initialAudioId, audioId > 0 {
                 setAudioTrack(audioId)
             }
@@ -1038,14 +1069,21 @@ final class MPVLayerRenderer {
             } else {
                 disableSubtitles()
             }
-            // The disable above can race a JS-side identity selection that
-            // landed before FILE_LOADED (JS no longer passes an initial sid).
-            // Re-emit tracksReady so the idempotent JS re-apply always runs
-            // after it — for embedded-only files this is the only
-            // post-FILE_LOADED fire.
-            DispatchQueue.main.async { [weak self] in
+            let subtitleURLs = pendingExternalSubtitles
+            pendingExternalSubtitles.removeAll()
+            let generation = activeLoadGeneration
+            addSubtitleFiles(subtitleURLs[...], flag: "auto", on: handle) { [weak self] in
                 guard let self else { return }
-                self.delegate?.renderer(self, didBecomeTracksReady: true)
+                // An initial external track may have been unavailable until its file arrived.
+                if let subId = self.initialSubtitleId, subId > 0,
+                   self.getStringProperty(handle: handle, name: "sid") == "no" {
+                    self.setSubtitleTrack(subId)
+                }
+                // JS reapplies its identity selection after the disable and after sidecars arrive.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.requestedLoadGeneration == generation else { return }
+                    self.delegate?.renderer(self, didBecomeTracksReady: true)
+                }
             }
             if !isReadyToSeek {
                 isReadyToSeek = true
@@ -1111,22 +1149,20 @@ final class MPVLayerRenderer {
                 activeGeneration: activeLoadGeneration,
                 latestGeneration: latestLoadGeneration
             ) {
+                guard requestedLoadGeneration == activeLoadGeneration else { break }
                 if let handle = mpv, let currentURL = activeTlsVideoURL,
                    MpvTlsOptions.shouldRetryAfterTlsFailure(
                        url: currentURL,
                        usedCachedCaFile: activeLoadUsedCachedCaFile,
-                       sawTlsVerificationFailure: sawTlsVerificationFailure,
                        alreadyRetried: activeLoadTlsRetryAttempted
                    ) {
                     activeLoadTlsRetryAttempted = true
-                    sawTlsVerificationFailure = false
-                    MpvTrustAnchors.shared.invalidate(for: [currentURL] + activeTlsExtraURLs)
-                    let resolution = MpvTrustAnchors.shared.caFile(for: currentURL, extraURLs: activeTlsExtraURLs)
-                    guard mpv == handle && !isStopping && latestLoadGeneration == activeLoadGeneration else { break }
-                    if let refreshedPath = resolution.path {
-                        MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) }) {
-                            Logger.shared.log($0, type: "Warn")
-                        }
+                    let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL)
+                    guard mpv == handle && !isStopping && requestedLoadGeneration == activeLoadGeneration
+                            && latestLoadGeneration == activeLoadGeneration else { break }
+                    if let refreshedPath = refreshed,
+                       MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
+                                           warn: { Logger.shared.log($0, type: "Warn") }) {
                         Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
                         let generation = activeLoadGeneration
                         pendingLoads.append((generation, nil))
@@ -1141,13 +1177,7 @@ final class MPVLayerRenderer {
                     "mpv dropped the file it was loading: \(String(cString: mpv_error_string(endFile.error)))",
                     type: "Error"
                 )
-                let generation = activeLoadGeneration
-                isLoading = false
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.delegate?.renderer(self, didChangeLoading: false)
-                    self.delegate?.renderer(self, didFailToLoad: MpvLoadFailure.message, loadGeneration: generation)
-                }
+                notifyLoadFailure(generation: activeLoadGeneration)
             }
 
         case MPV_EVENT_PROPERTY_CHANGE:
@@ -1170,9 +1200,6 @@ final class MPVLayerRenderer {
                 // dropped exactly the lines that mattered.
                 let level = logMessagePointer.pointee.log_level.rawValue
                 if level <= MPV_LOG_LEVEL_ERROR.rawValue {
-                    if MpvTlsOptions.isTlsVerificationError(component: component, text: text) {
-                        sawTlsVerificationFailure = true
-                    }
                     Logger.shared.log("mpv[\(component)] \(text)", type: "Error")
                 } else if level <= MPV_LOG_LEVEL_WARN.rawValue {
                     Logger.shared.log("mpv[\(component)] \(text)", type: "Warn")
@@ -1593,7 +1620,7 @@ final class MPVLayerRenderer {
             track["external"] = external != 0
 
             if let extFilename = getStringProperty(handle: handle, name: "track-list/\(i)/external-filename") {
-                track["externalFilename"] = extFilename
+                track["externalFilename"] = subtitleLocalToOriginalURL[extFilename] ?? extFilename
             }
 
             var ffIndex: Int64 = 0
@@ -1663,26 +1690,95 @@ final class MPVLayerRenderer {
         let flag = select ? "select" : "cached"
         onQueue { [weak self] in
             guard let self, let handle = self.mpv else { return }
-            if let subURL = URL(string: url), let subKey = MpvTlsOptions.serverKey(for: subURL),
-               self.activeTlsVideoURL?.scheme?.lowercased() != "http",
-               self.activeTlsVideoURL.flatMap(MpvTlsOptions.serverKey(for:)) != subKey,
-               !self.activeTlsExtraURLs.contains(where: { MpvTlsOptions.serverKey(for: $0) == subKey }) {
-                self.activeTlsExtraURLs.append(subURL)
-                let resolution = MpvTrustAnchors.shared.caFile(
-                    for: self.activeTlsVideoURL ?? subURL,
-                    extraURLs: self.activeTlsVideoURL == nil ? [] : self.activeTlsExtraURLs
-                )
-                guard self.mpv == handle && !self.isStopping else { return }
-                if let caPath = resolution.path {
-                    MpvTlsOptions.apply(caFile: caPath, verify: true, { mpv_set_property_string(handle, $0, $1) }) {
-                        Logger.shared.log($0, type: "Warn")
-                    }
+            self.addSubtitleFiles([url][...], flag: flag, on: handle) { [weak self] in
+                if select { self?.applySubtitleLayout() }
+            }
+        }
+    }
+
+    private func resetSubtitleDownloads() {
+        subtitleSession?.invalidateAndCancel()
+        subtitleSession = nil
+        subtitleLocalToOriginalURL.removeAll()
+        try? FileManager.default.removeItem(at: subtitleDirectory)
+    }
+
+    private func subtitleDownloadSession() -> URLSession {
+        if let subtitleSession { return subtitleSession }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        // Download completions must move the temporary file before returning.
+        // Running them on the renderer queue serializes that move with cleanup.
+        let delegateQueue = OperationQueue()
+        delegateQueue.maxConcurrentOperationCount = 1
+        delegateQueue.underlyingQueue = queue
+        let delegate = SubtitleRedirectDelegate(videoURL: activeTlsVideoURL, headerNames: Array((activeVideoHeaders ?? [:]).keys))
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: delegateQueue)
+        subtitleSession = session
+        return session
+    }
+
+    private func addSubtitleFiles(
+        _ urls: ArraySlice<String>, flag: String, on handle: OpaquePointer, completion: @escaping () -> Void
+    ) {
+        let generation = latestLoadGeneration
+        guard !isStopping, requestedLoadGeneration == generation else { return }
+        var remaining = urls
+        while let originalURL = remaining.popFirst() {
+            let parsedURL = URL(string: originalURL)
+            if parsedURL?.isFileURL == true || (parsedURL?.scheme == nil && !originalURL.contains("://")) {
+                commandSync(handle, ["sub-add", originalURL, flag])
+                continue
+            }
+            guard let subURL = parsedURL, let scheme = subURL.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else { continue }
+            if let localPath = subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
+                commandSync(handle, ["sub-add", localPath, flag])
+                continue
+            }
+
+            var request = URLRequest(url: subURL)
+            if let videoURL = activeTlsVideoURL, MpvTlsOptions.sameOrigin(subURL, videoURL), let headers = activeVideoHeaders {
+                for (name, value) in headers {
+                    request.setValue(value, forHTTPHeaderField: name)
                 }
             }
-            self.commandSync(handle, ["sub-add", url, flag])
-            guard select else { return }
-            self.applySubtitleLayout()
+            // Finish each subtitle before adding the next so mpv assigns track IDs in order.
+            let next = remaining
+            let session = subtitleDownloadSession()
+            session.downloadTask(with: request) { [weak self, weak session] location, response, _ in
+                guard let self, let session, self.subtitleSession === session, let handle = self.mpv, !self.isStopping,
+                      self.requestedLoadGeneration == generation, self.latestLoadGeneration == generation else { return }
+                defer { self.addSubtitleFiles(next, flag: flag, on: handle, completion: completion) }
+                guard let location, let response = response as? HTTPURLResponse,
+                      (200..<300).contains(response.statusCode) else {
+                    Logger.shared.log("Could not download an external subtitle", type: "Warn")
+                    return
+                }
+                if let localPath = self.subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
+                    self.commandSync(handle, ["sub-add", localPath, flag])
+                    return
+                }
+                do {
+                    let fileManager = FileManager.default
+                    try fileManager.createDirectory(at: self.subtitleDirectory, withIntermediateDirectories: true)
+                    var localFileURL = self.subtitleDirectory.appendingPathComponent(UUID().uuidString)
+                    if !subURL.pathExtension.isEmpty {
+                        localFileURL.appendPathExtension(subURL.pathExtension)
+                    }
+                    try fileManager.moveItem(at: location, to: localFileURL)
+                    self.subtitleLocalToOriginalURL[localFileURL.path] = originalURL
+                    self.commandSync(handle, ["sub-add", localFileURL.path, flag])
+                } catch {
+                    Logger.shared.log("Could not save a downloaded subtitle (error \((error as NSError).code))", type: "Warn")
+                }
+            }.resume()
+            return
         }
+        completion()
     }
     
     // MARK: - Subtitle Positioning
@@ -2039,5 +2135,39 @@ final class MPVLayerRenderer {
         }
 
         return info
+    }
+}
+
+private final class SubtitleRedirectDelegate: NSObject, URLSessionTaskDelegate {
+    private let videoURL: URL?
+    private let headerNames: [String]
+
+    init(videoURL: URL?, headerNames: [String]) {
+        self.videoURL = videoURL
+        self.headerNames = headerNames
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let target = request.url, let scheme = target.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            completionHandler(nil)
+            return
+        }
+        let staysOnVideoOrigin = response.url.map { MpvTlsOptions.sameOrigin($0, target) } == true
+            && videoURL.map { MpvTlsOptions.sameOrigin($0, target) } == true
+        // URLSession can drop Authorization on a same-origin redirect. Restore
+        // only headers present on the previous request, even if a chain returns to the video origin.
+        let previous = staysOnVideoOrigin ? task.currentRequest : nil
+        var redirected = request
+        for name in headerNames {
+            redirected.setValue(previous?.value(forHTTPHeaderField: name), forHTTPHeaderField: name)
+        }
+        completionHandler(redirected)
     }
 }

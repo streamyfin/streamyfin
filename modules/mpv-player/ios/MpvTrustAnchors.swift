@@ -1,6 +1,9 @@
 import CryptoKit
 import Foundation
 import Security
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The CAs iOS trusts for a stream's server, written as a PEM file for mpv's
 /// tls-ca-file. Mirror of `MpvTrustAnchors` on Android.
@@ -9,9 +12,19 @@ import Security
 /// evaluated by iOS against the system CAs and the ones the user trusts through a
 /// profile, as the app's own requests are, and cancelled before any request is
 /// sent. The trusted anchors are cached per server and written to a PEM file
-/// shared by loads with the same set of trusted servers.
+/// shared by loads from the same server.
 final class MpvTrustAnchors {
-    static let shared = MpvTrustAnchors()
+    static let shared: MpvTrustAnchors = {
+        let cache = MpvTrustAnchors()
+        #if canImport(UIKit)
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil
+        ) { _ in
+            cache.invalidateAll()
+        }
+        #endif
+        return cache
+    }()
 
     private static let handshakeTimeout: TimeInterval = 10
     private let cacheDirectory: URL
@@ -20,7 +33,8 @@ final class MpvTrustAnchors {
     private let lock = NSLock()
     private var anchorsByKey: [String: [Data]] = [:]
     private var files: [String: String] = [:]
-    private var fileServerKeys: [String: Set<String>] = [:]
+    private var globalRevision: UInt64 = 0
+    private var revisionsByKey: [String: UInt64] = [:]
 
     init(
         cacheDirectory: URL? = nil,
@@ -33,97 +47,62 @@ final class MpvTrustAnchors {
         self.log = log
     }
 
-    /// The CA file for `url`'s server; nil when `url` is not https, or when iOS does
-    /// not trust the server or cannot reach it, and mpv then refuses the stream.
-    /// Blocks for one handshake the first time a server is seen: never on main.
-    func caFile(for url: URL) -> String? {
-        caFile(for: url, extraURLs: []).path
-    }
-
-    func caFile(for url: URL, extraURLs: [URL] = []) -> MpvTlsOptions.CaFileResolution {
-        let primaryKey = MpvTlsOptions.serverKey(for: url)
-        var seenKeys = Set([primaryKey].compactMap { $0 })
-        let extraPairs = extraURLs.compactMap { extraURL -> (String, URL)? in
-            guard let key = MpvTlsOptions.serverKey(for: extraURL), seenKeys.insert(key).inserted else { return nil }
-            return (key, extraURL)
-        }
+    /// The CA file for `url`'s server. A missing path for HTTPS means iOS could
+    /// not establish trust. The first call for a server can block for a handshake.
+    func caFile(for url: URL) -> MpvTlsOptions.CaFileResolution {
         let unavailable = MpvTlsOptions.CaFileResolution(path: nil, fromCache: false)
-        guard primaryKey != nil || !extraPairs.isEmpty else { return unavailable }
+        guard let key = MpvTlsOptions.serverKey(for: url) else { return unavailable }
         let started = Date()
 
-        func resolveFile() -> MpvTlsOptions.CaFileResolution? {
-            var trustedKeys: [String] = []
-            var anchorGroups: [[Data]] = []
-            var allAnchorsCached = true
-
-            func resolveAnchors(key: String, url: URL) -> Bool {
-                let anchors: [Data]
-                if let cached = lock.withLock({ anchorsByKey[key] }) {
-                    anchors = cached
-                } else {
-                    guard let chain = self.probe(url) else { return false }
-                    let probed = MpvTlsOptions.anchors(ofChain: chain)
-                    anchors = lock.withLock {
-                        if let cached = anchorsByKey[key] { return cached }
-                        anchorsByKey[key] = probed
-                        allAnchorsCached = false
-                        return probed
-                    }
-                }
-                trustedKeys.append(key)
-                anchorGroups.append(anchors)
-                return true
+        // If trust changes during a handshake, discard its result and try once more.
+        for _ in 0..<2 {
+            let (cached, startGlobal, startKeyRev) = lock.withLock {
+                (anchorsByKey[key], globalRevision, revisionsByKey[key] ?? 0)
             }
+            let anchors = cached ?? self.probe(url).map(MpvTlsOptions.anchors(ofChain:))
+            let resolution: MpvTlsOptions.CaFileResolution? = lock.withLock {
+                guard globalRevision == startGlobal, (revisionsByKey[key] ?? 0) == startKeyRev else { return nil }
 
-            // An HTTPS video's server must pass iOS trust before subtitle anchors can be used.
-            if let primaryKey, !resolveAnchors(key: primaryKey, url: url) {
-                self.log("iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
-                return unavailable
-            }
-            for (key, extraURL) in extraPairs {
-                if !resolveAnchors(key: key, url: extraURL) {
-                    self.log("iOS does not trust an external subtitle server, or could not reach it", "Warn")
+                if let current = anchorsByKey[key] {
+                    return resolveFile(for: key, anchors: current, fromCache: true, started: started)
                 }
-            }
-            guard !trustedKeys.isEmpty else { return unavailable }
-
-            return lock.withLock {
-                // An invalidation during another server's probe must not republish stale anchors.
-                guard zip(trustedKeys, anchorGroups).allSatisfy({ key, anchors in anchorsByKey[key] == anchors }) else { return nil }
-                let cacheKey = MpvTlsOptions.combinedCacheKey(for: trustedKeys)
-                let fileManager = FileManager.default
-                if allAnchorsCached, let known = files[cacheKey] {
-                    if fileManager.fileExists(atPath: known) {
-                        return MpvTlsOptions.CaFileResolution(path: known, fromCache: true)
-                    }
-                    files.removeValue(forKey: cacheKey)
-                    fileServerKeys.removeValue(forKey: cacheKey)
-                }
-
-                do {
-                    try fileManager.createDirectory(at: self.cacheDirectory, withIntermediateDirectories: true)
-                    let prefix = String(cacheKey.prefix(55).map { character in
-                        character.isASCII && (character.isLetter || character.isNumber || character == "." || character == "-")
-                            ? character : "_"
-                    })
-                    let hash = SHA256.hash(data: Data(cacheKey.utf8)).map { String(format: "%02x", $0) }.joined()
-                    let file = self.cacheDirectory.appendingPathComponent("\(prefix)-\(hash).pem")
-                    let pem = MpvTlsOptions.pem(of: MpvTlsOptions.uniqueAnchors(from: anchorGroups))
-                    try Data(pem.utf8).write(to: file, options: .atomic)
-                    files[cacheKey] = file.path
-                    fileServerKeys[cacheKey] = Set(trustedKeys)
-                    let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-                    self.log("CA file for mpv ready in \(elapsed) ms", "Info")
-                    return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: allAnchorsCached)
-                } catch {
-                    self.log("No CA file for mpv (\(error.localizedDescription)), https streams will not open", "Warn")
+                guard let anchors, !anchors.isEmpty else {
+                    log("iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
                     return unavailable
                 }
+                anchorsByKey[key] = anchors
+                return resolveFile(for: key, anchors: anchors, fromCache: false, started: started)
             }
+            if let resolution { return resolution }
         }
+        return unavailable
+    }
 
-        while true {
-            if let resolution = resolveFile() { return resolution }
+    // Called with `lock` held so invalidation cannot race publication of the PEM.
+    private func resolveFile(
+        for key: String, anchors: [Data], fromCache: Bool, started: Date
+    ) -> MpvTlsOptions.CaFileResolution {
+        let fileManager = FileManager.default
+        if let known = files[key], fileManager.fileExists(atPath: known) {
+            return MpvTlsOptions.CaFileResolution(path: known, fromCache: fromCache)
+        }
+        do {
+            try fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+            let prefix = String(key.prefix(55).map { character in
+                character.isASCII && (character.isLetter || character.isNumber || character == "." || character == "-")
+                    ? character : "_"
+            })
+            let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+            let file = cacheDirectory.appendingPathComponent("\(prefix)-\(hash).pem")
+            let pem = MpvTlsOptions.pem(of: anchors)
+            try Data(pem.utf8).write(to: file, options: .atomic)
+            files[key] = file.path
+            let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+            log("CA file for mpv ready in \(elapsed) ms", "Info")
+            return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: fromCache)
+        } catch {
+            log("No CA file for mpv (\(error.localizedDescription)), https streams will not open", "Warn")
+            return MpvTlsOptions.CaFileResolution(path: nil, fromCache: false)
         }
     }
 
@@ -131,13 +110,29 @@ final class MpvTrustAnchors {
         let keys = Set(urls.compactMap { MpvTlsOptions.serverKey(for: $0) })
         lock.withLock {
             for key in keys {
+                revisionsByKey[key, default: 0] &+= 1
                 anchorsByKey.removeValue(forKey: key)
-            }
-            for (cacheKey, serverKeys) in fileServerKeys where !serverKeys.isDisjoint(with: keys) {
-                files.removeValue(forKey: cacheKey)
-                fileServerKeys.removeValue(forKey: cacheKey)
+                files.removeValue(forKey: key)
             }
         }
+    }
+
+    func invalidateAll() {
+        lock.withLock {
+            globalRevision &+= 1
+            anchorsByKey.removeAll()
+            files.removeAll()
+        }
+    }
+
+    func refreshIfChanged(for url: URL) -> String? {
+        guard let key = MpvTlsOptions.serverKey(for: url) else { return nil }
+        let previousAnchors = lock.withLock { anchorsByKey[key] }
+        invalidate(for: [url])
+        let fresh = caFile(for: url)
+        let newAnchors = lock.withLock { anchorsByKey[key] }
+        guard let path = fresh.path, let newAnchors, newAnchors != previousAnchors else { return nil }
+        return path
     }
 
     /// The chain iOS built and trusted for `url`'s server, server certificate first,

@@ -12,58 +12,82 @@ enum MpvTlsOptionsTests {
     }
 
     static func main() throws {
-        // mpv on iOS checked no certificate at all: tls-verify is always on, with the
-        // CAs iOS trusts for the stream's server.
         var set: [String] = []
         var warnings: [String] = []
-        let record: (String, String) -> Int32 = { name, value in set.append("\(name)=\(value)"); return 0 }
-        MpvTlsOptions.apply(caFile: "/tmp/mpv-ca/host_443.pem", record) { warnings.append($0) }
-        expect(set, ["tls-verify=yes", "tls-ca-file=/tmp/mpv-ca/host_443.pem"], "options with a CA file")
+        let record: (String, String) -> Int32 = { name, value in
+            set.append("\(name)=\(value)")
+            return 0
+        }
+        let path = "/tmp/mpv-ca/host_443.pem"
+        let applied = MpvTlsOptions.apply(caFile: path, record) { warnings.append($0) }
+        expect(applied, true, "mpv accepted both TLS options")
+        expect(set, ["tls-verify=yes", "tls-ca-file=\(path)"], "options with a CA file")
         expect(warnings, [], "no warning when mpv takes them")
 
-        // No CA file (a server iOS does not trust): the check stays on, and the
-        // previous load's file is cleared so it never vouches for another server.
-        set = []
-        MpvTlsOptions.apply(caFile: nil, record) { warnings.append($0) }
-        expect(set, ["tls-verify=yes", "tls-ca-file="], "options without a CA file")
-
-        // A refused option changes what mpv trusts; the app log is the only place that says so.
-        warnings = []
-        MpvTlsOptions.apply(caFile: "/tmp/x.pem", { _, _ in -5 }) { warnings.append($0) }
-        expect(warnings.count, 2, "one warning per refused option")
-        precondition(warnings[0].contains("tls-verify") && warnings[1].contains("tls-ca-file"), "warnings name the option")
-
-        // A load sets the options for its own URL. A server saved as http behind a proxy
-        // that redirects to https had mpv follow the redirect with the check on and no
-        // CA file, and every stream failed: a stream that starts in clear http is not
-        // checked, as before. https keeps the check and its server's CA file.
-        var steps: [String] = []
-        let caFile: (URL) -> String? = { url in
-            steps.append("probe \(url.scheme ?? "")")
-            return url.scheme == "https" ? "/tmp/mpv-ca/host_443.pem" : nil
+        for refusedOption in ["tls-verify", "tls-ca-file"] {
+            set = []
+            warnings = []
+            let applied = MpvTlsOptions.apply(caFile: nil, { name, value in
+                _ = record(name, value)
+                return name == refusedOption ? -5 : 0
+            }) { warnings.append($0) }
+            expect(applied, false, "a refused \(refusedOption) fails TLS setup")
+            expect(set, ["tls-verify=yes", "tls-ca-file="], "always attempt both options")
+            expect(warnings.count, 1, "one warning per refused option")
+            expect(warnings.first?.contains(refusedOption), true, "the warning names the refused option")
         }
-        let current: () -> Bool = { steps.append("current?"); return true }
-        for (url, expected) in [
-            ("http://media.example:8096/Videos/a/stream", ["tls-verify=no", "tls-ca-file="]),
-            ("HTTP://media.example/Videos/a/stream", ["tls-verify=no", "tls-ca-file="]),
-            ("https://media.example/Videos/a/stream", ["tls-verify=yes", "tls-ca-file=/tmp/mpv-ca/host_443.pem"]),
+
+        let https = URL(string: "https://media.example/stream")!
+        let http = URL(string: "http://media.example/stream")!
+        let local = URL(fileURLWithPath: "/var/mobile/a.mkv")
+        var steps: [String] = []
+        for (url, file, options, outcome): (URL, String?, [String], MpvTlsOptions.PrepareLoadOutcome) in [
+            (https, path, ["tls-verify=yes", "tls-ca-file=\(path)"], .proceed),
+            (http, nil, ["tls-verify=no", "tls-ca-file="], .proceed),
+            (URL(string: "HTTP://media.example/stream")!, nil, ["tls-verify=no", "tls-ca-file="], .proceed),
+            (local, nil, ["tls-verify=yes", "tls-ca-file="], .proceed),
+            (https, nil, ["tls-verify=yes", "tls-ca-file="], .refused),
         ] {
             set = []
-            let goesOn = MpvTlsOptions.prepareLoad(of: URL(string: url)!, caFile: caFile, isCurrent: current, record) { warnings.append($0) }
-            expect(set, expected, "options for a load of \(url)")
-            expect(goesOn, true, "a playing player loads \(url)")
+            steps = []
+            let prepared = MpvTlsOptions.prepareLoad(of: url, caFile: { primary in
+                expect(primary, url, "resolve trust for the video's URL")
+                steps.append("probe")
+                return file
+            }, isCurrent: {
+                steps.append("current?")
+                return true
+            }, record) { warnings.append($0) }
+            expect(prepared, outcome, "load readiness for \(url) with CA file \(file ?? "nil")")
+            expect(set, options, "options for \(url)")
+            expect(steps, ["probe", "current?"], "check whether the load is current after the probe")
         }
 
-        // The first load from a server waits for a TLS handshake, up to its timeout. A
-        // player stopped meanwhile still got the load, on a handle being torn down: it is
-        // asked again after the probe, and a stopped player gets no option and no load.
         set = []
-        steps = []
-        let stopped = MpvTlsOptions.prepareLoad(of: URL(string: "https://media.example/a")!, caFile: caFile,
-                                                isCurrent: { steps.append("current?"); return false }, record) { warnings.append($0) }
-        expect(stopped, false, "a player stopped during the probe does not load")
-        expect(set, [], "a player stopped during the probe gets no option")
-        expect(steps, ["probe https", "current?"], "the player is asked after the probe, not before")
+        let stopped = MpvTlsOptions.prepareLoad(of: https, caFile: { _ in path },
+                                                isCurrent: { false }, record) { warnings.append($0) }
+        expect(stopped, .stopped, "a superseded load stops after the probe")
+        expect(set, [], "a superseded load leaves TLS options alone")
+        for refusedOption in ["tls-verify", "tls-ca-file"] {
+            let refused = MpvTlsOptions.prepareLoad(of: https, caFile: { _ in path },
+                                                    isCurrent: { true }, { name, _ in
+                name == refusedOption ? -5 : 0
+            }) { warnings.append($0) }
+            expect(refused, .refused, "a load fails closed when mpv refuses \(refusedOption)")
+        }
+
+        for (first, second, same) in [
+            (https, URL(string: "HTTPS://MEDIA.example:443/subtitle.srt")!, true),
+            (http, URL(string: "http://media.example:80/subtitle.srt")!, true),
+            (https, URL(string: "https://subtitles.example/subtitle.srt")!, false),
+            (https, URL(string: "https://media.example:8443/subtitle.srt")!, false),
+            (https, URL(string: "http://media.example:443/subtitle.srt")!, false),
+            (https, local, false),
+            (local, local, false),
+            (URL(string: "https:///a")!, URL(string: "https:///b")!, false),
+        ] {
+            expect(MpvTlsOptions.sameOrigin(first, second), same, "origin comparison for \(first) and \(second)")
+        }
 
         // Only https has a certificate to check; the port is part of the server.
         expect(MpvTlsOptions.serverKey(for: URL(string: "https://media.example:8920/Videos/a/stream")!),
@@ -93,63 +117,15 @@ enum MpvTlsOptionsTests {
         expect(MpvTlsOptions.pem(of: [der]), expectedPem, "one certificate")
         expect(MpvTlsOptions.pem(of: [der, der]), expectedPem + expectedPem, "two certificates")
 
-        let https = URL(string: "https://media.example/stream")!
-        let http = URL(string: "http://media.example/stream")!
-        let local = URL(fileURLWithPath: "/var/mobile/a.mkv")
-        let extras = [URL(string: "https://subtitles.example/a.srt")!, URL(fileURLWithPath: "/var/mobile/a.srt")]
-        expect(MpvTlsOptions.uniqueAnchors(from: [[root, intermediate], [], [intermediate, leaf, root]]),
-               [root, intermediate, leaf], "unique anchors keep first encounter order across servers")
-        let mediaKey = "media.example:443"
-        let subtitlesKey = "subtitles.example:443"
-        expect(MpvTlsOptions.combinedCacheKey(for: [mediaKey]), mediaKey, "one server keeps its key")
-        expect(MpvTlsOptions.combinedCacheKey(for: [subtitlesKey, mediaKey, subtitlesKey]),
-               "\(mediaKey)+\(subtitlesKey)", "multiple server keys are deduplicated and sorted")
-
-        let bundle = "/tmp/mpv-ca/combined.pem"
-        for url in [https, http, local] {
-            for isCurrent in [true, false] {
-                set = []
-                steps = []
-                let prepared = MpvTlsOptions.prepareLoad(
-                    of: url,
-                    extraURLs: extras,
-                    caFile: { primary, receivedExtras in
-                        expect(primary, url, "CA resolver receives the primary URL")
-                        expect(receivedExtras, extras, "CA resolver receives the extra URLs")
-                        steps.append("probe")
-                        return bundle
-                    },
-                    isCurrent: { steps.append("current?"); return isCurrent },
-                    record
-                ) { warnings.append($0) }
-                expect(prepared, isCurrent, "load readiness for \(url)")
-                let options = ["tls-verify=\(url == http ? "no" : "yes")", "tls-ca-file=\(bundle)"]
-                expect(set, isCurrent ? options : [], "options for \(url) with extra URLs")
-                expect(steps, ["probe", "current?"], "the player is checked after resolving all URLs")
-            }
-        }
-
-        for (component, message, matches) in [
-            ("ffmpeg", "tls: The certificate failed verification.", true),
-            ("FFMPEG", "tls: Certificate verify FAILED", true),
-            ("demux", "tls: The certificate failed verification.", false),
-            ("ffmpeg", "tls: The connection failed verification.", false),
-            ("ffmpeg", "tls: No certificate was found.", false),
+        for (url, cached, retried, shouldRetry) in [
+            (https, true, false, true),
+            (https, false, false, false),
+            (https, true, true, false),
+            (http, true, false, false),
+            (local, true, false, false),
         ] {
-            expect(MpvTlsOptions.isTlsVerificationError(component: component, text: message), matches, message)
-        }
-
-        for (url, cached, tlsError, retried, shouldRetry) in [
-            (https, true, true, false, true),
-            (https, false, true, false, false),
-            (https, true, true, true, false),
-            (https, true, false, false, false),
-            (http, true, true, false, false),
-            (local, true, true, false, false),
-        ] {
-            expect(MpvTlsOptions.shouldRetryAfterTlsFailure(url: url, usedCachedCaFile: cached,
-                                                            sawTlsVerificationFailure: tlsError, alreadyRetried: retried),
-                   shouldRetry, "TLS retry for \(url), cached=\(cached), TLS error=\(tlsError), retried=\(retried)")
+            expect(MpvTlsOptions.shouldRetryAfterTlsFailure(url: url, usedCachedCaFile: cached, alreadyRetried: retried),
+                   shouldRetry, "TLS retry for \(url), cached=\(cached), retried=\(retried)")
         }
 
         print("MpvTlsOptionsTests passed")
@@ -171,110 +147,90 @@ enum MpvTlsOptionsTests {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let videoURL = URL(string: "https://media.example/stream")!
-        let subtitleURL = URL(string: "https://subtitles.example/a.srt")!
-        let untrustedSubtitleURL = URL(string: "https://untrusted.example/a.srt")!
-        let localVideo = URL(fileURLWithPath: "/var/mobile/a.mkv")
-        let videoLeaf = Data([1]), sharedInter = Data([2]), videoCA = Data([3])
-        let subLeaf = Data([4]), subCA = Data([5]), newCA = Data([6])
-        var responses = [subtitleURL: [subLeaf, subCA]]
+        let videoLeaf = Data([1]), intermediate = Data([2]), videoCA = Data([3]), newCA = Data([4])
+        var chain: [Data]?
         var probes: [URL] = []
-        var warnings: [String] = []
         let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { url in
             probes.append(url)
-            return responses[url]
-        }, log: { message, type in
-            if type == "Warn" { warnings.append(message) }
-        })
+            return chain
+        }, log: { _, _ in })
 
         let unavailable = MpvTlsOptions.CaFileResolution(path: nil, fromCache: false)
-        expect(cache.caFile(for: videoURL, extraURLs: [subtitleURL]), unavailable, "untrusted video with trusted subtitles")
-        expect(probes, [videoURL], "an untrusted video stops resolution before any subtitle probe")
-        expect(try fileManager.contentsOfDirectory(atPath: directory.path), [], "untrusted video leaves no CA file")
+        expect(cache.caFile(for: videoURL), unavailable, "iOS does not trust the video server")
+        expect(probes, [videoURL], "only the video server is probed")
+        expect(try fileManager.contentsOfDirectory(atPath: directory.path), [], "untrusted video produces no CA file")
 
-        responses[videoURL] = [videoLeaf, sharedInter, videoCA]
-        responses[subtitleURL] = [subLeaf, sharedInter, subCA]
+        chain = [videoLeaf, intermediate, videoCA]
         probes.removeAll()
-        let combined = cache.caFile(for: videoURL, extraURLs: [subtitleURL])
-        try expectPEM(combined.path, [sharedInter, videoCA, subCA], "video and subtitle anchors are deduplicated")
-        expect(combined.fromCache, false, "combined bundle from fresh probes")
-        expect(probes, [videoURL, subtitleURL], "both HTTPS hosts are probed in order")
-        let combinedPath = combined.path!
-        expect(URL(fileURLWithPath: combinedPath).deletingLastPathComponent().path, directory.path,
+        let fresh = cache.caFile(for: videoURL)
+        try expectPEM(fresh.path, [intermediate, videoCA], "the video server's trusted CA chain")
+        expect(fresh.fromCache, false, "first trusted resolution comes from a fresh probe")
+        expect(probes, [videoURL], "the server is probed again after trust fails")
+        let path = fresh.path!
+        expect(URL(fileURLWithPath: path).deletingLastPathComponent().path, directory.path,
                "the PEM is written inside the injected cache directory")
-        probes.removeAll()
-        let cached = MpvTlsOptions.CaFileResolution(path: combinedPath, fromCache: true)
-        expect(cache.caFile(for: videoURL, extraURLs: [subtitleURL]), cached, "the same combined bundle is reused")
-        expect(probes, [], "cached bundle needs no probes")
-
-        warnings.removeAll()
-        let videoOnly = cache.caFile(for: videoURL, extraURLs: [untrustedSubtitleURL])
-        try expectPEM(videoOnly.path, [sharedInter, videoCA], "trusted video keeps its CA file when subtitle trust fails")
-        expect(warnings.count, 1, "one warning for an untrusted subtitle")
-        expect(warnings.first?.contains("subtitle server"), true, "the warning identifies the subtitle server")
-        let subtitleOnly = cache.caFile(for: localVideo, extraURLs: [subtitleURL])
-        try expectPEM(subtitleOnly.path, [sharedInter, subCA], "local video uses the trusted subtitle anchors")
-        expect(cache.caFile(for: localVideo, extraURLs: [untrustedSubtitleURL]), unavailable,
-               "local video with only an untrusted subtitle needs no CA file")
 
         probes.removeAll()
-        try fileManager.removeItem(atPath: combinedPath)
-        expect(cache.caFile(for: videoURL, extraURLs: [subtitleURL]), cached, "an evicted PEM is rebuilt from cached anchors")
-        try expectPEM(combinedPath, [sharedInter, videoCA, subCA], "the rebuilt PEM has identical contents")
-        expect(probes, [], "rebuilding an evicted PEM needs no probes")
+        let cached = MpvTlsOptions.CaFileResolution(path: path, fromCache: true)
+        expect(cache.caFile(for: videoURL), cached, "reuse the video server's CA file")
+        try fileManager.removeItem(atPath: path)
+        expect(cache.caFile(for: videoURL), cached, "rebuild an evicted PEM from cached anchors")
+        try expectPEM(path, [intermediate, videoCA], "the rebuilt PEM has identical contents")
+        expect(probes, [], "cached anchors require no probe")
 
-        cache.invalidate(for: [videoURL])
-        responses[videoURL] = [videoLeaf, newCA]
-        let rotated = cache.caFile(for: videoURL, extraURLs: [])
-        try expectPEM(rotated.path, [newCA], "invalidating the video server picks up its rotated CA")
-        expect(rotated.fromCache, false, "rotated CA comes from a fresh probe")
-        expect(probes, [videoURL], "only the invalidated server is re-probed")
+        chain = [Data([5]), intermediate, videoCA]
+        expect(cache.refreshIfChanged(for: videoURL), nil, "a renewed leaf with the same CA does not warrant a retry")
+        expect(probes, [videoURL], "refresh checks trust even when it does not warrant a retry")
+        chain = [videoLeaf, newCA]
+        try expectPEM(cache.refreshIfChanged(for: videoURL), [newCA], "a rotated CA warrants a retry with the new PEM")
 
-        // Both servers now have cached anchors. A stale combined entry would reuse the old PEM.
-        expect(cache.caFile(for: videoURL, extraURLs: [subtitleURL]), cached, "rebuild the invalidated combined bundle")
-        try expectPEM(combinedPath, [newCA, sharedInter, subCA], "the combined bundle uses the rotated video CA")
-        expect(probes, [videoURL], "the subtitle anchors survive video invalidation")
+        probes.removeAll()
+        chain = nil
+        cache.invalidateAll()
+        expect(cache.caFile(for: videoURL), unavailable, "foreground invalidation picks up revoked iOS trust")
+        expect(probes, [videoURL], "revocation forces a probe even with a PEM on disk")
 
         let finished = DispatchSemaphore(value: 0)
-        let concurrentDirectory = directory.appendingPathComponent("concurrent", isDirectory: true)
         DispatchQueue.global().async {
             defer { finished.signal() }
             do {
-                try testInvalidationDuringProbe(in: concurrentDirectory)
+                for invalidateAll in [false, true] {
+                    let probeDirectory = directory.appendingPathComponent("probe-\(invalidateAll)", isDirectory: true)
+                    try testInvalidationDuringProbe(in: probeDirectory, invalidateAll: invalidateAll)
+                }
             } catch {
-                preconditionFailure("invalidation during subtitle probe: \(error)")
+                preconditionFailure("invalidation during the video probe: \(error)")
             }
         }
         expect(finished.wait(timeout: .now() + 10), .success, "invalidation during a probe must not deadlock")
     }
 
-    static func testInvalidationDuringProbe(in directory: URL) throws {
+    static func testInvalidationDuringProbe(in directory: URL, invalidateAll: Bool) throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let videoURL = URL(string: "https://media.example/stream")!
-        let subtitleURL = URL(string: "https://subtitles.example/a.srt")!
         let videoLeaf = Data([1]), oldCA = Data([2]), newCA = Data([3])
-        let subtitleLeaf = Data([4]), subtitleCA = Data([5])
-        var videoCA = oldCA
         var probes: [URL] = []
         weak var liveCache: MpvTrustAnchors?
         let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { url in
             probes.append(url)
-            if url == subtitleURL {
-                liveCache!.invalidate(for: [videoURL])
-                videoCA = newCA
-                return [subtitleLeaf, subtitleCA]
+            if probes.count == 1 {
+                if invalidateAll {
+                    liveCache!.invalidateAll()
+                } else {
+                    liveCache!.invalidate(for: [videoURL])
+                }
+                return [videoLeaf, oldCA]
             }
-            if videoCA == newCA {
-                expect(try? fileManager.contentsOfDirectory(atPath: directory.path), [],
-                       "no PEM is published before refreshing the invalidated CA")
-            }
-            return [videoLeaf, videoCA]
+            expect(try? fileManager.contentsOfDirectory(atPath: directory.path), [],
+                   "the invalidated chain must not be written to disk")
+            return [videoLeaf, newCA]
         }, log: { _, _ in })
         liveCache = cache
 
-        let combined = cache.caFile(for: videoURL, extraURLs: [subtitleURL])
-        expect(probes, [videoURL, subtitleURL, videoURL], "the primary is resolved again after invalidation")
-        expect(combined.fromCache, false, "the retried resolution uses the freshly probed primary CA")
-        try expectPEM(combined.path, [newCA, subtitleCA], "the invalidated primary CA is never published")
+        let resolution = cache.caFile(for: videoURL)
+        expect(probes, [videoURL, videoURL], "invalidation re-probes the same server once")
+        expect(resolution.fromCache, false, "the retried resolution uses a fresh chain")
+        try expectPEM(resolution.path, [newCA], "the stale anchors are discarded")
     }
 }
