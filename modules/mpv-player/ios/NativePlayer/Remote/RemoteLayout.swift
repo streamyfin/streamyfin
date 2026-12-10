@@ -86,11 +86,15 @@ enum RemoteMetrics {
 		let shape = aspectRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
 		guard layout == .landscape else {
 			let side = artworkHeight(layout: layout, width: width, height: height, fontScale: fontScale)
-			guard layout == .portrait, let shape else { return RemoteBox(width: side, height: side) }
+			guard layout == .portrait else { return RemoteBox(width: side, height: side) }
 			// A poster stood in its square, narrower than the column: it grows taller instead, into the height the
-			// rest of the screen and the titles' extra lines leave, never narrower than the square nor shorter.
+			// rest of the screen and the titles' extra lines leave, never narrower than the square.
 			let room = height - chromeHeight(layout: layout, fontScale: fontScale) - titlesExtra
-			return RemoteBox(width: side, height: max(side, min(room, side / shape)))
+			// The square already as tall as that height (a short phone), the extra lines come out of it, whatever the
+			// image's shape, down to the artwork's minimum: kept whole, they pushed the bottom row off the screen.
+			let floor = max(min(side, room), PlayerConstants.remoteArtworkMin)
+			guard let shape else { return RemoteBox(width: side, height: floor) }
+			return RemoteBox(width: side, height: max(floor, min(room, side / shape)))
 		}
 		let ratio = shape ?? 1
 		let maxWidth = besideWidth(layout: layout, width: width) ?? 0

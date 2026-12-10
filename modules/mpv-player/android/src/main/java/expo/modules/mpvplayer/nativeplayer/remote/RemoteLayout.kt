@@ -97,10 +97,13 @@ object RemoteMetrics {
         if (layout == RemoteLayout.PORTRAIT) {
             val side = artworkHeight(layout, widthDp, heightDp, fontScale)
             // A poster stood in its square, narrower than the column: it grows taller instead, into the height the
-            // rest of the screen and the titles' extra lines leave, never narrower than the square nor shorter.
+            // rest of the screen and the titles' extra lines leave, never narrower than the square.
             val room = heightDp - chromeHeight(layout, fontScale) - titlesExtraDp
-            val tall = shape?.let { minOf(room, side / it) } ?: side
-            return RemoteBox(side, maxOf(side, tall))
+            // The square already as tall as that height (a short phone), the extra lines come out of it, whatever the
+            // image's shape, down to the artwork's minimum: kept whole, they pushed the bottom row off the screen.
+            val floor = minOf(side, room).coerceAtLeast(PlayerConstants.REMOTE_ARTWORK_MIN_DP)
+            val tall = shape?.let { minOf(room, side / it) } ?: floor
+            return RemoteBox(side, maxOf(floor, tall))
         }
         if (layout != RemoteLayout.LANDSCAPE) return artworkHeight(layout, widthDp, heightDp, fontScale).let { RemoteBox(it, it) }
         val ratio = shape ?: 1.0

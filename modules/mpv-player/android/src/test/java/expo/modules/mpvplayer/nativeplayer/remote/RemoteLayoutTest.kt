@@ -216,7 +216,8 @@ class RemoteLayoutTest {
 
     // Upright, a poster stood in its square: 242 wide on the 1080x2400 phone (411 x 866 under the bars), with 441 of
     // height left by the rest of the screen. Its box now grows taller into that height, never narrower than the
-    // square nor shorter, and gives up what the titles take past their first lines, so the column does not scroll.
+    // square, and gives up what the titles take past their first lines, so the column does not scroll; below the
+    // square only when they need it (uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare).
     @Test
     fun uprightAPosterGrowsTallerThanItsSquare() {
         val poster = 2.0 / 3.0
@@ -232,9 +233,7 @@ class RemoteLayoutTest {
         assertBox(RemoteBox(363.0, 415.0), box(411.0, 866.0, poster, titlesExtra = 26.0), "title on two lines")
         assertBox(RemoteBox(720.0, 807.0), box(800.0, 1232.0, poster), "tablet")
         // With no height to spare, at a larger text or in a shorter window, it keeps the square it had.
-        for ((w, h, extra, scale) in listOf(
-            listOf(411.0, 700.0, 0.0, 1.0), listOf(411.0, 866.0, 200.0, 1.0), listOf(411.0, 866.0, 0.0, 3.0),
-        )) {
+        for ((w, h, extra, scale) in listOf(listOf(411.0, 700.0, 0.0, 1.0), listOf(411.0, 866.0, 0.0, 3.0))) {
             val side = RemoteMetrics.artworkHeight(RemoteLayout.PORTRAIT, w, h, scale)
             assertBox(RemoteBox(side, side), box(w, h, poster, extra, scale), "no room $w x $h +$extra at $scale")
         }
@@ -242,6 +241,30 @@ class RemoteLayoutTest {
         for (shape in listOf(1.0, null, 0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             assertBox(RemoteBox(363.0, 363.0), box(411.0, 866.0, shape), "shape $shape")
         }
+    }
+
+    // On a short phone the square is already as tall as the rest of the screen leaves it, so a title on two lines had
+    // nothing above the square to come out of: on an iPhone SE the box kept its 253 and the bottom row went 7 off the
+    // screen (10/12). The titles' extra lines now come out of the box, below the square if they must, down to the
+    // artwork's minimum, whatever the image's shape: the controls stay on the screen. Here a 640dp phone under its
+    // bars (360 x 592, square 167) with a second title line of 25.
+    @Test
+    fun uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare() {
+        val chrome = RemoteMetrics.chromeHeight(RemoteLayout.PORTRAIT, 1.0)
+        fun box(w: Double, h: Double, shape: Double?, titlesExtra: Double) =
+            RemoteMetrics.artworkBox(RemoteLayout.PORTRAIT, w, h, 1.0, shape, titlesExtraDp = titlesExtra)
+        for (shape in listOf(2.0 / 3.0, 1.0, 16.0 / 9.0, null)) {
+            val b = box(360.0, 592.0, shape, 25.0)
+            assertEquals("shape $shape width", 167.0, b.widthDp, 1e-9)
+            assertEquals("shape $shape height", 142.0, b.heightDp, 1e-9)
+            assertTrue("shape $shape pushes the controls off", b.heightDp + chrome + 25.0 <= 592.0)
+        }
+        // A tall phone's square had the height to spare: 200 of titles take it from 363 down to 241.
+        assertEquals(RemoteBox(363.0, 241.0), box(411.0, 866.0, 2.0 / 3.0, 200.0))
+        // Never under the artwork's minimum: past it, the column scrolls as before.
+        assertEquals(RemoteBox(167.0, PlayerConstants.REMOTE_ARTWORK_MIN_DP), box(360.0, 592.0, 2.0 / 3.0, 100.0))
+        // On one line, the short phone keeps its square.
+        assertEquals(RemoteBox(167.0, 167.0), box(360.0, 592.0, 2.0 / 3.0, 0.0))
     }
 
     // The failure and skip bands lie on the image, not on the square it sits in: a poster is narrower than its square,
