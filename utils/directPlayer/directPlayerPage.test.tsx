@@ -1059,6 +1059,34 @@ describe("direct player stop report", () => {
       expect(mockControlsProps?.subtitleIndex).toBe(localSubtitleIndex(0));
     });
 
+    test.each([
+      ["turns the subtitle off in place", true, 0],
+      ["replaces a transcode that has it burned in", false, 1],
+    ])("%s when None is picked", async (_outcome, isText, replacements) => {
+      mockParams.subtitleIndex = "3";
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      mockMediaStreams = [
+        { Type: "Subtitle", Index: 3, IsTextSubtitleStream: isText },
+      ];
+      await openPlayer();
+      await announceTracks();
+      const none = mockSubtitleTracks?.find((track) => track.index === -1);
+      expect(none).toBeDefined();
+      mockPlayer.disableSubtitles.mockClear();
+
+      await act(async () => none?.setTrack());
+
+      expect(mockRouter.replace).toHaveBeenCalledTimes(replacements);
+      expect(mockPlayer.disableSubtitles).toHaveBeenCalledTimes(
+        1 - replacements,
+      );
+      if (replacements) {
+        expect(restartParam("subtitleIndex")).toBe("-1");
+      } else {
+        expect(mockControlsProps?.subtitleIndex).toBe(-1);
+      }
+    });
+
     // mpv selects a subtitle added with select off as well ("cached"), so
     // the last file added is the one that plays.
     test("adds the picked file last, so it is the one that plays", async () => {
