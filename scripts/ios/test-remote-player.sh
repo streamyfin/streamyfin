@@ -13,6 +13,7 @@ shared=(
 
 swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
   modules/mpv-player/ios/NativePlayer/Remote/FakeRemoteEngine.swift \
+  modules/mpv-player/ios/NativePlayer/ScrubOrigin.swift \
   tests/native/FakeRemoteEngineTests.swift \
   -o "$test_dir/fake-remote-engine"
 "$test_dir/fake-remote-engine"

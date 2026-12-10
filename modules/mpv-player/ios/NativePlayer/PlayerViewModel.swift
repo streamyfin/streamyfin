@@ -341,6 +341,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	private var isTearingDown = false
 	/// Scrubbing pauses playback; resume on release only if it was playing.
 	private var wasPlayingBeforeScrub = false
+	/// The item the drag started on: a remote target can leave it before the release.
+	private var scrubOrigin = ScrubOrigin(itemId: nil)
 	/// The group's last command left this decoder playing. A pause that
 	/// arrives while this is set did not come from the group.
 	private var syncPlayExpectsPlaying = false
@@ -880,6 +882,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		// Scrubbing pauses: on a channel that would only stall it.
 		guard !isLive else { return }
 		isScrubbing = true
+		scrubOrigin = ScrubOrigin(itemId: engine?.currentItemId)
 		scrubPosition = displayPosition
 		lastScrubChapterIndex = chapters.isEmpty ? nil : chapterIndex(at: scrubPosition)
 		// Pause while scrubbing; endScrub resumes only if it was playing
@@ -910,9 +913,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func endScrub() {
-		let target = scrubPosition
+		// Nil once a remote target moved to its next item under the drag.
+		let target = scrubOrigin.seekTarget(scrubPosition, currentItemId: engine?.currentItemId)
+		scrubOrigin = ScrubOrigin(itemId: nil)
 		isScrubbing = false
-		seek(to: target)
+		if let target { seek(to: target) }
 		let resume = wasPlayingBeforeScrub && !isSyncPlayActive
 		wasPlayingBeforeScrub = false
 		if resume { engine?.play() }

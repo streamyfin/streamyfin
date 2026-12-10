@@ -176,6 +176,34 @@ enum FakeRemoteEngineTests {
 		)
 	}
 
+	// The thumb's position belongs to the item the drag started on (PlayerViewModel.endScrub).
+	static func aDragHeldWhileTheTargetChangesItemsSeeksNothing() {
+		let bench = Bench()
+		bench.started()
+		bench.tick(2)
+		let origin = ScrubOrigin(itemId: bench.engine.currentItemId)
+		check(
+			origin.seekTarget(1, currentItemId: bench.engine.currentItemId) == 1,
+			"aDragHeldWhileTheTargetChangesItemsSeeksNothing: same item"
+		)
+		bench.tick(1)
+		let target = origin.seekTarget(1, currentItemId: bench.engine.currentItemId)
+		check(
+			bench.engine.currentItemId == "b" && target == nil,
+			"aDragHeldWhileTheTargetChangesItemsSeeksNothing: on \(bench.engine.currentItemId ?? "nil"), seeks \(target.map { "\($0)" } ?? "nothing")"
+		)
+	}
+
+	// Only a move from one known item to another drops the drag: a local engine has none, a loading target none yet.
+	static func aDragOverAnUnknownItemStillSeeks() {
+		check(
+			ScrubOrigin(itemId: nil).seekTarget(30, currentItemId: "a") == 30
+				&& ScrubOrigin(itemId: "a").seekTarget(40, currentItemId: nil) == 40
+				&& ScrubOrigin(itemId: nil).seekTarget(50, currentItemId: nil) == 50,
+			"aDragOverAnUnknownItemStillSeeks"
+		)
+	}
+
 	static func main() {
 		theFakeLoadsThenPlaysAndReportsItsPosition()
 		aPauseStopsTheClock()
@@ -184,6 +212,8 @@ enum FakeRemoteEngineTests {
 		skippingMovesToTheNextItem()
 		theFakeCannotChangeSpeed()
 		stoppingSendsNothingMore()
+		aDragHeldWhileTheTargetChangesItemsSeeksNothing()
+		aDragOverAnUnknownItemStillSeeks()
 		print("PASS: fake remote engine (\(cases) cases)")
 	}
 }
