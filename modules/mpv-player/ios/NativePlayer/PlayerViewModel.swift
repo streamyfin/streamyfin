@@ -1782,8 +1782,8 @@ extension PlayerViewModel: PlayerEngineDelegate {
 
 		var payload: [String: Any] = [
 			"position": position,
-			"duration": duration,
-			"progress": duration > 0 ? position / duration : 0,
+			"duration": length,
+			"progress": length > 0 ? position / length : 0,
 			"cacheSeconds": cacheSeconds,
 		]
 		if pendingSeekReport && pendingSeekTarget.map({ abs(position - $0) <= 0.5 }) != false {

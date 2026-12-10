@@ -1461,8 +1461,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
         emit?.invoke("onProgress", mapOf(
             "position" to position,
-            "duration" to duration,
-            "progress" to if (duration > 0) (position / duration) else 0.0,
+            "duration" to length,
+            "progress" to if (length > 0) (position / length) else 0.0,
             "cacheSeconds" to cacheSeconds,
             "didSeek" to didSeek
         ))

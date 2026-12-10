@@ -142,13 +142,21 @@ class LiveStreamTest {
     fun aLiveStreamHasNoDurationToPublish() {
         val viewModel = player(live = true)
         var published = 0
+        var progress = emptyMap<String, Any?>()
         viewModel.onMetadataSync = { published++ }
+        viewModel.emit = { name, payload ->
+            if (name == "onProgress") progress = payload
+        }
 
         viewModel.onPositionChanged(1.00, 5.00, 4.0)
         viewModel.onPositionChanged(1.04, 5.04, 4.0)
 
         assertEquals(0.0, viewModel.duration, 0.0)
         assertEquals(0, published)
+        assertEquals(1.04, progress["position"])
+        assertEquals(0.0, progress["duration"])
+        assertEquals(0.0, progress["progress"])
+        assertEquals(4.0, progress["cacheSeconds"])
     }
 
     /** Counts the position ticks the renderer hands its delegate. */
@@ -222,13 +230,19 @@ class LiveStreamTest {
     fun aFilmPublishesItsDurationOnce() {
         val viewModel = player(live = false)
         var published = 0
+        var progress = emptyMap<String, Any?>()
         viewModel.onMetadataSync = { published++ }
+        viewModel.emit = { name, payload ->
+            if (name == "onProgress") progress = payload
+        }
 
         viewModel.onPositionChanged(1.00, 5400.0, 4.0)
         viewModel.onPositionChanged(1.04, 5400.0, 4.0)
 
         assertEquals(5400.0, viewModel.duration, 0.0)
         assertEquals(1, published)
+        assertEquals(5400.0, progress["duration"])
+        assertEquals(1.04 / 5400.0, progress["progress"])
     }
 
     // What the shared controller reads to keep seek, fast forward, rewind and

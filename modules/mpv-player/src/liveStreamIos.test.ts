@@ -58,6 +58,11 @@ describe("iOS player on a Live TV channel", () => {
       "NativePlayer/PlayerViewModel.swift",
       /var canChangeSpeed: Bool \{\s*capabilities\.speed && !isSyncPlayActive && !isLive\s*\}/,
     ],
+    [
+      "it reports position and cache to JS with zero duration and progress",
+      "NativePlayer/PlayerViewModel.swift",
+      /let length = isLive \? 0 : duration[\s\S]*?"position": position,\s*"duration": length,\s*"progress": length > 0 \? position \/ length : 0,\s*"cacheSeconds": cacheSeconds,/,
+    ],
   ])("%s", (_why, file, pattern) => {
     expect(source(file)).toMatch(pattern);
   });
