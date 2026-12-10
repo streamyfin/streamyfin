@@ -108,7 +108,10 @@ final class FakeRemoteEngine: RemoteEngine {
 
 	// The fake has no envelope to carry: its TV plays on as it was.
 	func useServer(_ server: ReceiverServer) {}
-	func reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, completion: @escaping (CastLoadResult) -> Void) {
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		completion(.settled(.loaded))
 	}
 

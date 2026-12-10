@@ -310,10 +310,11 @@ class CastModule : Module() {
         }.runOnQueue(Queues.MAIN)
 
         // The TV's item again where it is, under the server given: how a quality change applies its cap, and a
-        // subtitle the server just downloaded plays (null keeps the TV's). Answered once it settles, as a load.
-        AsyncFunction("reloadOnReceiver") { server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise ->
+        // subtitle the server just downloaded plays (null keeps the TV's), with the audio as the server numbers it now
+        // (null keeps the index the TV plays). Answered once it settles, as a load.
+        AsyncFunction("reloadOnReceiver") { server: ReceiverServerRecord, subtitleStreamIndex: Int?, audioStreamIndex: Int?, promise: Promise ->
             ensureContext()
-            RemotePlayback.shared.reload(server.toServer(), subtitleStreamIndex) { result ->
+            RemotePlayback.shared.reload(server.toServer(), subtitleStreamIndex, audioStreamIndex) { result ->
                 promise.resolve(RemotePlayback.resultForJs(result))
             }
         }.runOnQueue(Queues.MAIN)
@@ -377,8 +378,8 @@ class CastModule : Module() {
             OutputPickerPresenter.dismissForPlayer()
         }.runOnQueue(Queues.MAIN)
 
-        // A request kept while JS did not listen (the app started from the notification), given once.
-        Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.consume() }
+        // A request kept while JS did not listen (the app started from the notification), given once: its age in ms.
+        Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.consume()?.toDouble() }
 
         // The hub registers the namespace on every session it is given, a resume included, so the
         // relay hears the receiver from the next session on as well.

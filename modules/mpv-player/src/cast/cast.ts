@@ -91,10 +91,11 @@ export const setRemoteTargetMuted = (muted: boolean): Promise<void> =>
 
 /**
  * Takes the remote player request native kept while JS did not listen (the app started from the Cast
- * notification): true once, then false. The event and the mount both take it, so one opens the player.
+ * notification): how long ago it was made, in ms, once, then null. The event and the mount both take it, so one
+ * opens the player.
  */
-export const consumePendingRemotePlayerRequest = (): boolean =>
-  native()?.consumePendingRemotePlayerRequest() ?? false;
+export const consumePendingRemotePlayerRequest = (): number | null =>
+  native()?.consumePendingRemotePlayerRequest() ?? null;
 
 /**
  * Opens the output sheet: this device, the Cast receivers, and AirPlay on iOS.

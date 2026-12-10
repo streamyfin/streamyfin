@@ -144,8 +144,9 @@ export const followRemoteTracks = async (
 let qualityChanges = 0;
 
 /**
- * A quality chosen in the remote player: kept as this TV's own, then the TV plays the item again where it is under the
- * new cap; the engine sends the rest of its list with it. The menu marks the new quality at once.
+ * A quality chosen in the remote player: the TV plays the item again where it is under the new cap, the engine
+ * sending the rest of its list with it. Once the TV plays under it, it is kept as this TV's own and the menu marks it,
+ * as the track rows wait for the TV's report: a reload the TV did not play changes neither.
  */
 export const changeRemoteQuality = async (
   deps: RemoteTrackDeps & {
@@ -164,13 +165,6 @@ export const changeRemoteQuality = async (
     (bitrate) => toBitrateRequest(bitrate) === requested,
   )?.key;
   const settings = deps.store.get(effectiveSettingsAtom);
-  const remotePlaybackQuality = setTargetQuality(
-    settings?.remotePlaybackQuality ?? NO_REMOTE_QUALITY,
-    remote.id,
-    key,
-  );
-  deps.updateSettings({ remotePlaybackQuality });
-
   const play = deps.store.get(remotePlayAtom)?.play;
   const quality = play ? liveTvBitrateRequest(play.item, requested) : requested;
   const session = currentCastSession();
@@ -188,10 +182,21 @@ export const changeRemoteQuality = async (
     currentCastSession()?.id !== session?.id
   )
     return;
-  // The reload answers once the TV settles, seconds later: the menus mark the pick now, as for the item shown now.
-  const reloaded = reloadOnReceiver({ ...deps.server, maxBitrate });
-  if (shown) await showMenus(deps, shown, quality);
-  await reloaded;
+  const reloaded = await reloadOnReceiver({ ...deps.server, maxBitrate });
+  // Superseded, a newer pick owns the menu; failed or timed out, the engine says it on the screen.
+  if (reloaded.outcome !== "loaded" || change !== qualityChanges) return;
+  deps.updateSettings({
+    remotePlaybackQuality: setTargetQuality(
+      deps.store.get(effectiveSettingsAtom)?.remotePlaybackQuality ??
+        NO_REMOTE_QUALITY,
+      remote.id,
+      key,
+    ),
+  });
+  // Marked on the item shown now, the TV's tracks with it.
+  const now = deps.store.get(remotePlayAtom)?.play;
+  if (now && now.item.Id === shown?.item.Id)
+    await showMenus(deps, now, quality);
 };
 
 /**

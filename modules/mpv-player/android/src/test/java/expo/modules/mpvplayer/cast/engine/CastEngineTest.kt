@@ -384,6 +384,24 @@ class CastEngineTest {
         assertEquals(listOf("PlayNow", "PlayNow"), commands().map { it.first })
     }
 
+    // An audio change reloads under a new play session, which plays what its own load named: a subtitle picked while
+    // the receiver started went with the old session. The item now plays again with both.
+    @Test
+    fun anAudioChangeWhileASubtitlePickWaitsCarriesThePick() {
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("subtitleStreamIndex" to -1)), 0)
+        engine.setSubtitleTrack(3)
+        engine.setAudioTrack(2)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+        val options = JSONObject(port.sent.single().second).getJSONObject("options")
+        assertEquals(2, options.getInt("audioStreamIndex"))
+        assertEquals(3, options.getInt("subtitleStreamIndex"))
+        assertEquals(2, engine.getCurrentAudioTrack())
+        assertEquals(3, engine.getCurrentSubtitleTrack())
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "audioStreamIndex" to 2, "subtitleStreamIndex" to 3)), 0)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+    }
+
     @Test
     fun anAudioChangeSendsSetAudioStreamIndexAndWaitsForTheReload() {
         val engine = playing()
@@ -889,6 +907,19 @@ class CastEngineTest {
         assertEquals(9, engine.getCurrentSubtitleTrack())
     }
 
+    // The server lists the saved file first, so the audio the TV plays takes a new index too: the reload names that
+    // one, the old index now being another language, and the menu checks it at once.
+    @Test
+    fun aSubtitleReloadCanNameTheAudioByItsNewIndex() {
+        val engine = playing(42_500)
+        port.deliver("""{"type":"playbackprogress","data":{"PlayState":{"AudioStreamIndex":2,"SubtitleStreamIndex":5}}}""")
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 0, audioStreamIndex = 3)
+        val options = JSONObject(port.sent.single().second).getJSONObject("options")
+        assertEquals(3, options.getInt("audioStreamIndex"))
+        assertEquals(0, options.getInt("subtitleStreamIndex"))
+        assertEquals(3, engine.getCurrentAudioTrack())
+    }
+
     // Mid-list, that reload carries the list the engine cast, from the item the TV plays, where it is.
     @Test
     fun thatReloadKeepsTheRestOfTheListAndThePosition() {
@@ -904,6 +935,53 @@ class CastEngineTest {
         assertEquals(1, options.getInt("startIndex"))
         assertEquals(50_000_000L, options.getLong("startPositionTicks"))
         assertEquals(9, options.getInt("subtitleStreamIndex"))
+    }
+
+    // A downloaded subtitle applied while the receiver starts a stream waits its turn, as a quality reload does: sent
+    // at once, it went over the stream on its way.
+    @Test
+    fun aSubtitleReloadWhileTheReceiverStartsWaitsItsTurn() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("subtitleStreamIndex" to -1)), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        assertEquals(emptyList<Pair<String, String>>(), commands())
+        media.report(snapshot(customData = ours("subtitleStreamIndex" to -1)), 0)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+        assertEquals(9, JSONObject(port.sent.single().second).getJSONObject("options").getInt("subtitleStreamIndex"))
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "subtitleStreamIndex" to 9)), 0)
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded)), results)
+    }
+
+    // A subtitle that waits keeps the audio it named.
+    @Test
+    fun aSubtitleWaitingKeepsTheAudioItNamed() {
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("audioStreamIndex" to 2)), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 0, audioStreamIndex = 3)
+        media.report(snapshot(customData = ours("audioStreamIndex" to 2)), 0)
+        val options = JSONObject(port.sent.single().second).getJSONObject("options")
+        assertEquals(3, options.getInt("audioStreamIndex"))
+        assertEquals(0, options.getInt("subtitleStreamIndex"))
+    }
+
+    // A quality and a downloaded subtitle both waiting go as one reload, under the new cap with the subtitle, and
+    // each hears how it went.
+    @Test
+    fun aQualityAndASubtitleWaitingGoAsOneReload() {
+        val results = mutableListOf<String>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours("subtitleStreamIndex" to -1)), 0)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += "quality $it" }
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += "subtitle $it" }
+        media.report(snapshot(customData = ours("subtitleStreamIndex" to -1)), 0)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+        val sent = JSONObject(port.sent.single().second)
+        assertEquals(4_000_000L, sent.getLong("maxBitrate"))
+        assertEquals(9, sent.getJSONObject("options").getInt("subtitleStreamIndex"))
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "subtitleStreamIndex" to 9)), 0)
+        val loaded = CastLoadResult.Settled(ReceiverLoadOutcome.Loaded)
+        assertEquals(listOf("quality $loaded", "subtitle $loaded"), results)
     }
 
     // The sheet that asked for that subtitle hears whether the TV played it: a refusal and a message the channel
@@ -1413,6 +1491,88 @@ class CastEngineTest {
         }
         assertEquals(listOf(ids.subList(100, 200), ids.subList(200, 250)), windows)
         assertEquals(ids, engine.queueItemIds)
+    }
+
+    private fun longList(size: Int) = (0 until size).map { ReceiverItem(id = "e$it", type = "Episode", mediaType = "Video") }
+
+    private fun playLastWindows() = port.sent.map { (_, message) -> JSONObject(message) }
+        .filter { it.getString("command") == "PlayLast" }
+        .map { message ->
+            val items = message.getJSONObject("options").getJSONArray("items")
+            (0 until items.length()).map { items.getJSONObject(it).getString("Id") }
+        }
+
+    // After an item that failed on the TV, one the receiver never answers shows where it was sent, not where the failed
+    // one stopped (the bench, 09/12: an episode sent at 0:00 showed the 1:59 of the one before), nor its duration.
+    @Test
+    fun anItemSentAfterAFailedOneShowsWhereItWasSent() {
+        val engine = playing(119_000)
+        media.report(snapshot(playerState = "idle", idleReason = "error", streamDurationMs = 2_400_000), 119_000)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")), startPositionTicks = 300_000_000)) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        assertEquals(30.0, engine.currentPosition, 0.0)
+        assertEquals(0.0, engine.duration, 0.0)
+        assertEquals(30.0, delegate.positions.last(), 0.0)
+    }
+
+    // While the TV still plays the item before, the one sent shows where it was sent until a status of its own.
+    @Test
+    fun anItemSentWhileAnotherPlaysShowsWhereItWasSent() {
+        val engine = playing(119_000)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")), startPositionTicks = 300_000_000)) {}
+        media.tick(121_000)
+        assertEquals(30.0, engine.currentPosition, 0.0)
+    }
+
+    // Past the wait, with still no status of its own, the progress of the item before does not move it either (the
+    // bench, 09/12: a send to a session that stopped answering failed showing 5:00, the end of the item before).
+    @Test
+    fun anItemSentThatTimedOutWhileAnotherPlaysStaysWhereItWasSent() {
+        val engine = playing(119_000)
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")), startPositionTicks = 300_000_000)) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        media.tick(300_000)
+        assertEquals(30.0, engine.currentPosition, 0.0)
+        assertEquals(30.0, delegate.positions.last(), 0.0)
+    }
+
+    // An item queued while the first window loads goes after the list, as the receiver plays them.
+    @Test
+    fun anItemQueuedWhileALongListLoadsGoesAfterTheList() {
+        val engine = engine()
+        val list = longList(150)
+        engine.load(SERVER, ReceiverPlayRequest(items = list)) {}
+        engine.enqueue(listOf("x-1"))
+        media.report(snapshot(customData = ours("itemId" to "e0", "playSessionId" to "ps-1")), 0)
+        assertEquals(listOf(list.drop(100).map { it.id }, listOf("x-1")), playLastWindows())
+        assertEquals(list.map { it.id } + "x-1", engine.queueItemIds)
+    }
+
+    // A receiver slower than the wait still plays the list: the rest goes once it reports the load's item.
+    @Test
+    fun aLongListTheReceiverTakesPastTheWaitStillGetsItsRest() {
+        val engine = engine()
+        val list = longList(150)
+        val results = mutableListOf<CastLoadResult>()
+        engine.load(SERVER, ReceiverPlayRequest(items = list)) { results += it }
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.TimedOut)), results)
+        assertEquals(emptyList<List<String>>(), playLastWindows())
+        media.report(snapshot(customData = ours("itemId" to "e0", "playSessionId" to "ps-1")), 0)
+        assertEquals(listOf(list.drop(100).map { it.id }), playLastWindows())
+        assertEquals(list.map { it.id }, engine.queueItemIds)
+    }
+
+    // A list the receiver refused plays nothing: its rest goes nowhere, and what is queued after it goes on.
+    @Test
+    fun aLongListTheReceiverRefusesSendsNoRest() {
+        val engine = engine()
+        val results = mutableListOf<CastLoadResult>()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) { results += it }
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertTrue((results.single() as CastLoadResult.Settled).outcome is ReceiverLoadOutcome.Failed)
+        engine.enqueue(listOf("x-1"))
+        assertEquals(listOf(listOf("x-1")), playLastWindows())
     }
 
     @Test
@@ -2257,6 +2417,21 @@ class CastEngineTest {
         assertEquals(425_000_000L, options.getLong("startPositionTicks"))
         assertEquals(RemotePhase.LOADING, engine.phase)
         assertEquals(2, changes())
+    }
+
+    // Two statuses without media in a row (review M13): only the second says a stop was asked, and nothing else the
+    // listener hears changes with it. It is heard all the same, or the remote screen never closes as stopped.
+    @Test
+    fun aStopAfterAnotherStatusWithoutMediaTellsTheStateListener() {
+        val engine = playing()
+        media.report(snapshot(playerState = "idle", customData = null, hasMedia = false))
+        assertFalse(engine.stopRequested)
+        val changes = engine.countStateChanges()
+
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false))
+
+        assertTrue(engine.stopRequested)
+        assertEquals(1, changes())
     }
 
     // A send of the item the TV holds stopped, refused: the stop the TV still shows is the one from before the send,

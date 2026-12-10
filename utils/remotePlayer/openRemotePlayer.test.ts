@@ -153,11 +153,12 @@ test("no item id gets the reduced player with the Cast title and image", async (
   });
 });
 
+// Read again until the server answers (RemotePlayerController).
 test("an unreachable server gets the reduced player", async () => {
   api.mock.onGet(/\/Items\/s1e2/).networkError();
   tvPlays({ itemId: "s1e2", title: "Episode 2", imageUrl: null });
 
-  await expect(open()).resolves.toBe("foreign");
+  await expect(open()).resolves.toBe("unread");
 
   expect(presented()).toMatchObject({
     reduced: true,

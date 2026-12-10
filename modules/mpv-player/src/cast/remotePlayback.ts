@@ -61,19 +61,21 @@ export const loadOnReceiver = async (
 
 /**
  * Reloads what the TV plays under this server, from where it is: a new bitrate cap, or a subtitle the server just
- * downloaded, which plays checked. A server without a cap keeps the TV's for a subtitle. Resolves once the reload
- * settles, as a load does: not sent when the TV has nothing of ours loaded. A cap asked for while a load or a reload
- * is on its way, or before the TV plays the stream one started, goes once that one has settled and the TV plays; a
- * later cap replaces it, which then settles as superseded.
+ * downloaded, which plays checked. A server without a cap keeps the TV's for a subtitle. With the subtitle, an audio
+ * index names the track the TV plays as the server numbers it now; without one the TV keeps the index it plays.
+ * Resolves once the reload settles, as a load does: not sent when the TV has nothing of ours loaded. A cap asked for
+ * while a load or a reload is on its way, or before the TV plays the stream one started, goes once that one has
+ * settled and the TV plays; a later cap replaces it, which then settles as superseded.
  */
 export const reloadOnReceiver = async (
   server: ReceiverServerRecord,
-  options?: { subtitleStreamIndex?: number },
+  options?: { subtitleStreamIndex?: number; audioStreamIndex?: number },
 ): Promise<RemoteLoadResult> => {
   if (!CastNative) return { ...NO_MODULE_LOAD };
   return CastNative.reloadOnReceiver(
     server,
     options?.subtitleStreamIndex ?? null,
+    options?.audioStreamIndex ?? null,
   );
 };
 

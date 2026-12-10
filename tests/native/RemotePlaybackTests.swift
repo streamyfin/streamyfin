@@ -92,11 +92,20 @@ final class RecordingRemoteEngine: RemoteEngine {
 	}
 	/// The subtitle index each reload carried, nil for the one the TV plays.
 	private(set) var reloadSubtitles: [Int?] = []
-	func reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, completion: @escaping (CastLoadResult) -> Void) {
+	/// The audio index each reload carried, nil for the one the TV plays.
+	private(set) var reloadAudios: [Int?] = []
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		calls.append("reload")
 		servers.append(server)
 		reloadSubtitles.append(subtitleStreamIndex)
-		inner.reloadCurrentItem(server: server, subtitleStreamIndex: subtitleStreamIndex, completion: completion)
+		reloadAudios.append(audioStreamIndex)
+		inner.reloadCurrentItem(
+			server: server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex,
+			completion: completion
+		)
 	}
 }
 
@@ -490,7 +499,11 @@ enum RemotePlaybackTests {
 			bench.connected()
 			bench.playback.reload(server: capped)
 			bench.playback.reload(server: capped, subtitleStreamIndex: 9)
-			check("aReloadCarriesTheSubtitleItWasGiven", bench.made[0].reloadSubtitles == [nil, 9])
+			bench.playback.reload(server: capped, subtitleStreamIndex: 0, audioStreamIndex: 3)
+			check(
+				"aReloadCarriesTheSubtitleItWasGiven",
+				bench.made[0].reloadSubtitles == [nil, 9, 0] && bench.made[0].reloadAudios == [nil, nil, 3]
+			)
 		}
 
 		// The remote player's menus choose by Jellyfin index; -1 turns the subtitles off.

@@ -8,6 +8,7 @@ import { getDefaultStore } from "jotai";
 import { Alert, type AlertButton, AppState } from "react-native";
 import { NATIVE_AUTO_QUALITY_INDEX } from "@/constants/Bitrate";
 import {
+  REMOTE_ITEM_REREAD_MS,
   REMOTE_PLAYER_REQUEST_HOLD_MS,
   REMOTE_SUBTITLE_POLL_ATTEMPTS,
   REMOTE_SUBTITLE_POLL_MS,
@@ -714,6 +715,73 @@ describe("moving between episodes from the remote player", () => {
     });
   });
 
+  // The tracks the TV plays go on to the episode the phone sends, as the local player carries them to its next one:
+  // fresher than the series memory, which they beat.
+  test("each send made by the phone carries the tracks the TV plays", async () => {
+    store.set(settingsAtom, {
+      rememberAudioSelections: true,
+      rememberSubtitleSelections: true,
+    } as never);
+    rememberSeriesTrack("series-1", { audioLang: "fra", subtitleLang: "off" });
+    const withSubtitles = (id: string) => {
+      const item = fullItem(id);
+      const [source] = item.MediaSources;
+      return {
+        ...item,
+        MediaSources: [
+          {
+            ...source,
+            MediaStreams: [
+              ...source.MediaStreams,
+              { Type: "Subtitle", Index: 3, Language: "fra", Codec: "subrip" },
+              { Type: "Subtitle", Index: 4, Language: "eng", Codec: "subrip" },
+            ],
+          },
+        ],
+      } as BaseItemDto;
+    };
+    const api = store.get(apiAtom) as unknown as ReturnType<typeof makeApi>;
+    api.mock.resetHandlers();
+    api.mock.onGet(/\/Shows\/series-1\/Episodes/).reply(200, { Items: series });
+    api.mock
+      .onGet(/\/Items\/(s1e\d)/)
+      .reply((config) => [
+        200,
+        withSubtitles(/\/Items\/(s1e\d)/.exec(config.url ?? "")?.[1] ?? ""),
+      ]);
+    store.set(remotePlayAtom, {
+      play: {
+        item: withSubtitles("s1e2"),
+        positionTicks: 0,
+        mediaSourceId: "source-s1e2",
+        audioIndex: 1,
+        subtitleIndex: 4,
+      },
+      loaded: true,
+    });
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      audioIndex: 1,
+      subtitleIndex: 4,
+    };
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 300,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    expect(mockCast.loadCalls[0].request).toMatchObject({
+      mediaSourceId: "source-s1e3",
+      audioStreamIndex: 1,
+      subtitleStreamIndex: 4,
+    });
+  });
+
   // The phone sent the first three episodes; the fourth comes after them.
   const sentList = {
     play: { item: series[0], positionTicks: 0 },
@@ -979,6 +1047,141 @@ describe("moving between episodes from the remote player", () => {
       expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
     });
 
+    // The server answers a moment later: what it says lands on no screen, and a later change of the TV opens none.
+    const answeredLater = (path: RegExp) => {
+      let answer: (reply: [number, object]) => void = () => undefined;
+      (store.get(apiAtom) as unknown as ReturnType<typeof makeApi>).mock
+        .onGet(path)
+        .reply(() => new Promise((resolve) => (answer = resolve)));
+      return (body: object) =>
+        act(async () => {
+          answer([200, body]);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+    };
+    const closeScreen = async () => {
+      await act(async () => {
+        emitNativePlayerEvent(mockPlayer, "onDismiss", {
+          positionSec: 42,
+          durationSec: 120,
+          reason: "closeButton",
+          remote: true,
+        });
+      });
+      // Gone: native has no remote screen to update.
+      mockPlayer.remoteUpdateAnswer = false;
+    };
+    const film = {
+      Id: "film-1",
+      Name: "Film",
+      Type: "Movie",
+      MediaType: "Video",
+    };
+
+    // The server did not answer: the reduced player shows what the TV says, and the item is read again until it does.
+    test("an item the server could not be asked about is read again a while later", async () => {
+      jest.useFakeTimers({
+        doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+      });
+      try {
+        (store.get(apiAtom) as unknown as ReturnType<typeof makeApi>).mock
+          .onGet(/\/Items\/film-1/)
+          .replyOnce(503)
+          .onGet(/\/Items\/film-1/)
+          .reply(200, film);
+        await render(<RemotePlayerController />);
+
+        await tvChanges({
+          itemId: "film-1",
+          queueItemIds: ["film-1"],
+          title: "Film",
+        });
+        await waitFor(() => expect(lastConfig()?.reduced).toBe(true));
+        expect(store.get(remoteForeignAtom)).toMatchObject({
+          itemId: "film-1",
+          unread: true,
+        });
+
+        await act(async () => {
+          jest.advanceTimersByTime(REMOTE_ITEM_REREAD_MS);
+        });
+
+        await waitFor(() => expect(lastConfig()?.reduced).toBeUndefined());
+        expect(lastConfig().metadata.itemId).toBe("film-1");
+        expect(store.get(remoteForeignAtom)).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test("closing the player while it follows the TV through the list leaves it closed", async () => {
+      (
+        store.get(apiAtom) as unknown as ReturnType<typeof makeApi>
+      ).mock.resetHandlers();
+      serve(/\/Shows\/series-1\/Episodes/, 200, { Items: series });
+      const answer = answeredLater(/\/Items\/s1e1/);
+      serve(/\/Items\/film-1/, 200, film);
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "s1e1", queueItemIds: sentList.list.itemIds });
+      await closeScreen();
+      await answer(fullItem("s1e1"));
+      await tvChanges({ itemId: "film-1", queueItemIds: ["film-1"] });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+
+      expect(store.get(remotePlayAtom)).toBeNull();
+      expect(mockPlayer.remotePresented).toEqual([]);
+    });
+
+    test("closing the player while the server answers leaves it closed", async () => {
+      const answer = answeredLater(/\/Items\/film-1/);
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "film-1", queueItemIds: ["film-1"] });
+      await closeScreen();
+      await answer(film);
+
+      expect(mockPlayer.remotePresented).toEqual([]);
+      expect(store.get(remotePlayAtom)).toBeNull();
+    });
+
+    // Held again, the play would read as the open screen's: music on the TV would close the player shown over it.
+    test("closing the player while the TV loads a send holds nothing, and music on the TV closes no player", async () => {
+      const loadOnReceiver = jest.requireMock(
+        "@/modules/mpv-player/src/cast/CastModule",
+      ).CastNative.loadOnReceiver as jest.Mock;
+      let loaded: (result: { outcome: "loaded" }) => void = () => undefined;
+      loadOnReceiver.mockImplementationOnce(
+        () => new Promise((resolve) => (loaded = resolve)),
+      );
+      serve(/\/Items\/track-1/, 200, {
+        Id: "track-1",
+        Type: "Audio",
+        MediaType: "Audio",
+      });
+      await render(<RemotePlayerController />);
+
+      await act(async () => {
+        emitNativePlayerEvent(mockPlayer, "onEpisodeSelected", {
+          itemId: "s1e4",
+          positionSec: 300,
+          remote: true,
+        });
+      });
+      await waitFor(() => expect(loadOnReceiver).toHaveBeenCalledTimes(1));
+      await closeScreen();
+      await act(async () => loaded({ outcome: "loaded" }));
+
+      expect(store.get(remotePlayAtom)).toBeNull();
+      await tvChanges({ itemId: "track-1", queueItemIds: ["track-1"] });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(mockPlayer.dismissals).toBe(0);
+    });
+
     test("a change to music closes the remote player", async () => {
       serve(/\/Items\/track-1/, 200, {
         Id: "track-1",
@@ -1151,6 +1354,32 @@ describe("tracks and quality from the remote player", () => {
     );
     return (bitrate: number) => act(async () => finish(bitrate));
   };
+
+  // The rows wait for the TV, as the tracks do: a quality it did not take is neither checked nor kept for it.
+  test.each(["timedOut", "failed", "notSent"] as const)(
+    "a quality the TV did not take (%s) is neither checked nor kept",
+    async (outcome) => {
+      mockCast.reloadAnswer = { outcome };
+      await render(<RemotePlayerController />);
+
+      await pickQuality(4_000_000);
+      await waitFor(() => expect(mockCast.reloadCalls).toHaveLength(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(
+        mockPlayer.trackMenuUpdates.map((menus) =>
+          checked((menus as Menus).quality ?? []),
+        ),
+      ).not.toContainEqual([4_000_000]);
+      expect(
+        store.get(settingsAtom)?.remotePlaybackQuality?.byTarget?.[
+          livingRoom.id
+        ],
+      ).toBeUndefined();
+    },
+  );
 
   test("a quality picked while Auto measures is the one the TV gets", async () => {
     const finish = measureLater();
@@ -1703,6 +1932,135 @@ describe("subtitle search from the remote player", () => {
     );
   });
 
+  // Jellyfin lists external subtitles first, in file order, and numbers every stream again when it reads the item
+  // again (10.11 and 13 on the bench): the saved file can take an index an older track had.
+  test("a downloaded subtitle is found by its file, not by an index that was free", async () => {
+    const external = (index: number, language: string, file: string) => ({
+      Type: "Subtitle" as const,
+      Index: index,
+      Language: language,
+      Codec: "subrip",
+      IsExternal: true,
+      Path: `/media/Show/${file}`,
+    });
+    const before: BaseItemDto = {
+      ...item,
+      MediaSources: [
+        {
+          Id: "source-s1",
+          MediaStreams: [
+            external(0, "jpn", "Pilot.ja.srt"),
+            { Type: "Video", Index: 1 },
+            { Type: "Audio", Index: 2, Language: "eng" },
+            { Type: "Subtitle", Index: 3, Language: "fre", Codec: "subrip" },
+          ],
+        },
+      ],
+    };
+    const after: BaseItemDto = {
+      ...item,
+      MediaSources: [
+        {
+          Id: "source-s1",
+          MediaStreams: [
+            external(0, "fre", "Pilot.fr.srt"),
+            external(1, "jpn", "Pilot.ja.srt"),
+            { Type: "Video", Index: 2 },
+            { Type: "Audio", Index: 3, Language: "eng" },
+            { Type: "Subtitle", Index: 4, Language: "fre", Codec: "subrip" },
+          ],
+        },
+      ],
+    };
+    store.set(remotePlayAtom, {
+      play: {
+        item: before,
+        positionTicks: 0,
+        mediaSourceId: "source-s1",
+        audioIndex: 2,
+        subtitleIndex: -1,
+      },
+      loaded: true,
+    });
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      audioIndex: 2,
+      subtitleIndex: -1,
+    };
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, after);
+    await render(<RemotePlayerController />);
+    await download();
+    await poll(1);
+
+    await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([0]));
+  });
+
+  // The saved file goes first too, so every audio track takes a new index: the TV keeps the language it plays.
+  test("a downloaded subtitle keeps the audio the TV plays, under its new index", async () => {
+    const streams = (shift: number) => [
+      { Type: "Video" as const, Index: shift },
+      {
+        Type: "Audio" as const,
+        Index: shift + 1,
+        Language: "eng",
+        Codec: "aac",
+      },
+      {
+        Type: "Audio" as const,
+        Index: shift + 2,
+        Language: "fre",
+        Codec: "aac",
+      },
+    ];
+    const before: BaseItemDto = {
+      ...item,
+      MediaSources: [{ Id: "source-s1", MediaStreams: streams(0) }],
+    };
+    const after: BaseItemDto = {
+      ...item,
+      MediaSources: [
+        {
+          Id: "source-s1",
+          MediaStreams: [
+            {
+              Type: "Subtitle",
+              Index: 0,
+              Language: "fre",
+              Codec: "subrip",
+              IsExternal: true,
+              Path: "/media/Show/Pilot.fr.srt",
+            },
+            ...streams(1),
+          ],
+        },
+      ],
+    };
+    store.set(remotePlayAtom, {
+      play: {
+        item: before,
+        positionTicks: 0,
+        mediaSourceId: "source-s1",
+        audioIndex: 2,
+        subtitleIndex: -1,
+      },
+      loaded: true,
+    });
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      audioIndex: 2,
+      subtitleIndex: -1,
+    };
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, after);
+    await render(<RemotePlayerController />);
+    await download();
+    await poll(1);
+
+    await waitFor(() => expect(mockCast.reloadSubtitles).toEqual([0]));
+    expect(mockCast.reloadAudios).toEqual([3]);
+  });
+
   // The reload names the TV as the load did: another name would make the receiver another device on the server.
   test("a downloaded subtitle reloads a TV whose name is not Latin under the load's name", async () => {
     mockCast.remoteTarget = {
@@ -1858,12 +2216,29 @@ describe("the remote player asked from outside the app's screens", () => {
     await shownOnce();
   });
 
+  // Native kept the request while no JS listened (review M8): its wait counts from the request, not from the mount, or
+  // a JS instance started much later opened the remote player by itself.
+  test("a request native kept past the wait opens nothing at mount", async () => {
+    mockCast.pendingRemotePlayerRequest = true;
+    mockCast.pendingRemotePlayerRequestAgeMs =
+      REMOTE_PLAYER_REQUEST_HOLD_MS + 1;
+
+    await render(<RemotePlayerController />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockCast.pendingRemotePlayerRequest).toBe(false);
+    expect(mockPlayer.remotePresented).toEqual([]);
+  });
+
   // The app started from the notification resumes the Cast session after JS mounts: the request waits for it.
   test("a kept request waits for the TV's session", async () => {
     mockCast.remoteTarget = NO_REMOTE_TARGET;
     mockCast.pendingRemotePlayerRequest = true;
     await render(<RemotePlayerController />);
-    expect(mockCast.pendingRemotePlayerRequest).toBe(true);
+    // Taken at once: its wait counts from the request.
+    expect(mockCast.pendingRemotePlayerRequest).toBe(false);
 
     await act(async () => emitRemoteTarget(mockCast, connected));
 
@@ -1926,6 +2301,41 @@ describe("the remote player asked from outside the app's screens", () => {
     } finally {
       now.mockRestore();
     }
+  });
+
+  // Remote tapped as the session dropped: the request waited with no time limit, and a connection much later, to
+  // whatever the TV then played, opened the remote player by itself.
+  test("a request made with no TV lapses like one the TV never answered", async () => {
+    const tvPlays = mockCast.remotePlayback;
+    mockCast.remoteTarget = NO_REMOTE_TARGET;
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000);
+    try {
+      await render(<RemotePlayerController />);
+      await act(async () => requestRemotePlayer(mockCast));
+
+      now.mockReturnValue(1_000 + REMOTE_PLAYER_REQUEST_HOLD_MS + 1);
+      mockCast.remoteTarget = connected;
+      mockCast.remotePlayback = tvPlays;
+      await act(async () => {
+        emitRemoteTarget(mockCast, connected);
+        emitCastEvent(mockCast, "onRemotePlaybackChanged", tvPlays);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockPlayer.remotePresented).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("a request made with no TV opens the player once the TV is back in time", async () => {
+    mockCast.remoteTarget = NO_REMOTE_TARGET;
+    await render(<RemotePlayerController />);
+    await act(async () => requestRemotePlayer(mockCast));
+
+    await act(async () => emitRemoteTarget(mockCast, connected));
+
+    await shownOnce();
   });
 
   // The Cast notification while the local player is up: native refuses a remote player over it, every tap went to

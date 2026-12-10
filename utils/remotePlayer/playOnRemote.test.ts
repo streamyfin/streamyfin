@@ -287,6 +287,8 @@ test("a superseded load says nothing and keeps the player open", async () => {
   expect(mockPlayer.remotePresented).toHaveLength(1);
 });
 
+// A TV that cannot reach the server and a Cast connection gone deaf (a joined session after a short drop, the bench of
+// 09/12) both end in a timeout the phone cannot tell apart: the sentence names both, connecting again first.
 test("a timed out load shows the failure with Play here", async () => {
   mockCast.loadAnswer = { outcome: "timedOut" };
 
@@ -294,10 +296,10 @@ test("a timed out load shows the failure with Play here", async () => {
 
   expect(result).toEqual({
     status: "notStarted",
-    message: "player.chromecast_did_not_start",
+    message: "player.remote_did_not_start",
   });
   expect(mockPlayer.remoteFailures).toEqual([
-    { message: "player.chromecast_did_not_start", canPlayHere: true },
+    { message: "player.remote_did_not_start", canPlayHere: true },
   ]);
   expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
 });
@@ -310,7 +312,7 @@ test("a load that fails in a SyncPlay group shows the failure without Play here"
   await playOnRemote(deps(), play, livingRoom, fresh);
 
   expect(mockPlayer.remoteFailures).toEqual([
-    { message: "player.chromecast_did_not_start", canPlayHere: false },
+    { message: "player.remote_did_not_start", canPlayHere: false },
   ]);
 });
 
@@ -427,6 +429,49 @@ test("a stale send presents nothing", async () => {
   expect(mockPlayer.remotePresented).toEqual([]);
   expect(mockPlayer.remoteUpdates).toEqual([]);
   expect(mockCast.loadCalls).toEqual([]);
+});
+
+// Review M10: a play chosen meanwhile that sends nothing to the TV (a Play from another client, a Next whose item could
+// not be read) overtook the send after its screen opened. The screen showed an item the TV never got, with no error
+// and no Play here; it goes with the play.
+test("a send overtaken after its screen opened closes it and holds nothing", async () => {
+  const { resolveMaxStreamingBitrate } = jest.requireMock(
+    "@/utils/jellyfin/maxStreamingBitrate",
+  );
+  let stale = false;
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    stale = true;
+    return 30_000_000;
+  });
+
+  const result = await playOnRemote(deps(), play, livingRoom, () => stale);
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(mockPlayer.dismissals).toBe(1);
+  expect(store.get(remotePlayAtom)).toBeNull();
+  expect(mockCast.loadCalls).toEqual([]);
+});
+
+// A newer send owns the screen: the one it overtook leaves it alone.
+test("a send overtaken by a newer send leaves the screen to it", async () => {
+  const { resolveMaxStreamingBitrate } = jest.requireMock(
+    "@/utils/jellyfin/maxStreamingBitrate",
+  );
+  let newer: Promise<unknown> = Promise.resolve();
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    mockPlayer.remoteUpdateAnswer = true;
+    newer = playOnRemote(deps(), seriesPlay, livingRoom, fresh);
+    await flush();
+    return 30_000_000;
+  });
+
+  const result = await playOnRemote(deps(), play, livingRoom, fresh);
+  await newer;
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.dismissals).toBe(0);
+  expect(store.get(remotePlayAtom)?.play.item.Id).toBe("s1e1");
 });
 
 // A switch to another TV records no play choice: only the session read at the press may get the send.

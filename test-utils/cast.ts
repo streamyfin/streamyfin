@@ -96,6 +96,8 @@ export interface CastDoubleState {
   reloadCalls: ReceiverServerRecord[];
   /** The subtitle index each `reloadOnReceiver` carried, null for the one the TV plays. */
   reloadSubtitles: (number | null)[];
+  /** The audio index each `reloadOnReceiver` carried, null for the one the TV plays. */
+  reloadAudios: (number | null)[];
   /** Directions handed to `skipOnReceiver`, in order. */
   skipCalls: ("next" | "previous")[];
   /** Tracks handed to `setRemoteAudioTrack` and `setRemoteSubtitleTrack`, in order. */
@@ -106,6 +108,8 @@ export interface CastDoubleState {
   outputPickerAnswer: boolean;
   /** A remote player request native keeps until JS takes it (`requestRemotePlayer`). */
   pendingRemotePlayerRequest: boolean;
+  /** How long ago native says the kept request was made, in ms, when JS takes it. */
+  pendingRemotePlayerRequestAgeMs: number;
   /** Listeners registered through `addListener`, by event. */
   listeners: { [K in keyof CastNativeEvents]: CastNativeEvents[K][] };
 }
@@ -150,11 +154,13 @@ export const createCastDoubleState = (): CastDoubleState => ({
   reloadAnswer: { outcome: "loaded" },
   reloadCalls: [],
   reloadSubtitles: [],
+  reloadAudios: [],
   skipCalls: [],
   trackCalls: [],
   outputPickerCalls: [],
   outputPickerAnswer: true,
   pendingRemotePlayerRequest: false,
+  pendingRemotePlayerRequestAgeMs: 0,
   listeners: {
     onCastStateChanged: [],
     onDevicesChanged: [],
@@ -348,9 +354,11 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     async (
       server: ReceiverServerRecord,
       subtitleStreamIndex: number | null,
+      audioStreamIndex: number | null,
     ) => {
       state().reloadCalls.push(server);
       state().reloadSubtitles.push(subtitleStreamIndex);
+      state().reloadAudios.push(audioStreamIndex);
       return { ...state().reloadAnswer };
     },
   ),
@@ -366,7 +374,7 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
   consumePendingRemotePlayerRequest: jest.fn(() => {
     const kept = state().pendingRemotePlayerRequest;
     state().pendingRemotePlayerRequest = false;
-    return kept;
+    return kept ? state().pendingRemotePlayerRequestAgeMs : null;
   }),
   presentOutputPicker: jest.fn(async (options: OutputPickerOptions) => {
     state().outputPickerCalls.push(options);

@@ -61,7 +61,14 @@ interface RemoteEngine : ChromeEngine {
     /**
      * The item again where it is, under [server]: how a quality change applies its new cap. With
      * [subtitleStreamIndex], that subtitle instead (one the server just downloaded), and a server that names
-     * no cap keeps the TV's, as [useServer] does. [onResult] hears how the receiver answered, or why nothing left.
+     * no cap keeps the TV's, as [useServer] does. With the subtitle, [audioStreamIndex] names the audio the TV plays
+     * as the server numbers it now; null keeps the index it plays. [onResult] hears how the receiver answered, or why
+     * nothing left.
      */
-    fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int? = null, onResult: (CastLoadResult) -> Unit = {})
+    fun reloadCurrentItem(
+        server: ReceiverServer,
+        subtitleStreamIndex: Int? = null,
+        audioStreamIndex: Int? = null,
+        onResult: (CastLoadResult) -> Unit = {},
+    )
 }

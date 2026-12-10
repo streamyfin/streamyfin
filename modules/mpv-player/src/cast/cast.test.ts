@@ -67,7 +67,7 @@ test("every call is a no-op when the module says it is unavailable", async () =>
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
-  expect(consumePendingRemotePlayerRequest()).toBe(false);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
 
   const channel = await addCastChannel(NAMESPACE, () => {});
   expect(channel.connected).toBe(false);
@@ -503,8 +503,9 @@ test("the Cast module no longer offers the expanded controls", () => {
   subscription.remove();
 
   expect(heard).toBe(1);
-  expect(consumePendingRemotePlayerRequest()).toBe(true);
-  expect(consumePendingRemotePlayerRequest()).toBe(false);
+  // Its age, then nothing: taken once.
+  expect(consumePendingRemotePlayerRequest()).toBe(0);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
   expect(mockCast.listeners.onRemotePlayerRequested).toHaveLength(0);
 });
 

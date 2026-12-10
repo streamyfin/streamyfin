@@ -95,6 +95,7 @@ import {
   AdaptiveAuto,
   streamBitrateOf,
 } from "@/utils/adaptiveAuto";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import {
   getActivePlayerType,
   isNativeChromeActive,
@@ -175,6 +176,7 @@ import {
 import { NativeSyncPlayBufferingReporter } from "@/utils/nativePlayer/syncPlayBuffering";
 import { warmUpcomingSubtitles } from "@/utils/nativePlayer/warmUpcomingSubtitles";
 import { generateDeviceProfile } from "@/utils/profiles/native";
+import { forgetRemotePlay } from "@/utils/remotePlayer/playOnRemote";
 import {
   fetchAndParseSegments,
   getSegmentsForItem,
@@ -3015,6 +3017,13 @@ const NativePlayerProviderInner: React.FC<{
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
         void (async () => {
+          // The remote player is no player of this phone, and native presents one at a time: it goes first, as for
+          // Play here, its play forgotten so that nothing on its way opens it again.
+          if (store.get(remotePlayAtom) || store.get(remoteForeignAtom)) {
+            forgetRemotePlay(store);
+            await dismissNativePlayer();
+            await waitForClosingNativePlayer();
+          }
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented = useNative && (await presentFromRequest(req));
@@ -3028,7 +3037,7 @@ const NativePlayerProviderInner: React.FC<{
           }
         })();
       }),
-    [subscribe, presentFromRequest],
+    [subscribe, presentFromRequest, store],
   );
 
   // Remote control while the native player is up. The JS player route and a

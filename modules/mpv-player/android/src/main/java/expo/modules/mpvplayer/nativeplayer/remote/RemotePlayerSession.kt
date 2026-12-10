@@ -93,11 +93,12 @@ class RemotePlayerSession(
         // The TV button says the session's state to TalkBack; willTeardown stops following it.
         viewModel.followCast(hub)
         // It opens the Cast sheet over the screen, for Stop and the volume; Continue here is Play here, and Remote
-        // is this screen already.
+        // is this screen already. The reduced player holds no play to go on with: no Continue here, as no Play here.
         viewModel.onOutputSheetRequested = { anchor ->
             openedSheet = true
             OutputPickerPresenter.strings = OutputPickerStrings(config.ui.outputPickerStrings)
-            OutputPickerPresenter.present(activity, anchor, playingHere = null, onPlayHere = ::playHere) {}
+            val playsHere = if (screenState?.reduced == true) null else ::playHere
+            OutputPickerPresenter.present(activity, anchor, playingHere = null, onPlayHere = playsHere) {}
         }
 
         val model = RemoteScreenState(config.targetName, config.imageHeaders, config.tint, viewModel, ::playHere, ::continueNextUp, config.reduced)

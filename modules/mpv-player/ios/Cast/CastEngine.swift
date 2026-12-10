@@ -125,13 +125,21 @@ final class CastEngine: RemoteEngine {
 
   private var pendingLoad: PendingLoad?
 
+  // Sent and no status since: the media still there is the item before, its progress is not the item sent's, during
+  // the load or after it failed (the bench, 09/12: a send that timed out showed 5:00, the end of the item before).
+  private var sentAwaitsStatus = false
+
   // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one started.
   // Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the menu marked
   // it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has settled and the
   // receiver plays, from where it plays.
+  /// A subtitle the server just downloaded waits the same way, going with the quality when both wait: `namesCap` is
+  /// false while only a subtitle asked.
   private struct QueuedReload {
     let server: ReceiverServer
     let completion: (CastLoadResult) -> Void
+    var namesCap = true
+    var subtitle: (index: Int, audio: Int?, completion: (CastLoadResult) -> Void)?
   }
 
   private var queuedReload: QueuedReload?
@@ -172,6 +180,8 @@ final class CastEngine: RemoteEngine {
     var waiting = false
     var taken: [String] = []
     var error: String?
+    /// The rest of a long load's list: it waits, and holds what was enqueued after it, until the receiver took the load.
+    var untilLoaded = false
   }
   private var enqueues: [Int: Enqueue] = [:]
   private var enqueueCount = 0
@@ -182,6 +192,10 @@ final class CastEngine: RemoteEngine {
   // The loads the channel has not settled, by generation, each with the id that holds the enqueues
   // asked before it: taken, its PlayNow replaced what they were for; refused, they go on.
   private var loads: [Int: Int] = [:]
+
+  // A long list's load that timed out, its rest waiting under `hold`: the receiver reporting the load's item later
+  // took it all the same, and the rest goes then.
+  private var lateRest: (hold: Int, tracker: ReceiverLoadTracker)?
 
   // Set once a load went out: the receiver sends its bus to the last sender that spoke, so after a
   // resume this engine speaks first to hear it again (spec §8, risk 6).
@@ -200,6 +214,8 @@ final class CastEngine: RemoteEngine {
 
   // After IDLE + FINISHED the receiver fetches the next item before it buffers: the end waits.
   private var cancelEndWait: (() -> Void)?
+  // A stop held while our item buffered, said when this fires: media back first cancels it.
+  private var stopConfirm: (() -> Void)?
 
   // The play session the end waits after, kept past a status without media: the next item is this
   // engine's when that one was.
@@ -232,6 +248,8 @@ final class CastEngine: RemoteEngine {
     let title: String?
     let imageUrl: String?
     let playMethod: String?
+    // The screen closes on a Stop: one said by a status that changes nothing else is heard all the same.
+    let stopRequested: Bool
   }
 
   private var heardState: HeardState?
@@ -332,6 +350,8 @@ final class CastEngine: RemoteEngine {
     enqueues = [:]
     replays = []
     loads = [:]
+    lateRest = nil
+    cancelStopConfirm()
     suspended = false
     media?.listener = nil
     media = nil
@@ -464,21 +484,44 @@ final class CastEngine: RemoteEngine {
     self.server = server
     queue = receiverRequest.items
     playingIndex = receiverRequest.startIndex ?? 0
+    // The item sent shows where it was sent until a status of its own: not where the one before stopped or still
+    // plays, nor that one's duration (the bench, 09/12: a load the receiver never answered showed 1:59).
+    position = Double(first.startPositionTicks ?? 0) / ReceiverProtocol.ticksPerSecond
+    itemDuration = 0
+    sentAwaitsStatus = true
+    publishState()
+    delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     reload?.cancelTimer()
     reload = nil
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
     endWait(false)
+    lateRest = nil
+    // The rest of the list waits under the load's own id, ahead of what is enqueued while the load is on its way,
+    // and goes once the receiver took the load: before, the receiver could put it in the queue it replaces.
+    if !later.isEmpty {
+      var rest = Enqueue(generation: generation, binding: boundSessionId, windows: Self.windows(of: later), waiting: true)
+      rest.untilLoaded = true
+      enqueues[hold] = rest
+    }
     // The media on the TV now, read at the send: a status of its play session is never this load.
+    let previousPlaySession = ours?.playSessionId
     let settled: (CastLoadResult) -> Void = later.isEmpty ? completion : { [weak self] result in
-      if case .settled(.loaded) = result, let self, generation == self.queueGeneration {
-        // The rest of the list goes under the load's own id: ahead of the enqueues asked since.
-        self.enqueues[hold] = Enqueue(generation: generation, binding: self.boundSessionId, windows: Self.windows(of: later), waiting: true)
-        self.resumeEnqueues()
+      guard let self else { return completion(result) }
+      switch result {
+      case .settled(.loaded):
+        self.releaseRest(hold)
+      case .settled(.timedOut):
+        // The receiver can still take it: the rest waits for a status of the load's item.
+        if self.enqueues[hold]?.untilLoaded == true {
+          self.lateRest = (hold, ReceiverLoadTracker(request: first, previousPlaySessionId: previousPlaySession))
+        }
+      default:
+        self.dropRest(hold)
       }
       completion(result)
     }
-    let load = PendingLoad(tracker: ReceiverLoadTracker(request: first, previousPlaySessionId: ours?.playSessionId), completion: settled)
+    let load = PendingLoad(tracker: ReceiverLoadTracker(request: first, previousPlaySessionId: previousPlaySession), completion: settled)
     let previous = pendingLoad
     // The new load is pending before the old one settles, so loading never blinks off between them.
     pendingLoad = load
@@ -504,7 +547,8 @@ final class CastEngine: RemoteEngine {
         guard let self else { return }
         self.replaced[generation] = nil
         if let hold = self.loads.removeValue(forKey: generation) {
-          self.enqueues = self.enqueues.filter { $0.key > hold }
+          // The load's own rest, under `hold`, stays: it goes once the receiver took the load.
+          self.enqueues = self.enqueues.filter { $0.key >= hold }
           self.resumeEnqueues()
         }
         self.busClaimed = true
@@ -527,7 +571,8 @@ final class CastEngine: RemoteEngine {
   // which the receiver never took: what this one replaced is what that one goes back to.
   // The enqueues it held go on in the queue given back, under the generation the engine is at.
   private func refused(_ generation: Int) {
-    loads[generation] = nil
+    // Its rest was for the queue the receiver never took.
+    if let hold = loads.removeValue(forKey: generation), enqueues[hold]?.untilLoaded == true { enqueues[hold] = nil }
     guard let previous = replaced.removeValue(forKey: generation) else { return }
     for (newer, state) in replaced where state.held == generation { replaced[newer] = previous }
     if heldGeneration == generation {
@@ -559,17 +604,31 @@ final class CastEngine: RemoteEngine {
   }
 
   /// The item again where it is, under `server`: how a quality change applies the envelope's new cap. A subtitle the
-  /// receiver did not load (one the server just downloaded) goes with it, checked at once.
+  /// receiver did not load (one the server just downloaded) goes with it, checked at once, and with it the audio the
+  /// receiver plays under the index the server gives it now.
   func reloadCurrentItem(
-    server: ReceiverServer, subtitleStreamIndex: Int? = nil, completion: @escaping (CastLoadResult) -> Void = { _ in }
+    server: ReceiverServer, subtitleStreamIndex: Int? = nil, audioStreamIndex: Int? = nil,
+    completion: @escaping (CastLoadResult) -> Void = { _ in }
   ) {
     onMain()
-    guard let index = subtitleStreamIndex else {
-      if reload != nil || pendingLoad != nil || receiverStarting() {
-        queuedReload?.completion(.settled(.superseded))
-        queuedReload = QueuedReload(server: server, completion: completion)
-        return
+    if reload != nil || pendingLoad != nil || receiverStarting() {
+      let queued = queuedReload
+      if let index = subtitleStreamIndex {
+        queued?.subtitle?.completion(.settled(.superseded))
+        var next = QueuedReload(server: queued?.server ?? server, completion: queued?.completion ?? { _ in })
+        next.namesCap = queued?.namesCap ?? false
+        next.subtitle = (index, audioStreamIndex, completion)
+        queuedReload = next
+      } else {
+        // The last quality asked goes, a subtitle waiting with it.
+        queued?.completion(.settled(.superseded))
+        var next = QueuedReload(server: server, completion: completion)
+        next.subtitle = queued?.subtitle
+        queuedReload = next
       }
+      return
+    }
+    guard let index = subtitleStreamIndex else {
       self.server = server
       reloadCurrent(completion: completion)
       return
@@ -578,14 +637,25 @@ final class CastEngine: RemoteEngine {
     var next = server
     next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
     self.server = next
+    reloadWithSubtitle(index, audio: audioStreamIndex, completion: completion)
+  }
+
+  /// The item again where it is with a subtitle the receiver did not load, checked at once. The server numbered its
+  /// streams again with that file first: `audio` is the receiver's track under its new index, checked at once too.
+  private func reloadWithSubtitle(_ index: Int, audio named: Int?, completion: @escaping (CastLoadResult) -> Void) {
     guard let data = loadedItem() else { return completion(.notSent(Self.nothingLoadedError)) }
     let previous = chosenSubtitle
+    let previousAudio = chosenAudio
+    // The reload's play session would drop a pick waiting for the receiver: this subtitle is the one asked.
+    subtitleOnceLoaded = nil
     chosenSubtitle = index
+    if let named { chosenAudio = named }
     publishState()
     let audio = read { $0.audio }
     playAgain(data, audio: audio >= 0 ? audio : nil, subtitle: index, completion: completion) { [weak self] in
-      guard let self, self.chosenSubtitle == index else { return }
-      self.chosenSubtitle = previous
+      guard let self else { return }
+      if self.chosenSubtitle == index { self.chosenSubtitle = previous }
+      if let named, self.chosenAudio == named { self.chosenAudio = previousAudio }
     }
   }
 
@@ -613,14 +683,25 @@ final class CastEngine: RemoteEngine {
       !receiverStarting()
     else { return }
     queuedReload = nil
-    server = queued.server
-    reloadCurrent(completion: queued.completion)
+    if queued.namesCap {
+      server = queued.server
+    } else {
+      var next = queued.server
+      next.maxBitrate = queued.server.maxBitrate ?? server.maxBitrate
+      server = next
+    }
+    guard let subtitle = queued.subtitle else { return reloadCurrent(completion: queued.completion) }
+    reloadWithSubtitle(subtitle.index, audio: subtitle.audio) { result in
+      queued.completion(result)
+      subtitle.completion(result)
+    }
   }
 
   private func dropQueuedReload() {
     guard let queued = queuedReload else { return }
     queuedReload = nil
     queued.completion(.settled(.superseded))
+    queued.subtitle?.completion(.settled(.superseded))
   }
 
   private func settleLoad(_ load: PendingLoad, _ outcome: ReceiverLoadOutcome) {
@@ -765,6 +846,17 @@ final class CastEngine: RemoteEngine {
     let undo = { [weak self] in
       guard let self, self.chosenAudio == trackId else { return }
       self.chosenAudio = previous
+    }
+    // The new play session plays what its own load named: a subtitle picked while the receiver starts would be lost
+    // with the session this change ends, so the item plays again with both.
+    if let waiting = subtitleOnceLoaded {
+      subtitleOnceLoaded = nil
+      playAgain(data, audio: trackId, subtitle: waiting.index, undo: { [weak self] in
+        undo()
+        guard let self, self.chosenSubtitle == waiting.index else { return }
+        self.chosenSubtitle = waiting.previous
+      })
+      return
     }
     // The receiver always reloads for an audio change, under a new play session.
     startReload(target: position, data: data, undo: undo) { failed in
@@ -984,6 +1076,7 @@ final class CastEngine: RemoteEngine {
         if let error = entry.error { reportFailure(error) }
         continue
       }
+      if entry.untilLoaded { return }
       queue += entry.taken.map { ReceiverItem(id: $0) }
       entry.waiting = false
       entry.taken = []
@@ -991,6 +1084,18 @@ final class CastEngine: RemoteEngine {
       sendWindow(id)
       return
     }
+  }
+
+  // The receiver took the load: its rest goes, then what was enqueued since.
+  private func releaseRest(_ hold: Int) {
+    enqueues[hold]?.untilLoaded = false
+    resumeEnqueues()
+  }
+
+  // The load played nothing: its rest goes nowhere, and what was enqueued since goes on.
+  private func dropRest(_ hold: Int) {
+    if enqueues[hold]?.untilLoaded == true { enqueues[hold] = nil }
+    resumeEnqueues()
   }
 
   private func isHeld(_ id: Int) -> Bool { replays.contains { $0 > id } || isHeldByALoad(id) }
@@ -1047,7 +1152,11 @@ final class CastEngine: RemoteEngine {
       let finished = port.status?.playerState == State.idle && port.status?.idleReason == Reason.finished
       if finished, !(playerState == State.idle && idleReason == Reason.finished) { endWait(true) }
       let wasError = playerState == State.idle && idleReason == Reason.error
-      if keepsStopped(port.status) { return holdStopped() }
+      if keepsStopped(port.status) {
+        // A stop held already stays said; one held while it waits goes on waiting.
+        let sure = port.status?.idleReason == Reason.cancelled || (keptStopped && stopConfirm == nil)
+        return holdStopped(sure: sure)
+      }
       if hasMedia { log("media dropped on \(port.status.map { "\($0.playerState) \($0.idleReason)" } ?? "no status")") }
       clearMedia(port.status?.playerState ?? State.idle)
       idleReason = port.status?.idleReason
@@ -1059,6 +1168,8 @@ final class CastEngine: RemoteEngine {
       notifyState()
       return
     }
+    // Media back: a stop held while our item buffered was a stream starting again.
+    cancelStopConfirm()
     let data = status.customData.map(ReceiverProtocol.parseCustomData)
     // The receiver moved to another item (a skip, the queue going on, another sender): a reload of the
     // old one never settles on its statuses, and held the position for thirty seconds.
@@ -1072,6 +1183,13 @@ final class CastEngine: RemoteEngine {
     // Settled at the end, once this status is the engine's: the host acts on the result from it.
     let load = pendingLoad
     let loadOutcome = load?.tracker.onMediaStatus(customData: data, playerState: status.playerState)
+    let late = lateRest
+    let lateLoaded: Bool
+    if let late, case .loaded? = late.tracker.onMediaStatus(customData: data, playerState: status.playerState) {
+      lateLoaded = true
+    } else {
+      lateLoaded = false
+    }
     var reloadOutcome: ReceiverLoadOutcome?
     if let pending = reload, let outcome = pending.tracker.onMediaStatus(customData: data, playerState: status.playerState) {
       reloadOutcome = outcome
@@ -1104,6 +1222,7 @@ final class CastEngine: RemoteEngine {
     }
     ours = data
     hasMedia = true
+    sentAwaitsStatus = false
     title = status.title
     imageUrl = status.imageUrl
     itemDuration = Self.duration(of: data, streamDuration: status.streamDuration)
@@ -1127,6 +1246,10 @@ final class CastEngine: RemoteEngine {
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     if cancelTick == nil { scheduleTick() }
     if let load, let loadOutcome { settleLoad(load, loadOutcome) }
+    if lateLoaded, let late {
+      lateRest = nil
+      releaseRest(late.hold)
+    }
     // A reload that goes now takes the subtitle waiting with it.
     sendQueuedReload()
     if let waiting = subtitleOnceLoaded, !receiverStarting() {
@@ -1157,7 +1280,11 @@ final class CastEngine: RemoteEngine {
   // No progress listener on iOS: the engine reads the media channel every second while it has media.
   private func tick() {
     guard hasMedia, let port = media, let status = port.status, status.hasMedia else { return }
-    if !holdsPosition(playerState) { position = currentPosition(of: status, port: port, data: ours) }
+    // A load on its way, or one with no status since: the media still there is the item before, the position stays
+    // where the load was sent.
+    if !holdsPosition(playerState), pendingLoad == nil, !sentAwaitsStatus {
+      position = currentPosition(of: status, port: port, data: ours)
+    }
     publishState()
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     scheduleTick()
@@ -1203,6 +1330,7 @@ final class CastEngine: RemoteEngine {
   }
 
   private func clearMedia(_ state: String) {
+    cancelStopConfirm()
     hasMedia = false
     ours = nil
     title = nil
@@ -1236,16 +1364,37 @@ final class CastEngine: RemoteEngine {
     return status.idleReason == Reason.cancelled || (held && status.idleReason == Reason.none)
   }
 
-  private func holdStopped() {
+  /// `sure`: the receiver said it stopped. Otherwise the media went while our item buffered, which a stream the
+  /// receiver starts again does too: the item shows loading, and the stop is said once nothing brings media back.
+  private func holdStopped(sure: Bool) {
     if !keptStopped { log("stopped without media, item kept") }
     hasMedia = false
     playerState = State.idle
-    idleReason = Reason.cancelled
     stopTicking()
     setPause(true)
-    setLoading(awaitingReceiver())
+    if sure {
+      cancelStopConfirm()
+      idleReason = Reason.cancelled
+      setLoading(awaitingReceiver())
+    } else if stopConfirm == nil {
+      idleReason = Reason.interrupted
+      setLoading(true)
+      stopConfirm = deliver(CastEngineConstants.stopConfirmMs) { [weak self] in
+        guard let self, self.stopConfirm != nil, self.keptStopped else { return }
+        self.stopConfirm = nil
+        self.idleReason = Reason.cancelled
+        self.setLoading(self.awaitingReceiver())
+        self.publishState()
+        self.notifyState()
+      }
+    }
     publishState()
     notifyState()
+  }
+
+  private func cancelStopConfirm() {
+    stopConfirm?()
+    stopConfirm = nil
   }
 
   private func reportState(_ state: String, reason: String, data: ReceiverCustomData?) {
@@ -1469,7 +1618,7 @@ final class CastEngine: RemoteEngine {
       phase: phase, reconnecting: suspended, itemId: ours?.itemId, queue: queueItemIds, playingIndex: playingIndex,
       audio: ours == nil ? -1 : chosenAudio ?? ours?.audioStreamIndex ?? -1,
       subtitle: ours == nil ? -1 : chosenSubtitle ?? ours?.subtitleStreamIndex ?? -1,
-      foreign: foreign, title: title, imageUrl: imageUrl, playMethod: ours?.playMethod
+      foreign: foreign, title: title, imageUrl: imageUrl, playMethod: ours?.playMethod, stopRequested: stopRequested
     )
     guard state != heardState else { return }
     heardState = state
