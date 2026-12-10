@@ -121,7 +121,7 @@ import {
   getExternalSubtitleUrl,
   getMpvAudioId,
   isBurnedInSubtitle,
-  isImageSubtitleInVideo,
+  isImageBasedSubtitle,
   resolveAudioSwitch,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
@@ -1568,7 +1568,7 @@ export default function DirectPlayerPage() {
           (sub) =>
             sub &&
             (isBurnedInSubtitle(sub) ||
-              (isTranscoding && isImageSubtitleInVideo(sub))),
+              (isTranscoding && isImageBasedSubtitle(sub))),
         );
       if (needsReplace) {
         replaceWithTrackSelection({
