@@ -32,7 +32,6 @@ final class MpvTrustAnchors {
     private let log: (String, String) -> Void
     private let lock = NSLock()
     private var anchorsByKey: [String: [Data]] = [:]
-    private var files: [String: String] = [:]
     private var globalRevision: UInt64 = 0
     private var revisionsByKey: [String: UInt64] = [:]
 
@@ -50,8 +49,7 @@ final class MpvTrustAnchors {
     /// The CA file for `url`'s server. A missing path for HTTPS means iOS could
     /// not establish trust. The first call for a server can block for a handshake.
     func caFile(for url: URL) -> MpvTlsOptions.CaFileResolution {
-        let unavailable = MpvTlsOptions.CaFileResolution(path: nil, fromCache: false)
-        guard let key = MpvTlsOptions.serverKey(for: url) else { return unavailable }
+        guard let key = MpvTlsOptions.serverKey(for: url) else { return .unavailable }
         let started = Date()
 
         // If trust changes during a handshake, discard its result and try once more.
@@ -68,41 +66,43 @@ final class MpvTrustAnchors {
                 }
                 guard let anchors, !anchors.isEmpty else {
                     log("iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
-                    return unavailable
+                    return .unavailable
                 }
-                anchorsByKey[key] = anchors
                 return resolveFile(for: key, anchors: anchors, fromCache: false, started: started)
             }
             if let resolution { return resolution }
         }
-        return unavailable
+        return .unavailable
+    }
+
+    private func pemURL(for key: String) -> URL {
+        let prefix = String(key.prefix(55).map { character in
+            character.isASCII && (character.isLetter || character.isNumber || character == "." || character == "-")
+                ? character : "_"
+        })
+        let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return cacheDirectory.appendingPathComponent("\(prefix)-\(hash).pem")
     }
 
     // Called with `lock` held so invalidation cannot race publication of the PEM.
     private func resolveFile(
         for key: String, anchors: [Data], fromCache: Bool, started: Date
     ) -> MpvTlsOptions.CaFileResolution {
-        let fileManager = FileManager.default
-        if let known = files[key], fileManager.fileExists(atPath: known) {
-            return MpvTlsOptions.CaFileResolution(path: known, fromCache: fromCache)
+        let file = pemURL(for: key)
+        if fromCache, FileManager.default.fileExists(atPath: file.path) {
+            return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: true)
         }
         do {
-            try fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
-            let prefix = String(key.prefix(55).map { character in
-                character.isASCII && (character.isLetter || character.isNumber || character == "." || character == "-")
-                    ? character : "_"
-            })
-            let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-            let file = cacheDirectory.appendingPathComponent("\(prefix)-\(hash).pem")
+            try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
             let pem = MpvTlsOptions.pem(of: anchors)
             try Data(pem.utf8).write(to: file, options: .atomic)
-            files[key] = file.path
+            anchorsByKey[key] = anchors
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             log("CA file for mpv ready in \(elapsed) ms", "Info")
             return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: fromCache)
         } catch {
             log("No CA file for mpv (\(error.localizedDescription)), https streams will not open", "Warn")
-            return MpvTlsOptions.CaFileResolution(path: nil, fromCache: false)
+            return .unavailable
         }
     }
 
@@ -112,7 +112,6 @@ final class MpvTrustAnchors {
             for key in keys {
                 revisionsByKey[key, default: 0] &+= 1
                 anchorsByKey.removeValue(forKey: key)
-                files.removeValue(forKey: key)
             }
         }
     }
@@ -121,7 +120,6 @@ final class MpvTrustAnchors {
         lock.withLock {
             globalRevision &+= 1
             anchorsByKey.removeAll()
-            files.removeAll()
         }
     }
 

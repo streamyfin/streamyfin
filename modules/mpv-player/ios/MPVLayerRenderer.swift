@@ -163,7 +163,7 @@ final class MPVLayerRenderer {
     private var pendingLoads: [(generation: UInt, entryId: Int64?)] = []
     private var latestLoadGeneration: UInt = 0
     private var activeLoadGeneration: UInt = 0
-    private var activeTlsVideoURL: URL?
+    private var activeVideoURL: URL?
     private var activeLoadUsedCachedCaFile = false
     private var activeLoadTlsRetryAttempted = false
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
@@ -630,7 +630,7 @@ final class MPVLayerRenderer {
             self.pendingLoads.removeAll()
             self.latestLoadGeneration = 0
             self.activeLoadGeneration = 0
-            self.activeTlsVideoURL = nil
+            self.activeVideoURL = nil
             self.activeVideoHeaders = nil
             self.activeLoadUsedCachedCaFile = false
             self.activeLoadTlsRetryAttempted = false
@@ -722,7 +722,7 @@ final class MPVLayerRenderer {
             self.resetSubtitleDownloads()
             self.pendingExternalSubtitles = externalSubtitles ?? []
             self.latestLoadGeneration = loadGeneration
-            self.activeTlsVideoURL = url
+            self.activeVideoURL = url
             self.activeVideoHeaders = headers
             self.activeLoadUsedCachedCaFile = false
             self.activeLoadTlsRetryAttempted = false
@@ -741,7 +741,7 @@ final class MPVLayerRenderer {
             // not open its audio output before that has finished.
             PlayerAudioSession.shared.waitForPendingChanges()
 
-            guard let handle = self.mpv, !self.isStopping, self.requestedLoadGeneration == loadGeneration else { return }
+            guard let handle = self.mpv, self.isCurrentLoad(loadGeneration, on: handle) else { return }
 
             self.apply(commands: preset.commands, on: handle)
             // Stop previous playback before loading new file
@@ -798,7 +798,7 @@ final class MPVLayerRenderer {
                     self.activeLoadUsedCachedCaFile = resolution.fromCache
                     return resolution.path
                 },
-                isCurrent: { self.mpv == handle && !self.isStopping && self.requestedLoadGeneration == loadGeneration },
+                isCurrent: { self.isCurrentLoad(loadGeneration, on: handle) },
                 { mpv_set_property_string(handle, $0, $1) }
             ) { Logger.shared.log($0, type: "Warn") }
             switch outcome {
@@ -812,18 +812,30 @@ final class MPVLayerRenderer {
                 break
             }
             let target = url.isFileURL ? url.path : url.absoluteString
-            self.pendingLoads.append((loadGeneration, nil))
-            // Async like the stop above, so mpv runs the two in order. The
-            // reply, tagged with the generation, names the new playlist entry.
-            let status = self.command(handle, ["loadfile", target, "replace"], replyUserdata: UInt64(loadGeneration))
+            let status = self.issueLoadfile(handle, target: target, generation: loadGeneration)
             if status < 0 {
                 // No reply and no start will come for it; the old file's
                 // positions stay held back, as they belong to another item.
-                self.pendingLoads.removeAll { $0.generation == loadGeneration }
                 Logger.shared.log("loadfile was refused (\(status)), positions stay held back", type: "Error")
                 self.notifyLoadFailure(generation: loadGeneration)
             }
         }
+    }
+
+    private func isCurrentLoad(_ generation: UInt, on handle: OpaquePointer) -> Bool {
+        mpv == handle && !isStopping && requestedLoadGeneration == generation
+    }
+
+    /// Queues a loadfile for `target`. Async like the stop before it, so mpv
+    /// runs the two in order; the reply, tagged with the generation, names the
+    /// new playlist entry.
+    private func issueLoadfile(_ handle: OpaquePointer, target: String, generation loadGeneration: UInt) -> Int32 {
+        pendingLoads.append((loadGeneration, nil))
+        let status = command(handle, ["loadfile", target, "replace"], replyUserdata: UInt64(loadGeneration))
+        if status < 0 {
+            pendingLoads.removeAll { $0.generation == loadGeneration }
+        }
+        return status
     }
 
     /// The `playlist_entry_id` field of a loadfile result.
@@ -1150,7 +1162,7 @@ final class MPVLayerRenderer {
                 latestGeneration: latestLoadGeneration
             ) {
                 guard requestedLoadGeneration == activeLoadGeneration else { break }
-                if let handle = mpv, let currentURL = activeTlsVideoURL,
+                if let handle = mpv, let currentURL = activeVideoURL,
                    MpvTlsOptions.shouldRetryAfterTlsFailure(
                        url: currentURL,
                        usedCachedCaFile: activeLoadUsedCachedCaFile,
@@ -1158,17 +1170,13 @@ final class MPVLayerRenderer {
                    ) {
                     activeLoadTlsRetryAttempted = true
                     let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL)
-                    guard mpv == handle && !isStopping && requestedLoadGeneration == activeLoadGeneration
+                    guard isCurrentLoad(activeLoadGeneration, on: handle)
                             && latestLoadGeneration == activeLoadGeneration else { break }
                     if let refreshedPath = refreshed,
                        MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
                                            warn: { Logger.shared.log($0, type: "Warn") }) {
                         Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
-                        let generation = activeLoadGeneration
-                        pendingLoads.append((generation, nil))
-                        let status = command(handle, ["loadfile", currentURL.absoluteString, "replace"], replyUserdata: UInt64(generation))
-                        if status >= 0 { break }
-                        pendingLoads.removeAll { $0.generation == generation }
+                        if issueLoadfile(handle, target: currentURL.absoluteString, generation: activeLoadGeneration) >= 0 { break }
                     }
                 }
                 // A file mpv could not open (401, 404, server gone) otherwise
@@ -1715,7 +1723,7 @@ final class MPVLayerRenderer {
         let delegateQueue = OperationQueue()
         delegateQueue.maxConcurrentOperationCount = 1
         delegateQueue.underlyingQueue = queue
-        let delegate = SubtitleRedirectDelegate(videoURL: activeTlsVideoURL, headerNames: Array((activeVideoHeaders ?? [:]).keys))
+        let delegate = SubtitleRedirectDelegate(videoURL: activeVideoURL, headerNames: Array((activeVideoHeaders ?? [:]).keys))
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: delegateQueue)
         subtitleSession = session
         return session
@@ -1741,7 +1749,7 @@ final class MPVLayerRenderer {
             }
 
             var request = URLRequest(url: subURL)
-            if let videoURL = activeTlsVideoURL, MpvTlsOptions.sameOrigin(subURL, videoURL), let headers = activeVideoHeaders {
+            if let videoURL = activeVideoURL, MpvTlsOptions.sameOrigin(subURL, videoURL), let headers = activeVideoHeaders {
                 for (name, value) in headers {
                     request.setValue(value, forHTTPHeaderField: name)
                 }

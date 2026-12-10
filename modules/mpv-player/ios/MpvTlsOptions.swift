@@ -11,6 +11,8 @@ enum MpvTlsOptions {
     struct CaFileResolution: Equatable {
         let path: String?
         let fromCache: Bool
+
+        static let unavailable = CaFileResolution(path: nil, fromCache: false)
     }
 
     enum PrepareLoadOutcome: Equatable {
@@ -49,32 +51,32 @@ enum MpvTlsOptions {
     ) -> PrepareLoadOutcome {
         let file = caFile(url)
         guard isCurrent() else { return .stopped }
-        if serverKey(for: url) != nil && file == nil {
-            _ = apply(caFile: nil, verify: true, setOption, warn: warn)
-            return .refused
-        }
         let ok = apply(caFile: file, verify: url.scheme?.lowercased() != "http", setOption, warn: warn)
-        return ok ? .proceed : .refused
+        return ok && (file != nil || serverKey(for: url) == nil) ? .proceed : .refused
     }
 
-    static func sameOrigin(_ a: URL, _ b: URL) -> Bool {
-        guard let scheme = a.scheme?.lowercased(), scheme == b.scheme?.lowercased(),
-              let host = a.host?.lowercased(), !host.isEmpty, host == b.host?.lowercased()
-        else { return false }
+    private static func origin(for url: URL) -> (scheme: String, host: String, port: Int)? {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(), !host.isEmpty
+        else { return nil }
         let defaultPort: Int
         switch scheme {
         case "https": defaultPort = 443
         case "http": defaultPort = 80
-        default: return false
+        default: return nil
         }
-        return (a.port ?? defaultPort) == (b.port ?? defaultPort)
+        return (scheme, host, url.port ?? defaultPort)
+    }
+
+    static func sameOrigin(_ a: URL, _ b: URL) -> Bool {
+        guard let originA = origin(for: a), let originB = origin(for: b) else { return false }
+        return originA == originB
     }
 
     /// `host:port` of the server whose certificate mpv checks for `url`; nil when
     /// `url` is not https.
     static func serverKey(for url: URL) -> String? {
-        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(), !host.isEmpty else { return nil }
-        return "\(host):\(url.port ?? 443)"
+        guard let origin = origin(for: url), origin.scheme == "https" else { return nil }
+        return "\(origin.host):\(origin.port)"
     }
 
     /// The certificates mpv trusts from a chain iOS evaluated: all above the
