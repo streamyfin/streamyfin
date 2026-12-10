@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,9 +49,11 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -122,11 +125,23 @@ private val TitleSize = 22.sp
 
 /**
  * Title and subtitle, left-aligned, two lines each at most; [capsAtTop] lifts them by the air above the title's
- * capitals, so the capitals start where the slot does.
+ * capitals, so the capitals start where the slot does. [onExtraHeight] hears what they take past their first lines,
+ * in dp: the upright poster gives it up (RemoteMetrics.artworkBox).
  */
 @Composable
-internal fun RemoteTitles(viewModel: PlayerViewModel, capsAtTop: Boolean, modifier: Modifier = Modifier) {
+internal fun RemoteTitles(
+    viewModel: PlayerViewModel,
+    capsAtTop: Boolean,
+    modifier: Modifier = Modifier,
+    onExtraHeight: (Double) -> Unit = {},
+) {
     val metadata = viewModel.metadata
+    val density = LocalDensity.current
+    // Set as each text is laid out, read here so a change recomposes and is reported after it.
+    var titleExtra by remember(metadata?.title) { mutableStateOf(0f) }
+    var subtitleExtra by remember(metadata?.subtitle) { mutableStateOf(0f) }
+    val extraDp = with(density) { (titleExtra + subtitleExtra).toDp().value.toDouble() }
+    SideEffect { onExtraHeight(extraDp) }
     Column(if (capsAtTop) modifier.capsAtTop(TitleSize) else modifier) {
         Text(
             text = metadata?.title.orEmpty(),
@@ -135,6 +150,7 @@ internal fun RemoteTitles(viewModel: PlayerViewModel, capsAtTop: Boolean, modifi
             fontWeight = FontWeight.Bold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { titleExtra = it.pastFirstLine() },
         )
         metadata?.subtitle?.let { subtitle ->
             Text(
@@ -143,10 +159,14 @@ internal fun RemoteTitles(viewModel: PlayerViewModel, capsAtTop: Boolean, modifi
                 fontSize = 15.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { subtitleExtra = it.pastFirstLine() },
             )
         }
     }
 }
+
+/** The height a text takes past its first line, in px. */
+private fun TextLayoutResult.pastFirstLine(): Float = if (lineCount > 1) size.height - getLineBottom(0) else 0f
 
 /** Places the content higher by what its first line has above its capitals: the first baseline less the cap height. */
 private fun Modifier.capsAtTop(fontSize: TextUnit): Modifier = layout { measurable, constraints ->

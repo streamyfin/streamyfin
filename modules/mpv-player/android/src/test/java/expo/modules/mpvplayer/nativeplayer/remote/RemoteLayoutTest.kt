@@ -203,12 +203,44 @@ class RemoteLayoutTest {
         }
     }
 
-    // Upright and wide, the artwork keeps its square, whatever the image's shape: those layouts are unchanged.
+    // Upright and wide, a wide image keeps the square; wide, a poster does too. Only an upright poster grows taller.
     @Test
     fun uprightAndWideTheArtworkStaysASquare() {
         for ((layout, w, h) in listOf(Triple(RemoteLayout.PORTRAIT, 390.0, 844.0), Triple(RemoteLayout.WIDE, 1180.0, 820.0))) {
             val side = RemoteMetrics.artworkHeight(layout, w, h, 1.0)
             assertEquals(RemoteBox(side, side), RemoteMetrics.artworkBox(layout, w, h, 1.0, 16.0 / 9.0))
+        }
+        val wide = RemoteMetrics.artworkHeight(RemoteLayout.WIDE, 1180.0, 820.0, 1.0)
+        assertEquals(RemoteBox(wide, wide), RemoteMetrics.artworkBox(RemoteLayout.WIDE, 1180.0, 820.0, 1.0, 2.0 / 3.0))
+    }
+
+    // Upright, a poster stood in its square: 242 wide on the 1080x2400 phone (411 x 866 under the bars), with 441 of
+    // height left by the rest of the screen. Its box now grows taller into that height, never narrower than the
+    // square nor shorter, and gives up what the titles take past their first lines, so the column does not scroll.
+    @Test
+    fun uprightAPosterGrowsTallerThanItsSquare() {
+        val poster = 2.0 / 3.0
+        fun box(w: Double, h: Double, shape: Double?, titlesExtra: Double = 0.0, scale: Double = 1.0) =
+            RemoteMetrics.artworkBox(RemoteLayout.PORTRAIT, w, h, scale, shape, titlesExtraDp = titlesExtra)
+        fun assertBox(expected: RemoteBox, actual: RemoteBox, what: String) {
+            assertEquals("$what width", expected.widthDp, actual.widthDp, 1e-9)
+            assertEquals("$what height", expected.heightDp, actual.heightDp, 1e-9)
+        }
+        val phone = box(411.0, 866.0, poster)
+        assertBox(RemoteBox(363.0, 441.0), phone, "phone")
+        assertBox(RemoteBox(294.0, 441.0), RemoteMetrics.imageSize(phone, poster), "phone image")
+        assertBox(RemoteBox(363.0, 415.0), box(411.0, 866.0, poster, titlesExtra = 26.0), "title on two lines")
+        assertBox(RemoteBox(720.0, 807.0), box(800.0, 1232.0, poster), "tablet")
+        // With no height to spare, at a larger text or in a shorter window, it keeps the square it had.
+        for ((w, h, extra, scale) in listOf(
+            listOf(411.0, 700.0, 0.0, 1.0), listOf(411.0, 866.0, 200.0, 1.0), listOf(411.0, 866.0, 0.0, 3.0),
+        )) {
+            val side = RemoteMetrics.artworkHeight(RemoteLayout.PORTRAIT, w, h, scale)
+            assertBox(RemoteBox(side, side), box(w, h, poster, extra, scale), "no room $w x $h +$extra at $scale")
+        }
+        // A square image, or a shape that is none, keeps the square.
+        for (shape in listOf(1.0, null, 0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertBox(RemoteBox(363.0, 363.0), box(411.0, 866.0, shape), "shape $shape")
         }
     }
 

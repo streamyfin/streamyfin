@@ -95,6 +95,8 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
     val columnScroll = rememberScrollState()
     val density = LocalDensity.current
     var topBarHeight by remember { mutableStateOf<Double?>(null) }
+    // What the titles take past their first lines: an upright poster gives it up, so the column does not scroll.
+    var titlesExtra by remember { mutableStateOf(0.0) }
     // The technical info panel is drawn in the artwork's slot, which a rotation remounts: asked for here, the lines
     // JS writes of what the TV plays survive it.
     val technicalInfoShown = viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo
@@ -115,7 +117,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
             val layout = RemoteLayout.of(width, height)
             val fontScale = LocalDensity.current.fontScale.toDouble()
             val artwork = RemoteMetrics
-                .artworkBox(layout, width, height, fontScale, viewModel.metadata?.artworkAspectRatio, topBarHeight)
+                .artworkBox(layout, width, height, fontScale, viewModel.metadata?.artworkAspectRatio, topBarHeight, titlesExtra)
                 .let { DpSize(it.widthDp.dp, it.heightDp.dp) }
             val arrangement = RemoteArrangement.of(layout)
 
@@ -162,7 +164,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                                 arrangement.column.forEachIndexed { index, slot ->
                                     if (index > 0) Spacer(Modifier.height(arrangement.gapAbove(index).dp))
                                     if (index in arrangement.spaces) Spacer(Modifier.weight(1f))
-                                    Slot(slot, viewModel, screen, model, layout, artwork)
+                                    Slot(slot, viewModel, screen, model, layout, artwork) { titlesExtra = it }
                                 }
                                 if (arrangement.column.size in arrangement.spaces) Spacer(Modifier.weight(1f))
                             }
@@ -205,7 +207,15 @@ internal fun seekPillAlignment(forward: Boolean): Alignment =
 
 /** One slot, alone in its place: the column, the side or the bottom band. The top bar draws its own three. */
 @Composable
-private fun Slot(slot: RemoteSlot, viewModel: PlayerViewModel, screen: RemoteScreenState, model: RemoteScreenModel, layout: RemoteLayout, artwork: DpSize) {
+private fun Slot(
+    slot: RemoteSlot,
+    viewModel: PlayerViewModel,
+    screen: RemoteScreenState,
+    model: RemoteScreenModel,
+    layout: RemoteLayout,
+    artwork: DpSize,
+    onTitlesExtra: (Double) -> Unit = {},
+) {
     val targetName = targetLabel(viewModel, model)
     val couched = layout == RemoteLayout.LANDSCAPE
     when (slot) {
@@ -264,7 +274,7 @@ private fun Slot(slot: RemoteSlot, viewModel: PlayerViewModel, screen: RemoteScr
             }
         }
         // Couched, the title's capitals start level with the image's top.
-        RemoteSlot.TITLES -> RemoteTitles(viewModel, capsAtTop = couched, modifier = Modifier.fillMaxWidth())
+        RemoteSlot.TITLES -> RemoteTitles(viewModel, capsAtTop = couched, modifier = Modifier.fillMaxWidth(), onExtraHeight = onTitlesExtra)
         RemoteSlot.BAR -> Column(Modifier.fillMaxWidth()) {
             // The list the TV got is over and the phone knows what comes after it: offered, never counted down.
             viewModel.nextEpisode?.takeIf { model.nextUpVisible }?.let { next ->

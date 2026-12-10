@@ -243,12 +243,48 @@ enum RemoteLayoutTests {
 		}
 	}
 
-	// Upright and wide, the artwork keeps its square, whatever the image's shape: those layouts are unchanged.
+	// Upright and wide, a wide image keeps the square; wide, a poster does too. Only an upright poster grows taller.
 	static func uprightAndWideTheArtworkStaysASquare() {
 		for (layout, w, h) in [(RemoteLayout.portrait, 390.0, 844.0), (.wide, 1180, 820)] {
 			let side = RemoteMetrics.artworkHeight(layout: layout, width: w, height: h, fontScale: 1)
 			let box = RemoteMetrics.artworkBox(layout: layout, width: w, height: h, fontScale: 1, aspectRatio: 16.0 / 9.0)
 			check(box == RemoteBox(width: side, height: side), "uprightAndWideTheArtworkStaysASquare: \(layout) \(box)")
+		}
+		let wide = RemoteMetrics.artworkHeight(layout: .wide, width: 1180, height: 820, fontScale: 1)
+		let poster = RemoteMetrics.artworkBox(layout: .wide, width: 1180, height: 820, fontScale: 1, aspectRatio: 2.0 / 3.0)
+		check(poster == RemoteBox(width: wide, height: wide), "uprightAndWideTheArtworkStaysASquare: wide poster \(poster)")
+	}
+
+	// Upright, a poster stood in its square: 261 wide on a 440pt iPhone (440 x 860 in the safe area), with 466 of
+	// height left by the rest of the screen. Its box now grows taller into that height, never narrower than the
+	// square nor shorter, and gives up what the titles take past their first lines, so the column does not scroll.
+	static func uprightAPosterGrowsTallerThanItsSquare() {
+		let name = "uprightAPosterGrowsTallerThanItsSquare"
+		let poster = 2.0 / 3.0
+		func box(_ w: Double, _ h: Double, _ shape: Double?, titlesExtra: Double = 0, scale: Double = 1) -> RemoteBox {
+			RemoteMetrics.artworkBox(
+				layout: .portrait, width: w, height: h, fontScale: scale, aspectRatio: shape, titlesExtra: titlesExtra
+			)
+		}
+		func near(_ a: RemoteBox, _ b: RemoteBox) -> Bool { abs(a.width - b.width) < 1e-9 && abs(a.height - b.height) < 1e-9 }
+		let phone = box(440, 860, poster)
+		check(near(phone, RemoteBox(width: 392, height: 466)), "\(name): phone \(phone)")
+		let image = RemoteMetrics.imageSize(box: phone, aspectRatio: poster)
+		check(near(image, RemoteBox(width: 466 * poster, height: 466)), "\(name): phone image \(image)")
+		let twoLines = box(440, 860, poster, titlesExtra: 26)
+		check(near(twoLines, RemoteBox(width: 392, height: 440)), "\(name): title on two lines \(twoLines)")
+		let tablet = box(800, 1232, poster)
+		check(near(tablet, RemoteBox(width: 720, height: 838)), "\(name): tablet \(tablet)")
+		// With no height to spare, at a larger text or in a shorter window, it keeps the square it had.
+		for (w, h, extra, scale) in [(440.0, 700.0, 0.0, 1.0), (440, 860, 200, 1), (440, 860, 0, 3)] {
+			let side = RemoteMetrics.artworkHeight(layout: .portrait, width: w, height: h, fontScale: scale)
+			let kept = box(w, h, poster, titlesExtra: extra, scale: scale)
+			check(near(kept, RemoteBox(width: side, height: side)), "\(name): no room \(w) x \(h) +\(extra) at \(scale)")
+		}
+		// A square image, or a shape that is none, keeps the square.
+		for shape in [1.0, nil, 0, -1, .nan, .infinity] as [Double?] {
+			let square = box(440, 860, shape)
+			check(near(square, RemoteBox(width: 392, height: 392)), "\(name): shape \(String(describing: shape))")
 		}
 	}
 
@@ -303,6 +339,7 @@ enum RemoteLayoutTests {
 		couchedTheBandIsWhatTheMeasuredTopBarLeaves()
 		theTechnicalInfoCardIsAndroids()
 		uprightAndWideTheArtworkStaysASquare()
+		uprightAPosterGrowsTallerThanItsSquare()
 		theBandsLieOnTheImageNotOnItsSquare()
 		couchedTheTopBarsInkMeetsTheMargins()
 		aTintFromJsGivesTheScreenItsColors()
