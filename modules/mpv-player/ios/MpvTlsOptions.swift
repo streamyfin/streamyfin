@@ -74,7 +74,7 @@ enum MpvTlsOptions {
     }
 
     static func subtitleAddFlag(_ flag: String, expectedGeneration: UInt?, currentGeneration: UInt) -> String {
-        if flag == "select", let expectedGeneration, expectedGeneration != currentGeneration { return "cached" }
+        if flag == "select", let expectedGeneration, expectedGeneration != currentGeneration { return "auto" }
         return flag
     }
 

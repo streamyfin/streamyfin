@@ -75,12 +75,21 @@ final class MpvTrustAnchors {
         return .unavailable
     }
 
-    private func pemURL(for key: String) -> URL {
+    private func pemURL(for key: String, anchors: [Data]) -> URL {
         let prefix = String(key.prefix(55).map { character in
             character.isASCII && (character.isLetter || character.isNumber || character == "." || character == "-")
                 ? character : "_"
         })
-        let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        // The anchors go into the name so a rotated CA gets a fresh immutable
+        // file instead of rewriting one an in-flight load may still read.
+        var hasher = SHA256()
+        hasher.update(data: Data(key.utf8))
+        hasher.update(data: [0])
+        for anchor in anchors {
+            hasher.update(data: anchor)
+            hasher.update(data: [0])
+        }
+        let hash = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         return cacheDirectory.appendingPathComponent("\(prefix)-\(hash).pem")
     }
 
@@ -88,7 +97,7 @@ final class MpvTrustAnchors {
     private func resolveFile(
         for key: String, anchors: [Data], fromCache: Bool, started: Date
     ) -> MpvTlsOptions.CaFileResolution {
-        let file = pemURL(for: key)
+        let file = pemURL(for: key, anchors: anchors)
         if fromCache, FileManager.default.fileExists(atPath: file.path) {
             return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: true, anchors: anchors)
         }

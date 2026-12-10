@@ -819,6 +819,7 @@ final class MPVLayerRenderer {
                 Logger.shared.log("Player stopped or load superseded while the stream's server was checked: load dropped", type: "Info")
                 return
             case .refused:
+                self.pendingInitialSubtitlesGeneration = nil
                 self.notifyLoadFailure(generation: loadGeneration)
                 return
             case .proceed:
@@ -829,10 +830,12 @@ final class MPVLayerRenderer {
                 Logger.shared.log("Player stopped or load superseded before loadfile submission: load dropped", type: "Info")
                 return
             }
+            self.pendingInitialSubtitlesGeneration = self.pendingExternalSubtitles.isEmpty ? nil : loadGeneration
             let status = self.issueLoadfile(handle, target: target, generation: loadGeneration)
             if status < 0 {
                 // No reply and no start will come for it; the old file's
                 // positions stay held back, as they belong to another item.
+                self.pendingInitialSubtitlesGeneration = nil
                 Logger.shared.log("loadfile was refused (\(status)), positions stay held back", type: "Error")
                 self.notifyLoadFailure(generation: loadGeneration)
             }
@@ -1106,7 +1109,6 @@ final class MPVLayerRenderer {
             let subtitleURLs = pendingExternalSubtitles
             pendingExternalSubtitles.removeAll()
             let generation = activeLoadGeneration
-            if !subtitleURLs.isEmpty { pendingInitialSubtitlesGeneration = generation }
             addSubtitleFiles(subtitleURLs[...], flag: "auto", selectionGeneration: nil, on: handle) { [weak self] in
                 guard let self else { return }
                 // An initial external track may have been unavailable until its file arrived.
@@ -1343,12 +1345,13 @@ final class MPVLayerRenderer {
             applySubtitleLayout()
         case "track-list/count":
             guard pendingInitialSubtitlesGeneration != activeLoadGeneration else { break }
+            let generation = activeLoadGeneration
             var trackCount: Int64 = 0
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_INT64, value: &trackCount)
             if status >= 0 && trackCount > 0 {
                 Logger.shared.log("Track list updated: \(trackCount) tracks available", type: "Info")
                 DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
+                    guard let self, self.requestedLoadGeneration == generation else { return }
                     self.delegate?.renderer(self, didBecomeTracksReady: true)
                 }
             }
@@ -1813,6 +1816,10 @@ final class MPVLayerRenderer {
             guard let subURL = parsedURL, let scheme = subURL.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else { continue }
             if let localPath = subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
+                // Already added: a superseded "select" must not add it again.
+                if flag == "select", let expected = selectionGeneration, subtitleSelectionGeneration != expected {
+                    continue
+                }
                 addDownloadedSubtitle(at: localPath, flag: currentFlag, on: handle)
                 continue
             }
@@ -1841,6 +1848,9 @@ final class MPVLayerRenderer {
                 let currentFlag = MpvTlsOptions.subtitleAddFlag(flag, expectedGeneration: selectionGeneration,
                                                                currentGeneration: self.subtitleSelectionGeneration)
                 if let localPath = self.subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
+                    if flag == "select", let expected = selectionGeneration, self.subtitleSelectionGeneration != expected {
+                        return
+                    }
                     self.addDownloadedSubtitle(at: localPath, flag: currentFlag, on: handle)
                     return
                 }
