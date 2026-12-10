@@ -2,11 +2,11 @@ import { useEffect, useRef } from "react";
 import TrackPlayer, {
   Event,
   type PlaybackActiveTrackChangedEvent,
-  State,
   useActiveTrack,
-  usePlaybackState,
+  useIsPlaying,
   useProgress,
 } from "react-native-track-player";
+import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import { remoteTarget } from "@/modules/mpv-player/src/cast";
 import {
   audioStorageEvents,
@@ -38,7 +38,7 @@ const castTakesQueue = () => {
 // time on mount and swallow the rejection when there is no player.
 const MusicPlaybackPolling: React.FC = () => {
   const { position, duration } = useProgress(1000);
-  const playbackState = usePlaybackState();
+  const { playing } = useIsPlaying();
   const activeTrack = useActiveTrack();
   const {
     setProgress,
@@ -83,12 +83,14 @@ const MusicPlaybackPolling: React.FC = () => {
     }
   }, [duration, setDuration]);
 
-  // Sync playback state from TrackPlayer to our state
+  // Playing while the player wants to play: a track it loads at a change of
+  // track (iOS reloads at each one) is no pause, and reported as one it reached
+  // the server. Not known yet on mount: the state stands.
   useEffect(() => {
     if (audiobookOwnsPlayer()) return;
-    const isPlaying = playbackState.state === State.Playing;
-    setIsPlaying(isPlaying);
-  }, [playbackState.state, setIsPlaying]);
+    if (playing === undefined) return;
+    setIsPlaying(playing);
+  }, [playing, setIsPlaying]);
 
   // Sync active track changes
   useEffect(() => {
@@ -106,12 +108,19 @@ const MusicPlaybackPolling: React.FC = () => {
       lastReportedProgressRef.current = position;
       return;
     }
+    // A position behind the last report is the next track, a replay or a seek
+    // back: count from there, or no heartbeat goes out until it passes it.
+    if (position < lastReportedProgressRef.current) {
+      lastReportedProgressRef.current = position;
+    }
+    // Counted from a heartbeat that went out: the provider drops one that
+    // comes too soon after the last, and the next read offers it again.
     if (
       Math.floor(position) - Math.floor(lastReportedProgressRef.current) >=
-      10
+        PROGRESS_REPORT_INTERVAL / 1000 &&
+      reportProgress()
     ) {
       lastReportedProgressRef.current = position;
-      reportProgress();
     }
   }, [position, readsBook, reportProgress]);
 
