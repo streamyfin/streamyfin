@@ -103,12 +103,15 @@ enum MpvTlsOptions {
         chain.count > 1 ? Array(chain.dropFirst()) : chain
     }
 
+    /// An opened file is never retried: the reload would lose its position, track
+    /// choices and external subtitles.
     static func shouldRetryAfterTlsFailure(
         url: URL,
         usedCachedCaFile: Bool,
-        alreadyRetried: Bool
+        alreadyRetried: Bool,
+        fileOpened: Bool
     ) -> Bool {
-        serverKey(for: url) != nil && usedCachedCaFile && !alreadyRetried
+        serverKey(for: url) != nil && usedCachedCaFile && !alreadyRetried && !fileOpened
     }
 
     /// DER certificates as PEM, the format of mpv's tls-ca-file.

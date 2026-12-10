@@ -143,15 +143,17 @@ enum MpvTlsOptionsTests {
         expect(MpvTlsOptions.pem(of: [der]), expectedPem, "one certificate")
         expect(MpvTlsOptions.pem(of: [der, der]), expectedPem + expectedPem, "two certificates")
 
-        for (url, cached, retried, shouldRetry) in [
-            (https, true, false, true),
-            (https, false, false, false),
-            (https, true, true, false),
-            (http, true, false, false),
-            (local, true, false, false),
+        for (url, cached, retried, opened, shouldRetry) in [
+            (https, true, false, false, true),
+            (https, false, false, false, false),
+            (https, true, true, false, false),
+            (https, true, false, true, false),
+            (http, true, false, false, false),
+            (local, true, false, false, false),
         ] {
-            expect(MpvTlsOptions.shouldRetryAfterTlsFailure(url: url, usedCachedCaFile: cached, alreadyRetried: retried),
-                   shouldRetry, "TLS retry for \(url), cached=\(cached), retried=\(retried)")
+            expect(MpvTlsOptions.shouldRetryAfterTlsFailure(url: url, usedCachedCaFile: cached, alreadyRetried: retried,
+                                                            fileOpened: opened),
+                   shouldRetry, "TLS retry for \(url), cached=\(cached), retried=\(retried), opened=\(opened)")
         }
 
         print("MpvTlsOptionsTests passed")

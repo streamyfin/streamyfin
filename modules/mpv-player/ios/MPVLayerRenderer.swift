@@ -1194,7 +1194,8 @@ final class MPVLayerRenderer {
                    MpvTlsOptions.shouldRetryAfterTlsFailure(
                        url: currentURL,
                        usedCachedCaFile: activeLoadUsedCachedCaFile,
-                       alreadyRetried: activeLoadTlsRetryAttempted
+                       alreadyRetried: activeLoadTlsRetryAttempted,
+                       fileOpened: isReadyToSeek
                    ) {
                     activeLoadTlsRetryAttempted = true
                     let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL, previousAnchors: activeLoadCaAnchors)
