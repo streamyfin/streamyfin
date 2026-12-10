@@ -206,6 +206,20 @@ data class RemoteArrangement(
         else -> PlayerConstants.REMOTE_SLOT_GAP_DP
     }
 
+    /**
+     * The gaps above the column's slots when the slots, [slotsDp] tall in all, and the fixed gaps outgrow
+     * [viewportDp]: the gaps give way, all by the same share, so the column scrolls only once they are gone, and no
+     * slot shrinks. With room, or before the slots are measured (0), the design's gaps. Twin: fittingGaps in
+     * RemoteLayout.swift.
+     */
+    fun fittingGaps(viewportDp: Double, slotsDp: Double): List<Double> {
+        val design = column.indices.map { gapAbove(it) }
+        val total = design.sum()
+        if (total <= 0.0) return design
+        val share = ((viewportDp - slotsDp) / total).coerceIn(0.0, 1.0)
+        return design.map { it * share }
+    }
+
     companion object {
         private val upright = listOf(
             RemoteSlot.HEADER, RemoteSlot.ARTWORK, RemoteSlot.TITLES,

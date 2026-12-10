@@ -58,6 +58,29 @@ enum RemoteArrangementTests {
 		}
 	}
 
+	// Couched on a 360dp phone held sideways (800 x 360), the column beside the image has 268 of room; a title on two
+	// lines made its slots 229.3 tall, 269.3 with the gaps of 16 and 24, and it scrolled by 1.3 (10/12). The fixed gaps
+	// now give way, all by the same share, before the column scrolls, and no slot shrinks; with room, or before the
+	// slots are measured, they keep the design's sizes; never below zero, past which the column scrolls as before.
+	static func theColumnsGapsGiveWayBeforeItScrolls() {
+		let name = "theColumnsGapsGiveWayBeforeItScrolls"
+		for layout in [RemoteLayout.portrait, .landscape, .wide] {
+			let a = RemoteArrangement.of(layout)
+			let design = a.column.indices.map { a.gapAbove($0) }
+			check(a.fittingGaps(viewport: 1000, slots: 200) == design, "\(name): \(layout) room")
+			check(a.fittingGaps(viewport: 268, slots: 0) == design, "\(name): \(layout) unmeasured")
+			check(a.fittingGaps(viewport: 268, slots: 300) == design.map { _ in 0 }, "\(name): \(layout) floor")
+		}
+		let couched = RemoteArrangement.of(.landscape)
+		let slots = 269.3 - 40
+		let gaps = couched.fittingGaps(viewport: 268, slots: slots)
+		check(abs(slots + gaps.reduce(0, +) - 268) < 1e-9, "\(name): couched total \(slots + gaps.reduce(0, +))")
+		let share = (268 - slots) / 40
+		for (i, gap) in gaps.enumerated() {
+			check(abs(gap - couched.gapAbove(i) * share) < 1e-9, "\(name): couched gap \(i) \(gap)")
+		}
+	}
+
 	// The column's free height, when the screen is taller than its slots: upright it splits above and below the
 	// artwork, which floats in the middle of its zone while the titles, the bar, the transport and the TV's row stay
 	// together at the bottom (as Spotify's player does); wide it splits around the middle, so the transport sits
@@ -121,6 +144,7 @@ enum RemoteArrangementTests {
 		wideKeepsTheUprightColumnBesideTheArtwork()
 		everyLayoutPlacesEachSlotOnce()
 		theTransportStandsFurtherFromItsNeighbours()
+		theColumnsGapsGiveWayBeforeItScrolls()
 		uprightLeavesTheFreeHeightAroundTheArtwork()
 		couchedSharesTheFreeHeightAroundTheBar()
 		wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow()

@@ -170,6 +170,17 @@ struct RemoteArrangement: Equatable {
 			? PlayerConstants.remoteTransportSlotGap : PlayerConstants.remoteSlotGap
 	}
 
+	/// The gaps above the column's slots when the slots, `slots` tall in all, and the fixed gaps outgrow `viewport`:
+	/// the gaps give way, all by the same share, so the column scrolls only once they are gone, and no slot shrinks.
+	/// With room, or before the slots are measured (0), the design's gaps. Twin: fittingGaps in RemoteLayout.kt.
+	func fittingGaps(viewport: Double, slots: Double) -> [Double] {
+		let design = column.indices.map { gapAbove($0) }
+		let total = design.reduce(0, +)
+		guard total > 0 else { return design }
+		let share = min(max((viewport - slots) / total, 0), 1)
+		return design.map { $0 * share }
+	}
+
 	private static let upright: [RemoteSlot] = [.header, .artwork, .titles, .bar, .transport, .bottomRow]
 
 	static func of(_ layout: RemoteLayout) -> RemoteArrangement {
