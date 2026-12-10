@@ -89,6 +89,21 @@ enum MpvTlsOptionsTests {
             expect(MpvTlsOptions.sameOrigin(first, second), same, "origin comparison for \(first) and \(second)")
         }
 
+        for (path, filename) in [
+            ("/tracks/English.srt?ApiKey=abc", "English.srt"),
+            ("/My%20Sub.vtt", "My Sub.vtt"),
+            ("/English.srt#track", "English.srt"),
+            ("/a%2Fb%5Cc%00%0D%0A.srt", "abc.srt"),
+            ("/%00.srt", "subtitle.srt"),
+            ("", "subtitle"),
+            ("/", "subtitle"),
+            ("/.", "subtitle"),
+            ("/..", "subtitle"),
+        ] {
+            let url = URL(string: "https://sub.example" + path)!
+            expect(MpvTlsOptions.subtitleFilename(for: url), filename, "subtitle filename for \(path)")
+        }
+
         // Only https has a certificate to check; the port is part of the server.
         expect(MpvTlsOptions.serverKey(for: URL(string: "https://media.example:8920/Videos/a/stream")!),
                "media.example:8920", "https with a port")

@@ -1724,6 +1724,8 @@ final class MPVLayerRenderer {
     private func subtitleDownloadSession() -> URLSession {
         if let subtitleSession { return subtitleSession }
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 30
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
@@ -1737,6 +1739,16 @@ final class MPVLayerRenderer {
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: delegateQueue)
         subtitleSession = session
         return session
+    }
+
+    private func addDownloadedSubtitle(at localPath: String, flag: String, on handle: OpaquePointer) {
+        let status = commandSync(handle, ["sub-add", localPath, flag])
+        if status < 0 {
+            subtitleLocalToOriginalURL.removeValue(forKey: localPath)
+            let downloadDir = URL(fileURLWithPath: localPath).deletingLastPathComponent()
+            try? FileManager.default.removeItem(at: downloadDir)
+            Logger.shared.log("mpv rejected downloaded external subtitle (\(status))", type: "Warn")
+        }
     }
 
     private func addSubtitleFiles(
@@ -1754,7 +1766,7 @@ final class MPVLayerRenderer {
             guard let subURL = parsedURL, let scheme = subURL.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else { continue }
             if let localPath = subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
-                commandSync(handle, ["sub-add", localPath, flag])
+                addDownloadedSubtitle(at: localPath, flag: flag, on: handle)
                 continue
             }
 
@@ -1777,20 +1789,19 @@ final class MPVLayerRenderer {
                     return
                 }
                 if let localPath = self.subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
-                    self.commandSync(handle, ["sub-add", localPath, flag])
+                    self.addDownloadedSubtitle(at: localPath, flag: flag, on: handle)
                     return
                 }
+                let fileManager = FileManager.default
+                let downloadDir = self.subtitleDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 do {
-                    let fileManager = FileManager.default
-                    try fileManager.createDirectory(at: self.subtitleDirectory, withIntermediateDirectories: true)
-                    var localFileURL = self.subtitleDirectory.appendingPathComponent(UUID().uuidString)
-                    if !subURL.pathExtension.isEmpty {
-                        localFileURL.appendPathExtension(subURL.pathExtension)
-                    }
+                    try fileManager.createDirectory(at: downloadDir, withIntermediateDirectories: true)
+                    let localFileURL = downloadDir.appendingPathComponent(MpvTlsOptions.subtitleFilename(for: subURL))
                     try fileManager.moveItem(at: location, to: localFileURL)
                     self.subtitleLocalToOriginalURL[localFileURL.path] = originalURL
-                    self.commandSync(handle, ["sub-add", localFileURL.path, flag])
+                    self.addDownloadedSubtitle(at: localFileURL.path, flag: flag, on: handle)
                 } catch {
+                    try? fileManager.removeItem(at: downloadDir)
                     Logger.shared.log("Could not save a downloaded subtitle (error \((error as NSError).code))", type: "Warn")
                 }
             }.resume()

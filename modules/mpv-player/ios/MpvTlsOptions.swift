@@ -73,6 +73,17 @@ enum MpvTlsOptions {
         return originA == originB
     }
 
+    static func subtitleFilename(for url: URL) -> String {
+        let unsafe = CharacterSet(charactersIn: "/\\\0").union(.newlines)
+        let name = url.lastPathComponent.components(separatedBy: unsafe).joined()
+        let ext = url.pathExtension
+        if !name.isEmpty, name != ".", name != "..", name != "." + ext {
+            return name
+        }
+        guard !ext.isEmpty, ext.rangeOfCharacter(from: unsafe) == nil else { return "subtitle" }
+        return "subtitle." + ext
+    }
+
     /// `host:port` of the server whose certificate mpv checks for `url`; nil when
     /// `url` is not https.
     static func serverKey(for url: URL) -> String? {
