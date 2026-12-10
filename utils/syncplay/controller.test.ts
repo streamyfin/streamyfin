@@ -2085,6 +2085,23 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(transport.leaveGroup).not.toHaveBeenCalled();
   });
 
+  test("a nonseekable member past the start reports Ready after a Seek to 0", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    state.positionTicks = 600_000_000;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 0);
+    await settle();
+
+    expect(transport.ready).toHaveBeenCalledTimes(1);
+    await tick(30_000);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
+  });
+
   test("superseded native seek rejection cannot leave current group", async () => {
     let cancelOld!: () => void;
     player.scheduleCommand = jest
