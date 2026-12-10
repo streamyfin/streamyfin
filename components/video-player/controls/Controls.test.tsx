@@ -2,10 +2,20 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, render, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
+import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
+import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
+import { store } from "@/utils/store";
 
 let mockParams: Record<string, string> = {};
 const mockSetParams = jest.fn();
@@ -142,6 +152,12 @@ jest.mock(
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => ({ isLandscape: false, orientation: 1 }),
 }));
+jest.mock("@expo/vector-icons", () => ({
+  Ionicons: ({ name }: { name: string }) =>
+    jest
+      .requireActual("react")
+      .createElement(jest.requireActual("react-native").Text, null, name),
+}));
 
 const RUNTIME = 1440 * 10_000_000;
 const video = { Type: "Video" as const, Index: 0, Codec: "h264" };
@@ -215,6 +231,35 @@ beforeEach(() => {
   mockDownloadedItem = null;
   mockDownloads = {};
   mockNextItem = episode("ep2");
+});
+
+test("TV can turn off subtitles before the track list is ready", async () => {
+  const onSubtitleIndexChange = jest.fn();
+  await render(
+    <TVControls
+      item={episode("ep1")}
+      mediaSource={release("ep1-source")}
+      isPlaying={true}
+      showControls={true}
+      setShowControls={() => {}}
+      togglePlay={() => {}}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={makeSharedValue(0) as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+      subtitleIndex={3}
+      onSubtitleIndexChange={onSubtitleIndexChange}
+    />,
+    { wrapper: JotaiQueryWrapper },
+  );
+  await fireEvent.press(screen.getByText("text"));
+
+  const sheet = store.get(tvSubtitleModalAtom);
+  expect(sheet?.subtitleTracks).toEqual([]);
+  await act(async () => sheet?.onDisableSubtitles?.());
+  expect(onSubtitleIndexChange).toHaveBeenCalledWith(-1);
 });
 
 describe("Controls, moving to the next episode", () => {
