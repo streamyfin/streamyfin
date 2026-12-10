@@ -30,6 +30,7 @@ import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { playerQualityOptions } from "@/utils/bitrate";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
+import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
 import { usePlayerContext } from "../contexts/PlayerContext";
 import { useVideoContext } from "../contexts/VideoContext";
 import { PlaybackSpeedScope } from "../utils/playback-speed-settings";
@@ -226,7 +227,7 @@ const DropdownView = ({
   onToggleTechnicalInfo,
   onOpenSubtitleScale,
 }: DropdownViewProps) => {
-  const { subtitleTracks, audioTracks } = useVideoContext();
+  const { subtitleTracks, audioTracks, getSubtitleDelay } = useVideoContext();
   const { item, mediaSource, downloadedItem } = usePlayerContext();
   const { settings, pluginSettings } = useSettings();
   const subtitleScaleModalRef = useRef<BottomSheetModal>(null);
@@ -270,10 +271,11 @@ const DropdownView = ({
         mediaSourceId: mediaSourceIdRef.current ?? "",
         bitrateValue: bitrate.toString(),
         playbackPosition: playbackPositionRef.current,
+        ...subtitleDelayQuery(getSubtitleDelay?.() ?? subtitleDelay),
       }).toString();
       router.replace(`player/direct-player?${queryParams}` as any);
     },
-    [audioIndex, subtitleIndex, router],
+    [audioIndex, subtitleIndex, getSubtitleDelay, subtitleDelay, router],
   );
 
   // Create stable identifiers for tracks
