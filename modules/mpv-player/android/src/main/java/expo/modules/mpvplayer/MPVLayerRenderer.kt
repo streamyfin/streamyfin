@@ -57,7 +57,10 @@ class MPVLayerRenderer(
     
     companion object {
         private const val TAG = "MPVLayerRenderer"
-        
+
+        // Shown under the player's own "Playback error" title, like ExoPlayer's messages.
+        internal const val LOAD_FAILED_ERROR = "mpv could not load the media"
+
         // Property observation format types
         const val MPV_FORMAT_NONE = 0
         const val MPV_FORMAT_STRING = 1
@@ -67,7 +70,7 @@ class MPVLayerRenderer(
         const val MPV_FORMAT_DOUBLE = 5
         const val MPV_FORMAT_NODE = 6
 
-        // One worker for every renderer: only one player is alive at a time,
+        // One worker for every renderer: only one player renders at a time,
         // and a daemon thread never keeps the process from exiting.
         private val surfaceSizeExecutor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "mpv-surface-size").apply { isDaemon = true }
@@ -119,14 +122,18 @@ class MPVLayerRenderer(
     @Volatile private var pendingOwnershipToken: Any? = null
     @Volatile private var activeOwnershipToken: Any? = null
 
-    // This renderer's own mpv handle. Per-instance (not singleton): each
-    // player screen gets a fresh mpv handle and drops the reference on stop.
-    // We intentionally do NOT call a destroy() equivalent: libmpv 1.0's
-    // nativeDestroy had an internal use-after-free we can't fix from Kotlin,
-    // and 1.1.0 only made destroy() idempotent. The native side keeps a global
-    // reference to the handle until destroy(), so it is never collected and
-    // stays allocated until the process exits. Only one player is alive at a
-    // time in this app.
+    /**
+     * Set by a preview's embedded view: how it gives mpv up when a player
+     * wants it (it stops this renderer, which hands the token over).
+     * Null for the player screen, whose film is never asked. Read at claim time.
+     */
+    var onPreempted: (() -> Unit)? = null
+
+    // This renderer's own mpv handle. Per-instance (not singleton) — each
+    // player screen gets a fresh mpv handle, which stop() hands to the
+    // teardown thread to stop and destroy (tearDownMpv). Only one player
+    // renders at a time; the next one can start while the last handle is
+    // still being destroyed on its own thread.
     @Volatile private var mpv: MPVLib? = null
 
     /** Retained across mpv re-creation; see setMute. */
@@ -206,6 +213,8 @@ class MPVLayerRenderer(
     private var initialSubtitleId: Int? = null
     private var initialAudioId: Int? = null
     private var currentLoop: Boolean = false
+    // The reloads below rebuild the config: a channel stays one (start=none).
+    private var currentIsLive: Boolean = false
     
     override val isPausedState: Boolean
         get() = _isPaused
@@ -234,7 +243,7 @@ class MPVLayerRenderer(
         val ownershipToken = Any()
         pendingOwnershipToken = ownershipToken
 
-        MpvOwnership.claim(mpvOwner, ownershipToken) {
+        MpvOwnership.claim(mpvOwner, ownershipToken, onPreempted = onPreempted) {
             // Reading the CA store parses every certificate, so it runs off
             // the main thread, and before mpv exists: no https open beats it.
             caFileExecutor.execute {
@@ -270,7 +279,7 @@ class MPVLayerRenderer(
     ) {
         try {
             // Per-instance handle — see class-level comment. Each player gets
-            // its own mpv; we drop the reference in stop().
+            // its own mpv; stop() destroys it.
             val mpv = MPVLib.create(context)
             this.mpv = mpv
             mpv.addObserver(this)
@@ -302,6 +311,7 @@ class MPVLayerRenderer(
             mpv?.setOptionString("config-dir", mpvDir.path)
 
             applyMpvTlsOptions(caFile, mpv::setOptionString) { Log.w(TAG, it) }
+            applyMpvYtdlOption(mpv::setOptionString) { Log.w(TAG, it) }
             
             // Configure mpv options before initialization (based on Findroid)
             mpv?.setOptionString("vo", voDriver)
@@ -481,45 +491,20 @@ class MPVLayerRenderer(
         // decoder — synchronous JNI work that can block for hundreds of ms
         // on TV hardware. Running it on the main thread produced a visible
         // delay/stutter between pressing "exit" and the confirm alert
-        // appearing. The local `m` keeps the MPVLib instance alive for the
-        // lifetime of this thread even though we've already nulled `mpv`.
+        // appearing. The thread owns `m` from here: `mpv` is already null, so
+        // nothing on the main thread reaches the handle it destroys.
         Thread {
-            // Drop force-window BEFORE issuing stop. With keep-open=always +
-            // force-window=yes, mpv tears down the decoder at stop time but
-            // tries to keep the VO alive — which fires an internal
-            // video-reconfig. On libmpv 1.0's gpu-next/android backend that
-            // reconfig path crashes with "Missing surface pointer" because we
-            // detach the Surface below before mpv's worker reaches the
-            // reconfig step (command() is async). Setting force-window=no
-            // first makes mpv tear VO down cleanly instead of attempting a
-            // doomed re-init, eliminating the fatal VO error and the
-            // "playback won't restart" aftermath.
-            try {
-                m.setOptionString("force-window", "no")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error clearing force-window: ${e.message}")
-            }
-            try {
-                // Stop playback — flushes demuxer queue and signals MediaCodec
-                // to release its hardware decoders. This is the bulk of what
-                // we can reclaim without calling destroy().
-                m.command(arrayOf("stop"))
-            } catch (e: Exception) {
-                Log.e(TAG, "Error stopping mpv playback: ${e.message}")
-            }
-            try {
-                m.removeObserver(this)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error removing mpv observer: ${e.message}")
-            }
-            try {
-                m.detachSurface()
-            } catch (e: Exception) {
-                Log.e(TAG, "Error detaching mpv surface: ${e.message}")
-            } finally {
-                sink?.release()
-                activeToken?.let(MpvOwnership::release)
-            }
+            val startedAt = System.nanoTime()
+            tearDownMpv(
+                handle = m,
+                observer = this,
+                release = {
+                    sink?.release()
+                    activeToken?.let(MpvOwnership::release)
+                },
+                logError = { Log.e(TAG, it) },
+            )
+            Log.i(TAG, "mpv torn down and destroyed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
         }.also { it.isDaemon = true }.start()
     }
     
@@ -677,6 +662,7 @@ class MPVLayerRenderer(
                 initialSubtitleId = savedSid,
                 loop = currentLoop,
                 externalSubtitles = activeExternalSubtitles,
+                isLive = currentIsLive,
             ),
         )
 
@@ -733,6 +719,7 @@ class MPVLayerRenderer(
         this.initialSubtitleId = config.initialSubtitleId
         this.initialAudioId = config.initialAudioId
         this.currentLoop = config.loop
+        this.currentIsLive = config.isLive
         _videoWidth = 0
         _videoHeight = 0
         _videoRotation = 0
@@ -758,15 +745,8 @@ class MPVLayerRenderer(
         config.demuxerMaxBytes?.let { mpv?.setOptionString("demuxer-max-bytes", "${it}MiB") }
         config.demuxerMaxBackBytes?.let { mpv?.setOptionString("demuxer-max-back-bytes", "${it}MiB") }
 
-        // Set start position. mpv's time parser requires '.' as the decimal
-        // separator; use Locale.US so devices with other default locales
-        // (e.g. ',' as decimal separator) don't break resume-from-position.
         val startPosition = config.startPosition
-        if (startPosition != null && startPosition > 0) {
-            mpv?.setPropertyString("start", String.format(Locale.US, "%.2f", startPosition))
-        } else {
-            mpv?.setPropertyString("start", "0")
-        }
+        mpv?.setPropertyString("start", mpvStartOption(startPosition, config.isLive))
         // Until the first time-pos arrives the file is where it was told to
         // start. The duration event below emits this cache as the position,
         // and left at 0 (or at the previous file's position) it told the
@@ -811,7 +791,8 @@ class MPVLayerRenderer(
     }
 
     /**
-     * The playlist entry mpv is playing, or null once a newer load took it out of the playlist.
+     * The playlist entry mpv is playing, or null once a newer load took it out of the playlist
+     * or mpv already dropped the file (see MpvLoadGenerations.onStartFile).
      *
      * Read when the start event is handled, because this binding passes no event data. If the
      * event thread is held up until mpv has already started a replacement, the read names the
@@ -839,6 +820,7 @@ class MPVLayerRenderer(
                     url = url,
                     headers = currentHeaders,
                     loop = currentLoop,
+                    isLive = currentIsLive,
                 ),
             )
         }
@@ -869,9 +851,10 @@ class MPVLayerRenderer(
         mpv?.observeProperty("paused-for-cache", MPV_FORMAT_FLAG)
         mpv?.observeProperty("demuxer-cache-duration", MPV_FORMAT_DOUBLE)
         mpv?.observeProperty("eof-reached", MPV_FORMAT_FLAG)
-        // Video dimensions for PiP aspect ratio
-        mpv?.observeProperty("video-params/w", MPV_FORMAT_INT64)
-        mpv?.observeProperty("video-params/h", MPV_FORMAT_INT64)
+        // The size on screen, pixel aspect applied (dw, dh), for the PiP window and the subtitle
+        // scale: an anamorphic video stores fewer pixels across (w, h) than it shows.
+        mpv?.observeProperty("video-params/dw", MPV_FORMAT_INT64)
+        mpv?.observeProperty("video-params/dh", MPV_FORMAT_INT64)
         mpv?.observeProperty("video-params/rotate", MPV_FORMAT_INT64)
     }
 
@@ -1306,14 +1289,14 @@ class MPVLayerRenderer(
                 val chapters = getChapters()
                 mainHandler.post { delegate?.onChaptersChanged(chapters) }
             }
-            "video-params/w" -> {
+            "video-params/dw" -> {
                 val width = value.toInt()
                 if (width > 0 && width != _videoWidth) {
                     _videoWidth = width
                     notifyVideoDimensionsIfReady()
                 }
             }
-            "video-params/h" -> {
+            "video-params/dh" -> {
                 val height = value.toInt()
                 if (height > 0 && height != _videoHeight) {
                     _videoHeight = height
@@ -1522,6 +1505,20 @@ class MPVLayerRenderer(
                     notifyPlaybackEnd()
                 }
             }
+            MPVLib.MPV_EVENT_IDLE -> {
+                // A failed load (401, 404, server gone) otherwise left the
+                // spinner up with no error; see MpvLoadGenerations.onIdle.
+                val generation = loadGenerations.onIdle() ?: return
+                if (!isRunning) return
+                Log.w(TAG, "mpv dropped the file it was loading")
+                mainHandler.post {
+                    // On the main thread, so a load() landing in between keeps its own loading state.
+                    if (!isRunning || !loadGenerations.isLatest(generation)) return@post
+                    _isLoading = false
+                    delegate?.onLoadingChanged(false)
+                    delegate?.onError(LOAD_FAILED_ERROR)
+                }
+            }
             MPVLib.MPV_EVENT_SHUTDOWN -> {
                 Log.w(TAG, "MPV shutdown")
             }
@@ -1534,3 +1531,18 @@ class MPVLayerRenderer(
         mainHandler.post { delegate?.onPlaybackEnded() }
     }
 }
+
+/**
+ * mpv's start for a load: the resume point, or the file's start. mpv's time
+ * parser requires '.' as the decimal separator; Locale.US keeps devices with
+ * another default (',') from breaking resume-from-position. A live stream gets
+ * none: start=0 is a seek to its first timestamp, which it cannot do.
+ */
+internal fun mpvStartOption(startPosition: Double?, isLive: Boolean): String =
+    if (isLive) {
+        "none"
+    } else if (startPosition != null && startPosition > 0) {
+        String.format(Locale.US, "%.2f", startPosition)
+    } else {
+        "0"
+    }
