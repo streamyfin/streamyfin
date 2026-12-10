@@ -1255,11 +1255,10 @@ export class SyncPlayController {
     if (!request || !state?.isReady || state.isBuffering) return;
     this.flushCommand();
     if (this.nativeScheduled?.Command === "Seek") return;
-    // A player that cannot seek never reaches the target: waiting for it held
-    // the group until this member left at the readiness timeout.
+    // Jellyfin can accept an off-target Ready over HTTP and still send another
+    // Seek. Let the readiness timeout withdraw members that cannot reach it.
     if (
       this.expectedSeek !== null &&
-      state.canSeek !== false &&
       Math.abs(request.PositionTicks - this.expectedSeek) >
         SYNCPLAY_READY_TOLERANCE_TICKS
     )

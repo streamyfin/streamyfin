@@ -2047,10 +2047,7 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(player.seek).not.toHaveBeenCalled();
   });
 
-  // A live channel has nowhere to seek to: the native player ignores the
-  // Seek. Waiting for its position to reach the target held the group until
-  // the member left it at the readiness timeout.
-  test("a member that cannot seek reports Ready after a Seek it could not apply", async () => {
+  test("a nonseekable member with an unreachable Seek target leaves at the readiness timeout", async () => {
     player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
     await join();
     queue();
@@ -2061,8 +2058,30 @@ describe("SyncPlay server-coordinated playback", () => {
     command("Seek", 1000, 288_000_000);
     await settle();
 
+    expect(transport.ready).not.toHaveBeenCalled();
+    await tick(29_999);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
+    await tick(1);
+    expect(transport.ready).not.toHaveBeenCalled();
+    expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().group).toBeNull();
+    expect(controller.getSnapshot().error).toBe("playback_failed");
+  });
+
+  test("a nonseekable member reports Ready within the Seek tolerance", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 5_000_000);
+    await settle();
+
     expect(transport.ready).toHaveBeenCalledTimes(1);
-    await tick(60_000);
+    expect(transport.ready.mock.calls[0][0].PositionTicks).toBe(0);
+    await tick(30_000);
     expect(transport.leaveGroup).not.toHaveBeenCalled();
   });
 
