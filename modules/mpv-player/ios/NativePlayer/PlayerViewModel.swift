@@ -913,11 +913,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func endScrub() {
-		// Nil once a remote target moved to its next item under the drag.
-		let target = scrubOrigin.seekTarget(scrubPosition, currentItemId: engine?.currentItemId)
+		let release = scrubOrigin.release(scrubPosition, currentItemId: engine?.currentItemId, targetPosition: position)
 		scrubOrigin = ScrubOrigin(itemId: nil)
 		isScrubbing = false
-		if let target { seek(to: target) }
+		switch release {
+		case .seek(let target):
+			seek(to: target)
+		case .show(let shown):
+			// A remote target moved to its next item under the drag: back on its position, as a tick would.
+			displayPosition = shown
+			lastTickTimestamp = CACurrentMediaTime()
+		}
 		let resume = wasPlayingBeforeScrub && !isSyncPlayActive
 		wasPlayingBeforeScrub = false
 		if resume { engine?.play() }

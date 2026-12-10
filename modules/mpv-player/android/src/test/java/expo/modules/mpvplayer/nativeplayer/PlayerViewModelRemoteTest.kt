@@ -65,13 +65,25 @@ class PlayerViewModelRemoteTest {
         viewModel.startScrubbing()
         viewModel.updateScrub(90.0)
         engine.currentItemId = "episode-2"
+        viewModel.onPositionChanged(3.0, 1200.0, 0.0)
         viewModel.finishScrubbing(90.0)
         assertFalse(viewModel.isScrubbing)
+        // The bar goes back to where the target is, not the position dragged on the last item.
+        assertEquals(3.0, viewModel.displayPosition, 0.0)
 
         viewModel.beginScrub()
         viewModel.nudgeScrub(5.0)
         engine.currentItemId = "episode-3"
+        viewModel.onPositionChanged(4.0, 1200.0, 0.0)
         viewModel.commitScrub()
+        assertEquals(4.0, viewModel.displayPosition, 0.0)
+
+        viewModel.beginScrub()
+        viewModel.nudgeScrub(5.0)
+        engine.currentItemId = "episode-4"
+        viewModel.onPositionChanged(5.0, 1200.0, 0.0)
+        viewModel.commitScrubAndPlay()
+        assertEquals(5.0, viewModel.displayPosition, 0.0)
 
         assertFalse(viewModel.isScrubbing)
         assertEquals(emptyList<String>(), engine.seeks)

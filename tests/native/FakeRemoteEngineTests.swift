@@ -183,23 +183,25 @@ enum FakeRemoteEngineTests {
 		bench.tick(2)
 		let origin = ScrubOrigin(itemId: bench.engine.currentItemId)
 		check(
-			origin.seekTarget(1, currentItemId: bench.engine.currentItemId) == 1,
+			origin.release(2, currentItemId: bench.engine.currentItemId, targetPosition: bench.engine.getCurrentPosition())
+				== .seek(2),
 			"aDragHeldWhileTheTargetChangesItemsSeeksNothing: same item"
 		)
 		bench.tick(1)
-		let target = origin.seekTarget(1, currentItemId: bench.engine.currentItemId)
+		let release = origin.release(2, currentItemId: bench.engine.currentItemId, targetPosition: bench.engine.getCurrentPosition())
+		// No seek, and the bar goes back to where the target is.
 		check(
-			bench.engine.currentItemId == "b" && target == nil,
-			"aDragHeldWhileTheTargetChangesItemsSeeksNothing: on \(bench.engine.currentItemId ?? "nil"), seeks \(target.map { "\($0)" } ?? "nothing")"
+			bench.engine.currentItemId == "b" && release == .show(bench.engine.getCurrentPosition()),
+			"aDragHeldWhileTheTargetChangesItemsSeeksNothing: on \(bench.engine.currentItemId ?? "nil") at \(bench.engine.getCurrentPosition()), \(release)"
 		)
 	}
 
 	// Only a move from one known item to another drops the drag: a local engine has none, a loading target none yet.
 	static func aDragOverAnUnknownItemStillSeeks() {
 		check(
-			ScrubOrigin(itemId: nil).seekTarget(30, currentItemId: "a") == 30
-				&& ScrubOrigin(itemId: "a").seekTarget(40, currentItemId: nil) == 40
-				&& ScrubOrigin(itemId: nil).seekTarget(50, currentItemId: nil) == 50,
+			ScrubOrigin(itemId: nil).release(30, currentItemId: "a", targetPosition: 7) == .seek(30)
+				&& ScrubOrigin(itemId: "a").release(40, currentItemId: nil, targetPosition: 7) == .seek(40)
+				&& ScrubOrigin(itemId: nil).release(50, currentItemId: nil, targetPosition: 7) == .seek(50),
 			"aDragOverAnUnknownItemStillSeeks"
 		)
 	}

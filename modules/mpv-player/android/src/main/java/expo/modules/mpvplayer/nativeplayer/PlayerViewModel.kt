@@ -895,6 +895,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         return scrubItemId == null || now == null || now == scrubItemId
     }
 
+    /** Seeks to the position dragged to or, once the target left the item, puts the bar back on its position. */
+    private fun releaseScrub(target: Double) {
+        if (scrubbedSameItem()) seekTo(target) else displayPosition = authoritativePosition
+    }
+
     fun startScrubbing() {
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
@@ -915,7 +920,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun finishScrubbing(targetPosition: Double) {
         val clamped = max(0.0, targetPosition)
         isScrubbing = false
-        if (scrubbedSameItem()) seekTo(clamped)
+        releaseScrub(clamped)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -943,7 +948,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        if (scrubbedSameItem()) seekTo(target)
+        releaseScrub(target)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -954,7 +959,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        if (scrubbedSameItem()) seekTo(target)
+        releaseScrub(target)
         play()
         scheduleAutoHide()
     }
