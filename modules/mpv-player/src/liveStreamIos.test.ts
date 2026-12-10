@@ -32,6 +32,11 @@ describe("iOS player on a Live TV channel", () => {
       /isLive: config\.isLive,\s*loadGeneration/,
     ],
     [
+      "the embedded engine skips a repeat only when the playback mode also matches",
+      "PlayerEngine.swift",
+      /if !force && currentURL == config\.url && currentLoop == config\.loop\s*&& currentIsLive == config\.isLive \{\s*return\s*\}\s*currentURL = config\.url\s*currentLoop = config\.loop\s*currentIsLive = config\.isLive/,
+    ],
+    [
       "mpv opens it with no start",
       "MPVLayerRenderer.swift",
       /value: mpvStartOption\(startPosition: startPosition, isLive: isLive\)/,

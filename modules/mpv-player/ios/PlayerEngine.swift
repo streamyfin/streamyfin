@@ -234,8 +234,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	///   The presented native player re-negotiates streams in place (burned-in
 	///   subtitles, bitrate changes) where the URL can legitimately repeat.
 	func loadVideo(config: VideoLoadConfig, force: Bool = false) {
-		// Skip reload if the same URL and loop mode are already playing.
-		if !force && currentURL == config.url && currentLoop == config.loop {
+		// Skip reload if the same URL, loop mode and live status are already playing.
+		if !force && currentURL == config.url && currentLoop == config.loop
+			&& currentIsLive == config.isLive {
 			return
 		}
 		currentURL = config.url
