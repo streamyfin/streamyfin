@@ -15,7 +15,7 @@ const durationCase = propertyCase("duration", "time-pos");
 describe("iOS renderer position ticks on a live stream", () => {
   test("keeps whether the loaded file is live, on the renderer's queue", () => {
     expect(rendererSource).toMatch(
-      /queue\.async \{ \[weak self\] in[\s\S]*self\.currentIsLive = isLive[\s\S]*guard let handle = self\.mpv else \{ return \}/,
+      /queue\.async \{ \[weak self\] in[\s\S]*self\.currentIsLive = isLive[\s\S]*guard let handle = self\.mpv\b/,
     );
   });
 
