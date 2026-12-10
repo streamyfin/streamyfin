@@ -89,6 +89,10 @@
           "includes": ["{app,components,hooks,providers}/**"]
         },
         {
+          "path": "./biome-plugins/no-nativewind-viewport-size.grit",
+          "includes": ["{app,components,hooks,providers}/**"]
+        },
+        {
           "path": "./biome-plugins/no-hand-built-image-url.grit",
           "includes": ["**", "!utils/jellyfin/image/**"]
         }

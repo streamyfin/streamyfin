@@ -1950,7 +1950,10 @@ export default function DirectPlayerPage() {
   // Show error UI first, before checking loading/missing‐data
   if (itemStatus.isError || streamStatus.isError) {
     return (
-      <View className='w-screen h-screen flex flex-col items-center justify-center bg-black'>
+      <View
+        className='items-center justify-center bg-black'
+        style={{ flex: 1 }}
+      >
         <Text className='text-white'>{t("player.error")}</Text>
         {closeBeforePlayback}
       </View>
@@ -1961,7 +1964,10 @@ export default function DirectPlayerPage() {
   if (itemStatus.isLoading || streamStatus.isLoading || !item || !stream) {
     // …loader UI…
     return (
-      <View className='w-screen h-screen flex flex-col items-center justify-center bg-black'>
+      <View
+        className='items-center justify-center bg-black'
+        style={{ flex: 1 }}
+      >
         <Loader />
         {closeBeforePlayback}
       </View>
@@ -1970,7 +1976,10 @@ export default function DirectPlayerPage() {
 
   if (itemStatus.isError || streamStatus.isError)
     return (
-      <View className='w-screen h-screen flex flex-col items-center justify-center bg-black'>
+      <View
+        className='items-center justify-center bg-black'
+        style={{ flex: 1 }}
+      >
         <Text className='text-white'>{t("player.error")}</Text>
       </View>
     );
