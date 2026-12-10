@@ -162,15 +162,13 @@ private fun OutputSheetContent(
     controller: OutputSheetController,
     modifier: Modifier,
 ) {
-    val connected = state is OutputSheetState.Connected
     Column(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(max = 640.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-            .padding(top = if (connected) RemoteTargetConstants.CONNECTED_TOP_EXTRA_DP.dp else 0.dp),
-        verticalArrangement = Arrangement.spacedBy(if (connected) RemoteTargetConstants.CONNECTED_ROW_GAP_DP.dp else 10.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         when (state) {
             is OutputSheetState.List -> OutputList(state.rows, strings, controller)
@@ -279,9 +277,7 @@ private fun ConnectedPanelContent(
     strings: OutputPickerStrings,
     controller: OutputSheetController,
 ) {
-    // The rows' gap and what the header adds to it make the header gap.
-    val headerExtra = RemoteTargetConstants.CONNECTED_HEADER_GAP_DP - RemoteTargetConstants.CONNECTED_ROW_GAP_DP
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = headerExtra.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Icon(
             if (panel.videoOut) Icons.Filled.Tv else Icons.Filled.Speaker,
             contentDescription = null,

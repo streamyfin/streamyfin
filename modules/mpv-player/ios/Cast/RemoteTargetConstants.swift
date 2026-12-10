@@ -33,7 +33,8 @@ enum RemoteTargetConstants {
   /// The popover's width, in points, as on Android.
   static let popoverWidth: CGFloat = 380
   /// The connected TV's panel, a little airier than the list (Gauvain, 09/12): the space added above it under the
-  /// sheet's grabber, between its rows, and from the TV's name to the first row, in points. Android: the same names.
+  /// sheet's grabber, between its rows, and from the TV's name to the first row, in points. iOS only: Android's
+  /// sheet keeps the list's spacing, already roomy enough there (Gauvain, 10/12).
   static let connectedTopExtra: CGFloat = 8
   static let connectedRowGap: CGFloat = 14
   static let connectedHeaderGap: CGFloat = 20
