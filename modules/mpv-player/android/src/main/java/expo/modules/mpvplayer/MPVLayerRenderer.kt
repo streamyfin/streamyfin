@@ -311,6 +311,7 @@ class MPVLayerRenderer(
             mpv?.setOptionString("config-dir", mpvDir.path)
 
             applyMpvTlsOptions(caFile, mpv::setOptionString) { Log.w(TAG, it) }
+            applyMpvYtdlOption(mpv::setOptionString) { Log.w(TAG, it) }
             
             // Configure mpv options before initialization (based on Findroid)
             mpv?.setOptionString("vo", voDriver)
