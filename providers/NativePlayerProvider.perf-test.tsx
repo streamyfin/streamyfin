@@ -120,6 +120,15 @@ jest.mock("@/utils/nativePlayer/externalSubtitles", () => ({
   clearSubtitlePrefetchCache: () => {},
 }));
 jest.mock("react-native-edge-to-edge", () => ({ SystemBars: () => null }));
+// The Cast hand-off imports the poster color extraction, which is native and
+// throws on load under Jest; a fixed palette answers instead.
+jest.mock("react-native-image-colors", () => ({
+  getColors: async () => ({
+    platform: "ios",
+    detail: "#765432",
+    primary: "#abcdef",
+  }),
+}));
 jest.mock("@/packages/expo-screen-orientation", () => ({
   OrientationLock: { PORTRAIT_UP: 1, LANDSCAPE: 5 },
 }));
