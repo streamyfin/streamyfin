@@ -16,6 +16,7 @@ class FakeTargetPort(
     var starts = 0
     var stopped = false
     var discovering = false
+    var discoveryStarts = 0
     val connects = mutableListOf<TargetDevice>()
     val disconnects = mutableListOf<Boolean>()
     val volumes = mutableListOf<Double>()
@@ -35,6 +36,7 @@ class FakeTargetPort(
 
     override fun startDiscovery() {
         discovering = true
+        discoveryStarts++
         if (listsOnDiscovery) events?.devicesChanged(known)
     }
 

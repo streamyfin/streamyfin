@@ -3,7 +3,8 @@ export type FailedPresentationOutcome =
   | "closed"
   | "restore"
   | "player-gone"
-  | "unpresented";
+  | "unpresented"
+  | "cancelled";
 
 /**
  * "closed": the session ref no longer points at the failed session, because
@@ -17,13 +18,18 @@ export type FailedPresentationOutcome =
  * cleared here, or every later play takes the replace path against no
  * player.
  * "unpresented": a first presentation never reached the screen.
+ * "cancelled": the same, because the player was ended before it was presented
+ * (Android: a Stop, or its activity going away, before its setup ran). The
+ * user closed it, so the caller must not open it in another player.
  */
 export function resolveFailedPresentation(input: {
   sessionIsCurrent: boolean;
   swapped: boolean;
   playerPresented: boolean;
+  /** presentPlayer rejected PRESENT_CANCELLED. */
+  cancelled?: boolean;
 }): FailedPresentationOutcome {
   if (!input.sessionIsCurrent) return "closed";
-  if (!input.swapped) return "unpresented";
+  if (!input.swapped) return input.cancelled ? "cancelled" : "unpresented";
   return input.playerPresented ? "restore" : "player-gone";
 }

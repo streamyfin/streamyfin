@@ -28,4 +28,9 @@ object RemoteTargetConstants {
     // The popover's width at most, and its margin to the window's edges (half of it to the button), in dp.
     const val POPOVER_MAX_WIDTH_DP = 380
     const val POPOVER_MARGIN_DP = 16
+    // The connected TV's panel, a little airier than the list (Gauvain, 09/12): the space added above it under the
+    // sheet's handle, between its rows, and from the TV's name to the first row, in dp. iOS: the same names.
+    const val CONNECTED_TOP_EXTRA_DP = 8
+    const val CONNECTED_ROW_GAP_DP = 14
+    const val CONNECTED_HEADER_GAP_DP = 20
 }

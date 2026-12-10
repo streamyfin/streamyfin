@@ -25,15 +25,15 @@ final class CastEngine: RemoteEngine {
   static let playbackError = "The receiver stopped on a playback error"
   static let sessionReplacedError = "The Cast session was replaced"
   static let positionError = "The position is out of the receiver's range"
-  private static let noCompatibleStream = "NoCompatibleStream"
 
   weak var delegate: PlayerEngineDelegate?
   weak var bindingListener: CastBindingListener?
   var onStateChanged: (() -> Void)?
   private(set) var intendedPlayState = false
 
-  /// Whether the receiver's Jellyfin identity is this sender's: it keeps the one of the first message
-  /// since its app started, and nothing on iOS says who started it. Media there at the binding means
+  /// Whether the receiver's Jellyfin identity was this sender's at the binding. The receiver takes the
+  /// name of every named message and the Cast device's id as its DeviceId, so it is this sender's from
+  /// its first message on. Nothing on iOS says who started the app: media there at the binding means
   /// another sender spoke first; otherwise it is not known (spec §5.4).
   private(set) var receiverIdentityIsOurs: Bool?
 
@@ -220,10 +220,6 @@ final class CastEngine: RemoteEngine {
   // The play session the end waits after, kept past a status without media: the next item is this
   // engine's when that one was.
   private var finishedPlaySession: String?
-
-  // A failed PlaybackInfo comes as a connection error, then a NoCompatibleStream playbackerror that
-  // belongs to the same failure.
-  private var noCompatibleStreamFollows = false
 
   // The state the getters read, copied after each change.
   private struct Published {
@@ -500,7 +496,6 @@ final class CastEngine: RemoteEngine {
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
     endWait(false)
-    noCompatibleStreamFollows = false
     lateRest = nil
     // The rest of the list waits under the load's own id, ahead of what is enqueued while the load is on its way,
     // and goes once the receiver took the load: before, the receiver could put it in the queue it replaces.
@@ -1318,21 +1313,14 @@ final class CastEngine: RemoteEngine {
     }
     guard let error = ReceiverProtocol.loadErrorOf(message) else { return }
     if let load = pendingLoad, let outcome = load.tracker.onMessage(message) {
-      noCompatibleStreamFollows = error == .playbackInfoFailed
       settleLoad(load, outcome)
       return
     }
     if let pending = reload, let outcome = pending.tracker.onMessage(message) {
-      noCompatibleStreamFollows = error == .playbackInfoFailed
       settleReload(pending, outcome, recompute: true)
       return
     }
-    if noCompatibleStreamFollows, error == .playbackFailed {
-      noCompatibleStreamFollows = false
-      // Only a NoCompatibleStream is that failure's: another playbackerror is a failure of its own.
-      if case .parsed(let json) = message, json["message"] as? String == Self.noCompatibleStream { return }
-    }
-    noCompatibleStreamFollows = error == .playbackInfoFailed
+    // The receiver reports each failure once: an error that follows another is a failure of its own.
     delegate?.engine(self, didFailWithError: error.rawValue)
   }
 

@@ -11,18 +11,17 @@ import com.google.android.gms.cast.framework.media.ImagePicker
 import com.google.android.gms.cast.framework.media.MediaIntentReceiver
 import com.google.android.gms.cast.framework.media.NotificationOptions
 import com.google.android.gms.common.images.WebImage
-import expo.modules.mpvplayer.R
 
 /**
- * Read by the Cast SDK through the manifest meta-data at first use. The receiver id comes
- * from the string resource the app's config plugin writes. The notification keeps the SDK's
+ * Read by the Cast SDK through the manifest meta-data at first use. The receiver is the one of
+ * the channel in force at launch (CastReceiverChannels). The notification keeps the SDK's
  * controls and opens the app's remote player; the SDK's expanded controls are gone. The
  * receiver is stopped with the session, so a stop from the phone also clears the TV.
  */
 class CastOptionsProvider : OptionsProvider {
     override fun getCastOptions(context: Context): CastOptions =
         CastOptions.Builder()
-            .setReceiverApplicationId(context.getString(R.string.streamyfin_cast_receiver_app_id))
+            .setReceiverApplicationId(CastReceiverChannels.currentAppId(context))
             .setCastMediaOptions(mediaOptions())
             .setStopReceiverApplicationWhenEndingSession(true)
             .build()

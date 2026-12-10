@@ -152,6 +152,13 @@ struct RemoteArrangement: Equatable {
 	let bottom: [RemoteSlot]
 	let spaces: [Int]
 
+	/// The fixed gap above the column's slot `index`: none above the first, the wider one beside the transport.
+	func gapAbove(_ index: Int) -> Double {
+		guard index > 0 else { return 0 }
+		return column[index] == .transport || column[index - 1] == .transport
+			? PlayerConstants.remoteTransportSlotGap : PlayerConstants.remoteSlotGap
+	}
+
 	private static let upright: [RemoteSlot] = [.header, .artwork, .titles, .bar, .transport, .bottomRow]
 
 	static func of(_ layout: RemoteLayout) -> RemoteArrangement {

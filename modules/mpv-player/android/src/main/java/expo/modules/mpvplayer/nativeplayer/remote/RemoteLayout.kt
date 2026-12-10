@@ -184,6 +184,14 @@ data class RemoteArrangement(
     val bottom: List<RemoteSlot>,
     val spaces: List<Int>,
 ) {
+    /** The fixed gap above the column's slot [index]: none above the first, the wider one beside the transport. */
+    fun gapAbove(index: Int): Double = when {
+        index <= 0 -> 0.0
+        column[index] == RemoteSlot.TRANSPORT || column[index - 1] == RemoteSlot.TRANSPORT ->
+            PlayerConstants.REMOTE_TRANSPORT_SLOT_GAP_DP
+        else -> PlayerConstants.REMOTE_SLOT_GAP_DP
+    }
+
     companion object {
         private val upright = listOf(
             RemoteSlot.HEADER, RemoteSlot.ARTWORK, RemoteSlot.TITLES,

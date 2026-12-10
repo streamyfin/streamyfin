@@ -164,6 +164,15 @@
         "chromecast_stick_auto": "On a Chromecast stick, Auto goes no higher than {{bitrate}}: the stick freezes on the heavier streams the server would send it unconverted.",
         "forget": "Forget this device"
       },
+      "cast_receiver": {
+        "title": "Cast receiver",
+        "version": "Version",
+        "stable": "Stable",
+        "beta": "Beta",
+        "beta_warning": "Beta gets every change first and can break.",
+        "applies_next_launch": "Applies the next time you open Streamyfin.",
+        "ends_cast_in_progress": "Changing it ends the cast in progress."
+      },
       "audio_subtitles": {
         "title": "Audio & subtitles"
       },
@@ -1313,7 +1322,7 @@
       "remote_nothing_playing": "Nothing is playing on {{name}}.",
       "disconnect": "Disconnect",
       "device_gone": "This device is no longer on the network",
-      "receiver_unavailable": "The Jellyfin receiver could not start on this device",
+      "receiver_unavailable": "The Streamyfin receiver could not start on this device",
       "network": "The connection to this device was lost",
       "failed": "The connection failed",
       "airplay": "AirPlay…"

@@ -105,6 +105,8 @@ export function RemotePlayerController() {
   const receiverName = receiverNameFor(
     target?.kind === "cast" ? { friendlyName: target.name } : null,
   );
+  // Its own id goes with it: the receiver makes its DeviceId from it, so two TVs with one name stay two devices.
+  const receiverId = target?.kind === "cast" ? target.id : undefined;
   const serverAddress = api?.basePath;
   const accessToken = api?.accessToken;
   const userId = user?.Id;
@@ -174,8 +176,9 @@ export function RemotePlayerController() {
       accessToken,
       userId,
       ...(receiverName ? { receiverName } : {}),
+      ...(receiverId ? { receiverId } : {}),
     });
-  }, [serverAddress, accessToken, userId, receiverName]);
+  }, [serverAddress, accessToken, userId, receiverName, receiverId]);
 
   // Asked from native (the Cast notification, the local player's Remote, that player gone): the screen on what the
   // TV plays, as Remote does. The app started from the notification resumes the TV's session after mounting: the
@@ -562,6 +565,7 @@ export function RemotePlayerController() {
               accessToken: api.accessToken,
               userId,
               ...(receiverName ? { receiverName } : {}),
+              ...(remote.id ? { receiverId: remote.id } : {}),
             },
             updateSettings: latest.current.updateSettings,
           },

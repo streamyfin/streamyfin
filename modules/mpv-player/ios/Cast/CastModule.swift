@@ -39,6 +39,15 @@ public class CastModule: Module {
     return record
   }
 
+  /// What the next launch uses, and the build's default followed while nothing is chosen (Cast.types.ts).
+  private static func receiverChannelState(_ stored: String?) -> [String: String] {
+    let infoPlist = Bundle.main.infoDictionary ?? [:]
+    return [
+      "channel": CastMapping.receiverChannel(stored: stored, infoPlist: infoPlist).rawValue,
+      "defaultChannel": CastMapping.receiverChannel(stored: nil, infoPlist: infoPlist).rawValue,
+    ]
+  }
+
   private func cached<T>(_ read: () -> T) -> T {
     cacheLock.lock()
     defer { cacheLock.unlock() }
@@ -98,7 +107,19 @@ public class CastModule: Module {
       DispatchQueue.main.async { self.ensureListening() }
     }
 
-    Function("isAvailable") { true }
+    // False when the build names no receiver for the channel in force: the context was never created.
+    Function("isAvailable") { GCKCastContext.isSharedInstanceInitialized() }
+
+    Function("getReceiverChannel") { () -> [String: String] in
+      Self.receiverChannelState(UserDefaults.standard.string(forKey: CastMapping.storedChannelKey))
+    }
+
+    // The SDK is left alone: its context is set up once per launch, so the choice applies at the next one.
+    AsyncFunction("setReceiverChannel") { (channel: String?) -> [String: String] in
+      let infoPlist = Bundle.main.infoDictionary ?? [:]
+      let stored = CastMapping.storeReceiverChannel(channel, in: UserDefaults.standard, infoPlist: infoPlist)
+      return Self.receiverChannelState(stored.rawValue)
+    }
 
     Function("getCastState") { () -> String? in
       if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
@@ -314,7 +335,8 @@ public class CastModule: Module {
   // Main thread only: the SDK expects it, and the caches are written here alone.
   private func ensureListening() {
     CastContextBootstrap.initializeIfNeeded()
-    guard listener == nil else { return }
+    // Reached from OnStartObserving without isAvailable(): a build without a receiver has no context.
+    guard GCKCastContext.isSharedInstanceInitialized(), listener == nil else { return }
     let context = GCKCastContext.sharedInstance()
     // Before the module's own listener and before a present session is announced: whatever JS
     // sends on hearing of a session finds the hub attached to it.
@@ -349,6 +371,7 @@ public class CastModule: Module {
 
   private func currentSession() -> GCKCastSession? {
     ensureListening()
+    guard GCKCastContext.isSharedInstanceInitialized() else { return nil }
     return GCKCastContext.sharedInstance().sessionManager.currentCastSession
   }
 
@@ -490,6 +513,7 @@ private class CastListener: NSObject, GCKSessionManagerListener, GCKRemoteMediaC
   }
 
   @objc func castStateDidChange() {
+    guard GCKCastContext.isSharedInstanceInitialized() else { return }
     module?.updateState(Int(GCKCastContext.sharedInstance().castState.rawValue))
   }
 
@@ -573,6 +597,8 @@ public class CastModule: Module {
     )
 
     Function("isAvailable") { false }
+    Function("getReceiverChannel") { () -> [String: String]? in nil }
+    AsyncFunction("setReceiverChannel") { (_: String?) -> [String: String]? in nil }
     Function("getCastState") { () -> String? in nil }
     Function("getPlayServicesState") { () -> String? in nil }
     Function("getDevices") { [[String: Any]]() }

@@ -39,6 +39,7 @@ enum ReceiverProtocolTests {
 			accessToken: raw["accessToken"] as! String,
 			userId: raw["userId"] as! String,
 			receiverName: string(raw, "receiverName"),
+			receiverId: string(raw, "receiverId"),
 			maxBitrate: int64(raw, "maxBitrate")
 		)
 	}

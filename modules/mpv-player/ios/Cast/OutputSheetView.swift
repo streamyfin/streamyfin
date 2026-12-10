@@ -51,7 +51,7 @@ struct OutputSheetView: View {
   var body: some View {
     VStack(spacing: 0) {
       ScrollView {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: isConnected ? RemoteTargetConstants.connectedRowGap : 10) {
           switch store.state {
           case let .list(rows):
             OutputListView(rows: rows, strings: strings, controller: controller)
@@ -61,6 +61,7 @@ struct OutputSheetView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
+        .padding(.top, isConnected ? RemoteTargetConstants.connectedTopExtra : 0)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
           scrolledHeight = height
           onContentHeight(height + (airPlayRow == nil ? 0 : airPlayHeight))
@@ -85,6 +86,10 @@ struct OutputSheetView: View {
     .background(sheetColor.ignoresSafeArea())
     .foregroundStyle(.white)
     .preferredColorScheme(.dark)
+  }
+
+  private var isConnected: Bool {
+    if case .connected = store.state { return true } else { return false }
   }
 
   /// The list's AirPlay row, drawn as the bottom button; the connected panel has none.
@@ -234,6 +239,8 @@ private struct ConnectedPanelView: View {
         .disabled(!panel.canChange)
         .fixedSize()
     }
+    // The rows' gap and what the header adds to it make the header gap.
+    .padding(.bottom, RemoteTargetConstants.connectedHeaderGap - RemoteTargetConstants.connectedRowGap)
     if panel.showsVolume {
       VolumeRowView(panel: panel, strings: strings, controller: controller)
     }

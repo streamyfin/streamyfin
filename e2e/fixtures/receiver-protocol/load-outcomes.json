@@ -181,17 +181,9 @@
       "expected": { "status": "failed", "error": "playback_failed" }
     },
     {
-      "name": "a failed PlaybackInfo request is a connection error then NoCompatibleStream, and the load fails on the first",
+      "name": "a failed PlaybackInfo request is one connection error, and the load fails on it",
       "previous": null,
-      "events": [
-        { "message": { "message": "", "type": "connectionerror" } },
-        {
-          "message": {
-            "message": "NoCompatibleStream",
-            "type": "playbackerror"
-          }
-        }
-      ],
+      "events": [{ "message": { "message": "", "type": "connectionerror" } }],
       "expected": { "status": "failed", "error": "playback_info_failed" }
     },
     {
@@ -214,7 +206,13 @@
       "expected": { "status": "superseded" }
     },
     {
-      "name": "a receiver that cannot reach the server says nothing, so the load times out",
+      "name": "a receiver that cannot reach the server says so with a connection error, before the load times out",
+      "previous": null,
+      "events": [{ "message": { "message": "", "type": "connectionerror" } }],
+      "expected": { "status": "failed", "error": "playback_info_failed" }
+    },
+    {
+      "name": "a load the receiver never reports times out",
       "previous": null,
       "events": [{ "timeout": true }],
       "expected": { "status": "timed_out" }

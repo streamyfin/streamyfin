@@ -130,11 +130,13 @@ const signIn = () => {
   } as Api);
   store.set(userAtom, { Id: "user-1" });
 };
+// The receiver takes the TV's own id as its DeviceId: without it, two TVs with the same name would be one device.
 const envelope = {
   serverAddress: "https://jellyfin.example.test",
   accessToken: "tok-123",
   userId: "user-1",
   receiverName: "Living Room TV",
+  receiverId: livingRoom.id,
 };
 
 beforeEach(() => {
@@ -175,6 +177,7 @@ test("another receiver gets the server again under its name", async () => {
   });
   expect(mockCast.remoteServerCalls.at(-1)).toMatchObject({
     receiverName: "Bedroom TV",
+    receiverId: "9a8b7c6d",
   });
 });
 
@@ -2089,6 +2092,7 @@ describe("subtitle search from the remote player", () => {
         accessToken: api.accessToken,
         userId: "user-1",
         receiverName: "Living Room TV",
+        receiverId: livingRoom.id,
       },
     ]);
     expect(mockPlayer.subtitleSearchUpdates.at(-1)).toEqual({

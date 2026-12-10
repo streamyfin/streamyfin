@@ -654,14 +654,14 @@ class CastEngineTest {
         assertEquals(listOf("playback_failed"), delegate.errors)
     }
 
-    // A failed PlaybackInfo comes as a connectionerror, then as the NoCompatibleStream playbackerror of
-    // the same failure: one error, whether a load waits for it or not.
+    // The receiver reports a failed PlaybackInfo with one connectionerror: an error that follows
+    // another is a failure of its own, a NoCompatibleStream included.
     @Test
-    fun aPlaybackInfoFailureOutsideALoadReportsOneError() {
+    fun anErrorAfterAnotherIsAFailureOfItsOwn() {
         playing()
-        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        port.deliver("""{"type":"connectionerror","message":""}""")
         port.deliver("""{"type":"playbackerror","message":"NoCompatibleStream"}""")
-        assertEquals(listOf("playback_info_failed"), delegate.errors)
+        assertEquals(listOf("playback_info_failed", "playback_failed"), delegate.errors)
     }
 
     // Reloads and the queue

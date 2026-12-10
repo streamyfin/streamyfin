@@ -21,6 +21,7 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.mpvplayer.R
 import expo.modules.mpvplayer.cast.output.LastHeardStatus
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.output.OutputPickerStrings
@@ -221,6 +222,20 @@ class CastModule : Module() {
         }
 
         Function("isAvailable") { CastSupport.isAvailable(context) }
+
+        Function("getReceiverChannel") { receiverChannelState(CastReceiverChannels.current(context)) }
+
+        // The SDK ends the session in progress when the id changes (Google); every public method of its context
+        // runs on the main thread. A context not created yet reads the stored choice through the options provider.
+        AsyncFunction("setReceiverChannel") { channel: String? ->
+            val chosen = CastReceiverChannels.store(context, channel) { appId ->
+                (castContext ?: ensureContext())?.let { cast ->
+                    cast.setReceiverApplicationId(appId)
+                    remoteTargets.restartDiscovery()
+                }
+            }
+            receiverChannelState(chosen)
+        }.runOnQueue(Queues.MAIN)
 
         Function("getCastState") {
             if (castContext == null) mainHandler.post { ensureContext() }
@@ -456,6 +471,13 @@ class CastModule : Module() {
         val height = px("height") ?: return null
         return Rect(left, top, left + width, top + height)
     }
+
+    /** What the SDK uses now, and the build's default followed while nothing is chosen (Cast.types.ts). */
+    private fun receiverChannelState(channel: CastReceiverChannel): Map<String, String> =
+        mapOf(
+            "channel" to channel.key,
+            "defaultChannel" to CastReceiverChannels.channel(null, context.getString(R.string.streamyfin_cast_default_channel)).key,
+        )
 
     // Main thread only: the SDK checks it, and the caches are written here alone.
     private fun ensureContext(): CastContext? {

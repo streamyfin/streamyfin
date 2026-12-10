@@ -8,7 +8,7 @@ export type TVSubtitleModalState = {
   subtitleTracks: Track[];
   currentSubtitleIndex: number;
   subtitleDelay?: number;
-  onSubtitleDelayChange?: (seconds: number) => void;
+  onSubtitleDelayChange?: (seconds: number) => void | Promise<void>;
   onDisableSubtitles?: () => void;
   onServerSubtitleDownloaded?: () => void;
   onLocalSubtitleDownloaded?: (path: string) => void;

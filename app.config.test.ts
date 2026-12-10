@@ -3,6 +3,7 @@ import Module from "node:module";
 import { join } from "node:path";
 import type { ConfigContext } from "expo/config";
 import resolveConfig from "./app.config";
+import type { WithCastOptions } from "./plugins/withCast";
 
 // Google Play rejects any new app or update that targets a lower API level
 // (36 since August 31, 2026, TV builds only need 34). Raise this when Play
@@ -119,21 +120,34 @@ test.each([
 );
 
 // The Cast SDK is configured by the native module itself; the plugin only
-// writes what the module reads at launch (the receiver id, the Bonjour
-// services), and TV builds carry no Cast at all.
-test("registers the Cast plugin with the Jellyfin receiver on phone builds only", () => {
+// writes what the module reads at launch (both receiver ids, the default
+// channel, the Bonjour services), and TV builds carry no Cast at all.
+const castOptions = () => {
   const phone = resolvedPlugins(false).find(
     (plugin) => Array.isArray(plugin) && plugin[0] === "./plugins/withCast.ts",
   );
+  return (phone as [string, WithCastOptions])[1];
+};
 
-  expect(phone).toEqual([
-    "./plugins/withCast.ts",
-    { receiverAppId: "F007D354" },
-  ]);
+// No id is named here: the publication PR changes values, not tests.
+test("registers the Cast plugin with the two Streamyfin receivers on phone builds only", () => {
+  const options = castOptions();
+  expect(options.stableAppId).toMatch(/^[0-9A-F]{8}$/);
+  expect(options.betaAppId).toMatch(/^[0-9A-F]{8}$/);
+  expect(options.betaAppId).not.toBe(options.stableAppId);
+  expect(["stable", "beta"]).toContain(options.defaultChannel);
   expect(resolvedPlugins(false).flat()).not.toContain(
     "react-native-google-cast",
   );
   expect(resolvedPlugins(true).flat()).not.toContain("./plugins/withCast.ts");
+});
+
+// The bench drives the stable receiver unless told otherwise: its default follows the app's.
+test("keeps the bench on the app's stable receiver", () => {
+  const sender = readFileSync(join(__dirname, "e2e/bench/sender.py"), "utf8");
+  expect(sender.match(/^RECEIVER_APP_ID = "([0-9A-F]{8})"$/m)?.[1]).toBe(
+    castOptions().stableAppId,
+  );
 });
 
 // app.config.ts registers the tsx require hook for the Expo CLI. Registered

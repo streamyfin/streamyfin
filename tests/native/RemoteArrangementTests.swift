@@ -42,6 +42,22 @@ enum RemoteArrangementTests {
 		}
 	}
 
+	// The pause and skip buttons stand a little further from the bar's times above them and the TV's row below them
+	// than the other slots from each other (Gauvain, 09/12, on an iPhone held sideways with an episode image).
+	static func theTransportStandsFurtherFromItsNeighbours() {
+		let wider = PlayerConstants.remoteTransportSlotGap
+		let common = PlayerConstants.remoteSlotGap
+		check(wider > common, "theTransportStandsFurtherFromItsNeighbours: wider")
+		for layout in [RemoteLayout.portrait, .landscape, .wide] {
+			let a = RemoteArrangement.of(layout)
+			check(a.gapAbove(0) == 0, "theTransportStandsFurtherFromItsNeighbours: \(layout) first")
+			for i in 1..<a.column.count {
+				let besideTransport = a.column[i] == .transport || a.column[i - 1] == .transport
+				check(a.gapAbove(i) == (besideTransport ? wider : common), "theTransportStandsFurtherFromItsNeighbours: \(layout) \(a.column[i])")
+			}
+		}
+	}
+
 	// The column's free height, when the screen is taller than its slots: upright it splits above and below the
 	// artwork, which floats in the middle of its zone while the titles, the bar, the transport and the TV's row stay
 	// together at the bottom (as Spotify's player does); wide it splits around the middle, so the transport sits
@@ -104,6 +120,7 @@ enum RemoteArrangementTests {
 		couchedPutsTheMenusInTheTopBarAndTheRestBesideTheArtwork()
 		wideKeepsTheUprightColumnBesideTheArtwork()
 		everyLayoutPlacesEachSlotOnce()
+		theTransportStandsFurtherFromItsNeighbours()
 		uprightLeavesTheFreeHeightAroundTheArtwork()
 		couchedSharesTheFreeHeightAroundTheBar()
 		wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow()

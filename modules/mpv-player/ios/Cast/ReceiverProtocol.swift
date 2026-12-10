@@ -6,6 +6,8 @@ struct ReceiverServer: Equatable {
   let accessToken: String
   let userId: String
   var receiverName: String? = nil
+  /// The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name.
+  var receiverId: String? = nil
   /// Bit/s; none sends `ReceiverProtocol.uncappedBitrate`.
   var maxBitrate: Int64? = nil
 }
@@ -55,11 +57,11 @@ enum ReceiverMessage {
 
 /// Why the receiver failed a load, named after what its bus message means.
 enum ReceiverLoadError: String {
-  /// connectionerror: its PlaybackInfo request failed (network, 401, 400, 500).
+  /// connectionerror: its PlaybackInfo request or the item lookups before it failed, an unreachable server included.
   case playbackInfoFailed = "playback_info_failed"
   /// playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded.
   case playbackFailed = "playback_failed"
-  /// error: the message lacked a required field.
+  /// error: the message lacked a required field, or named a command the receiver does not know.
   case rejected
 }
 
@@ -78,9 +80,10 @@ struct ReceiverCustomData {
   var liveStreamId: String? = nil
 }
 
-/// The Jellyfin receiver's protocol (F007D354, receiver 1.3.2), as utils/cast/jellyfinReceiver.ts
-/// speaks it: both replay e2e/fixtures/receiver-protocol, so they cannot drift apart. No SDK import
-/// and no platform guard, so scripts/ios/test-receiver-protocol.sh compiles it alone.
+/// The Streamyfin receiver's protocol, kept from the Jellyfin receiver 1.3.2 it forks, as
+/// utils/cast/jellyfinReceiver.ts speaks it: both replay e2e/fixtures/receiver-protocol, so they
+/// cannot drift apart. No SDK import and no platform guard, so scripts/ios/test-receiver-protocol.sh
+/// compiles it alone.
 enum ReceiverProtocol {
   static let namespace = "urn:x-cast:com.connectsdk"
   static let fallbackName = "Chromecast"
@@ -128,6 +131,7 @@ enum ReceiverProtocol {
       "options": sent,
     ]
     if let name = server.receiverName, !name.isEmpty { message["receiverName"] = name }
+    if let id = server.receiverId, !id.isEmpty { message["receiverId"] = id }
     return message
   }
 

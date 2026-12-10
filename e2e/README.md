@@ -45,7 +45,7 @@ server log, the session the server records, the receiver on the TV.
   `USE_XCODE_TEST_RUNNER=1 maestro --device <udid> test --driver-host-port 22087 <flow>`.
 - **Tier 2, real devices.** Driven from a developer machine against the test server:
   Chromecast, Google TV, Apple TV, phones and tablets. The Python sender talks to the
-  Jellyfin receiver directly, so the receiver and the server can be tested without the
+  Streamyfin receiver directly, so the receiver and the server can be tested without the
   app, and the sessions observer reads what the server recorded.
 
 ## Maestro flows
@@ -132,8 +132,9 @@ Each bench client signs in with its own device id and signs out when it is done,
 never log each other out and leave no device behind on the server. The one exception is the
 token the sender hands a receiver: the receiver keeps using it for its progress reports and
 its stream, so it is kept in `e2e/bench/receiver-tokens.local.json` (ignored by git and Biome)
-per server, profile and target, reused by the next command to that receiver, and revoked by
-`stop` or by a later run that finds the receiver idle. Idle means the receiver answered so: a
+per server, profile and target with the receiver app it was handed to, reused by the next
+command to that receiver, and revoked by `stop`, by a later run that finds the receiver idle,
+or once that app no longer runs on the device. Idle means the receiver answered so: a
 status request left unanswered keeps the token, and a `stop` the receiver does not obey within
 10 s exits with 1. A token whose sign-out fails waits in the same file, as an orphan, for the
 next run to retry it. One run at a time drives a receiver: a second one, the matrix
@@ -143,7 +144,10 @@ later command states it again, since the receiver applies the cap of each messag
 after it. A later command given `--max-bitrate` changes it for the rest of the session. A
 session whose cap is unknown, one the bench did not start or one kept with no cap on record,
 needs `--max-bitrate` on every command but `stop` and `status`. Only `play-now` starts the
-receiver; the other actions leave whatever the TV shows alone.
+receiver; the other actions leave whatever the TV shows alone. Both tools drive the Streamyfin
+stable receiver (`RECEIVER_APP_ID` in `bench/sender.py`) unless `--app-id` names another Cast
+receiver app, eight hexadecimal digits given before the sender's action: a receiver build under
+test, on a device registered for it.
 
 ## Where results go
 

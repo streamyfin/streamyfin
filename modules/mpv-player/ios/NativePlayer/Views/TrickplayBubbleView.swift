@@ -7,12 +7,12 @@ import SwiftUI
 /// Loads are keyed on the bucketed tile index, so scrubbing across one tile
 /// issues exactly one fetch — .task(id:) naturally debounces.
 struct TrickplayBubbleView: View {
-	static let height: CGFloat = 84
-
 	let provider: TrickplayProvider
 	let positionSec: Double
 	/// Chapter at the scrub position (JS bubble shows it over the thumbnail).
 	var chapterName: String?
+	/// The local player's by default; the remote screen's is a little larger.
+	var height = CGFloat(PlayerConstants.trickplayBubbleHeight)
 
 	@State private var image: UIImage?
 
@@ -28,7 +28,7 @@ struct TrickplayBubbleView: View {
 						.clipShape(RoundedRectangle(cornerRadius: 8))
 				}
 			}
-			.frame(width: Self.height * provider.aspectRatio, height: Self.height)
+			.frame(width: height * provider.aspectRatio, height: height)
 			.overlay(
 				RoundedRectangle(cornerRadius: 8)
 					.stroke(.white.opacity(0.3), lineWidth: 1)
@@ -39,7 +39,7 @@ struct TrickplayBubbleView: View {
 					.font(.caption2)
 					.foregroundStyle(.white.opacity(0.9))
 					.lineLimit(1)
-					.frame(maxWidth: Self.height * provider.aspectRatio)
+					.frame(maxWidth: height * provider.aspectRatio)
 			}
 
 			Text(formatTime(positionSec))
