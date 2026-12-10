@@ -10,7 +10,7 @@ protocol MPVLayerRendererDelegate: AnyObject {
     func renderer(_ renderer: MPVLayerRenderer, didChangePause isPaused: Bool)
     func renderer(_ renderer: MPVLayerRenderer, didChangeLoading isLoading: Bool)
     func renderer(_ renderer: MPVLayerRenderer, didBecomeReadyToSeek: Bool)
-    func renderer(_ renderer: MPVLayerRenderer, didBecomeTracksReady: Bool)
+    func renderer(_ renderer: MPVLayerRenderer, didBecomeTracksReady: Bool, loadGeneration: UInt)
     func renderer(_ renderer: MPVLayerRenderer, didDetectHDRMode mode: HDRMode, fps: Double)
     func renderer(_ renderer: MPVLayerRenderer, didSelectAudioOutput audioOutput: String)
     func rendererPlaybackDidRestart(_ renderer: MPVLayerRenderer, loadGeneration: UInt)
@@ -1122,7 +1122,7 @@ final class MPVLayerRenderer {
                 // JS reapplies its identity selection after the disable and after sidecars arrive.
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.requestedLoadGeneration == generation else { return }
-                    self.delegate?.renderer(self, didBecomeTracksReady: true)
+                    self.delegate?.renderer(self, didBecomeTracksReady: true, loadGeneration: generation)
                 }
             }
             if !isReadyToSeek {
@@ -1352,7 +1352,7 @@ final class MPVLayerRenderer {
                 Logger.shared.log("Track list updated: \(trackCount) tracks available", type: "Info")
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.requestedLoadGeneration == generation else { return }
-                    self.delegate?.renderer(self, didBecomeTracksReady: true)
+                    self.delegate?.renderer(self, didBecomeTracksReady: true, loadGeneration: generation)
                 }
             }
         case "current-ao":
