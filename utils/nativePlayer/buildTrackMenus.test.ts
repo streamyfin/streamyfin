@@ -114,6 +114,18 @@ describe("buildTrackMenus", () => {
       [2, true],
       [3, true],
     ]);
+    // The picked file failed to download and keeps its server URL. It is
+    // selected at start, so a reload flag here would make every switch away
+    // from it ask the server for a new stream, offline.
+    const failed = pgs(2, {
+      DeliveryMethod: "External",
+      DeliveryUrl: "/Videos/x/x/Subtitles/2/0/Stream.pgssub",
+    });
+    expect(build([failed, file(3)])).toEqual([
+      [-1, false],
+      [2, false],
+      [3, false],
+    ]);
   });
 
   // The spec mocked the table to nothing, so the quality menu was never

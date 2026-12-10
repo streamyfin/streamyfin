@@ -222,6 +222,26 @@ describe("buildSubtitleMenu", () => {
       );
       expect(rows.map((r) => r.index)).toEqual([SUBTITLES_OFF, 2]);
     });
+
+    test("keeps the menu open when the picked PGS file failed to download", () => {
+      // The record still names the picked track, but the server sent it as a
+      // file, so nothing is in the pixels: a lone "(burned in)" row would hide
+      // "Off" and every PGS file that did arrive.
+      const failed = sub(1, {
+        IsTextSubtitleStream: false,
+        DeliveryMethod: External,
+        DeliveryUrl: "/Videos/x/x/Subtitles/1/0/Stream.pgssub",
+      });
+      const rows = buildSubtitleMenu([failed, sub(2, pgsFile(2)), sub(3)], {
+        ...base,
+        selectedIndex: 1,
+        isTranscoding: true,
+        offlineTranscoded: { burnedInIndex: 1 },
+      });
+      expect(rows.map((r) => r.index)).toEqual([SUBTITLES_OFF, 2, 3]);
+      expect(rows.every((r) => r.kind !== "burnedIn")).toBe(true);
+      expect(rows.every((r) => !r.requiresReload)).toBe(true);
+    });
   });
 });
 

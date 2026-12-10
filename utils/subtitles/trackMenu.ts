@@ -12,6 +12,8 @@ import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
 import {
   compareTracksForMenu,
   isBurnedInSubtitle,
+  isImageBasedSubtitle,
+  isImageSubtitleFile,
   isImageSubtitleInVideo,
 } from "@/utils/jellyfin/subtitleUtils";
 import {
@@ -65,8 +67,8 @@ const defaultLabel = (stream: MediaStream): string =>
  * switching *to* one and switching *away from* an active one need a re-process,
  * so the rule is a function of (current, target) — not of the target alone.
  *
- * Tests both predicates: `isImageSubtitleInVideo` (PGS/VOBSUB not saved as a
- * file of its own) and
+ * Tests both predicates: `isImageSubtitleInVideo` (PGS/VOBSUB the server did
+ * not send as a file) and
  * `isBurnedInSubtitle` (DeliveryMethod Encode, which also catches a *text*
  * format no profile could deliver). The menus previously checked only the
  * first while the resolver checked only the second, so a text sub the server
@@ -152,9 +154,14 @@ export const buildSubtitleMenu = (
 
   for (const stream of [...subtitleStreams].sort(compareTracksForMenu)) {
     // A transcoded download holds an image sub only as a .sup file saved next
-    // to it. Any other one is not there: only the burned-in one was, and that
-    // is handled above.
-    if (offlineTranscoded && isImageSubtitleInVideo(stream)) continue;
+    // to it. Any other one is not there: a file that failed to download, or
+    // one the server dropped. A burned-in one is handled above.
+    if (
+      offlineTranscoded &&
+      isImageBasedSubtitle(stream) &&
+      !isImageSubtitleFile(stream)
+    )
+      continue;
 
     rows.push({
       index: stream.Index,
