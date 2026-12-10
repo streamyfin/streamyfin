@@ -1,3 +1,5 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { msToTicks } from "@/utils/time";
 
 /**
@@ -59,10 +61,25 @@ export function resolveSessionPositionTicks(session: {
 export function resolveStartTicks(
   playbackPosition: string | undefined,
   resumeTicks: number | null | undefined,
+  item?: Pick<BaseItemDto, "Type"> | null,
 ): number {
   const raw = playbackPosition?.trim();
-  const fromUrl = raw ? Number(raw) : Number.NaN;
-  return Number.isInteger(fromUrl) && fromUrl >= 0
-    ? fromUrl
+  return resolveInitialPlaybackTicks(
+    raw ? Number(raw) : undefined,
+    resumeTicks,
+    item,
+  );
+}
+
+export function resolveInitialPlaybackTicks(
+  positionTicks: number | undefined,
+  resumeTicks: number | null | undefined,
+  item: Pick<BaseItemDto, "Type"> | null | undefined,
+): number {
+  if (isLiveTvItem(item)) return 0;
+  return positionTicks !== undefined &&
+    Number.isInteger(positionTicks) &&
+    positionTicks >= 0
+    ? positionTicks
     : (resumeTicks ?? 0);
 }

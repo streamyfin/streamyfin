@@ -101,6 +101,7 @@ const mockStreamHold: {
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
+const mockAskedStartTicks: number[] = [];
 const mockSettings: { defaultBitrate?: { key: string; value?: number } } = {};
 let mockDownloads: Record<string, unknown> = {};
 /** The subtitles saved on this device for the item, as the item page lists them. */
@@ -224,11 +225,14 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getStreamUrl: async ({
     item,
     maxStreamingBitrate,
+    startTimeTicks,
   }: {
     item: { Id: string };
     maxStreamingBitrate?: number;
+    startTimeTicks: number;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
+    mockAskedStartTicks.push(startTimeTicks);
     if (mockStreamHold.held) {
       await new Promise<void>((resolve) => (mockStreamHold.release = resolve));
     }
@@ -436,6 +440,7 @@ describe("direct player stop report", () => {
     mockRouter.setParams.mockClear();
     mockRouter.replace.mockClear();
     mockReportProgress.mockClear();
+    mockAskedStartTicks.length = 0;
     mockPlayer.destroy.mockClear();
     mockRepeat.mockClear();
     mockPreventRemove = { held: false };
@@ -692,19 +697,28 @@ describe("direct player stop report", () => {
     expect(mockPlayer.seekTo).toHaveBeenCalledWith(RESUME_TICKS / 10_000_000);
   });
 
-  // A channel opens at its live edge. A position in its route (a link made by
-  // hand, a remote Play that carried one) moved it off that edge.
-  test("leaves a TV channel at its live edge whatever position the route carries", async () => {
-    api.mock.onGet(/\/Items\/item-1/).reply(200, {
-      Id: "item-1",
-      Type: "TvChannel",
-      UserData: {},
-    });
-    await openPlayer();
-    await announceTracks();
+  test.each(["TvChannel", "Program"])(
+    "opens %s at the live edge and reports the position reached during playback",
+    async (type) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: type,
+        UserData: { PlaybackPositionTicks: NEXT_RESUME_TICKS },
+      });
+      await openPlayer();
+      await announceTracks();
 
-    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
-  });
+      expect(mockAskedStartTicks).toEqual([0]);
+      expect(mockPlayerProps?.source?.startPosition).toBe(0);
+      expect(JSON.parse(startReports()[0].data).PositionTicks).toBe(0);
+      expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+
+      await tick(12);
+      await leavePlayer();
+
+      expect(stopReports()[0].PositionTicks).toBe(120_000_000);
+    },
+  );
 
   // Other devices offer a seek bar on a session the server says can seek,
   // and a seek sent to a channel goes nowhere.
