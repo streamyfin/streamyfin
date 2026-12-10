@@ -32,6 +32,7 @@ import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The native chrome over a remote engine, with no surface: a remote control for what the TV plays. It leaves
@@ -58,7 +59,8 @@ class RemotePlayerSession(
     private var backCallback: OnBackPressedCallback? = null
     private var lifecycleObserver: LifecycleEventObserver? = null
     private val accessibility = AccessibilityIsolation()
-    private var closed = false
+    /** Claimed once, by compareAndSet: JS's dismiss runs on Expo's default queue, Back and the lifecycle on main. */
+    private val closed = AtomicBoolean(false)
 
     /** What the screen draws besides the view model; null until presented. */
     var screenModel: RemoteScreenModel? = null
@@ -120,11 +122,10 @@ class RemotePlayerSession(
     fun updateTint(tint: RemoteTintRecord?) = onMain { screenModel?.updateTint(tint) }
 
     override fun dismiss(reason: String, completion: (() -> Unit)?) {
-        if (closed) {
+        if (!closed.compareAndSet(false, true)) {
             completion?.invoke()
             return
         }
-        closed = true
         onMain {
             viewModel.willTeardown()
             emit("onDismiss", markRemote(mapOf(
@@ -138,8 +139,7 @@ class RemotePlayerSession(
     }
 
     override fun teardownImmediately(): Boolean {
-        if (closed) return false
-        closed = true
+        if (!closed.compareAndSet(false, true)) return false
         onMain {
             viewModel.willTeardown()
             detach()

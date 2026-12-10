@@ -17,6 +17,7 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteEngineLease
 import expo.modules.mpvplayer.nativeplayer.remote.RemotePlayerSession
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
+import java.util.concurrent.atomic.AtomicReference
 
 class PlayerAlreadyPresentedException :
     CodedException("A native player is already presented; call load() to swap the stream instead")
@@ -57,8 +58,12 @@ internal fun presentRefusal(presented: Boolean, config: PlayerPresentConfigRecor
 
 class NativePlayerModule : Module() {
 
-    /** The player presented, local or remote: one at a time. */
-    private var presented: PresentedPlayer? = null
+    /**
+     * The player presented, local or remote: one at a time. presentPlayer runs on Expo's default queue and
+     * presentRemotePlayer on main, so a player takes the slot by compareAndSet, never by a check then a write.
+     */
+    private val slot = AtomicReference<PresentedPlayer?>()
+    private val presented: PresentedPlayer? get() = slot.get()
 
     /** The local player, for its own calls: load, mpv tracks, SyncPlay, technical info. */
     private val session: NativePlayerSession? get() = presented as? NativePlayerSession
@@ -100,12 +105,59 @@ class NativePlayerModule : Module() {
             emit = emit,
             onTornDown = {
                 // Only its own: a late teardown must not drop a newer player.
-                if (presented === newSession) presented = null
+                slot.compareAndSet(newSession, null)
             },
             presenterProvider = presenterProvider
         )
-        presented = newSession
+        // A remote player can have taken the slot since the check above.
+        if (!slot.compareAndSet(null, newSession)) {
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
         newSession.present(config, promise)
+    }
+
+    /** The remote player: the chrome over a remote engine, apart from the local player's entry. */
+    internal fun presentRemotePlayer(
+        config: RemotePlayerConfigRecord,
+        promise: Promise,
+        isTv: Boolean,
+        leaseProvider: () -> RemoteEngineLease?,
+        presenterProvider: () -> Activity?,
+        emit: (String, Map<String, Any?>) -> Unit
+    ) {
+        val alreadyPresented = presented != null
+        val lease = if (!alreadyPresented && !isTv) leaseProvider() else null
+        remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = lease != null, isTv = isTv)?.let {
+            promise.reject(it)
+            return
+        }
+        val activity = presenterProvider()
+        if (lease == null || activity == null) {
+            lease?.release()
+            promise.reject("NO_PRESENTER", "Could not find an Activity to present the remote player from", null)
+            return
+        }
+        lateinit var remote: RemotePlayerSession
+        remote = RemotePlayerSession(
+            lease = lease,
+            emit = emit,
+            onTornDown = { slot.compareAndSet(remote, null) },
+        )
+        // The local player can have taken the slot since the check above: the engine goes back unused.
+        if (!slot.compareAndSet(null, remote)) {
+            lease.release()
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
+        try {
+            remote.present(activity, config)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            remote.teardownImmediately()
+            slot.compareAndSet(remote, null)
+            promise.reject("PRESENT_FAILED", e.message, e)
+        }
     }
 
     override fun definition() = ModuleDefinition {
@@ -129,36 +181,16 @@ class NativePlayerModule : Module() {
             presentPlayer(config, promise, presenterProvider = { appContext.currentActivity }, emit = ::sendEvent)
         }
 
-        // The remote player: the chrome over a remote engine, apart from the local player's entry.
         AsyncFunction("presentRemotePlayer") { config: RemotePlayerConfigRecord, promise: Promise ->
             val context = appContext.reactContext
-            val isTv = context != null && DeviceKind.isTelevision(context)
-            val alreadyPresented = this@NativePlayerModule.presented != null
-            val lease = if (!alreadyPresented && !isTv) remoteEngineLease() else null
-            remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = lease != null, isTv = isTv)?.let {
-                promise.reject(it)
-                return@AsyncFunction
-            }
-            val activity = appContext.currentActivity
-            if (lease == null || activity == null) {
-                lease?.release()
-                promise.reject("NO_PRESENTER", "Could not find an Activity to present the remote player from", null)
-                return@AsyncFunction
-            }
-            val remote = RemotePlayerSession(
-                lease = lease,
-                emit = { name, body -> sendEvent(name, body) },
-                onTornDown = { this@NativePlayerModule.presented = null },
+            presentRemotePlayer(
+                config,
+                promise,
+                isTv = context != null && DeviceKind.isTelevision(context),
+                leaseProvider = { remoteEngineLease() },
+                presenterProvider = { appContext.currentActivity },
+                emit = ::sendEvent
             )
-            this@NativePlayerModule.presented = remote
-            try {
-                remote.present(activity, config)
-                promise.resolve(null)
-            } catch (e: Exception) {
-                remote.teardownImmediately()
-                this@NativePlayerModule.presented = null
-                promise.reject("PRESENT_FAILED", e.message, e)
-            }
         }.runOnQueue(Queues.MAIN)
 
         // The remote screen's colors, once JS knows the artwork's: nothing when no remote screen is up.
@@ -344,7 +376,7 @@ class NativePlayerModule : Module() {
 
         OnDestroy {
             this@NativePlayerModule.presented?.teardownImmediately()
-            this@NativePlayerModule.presented = null
+            slot.set(null)
             propsThread.quitSafely()
         }
     }
