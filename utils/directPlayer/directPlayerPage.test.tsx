@@ -101,7 +101,6 @@ const mockStreamHold: {
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
-const mockAskedStartTicks: number[] = [];
 const mockSettings: { defaultBitrate?: { key: string; value?: number } } = {};
 let mockDownloads: Record<string, unknown> = {};
 /** The subtitles saved on this device for the item, as the item page lists them. */
@@ -225,14 +224,11 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getStreamUrl: async ({
     item,
     maxStreamingBitrate,
-    startTimeTicks,
   }: {
     item: { Id: string };
     maxStreamingBitrate?: number;
-    startTimeTicks: number;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
-    mockAskedStartTicks.push(startTimeTicks);
     if (mockStreamHold.held) {
       await new Promise<void>((resolve) => (mockStreamHold.release = resolve));
     }
@@ -440,7 +436,6 @@ describe("direct player stop report", () => {
     mockRouter.setParams.mockClear();
     mockRouter.replace.mockClear();
     mockReportProgress.mockClear();
-    mockAskedStartTicks.length = 0;
     mockPlayer.destroy.mockClear();
     mockRepeat.mockClear();
     mockPreventRemove = { held: false };
@@ -705,10 +700,20 @@ describe("direct player stop report", () => {
         Type: type,
         UserData: { PlaybackPositionTicks: NEXT_RESUME_TICKS },
       });
-      await openPlayer();
-      await announceTracks();
+      const streamModule = jest.requireMock<
+        typeof import("@/utils/jellyfin/media/getStreamUrl")
+      >("@/utils/jellyfin/media/getStreamUrl");
+      const getStreamUrl = jest.spyOn(streamModule, "getStreamUrl");
+      try {
+        await openPlayer();
+        await announceTracks();
 
-      expect(mockAskedStartTicks).toEqual([0]);
+        expect(
+          getStreamUrl.mock.calls.map(([request]) => request.startTimeTicks),
+        ).toEqual([0]);
+      } finally {
+        getStreamUrl.mockRestore();
+      }
       expect(mockPlayerProps?.source?.startPosition).toBe(0);
       expect(JSON.parse(startReports()[0].data).PositionTicks).toBe(0);
       expect(mockPlayer.seekTo).not.toHaveBeenCalled();
