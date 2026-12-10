@@ -75,7 +75,10 @@ final class MPVLayerRenderer {
     private var subtitleSession: URLSession?
     private var subtitleLocalToOriginalURL: [String: String] = [:]
     private var activeVideoHeaders: [String: String]?
-    private var initialSubtitleId: Int?
+    private var pendingInitialSubtitleId: Int?
+    private var subtitleSelectionGeneration: UInt = 0
+    private var initialSubtitleSelectionGeneration: UInt = 0
+    private var pendingInitialSubtitlesGeneration: UInt?
     private var initialAudioId: Int?
     
     private var _isRunning = false
@@ -628,6 +631,9 @@ final class MPVLayerRenderer {
             }
             self.resetSubtitleDownloads()
             self.pendingExternalSubtitles.removeAll()
+            self.pendingInitialSubtitleId = nil
+            self.subtitleSelectionGeneration &+= 1
+            self.pendingInitialSubtitlesGeneration = nil
             self.pendingLoads.removeAll()
             self.latestLoadGeneration = 0
             self.activeLoadGeneration = 0
@@ -729,7 +735,10 @@ final class MPVLayerRenderer {
             self.activeLoadUsedCachedCaFile = false
             self.activeLoadCaAnchors = []
             self.activeLoadTlsRetryAttempted = false
-            self.initialSubtitleId = initialSubtitleId
+            self.pendingInitialSubtitleId = (initialSubtitleId ?? 0) > 0 ? initialSubtitleId : nil
+            self.subtitleSelectionGeneration &+= 1
+            self.initialSubtitleSelectionGeneration = self.subtitleSelectionGeneration
+            self.pendingInitialSubtitlesGeneration = nil
             self.initialAudioId = initialAudioId
             self.isLoading = true
             self.isReadyToSeek = false
@@ -786,13 +795,13 @@ final class MPVLayerRenderer {
             }
             // Set initial subtitle track if no external subs
             if self.pendingExternalSubtitles.isEmpty {
-                if let subId = self.initialSubtitleId {
-                    self.setSubtitleTrack(subId)
+                if let subId = initialSubtitleId {
+                    self.applySubtitleTrack(subId)
                 } else {
-                    self.disableSubtitles()
+                    self.applyDisableSubtitles()
                 }
             } else {
-                self.disableSubtitles()
+                self.applyDisableSubtitles()
             }
             let outcome = MpvTlsOptions.prepareLoad(
                 of: url,
@@ -1084,20 +1093,29 @@ final class MPVLayerRenderer {
             if let audioId = initialAudioId, audioId > 0 {
                 setAudioTrack(audioId)
             }
-            if let subId = initialSubtitleId {
-                setSubtitleTrack(subId)
-            } else {
-                disableSubtitles()
+            if subtitleSelectionGeneration == initialSubtitleSelectionGeneration {
+                if let subId = pendingInitialSubtitleId {
+                    applySubtitleTrack(subId)
+                    if getStringProperty(handle: handle, name: "sid") != "no" {
+                        pendingInitialSubtitleId = nil
+                    }
+                } else {
+                    applyDisableSubtitles()
+                }
             }
             let subtitleURLs = pendingExternalSubtitles
             pendingExternalSubtitles.removeAll()
             let generation = activeLoadGeneration
-            addSubtitleFiles(subtitleURLs[...], flag: "auto", on: handle) { [weak self] in
+            if !subtitleURLs.isEmpty { pendingInitialSubtitlesGeneration = generation }
+            addSubtitleFiles(subtitleURLs[...], flag: "auto", selectionGeneration: nil, on: handle) { [weak self] in
                 guard let self else { return }
                 // An initial external track may have been unavailable until its file arrived.
-                if let subId = self.initialSubtitleId, subId > 0,
-                   self.getStringProperty(handle: handle, name: "sid") == "no" {
-                    self.setSubtitleTrack(subId)
+                if let subId = self.pendingInitialSubtitleId {
+                    self.applySubtitleTrack(subId)
+                    self.pendingInitialSubtitleId = nil
+                }
+                if self.pendingInitialSubtitlesGeneration == generation {
+                    self.pendingInitialSubtitlesGeneration = nil
                 }
                 // JS reapplies its identity selection after the disable and after sidecars arrive.
                 DispatchQueue.main.async { [weak self] in
@@ -1324,6 +1342,7 @@ final class MPVLayerRenderer {
         case "sub-ass-extradata", "sid":
             applySubtitleLayout()
         case "track-list/count":
+            guard pendingInitialSubtitlesGeneration != activeLoadGeneration else { break }
             var trackCount: Int64 = 0
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_INT64, value: &trackCount)
             if status >= 0 && trackCount > 0 {
@@ -1659,6 +1678,15 @@ final class MPVLayerRenderer {
     }
     
     func setSubtitleTrack(_ trackId: Int) {
+        onQueue { [weak self] in
+            guard let self else { return }
+            self.pendingInitialSubtitleId = nil
+            self.subtitleSelectionGeneration &+= 1
+            self.applySubtitleTrack(trackId)
+        }
+    }
+
+    private func applySubtitleTrack(_ trackId: Int) {
         Logger.shared.log("setSubtitleTrack: setting sid to \(trackId)", type: "Info")
         guard mpv != nil else {
             Logger.shared.log("setSubtitleTrack: mpv handle is nil!", type: "Error")
@@ -1691,6 +1719,15 @@ final class MPVLayerRenderer {
     }
 
     func disableSubtitles() {
+        onQueue { [weak self] in
+            guard let self else { return }
+            self.pendingInitialSubtitleId = nil
+            self.subtitleSelectionGeneration &+= 1
+            self.applyDisableSubtitles()
+        }
+    }
+
+    private func applyDisableSubtitles() {
         setProperty(name: "sid", value: "no")
         refreshSubtitleLayout()
     }
@@ -1708,8 +1745,15 @@ final class MPVLayerRenderer {
         let flag = select ? "select" : "cached"
         onQueue { [weak self] in
             guard let self, let handle = self.mpv else { return }
-            self.addSubtitleFiles([url][...], flag: flag, on: handle) { [weak self] in
-                if select { self?.applySubtitleLayout() }
+            if select {
+                self.pendingInitialSubtitleId = nil
+                self.subtitleSelectionGeneration &+= 1
+            }
+            let expectedSelectionGeneration = self.subtitleSelectionGeneration
+            self.addSubtitleFiles([url][...], flag: flag, selectionGeneration: expectedSelectionGeneration, on: handle) { [weak self] in
+                if select, self?.subtitleSelectionGeneration == expectedSelectionGeneration {
+                    self?.applySubtitleLayout()
+                }
             }
         }
     }
@@ -1752,21 +1796,24 @@ final class MPVLayerRenderer {
     }
 
     private func addSubtitleFiles(
-        _ urls: ArraySlice<String>, flag: String, on handle: OpaquePointer, completion: @escaping () -> Void
+        _ urls: ArraySlice<String>, flag: String, selectionGeneration: UInt?,
+        on handle: OpaquePointer, completion: @escaping () -> Void
     ) {
         let generation = latestLoadGeneration
         guard !isStopping, requestedLoadGeneration == generation else { return }
+        let currentFlag = MpvTlsOptions.subtitleAddFlag(flag, expectedGeneration: selectionGeneration,
+                                                       currentGeneration: subtitleSelectionGeneration)
         var remaining = urls
         while let originalURL = remaining.popFirst() {
             let parsedURL = URL(string: originalURL)
             if parsedURL?.isFileURL == true || (parsedURL?.scheme == nil && !originalURL.contains("://")) {
-                commandSync(handle, ["sub-add", originalURL, flag])
+                commandSync(handle, ["sub-add", originalURL, currentFlag])
                 continue
             }
             guard let subURL = parsedURL, let scheme = subURL.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else { continue }
             if let localPath = subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
-                addDownloadedSubtitle(at: localPath, flag: flag, on: handle)
+                addDownloadedSubtitle(at: localPath, flag: currentFlag, on: handle)
                 continue
             }
 
@@ -1782,14 +1829,19 @@ final class MPVLayerRenderer {
             session.downloadTask(with: request) { [weak self, weak session] location, response, _ in
                 guard let self, let session, self.subtitleSession === session, let handle = self.mpv, !self.isStopping,
                       self.requestedLoadGeneration == generation, self.latestLoadGeneration == generation else { return }
-                defer { self.addSubtitleFiles(next, flag: flag, on: handle, completion: completion) }
+                defer {
+                    self.addSubtitleFiles(next, flag: flag, selectionGeneration: selectionGeneration,
+                                          on: handle, completion: completion)
+                }
                 guard let location, let response = response as? HTTPURLResponse,
                       (200..<300).contains(response.statusCode) else {
                     Logger.shared.log("Could not download an external subtitle", type: "Warn")
                     return
                 }
+                let currentFlag = MpvTlsOptions.subtitleAddFlag(flag, expectedGeneration: selectionGeneration,
+                                                               currentGeneration: self.subtitleSelectionGeneration)
                 if let localPath = self.subtitleLocalToOriginalURL.first(where: { $0.value == originalURL })?.key {
-                    self.addDownloadedSubtitle(at: localPath, flag: flag, on: handle)
+                    self.addDownloadedSubtitle(at: localPath, flag: currentFlag, on: handle)
                     return
                 }
                 let fileManager = FileManager.default
@@ -1799,7 +1851,7 @@ final class MPVLayerRenderer {
                     let localFileURL = downloadDir.appendingPathComponent(MpvTlsOptions.subtitleFilename(for: subURL))
                     try fileManager.moveItem(at: location, to: localFileURL)
                     self.subtitleLocalToOriginalURL[localFileURL.path] = originalURL
-                    self.addDownloadedSubtitle(at: localFileURL.path, flag: flag, on: handle)
+                    self.addDownloadedSubtitle(at: localFileURL.path, flag: currentFlag, on: handle)
                 } catch {
                     try? fileManager.removeItem(at: downloadDir)
                     Logger.shared.log("Could not save a downloaded subtitle (error \((error as NSError).code))", type: "Warn")

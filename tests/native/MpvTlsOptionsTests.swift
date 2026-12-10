@@ -89,6 +89,17 @@ enum MpvTlsOptionsTests {
             expect(MpvTlsOptions.sameOrigin(first, second), same, "origin comparison for \(first) and \(second)")
         }
 
+        for (flag, expectedGeneration, result): (String, UInt?, String) in [
+            ("select", 2, "select"),
+            ("select", 1, "cached"),
+            ("select", nil, "select"),
+            ("auto", 1, "auto"),
+            ("cached", 1, "cached"),
+        ] {
+            expect(MpvTlsOptions.subtitleAddFlag(flag, expectedGeneration: expectedGeneration, currentGeneration: 2),
+                   result, "only a superseded explicit selection is downgraded")
+        }
+
         for (path, filename) in [
             ("/tracks/English.srt?ApiKey=abc", "English.srt"),
             ("/My%20Sub.vtt", "My Sub.vtt"),

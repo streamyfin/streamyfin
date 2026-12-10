@@ -73,6 +73,11 @@ enum MpvTlsOptions {
         return originA == originB
     }
 
+    static func subtitleAddFlag(_ flag: String, expectedGeneration: UInt?, currentGeneration: UInt) -> String {
+        if flag == "select", let expectedGeneration, expectedGeneration != currentGeneration { return "cached" }
+        return flag
+    }
+
     static func subtitleFilename(for url: URL) -> String {
         let unsafe = CharacterSet(charactersIn: "/\\\0").union(.newlines)
         let name = url.lastPathComponent.components(separatedBy: unsafe).joined()
