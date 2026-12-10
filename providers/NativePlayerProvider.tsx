@@ -86,7 +86,6 @@ import {
 } from "@/modules/mpv-player";
 import {
   castClientFor,
-  currentCastSession,
   remoteTarget,
   showExpandedControls,
 } from "@/modules/mpv-player/src/cast";
@@ -266,6 +265,7 @@ interface NativeSession extends NativePlayerSessionSeed {
    * but still loading moment.
    */
   committed: boolean;
+  pendingPresentation?: Promise<void>;
   lastProgressReportAt: number;
   /** Results of the last remote-subtitle search — download taps key into it. */
   subtitleSearchResults: SubtitleSearchResult[] | null;
@@ -661,6 +661,7 @@ const NativePlayerProviderInner: React.FC<{
       },
       seek: async (ticks) => {
         const session = sessionRef.current;
+        if (isLiveTvItem(session?.item)) return;
         if (session) session.positionMs = ticks / 10_000;
         await nativePlayerSeekTo(ticks / 10_000_000);
       },
@@ -1578,8 +1579,26 @@ const NativePlayerProviderInner: React.FC<{
             previous.isBuffering = true;
             syncRef.current.notifyBuffering(true);
           }
+          session.pendingPresentation =
+            Platform.OS === "android"
+              ? previous.pendingPresentation
+              : undefined;
           sessionRef.current = session;
-          await loadNativePlayerStream(built.config);
+          const load = loadNativePlayerStream(built.config);
+          if (session.pendingPresentation) {
+            // Android can acknowledge load before setup, then cancel without onDismiss.
+            const [presented, loaded] = await Promise.allSettled([
+              session.pendingPresentation,
+              load,
+            ]);
+            if (presented.status === "rejected") {
+              swapIn = false;
+              throw presented.reason;
+            }
+            if (loaded.status === "rejected") throw loaded.reason;
+          } else {
+            await load;
+          }
         } else {
           // iOS refuses a new player while the one that closed is still
           // fading out, after it has emitted onDismiss.
@@ -1599,15 +1618,26 @@ const NativePlayerProviderInner: React.FC<{
             lockOrientation(currentSettings.defaultVideoOrientation);
           }
           sessionRef.current = session;
-          await presentNativePlayer(built.config);
+          session.pendingPresentation = presentNativePlayer(built.config);
+          await session.pendingPresentation;
         }
       } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        const hostLost = code === "PRESENT_HOST_LOST";
+        const cancelled =
+          hostLost ||
+          code === "PRESENT_STOPPED" ||
+          code === "PRESENT_CANCELLED";
         if (String(error).includes("NoActivePlayerException")) {
           // The user dismissed the player while the replace negotiation was
           // still in flight — a routine race, recovered below.
           writeErrorLog("NativePlayer load raced dismissal", {
             replace: !!options.replace,
           });
+        } else if (cancelled) {
+          // JS owns cleanup here because the player never opened and native
+          // has no onDismiss to send.
+          writeErrorLog("NativePlayer present raced dismissal");
         } else {
           logAndCaptureError("NativePlayer present/load failed", error, {
             replace: !!options.replace,
@@ -1617,6 +1647,7 @@ const NativePlayerProviderInner: React.FC<{
           sessionIsCurrent: sessionRef.current === session,
           swapped: swapIn,
           playerPresented: isNativePlayerPresented(),
+          cancelled,
         });
         if (outcome === "restore") {
           // The swap failed with the player still up on the old stream: its
@@ -1641,22 +1672,29 @@ const NativePlayerProviderInner: React.FC<{
           revalidateProgressCache();
           unlockOrientation();
           holdInactivity(false);
-        } else if (outcome === "unpresented") {
+        } else if (outcome === "unpresented" || outcome === "cancelled") {
           // Only a new player goes unpresented, with no session left behind:
           // a request whose own player closed has none to restore.
           releaseLiveStream(session);
           sessionRef.current = null;
+          if (hostLost && syncRef.current.enabled)
+            void syncRef.current.stopWatching().catch(() => {});
           unlockOrientation();
           holdInactivity(false);
         }
         // "closed": onDismiss or a newer request already moved sessionRef and
-        // released this session's stream. Both it and "player-gone" resolve
-        // true: the player was closed under this request or a newer request
-        // took it, and a false return would send the caller to the JS player
-        // for an item the user just closed.
-        return outcome === "closed" || outcome === "player-gone";
+        // released this session's stream. It, "player-gone" and "cancelled"
+        // resolve true: the player was closed under this request or a newer
+        // request took it, and a false return would send the caller to the JS
+        // player for an item the user just closed.
+        return (
+          outcome === "closed" ||
+          outcome === "player-gone" ||
+          outcome === "cancelled"
+        );
       }
 
+      session.pendingPresentation = undefined;
       // The player can go away while the native call is in flight (a close
       // tap, or the outgoing stream reaching its end; iOS load() still
       // resolves during the dismiss fade). onDismiss has already torn this
@@ -1758,7 +1796,9 @@ const NativePlayerProviderInner: React.FC<{
         itemId: session.item.Id!,
         audioIndex: overrides.audioIndex ?? session.currentAudioIndex,
         subtitleIndex: overrides.subtitleIndex ?? session.currentSubtitleIndex,
-        mediaSourceId: session.mediaSourceId,
+        // The source the stream plays, not the one the request named: a channel's page names the channel's own,
+        // which the server matches to none of its tuner's, and asked for none it picks another.
+        mediaSourceId: session.stream.mediaSource.Id ?? session.mediaSourceId,
         bitrateValue: overrides.bitrateValue ?? session.bitrateValue,
         offline: session.offline,
         playbackPositionTicks:
@@ -2963,9 +3003,10 @@ const NativePlayerProviderInner: React.FC<{
                 void nativePlayerPlay();
                 return;
               case "stopReceiver": {
-                const cast = currentCastSession();
-                if (cast)
-                  void castClientFor(cast)
+                // The session the load went to, which a TV that just connected did not have yet when it began. Its
+                // client acts on nothing once another session is current: a TV picked meanwhile is the user's.
+                if (result.status === "loaded")
+                  void castClientFor(result.session)
                     .stop()
                     .catch(() => {});
                 return;
@@ -3042,13 +3083,25 @@ const NativePlayerProviderInner: React.FC<{
         }
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
+        // A play chosen after this one, here or remotely, owns playback.
+        const choice = currentPlayChoice();
         void (async () => {
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented = useNative && (await presentFromRequest(req));
           if (!presented) {
-            // Never stack the JS route under a still-presented native player
-            // (e.g. a config-build failure left the old session playing).
+            // A player still on its session declined it: refused now, or
+            // closing that player a moment later would open the item.
+            if (sessionRef.current && isNativePlayerPresented()) return;
+            const token = playRequestTokenRef.current;
+            // iOS keeps a closing player presented through its fade-out, so
+            // wait it out first, as a native present does.
+            await waitForClosingNativePlayer();
+            if (!isLatestPlayChoice(choice)) return;
+            // A native player asked for since owns playback too: a SyncPlay
+            // group start presents one with no play choice.
+            if (token !== playRequestTokenRef.current) return;
+            // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
             router.push(
               `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
@@ -3073,6 +3126,9 @@ const NativePlayerProviderInner: React.FC<{
       args?: Record<string, any>,
     ) => {
       if (!command) return;
+      // A play still on its way gives way to a Stop sent after it: one waiting for a closing player, and one still
+      // negotiating while the Stop closes the player it found.
+      if (command === "Stop") ++playRequestTokenRef.current;
       const session = sessionRef.current;
       if (!session) return;
 

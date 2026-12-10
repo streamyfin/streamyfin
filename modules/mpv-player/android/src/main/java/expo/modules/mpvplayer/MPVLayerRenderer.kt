@@ -137,6 +137,13 @@ class MPVLayerRenderer(
     @Volatile private var pendingOwnershipToken: Any? = null
     @Volatile private var activeOwnershipToken: Any? = null
 
+    /**
+     * Set by a preview's embedded view: how it gives mpv up when a player
+     * wants it (it stops this renderer, which hands the token over).
+     * Null for the player screen, whose film is never asked. Read at claim time.
+     */
+    var onPreempted: (() -> Unit)? = null
+
     // This renderer's own mpv handle. Per-instance (not singleton) — each
     // player screen gets a fresh mpv handle, which stop() hands to the
     // teardown thread to stop and destroy (tearDownMpv). Only one player
@@ -251,7 +258,7 @@ class MPVLayerRenderer(
         val ownershipToken = Any()
         pendingOwnershipToken = ownershipToken
 
-        MpvOwnership.claim(mpvOwner, ownershipToken) {
+        MpvOwnership.claim(mpvOwner, ownershipToken, onPreempted = onPreempted) {
             // Reading the CA store parses every certificate, so it runs off
             // the main thread, and before mpv exists: no https open beats it.
             caFileExecutor.execute {
@@ -319,6 +326,7 @@ class MPVLayerRenderer(
             mpv?.setOptionString("config-dir", mpvDir.path)
 
             applyMpvTlsOptions(caFile, mpv::setOptionString) { Log.w(TAG, it) }
+            applyMpvYtdlOption(mpv::setOptionString) { Log.w(TAG, it) }
             
             // Configure mpv options before initialization (based on Findroid)
             mpv?.setOptionString("vo", voDriver)
@@ -933,9 +941,10 @@ class MPVLayerRenderer(
         mpv?.observeProperty("paused-for-cache", MPV_FORMAT_FLAG)
         mpv?.observeProperty("demuxer-cache-duration", MPV_FORMAT_DOUBLE)
         mpv?.observeProperty("eof-reached", MPV_FORMAT_FLAG)
-        // Video dimensions for PiP aspect ratio
-        mpv?.observeProperty("video-params/w", MPV_FORMAT_INT64)
-        mpv?.observeProperty("video-params/h", MPV_FORMAT_INT64)
+        // The size on screen, pixel aspect applied (dw, dh), for the PiP window and the subtitle
+        // scale: an anamorphic video stores fewer pixels across (w, h) than it shows.
+        mpv?.observeProperty("video-params/dw", MPV_FORMAT_INT64)
+        mpv?.observeProperty("video-params/dh", MPV_FORMAT_INT64)
         mpv?.observeProperty("video-params/rotate", MPV_FORMAT_INT64)
     }
 
@@ -1370,14 +1379,14 @@ class MPVLayerRenderer(
                 val chapters = getChapters()
                 mainHandler.post { delegate?.onChaptersChanged(chapters) }
             }
-            "video-params/w" -> {
+            "video-params/dw" -> {
                 val width = value.toInt()
                 if (width > 0 && width != _videoWidth) {
                     _videoWidth = width
                     notifyVideoDimensionsIfReady()
                 }
             }
-            "video-params/h" -> {
+            "video-params/dh" -> {
                 val height = value.toInt()
                 if (height > 0 && height != _videoHeight) {
                     _videoHeight = height
@@ -1457,6 +1466,10 @@ class MPVLayerRenderer(
                     skippedReplacedFileUpdates++
                     return
                 }
+                // A live stream's duration is how far mpv has read, and it moves
+                // many times a second: posting each one sent JS a full tick for
+                // nothing. Its position still ticks with time-pos.
+                if (currentIsLive) return
                 postPosition(generation)
             }
             "time-pos" -> {

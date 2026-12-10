@@ -64,7 +64,7 @@ class MpvPlayerModule : Module() {
                     audioOnlyWhenHidden = (source["audioOnlyWhenHidden"] as? Boolean) ?: false
                 )
                 
-                view.loadVideo(config)
+                view.setPendingSource(config)
             }
 
             // Now Playing metadata for the media notification and lock screen.
@@ -79,6 +79,15 @@ class MpvPlayerModule : Module() {
             // screen only (MpvPlayerView.setBackgroundPlayback).
             Prop("backgroundPlayback") { view: MpvPlayerView, enabled: Boolean? ->
                 view.setBackgroundPlayback(enabled == true)
+            }
+
+            // The subtitle preview: gives mpv up to a player (MpvPlayerView.setPreview).
+            Prop("preview") { view: MpvPlayerView, enabled: Boolean? ->
+                view.setPreview(enabled == true)
+            }
+
+            OnViewDidUpdateProps { view: MpvPlayerView ->
+                view.flushPendingSource()
             }
 
             // Live TV: no seek from the media session or the notification.
