@@ -8,6 +8,7 @@ import {
   getExternalSubtitleUrl,
   getMpvAudioId,
   isExternalSubtitle,
+  isImageSubtitleFile,
   langEq,
   type PlayerSubtitleTrack,
   pickAutoSubtitleTrack,
@@ -710,6 +711,29 @@ describe("requiresStreamRestart", () => {
     const pgs = emb(0, { IsTextSubtitleStream: false });
     expect(requiresStreamRestart(pgs, { isTranscoding: true })).toBe(true);
     expect(requiresStreamRestart(pgs, { isTranscoding: false })).toBe(false);
+  });
+
+  test("an image subtitle saved as a file needs no restart, even on a transcode", () => {
+    // A transcoded download keeps PGS tracks as .sup files the player adds
+    // itself, so they switch like text sidecars.
+    const pgsFile = sub({
+      Index: 3,
+      IsTextSubtitleStream: false,
+      DeliveryMethod: External,
+      DeliveryUrl: "file:///docs/show_subtitle_3.sup",
+    });
+    expect(requiresStreamRestart(pgsFile, { isTranscoding: true })).toBe(false);
+    expect(isImageSubtitleFile(pgsFile)).toBe(true);
+    // Not on the device yet: still the server's business.
+    expect(
+      isImageSubtitleFile({
+        ...pgsFile,
+        DeliveryUrl: "/Videos/x/Stream.pgssub",
+      }),
+    ).toBe(false);
+    expect(isImageSubtitleFile(emb(0, { IsTextSubtitleStream: false }))).toBe(
+      false,
+    );
   });
 
   test("text subtitles never require a restart", () => {

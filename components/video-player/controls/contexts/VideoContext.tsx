@@ -252,10 +252,10 @@ export const VideoProvider: React.FC<{
           commitAudioTracks([]);
         }
 
-        // A transcoded download carries only text subs; an image sub chosen at
-        // download time was burned into the video and is inert — the builder
-        // returns it as the sole row rather than advertising "Disable" and
-        // alternatives that cannot affect pixels.
+        // A transcoded download carries text subs and PGS .sup files. Any
+        // other image sub chosen at download time was burned into the video
+        // and is inert — the builder returns it as the sole row rather than
+        // advertising "Disable" and alternatives that cannot affect pixels.
         const subs: Track[] = buildSubtitleMenu(allSubs, {
           selectedIndex: currentSubtitleIndex,
           offLabel: "Disable",

@@ -7,6 +7,15 @@ import { localSubtitleIndex, SUBTITLES_OFF } from "./subtitleIndex";
 import { buildAudioMenu, buildSubtitleMenu } from "./trackMenu";
 
 const Encode = "Encode" as SubtitleDeliveryMethod;
+const External = "External" as SubtitleDeliveryMethod;
+
+/** A PGS track a transcoded download saved as a file of its own. */
+const pgsFile = (index: number): Partial<MediaStream> => ({
+  IsTextSubtitleStream: false,
+  Codec: "PGSSUB",
+  DeliveryMethod: External,
+  DeliveryUrl: `file:///docs/show_subtitle_${index}.sup`,
+});
 
 const sub = (
   index: number | undefined,
@@ -171,6 +180,44 @@ describe("buildSubtitleMenu", () => {
     test("keeps text subs switchable and drops image subs otherwise", () => {
       const rows = buildSubtitleMenu(
         [sub(1, { IsTextSubtitleStream: false }), sub(2, { Language: "eng" })],
+        { ...base, offlineTranscoded: {} },
+      );
+      expect(rows.map((r) => r.index)).toEqual([SUBTITLES_OFF, 2]);
+    });
+
+    test("lists every PGS track the download saved as a file, picked one included", () => {
+      // A download that took PGS as .sup files: nothing is burned in, so the
+      // picked track is an ordinary row and "Off" is a real choice.
+      const rows = buildSubtitleMenu(
+        [
+          sub(1, { ...pgsFile(1), DisplayTitle: "Swedish" }),
+          sub(2, { ...pgsFile(2), DisplayTitle: "Finnish" }),
+          sub(3, { DisplayTitle: "English" }),
+        ],
+        {
+          ...base,
+          selectedIndex: 1,
+          isTranscoding: true,
+          offlineTranscoded: { burnedInIndex: 1 },
+        },
+      );
+      expect(rows.map((r) => r.index).sort()).toEqual([SUBTITLES_OFF, 1, 2, 3]);
+      expect(rows.every((r) => r.kind !== "burnedIn")).toBe(true);
+      expect(rows.every((r) => !r.requiresReload)).toBe(true);
+    });
+
+    test("drops a PGS track whose file never reached the device", () => {
+      // The download keeps the server URL when the file fails; offline there is
+      // nothing to load.
+      const rows = buildSubtitleMenu(
+        [
+          sub(1, {
+            IsTextSubtitleStream: false,
+            DeliveryMethod: External,
+            DeliveryUrl: "/Videos/x/x/Subtitles/1/0/Stream.pgssub",
+          }),
+          sub(2),
+        ],
         { ...base, offlineTranscoded: {} },
       );
       expect(rows.map((r) => r.index)).toEqual([SUBTITLES_OFF, 2]);

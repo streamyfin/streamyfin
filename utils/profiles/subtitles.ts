@@ -60,16 +60,25 @@ const EXOPLAYER_SUBTITLE_PROFILES: SubtitleProfile[] = [
   { Format: "pgssub", Method: "Encode" },
 ];
 
-// Downloads take text subtitles as sidecar files, which the offline player
-// sub-adds and can switch between; image formats have no external path and
-// still get burned in ("Encode") by the server.
+// PGS is the one image format Jellyfin hands over as a file during a
+// transcode, on 10.10 and later: it extracts the track untouched to a .sup.
+// Its codec reads "PGSSUB" (matched without case); "pgs" covers a sidecar.
+const PGS_FORMATS = ["pgs", "pgssub"] as const;
+
+// Downloads take text and PGS subtitles as sidecar files, which the offline
+// player sub-adds and can switch between, so a transcoded download keeps every
+// track. The other image formats have no external path before Jellyfin 12 and
+// still get burned in ("Encode") by the server, the picked one only.
 const DOWNLOAD_SUBTITLE_PROFILES: SubtitleProfile[] = [
   ...TEXT_EXTERNAL_FORMATS.map(
     (Format): SubtitleProfile => ({ Format, Method: "External" }),
   ),
-  ...IMAGE_BASED_FORMATS.map(
-    (Format): SubtitleProfile => ({ Format, Method: "Encode" }),
+  ...PGS_FORMATS.map(
+    (Format): SubtitleProfile => ({ Format, Method: "External" }),
   ),
+  ...IMAGE_BASED_FORMATS.filter(
+    (format) => !(PGS_FORMATS as readonly string[]).includes(format),
+  ).map((Format): SubtitleProfile => ({ Format, Method: "Encode" })),
 ];
 
 const buildMpvSubtitleProfiles = (): SubtitleProfile[] => {
