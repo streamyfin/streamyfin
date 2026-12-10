@@ -147,7 +147,7 @@ import {
   applyMpvSubtitleSelection,
   findSubtitleTrackIdentity,
   getExternalSubtitleUrl,
-  isImageBasedSubtitle,
+  isImageSubtitleInVideo,
   pickAutoSubtitleTrack,
   resolveAudioSwitch,
   type SubtitleSelectablePlayer,
@@ -2017,8 +2017,8 @@ const NativePlayerProviderInner: React.FC<{
       // AWAY from an active one both need a server re-process.
       const needsReplace =
         isTranscoding &&
-        ((target && isImageBasedSubtitle(target)) ||
-          (current && isImageBasedSubtitle(current)));
+        ((target && isImageSubtitleInVideo(target)) ||
+          (current && isImageSubtitleInVideo(current)));
       if (needsReplace) {
         await replaceStream(session, {
           subtitleIndex: jellyfinIndex,
@@ -2325,7 +2325,7 @@ const NativePlayerProviderInner: React.FC<{
           if (
             isTranscoding &&
             currentStream &&
-            isImageBasedSubtitle(currentStream)
+            isImageSubtitleInVideo(currentStream)
           ) {
             // The active subtitle is burned into the transcode — without a
             // re-negotiation to plain video, both would render at once.

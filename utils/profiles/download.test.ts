@@ -16,7 +16,7 @@ describe("generateDownloadProfile", () => {
     expect(profile.MaxStaticBitrate).toBe(999_999_999);
   });
 
-  test("text subtitles are delivered externally, image subtitles burned in", () => {
+  test("text and PGS subtitles are delivered externally, other image subtitles burned in", () => {
     const profile = generateDownloadProfile("auto");
 
     expect(profile.SubtitleProfiles).toEqual([
@@ -41,9 +41,16 @@ describe("generateDownloadProfile", () => {
         "text",
         "vplayer",
       ].map((Format) => ({ Format, Method: "External" as const })),
-      ...["dvdsub", "idx", "pgs", "pgssub", "teletext", "vobsub", "xsub"].map(
-        (Format) => ({ Format, Method: "Encode" as const }),
-      ),
+      // PGS comes down as a .sup file, so a transcoded download keeps every
+      // PGS track instead of burning the picked one in.
+      ...["pgs", "pgssub"].map((Format) => ({
+        Format,
+        Method: "External" as const,
+      })),
+      ...["dvdsub", "idx", "teletext", "vobsub", "xsub"].map((Format) => ({
+        Format,
+        Method: "Encode" as const,
+      })),
     ]);
   });
 

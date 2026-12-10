@@ -53,6 +53,26 @@ export const isExternalSubtitle = (sub: MediaStream): boolean =>
   (sub.DeliveryMethod == null && sub.IsExternal === true);
 
 /**
+ * An image subtitle the player adds as a file of its own: a PGS track a
+ * transcoded download saved as a `.sup`. Unlike every other image subtitle
+ * under a transcode, it is not in the video's pixels, so it switches like a
+ * text sidecar with no stream restart. Keyed on what the download stored, so
+ * an older download (or a server that still answered Encode) keeps the
+ * burned-in rules. A remote URL does not count: offline it cannot be loaded.
+ */
+export const isImageSubtitleFile = (sub: MediaStream): boolean =>
+  isImageBasedSubtitle(sub) &&
+  sub.DeliveryMethod === EXTERNAL_DELIVERY &&
+  !!sub.DeliveryUrl?.startsWith("file://");
+
+/**
+ * An image subtitle that, under a transcode, lives in the video's pixels:
+ * switching to it or away from it needs the server to rebuild the stream.
+ */
+export const isImageSubtitleInVideo = (sub: MediaStream): boolean =>
+  isImageBasedSubtitle(sub) && !isImageSubtitleFile(sub);
+
+/**
  * The exact URL/path an external sub is (or would be) loaded into the player
  * with. Single source of truth for BOTH the load site (`videoSource`
  * externalSubtitles) and identity matching (`getExpectedExternalUrl`) — the
@@ -811,7 +831,7 @@ export const requiresStreamRestart = (
   opts: { isTranscoding: boolean },
 ): boolean =>
   isBurnedInSubtitle(sub) ||
-  (opts.isTranscoding && isImageBasedSubtitle(sub)) ||
+  (opts.isTranscoding && isImageSubtitleInVideo(sub)) ||
   (sub.DeliveryMethod === EXTERNAL_DELIVERY && !sub.DeliveryUrl);
 
 /**

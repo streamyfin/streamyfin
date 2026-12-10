@@ -24,7 +24,8 @@ export const generateDownloadProfile = (
     // No bitrate cap of its own: "Max" in the quality picker has to mean the
     // source bitrate, and any lower choice is already sent as
     // maxStreamingBitrate on the PlaybackInfo request.
-    // Text subtitles come down as sidecar files, image ones are burned in.
+    // Text and PGS subtitles come down as sidecar files, other image ones
+    // are burned in.
     SubtitleProfiles: getSubtitleProfiles({ target: "download" }),
     // Update transcoding profiles with download-specific settings
     TranscodingProfiles: baseProfile.TranscodingProfiles.map((profile) => {
