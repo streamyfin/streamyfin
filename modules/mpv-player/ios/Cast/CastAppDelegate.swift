@@ -5,11 +5,17 @@ import UIKit
 import GoogleCast
 
 /// The Cast context, created once at launch and before any JS runs: the SDK resumes a saved
-/// session on its own, and the module's listeners have to find the context there.
+/// session on its own, and the module's listeners have to find the context there. The receiver is
+/// the one of the channel in force at launch; a build that names none gets no context, and every
+/// caller of `GCKCastContext.sharedInstance()` checks `isSharedInstanceInitialized()` first.
 enum CastContextBootstrap {
   static func initializeIfNeeded() {
     guard !GCKCastContext.isSharedInstanceInitialized() else { return }
-    let receiverId = CastMapping.receiverAppId(fromInfoPlist: Bundle.main.infoDictionary ?? [:])
+    let infoPlist = Bundle.main.infoDictionary ?? [:]
+    let channel = CastMapping.receiverChannel(
+      stored: UserDefaults.standard.string(forKey: CastMapping.storedChannelKey), infoPlist: infoPlist
+    )
+    guard let receiverId = CastMapping.receiverAppId(for: channel, infoPlist: infoPlist) else { return }
     let options = GCKCastOptions(discoveryCriteria: GCKDiscoveryCriteria(applicationID: receiverId))
     // A stop from this phone closes the receiver app too, as Android does; the stop reporter
     // relies on it to tell a user's stop from a lost connection.

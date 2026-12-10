@@ -81,7 +81,8 @@ object RemoteMetrics {
     /**
      * The artwork's box. [aspectRatio] is the image's width over its height, as JS sends it (artworkAspectRatio);
      * couched, an unknown or impossible one gives the square the artwork had before the screen knew shapes, and
-     * [topBarDp] is the measured top bar (see [chromeHeight]).
+     * [topBarDp] is the measured top bar (see [chromeHeight]). Upright, [titlesExtraDp] is what the titles take past
+     * their first lines, which [chromeHeight] does not count.
      */
     fun artworkBox(
         layout: RemoteLayout,
@@ -90,13 +91,36 @@ object RemoteMetrics {
         fontScale: Double,
         aspectRatio: Double?,
         topBarDp: Double? = null,
+        titlesExtraDp: Double = 0.0,
     ): RemoteBox {
+        val shape = aspectRatio?.takeIf { it.isFinite() && it > 0 }
+        if (layout == RemoteLayout.PORTRAIT) {
+            val side = artworkHeight(layout, widthDp, heightDp, fontScale)
+            // A poster stood in its square, narrower than the column: it grows taller instead, into the height the
+            // rest of the screen and the titles' extra lines leave, never narrower than the square.
+            val room = heightDp - chromeHeight(layout, fontScale) - titlesExtraDp
+            // The square already as tall as that height (a short phone), the extra lines come out of it, whatever the
+            // image's shape, down to the artwork's minimum: kept whole, they pushed the bottom row off the screen.
+            val floor = minOf(side, room).coerceAtLeast(PlayerConstants.REMOTE_ARTWORK_MIN_DP)
+            val tall = shape?.let { minOf(room, side / it) } ?: floor
+            return RemoteBox(side, maxOf(floor, tall))
+        }
         if (layout != RemoteLayout.LANDSCAPE) return artworkHeight(layout, widthDp, heightDp, fontScale).let { RemoteBox(it, it) }
-        val ratio = aspectRatio?.takeIf { it.isFinite() && it > 0 } ?: 1.0
+        val ratio = shape ?: 1.0
         val maxWidth = besideWidth(layout, widthDp) ?: 0.0
         val maxHeight = (heightDp - chromeHeight(layout, fontScale, topBarDp)).coerceAtLeast(0.0)
         // Wider than the room's shape, the width binds; otherwise the height does.
         return if (maxHeight * ratio > maxWidth) RemoteBox(maxWidth, maxWidth / ratio) else RemoteBox(maxHeight * ratio, maxHeight)
+    }
+
+    /**
+     * The image itself in [box], scaled to fit: the failure and skip bands lie on it, never past it. An unknown or
+     * impossible [aspectRatio] fills the box; couched, the box has the image's shape already.
+     */
+    fun imageSize(box: RemoteBox, aspectRatio: Double?): RemoteBox {
+        val ratio = aspectRatio?.takeIf { it.isFinite() && it > 0 } ?: return box
+        // Narrower than the box's shape, the height binds; otherwise the width does.
+        return if (box.widthDp > box.heightDp * ratio) RemoteBox(box.heightDp * ratio, box.heightDp) else RemoteBox(box.widthDp, box.widthDp / ratio)
     }
 
     /** The square artwork's side, upright and wide; couched, the height of the box [artworkBox] gives a square. */
@@ -174,6 +198,28 @@ data class RemoteArrangement(
     val bottom: List<RemoteSlot>,
     val spaces: List<Int>,
 ) {
+    /** The fixed gap above the column's slot [index]: none above the first, the wider one beside the transport. */
+    fun gapAbove(index: Int): Double = when {
+        index <= 0 -> 0.0
+        column[index] == RemoteSlot.TRANSPORT || column[index - 1] == RemoteSlot.TRANSPORT ->
+            PlayerConstants.REMOTE_TRANSPORT_SLOT_GAP_DP
+        else -> PlayerConstants.REMOTE_SLOT_GAP_DP
+    }
+
+    /**
+     * The gaps above the column's slots when the slots, [slotsDp] tall in all, and the fixed gaps outgrow
+     * [viewportDp]: the gaps give way, all by the same share, so the column scrolls only once they are gone, and no
+     * slot shrinks. With room, or before the slots are measured (0), the design's gaps. Twin: fittingGaps in
+     * RemoteLayout.swift.
+     */
+    fun fittingGaps(viewportDp: Double, slotsDp: Double): List<Double> {
+        val design = column.indices.map { gapAbove(it) }
+        val total = design.sum()
+        if (total <= 0.0) return design
+        val share = ((viewportDp - slotsDp) / total).coerceIn(0.0, 1.0)
+        return design.map { it * share }
+    }
+
     companion object {
         private val upright = listOf(
             RemoteSlot.HEADER, RemoteSlot.ARTWORK, RemoteSlot.TITLES,

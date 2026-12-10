@@ -1588,11 +1588,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       {
         startSeconds = 0,
         handOff = false,
-        openExpandedControls = true,
+        openMusicPlayer = true,
       }: {
         startSeconds?: number;
         handOff?: boolean;
-        openExpandedControls?: boolean;
+        openMusicPlayer?: boolean;
       } = {},
     ) => {
       // Read before the pause: the account can switch while the phone stops.
@@ -1612,7 +1612,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         startIndex: part.startIndex,
         startPositionTicks: Math.round(startSeconds * 10000000),
         isStale,
-        openExpandedControls,
+        openMusicPlayer,
       });
       if (!started) {
         endOnReceiver(sent);
@@ -1745,10 +1745,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       };
       // With its play choice: a Play chosen since (a film) wins over the queue, as over a film carried.
       markSwitchCarried(carry.currentTrack.Id, currentPlayChoice());
-      // No press asked for the receiver's controls: the user stays on the sheet or the player.
+      // No press asked for the music player: the user stays on the sheet or the player.
       void castOnReceiver(carry.queue, carry.queueIndex, {
         startSeconds: carry.progress,
-        openExpandedControls: false,
+        openMusicPlayer: false,
       });
       return;
     }
@@ -2936,10 +2936,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const resumeRemote = useCallback(async () => {
     if (stoppedOnReceiver && remoteQueue && remoteIndex !== undefined) {
       // As for a pick in the queue: the cast settles once the receiver loads.
-      // Pressed on the player that drives the receiver: its expanded controls stay closed.
+      // Pressed on the player that drives the receiver: the music player is already open.
       void castOnReceiver(remoteQueue, remoteIndex, {
         startSeconds: remoteResumeAt,
-        openExpandedControls: false,
+        openMusicPlayer: false,
       });
       return;
     }
@@ -2967,7 +2967,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
       if (targetIndex !== undefined) {
         void castOnReceiver(remoteQueue, targetIndex, {
-          openExpandedControls: false,
+          openMusicPlayer: false,
         });
       }
       return;
@@ -2992,9 +2992,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     }
     if (!remoteQueue || remoteIndex === undefined) return;
     retriedStartId.current = failedStartId;
-    // No press behind it: the controls stay as the user left them.
+    // No press behind it: nothing opens over what the user looks at.
     void castOnReceiver(remoteQueue, remoteIndex, {
-      openExpandedControls: false,
+      openMusicPlayer: false,
     });
   }, [failedStartId, remoteQueue, remoteIndex, castOnReceiver]);
   const togglePlayPauseRemote = useCallback(
@@ -3040,7 +3040,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       if (!remoteQueue || index === remoteIndex) return;
       if (index < 0 || index >= remoteQueue.length) return;
       // Picked in Now Playing, which drives the receiver already.
-      void castOnReceiver(remoteQueue, index, { openExpandedControls: false });
+      void castOnReceiver(remoteQueue, index, { openMusicPlayer: false });
     },
     [remoteQueue, remoteIndex, castOnReceiver],
   );

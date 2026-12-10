@@ -11,8 +11,12 @@ struct RemotePlayerRootView: View {
 	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
 	/// Measured: the couched image takes the band under it, and its TV button grows with the text size.
 	@State private var topBarHeight: Double?
+	/// Measured: what the titles take past their first lines, which an upright poster gives up.
+	@State private var titlesExtra: Double = 0
+	/// Measured: the column's slots, which its gaps give way to (RemoteArrangement.fittingGaps).
+	@State private var columnSlotsHeight: Double = 0
+	@Environment(\.displayScale) private var displayScale
 
-	private static let slotGap: CGFloat = 16
 	private static let padding = CGFloat(PlayerConstants.remoteHorizontalPadding)
 	private static let gutter = CGFloat(PlayerConstants.remoteLandscapeGutter)
 	private static let infoInset = CGFloat(PlayerConstants.remoteTechnicalInfoInset)
@@ -35,14 +39,18 @@ struct RemotePlayerRootView: View {
 			let layout = RemoteLayout.of(width: width, height: height)
 			let box = RemoteMetrics.artworkBox(
 				layout: layout, width: width, height: height, fontScale: fontScale,
-				aspectRatio: viewModel.metadata?.artworkAspectRatio, topBarHeight: topBarHeight
+				aspectRatio: viewModel.metadata?.artworkAspectRatio, topBarHeight: topBarHeight, titlesExtra: titlesExtra
 			)
 			let artwork = CGSize(width: box.width, height: box.height)
+			let fitted = RemoteMetrics.imageSize(box: box, aspectRatio: viewModel.metadata?.artworkAspectRatio)
 			let beside = RemoteMetrics.besideWidth(layout: layout, width: width).map { CGFloat($0) }
 			let arrangement = RemoteArrangement.of(layout)
 			// The panel's room: couched the whole half, it centers on the image there; else the image.
 			let infoWidth = (layout == .landscape ? beside ?? 0 : artwork.width) - 2 * Self.infoInset
-			let slots = Slots(layout: layout, artwork: artwork, infoWidth: max(min(TechnicalInfoOverlay.compactMaxWidth, infoWidth), 0))
+			let slots = Slots(
+				layout: layout, artwork: artwork, image: CGSize(width: fitted.width, height: fitted.height),
+				infoWidth: max(min(TechnicalInfoOverlay.compactMaxWidth, infoWidth), 0)
+			)
 
 			VStack(spacing: 0) {
 				if !arrangement.topBar.isEmpty {
@@ -62,14 +70,22 @@ struct RemotePlayerRootView: View {
 							.padding(.trailing, layout == .landscape ? Self.gutter : 0)
 					}
 					// The column fills the height it is given, so its free height lands where `spaces` says; taller
-					// than the screen, the spacers shrink to nothing and the column scrolls. Couched, its slots are as
-					// tall as the image and centered on it: the titles level with its top, the transport with its bottom.
+					// than the screen, the spacers shrink to nothing, the fixed gaps give way, and only then does the
+					// column scroll. Couched, its slots are as tall as the image and centered on it: the titles level
+					// with its top, the transport with its bottom.
 					GeometryReader { viewport in
 						let slotsHeight = layout == .landscape ? min(artwork.height, viewport.size.height) : viewport.size.height
+						let gaps = arrangement.fittingGaps(viewport: Double(viewport.size.height), slots: columnSlotsHeight)
 						ScrollView {
-							VStack(alignment: .leading, spacing: Self.slotGap) {
+							VStack(alignment: .leading, spacing: 0) {
 								ForEach(Array(arrangement.column.enumerated()), id: \.element) { index, item in
-									spaced(index, of: arrangement) { slot(item, slots) }
+									spaced(index, of: arrangement, gap: gaps[index]) {
+										slot(item, slots).background {
+											GeometryReader { box in
+												Color.clear.preference(key: RemoteColumnSlotsHeightKey.self, value: box.size.height)
+											}
+										}
+									}
 								}
 							}
 							.frame(maxWidth: .infinity, minHeight: slotsHeight, alignment: .top)
@@ -88,6 +104,8 @@ struct RemotePlayerRootView: View {
 			.padding(.horizontal, Self.padding)
 		}
 		.onPreferenceChange(RemoteTopBarHeightKey.self) { topBarHeight = $0 > 0 ? Double($0) : nil }
+		.onPreferenceChange(RemoteTitlesExtraKey.self) { titlesExtra = Double($0) }
+		.onPreferenceChange(RemoteColumnSlotsHeightKey.self) { columnSlotsHeight = Double($0) }
 		// Over the top bar, not in the stack: showing it moves nothing.
 		.overlay(alignment: .top) { RemoteVolumeIndicatorView(indicator: screen.volumeIndicator) }
 		// The technical info panel is drawn in the artwork's slot, which a rotation moves: asked for here, the lines JS
@@ -121,10 +139,12 @@ struct RemotePlayerRootView: View {
 
 	private var technicalInfoVisible: Bool { viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo }
 
-	/// What the slots are drawn at: the layout, the artwork's box, and the technical info card's width.
+	/// What the slots are drawn at: the layout, the artwork's box, the image within it, and the technical info card's
+	/// width.
 	private struct Slots {
 		let layout: RemoteLayout
 		let artwork: CGSize
+		let image: CGSize
 		let infoWidth: CGFloat
 	}
 
@@ -140,7 +160,7 @@ struct RemotePlayerRootView: View {
 		case .artwork:
 			ZStack {
 				// The artwork's double tap seeks like the bar, so it rests when the bar does.
-				RemoteArtwork(viewModel: viewModel, size: artwork)
+				RemoteArtwork(viewModel: viewModel, size: artwork, image: slots.image)
 					.overlay { if model.seekEnabled { artworkTaps } }
 				// Over the image and never over the titles or the controls; the skip band and the seek pill are drawn
 				// over it.
@@ -151,9 +171,25 @@ struct RemotePlayerRootView: View {
 				}
 				Color.clear
 					.overlay { if model.seekEnabled { seekPill } }
-					// The segment skip rests with the bar too, as it did above it.
-					.overlay(alignment: .bottom) { RemoteSkipBanner(viewModel: viewModel).remoteInert(!model.seekEnabled) }
-					.frame(width: artwork.width, height: artwork.height)
+					.overlay(alignment: .bottom) {
+						VStack(spacing: 0) {
+							// A failure is said on the image, whatever the TV does, with Play here when it offers it. Within
+							// the artwork however small it is and however long the message: the bands keep their height.
+							if let failure = model.failure {
+								RemoteFailureCard(
+									message: failure,
+									playHere: model.canPlayHere ? viewModel.str("playHere", "Play on this device") : nil,
+									onPlayHere: screen.playHere
+								)
+								.layoutPriority(-1)
+							}
+							// The segment skip rests with the bar too, as it did above it, and waits while Play here is there.
+							RemoteSkipBanner(viewModel: viewModel, allowed: model.showsSkip)
+								.remoteInert(!model.seekEnabled)
+						}
+					}
+					// On the image, not its square: a poster is narrower, a wide image shorter.
+					.frame(width: slots.image.width, height: slots.image.height)
 					.clipShape(RoundedRectangle(cornerRadius: 8))
 			}
 			// Couched, the whole half: the panel centers on the image within it, wider than a poster.
@@ -164,15 +200,6 @@ struct RemotePlayerRootView: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 		case .bar:
 			VStack(alignment: .leading, spacing: 8) {
-				// A failure is said above the bar, whatever the TV does, with Play here when it offers it.
-				if let failure = model.failure {
-					Text(failure)
-						.font(.subheadline)
-						.foregroundStyle(.white)
-					if model.canPlayHere {
-						RemotePillButton(label: viewModel.str("playHere", "Play here"), action: screen.playHere)
-					}
-				}
 				// The list the TV got is over and the phone knows what comes after it: offered, never counted down.
 				if model.nextUpVisible, let next = viewModel.nextEpisode {
 					RemoteNextUpCard(viewModel: viewModel, next: next, onContinue: screen.continueNextUp)
@@ -228,8 +255,13 @@ struct RemotePlayerRootView: View {
 
 	/// A column slot with the free height `spaces` gives it: above it, and below it when it is the last. Nested, so
 	/// the column's own gap is not added around the spacers.
-	private func spaced<Content: View>(_ index: Int, of arrangement: RemoteArrangement, @ViewBuilder _ content: () -> Content) -> some View {
+	private func spaced<Content: View>(
+		_ index: Int, of arrangement: RemoteArrangement, gap: Double, @ViewBuilder _ content: () -> Content
+	) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
+			// The fixed gap first, as the stack's spacing put it, then the share of the free height. Floored to the
+			// pixel: rounded up, two gaps could leave the column a pixel to scroll.
+			if index > 0 { Color.clear.frame(height: floor(CGFloat(gap) * displayScale) / displayScale) }
 			if arrangement.spaces.contains(index) { Spacer(minLength: 0) }
 			content()
 			if index == arrangement.column.count - 1 && arrangement.spaces.contains(arrangement.column.count) {
@@ -252,6 +284,15 @@ private struct RemoteTopBarHeightKey: PreferenceKey {
 
 	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
 		value = max(value, nextValue())
+	}
+}
+
+/// The column's slots, their own heights added up, without the gaps and spacers between them.
+private struct RemoteColumnSlotsHeightKey: PreferenceKey {
+	static let defaultValue: CGFloat = 0
+
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+		value += nextValue()
 	}
 }
 
@@ -309,7 +350,7 @@ private struct RemoteNextUpCard: View {
 	}
 }
 
-/// A pill under a message: Play here under a failure, Continue under the next episode.
+/// A pill under a message: Continue under the next episode.
 private struct RemotePillButton: View {
 	let label: String
 	let action: () -> Void

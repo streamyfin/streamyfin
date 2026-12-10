@@ -142,7 +142,7 @@ final class RecordingDelegate: PlayerEngineDelegate {
 
 let server = ReceiverServer(
   serverAddress: "https://jellyfin.example.test", accessToken: "tok-123", userId: "user-1",
-  receiverName: "Living Room TV", maxBitrate: 8_000_000
+  receiverName: "Living Room TV", receiverId: "cast-device-1", maxBitrate: 8_000_000
 )
 
 func ours(_ overrides: [String: Any] = [:]) -> [String: Any] {
@@ -371,9 +371,13 @@ enum CastEngineTests {
 
     do {
       let bench = Bench()
-      _ = bench.playing()
+      let engine = bench.playing()
       bench.media.report(snapshot(playerState: "idle", idleReason: "error"))
-      check("anIdleErrorReportsThePlaybackError", bench.delegate.errors == ["The receiver stopped on a playback error"])
+      check(
+        "anIdleErrorReportsThePlaybackError",
+        bench.delegate.errors == ["The receiver stopped on a playback error"] && engine.phase == .stopped
+          && !engine.stopRequested
+      )
     }
 
     // iOS's SDK drops the media from the status the receiver stops on (an empty file it could not play): the
@@ -747,7 +751,8 @@ enum CastEngineTests {
       let fromCustomData = subtitle(engine) == 3 && audio(engine) == 1
       bench.port.deliver(#"{"type":"playbackprogress","data":{"PlayState":{"SubtitleStreamIndex":5,"AudioStreamIndex":2,"PlaySessionId":"ps-1"}}}"#)
       let fromBus = subtitle(engine) == 5 && audio(engine) == 2
-      bench.media.report(snapshot(playerState: "idle", customData: nil, hasMedia: false))
+      // Dropped for another load: a drop with no reason is a stop, which keeps the item and its tracks.
+      bench.media.report(snapshot(playerState: "idle", idleReason: "interrupted", customData: nil, hasMedia: false))
       var lists: [[[String: Any]]] = []
       engine.getSubtitleTracks { lists.append($0) }
       engine.getAudioTracks { lists.append($0) }
@@ -791,6 +796,20 @@ enum CastEngineTests {
         "aTrackChangeTheChannelCannotSendIsUndoneAndReported",
         subtitle(engine) == 3 && audio(engine) == 1 && bench.delegate.errors == ["receiver busy", "receiver busy"]
       )
+    }
+
+    // A send of the item the TV holds stopped, refused: the stop the TV still shows is the one from before the
+    // send, not one of the send's. The next load takes that back.
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      let before = !engine.afterFailedLoad
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-1")])) { _ in }
+      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      let refused = engine.phase == .stopped && engine.afterFailedLoad
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-1")])) { _ in }
+      check("aRefusedSendLeavesWhatTheTvShowsToBeforeIt", before && refused && !engine.afterFailedLoad)
     }
 
     // The receiver could not reload for the new audio track, or never said so: the getters go back to
@@ -1078,14 +1097,14 @@ enum CastEngineTests {
       check("aBusErrorOutsideALoadReportsItsWireName", bench.delegate.errors == ["playback_failed"])
     }
 
-    // A failed PlaybackInfo comes as a connectionerror, then as the NoCompatibleStream playbackerror of
-    // the same failure: one error, whether a load waits for it or not.
+    // The receiver reports a failed PlaybackInfo with one connectionerror: an error that follows
+    // another is a failure of its own, a NoCompatibleStream included.
     do {
       let bench = Bench()
       _ = bench.playing()
-      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      bench.port.deliver(#"{"type":"connectionerror","message":""}"#)
       bench.port.deliver(#"{"type":"playbackerror","message":"NoCompatibleStream"}"#)
-      check("aPlaybackInfoFailureOutsideALoadReportsOneError", bench.delegate.errors == ["playback_info_failed"])
+      check("anErrorAfterAnotherIsAFailureOfItsOwn", bench.delegate.errors == ["playback_info_failed", "playback_failed"])
     }
 
     // Reloads and the queue
@@ -1218,6 +1237,26 @@ enum CastEngineTests {
       bench.media.report(snapshot(playerState: "loading", customData: ours(["playSessionId": "ps-2"])), position: 0)
       bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2"])), position: 42.5)
       check("onlyTheLastQualityPickedWhileAReloadIsOnItsWayGoes", superseded && caps(bench) == [8_000_000, 2_000_000])
+    }
+
+    // The Jellyfin receiver ends the old stream of a reload as cancelled, not interrupted (bench, 09/12), and iOS's SDK
+    // can drop its media: the reload's settle publishes no stop before the new stream's status is the engine's, or the
+    // remote player, which closes on a stop, closes on a quality change.
+    for oldStream in [
+      snapshot(playerState: "idle", idleReason: "cancelled"),
+      snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false),
+    ] {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      var stops: [Bool] = []
+      engine.onStateChanged = { stops.append(engine.stopRequested) }
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      bench.media.report(oldStream, position: 0)
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["playSessionId": "ps-2"])), position: 0)
+      check(
+        "aReloadSettledAfterACancelledStreamPublishesNoStop (media \(oldStream.hasMedia))",
+        !stops.isEmpty && !stops.contains(true) && engine.phase == .loading
+      )
     }
 
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
@@ -1781,6 +1820,7 @@ enum CastEngineTests {
           "seek 20.0 path=bus",
           "send Seek",
           "idle finished, end of the queue",
+          "media dropped on idle finished",
           "binding lost session=session-1 error=nil",
           "detached from session session-1",
         ]
@@ -1895,7 +1935,8 @@ enum CastEngineTests {
         bench.clock.advance(0)
         // One engine per arming, on the server the message named.
         bound = made.count == 1 && made[0].serverAddress == server.serverAddress && made[0].accessToken == server.accessToken
-          && made[0].userId == server.userId && made[0].receiverName == server.receiverName && made[0].maxBitrate == server.maxBitrate
+          && made[0].userId == server.userId && made[0].receiverName == server.receiverName && made[0].receiverId == server.receiverId
+          && made[0].maxBitrate == server.maxBitrate
           && bench.media.listener != nil
         // What the TV played before is not the item JS loads.
         bench.media.report(snapshot(customData: ours(["itemId": "item-0", "playSessionId": "ps-0"])), position: 10)
@@ -2817,7 +2858,10 @@ enum CastEngineTests {
       ok = ok && engine.mediaTitle == "Elephants Dream" && engine.mediaImageUrl == nil && changes() == before + 1
       // Gone from the TV: nothing is left of it.
       bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false))
-      check("aForeignMediaPublishesItsTitleAndImage", ok && !engine.foreign && engine.mediaTitle == nil)
+      check(
+        "aForeignMediaPublishesItsTitleAndImage",
+        ok && !engine.foreign && engine.mediaTitle == nil && engine.phase == .none && engine.stopRequested
+      )
     }
 
     // What the TV really plays is the receiver's word: its customData names the method, and a reload's new
@@ -2904,7 +2948,7 @@ enum CastEngineTests {
       let engine = bench.playing(42.5)
       let changes = countStateChanges(engine)
       bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", streamPosition: 0), position: 0)
-      let stopped = engine.phase == .stopped && changes() == 1
+      let stopped = engine.phase == .stopped && engine.stopRequested && changes() == 1
       engine.play()
       let options = bench.sentMessages().first?["options"] as? [String: Any] ?? [:]
       check(
@@ -2923,7 +2967,7 @@ enum CastEngineTests {
       bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false), position: 0)
       let stopped = engine.phase == .stopped
       bench.media.reportNoStatus()
-      let still = engine.phase == .stopped
+      let still = engine.phase == .stopped && engine.stopRequested
       engine.play()
       let sent = bench.sentMessages()
       let options = sent.first?["options"] as? [String: Any] ?? [:]
@@ -2933,6 +2977,41 @@ enum CastEngineTests {
         stopped && still && sent.count == 1 && sent[0]["command"] as? String == "PlayNow" && ids == ["item-1"]
           && (options["startPositionTicks"] as? NSNumber)?.int64Value == 425_000_000 && bench.media.calls.isEmpty
           && bench.logs.filter { $0 == "stopped without media, item kept" }.count == 1
+      )
+    }
+
+    // iOS only: stopped from the TV while our item buffers, the SDK drops the media with no reason, or the status
+    // itself (the bench, 25/11): a stop all the same, the item stays and Play casts it again.
+    for drop in [snapshot(playerState: "idle", customData: nil, hasMedia: false), nil] as [CastMediaSnapshot?] {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "buffering", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0)
+      if let drop { bench.media.report(drop, position: 0) } else { bench.media.reportNoStatus() }
+      let stopped = engine.phase == .stopped && engine.stopRequested && engine.currentItemId == "item-2"
+      engine.play()
+      let options = bench.sentMessages().first?["options"] as? [String: Any] ?? [:]
+      let ids = (options["items"] as? [[String: Any]] ?? []).map { $0["Id"] as? String }
+      check(
+        "aStopWhileOurItemBuffersStaysStoppedAndPlayCastsItAgain \(drop == nil ? "no status" : "idle")",
+        stopped && ids == ["item-2"] && bench.logs.filter { $0 == "stopped without media, item kept" }.count == 1
+      )
+    }
+
+    // Media dropped on anything else is let go, as before: an interruption, no status while it plays, or while a
+    // load is on its way. The log says on what.
+    let interrupted = snapshot(playerState: "idle", idleReason: "interrupted", customData: nil, hasMedia: false)
+    for (what, buffers, loads, drop) in [
+      ("interrupted", false, false, interrupted), ("no status, playing", false, false, nil), ("no status, loading", true, true, nil),
+    ] as [(String, Bool, Bool, CastMediaSnapshot?)] {
+      let bench = Bench()
+      let engine = bench.playing()
+      if buffers { bench.media.report(snapshot(playerState: "buffering"), position: 0) }
+      if loads { engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")])) { _ in } }
+      if let drop { bench.media.report(drop, position: 0) } else { bench.media.reportNoStatus() }
+      let line = drop == nil ? "media dropped on no status" : "media dropped on idle interrupted"
+      check(
+        "mediaDroppedOnAnythingElseIsLetGoAndLogged \(what)",
+        engine.currentItemId == nil && !engine.stopRequested && bench.logs.contains(line)
       )
     }
 

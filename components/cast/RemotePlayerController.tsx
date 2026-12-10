@@ -1,10 +1,16 @@
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useAtomValue, useStore } from "jotai";
+import { type ExtractAtomValue, useAtomValue, useStore } from "jotai";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert, type AlertButton, AppState } from "react-native";
+import { REMOTE_PLAYER_REQUEST_HOLD_MS } from "@/constants/RemotePlayer";
+import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
+  consumePendingRemotePlayerRequest,
   onRemotePlaybackChanged,
+  onRemotePlaybackFailed,
+  onRemotePlayerRequested,
   type RemotePlaybackState,
   type RemoteTarget,
   remotePlayback,
@@ -12,7 +18,10 @@ import {
   skipOnReceiver,
   useRemoteTarget,
 } from "@/modules/mpv-player/src/cast";
-import { dismissNativePlayer } from "@/modules/mpv-player/src/NativePlayerPresentation";
+import {
+  dismissNativePlayer,
+  isNativePlayerPresented,
+} from "@/modules/mpv-player/src/NativePlayerPresentation";
 import {
   addRemotePlayerListener,
   showRemotePlayerFailure,
@@ -22,16 +31,23 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
 import { receiverNameFor } from "@/utils/cast/jellyfinReceiver";
-import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
+import {
+  choosePlay,
+  currentPlayChoice,
+  isLatestPlayChoice,
+} from "@/utils/cast/playTarget";
 import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
-import { remotePlayerRouted } from "@/utils/cast/remotePlayerGate";
 import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import { onAppForeground } from "@/utils/onAppForeground";
 import {
   followForeignMedia,
   followRemoteItem,
 } from "@/utils/remotePlayer/followRemoteItem";
-import { showWhatTheTvPlays } from "@/utils/remotePlayer/openRemotePlayer";
+import {
+  openRemotePlayer,
+  showWhatTheTvPlays,
+} from "@/utils/remotePlayer/openRemotePlayer";
 import {
   followOnRemote,
   playOnRemote,
@@ -53,14 +69,26 @@ import { seriesEpisodes } from "@/utils/remotePlayer/seriesEpisodes";
 import { secondsToTicks } from "@/utils/time";
 import { stopAndPlayHere } from "./OutputPickerActions";
 
+type HeldPlay = NonNullable<ExtractAtomValue<typeof remotePlayAtom>>;
+
+/** The play a remote player showed when it closed, with what makes a later failure of the TV on it news. */
+interface ClosedPlay {
+  held: HeldPlay;
+  choice: number;
+  userId: string | undefined;
+  receiverName: string;
+}
+
 /**
  * Gives native the current account's server, which the remote engine plays from and names in every
  * message, and takes it back at sign out: without a server the engine goes, sending nothing to the TV.
  * While a remote player is up it answers its events: Play here goes on on the phone, an error of the
  * receiver after the load is said on the screen, previous, next and a pick in the episode list send that episode
  * from its start with its own bounded list, the TV going on in the list it got is shown in place, Continue at the end
- * of that list sends what comes after it, and closing it only forgets the play, sending nothing.
- * Only behind the development gate for now. Mounted once, at the root, off TV; renders nothing.
+ * of that list sends what comes after it, and closing it sends nothing. The TV failing afterwards on the play it
+ * closed on is said in an alert offering Play here, as develop's notice did. It also opens the remote player native
+ * asks for: the Cast notification, the local player's Remote.
+ * Mounted once, at the root, off TV; renders nothing.
  */
 export function RemotePlayerController() {
   const api = useAtomValue(apiAtom);
@@ -72,7 +100,8 @@ export function RemotePlayerController() {
   const receiverName = receiverNameFor(
     target?.kind === "cast" ? { friendlyName: target.name } : null,
   );
-  const routed = remotePlayerRouted();
+  // Its own id goes with it: the receiver makes its DeviceId from it, so two TVs with one name stay two devices.
+  const receiverId = target?.kind === "cast" ? target.id : undefined;
   const serverAddress = api?.basePath;
   const accessToken = api?.accessToken;
   const userId = user?.Id;
@@ -81,6 +110,7 @@ export function RemotePlayerController() {
   const playMedia = usePlayMedia();
   const syncPlay = useSyncPlay();
   const { updateSettings } = useSettings();
+  const router = useRouter();
   // Read when the screen asks: set at the commit, so an event arriving before the passive effects reads it.
   const castTarget = target?.kind === "cast" ? target : null;
   const latest = useRef({
@@ -89,6 +119,7 @@ export function RemotePlayerController() {
     t,
     castTarget,
     updateSettings,
+    router,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -97,14 +128,14 @@ export function RemotePlayerController() {
       t,
       castTarget,
       updateSettings,
+      router,
     };
-  }, [playMedia, syncPlay.enabled, t, castTarget, updateSettings]);
+  }, [playMedia, syncPlay.enabled, t, castTarget, updateSettings, router]);
 
   // On each write of the held play (a send the TV took, a new item, the TV reporting another track) and each mute
   // change: the TV's tracks, then subtitles while it is muted. Subscribed again with the mute it reads.
   const autoSubtitle = useRef(INITIAL_REMOTE_AUTO_SUBTITLE);
   useEffect(() => {
-    if (!routed) return;
     const evaluate = () => {
       // The tracks the TV reported while the play was on its way are read once it took it: no report follows.
       followRemoteTracks(
@@ -128,10 +159,9 @@ export function RemotePlayerController() {
     };
     evaluate();
     return store.sub(remotePlayAtom, evaluate);
-  }, [routed, store, muted]);
+  }, [store, muted]);
 
   useEffect(() => {
-    if (!routed) return;
     if (!serverAddress || !accessToken || !userId) {
       void setRemoteServer(null);
       return;
@@ -141,20 +171,83 @@ export function RemotePlayerController() {
       accessToken,
       userId,
       ...(receiverName ? { receiverName } : {}),
+      ...(receiverId ? { receiverId } : {}),
     });
-  }, [routed, serverAddress, accessToken, userId, receiverName]);
+  }, [serverAddress, accessToken, userId, receiverName, receiverId]);
+
+  // Asked from native (the Cast notification, the local player's Remote, that player gone): the screen on what the
+  // TV plays, as Remote does. The app started from the notification resumes the TV's session after mounting: the
+  // request waits natively until the TV and the account are there, then here until the TV says what it plays (the
+  // hub names the TV while the session resumes). It goes with the TV: one gone, a request never shown goes too.
+  const castTargetId = castTarget?.id;
+  const openingRequested = useRef(false);
+  useEffect(() => {
+    if (!castTargetId || !userId) return;
+    let wantedSince: number | undefined;
+    const take = () => {
+      const remote = latest.current.castTarget;
+      const api = store.get(apiAtom);
+      const user = store.get(userAtom)?.Id;
+      // Taken even while one opens: a second tap on the notification opens nothing later.
+      if (consumePendingRemotePlayerRequest() && !openingRequested.current)
+        wantedSince = Date.now();
+      if (wantedSince === undefined || openingRequested.current) return;
+      // Read on each report, not timed: JS timers do not run while Android has the app in the background.
+      if (Date.now() - wantedSince > REMOTE_PLAYER_REQUEST_HOLD_MS) {
+        wantedSince = undefined;
+        return;
+      }
+      const playing = remotePlayback();
+      if (
+        !playing.connected ||
+        playing.reconnecting ||
+        playing.phase === "none"
+      )
+        return;
+      wantedSince = undefined;
+      // A player is up: native refuses another over it. The local one stays (the notification tapped over it, its
+      // own Remote closes it first), the remote one shows the TV already; the request is dropped.
+      if (isNativePlayerPresented()) return;
+      if (!remote || !api || !user) return;
+      openingRequested.current = true;
+      openRemotePlayer(
+        {
+          api,
+          userId: user,
+          store,
+          t: latest.current.t,
+          // The route the music mini player opens.
+          openMusicPlayer: () =>
+            latest.current.router.push("/(auth)/now-playing"),
+        },
+        remote,
+      )
+        .catch((error) => {
+          logAndCaptureError("The remote player failed to open", error);
+        })
+        .finally(() => {
+          openingRequested.current = false;
+        });
+    };
+    take();
+    const subscriptions = [
+      onRemotePlayerRequested(take),
+      onRemotePlaybackChanged(take),
+    ];
+    return () => {
+      for (const subscription of subscriptions) subscription.remove();
+    };
+  }, [store, castTargetId, userId]);
 
   useEffect(() => {
-    if (!routed) return;
-    const playHere = async (positionSec: number) => {
-      const held = store.get(remotePlayAtom);
-      if (!held) return;
-      store.set(remotePlayAtom, null);
-      // One player presented at a time: the remote screen goes before the local one opens.
-      await dismissNativePlayer();
+    // Lets the TV go and plays `held` on the phone, unless it went stale meanwhile.
+    const continueHere = (
+      held: HeldPlay,
+      positionSec: number,
+      goneStale: () => boolean,
+    ) => {
       const { play } = held;
-      const user = store.get(userAtom);
-      await stopAndPlayHere(
+      return stopAndPlayHere(
         { store, playMedia: (...args) => latest.current.playMedia(...args) },
         {
           itemId: play.item.Id ?? "",
@@ -167,9 +260,71 @@ export function RemotePlayerController() {
             : play.positionTicks,
         },
         play.item,
+        goneStale,
+        // The play's item can carry only the version sent (an item page's choice).
+        false,
+      );
+    };
+    const playHere = async (positionSec: number) => {
+      const held = store.get(remotePlayAtom);
+      if (!held) return;
+      store.set(remotePlayAtom, null);
+      // One player presented at a time: the remote screen goes before the local one opens.
+      await dismissNativePlayer();
+      const user = store.get(userAtom);
+      await continueHere(
+        held,
+        positionSec,
         () => latest.current.inGroup || store.get(userAtom)?.Id !== user?.Id,
       );
     };
+    // The play the screen showed when it closed: native says a failure of the TV to JS alone once no screen is up.
+    let closed: ClosedPlay | null = null;
+    // A failure that came while the app was away: an alert asked for then is lost on Android.
+    let waiting: { closed: ClosedPlay; positionSec: number } | null = null;
+    // Played here or elsewhere since, or another account: the TV's failure is old news.
+    const outdated = (play: ClosedPlay) =>
+      !isLatestPlayChoice(play.choice) ||
+      store.get(userAtom)?.Id !== play.userId;
+    const tellFailure = (play: ClosedPlay, positionSec: number) => {
+      if (outdated(play)) return;
+      const { t, inGroup } = latest.current;
+      const { item } = play.held.play;
+      // A member plays the group's video, and audio goes on in the music player.
+      const canPlayHere = !inGroup && item.MediaType !== "Audio";
+      const failed = t("cast.output.receiver_failed", { title: item.Name });
+      const buttons: AlertButton[] = [
+        { text: t("common.ok"), style: "cancel" },
+      ];
+      if (canPlayHere) {
+        buttons.push({
+          text: t("player.play_here"),
+          onPress: () => {
+            // The alert stays up meanwhile: weighed again, and a group joined since only plays the group's video.
+            const goneStale = () => outdated(play) || latest.current.inGroup;
+            if (goneStale()) return;
+            continueHere(play.held, positionSec, goneStale).catch((error) => {
+              logAndCaptureError(
+                "The video the TV failed on did not play here",
+                error,
+              );
+            });
+          },
+        });
+      }
+      Alert.alert(
+        t("cast.output.receiver_failed_title", { name: play.receiverName }),
+        canPlayHere
+          ? `${failed} ${t("cast.output.receiver_failed_play_here")}`
+          : failed,
+        buttons,
+      );
+    };
+    const stopWaiting = onAppForeground(() => {
+      const failure = waiting;
+      waiting = null;
+      if (failure) tellFailure(failure.closed, failure.positionSec);
+    });
     // An episode from its start, its tracks from the play settings (the language remembered for the series).
     const sendEpisode = async (itemId: string, remote: RemoteTarget) => {
       const api = store.get(apiAtom);
@@ -185,7 +340,13 @@ export function RemotePlayerController() {
         store.get(effectiveSettingsAtom),
       );
       const result = await playOnRemote(
-        { api, userId, store, t: latest.current.t },
+        {
+          api,
+          userId,
+          store,
+          t: latest.current.t,
+          inGroup: () => latest.current.inGroup,
+        },
         {
           item,
           positionTicks: 0,
@@ -363,6 +524,7 @@ export function RemotePlayerController() {
               accessToken: api.accessToken,
               userId,
               ...(receiverName ? { receiverName } : {}),
+              ...(remote.id ? { receiverId: remote.id } : {}),
             },
             updateSettings: latest.current.updateSettings,
           },
@@ -380,14 +542,57 @@ export function RemotePlayerController() {
       addRemotePlayerListener("onError", ({ error }) => {
         void showRemotePlayerFailure({
           message: remoteErrorMessage(latest.current.t, error),
-          // Play here needs the play the screen shows, which a screen opened elsewhere has none of.
-          canPlayHere: store.get(remotePlayAtom) !== null,
+          // Play here needs the play the screen shows, which a screen opened elsewhere has none of, and a SyncPlay
+          // member's phone plays what the group plays.
+          canPlayHere:
+            store.get(remotePlayAtom) !== null && !latest.current.inGroup,
         });
       }),
       addRemotePlayerListener("onDismiss", () => {
         technicalInfo.close();
+        const held = store.get(remotePlayAtom);
+        closed = held
+          ? {
+              held,
+              choice: currentPlayChoice(),
+              userId: store.get(userAtom)?.Id,
+              receiverName: latest.current.castTarget?.name ?? "",
+            }
+          : null;
         store.set(remotePlayAtom, null);
         store.set(remoteForeignAtom, null);
+      }),
+      // The TV on another item, on another sender's media, or the session gone: the closed play is over.
+      onRemotePlaybackChanged((state) => {
+        const itemId = closed?.held.play.item.Id;
+        if (
+          !state.connected ||
+          state.foreign ||
+          (state.itemId !== null && state.itemId !== itemId)
+        )
+          closed = null;
+      }),
+      onRemotePlaybackFailed(({ error, state }) => {
+        const play = closed;
+        // iOS's SDK drops the media from the status the TV stops on: a failure naming no item is the play's.
+        if (
+          !play ||
+          state.foreign ||
+          (state.itemId !== null && state.itemId !== play.held.play.item.Id)
+        )
+          return;
+        // Said once.
+        closed = null;
+        writeErrorLog(
+          "The TV stopped on an error after the remote player closed",
+          {
+            itemId: play.held.play.item.Id,
+            error,
+          },
+        );
+        if (AppState.currentState === "active")
+          tellFailure(play, state.positionSec);
+        else waiting = { closed: play, positionSec: state.positionSec };
       }),
       onRemotePlaybackChanged((state) => {
         followRemoteTracks(
@@ -402,9 +607,10 @@ export function RemotePlayerController() {
     ];
     return () => {
       technicalInfo.close();
+      stopWaiting();
       for (const subscription of subscriptions) subscription?.remove();
     };
-  }, [routed, store]);
+  }, [store]);
 
   return null;
 }

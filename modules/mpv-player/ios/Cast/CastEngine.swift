@@ -25,15 +25,15 @@ final class CastEngine: RemoteEngine {
   static let playbackError = "The receiver stopped on a playback error"
   static let sessionReplacedError = "The Cast session was replaced"
   static let positionError = "The position is out of the receiver's range"
-  private static let noCompatibleStream = "NoCompatibleStream"
 
   weak var delegate: PlayerEngineDelegate?
   weak var bindingListener: CastBindingListener?
   var onStateChanged: (() -> Void)?
   private(set) var intendedPlayState = false
 
-  /// Whether the receiver's Jellyfin identity is this sender's: it keeps the one of the first message
-  /// since its app started, and nothing on iOS says who started it. Media there at the binding means
+  /// Whether the receiver's Jellyfin identity was this sender's at the binding. The receiver takes the
+  /// name of every named message and the Cast device's id as its DeviceId, so it is this sender's from
+  /// its first message on. Nothing on iOS says who started the app: media there at the binding means
   /// another sender spoke first; otherwise it is not known (spec §5.4).
   private(set) var receiverIdentityIsOurs: Bool?
 
@@ -62,6 +62,8 @@ final class CastEngine: RemoteEngine {
   private var imageUrl: String?
   private var playerState = State.unknown
   private var idleReason: String?
+  // A load of ours failed and the TV shows what it held before it: see `afterFailedLoad`.
+  private var failedLoadLeft = false
   private var position = 0.0
   private var itemDuration = 0.0
   private var volume: Double?
@@ -202,10 +204,6 @@ final class CastEngine: RemoteEngine {
   // The play session the end waits after, kept past a status without media: the next item is this
   // engine's when that one was.
   private var finishedPlaySession: String?
-
-  // A failed PlaybackInfo comes as a connection error, then a NoCompatibleStream playbackerror that
-  // belongs to the same failure.
-  private var noCompatibleStreamFollows = false
 
   // The state the getters read, copied after each change.
   private struct Published {
@@ -471,7 +469,6 @@ final class CastEngine: RemoteEngine {
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
     endWait(false)
-    noCompatibleStreamFollows = false
     // The media on the TV now, read at the send: a status of its play session is never this load.
     let settled: (CastLoadResult) -> Void = later.isEmpty ? completion : { [weak self] result in
       if case .settled(.loaded) = result, let self, generation == self.queueGeneration {
@@ -485,6 +482,7 @@ final class CastEngine: RemoteEngine {
     let previous = pendingLoad
     // The new load is pending before the old one settles, so loading never blinks off between them.
     pendingLoad = load
+    failedLoadLeft = false
     if let previous, let outcome = previous.tracker.supersede() { settleLoad(previous, outcome) }
     load.cancelTimer = deliver(CastEngineConstants.loadTimeoutMs) { [weak self] in
       guard let self, self.pendingLoad === load, let outcome = load.tracker.timeOut() else { return }
@@ -517,6 +515,7 @@ final class CastEngine: RemoteEngine {
       guard self.pendingLoad === load else { return }
       load.cancelTimer()
       self.pendingLoad = nil
+      self.failedLoadLeft = true
       self.setLoading(self.isBuffering())
       self.notifyState()
       load.completion(.notSent(error))
@@ -628,6 +627,11 @@ final class CastEngine: RemoteEngine {
     log("load settled \(outcome.wireName)")
     load.cancelTimer()
     if pendingLoad === load { pendingLoad = nil }
+    // Refused or never started: the stop or the end the TV still shows is from before the send (an item it held).
+    switch outcome {
+    case .failed, .timedOut: failedLoadLeft = true
+    case .loaded, .superseded: break
+    }
     setLoading(isBuffering())
     notifyState()
     load.completion(.settled(outcome))
@@ -1016,6 +1020,10 @@ final class CastEngine: RemoteEngine {
     )
   }
 
+  var stopRequested: Bool { (phase == .stopped || phase == .none) && idleReason == Reason.cancelled }
+
+  var afterFailedLoad: Bool { failedLoadLeft }
+
   var reconnecting: Bool { suspended }
 
   // One entry per queued item, so `playingIndex` addresses it: an item without an id stays as "".
@@ -1040,6 +1048,7 @@ final class CastEngine: RemoteEngine {
       if finished, !(playerState == State.idle && idleReason == Reason.finished) { endWait(true) }
       let wasError = playerState == State.idle && idleReason == Reason.error
       if keepsStopped(port.status) { return holdStopped() }
+      if hasMedia { log("media dropped on \(port.status.map { "\($0.playerState) \($0.idleReason)" } ?? "no status")") }
       clearMedia(port.status?.playerState ?? State.idle)
       idleReason = port.status?.idleReason
       // The SDK drops the media from the status the receiver stops on: its error is said all the same.
@@ -1054,7 +1063,7 @@ final class CastEngine: RemoteEngine {
     // The receiver moved to another item (a skip, the queue going on, another sender): a reload of the
     // old one never settles on its statuses, and held the position for thirty seconds.
     if let pending = reload, let itemId = data?.itemId, itemId != pending.itemId {
-      settleReload(pending, .superseded, recompute: false)
+      settleReload(pending, .superseded, recompute: false, publish: false)
     }
     // Until a load settles, its start is the place: a status of what played before is not the queue moving.
     // A new play session after an end is the queue going on, to the next copy of an item queued twice.
@@ -1066,7 +1075,7 @@ final class CastEngine: RemoteEngine {
     var reloadOutcome: ReceiverLoadOutcome?
     if let pending = reload, let outcome = pending.tracker.onMediaStatus(customData: data, playerState: status.playerState) {
       reloadOutcome = outcome
-      settleReload(pending, outcome, recompute: false)
+      settleReload(pending, outcome, recompute: false, publish: false)
     }
     if let playSession = data?.playSessionId {
       var ownLoad = false
@@ -1177,21 +1186,14 @@ final class CastEngine: RemoteEngine {
     }
     guard let error = ReceiverProtocol.loadErrorOf(message) else { return }
     if let load = pendingLoad, let outcome = load.tracker.onMessage(message) {
-      noCompatibleStreamFollows = error == .playbackInfoFailed
       settleLoad(load, outcome)
       return
     }
     if let pending = reload, let outcome = pending.tracker.onMessage(message) {
-      noCompatibleStreamFollows = error == .playbackInfoFailed
       settleReload(pending, outcome, recompute: true)
       return
     }
-    if noCompatibleStreamFollows, error == .playbackFailed {
-      noCompatibleStreamFollows = false
-      // Only a NoCompatibleStream is that failure's: another playbackerror is a failure of its own.
-      if case .parsed(let json) = message, json["message"] as? String == Self.noCompatibleStream { return }
-    }
-    noCompatibleStreamFollows = error == .playbackInfoFailed
+    // The receiver reports each failure once: an error that follows another is a failure of its own.
     delegate?.engine(self, didFailWithError: error.rawValue)
   }
 
@@ -1225,9 +1227,13 @@ final class CastEngine: RemoteEngine {
 
   private func keepsStopped(_ status: CastMediaSnapshot?) -> Bool {
     guard ours?.itemId != nil else { return false }
-    guard let status else { return keptStopped }
+    // A stop while our item buffers, no load on its way, drops the media with no reason, or the status (the bench,
+    // 25/11).
+    let buffering = playerState == State.buffering || playerState == State.loading
+    let held = keptStopped || (hasMedia && buffering && !awaitingReceiver())
+    guard let status else { return held }
     guard status.playerState == State.idle else { return false }
-    return status.idleReason == Reason.cancelled || (keptStopped && status.idleReason == Reason.none)
+    return status.idleReason == Reason.cancelled || (held && status.idleReason == Reason.none)
   }
 
   private func holdStopped() {
@@ -1247,6 +1253,8 @@ final class CastEngine: RemoteEngine {
     let wasFinished = playerState == State.idle && idleReason == Reason.finished
     playerState = state
     idleReason = reason
+    // The TV plays or loads something again: what it shows is no longer what a failed load left.
+    if state != State.idle { failedLoadLeft = false }
     switch state {
     case State.playing:
       intendedPlayState = true
@@ -1325,6 +1333,7 @@ final class CastEngine: RemoteEngine {
       self.settleReload(pending, outcome, recompute: true)
     }
     reload = Reload(tracker: tracker, cancelTimer: cancelTimer, undo: undoAll, itemId: data.itemId, completion: completion)
+    failedLoadLeft = false
     position = target
     setLoading(true)
     publishState()
@@ -1345,7 +1354,10 @@ final class CastEngine: RemoteEngine {
     }
   }
 
-  private func settleReload(_ pending: Reload, _ outcome: ReceiverLoadOutcome, recompute: Bool) {
+  /// Inside a status, `publish` is false: the state goes out once that status is the engine's. Published before, it
+  /// held the old stream's state with no reload on its way, a stop when the receiver ended that stream as cancelled,
+  /// and the remote player closed on a quality change (bench, 09/12).
+  private func settleReload(_ pending: Reload, _ outcome: ReceiverLoadOutcome, recompute: Bool, publish: Bool = true) {
     log("reload settled \(outcome.wireName)")
     pending.cancelTimer()
     reload = nil
@@ -1362,7 +1374,7 @@ final class CastEngine: RemoteEngine {
     case .loaded, .superseded: break
     }
     if recompute { recomputePosition() }
-    notifyState()
+    if publish { notifyState() }
     pending.completion(.settled(outcome))
     afterStreamSettled()
   }

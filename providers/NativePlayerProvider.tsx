@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { AppState, BackHandler, Platform } from "react-native";
+import { Alert, AppState, BackHandler, Platform } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
 import {
   PlaybackSpeedScope,
@@ -81,12 +81,7 @@ import {
   updateNativePlayerSyncPlay,
   updateNativePlayerTrackMenus,
 } from "@/modules/mpv-player";
-import {
-  castClientFor,
-  currentCastSession,
-  remoteTarget,
-  showExpandedControls,
-} from "@/modules/mpv-player/src/cast";
+import { remoteTarget } from "@/modules/mpv-player/src/cast";
 // The TV-safe wrapper, NOT expo-screen-orientation directly: the native
 // module is absent from TV binaries and a top-level import crashes on launch.
 import { OrientationLock } from "@/packages/expo-screen-orientation";
@@ -122,11 +117,10 @@ import {
 } from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
 import {
+  choosePlay,
   chooseRemotePlay,
-  currentPlayChoice,
   isLatestPlayChoice,
 } from "@/utils/cast/playTarget";
-import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
 import {
@@ -167,9 +161,8 @@ import {
   toDirectPlayerQuery,
 } from "@/utils/nativePlayer/playRequest";
 import {
+  handOffToRemote,
   mayHandOff,
-  nextStepAfterSend,
-  resolveCastHandOff,
   stepAfterRefusal,
 } from "@/utils/nativePlayer/resolveCastHandOff";
 import { resolveFailedPresentation } from "@/utils/nativePlayer/resolveFailedPresentation";
@@ -573,8 +566,6 @@ const NativePlayerProviderInner: React.FC<{
       aliveRef.current = false;
     };
   }, []);
-  // Counts the player's hand-offs: only the latest closes or resumes the player.
-  const handOffCountRef = useRef(0);
   const reportQueue = useRef(new NativePlaybackReportQueue()).current;
   // Monotonic id per beginSession call: the config build awaits a PlaybackInfo
   // round trip, so overlapping play requests (double-fired next-episode, WS
@@ -2873,8 +2864,8 @@ const NativePlayerProviderInner: React.FC<{
           void syncRef.current.stopWatching().catch(() => {});
         void teardownSession(session, payload.positionSec);
       }),
-      // The output sheet handed the video off: the receiver gets the item where the player paused, then the player
-      // closes and the receiver's controls open, or it says why and plays on.
+      // The output sheet handed the video off: the player closes and the remote player opens on the TV where it
+      // paused, or it plays on when nothing can go.
       addNativePlayerListener(
         "onCastHandOffRequested",
         ({ positionSec, itemId, wasPlaying = true }) => {
@@ -2901,64 +2892,59 @@ const NativePlayerProviderInner: React.FC<{
               void nativePlayerPlay();
             return;
           }
-          // A later hand-off, to another receiver say, owns the player once it starts.
-          const handOff = ++handOffCountRef.current;
-          void sendToReceiver(
-            { api: currentApi, userId, store, t },
-            resolveCastHandOff(session, positionSec),
+          // A later hand-off or play, a group joined or another account by then: nothing goes to the TV.
+          const choice = choosePlay();
+          // Read as the player starts closing: a play this player is asked for while it closes (another Jellyfin
+          // client's) owns the screen, and the play choice does not count it.
+          const token = playRequestTokenRef.current;
+          // Until the hand-off closes the player itself, a player closed or moved to another item is the user's.
+          let closing = false;
+          void handOffToRemote(
+            {
+              api: currentApi,
+              userId,
+              store,
+              t,
+              inGroup: () => syncRef.current.enabled,
+              closeLocalPlayer: async () => {
+                closing = true;
+                // A dismissal that fails still hands off: native refuses the remote screen over a player still up,
+                // which the failure below then says.
+                await dismissNativePlayer().catch((error) =>
+                  writeErrorLog(
+                    "Cast hand-off: the player did not close",
+                    error,
+                  ),
+                );
+                await waitForClosingNativePlayer();
+              },
+            },
+            session,
+            positionSec,
             target.target,
-            // Another item in the player by then, or a group it now plays for: nothing goes to the receiver.
-            () => sessionRef.current !== session || syncRef.current.enabled,
+            () =>
+              !isLatestPlayChoice(choice) ||
+              token !== playRequestTokenRef.current ||
+              syncRef.current.enabled ||
+              userRef.current?.Id !== userId ||
+              (!closing && sessionRef.current !== session),
           ).then((result) => {
-            const current = sessionRef.current;
-            // The player closed meanwhile: what the receiver plays is the user's.
-            if (!current) return;
-            const step = nextStepAfterSend(result, {
-              latest: handOff === handOffCountRef.current,
-              inSyncPlay: syncRef.current.enabled,
-              wasPlaying,
-              // Another episode, or played here again while the receiver loaded.
-              movedOn: current !== session || session.isPlaying,
-            });
-            switch (step.kind) {
-              case "dismiss": {
-                // Wait for the dismissal animation before presenting the Cast controls (iOS drops a presentation over a dismissing VC).
-                // Read as the player starts closing: a play asked for during the load is a swap of this player,
-                // which closes with it.
-                const token = playRequestTokenRef.current;
-                const choice = currentPlayChoice();
-                void dismissNativePlayer()
-                  .catch(() => {})
-                  .then(() => {
-                    // A play asked for during the animation owns the screen, one the JS player takes included,
-                    // which this token does not count.
-                    if (
-                      token !== playRequestTokenRef.current ||
-                      !isLatestPlayChoice(choice)
-                    )
-                      return;
-                    void showExpandedControls();
-                  });
+            if (result.localKept) {
+              // Stopped with the player up: a failure says why and plays on, as at a refusal. A stale one leaves the
+              // player to what overtook it (a later hand-off, a play from elsewhere), as develop's did.
+              if (result.status !== "failed" || sessionRef.current !== session)
                 return;
-              }
-              case "notice":
-                void nativePlayerShowNotice(step.message);
-                if (step.resume) void nativePlayerPlay();
-                return;
-              case "resume":
-                void nativePlayerPlay();
-                return;
-              case "stopReceiver": {
-                const cast = currentCastSession();
-                if (cast)
-                  void castClientFor(cast)
-                    .stop()
-                    .catch(() => {});
-                return;
-              }
-              case "none":
-                return;
+              void nativePlayerShowNotice(result.message);
+              const step = stepAfterRefusal({
+                ...request,
+                inSyncPlay: syncRef.current.enabled,
+              });
+              if (step.kind === "resume") void nativePlayerPlay();
+              return;
             }
+            // The local player is gone: a remote screen that could not open is said here.
+            if (result.status === "failed")
+              Alert.alert(t("player.client_error"), result.message);
           });
         },
       ),

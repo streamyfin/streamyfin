@@ -34,6 +34,9 @@ import {
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
+// From where it is defined, not from the Cast module's types: importing those counts this file as Cast code,
+// and every settings change would run the Cast end-to-end job (workflows.test.ts). Type-only, nothing is bundled.
+import type { CastReceiverChannel } from "@/plugins/withCast";
 import { apiAtom } from "@/utils/atoms/api";
 import { AUTO_BITRATE, PLAYBACK_BITRATES } from "@/utils/bitrate";
 import {
@@ -472,6 +475,8 @@ export type Settings = {
   defaultBitrate?: Bitrate;
   /** The quality a receiver plays at; the item page's and the default one stay this device's. */
   remotePlaybackQuality: RemotePlaybackQuality;
+  /** The Cast receiver the app launches; null is no choice, and the build's default applies. */
+  castReceiverChannel: CastReceiverChannel | null;
   /** Auto: the share of the measured speed a stream may take. */
   autoBitrateRatio: number;
   /** Auto: how long a measure is used before the next, in minutes. */
@@ -700,6 +705,8 @@ export const defaultValues: Settings = {
   showDownloadLiveActivity: true,
   defaultBitrate: AUTO_BITRATE,
   remotePlaybackQuality: NO_REMOTE_QUALITY,
+  // No choice: the build decides, and a build that moves its default carries the user along.
+  castReceiverChannel: null,
   autoBitrateRatio: DETECTED_BITRATE_RATIO,
   autoBitrateTtlMinutes: BITRATE_DETECTION_TTL_MS / 60_000,
   autoBitrateInNetworkMin: IN_NETWORK_MIN_BITRATE,

@@ -34,9 +34,18 @@ server log, the session the server records, the receiver on the TV.
   (`e2e/suites/cast/README.md`). For local browsing flows, seed the optional throwaway catalog
   with `bun run e2e:seed` after the SyncPlay server setup (see `suites/syncplay/README.md`), pass
   `--syncplay` to the bench to hand the flow its sign-in, and remove it with `bun run e2e:down`.
+  On iOS under Xcode 27.2, Maestro 2.8.0's driver takes over 30 minutes to come up: the runner
+  plays six internal tests before the one that serves Maestro, and each waits 300 s for the
+  crash reporter, past the startup timeout. Start the runner yourself, from the driver packed in
+  `~/.maestro/lib/maestro-ios-driver.jar` under `driver-iPhoneSimulator/` (the two apps are
+  zipped there) with `SwipeRouteHandlerV2ClassificationTests` added to the `SkipTestIdentifiers`
+  of its `.xctestrun`:
+  `TEST_RUNNER_PORT=22087 xcodebuild test-without-building -xctestrun <file> -destination id=<udid>`.
+  Then run Maestro itself, as the bench runner does not pass the port:
+  `USE_XCODE_TEST_RUNNER=1 maestro --device <udid> test --driver-host-port 22087 <flow>`.
 - **Tier 2, real devices.** Driven from a developer machine against the test server:
   Chromecast, Google TV, Apple TV, phones and tablets. The Python sender talks to the
-  Jellyfin receiver directly, so the receiver and the server can be tested without the
+  Streamyfin receiver directly, so the receiver and the server can be tested without the
   app, and the sessions observer reads what the server recorded.
 
 ## Maestro flows
@@ -54,9 +63,14 @@ Do not rename or remove a `testID` used by a flow without updating that flow in 
 Tier 1 has no Chromecast, so a build can ask for two fake receivers in place of the Cast SDK's:
 "Bench TV" and "Bench Speaker". They list on discovery, connect 600 ms after a request and end
 300 ms after a disconnection (`RemoteTargetConstants`), and a switch ends one session before
-the next starts. Only the target the module publishes (`getRemoteTarget`, `connectToDevice`,
-`onRemoteTargetChanged`) and the output sheet, which reads it, go through them: no media
-plays, so the sheet's end action reads Disconnect.
+the next starts. The target the module publishes (`getRemoteTarget`, `connectToDevice`,
+`onRemoteTargetChanged`) and the output sheet, which reads it, go through them, and a connected
+one drives a fake TV (`FakeRemoteEngine`) in place of the Cast engine. The Cast SDK has no
+session for a fake receiver and sees no media: the sheet's end action reads Disconnect and
+offers no Remote, and Play does not reach the fake TV, since the remote player's play waits
+for the Cast session of the TV and says "The connection failed" without one. The remote player
+on the fake TV is proven by the unit tests (`openRemotePlayer.test.ts`, `FakeRemoteEngineTest`
+and its Swift twin), not by a flow (`.claude/learned-facts/fake-cast-receivers-have-no-sdk-media.md`).
 
 - **Android**: `./gradlew … -PstreamyfinFakeCastDevices=true`, or the variable as a prefix of
   one command, for example
@@ -118,8 +132,9 @@ Each bench client signs in with its own device id and signs out when it is done,
 never log each other out and leave no device behind on the server. The one exception is the
 token the sender hands a receiver: the receiver keeps using it for its progress reports and
 its stream, so it is kept in `e2e/bench/receiver-tokens.local.json` (ignored by git and Biome)
-per server, profile and target, reused by the next command to that receiver, and revoked by
-`stop` or by a later run that finds the receiver idle. Idle means the receiver answered so: a
+per server, profile and target with the receiver app it was handed to, reused by the next
+command to that receiver, and revoked by `stop`, by a later run that finds the receiver idle,
+or once that app no longer runs on the device. Idle means the receiver answered so: a
 status request left unanswered keeps the token, and a `stop` the receiver does not obey within
 10 s exits with 1. A token whose sign-out fails waits in the same file, as an orphan, for the
 next run to retry it. One run at a time drives a receiver: a second one, the matrix
@@ -129,7 +144,10 @@ later command states it again, since the receiver applies the cap of each messag
 after it. A later command given `--max-bitrate` changes it for the rest of the session. A
 session whose cap is unknown, one the bench did not start or one kept with no cap on record,
 needs `--max-bitrate` on every command but `stop` and `status`. Only `play-now` starts the
-receiver; the other actions leave whatever the TV shows alone.
+receiver; the other actions leave whatever the TV shows alone. Both tools drive the Streamyfin
+stable receiver (`RECEIVER_APP_ID` in `bench/sender.py`) unless `--app-id` names another Cast
+receiver app, eight hexadecimal digits given before the sender's action: a receiver build under
+test, on a device registered for it.
 
 ## Where results go
 

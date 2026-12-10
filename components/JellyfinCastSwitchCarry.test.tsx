@@ -23,6 +23,10 @@ import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { JellyfinCastSwitchCarry } from "./JellyfinCastSwitchCarry";
 
 let mockCast: CastDoubleState = createCastDoubleState();
+// The real provider loads the native player module, which the test runtime has none of.
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ enabled: false }),
+}));
 jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
@@ -35,10 +39,11 @@ jest.mock("@/providers/JellyfinProvider", () => ({
     .requireActual("jotai")
     .atom({ Id: "user-1", ServerId: "server-1" }),
 }));
-// What reaches the receiver is the send's own spec; here, what is sent and to which TV.
+// What reaches the receiver, and the remote player it opens, are the remote play's own spec; here, what is sent and to
+// which TV.
 const mockSend = jest.fn(async (..._args: unknown[]) => ({ status: "loaded" }));
-jest.mock("@/utils/cast/sendToReceiver", () => ({
-  sendToReceiver: (...args: unknown[]) => mockSend(...args),
+jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
+  playOnRemote: (...args: unknown[]) => mockSend(...args),
 }));
 
 const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;

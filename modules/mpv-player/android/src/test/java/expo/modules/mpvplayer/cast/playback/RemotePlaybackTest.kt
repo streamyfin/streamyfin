@@ -160,6 +160,32 @@ class RemotePlaybackTest {
         assertEquals(heard, screen.positions.size)
     }
 
+    // A failure of the TV once the screen closed still reaches JS, which says it: nothing else would.
+    @Test
+    fun anErrorWithNoScreenGoesToTheErrorListeners() {
+        connected()
+        val heard = mutableListOf<String>()
+        val remove = playback.addErrorListener { heard += it }
+        playback.onError("The receiver stopped on a playback error")
+        remove()
+        playback.onError("Another one")
+        assertEquals(listOf("The receiver stopped on a playback error"), heard)
+    }
+
+    // The screen attached says it itself: JS hearing it too would say it twice.
+    @Test
+    fun anErrorWithAScreenGoesToTheScreenAlone() {
+        connected()
+        val heard = mutableListOf<String>()
+        playback.addErrorListener { heard += it }
+        playback.attachScreen(screen)
+        playback.onError("Could not play there")
+        playback.detachScreen(screen)
+        playback.onError("The receiver stopped on a playback error")
+        assertEquals(listOf("Could not play there"), screen.errors)
+        assertEquals(listOf("The receiver stopped on a playback error"), heard)
+    }
+
     @Test
     fun anAttachedScreenIsBroughtUpToDateAtOnce() {
         connected()

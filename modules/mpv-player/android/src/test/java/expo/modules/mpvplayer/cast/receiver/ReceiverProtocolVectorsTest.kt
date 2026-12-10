@@ -44,6 +44,8 @@ class ReceiverProtocolVectorsTest {
         accessToken = raw.getString("accessToken"),
         userId = raw.getString("userId"),
         receiverName = raw.optString("receiverName").ifEmpty { null },
+        // Given as the vector has it, an empty one included: the builder is what leaves it out.
+        receiverId = raw.optStringOrNull("receiverId"),
         maxBitrate = if (raw.has("maxBitrate")) raw.getLong("maxBitrate") else null,
     )
 

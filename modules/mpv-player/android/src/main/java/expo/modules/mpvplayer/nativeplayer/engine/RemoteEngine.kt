@@ -15,6 +15,20 @@ enum class RemotePhase { NONE, LOADING, PLAYING, PAUSED, BETWEEN, STOPPED, ENDED
 interface RemoteEngine : ChromeEngine {
     val phase: RemotePhase
 
+    /**
+     * Idle on a Stop, from the TV's remote or a sender, not on an error: [phase] is [RemotePhase.STOPPED], or
+     * [RemotePhase.NONE] once nothing is left (iOS drops a foreign item's media).
+     */
+    val stopRequested: Boolean
+
+    /**
+     * What the TV shows is from before a load of ours that failed (refused, or never started): its stop or its end is
+     * not that load's. Until the next load or the TV playing. An engine with no receiver of its own (the fake TV)
+     * never shows what one left.
+     */
+    val afterFailedLoad: Boolean
+        get() = false
+
     /** True from a suspension of the session to its resume: what the engine holds may be stale. */
     val reconnecting: Boolean
 

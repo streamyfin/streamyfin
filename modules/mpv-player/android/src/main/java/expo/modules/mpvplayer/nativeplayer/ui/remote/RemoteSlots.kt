@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,9 +49,12 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -103,29 +107,41 @@ internal fun RemoteHeader(viewModel: PlayerViewModel, model: RemoteScreenModel, 
 
 /**
  * The artwork, whole, in the box RemoteMetrics gives (a square, or couched the image's own shape), asked for with the
- * user's proxy headers.
+ * user's proxy headers; the image at [image], its own size in the box, with its own corners.
  */
 @Composable
-internal fun RemoteArtwork(viewModel: PlayerViewModel, size: DpSize, imageHeaders: Map<String, String>?, modifier: Modifier = Modifier) {
-    RemoteImage(
-        url = viewModel.metadata?.artworkUri,
-        headers = remoteImageHeaders(viewModel.metadata?.artworkHeaders, imageHeaders),
-        contentScale = ContentScale.Fit,
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(8.dp)),
-    )
+internal fun RemoteArtwork(viewModel: PlayerViewModel, size: DpSize, image: DpSize, imageHeaders: Map<String, String>?, modifier: Modifier = Modifier) {
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        RemoteImage(
+            url = viewModel.metadata?.artworkUri,
+            headers = remoteImageHeaders(viewModel.metadata?.artworkHeaders, imageHeaders),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(image).clip(RoundedCornerShape(8.dp)),
+        )
+    }
 }
 
 private val TitleSize = 22.sp
 
 /**
  * Title and subtitle, left-aligned, two lines each at most; [capsAtTop] lifts them by the air above the title's
- * capitals, so the capitals start where the slot does.
+ * capitals, so the capitals start where the slot does. [onExtraHeight] hears what they take past their first lines,
+ * in dp: the upright poster gives it up (RemoteMetrics.artworkBox).
  */
 @Composable
-internal fun RemoteTitles(viewModel: PlayerViewModel, capsAtTop: Boolean, modifier: Modifier = Modifier) {
+internal fun RemoteTitles(
+    viewModel: PlayerViewModel,
+    capsAtTop: Boolean,
+    modifier: Modifier = Modifier,
+    onExtraHeight: (Double) -> Unit = {},
+) {
     val metadata = viewModel.metadata
+    val density = LocalDensity.current
+    // Set as each text is laid out, read here so a change recomposes and is reported after it.
+    var titleExtra by remember(metadata?.title) { mutableStateOf(0f) }
+    var subtitleExtra by remember(metadata?.subtitle) { mutableStateOf(0f) }
+    val extraDp = with(density) { (titleExtra + subtitleExtra).toDp().value.toDouble() }
+    SideEffect { onExtraHeight(extraDp) }
     Column(if (capsAtTop) modifier.capsAtTop(TitleSize) else modifier) {
         Text(
             text = metadata?.title.orEmpty(),
@@ -134,6 +150,7 @@ internal fun RemoteTitles(viewModel: PlayerViewModel, capsAtTop: Boolean, modifi
             fontWeight = FontWeight.Bold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { titleExtra = it.pastFirstLine() },
         )
         metadata?.subtitle?.let { subtitle ->
             Text(
@@ -142,10 +159,14 @@ internal fun RemoteTitles(viewModel: PlayerViewModel, capsAtTop: Boolean, modifi
                 fontSize = 15.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { subtitleExtra = it.pastFirstLine() },
             )
         }
     }
 }
+
+/** The height a text takes past its first line, in px. */
+private fun TextLayoutResult.pastFirstLine(): Float = if (lineCount > 1) size.height - getLineBottom(0) else 0f
 
 /** Places the content higher by what its first line has above its capitals: the first baseline less the cap height. */
 private fun Modifier.capsAtTop(fontSize: TextUnit): Modifier = layout { measurable, constraints ->
@@ -170,6 +191,7 @@ internal fun RemoteBar(viewModel: PlayerViewModel, enabled: Boolean, inkToEdges:
             viewModel = viewModel,
             enabled = enabled,
             horizontalPadding = if (inkToEdges) 0.dp else PlayerBottomBarHorizontalPadding,
+            bubbleHeight = PlayerConstants.REMOTE_TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
         )
     }
 }
@@ -177,40 +199,76 @@ internal fun RemoteBar(viewModel: PlayerViewModel, enabled: Boolean, inkToEdges:
 /**
  * Skip the segment the TV is in, as a band across the bottom of the artwork: the artwork's whole width, so a long
  * label in any language stays on one line (cut with an ellipsis past it; TalkBack reads it whole). Hidden in auto
- * mode, where the TV skips by itself. It fades in and out without moving anything, the artwork being there in every
- * layout. The last segment shown is kept for the fade out.
+ * mode, where the TV skips by itself, and while [allowed] is false. It fades in and out without moving the screen, the
+ * artwork being there in every layout; a failure said above it moves with it. The last segment shown is kept for the
+ * fade out.
  */
 @Composable
-internal fun RemoteSkipBanner(viewModel: PlayerViewModel, enabled: Boolean, modifier: Modifier = Modifier) {
-    val active = viewModel.activeSegment?.takeIf { it.skipMode != "auto" }
+internal fun RemoteSkipBanner(viewModel: PlayerViewModel, enabled: Boolean, allowed: Boolean, modifier: Modifier = Modifier) {
+    val active = viewModel.activeSegment?.takeIf { allowed && it.skipMode != "auto" }
     var shown by remember { mutableStateOf(active) }
     if (active != null && active != shown) shown = active
     AnimatedVisibility(visible = active != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier.fillMaxWidth()) {
         val segment = shown ?: return@AnimatedVisibility
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+        ArtworkBand(viewModel.skipLabel(segment.type), enabled, Icons.Default.FastForward) { viewModel.skipActiveSegment() }
+    }
+}
+
+/**
+ * A failure said on the artwork, its message over Play here when it offers it: the message stays with its button in
+ * every layout. Play here never rests with the bar: a failed send often leaves the TV stopped, the bar resting. The
+ * button is laid out first and the message takes what height is left, cut with an ellipsis on a small artwork.
+ */
+@Composable
+internal fun RemoteFailureCard(message: String, playHere: String?, onPlayHere: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Text(
+            text = message,
+            color = Color.White,
+            fontSize = 14.sp,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
-                .heightIn(min = PlayerConstants.REMOTE_SKIP_BANNER_HEIGHT_DP.dp)
-                // Before the band, so the band dims with its label.
-                .inert(!enabled)
                 .background(RemoteSkipBannerBackground)
-                // TalkBack reaches the button through enabled, not through inert.
-                .clickable(enabled = enabled, role = Role.Button) { viewModel.skipActiveSegment() }
-                .padding(horizontal = 12.dp),
-        ) {
-            Text(
-                text = viewModel.skipLabel(segment.type),
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        if (playHere != null) {
+            ArtworkBand(playHere, enabled = true, icon = null, maxLines = PlayerConstants.REMOTE_PLAY_HERE_MAX_LINES, onClick = onPlayHere)
+        }
+    }
+}
+
+/** A band across the artwork's width, the skip's and Play here's: [maxLines] lines, cut with an ellipsis past them. */
+@Composable
+private fun ArtworkBand(label: String, enabled: Boolean, icon: ImageVector?, maxLines: Int = 1, onClick: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = PlayerConstants.REMOTE_SKIP_BANNER_HEIGHT_DP.dp)
+            // Before the band, so the band dims with its label.
+            .inert(!enabled)
+            .background(RemoteSkipBannerBackground)
+            // TalkBack reaches the button through enabled, not through inert.
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            // Wrapped, the lines keep the message's air above and below.
+            .padding(horizontal = 12.dp, vertical = if (maxLines > 1) 8.dp else 0.dp),
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (icon != null) {
             Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.FastForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
         }
     }
 }

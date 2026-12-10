@@ -38,6 +38,9 @@ final class FakeRemoteEngine: RemoteEngine {
 	private var volume = 0.5
 	private var suspended = false
 	private var stoppedFromReceiver = false
+	// The TV took the load on its way and names its item, not played yet (simulateBuffering).
+	private var loadingRequest: ReceiverPlayRequest?
+	private var buffering = false
 	// Another sender's media, its title and image: it holds the TV until this engine loads again.
 	private var foreignMedia: (title: String?, imageUrl: String?)?
 	private var heardState: [AnyHashable?]?
@@ -59,8 +62,11 @@ final class FakeRemoteEngine: RemoteEngine {
 		guard loaded else { return cancelLoad != nil ? .loading : .none }
 		guard current != nil else { return .ended }
 		if stoppedFromReceiver { return .stopped }
+		if buffering { return .loading }
 		return paused ? .paused : .playing
 	}
+	// The fake TV stops from its remote only.
+	var stopRequested: Bool { phase == .stopped }
 	var reconnecting: Bool { suspended }
 	var queueItemIds: [String] { items.map(\.id) }
 	var playingIndex: Int { loaded && current != nil && foreignMedia == nil ? index : -1 }
@@ -114,13 +120,16 @@ final class FakeRemoteEngine: RemoteEngine {
 		stopTicking()
 		loaded = false
 		stoppedFromReceiver = false
+		buffering = false
 		foreignMedia = nil
 		pendingCompletion = completion
+		loadingRequest = request
 		delegate?.engine(self, didChangeLoading: true)
 		cancelLoad = deliver(PlayerConstants.fakeRemoteLoadMs) { [weak self] in
 			guard let self else { return }
 			self.cancelLoad = nil
 			self.pendingCompletion = nil
+			self.loadingRequest = nil
 			self.items = request.items.map { FakeRemoteItem(id: $0.id ?? "", durationSec: PlayerConstants.fakeRemoteItemSec) }
 			self.delegate?.engine(self, didChangeLoading: false)
 			guard request.items.first?.id != PlayerConstants.fakeRemoteFailId else {
@@ -208,10 +217,27 @@ final class FakeRemoteEngine: RemoteEngine {
 		notifyState()
 	}
 
+	/// The receiver took the load on its way and buffers its item: the TV names it, and it has not played yet.
+	func simulateBuffering() {
+		guard let request = loadingRequest else { return }
+		let completion = pendingCompletion
+		cancelLoad?()
+		cancelLoad = nil
+		pendingCompletion = nil
+		loadingRequest = nil
+		items = request.items.map { FakeRemoteItem(id: $0.id ?? "", durationSec: PlayerConstants.fakeRemoteItemSec) }
+		index = request.startIndex ?? 0
+		loaded = true
+		buffering = true
+		notifyState()
+		completion?(.settled(.loaded))
+	}
+
 	/// Stopped from the TV's remote before the end: the item stays where it was, the session holds.
 	func simulateStoppedFromReceiver() {
 		guard loaded, !stopped, current != nil else { return }
 		stoppedFromReceiver = true
+		buffering = false
 		setPaused(true)
 		notifyState()
 	}

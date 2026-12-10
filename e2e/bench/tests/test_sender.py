@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import fnmatch
 import json
@@ -58,6 +59,7 @@ class SharedVectorTests(unittest.TestCase):
                     case.get("options", case["expected"]["options"]),
                     receiver_name=session.get("receiverName"),
                     max_bitrate=session.get("maxBitrate"),
+                    receiver_id=session.get("receiverId"),
                 )
                 self.assertEqual(built, case["expected"])
                 self.assertEqual(list(built), list(case["expected"]))
@@ -324,6 +326,19 @@ class BusCollectorTests(unittest.TestCase):
         collector.collect(status_message("playbackstop", 14))
         self.assertEqual(summarize_bus(collector.bus, identified_at, final_status("PLAYING"))["counts"], {"playbackprogress": 2, "playbackstop": 1})
 
+    def test_the_playbackstart_answering_identify_is_not_a_start(self):
+        # The Streamyfin receiver answers Identify with a playbackstart carrying its state, where the
+        # Jellyfin one sends a playbackstop: either is the answer, and neither counts.
+        collector = BusCollector()
+        collector.collect(status_message("playbackstart", 0))
+        collector.collect(status_message("playbackprogress", 10))
+        identified_at = len(collector.bus)
+        collector.collect(status_message("playbackstart", 12))
+        collector.collect(status_message("playbackprogress", 13))
+        summary = summarize_bus(collector.bus, identified_at, final_status("PLAYING"))
+        self.assertEqual(summary["counts"], {"playbackstart": 1, "playbackprogress": 2})
+        self.assertTrue(summary["identifyAnswered"])
+
     def test_a_playbackstop_of_media_no_longer_playing_is_a_stop(self):
         # Playing when read, the media ended as the Identify left: the receiver's playbackstop is a
         # real stop, and the Identify reached an idle receiver, which does not answer. Nor does the
@@ -354,6 +369,14 @@ class BusCollectorTests(unittest.TestCase):
         self.assertFalse(summary["identifyAnswered"])
 
 
+class AppIdTests(unittest.TestCase):
+    def test_an_app_id_is_eight_hex_digits_in_upper_case(self):
+        self.assertEqual(sender.parse_app_id("c0ffee42"), "C0FFEE42")
+        for bad in ("", "C0FFEE4", "C0FFEE420", "G0FFEE42", "C0FF EE42"):
+            with self.subTest(bad=bad), self.assertRaises(argparse.ArgumentTypeError):
+                sender.parse_app_id(bad)
+
+
 class LaunchTests(unittest.TestCase):
     def test_fresh_launch_restarts_a_running_receiver(self):
         # The receiver keeps the device name of the first message it got: a measure on a receiver
@@ -371,6 +394,21 @@ class LaunchTests(unittest.TestCase):
         sender.launch(other, fresh=True)
         self.assertEqual(other.events, ["start"])
         self.assertEqual(other.app_id, RECEIVER_APP_ID)
+
+    def test_launch_starts_the_app_it_is_given(self):
+        cast = FakeReceiver(app_id=RECEIVER_APP_ID)
+        sender.launch(cast, OTHER_APP_ID, fresh=True)
+        # The app asked for is not the one running: there is nothing of its own to quit first.
+        self.assertEqual(cast.events, ["start"])
+        self.assertEqual(cast.app_id, OTHER_APP_ID)
+
+    def test_a_launch_the_device_refuses_says_which_app(self):
+        cast = FakeReceiver(app_id=None)
+        cast.start_app = mock.Mock(side_effect=RuntimeError("Failed to execute start app"))
+        with self.assertRaises(sender.LaunchRefused) as refused:
+            sender.launch(cast, OTHER_APP_ID)
+        self.assertEqual(refused.exception.app_id, OTHER_APP_ID)
+        self.assertIn("Failed to execute start app", refused.exception.reason)
 
 
 class ReceiverTokensTests(unittest.TestCase):
@@ -514,6 +552,17 @@ class ReceiverTokensTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertEqual(path.parent, sender.TOKENS_PATH.parent)
                 self.assertTrue(fnmatch.fnmatch(path.name, "*.local.*"), path.name)
+
+    def test_a_record_without_an_app_belongs_to_the_official_receiver(self):
+        from bench.jellyfin import AuthSession
+
+        with tempfile.TemporaryDirectory() as root:
+            tokens = sender.ReceiverTokens(Path(root) / "tokens.json")
+            tokens.path.write_text(json.dumps({"held": {"beta13": {"test": {"Living room": {"token": "t", "userId": "u"}}}}}))
+            self.assertEqual(tokens.held_app("beta13", "test", "Living room"), RECEIVER_APP_ID)
+            self.assertIsNone(tokens.held_app("beta13", "test", "Den"))
+            tokens.put("beta13", "test", "Den", AuthSession(token="t2", user_id="u"), app_id=OTHER_APP_ID)
+            self.assertEqual(tokens.held_app("beta13", "test", "Den"), OTHER_APP_ID)
 
 
 def sender_main(*args: str) -> int:
@@ -786,7 +835,7 @@ class SenderMainTests(unittest.TestCase):
             [(m["command"], m["maxBitrate"]) for m in receiver.received],
             [("PlayNow", 3000000), ("Seek", 1500000), ("Pause", 1500000), ("PlayNow", 120000000), ("Unpause", 120000000)],
         )
-        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"], {"token": "tok1", "userId": "user-1", "maxBitrate": 1500000})
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"], {"token": "tok1", "userId": "user-1", "appId": RECEIVER_APP_ID, "maxBitrate": 1500000})
 
     def test_a_container_is_refused_before_anything_is_sent(self):
         server = FakeServer(items={"P01": {"Id": "playlist-1", "Name": "Road trip", "Type": "Playlist", "IsFolder": True}})
@@ -1041,6 +1090,46 @@ class SenderMainTests(unittest.TestCase):
         self.assertEqual(times["connected"], "2026-10-30T12:00:00+00:00")
         self.assertLess(times["connected"], times["playing"])
         self.assertLess(times["playing"], times["final"])
+
+
+    def test_app_id_drives_another_receiver_app(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(app_id=RECEIVER_APP_ID)
+        with bench_run(server, receiver) as run:
+            self.assertEqual(sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01", "--watch", "0"), 0)
+            report = run.report_text()
+        self.assertEqual(receiver.app_id, OTHER_APP_ID)
+        self.assertIn(OTHER_APP_ID, report)
+
+    def test_a_command_to_one_app_leaves_the_token_of_the_app_that_plays(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            self.assertEqual(sender_main("--app-id", OTHER_APP_ID, "status"), 0)
+        # The default receiver still plays with it.
+        self.assertEqual(server.live, ["tok1"])
+        self.assertEqual(receiver.app_id, RECEIVER_APP_ID)
+
+    def test_launching_another_app_revokes_the_token_of_the_one_it_closes(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver) as run:
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01", "--watch", "0")
+            stored = json.loads((run.root / "receiver-tokens.local.json").read_text())
+        self.assertNotIn("tok1", server.live)
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["appId"], OTHER_APP_ID)
+
+    def test_a_refused_launch_ends_the_run_with_a_note(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(app_id=None)
+        receiver.start_app = mock.Mock(side_effect=RuntimeError("Failed to execute start app"))
+        with bench_run(server, receiver) as run:
+            self.assertEqual(sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01"), 1)
+            report = run.report_text()
+        self.assertIn("launch refused", report)
+        self.assertEqual(server.live, [])
 
 
 if __name__ == "__main__":

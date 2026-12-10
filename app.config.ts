@@ -3,6 +3,7 @@
 import "tsx/cjs";
 import { execFileSync } from "node:child_process";
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import type { WithCastOptions } from "./plugins/withCast";
 
 // Build metadata, injected into `extra.build` and read at runtime via
 // expo-constants (see utils/version.ts). Sources in priority order:
@@ -46,19 +47,26 @@ const buildMeta = {
   builtAt: new Date().toISOString(),
 };
 
+// Streamyfin's two Cast receivers, stable and beta. The app names them here
+// and nowhere else (a test holds the bench's default to the stable one): the
+// plugin writes them at prebuild and the native module picks one at launch.
+// A build follows defaultChannel until the user picks a channel in the
+// settings. Unlike the default Google receiver, ours authenticates
+// against the server and reports playback, so a cast shows up in the
+// dashboard and in the user's watch history.
+const CAST_RECEIVER: WithCastOptions = {
+  stableAppId: "49156D1F",
+  betaAppId: "9CB405C7",
+  defaultChannel: "beta",
+};
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   if (process.env.EXPO_TV !== "1") {
     config.plugins?.push("expo-background-task");
 
-    // F007D354 is Jellyfin's own Cast receiver: unlike the default Google
-    // receiver it authenticates against the server and reports playback, so a
-    // cast shows up in the dashboard and in the user's watch history. The
-    // native module configures the Cast SDK itself; the plugin only writes
-    // what the module reads at launch.
-    config.plugins?.push([
-      "./plugins/withCast.ts",
-      { receiverAppId: "F007D354" },
-    ]);
+    // The native module configures the Cast SDK itself; the plugin only
+    // writes what the module reads at launch.
+    config.plugins?.push(["./plugins/withCast.ts", CAST_RECEIVER]);
 
     config.plugins?.push([
       "expo-camera",

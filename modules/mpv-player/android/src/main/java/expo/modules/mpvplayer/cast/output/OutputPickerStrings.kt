@@ -46,11 +46,10 @@ class OutputPickerStrings(private val strings: Map<String, String> = emptyMap())
                 "stopPlayback" to "Stop playback",
                 "disconnect" to "Disconnect",
                 "deviceGone" to "This device is no longer on the network",
-                "receiverUnavailable" to "The Jellyfin receiver could not start on this device",
+                "receiverUnavailable" to "The Streamyfin receiver could not start on this device",
                 "network" to "The connection to this device was lost",
                 "failed" to "The connection failed",
                 "airPlay" to "AirPlay…",
-                "airPlayCaption" to "System picker",
             )
     }
 }

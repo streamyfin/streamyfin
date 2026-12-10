@@ -181,7 +181,11 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       ...now,
       play: { ...now.play, item: found.item },
     });
-    const receiverName = receiverNameFor({ friendlyName: remote.name });
+    // Named as the load named the TV, with the end of its id when its name cleans to nothing.
+    const receiverName = receiverNameFor({
+      friendlyName: remote.name,
+      deviceId: remote.id,
+    });
     try {
       // No cap named: the TV keeps the quality it plays at.
       const reloaded = await reloadOnReceiver(
@@ -190,6 +194,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
           accessToken: current.accessToken,
           userId,
           ...(receiverName ? { receiverName } : {}),
+          ...(remote.id ? { receiverId: remote.id } : {}),
         },
         { subtitleStreamIndex: found.index },
       );
