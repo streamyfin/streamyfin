@@ -83,6 +83,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var onMetadataSync: (() -> Unit)? = null
     /** Each position report, for the media session to catch a seek or stall. */
     var onPositionSync: (() -> Unit)? = null
+    /** Keep the picture in picture parameters in sync with the displayed picture. */
+    var onVideoGeometrySync: (() -> Unit)? = null
     var isTvChrome: Boolean = false
 
     /**
@@ -442,6 +444,12 @@ class PlayerViewModel : PlayerEngine.Delegate {
     private var subtitleMarginY: Int? = null
     private var subtitleVideoWidth = 0
     private var subtitleVideoHeight = 0
+    /** The size the decoder reported for the stream that plays, 0 until it does. */
+    private var decoderVideoWidth = 0
+    private var decoderVideoHeight = 0
+    /** The video's size: the media source's until the decoder reports it, 0 when neither knows. */
+    val videoWidth: Int get() = subtitleVideoWidth
+    val videoHeight: Int get() = subtitleVideoHeight
     private var subtitleSurfaceWidth = 0
     private var subtitleSurfaceHeight = 0
     private var countdownCanceled = false
@@ -500,6 +508,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
         currentItemId = newItemId
         metadata = config.metadata
+        val previousUrl = sourceUrl
         sourceUrl = config.stream.url
         chapters = config.chapters.sortedBy { it.startSec }
         segments = config.segments
@@ -518,8 +527,22 @@ class PlayerViewModel : PlayerEngine.Delegate {
         subtitleScaleLocked = config.subtitleStyle?.scaleLocked ?: false
         subtitlesAtTop = config.subtitleStyle?.alignY == "top"
         subtitleMarginY = config.subtitleStyle?.marginY
-        subtitleVideoWidth = config.stream.videoWidth ?: 0
-        subtitleVideoHeight = config.stream.videoHeight ?: 0
+        // The engine skips a load of the stream it plays (an audio or subtitle change), so the
+        // decoder reports no size again: keep the one it gave for that stream. It wins over the
+        // media source's, the stored size, which an anamorphic video does not show.
+        val sameStream = previousUrl == config.stream.url
+        if (!sameStream) {
+            decoderVideoWidth = 0
+            decoderVideoHeight = 0
+        }
+        if (decoderVideoWidth > 0 && decoderVideoHeight > 0) {
+            subtitleVideoWidth = decoderVideoWidth
+            subtitleVideoHeight = decoderVideoHeight
+        } else {
+            subtitleVideoWidth = config.stream.videoWidth ?: if (sameStream) subtitleVideoWidth else 0
+            subtitleVideoHeight = config.stream.videoHeight ?: if (sameStream) subtitleVideoHeight else 0
+        }
+        onVideoGeometrySync?.invoke()
 
         val startPos = config.stream.startPositionSec ?: 0.0
         authoritativePosition = startPos
@@ -996,6 +1019,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         haptic()
         isZoomedToFill = !isZoomedToFill
         applyZoomState()
+        onVideoGeometrySync?.invoke()
         scheduleAutoHide()
     }
 
@@ -1578,9 +1602,12 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     override fun onVideoDimensionsChanged(width: Int, height: Int) {
         Log.i(TAG, "Video dimensions changed: ${width}x${height}")
+        decoderVideoWidth = width
+        decoderVideoHeight = height
         subtitleVideoWidth = width
         subtitleVideoHeight = height
         applySubtitleGeometry()
+        onVideoGeometrySync?.invoke()
     }
 
     override fun onChaptersChanged(chapters: List<Map<String, Any>>) {
