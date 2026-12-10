@@ -86,11 +86,15 @@ enum RemoteMetrics {
 		let shape = aspectRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
 		guard layout == .landscape else {
 			let side = artworkHeight(layout: layout, width: width, height: height, fontScale: fontScale)
-			guard layout == .portrait, let shape else { return RemoteBox(width: side, height: side) }
+			guard layout == .portrait else { return RemoteBox(width: side, height: side) }
 			// A poster stood in its square, narrower than the column: it grows taller instead, into the height the
-			// rest of the screen and the titles' extra lines leave, never narrower than the square nor shorter.
+			// rest of the screen and the titles' extra lines leave, never narrower than the square.
 			let room = height - chromeHeight(layout: layout, fontScale: fontScale) - titlesExtra
-			return RemoteBox(width: side, height: max(side, min(room, side / shape)))
+			// The square already as tall as that height (a short phone), the extra lines come out of it, whatever the
+			// image's shape, down to the artwork's minimum: kept whole, they pushed the bottom row off the screen.
+			let floor = max(min(side, room), PlayerConstants.remoteArtworkMin)
+			guard let shape else { return RemoteBox(width: side, height: floor) }
+			return RemoteBox(width: side, height: max(floor, min(room, side / shape)))
 		}
 		let ratio = shape ?? 1
 		let maxWidth = besideWidth(layout: layout, width: width) ?? 0
@@ -164,6 +168,17 @@ struct RemoteArrangement: Equatable {
 		guard index > 0 else { return 0 }
 		return column[index] == .transport || column[index - 1] == .transport
 			? PlayerConstants.remoteTransportSlotGap : PlayerConstants.remoteSlotGap
+	}
+
+	/// The gaps above the column's slots when the slots, `slots` tall in all, and the fixed gaps outgrow `viewport`:
+	/// the gaps give way, all by the same share, so the column scrolls only once they are gone, and no slot shrinks.
+	/// With room, or before the slots are measured (0), the design's gaps. Twin: fittingGaps in RemoteLayout.kt.
+	func fittingGaps(viewport: Double, slots: Double) -> [Double] {
+		let design = column.indices.map { gapAbove($0) }
+		let total = design.reduce(0, +)
+		guard total > 0 else { return design }
+		let share = min(max((viewport - slots) / total, 0), 1)
+		return design.map { $0 * share }
 	}
 
 	private static let upright: [RemoteSlot] = [.header, .artwork, .titles, .bar, .transport, .bottomRow]

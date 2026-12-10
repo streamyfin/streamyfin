@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +76,7 @@ import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
 import expo.modules.mpvplayer.nativeplayer.ui.SubtitleSearchSheet
 import expo.modules.mpvplayer.nativeplayer.ui.TechnicalInfoOverlay
 import expo.modules.mpvplayer.nativeplayer.ui.remoteImageHeaders
+import kotlin.math.floor
 
 /**
  * The remote player's screen. Its layout follows the window's size class (RemoteLayout): upright, the six slots
@@ -147,12 +149,19 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                         if (layout == RemoteLayout.LANDSCAPE) Spacer(Modifier.width(PlayerConstants.REMOTE_LANDSCAPE_GUTTER_DP.dp))
                     }
                     // The column fills the height it is given, so its free height lands where `spaces` says;
-                    // taller than the screen, the weighted spacers get nothing and the column scrolls. Couched,
-                    // it is as tall as the image and centered on it: the titles level with its top, the transport
-                    // with its bottom.
+                    // taller than the screen, the weighted spacers get nothing, the fixed gaps give way, and only
+                    // then does the column scroll. Couched, it is as tall as the image and centered on it: the
+                    // titles level with its top, the transport with its bottom.
                     BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                         val viewport = maxHeight
                         val slotsHeight = if (layout == RemoteLayout.LANDSCAPE) minOf(artwork.height, viewport) else viewport
+                        // Measured: the slots' own heights, which the gaps give way to (RemoteArrangement.fittingGaps).
+                        val slotHeights = remember(layout) { mutableStateMapOf<RemoteSlot, Int>() }
+                        val gaps = with(density) {
+                            val slots = arrangement.column.sumOf { slotHeights[it] ?: 0 }.toDp().value.toDouble()
+                            // Floored to the pixel: rounded up, two gaps could leave the column a pixel to scroll.
+                            arrangement.fittingGaps(viewport.value.toDouble(), slots).map { floor(it.dp.toPx()).toDp() }
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -162,9 +171,11 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                         ) {
                             Column(Modifier.fillMaxWidth().heightIn(min = slotsHeight)) {
                                 arrangement.column.forEachIndexed { index, slot ->
-                                    if (index > 0) Spacer(Modifier.height(arrangement.gapAbove(index).dp))
+                                    if (index > 0) Spacer(Modifier.height(gaps[index]))
                                     if (index in arrangement.spaces) Spacer(Modifier.weight(1f))
-                                    Slot(slot, viewModel, screen, model, layout, artwork) { titlesExtra = it }
+                                    Box(Modifier.onSizeChanged { slotHeights[slot] = it.height }) {
+                                        Slot(slot, viewModel, screen, model, layout, artwork) { titlesExtra = it }
+                                    }
                                 }
                                 if (arrangement.column.size in arrangement.spaces) Spacer(Modifier.weight(1f))
                             }

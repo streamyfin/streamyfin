@@ -257,7 +257,8 @@ enum RemoteLayoutTests {
 
 	// Upright, a poster stood in its square: 261 wide on a 440pt iPhone (440 x 860 in the safe area), with 466 of
 	// height left by the rest of the screen. Its box now grows taller into that height, never narrower than the
-	// square nor shorter, and gives up what the titles take past their first lines, so the column does not scroll.
+	// square, and gives up what the titles take past their first lines, so the column does not scroll; below the
+	// square only when they need it (uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare).
 	static func uprightAPosterGrowsTallerThanItsSquare() {
 		let name = "uprightAPosterGrowsTallerThanItsSquare"
 		let poster = 2.0 / 3.0
@@ -276,7 +277,7 @@ enum RemoteLayoutTests {
 		let tablet = box(800, 1232, poster)
 		check(near(tablet, RemoteBox(width: 720, height: 838)), "\(name): tablet \(tablet)")
 		// With no height to spare, at a larger text or in a shorter window, it keeps the square it had.
-		for (w, h, extra, scale) in [(440.0, 700.0, 0.0, 1.0), (440, 860, 200, 1), (440, 860, 0, 3)] {
+		for (w, h, extra, scale) in [(440.0, 700.0, 0.0, 1.0), (440, 860, 0, 3)] {
 			let side = RemoteMetrics.artworkHeight(layout: .portrait, width: w, height: h, fontScale: scale)
 			let kept = box(w, h, poster, titlesExtra: extra, scale: scale)
 			check(near(kept, RemoteBox(width: side, height: side)), "\(name): no room \(w) x \(h) +\(extra) at \(scale)")
@@ -286,6 +287,30 @@ enum RemoteLayoutTests {
 			let square = box(440, 860, shape)
 			check(near(square, RemoteBox(width: 392, height: 392)), "\(name): shape \(String(describing: shape))")
 		}
+	}
+
+	// On a short phone the square is already as tall as the rest of the screen leaves it, so a title on two lines had
+	// nothing above the square to come out of: on an iPhone SE (375 x 647 in the safe area, square 253) the box kept its
+	// 253 and the bottom row went 7 off the screen (10/12). The titles' extra lines now come out of the box, below the
+	// square if they must, down to the artwork's minimum, whatever the image's shape: the controls stay on the screen.
+	static func uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare() {
+		let name = "uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare"
+		let chrome = RemoteMetrics.chromeHeight(layout: .portrait, fontScale: 1)
+		func box(_ w: Double, _ h: Double, _ shape: Double?, _ titlesExtra: Double) -> RemoteBox {
+			RemoteMetrics.artworkBox(layout: .portrait, width: w, height: h, fontScale: 1, aspectRatio: shape, titlesExtra: titlesExtra)
+		}
+		for shape in [2.0 / 3.0, 1, 16.0 / 9.0, nil] as [Double?] {
+			let b = box(375, 647, shape, 27)
+			check(b == RemoteBox(width: 253, height: 226), "\(name): shape \(String(describing: shape)) gives \(b)")
+			check(b.height + chrome + 27 <= 647, "\(name): shape \(String(describing: shape)) pushes the controls off")
+		}
+		// A tall phone's square had the height to spare: 200 of titles take it from 392 down to 266.
+		check(box(440, 860, 2.0 / 3.0, 200) == RemoteBox(width: 392, height: 266), "\(name): tall phone")
+		// Never under the artwork's minimum: past it, the column scrolls as before.
+		let least = box(375, 647, 2.0 / 3.0, 200)
+		check(least == RemoteBox(width: 253, height: PlayerConstants.remoteArtworkMin), "\(name): minimum \(least)")
+		// On one line, the short phone keeps its square.
+		check(box(375, 647, 2.0 / 3.0, 0) == RemoteBox(width: 253, height: 253), "\(name): one line")
 	}
 
 	// The failure and skip bands lie on the image, not on the square it sits in: a poster is narrower than its square,
@@ -340,6 +365,7 @@ enum RemoteLayoutTests {
 		theTechnicalInfoCardIsAndroids()
 		uprightAndWideTheArtworkStaysASquare()
 		uprightAPosterGrowsTallerThanItsSquare()
+		uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare()
 		theBandsLieOnTheImageNotOnItsSquare()
 		couchedTheTopBarsInkMeetsTheMargins()
 		aTintFromJsGivesTheScreenItsColors()

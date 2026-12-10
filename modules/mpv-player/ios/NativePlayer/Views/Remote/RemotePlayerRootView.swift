@@ -13,6 +13,9 @@ struct RemotePlayerRootView: View {
 	@State private var topBarHeight: Double?
 	/// Measured: what the titles take past their first lines, which an upright poster gives up.
 	@State private var titlesExtra: Double = 0
+	/// Measured: the column's slots, which its gaps give way to (RemoteArrangement.fittingGaps).
+	@State private var columnSlotsHeight: Double = 0
+	@Environment(\.displayScale) private var displayScale
 
 	private static let padding = CGFloat(PlayerConstants.remoteHorizontalPadding)
 	private static let gutter = CGFloat(PlayerConstants.remoteLandscapeGutter)
@@ -67,14 +70,22 @@ struct RemotePlayerRootView: View {
 							.padding(.trailing, layout == .landscape ? Self.gutter : 0)
 					}
 					// The column fills the height it is given, so its free height lands where `spaces` says; taller
-					// than the screen, the spacers shrink to nothing and the column scrolls. Couched, its slots are as
-					// tall as the image and centered on it: the titles level with its top, the transport with its bottom.
+					// than the screen, the spacers shrink to nothing, the fixed gaps give way, and only then does the
+					// column scroll. Couched, its slots are as tall as the image and centered on it: the titles level
+					// with its top, the transport with its bottom.
 					GeometryReader { viewport in
 						let slotsHeight = layout == .landscape ? min(artwork.height, viewport.size.height) : viewport.size.height
+						let gaps = arrangement.fittingGaps(viewport: Double(viewport.size.height), slots: columnSlotsHeight)
 						ScrollView {
 							VStack(alignment: .leading, spacing: 0) {
 								ForEach(Array(arrangement.column.enumerated()), id: \.element) { index, item in
-									spaced(index, of: arrangement) { slot(item, slots) }
+									spaced(index, of: arrangement, gap: gaps[index]) {
+										slot(item, slots).background {
+											GeometryReader { box in
+												Color.clear.preference(key: RemoteColumnSlotsHeightKey.self, value: box.size.height)
+											}
+										}
+									}
 								}
 							}
 							.frame(maxWidth: .infinity, minHeight: slotsHeight, alignment: .top)
@@ -94,6 +105,7 @@ struct RemotePlayerRootView: View {
 		}
 		.onPreferenceChange(RemoteTopBarHeightKey.self) { topBarHeight = $0 > 0 ? Double($0) : nil }
 		.onPreferenceChange(RemoteTitlesExtraKey.self) { titlesExtra = Double($0) }
+		.onPreferenceChange(RemoteColumnSlotsHeightKey.self) { columnSlotsHeight = Double($0) }
 		// Over the top bar, not in the stack: showing it moves nothing.
 		.overlay(alignment: .top) { RemoteVolumeIndicatorView(indicator: screen.volumeIndicator) }
 		// The technical info panel is drawn in the artwork's slot, which a rotation moves: asked for here, the lines JS
@@ -243,10 +255,13 @@ struct RemotePlayerRootView: View {
 
 	/// A column slot with the free height `spaces` gives it: above it, and below it when it is the last. Nested, so
 	/// the column's own gap is not added around the spacers.
-	private func spaced<Content: View>(_ index: Int, of arrangement: RemoteArrangement, @ViewBuilder _ content: () -> Content) -> some View {
+	private func spaced<Content: View>(
+		_ index: Int, of arrangement: RemoteArrangement, gap: Double, @ViewBuilder _ content: () -> Content
+	) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
-			// The fixed gap first, as the stack's spacing put it, then the share of the free height.
-			if index > 0 { Color.clear.frame(height: CGFloat(arrangement.gapAbove(index))) }
+			// The fixed gap first, as the stack's spacing put it, then the share of the free height. Floored to the
+			// pixel: rounded up, two gaps could leave the column a pixel to scroll.
+			if index > 0 { Color.clear.frame(height: floor(CGFloat(gap) * displayScale) / displayScale) }
 			if arrangement.spaces.contains(index) { Spacer(minLength: 0) }
 			content()
 			if index == arrangement.column.count - 1 && arrangement.spaces.contains(arrangement.column.count) {
@@ -269,6 +284,15 @@ private struct RemoteTopBarHeightKey: PreferenceKey {
 
 	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
 		value = max(value, nextValue())
+	}
+}
+
+/// The column's slots, their own heights added up, without the gaps and spacers between them.
+private struct RemoteColumnSlotsHeightKey: PreferenceKey {
+	static let defaultValue: CGFloat = 0
+
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+		value += nextValue()
 	}
 }
 

@@ -69,6 +69,27 @@ class RemoteArrangementTest {
         }
     }
 
+    // Couched on a 360dp phone held sideways (800 x 360), the column beside the image has 268 of room; a title on two
+    // lines made its slots 229.3 tall, 269.3 with the gaps of 16 and 24, and it scrolled by 1.3 (10/12). The fixed gaps
+    // now give way, all by the same share, before the column scrolls, and no slot shrinks; with room, or before the
+    // slots are measured, they keep the design's sizes; never below zero, past which the column scrolls as before.
+    @Test
+    fun theColumnsGapsGiveWayBeforeItScrolls() {
+        RemoteLayout.entries.forEach { layout ->
+            val a = RemoteArrangement.of(layout)
+            val design = a.column.indices.map { a.gapAbove(it) }
+            assertEquals("$layout room", design, a.fittingGaps(1000.0, 200.0))
+            assertEquals("$layout unmeasured", design, a.fittingGaps(268.0, 0.0))
+            assertEquals("$layout floor", design.map { 0.0 }, a.fittingGaps(268.0, 300.0))
+        }
+        val couched = RemoteArrangement.of(RemoteLayout.LANDSCAPE)
+        val slots = 269.3 - 40.0
+        val gaps = couched.fittingGaps(268.0, slots)
+        assertEquals(268.0, slots + gaps.sum(), 1e-9)
+        val share = (268.0 - slots) / 40.0
+        gaps.forEachIndexed { i, gap -> assertEquals("couched gap $i", couched.gapAbove(i) * share, gap, 1e-9) }
+    }
+
     // The column's free height, when the screen is taller than its slots: upright it splits above and below the
     // artwork, which floats in the middle of its zone while the titles, the bar, the transport and the TV's row
     // stay together at the bottom (as Spotify's player does); couched and wide it splits around the middle, so the

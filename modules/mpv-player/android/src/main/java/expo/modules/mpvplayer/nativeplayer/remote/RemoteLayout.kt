@@ -97,10 +97,13 @@ object RemoteMetrics {
         if (layout == RemoteLayout.PORTRAIT) {
             val side = artworkHeight(layout, widthDp, heightDp, fontScale)
             // A poster stood in its square, narrower than the column: it grows taller instead, into the height the
-            // rest of the screen and the titles' extra lines leave, never narrower than the square nor shorter.
+            // rest of the screen and the titles' extra lines leave, never narrower than the square.
             val room = heightDp - chromeHeight(layout, fontScale) - titlesExtraDp
-            val tall = shape?.let { minOf(room, side / it) } ?: side
-            return RemoteBox(side, maxOf(side, tall))
+            // The square already as tall as that height (a short phone), the extra lines come out of it, whatever the
+            // image's shape, down to the artwork's minimum: kept whole, they pushed the bottom row off the screen.
+            val floor = minOf(side, room).coerceAtLeast(PlayerConstants.REMOTE_ARTWORK_MIN_DP)
+            val tall = shape?.let { minOf(room, side / it) } ?: floor
+            return RemoteBox(side, maxOf(floor, tall))
         }
         if (layout != RemoteLayout.LANDSCAPE) return artworkHeight(layout, widthDp, heightDp, fontScale).let { RemoteBox(it, it) }
         val ratio = shape ?: 1.0
@@ -201,6 +204,20 @@ data class RemoteArrangement(
         column[index] == RemoteSlot.TRANSPORT || column[index - 1] == RemoteSlot.TRANSPORT ->
             PlayerConstants.REMOTE_TRANSPORT_SLOT_GAP_DP
         else -> PlayerConstants.REMOTE_SLOT_GAP_DP
+    }
+
+    /**
+     * The gaps above the column's slots when the slots, [slotsDp] tall in all, and the fixed gaps outgrow
+     * [viewportDp]: the gaps give way, all by the same share, so the column scrolls only once they are gone, and no
+     * slot shrinks. With room, or before the slots are measured (0), the design's gaps. Twin: fittingGaps in
+     * RemoteLayout.swift.
+     */
+    fun fittingGaps(viewportDp: Double, slotsDp: Double): List<Double> {
+        val design = column.indices.map { gapAbove(it) }
+        val total = design.sum()
+        if (total <= 0.0) return design
+        val share = ((viewportDp - slotsDp) / total).coerceIn(0.0, 1.0)
+        return design.map { it * share }
     }
 
     companion object {
