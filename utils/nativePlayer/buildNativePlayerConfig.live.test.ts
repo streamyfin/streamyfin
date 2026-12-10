@@ -92,6 +92,7 @@ const build = (
     strings,
     originalLabel: "Original",
     qualityLabel: (bitrate: { key: string }) => bitrate.key,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
   });
 };
 
