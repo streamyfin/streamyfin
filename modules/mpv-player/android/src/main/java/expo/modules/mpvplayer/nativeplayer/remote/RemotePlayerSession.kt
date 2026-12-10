@@ -137,13 +137,14 @@ class RemotePlayerSession(
         }
     }
 
-    override fun teardownImmediately() {
-        if (closed) return
+    override fun teardownImmediately(): Boolean {
+        if (closed) return false
         closed = true
         onMain {
             viewModel.willTeardown()
             detach()
         }
+        return true
     }
 
     // Detaches from the engine and hands it back: never stop(), which the lease's owner decides.

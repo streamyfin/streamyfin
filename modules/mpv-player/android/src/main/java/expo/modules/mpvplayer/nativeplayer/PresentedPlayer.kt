@@ -16,8 +16,11 @@ interface PresentedPlayer {
 
     fun dismiss(reason: String, completion: (() -> Unit)? = null)
 
-    /** Gone at once, nothing emitted: the app reloads under it. */
-    fun teardownImmediately()
+    /**
+     * Gone at once, nothing emitted: the app reloads under it. False when it was already ending: whoever ended
+     * it first owns the release.
+     */
+    fun teardownImmediately(): Boolean
 }
 
 /** The view model JS's transport calls drive, null when no player takes them. */

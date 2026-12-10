@@ -67,7 +67,10 @@ jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 20, body: 18, heading: 28 }),
 }));
 jest.mock("@/utils/atoms/settings", () => ({
-  useSettings: () => ({ settings: {}, updateSettings: () => {} }),
+  useSettings: () => ({
+    settings: { subtitleSize: 1, subtitleMarginY: 0 },
+    updateSettings: () => {},
+  }),
 }));
 // The real focus animation pulls the provider tree in.
 const MockTabButton = (props: { label: string; onSelect: () => void }) => (
@@ -117,6 +120,7 @@ const openSheet = async (
   setTrack = () => {
     mockCalls.push("select French");
   },
+  onSubtitleDelayChange?: (seconds: number) => Promise<void>,
 ) => {
   const { result } = await renderHook(() => useTVSubtitleModal());
   await act(async () => {
@@ -130,6 +134,7 @@ const openSheet = async (
         },
       ],
       currentSubtitleIndex: -1,
+      onSubtitleDelayChange,
       deferApplyUntilDismissed,
       onLocalSubtitleDownloaded: (path: string) => {
         mockCalls.push(`added ${path}`);
@@ -151,6 +156,13 @@ const openSheet = async (
   await act(async () => {
     jest.advanceTimersByTime(TVSheetTiming.tabContentDelayMs);
   });
+};
+
+const pressDelayIncrease = (shown: string) => {
+  const increase = screen.getByText(shown).parent?.parent?.children.at(-1);
+  if (!increase || typeof increase === "string")
+    throw new Error("Subtitle delay stepper is missing");
+  return fireEvent.press(increase);
 };
 
 describe("TV subtitle sheet", () => {
@@ -220,6 +232,51 @@ describe("TV subtitle sheet", () => {
     });
     expect(mockDownload).toHaveBeenCalledTimes(1);
     expect(mockCalls).toEqual(["added /subtitles/movie.fr.srt"]);
+  });
+
+  test("steps once per select while the previous update is still pending", async () => {
+    const changeDelay = jest.fn(async (_seconds: number) => {});
+    let finishChange: (() => void) | undefined;
+    changeDelay.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishChange = resolve;
+        }),
+    );
+    await openSheet(true, undefined, changeDelay);
+    await fireEvent.press(screen.getByText("player.settings"));
+    await act(async () => {
+      jest.advanceTimersByTime(TVSheetTiming.tabContentDelayMs);
+    });
+    mockSelectFires = 2;
+    await pressDelayIncrease("0 s");
+    await pressDelayIncrease("+0.25 s");
+    expect(changeDelay.mock.calls).toEqual([[0.25], [0.5]]);
+
+    await act(async () => finishChange?.());
+    await pressDelayIncrease("+0.5 s");
+    expect(changeDelay.mock.calls).toEqual([[0.25], [0.5], [0.75]]);
+    expect(screen.getByText("+0.75 s")).toBeTruthy();
+  });
+
+  test("adjusts subtitle delay while a server subtitle download is running", async () => {
+    mockDownload.mockResolvedValueOnce({ type: "server", path: "" });
+    const changeDelay = jest.fn(async (_seconds: number) => {});
+    await openSheet(true, undefined, changeDelay);
+    await fireEvent.press(screen.getByText("player.download"));
+    await act(async () => {
+      jest.advanceTimersByTime(TVSheetTiming.tabContentDelayMs);
+    });
+    await fireEvent.press(screen.getByText("Movie.FR.srt"));
+    await fireEvent.press(screen.getByText("player.settings"));
+    await act(async () => {
+      jest.advanceTimersByTime(TVSheetTiming.tabContentDelayMs);
+    });
+
+    await pressDelayIncrease("0 s");
+
+    expect(changeDelay).toHaveBeenCalledWith(0.25);
+    expect(screen.getByText("+0.25 s")).toBeTruthy();
   });
 
   // Presses on the other results are dropped while one downloads, five
