@@ -1,5 +1,5 @@
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, render } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -32,12 +32,16 @@ const mockControls = {
   addSubtitleFile: jest.fn(),
 };
 const mockRouter = { setParams: jest.fn(), replace: jest.fn() };
+let mockOffline = false;
+let mockDownloadedItem:
+  | { userData: { isTranscoded: boolean; subtitleStreamIndex: number } }
+  | undefined;
 
 jest.mock("./PlayerContext", () => ({
   usePlayerContext: () => ({
     tracksReady: true,
     mediaSource: mockMediaSource,
-    downloadedItem: undefined,
+    downloadedItem: mockDownloadedItem,
     item: { Id: "item-1" },
   }),
   usePlayerControls: () => mockControls,
@@ -59,10 +63,9 @@ jest.mock("@/hooks/useAppRouter", () => ({
 jest.mock("@/providers/JellyfinProvider", () => ({
   apiAtom: jest.requireActual("jotai").atom({ basePath: "http://server" }),
 }));
-jest.mock(
-  "@/providers/OfflineModeProvider",
-  () => jest.requireActual("@/test-utils/stubModules").onlineModule,
-);
+jest.mock("@/providers/OfflineModeProvider", () => ({
+  useOfflineMode: () => mockOffline,
+}));
 // The real settings atom loads the screens that edit it.
 const mockSavedSubtitles: DownloadedSubtitle[] = [];
 jest.mock("@/utils/atoms/downloadedSubtitles", () => ({
@@ -73,6 +76,7 @@ jest.mock("@/utils/seriesTrackMemory", () => ({
 }));
 
 let audioTracks: Track[] | null = null;
+let subtitleDelay = 0;
 const Menu = () => {
   audioTracks = useVideoContext().audioTracks;
   return <Text>menu</Text>;
@@ -86,8 +90,9 @@ const pick = async (name: string) => {
 
 beforeEach(async () => {
   audioTracks = null;
+  subtitleDelay = 0;
   await render(
-    <VideoProvider>
+    <VideoProvider getSubtitleDelay={() => subtitleDelay}>
       <Menu />
     </VideoProvider>,
   );
@@ -115,12 +120,8 @@ test("reloads the stream with an external audio track instead of guessing one", 
 
 // The delay picked after the menus were built still rides the reload: the same
 // item keeps it, as in the native player.
-test("carries the subtitle delay into the reloaded stream", async () => {
-  await screen.rerender(
-    <VideoProvider subtitleDelay={-0.5}>
-      <Menu />
-    </VideoProvider>,
-  );
+test("reads the latest subtitle delay when a retained track row reloads the stream", async () => {
+  subtitleDelay = -0.5;
   await pick("External");
 
   expect(mockRouter.replace).toHaveBeenCalledWith(
@@ -141,6 +142,8 @@ describe("a subtitle saved on the TV", () => {
 
   afterEach(() => {
     stubReactNative();
+    mockOffline = false;
+    mockDownloadedItem = undefined;
     mockSavedSubtitles.length = 0;
     fakeFiles.clear();
   });
@@ -169,5 +172,37 @@ describe("a subtitle saved on the TV", () => {
     expect(
       subtitleTracks?.filter((track) => track.isLocal).map((t) => t.localPath),
     ).toEqual([MOVED]);
+  });
+
+  test("keeps the subtitle baked into an offline transcode inert", async () => {
+    stubReactNative({ isTV: true });
+    mockOffline = true;
+    mockDownloadedItem = {
+      userData: { isTranscoded: true, subtitleStreamIndex: 5 },
+    };
+    const burned: MediaStream = {
+      Type: "Subtitle",
+      Index: 5,
+      IsTextSubtitleStream: false,
+      DisplayTitle: "French",
+    };
+    mockMediaSource.MediaStreams.push(burned);
+    try {
+      const select = jest.fn();
+      await render(
+        <VideoProvider onTvSubtitleSelect={select}>
+          <Probe />
+        </VideoProvider>,
+      );
+
+      expect(subtitleTracks?.map((track) => track.name)).toEqual([
+        "French (burned in)",
+      ]);
+      await act(async () => subtitleTracks?.[0].setTrack());
+      expect(select).not.toHaveBeenCalled();
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    } finally {
+      mockMediaSource.MediaStreams.pop();
+    }
   });
 });

@@ -227,7 +227,7 @@ const DropdownView = ({
   onToggleTechnicalInfo,
   onOpenSubtitleScale,
 }: DropdownViewProps) => {
-  const { subtitleTracks, audioTracks } = useVideoContext();
+  const { subtitleTracks, audioTracks, getSubtitleDelay } = useVideoContext();
   const { item, mediaSource, downloadedItem } = usePlayerContext();
   const { settings, pluginSettings } = useSettings();
   const subtitleScaleModalRef = useRef<BottomSheetModal>(null);
@@ -271,11 +271,11 @@ const DropdownView = ({
         mediaSourceId: mediaSourceIdRef.current ?? "",
         bitrateValue: bitrate.toString(),
         playbackPosition: playbackPositionRef.current,
-        ...subtitleDelayQuery(subtitleDelay),
+        ...subtitleDelayQuery(getSubtitleDelay?.() ?? subtitleDelay),
       }).toString();
       router.replace(`player/direct-player?${queryParams}` as any);
     },
-    [audioIndex, subtitleIndex, subtitleDelay, router],
+    [audioIndex, subtitleIndex, getSubtitleDelay, subtitleDelay, router],
   );
 
   // Create stable identifiers for tracks
