@@ -90,7 +90,7 @@ final class MpvTrustAnchors {
     ) -> MpvTlsOptions.CaFileResolution {
         let file = pemURL(for: key)
         if fromCache, FileManager.default.fileExists(atPath: file.path) {
-            return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: true)
+            return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: true, anchors: anchors)
         }
         do {
             try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
@@ -99,7 +99,7 @@ final class MpvTrustAnchors {
             anchorsByKey[key] = anchors
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             log("CA file for mpv ready in \(elapsed) ms", "Info")
-            return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: fromCache)
+            return MpvTlsOptions.CaFileResolution(path: file.path, fromCache: fromCache, anchors: anchors)
         } catch {
             log("No CA file for mpv (\(error.localizedDescription)), https streams will not open", "Warn")
             return .unavailable
@@ -123,13 +123,10 @@ final class MpvTrustAnchors {
         }
     }
 
-    func refreshIfChanged(for url: URL) -> String? {
-        guard let key = MpvTlsOptions.serverKey(for: url) else { return nil }
-        let previousAnchors = lock.withLock { anchorsByKey[key] }
+    func refreshIfChanged(for url: URL, previousAnchors: [Data]) -> String? {
         invalidate(for: [url])
         let fresh = caFile(for: url)
-        let newAnchors = lock.withLock { anchorsByKey[key] }
-        guard let path = fresh.path, let newAnchors, newAnchors != previousAnchors else { return nil }
+        guard let path = fresh.path, !fresh.anchors.isEmpty, fresh.anchors != previousAnchors else { return nil }
         return path
     }
 

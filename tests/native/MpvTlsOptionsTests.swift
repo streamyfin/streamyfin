@@ -155,7 +155,7 @@ enum MpvTlsOptionsTests {
             return chain
         }, log: { _, _ in })
 
-        let unavailable = MpvTlsOptions.CaFileResolution(path: nil, fromCache: false)
+        let unavailable = MpvTlsOptions.CaFileResolution(path: nil, fromCache: false, anchors: [])
         expect(cache.caFile(for: videoURL), unavailable, "iOS does not trust the video server")
         expect(probes, [videoURL], "only the video server is probed")
         expect(try fileManager.contentsOfDirectory(atPath: directory.path), [], "untrusted video produces no CA file")
@@ -171,18 +171,27 @@ enum MpvTlsOptionsTests {
                "the PEM is written inside the injected cache directory")
 
         probes.removeAll()
-        let cached = MpvTlsOptions.CaFileResolution(path: path, fromCache: true)
-        expect(cache.caFile(for: videoURL), cached, "reuse the video server's CA file")
+        let cached = MpvTlsOptions.CaFileResolution(path: path, fromCache: true, anchors: [intermediate, videoCA])
+        let load = cache.caFile(for: videoURL)
+        expect(load, cached, "reuse the video server's CA file")
+        let oldAnchors = load.anchors
         try fileManager.removeItem(atPath: path)
         expect(cache.caFile(for: videoURL), cached, "rebuild an evicted PEM from cached anchors")
         try expectPEM(path, [intermediate, videoCA], "the rebuilt PEM has identical contents")
         expect(probes, [], "cached anchors require no probe")
 
         chain = [Data([5]), intermediate, videoCA]
-        expect(cache.refreshIfChanged(for: videoURL), nil, "a renewed leaf with the same CA does not warrant a retry")
+        expect(cache.refreshIfChanged(for: videoURL, previousAnchors: oldAnchors), nil,
+               "a renewed leaf with the same CA does not warrant a retry")
         expect(probes, [videoURL], "refresh checks trust even when it does not warrant a retry")
         chain = [videoLeaf, newCA]
-        try expectPEM(cache.refreshIfChanged(for: videoURL), [newCA], "a rotated CA warrants a retry with the new PEM")
+        let newAnchors = [newCA]
+        try expectPEM(cache.refreshIfChanged(for: videoURL, previousAnchors: oldAnchors), newAnchors,
+                      "a rotated CA warrants a retry with the new PEM")
+        try expectPEM(cache.refreshIfChanged(for: videoURL, previousAnchors: oldAnchors), newAnchors,
+                      "a load using the old CA retries after another caller already rotated the cache")
+        expect(cache.refreshIfChanged(for: videoURL, previousAnchors: newAnchors), nil,
+               "a load already using the new CA skips the retry")
 
         probes.removeAll()
         chain = nil

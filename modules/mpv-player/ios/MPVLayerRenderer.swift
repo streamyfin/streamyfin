@@ -165,6 +165,7 @@ final class MPVLayerRenderer {
     private var activeLoadGeneration: UInt = 0
     private var activeVideoURL: URL?
     private var activeLoadUsedCachedCaFile = false
+    private var activeLoadCaAnchors: [Data] = []
     private var activeLoadTlsRetryAttempted = false
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
     private var skippedReplacedFileUpdates = 0
@@ -633,6 +634,7 @@ final class MPVLayerRenderer {
             self.activeVideoURL = nil
             self.activeVideoHeaders = nil
             self.activeLoadUsedCachedCaFile = false
+            self.activeLoadCaAnchors = []
             self.activeLoadTlsRetryAttempted = false
             self.skippedReplacedFileUpdates = 0
         }
@@ -725,6 +727,7 @@ final class MPVLayerRenderer {
             self.activeVideoURL = url
             self.activeVideoHeaders = headers
             self.activeLoadUsedCachedCaFile = false
+            self.activeLoadCaAnchors = []
             self.activeLoadTlsRetryAttempted = false
             self.initialSubtitleId = initialSubtitleId
             self.initialAudioId = initialAudioId
@@ -796,6 +799,7 @@ final class MPVLayerRenderer {
                 caFile: { primary in
                     let resolution = MpvTrustAnchors.shared.caFile(for: primary)
                     self.activeLoadUsedCachedCaFile = resolution.fromCache
+                    self.activeLoadCaAnchors = resolution.anchors
                     return resolution.path
                 },
                 isCurrent: { self.isCurrentLoad(loadGeneration, on: handle) },
@@ -812,6 +816,10 @@ final class MPVLayerRenderer {
                 break
             }
             let target = url.isFileURL ? url.path : url.absoluteString
+            guard self.isCurrentLoad(loadGeneration, on: handle) else {
+                Logger.shared.log("Player stopped or load superseded before loadfile submission: load dropped", type: "Info")
+                return
+            }
             let status = self.issueLoadfile(handle, target: target, generation: loadGeneration)
             if status < 0 {
                 // No reply and no start will come for it; the old file's
@@ -1169,13 +1177,15 @@ final class MPVLayerRenderer {
                        alreadyRetried: activeLoadTlsRetryAttempted
                    ) {
                     activeLoadTlsRetryAttempted = true
-                    let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL)
+                    let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL, previousAnchors: activeLoadCaAnchors)
                     guard isCurrentLoad(activeLoadGeneration, on: handle)
                             && latestLoadGeneration == activeLoadGeneration else { break }
                     if let refreshedPath = refreshed,
                        MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
                                            warn: { Logger.shared.log($0, type: "Warn") }) {
                         Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
+                        guard isCurrentLoad(activeLoadGeneration, on: handle)
+                                && latestLoadGeneration == activeLoadGeneration else { break }
                         if issueLoadfile(handle, target: currentURL.absoluteString, generation: activeLoadGeneration) >= 0 { break }
                     }
                 }

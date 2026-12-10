@@ -11,8 +11,9 @@ enum MpvTlsOptions {
     struct CaFileResolution: Equatable {
         let path: String?
         let fromCache: Bool
+        let anchors: [Data]
 
-        static let unavailable = CaFileResolution(path: nil, fromCache: false)
+        static let unavailable = CaFileResolution(path: nil, fromCache: false, anchors: [])
     }
 
     enum PrepareLoadOutcome: Equatable {
