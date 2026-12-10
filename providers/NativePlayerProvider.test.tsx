@@ -12,6 +12,7 @@ import {
   castDoubleTarget,
   createCastDoubleState,
   nextCastDoubleState,
+  setCastSession,
 } from "@/test-utils/cast";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -223,6 +224,11 @@ const mockNegotiation = {
   streams: undefined as object[] | undefined,
   /** The audio index each negotiated session starts on. */
   audioIndex: undefined as number | undefined,
+  /**
+   * The source the server plays a channel from, a tuner's, when a spec sets one: the session keeps the id the
+   * request named, the channel's own.
+   */
+  tunerSourceId: undefined as string | undefined,
 };
 
 /** Seed values a test can set before opening the player. */
@@ -300,7 +306,10 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           url,
           sessionId: playSessionId,
           mediaSource: {
-            Id: req.mediaSourceId ?? `source-${req.itemId}`,
+            Id:
+              mockNegotiation.tunerSourceId ??
+              req.mediaSourceId ??
+              `source-${req.itemId}`,
             ...(mockSeed.subtitleIndex !== -1 && {
               MediaStreams: [
                 mockSeed.subtitleIndex,
@@ -535,9 +544,12 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
-const mockSendToReceiver = jest.fn(async (..._args: unknown[]) => ({
-  status: "loaded" as const,
-}));
+const mockSendToReceiver = jest.fn(
+  async (..._args: unknown[]): Promise<unknown> => ({
+    status: "loaded" as const,
+    session: { id: "session-1", device: null },
+  }),
+);
 jest.mock("@/utils/cast/sendToReceiver", () => ({
   sendToReceiver: (...args: unknown[]) => mockSendToReceiver(...args),
 }));
@@ -708,6 +720,7 @@ beforeEach(() => {
   mockNegotiation.streams = undefined;
   mockNegotiation.audioIndex = undefined;
   mockNegotiation.transcoding = false;
+  mockNegotiation.tunerSourceId = undefined;
   mockSeed.subtitleIndex = -1;
   mockSeed.extraSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
@@ -1930,6 +1943,135 @@ test("a play waits for a player that is still closing", async () => {
   expect(log.logAndCaptureError).not.toHaveBeenCalled();
 });
 
+// iOS keeps a closing player presented until its fade-out ends: a play from
+// another client that the player could not start was dropped in that time.
+test("a remote play the player cannot start goes to the JS player once the closing one is gone", async () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  (router.push as jest.Mock).mockClear();
+  await mount();
+  await open("item-1");
+  await startClosing();
+  mockNegotiation.failing.add("item-2");
+
+  await act(async () =>
+    mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+  );
+  await settle();
+  finishClosing();
+  await waitForClosedPlayer();
+  await settle();
+
+  expect(router.push).toHaveBeenCalledWith(
+    expect.stringContaining("direct-player?"),
+  );
+});
+
+describe("a remote play the native player declines", () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  const remotePlay = (itemId: string) =>
+    act(async () => mockSocketHandlers.get("Play")?.({ ItemIds: [itemId] }));
+  /** The items the JS player was opened on, in order. */
+  const routedItems = () =>
+    (router.push as jest.Mock).mock.calls.map(([href]) =>
+      new URLSearchParams(String(href).split("?")[1]).get("itemId"),
+    );
+
+  beforeEach(() => (router.push as jest.Mock).mockClear());
+
+  // The wait is for a player already closing: one still playing refused the
+  // item, and closing it a moment later must not open that item.
+  test("stays refused when the player still playing closes right after", async () => {
+    await mount();
+    await open("item-1");
+    mockNegotiation.failing.add("item-2");
+
+    await remotePlay("item-2");
+    await settle();
+    await startClosing();
+    finishClosing();
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(routedItems()).toEqual([]);
+  });
+
+  // A Stop sent while the declined play waits out the fade-out found no session and stopped nothing: the play then
+  // opened the JS player on what was stopped (review of 2abf15708).
+  test("gives way to a Stop sent while it waits", async () => {
+    await mount();
+    await open("item-1");
+    await startClosing();
+    mockNegotiation.failing.add("item-2");
+
+    await remotePlay("item-2");
+    await settle();
+    await act(async () =>
+      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
+    );
+    finishClosing();
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(routedItems()).toEqual([]);
+  });
+
+  // A Stop sent while the play still negotiated closed the player it found, and left the play alone: declined during
+  // the fade-out, the play waited for it, then opened the JS player on what was stopped (review of 457818cd2).
+  test("gives way to a Stop that closed the player while it negotiated", async () => {
+    await mount();
+    await open("item-1");
+    mockNative.holdDismiss = true;
+    holdNegotiations();
+    mockNegotiation.failing.add("item-2");
+
+    await remotePlay("item-2");
+    await settle();
+    await act(async () =>
+      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
+    );
+    await releaseNegotiations();
+    await act(async () => {
+      for (const finish of mockNative.pendingDismisses.splice(0)) finish();
+    });
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(routedItems()).toEqual([]);
+  });
+
+  // A play chosen while the declined one waits out the fade-out owns
+  // playback: the older one must not open its route under it or after it.
+  test.each([
+    { newer: "plays in the native player", fails: false, routed: [] },
+    { newer: "is declined too", fails: true, routed: ["item-3"] },
+    // A SyncPlay group start presents the native player with no play choice.
+    { newer: "is presented directly", fails: false, routed: [], direct: true },
+  ])(
+    "gives way to a newer play that $newer",
+    async ({ fails, routed, direct }) => {
+      await mount();
+      await open("item-1");
+      await startClosing();
+      mockNegotiation.failing.add("item-2");
+      if (fails) mockNegotiation.failing.add("item-3");
+
+      await remotePlay("item-2");
+      await settle();
+      holdNegotiations();
+      if (direct) await start(() => play("item-3"));
+      else await remotePlay("item-3");
+      await settle();
+      finishClosing();
+      await waitForClosedPlayer();
+      await releaseNegotiations();
+
+      expect(routedItems()).toEqual(routed);
+    },
+  );
+});
+
 describe("Auto during playback", () => {
   const playAt = async (bitrateValue: "auto" | number) => {
     await act(async () => {
@@ -2572,6 +2714,29 @@ describe("a Live TV stream", () => {
       "stop play-session-1",
     ]);
     expect(liveStreamReleases()).toEqual(["live-play-session-1"]);
+  });
+
+  // Seen on an iPhone simulator (08/12, Jellyfin 10.11): a quality picked on a channel asked for no source, the one
+  // the channel's page named being the channel's own, and the server answered with another of the tuner's sources:
+  // the stream started over from a new transcode.
+  test("a quality picked on a channel asks for the tuner's source it plays", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    mockNegotiation.tunerSourceId = "tuner-source-1";
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 60,
+      }),
+    );
+    await settle();
+
+    const swap = mockNegotiation.params.at(-1) as {
+      req: { mediaSourceId?: string };
+    };
+    expect(swap.req.mediaSourceId).toBe("tuner-source-1");
   });
 
   test("is given back once when a track or bitrate change swaps it", async () => {
@@ -3519,6 +3684,92 @@ describe("Cast hand-off", () => {
     await settle();
 
     expect(mockCast.dialogs).toEqual(["expandedControls"]);
+  });
+
+  // The player played on here while the receiver loaded: the receiver stops
+  // what it loaded, and only that. A TV picked during the load is the user's.
+  test.each([
+    ["the session that took the load", "session-1", ["session-1"]],
+    ["no session picked during the load", "session-2", []],
+  ])(
+    "a hand-off the player played on from stops %s",
+    async (_, sessionAtAnswer, stops) => {
+      mockCast.remoteTarget = castDoubleTarget("connected");
+      const { CastNative } = jest.requireMock(
+        "@/modules/mpv-player/src/cast/CastModule",
+      );
+      let answer: (result: unknown) => void = () => {};
+      mockSendToReceiver.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+
+      await mount();
+      await open("item-1");
+      const loadedOn = mockCast.session;
+      await act(async () => {
+        mockNative.emit("onCastHandOffRequested", {
+          positionSec: 60,
+          itemId: "item-1",
+          wasPlaying: true,
+        });
+      });
+      await settle();
+      await act(async () =>
+        mockNative.emit("onPlaybackStateChange", {
+          isPlaying: true,
+          isLoading: false,
+        }),
+      );
+      setCastSession(mockCast, sessionAtAnswer);
+      CastNative.stop.mockClear();
+      await act(async () => answer({ status: "loaded", session: loadedOn }));
+      await settle();
+
+      expect(
+        CastNative.stop.mock.calls.map(([sessionId]: [string]) => sessionId),
+      ).toEqual(stops);
+    },
+  );
+
+  // A receiver just connected has no session yet when the hand-off sends: the load waits for it and goes there. The
+  // stop read the session before the send, found none, and the TV played on with the phone (review of 4b95829ae).
+  test("a hand-off the player played on from stops the session the load waited for", async () => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    setCastSession(mockCast, null);
+    const { CastNative } = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    );
+    let answer: (result: unknown) => void = () => {};
+    mockSendToReceiver.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+
+    await mount();
+    await open("item-1");
+    await act(async () => {
+      mockNative.emit("onCastHandOffRequested", {
+        positionSec: 60,
+        itemId: "item-1",
+        wasPlaying: true,
+      });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", {
+        isPlaying: true,
+        isLoading: false,
+      }),
+    );
+    setCastSession(mockCast, "session-1");
+    CastNative.stop.mockClear();
+    await act(async () =>
+      answer({ status: "loaded", session: mockCast.session }),
+    );
+    await settle();
+
+    expect(
+      CastNative.stop.mock.calls.map(([sessionId]: [string]) => sessionId),
+    ).toEqual(["session-1"]);
   });
 });
 

@@ -744,9 +744,10 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		}
 	}
 
-	func renderer(_: MPVLayerRenderer, didBecomeTracksReady ready: Bool) {
+	func renderer(_: MPVLayerRenderer, didBecomeTracksReady ready: Bool, loadGeneration: UInt) {
 		DispatchQueue.main.async { [weak self] in
-			guard let self else { return }
+			// A loadVideo() or a destroy() can land between the two hops.
+			guard let self, loadGeneration == self.loadGeneration else { return }
 			self.delegate?.engine(self, didBecomeTracksReady: ready)
 		}
 	}
@@ -792,6 +793,8 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		DispatchQueue.main.async { [weak self] in
 			// A loadVideo() or a destroy() can land between the two hops.
 			guard let self, loadGeneration == self.loadGeneration else { return }
+			// The same source must be able to load again.
+			self.currentURL = nil
 			self.delegate?.engine(self, didFailWithError: message)
 		}
 	}
