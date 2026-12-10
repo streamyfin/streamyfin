@@ -1928,61 +1928,47 @@ export default function DirectPlayerPage() {
     preloadLocalSubtitles();
   }, [isVideoLoaded, itemId]);
 
-  // iOS keeps the back swipe off for the player (playerRouteOptions), so the
-  // screens shown before it has a stream carry their own way out. TV leaves
-  // through the remote's back key.
-  const closeBeforePlayback = Platform.isTV ? null : (
-    <TouchableOpacity
-      onPress={() => router.back()}
-      accessibilityRole='button'
-      accessibilityLabel={t("common.close")}
-      className='absolute aspect-square items-center justify-center rounded-xl'
-      style={{
-        top: safeAreaInsets.top + HEADER_LAYOUT.CONTAINER_PADDING,
-        right: safeAreaInsets.right + HEADER_LAYOUT.CONTAINER_PADDING,
-        padding: HEADER_LAYOUT.CONTAINER_PADDING,
-      }}
-    >
-      <Ionicons name='close' size={ICON_SIZES.HEADER} color='white' />
-    </TouchableOpacity>
-  );
+  const hasError = itemStatus.isError || streamStatus.isError;
+  if (
+    hasError ||
+    itemStatus.isLoading ||
+    streamStatus.isLoading ||
+    !item ||
+    !stream
+  ) {
+    // iOS keeps the back swipe off for the player (playerRouteOptions), so the
+    // screens shown before it has a stream carry their own way out. TV leaves
+    // through the remote's back key.
+    const closeBeforePlayback = Platform.isTV ? null : (
+      <TouchableOpacity
+        onPress={() => router.back()}
+        accessibilityRole='button'
+        accessibilityLabel={t("common.close")}
+        className='absolute aspect-square items-center justify-center rounded-xl'
+        style={{
+          top: safeAreaInsets.top + HEADER_LAYOUT.CONTAINER_PADDING,
+          right: safeAreaInsets.right + HEADER_LAYOUT.CONTAINER_PADDING,
+          padding: HEADER_LAYOUT.CONTAINER_PADDING,
+        }}
+      >
+        <Ionicons name='close' size={ICON_SIZES.HEADER} color='white' />
+      </TouchableOpacity>
+    );
 
-  // Show error UI first, before checking loading/missing‐data
-  if (itemStatus.isError || streamStatus.isError) {
     return (
       <View
         className='items-center justify-center bg-black'
         style={{ flex: 1 }}
       >
-        <Text className='text-white'>{t("player.error")}</Text>
+        {hasError ? (
+          <Text className='text-white'>{t("player.error")}</Text>
+        ) : (
+          <Loader />
+        )}
         {closeBeforePlayback}
       </View>
     );
   }
-
-  // Then show loader while either side is still fetching or data isn't present
-  if (itemStatus.isLoading || streamStatus.isLoading || !item || !stream) {
-    // …loader UI…
-    return (
-      <View
-        className='items-center justify-center bg-black'
-        style={{ flex: 1 }}
-      >
-        <Loader />
-        {closeBeforePlayback}
-      </View>
-    );
-  }
-
-  if (itemStatus.isError || streamStatus.isError)
-    return (
-      <View
-        className='items-center justify-center bg-black'
-        style={{ flex: 1 }}
-      >
-        <Text className='text-white'>{t("player.error")}</Text>
-      </View>
-    );
 
   return (
     <OfflineModeProvider isOffline={offline}>
