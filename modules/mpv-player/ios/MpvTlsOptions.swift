@@ -8,6 +8,11 @@ import Foundation
 /// and no CA file, https streams fail, as the app's own requests do with a server
 /// iOS does not trust.
 enum MpvTlsOptions {
+    struct CaFileResolution: Equatable {
+        let path: String?
+        let fromCache: Bool
+    }
+
     /// Sets the check and the CA file before a load. A nil file clears the one of
     /// the previous load, so it never vouches for another server.
     static func apply(
@@ -38,7 +43,19 @@ enum MpvTlsOptions {
         _ setOption: (String, String) -> Int32,
         warn: (String) -> Void
     ) -> Bool {
-        let file = caFile(url)
+        prepareLoad(of: url, extraURLs: [], caFile: { primary, _ in caFile(primary) },
+                    isCurrent: isCurrent, setOption, warn: warn)
+    }
+
+    static func prepareLoad(
+        of url: URL,
+        extraURLs: [URL],
+        caFile: (URL, [URL]) -> String?,
+        isCurrent: () -> Bool,
+        _ setOption: (String, String) -> Int32,
+        warn: (String) -> Void
+    ) -> Bool {
+        let file = caFile(url, extraURLs)
         guard isCurrent() else { return false }
         apply(caFile: file, verify: url.scheme?.lowercased() != "http", setOption, warn: warn)
         return true
@@ -56,6 +73,31 @@ enum MpvTlsOptions {
     /// certificate the user trusts through a profile).
     static func anchors(ofChain chain: [Data]) -> [Data] {
         chain.count > 1 ? Array(chain.dropFirst()) : chain
+    }
+
+    static func uniqueAnchors(from groups: [[Data]]) -> [Data] {
+        var seen = Set<Data>()
+        return groups.joined().filter { seen.insert($0).inserted }
+    }
+
+    static func combinedCacheKey(for keys: [String]) -> String {
+        Set(keys).sorted().joined(separator: "+")
+    }
+
+    static func isTlsVerificationError(component: String, text: String) -> Bool {
+        component.lowercased() == "ffmpeg"
+            && text.localizedCaseInsensitiveContains("certificate")
+            && (text.localizedCaseInsensitiveContains("failed verification")
+                || text.localizedCaseInsensitiveContains("verify failed"))
+    }
+
+    static func shouldRetryAfterTlsFailure(
+        url: URL,
+        usedCachedCaFile: Bool,
+        sawTlsVerificationFailure: Bool,
+        alreadyRetried: Bool
+    ) -> Bool {
+        serverKey(for: url) != nil && usedCachedCaFile && sawTlsVerificationFailure && !alreadyRetried
     }
 
     /// DER certificates as PEM, the format of mpv's tls-ca-file.

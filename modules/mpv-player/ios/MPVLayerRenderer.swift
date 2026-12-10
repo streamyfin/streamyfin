@@ -143,6 +143,11 @@ final class MPVLayerRenderer {
     private var pendingLoads: [(generation: UInt, entryId: Int64?)] = []
     private var latestLoadGeneration: UInt = 0
     private var activeLoadGeneration: UInt = 0
+    private var activeTlsVideoURL: URL?
+    private var activeTlsExtraURLs: [URL] = []
+    private var activeLoadUsedCachedCaFile = false
+    private var activeLoadTlsRetryAttempted = false
+    private var sawTlsVerificationFailure = false
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
     private var skippedReplacedFileUpdates = 0
     /// `Deinterlace on/off` lines already written for this file, read and written on `queue`.
@@ -599,6 +604,11 @@ final class MPVLayerRenderer {
             self?.pendingLoads.removeAll()
             self?.latestLoadGeneration = 0
             self?.activeLoadGeneration = 0
+            self?.activeTlsVideoURL = nil
+            self?.activeTlsExtraURLs.removeAll()
+            self?.activeLoadUsedCachedCaFile = false
+            self?.activeLoadTlsRetryAttempted = false
+            self?.sawTlsVerificationFailure = false
             self?.skippedReplacedFileUpdates = 0
         }
 
@@ -684,6 +694,11 @@ final class MPVLayerRenderer {
             // Assigned on the queue, not the caller's thread: these values are
             // read by event handlers and reloads that also run on this queue.
             self.pendingExternalSubtitles = externalSubtitles ?? []
+            self.activeTlsVideoURL = url
+            self.activeTlsExtraURLs = (externalSubtitles ?? []).compactMap(URL.init(string:))
+            self.activeLoadUsedCachedCaFile = false
+            self.activeLoadTlsRetryAttempted = false
+            self.sawTlsVerificationFailure = false
             self.initialSubtitleId = initialSubtitleId
             self.initialAudioId = initialAudioId
             self.isLoading = true
@@ -749,12 +764,15 @@ final class MPVLayerRenderer {
             } else {
                 self.disableSubtitles()
             }
-            // The CAs iOS trusts for this server, before mpv connects. The first
-            // load from a server holds this queue for one TLS handshake, and a
-            // player stopped meanwhile must not get the load.
+            // A player stopped during the TLS probes must not get the load.
             let goesOn = MpvTlsOptions.prepareLoad(
                 of: url,
-                caFile: MpvTrustAnchors.shared.caFile(for:),
+                extraURLs: self.activeTlsExtraURLs,
+                caFile: { primary, extras in
+                    let resolution = MpvTrustAnchors.shared.caFile(for: primary, extraURLs: extras)
+                    self.activeLoadUsedCachedCaFile = resolution.fromCache
+                    return resolution.path
+                },
                 isCurrent: { self.mpv == handle && !self.isStopping },
                 { mpv_set_property_string(handle, $0, $1) }
             ) { Logger.shared.log($0, type: "Warn") }
@@ -1093,6 +1111,30 @@ final class MPVLayerRenderer {
                 activeGeneration: activeLoadGeneration,
                 latestGeneration: latestLoadGeneration
             ) {
+                if let handle = mpv, let currentURL = activeTlsVideoURL,
+                   MpvTlsOptions.shouldRetryAfterTlsFailure(
+                       url: currentURL,
+                       usedCachedCaFile: activeLoadUsedCachedCaFile,
+                       sawTlsVerificationFailure: sawTlsVerificationFailure,
+                       alreadyRetried: activeLoadTlsRetryAttempted
+                   ) {
+                    activeLoadTlsRetryAttempted = true
+                    sawTlsVerificationFailure = false
+                    MpvTrustAnchors.shared.invalidate(for: [currentURL] + activeTlsExtraURLs)
+                    let resolution = MpvTrustAnchors.shared.caFile(for: currentURL, extraURLs: activeTlsExtraURLs)
+                    guard mpv == handle && !isStopping && latestLoadGeneration == activeLoadGeneration else { break }
+                    if let refreshedPath = resolution.path {
+                        MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) }) {
+                            Logger.shared.log($0, type: "Warn")
+                        }
+                        Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
+                        let generation = activeLoadGeneration
+                        pendingLoads.append((generation, nil))
+                        let status = command(handle, ["loadfile", currentURL.absoluteString, "replace"], replyUserdata: UInt64(generation))
+                        if status >= 0 { break }
+                        pendingLoads.removeAll { $0.generation == generation }
+                    }
+                }
                 // A file mpv could not open (401, 404, server gone) otherwise
                 // left the spinner up with no error.
                 Logger.shared.log(
@@ -1128,6 +1170,9 @@ final class MPVLayerRenderer {
                 // dropped exactly the lines that mattered.
                 let level = logMessagePointer.pointee.log_level.rawValue
                 if level <= MPV_LOG_LEVEL_ERROR.rawValue {
+                    if MpvTlsOptions.isTlsVerificationError(component: component, text: text) {
+                        sawTlsVerificationFailure = true
+                    }
                     Logger.shared.log("mpv[\(component)] \(text)", type: "Error")
                 } else if level <= MPV_LOG_LEVEL_WARN.rawValue {
                     Logger.shared.log("mpv[\(component)] \(text)", type: "Warn")
@@ -1618,6 +1663,22 @@ final class MPVLayerRenderer {
         let flag = select ? "select" : "cached"
         onQueue { [weak self] in
             guard let self, let handle = self.mpv else { return }
+            if let subURL = URL(string: url), let subKey = MpvTlsOptions.serverKey(for: subURL),
+               self.activeTlsVideoURL?.scheme?.lowercased() != "http",
+               self.activeTlsVideoURL.flatMap(MpvTlsOptions.serverKey(for:)) != subKey,
+               !self.activeTlsExtraURLs.contains(where: { MpvTlsOptions.serverKey(for: $0) == subKey }) {
+                self.activeTlsExtraURLs.append(subURL)
+                let resolution = MpvTrustAnchors.shared.caFile(
+                    for: self.activeTlsVideoURL ?? subURL,
+                    extraURLs: self.activeTlsVideoURL == nil ? [] : self.activeTlsExtraURLs
+                )
+                guard self.mpv == handle && !self.isStopping else { return }
+                if let caPath = resolution.path {
+                    MpvTlsOptions.apply(caFile: caPath, verify: true, { mpv_set_property_string(handle, $0, $1) }) {
+                        Logger.shared.log($0, type: "Warn")
+                    }
+                }
+            }
             self.commandSync(handle, ["sub-add", url, flag])
             guard select else { return }
             self.applySubtitleLayout()
