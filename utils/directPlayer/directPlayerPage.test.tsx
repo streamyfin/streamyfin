@@ -11,8 +11,14 @@ import {
 } from "@testing-library/react-native";
 import i18next from "i18next";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
+import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
+import type { Track } from "@/components/video-player/controls/types";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
-import type { MpvAudioTrack, MpvPlayerViewProps } from "@/modules";
+import type {
+  MpvAudioTrack,
+  MpvPlayerViewProps,
+  MpvSubtitleTrack,
+} from "@/modules";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -20,6 +26,7 @@ import {
   holdSharedValueWrites,
   releaseSharedValueWrites,
 } from "@/test-utils/reanimated";
+import { VideoPlayer } from "@/utils/atoms/settings";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
 jest.mock(
@@ -41,6 +48,7 @@ const mockParams = {
   bitrateValue: "",
   offline: "false",
   playbackPosition: String(RESUME_TICKS),
+  subtitleDelay: "",
   subtitlePath: "",
 };
 type MockRemoval = (options: {
@@ -71,12 +79,21 @@ const mockPlayer = {
   pause: jest.fn(async () => {}),
   setSpeed: jest.fn(async () => {}),
   // The embedded subtitles of the file, as MPV lists them.
-  getSubtitleTracks: jest.fn(async () => [
-    { id: 1, lang: "eng", title: "English", codec: "subrip", external: false },
-    { id: 2, lang: "fre", title: "French", codec: "subrip", external: false },
-  ]),
+  getSubtitleTracks: jest.fn(
+    async (): Promise<MpvSubtitleTrack[]> => [
+      {
+        id: 1,
+        lang: "eng",
+        title: "English",
+        codec: "subrip",
+        external: false,
+      },
+      { id: 2, lang: "fre", title: "French", codec: "subrip", external: false },
+    ],
+  ),
   setSubtitleTrack: jest.fn(async (_id: number) => {}),
   disableSubtitles: jest.fn(async () => {}),
+  setSubtitleDelay: jest.fn(async (_seconds: number) => {}),
   addSubtitleFile: jest.fn(async (_path: string, _select: boolean) => {}),
 };
 let mockPlayerProps: MpvPlayerViewProps | null = null;
@@ -92,10 +109,13 @@ type ControlsProps = {
   onSubtitleIndexChange?: (index: number) => void;
   mediaSource?: { MediaStreams?: MediaStream[] | null } | null;
   audioIndex?: number;
+  subtitleDelay?: number;
+  onSubtitleDelayChange?: (seconds: number) => void;
   subtitleIndex?: number;
   addSubtitleFile?: (path: string) => Promise<void>;
 };
 let mockControlsProps: ControlsProps | null = null;
+let mockSubtitleTracks: Track[] | null = null;
 /** What the page does when the seeking flag changes, to run by hand: the
  * reaction itself lives on the UI thread, which a spec does not have. */
 let mockSeekReaction:
@@ -104,9 +124,10 @@ let mockSeekReaction:
 /** Set to have the server answer with a transcode instead of a direct stream. */
 let mockTranscodingUrl: string | undefined;
 /** The streams the server lists for the source. */
-let mockServerStreams: MediaStream[] = [];
+let mockMediaStreams: MediaStream[] = [];
 /** What the page last handed the automatic subtitle. */
 let mockAutoSubtitle: { audioLanguage?: string | null } | null = null;
+const mockAskedSubtitles: (number | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
   held: boolean;
@@ -115,7 +136,11 @@ const mockStreamHold: {
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
-const mockSettings: { defaultBitrate?: { key: string; value?: number } } = {};
+const mockSettings: {
+  defaultBitrate?: { key: string; value?: number };
+  videoPlayer?: VideoPlayer;
+  nativeVideoPlayerAndroidTV?: boolean;
+} = {};
 let mockDownloads: Record<string, unknown> = {};
 /** The subtitles saved on this device for the item, as the item page lists them. */
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
@@ -130,12 +155,17 @@ let mockSocketCommands: {
 const mockVolumeCalls: string[] = [];
 
 jest.mock("expo-router", () => ({
+  useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
   usePreventRemove: (held: boolean, onRemove?: MockRemoval) => {
     mockPreventRemove = { held, onRemove };
     return () => {};
   },
 }));
+jest.mock(
+  "expo-router/react-navigation",
+  () => jest.requireActual("@/test-utils/expoRouter").reactNavigationModule,
+);
 jest.mock("react-native-reanimated", () => ({
   ...jest.requireActual("@/test-utils/reanimated").reanimatedModule,
   useAnimatedReaction: (_prepare: unknown, react: typeof mockSeekReaction) => {
@@ -167,12 +197,9 @@ jest.mock("@/providers/InactivityProvider", () => ({
   }),
 }));
 jest.mock("@/providers/OfflineModeProvider", () => ({
+  useOfflineMode: () => mockParams.offline === "true",
   OfflineModeProvider: ({ children }: { children: React.ReactNode }) =>
     children,
-}));
-jest.mock("@/hooks/useAppRouter", () => ({
-  __esModule: true,
-  default: () => mockRouter,
 }));
 jest.mock("@/hooks/useHaptic", () => ({ useHaptic: () => mockNoop }));
 jest.mock("@/hooks/useOrientation", () => ({
@@ -219,10 +246,23 @@ jest.mock("@/modules/system-volume", () => ({
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "12.0.0",
 }));
-jest.mock("@/utils/atoms/settings", () => ({
-  getActivePlayerType: () => "mpv",
-  useSettings: () => ({ settings: mockSettings, updateSettings: mockNoop }),
+jest.mock("@/utils/atoms/api", () => ({
+  apiAtom: jest.requireActual("jotai").atom(null),
+  userAtom: jest.requireActual("jotai").atom(null),
 }));
+jest.mock("@/utils/atoms/settings", () => {
+  const { requireOnPlatform } = jest.requireActual("@/test-utils/reactNative");
+  // The resolver reads whether ExoPlayer ships on this platform at import time.
+  const { VideoPlayer, getActivePlayerType } = requireOnPlatform(
+    { OS: "android", isTV: true },
+    () => jest.requireActual("@/utils/atoms/settings"),
+  );
+  return {
+    VideoPlayer,
+    getActivePlayerType,
+    useSettings: () => ({ settings: mockSettings, updateSettings: mockNoop }),
+  };
+});
 jest.mock("@/utils/atoms/downloadedSubtitles", () => ({
   getSubtitlesForItem: () => mockSavedSubtitles,
 }));
@@ -238,18 +278,21 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getStreamUrl: async ({
     item,
     maxStreamingBitrate,
+    subtitleStreamIndex,
   }: {
     item: { Id: string };
     maxStreamingBitrate?: number;
+    subtitleStreamIndex?: number;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
+    mockAskedSubtitles.push(subtitleStreamIndex);
     if (mockStreamHold.held) {
       await new Promise<void>((resolve) => (mockStreamHold.release = resolve));
     }
     return {
       mediaSource: {
         Id: "source-1",
-        MediaStreams: mockServerStreams,
+        MediaStreams: mockMediaStreams,
         TranscodingUrl: mockTranscodingUrl,
         LiveStreamId: mockStreamHold.liveStreamId,
       },
@@ -284,14 +327,9 @@ jest.mock("@/components/video-player/controls/Controls", () => ({
 jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
+    mockSubtitleTracks = mockUseVideoContext().subtitleTracks;
     return null;
   },
-}));
-jest.mock("@/components/video-player/controls/contexts/PlayerContext", () => ({
-  PlayerProvider: ({ children }: { children: React.ReactNode }) => children,
-}));
-jest.mock("@/components/video-player/controls/contexts/VideoContext", () => ({
-  VideoProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock("@/components/video-player/controls/hooks", () => ({
   useAutoSubtitlesOnMute: (options: { audioLanguage?: string | null }) => {
@@ -371,13 +409,14 @@ const announcePlaying = async () => {
   });
 };
 
-/** The position a handler asked the route to restart the player from. */
-const restartPosition = () => {
+/** A param of the route a handler asked to restart the player on. */
+const restartParam = (name: string) => {
   const [href] = mockRouter.replace.mock.calls[0];
-  return new URLSearchParams(String(href).split("?")[1]).get(
-    "playbackPosition",
-  );
+  return new URLSearchParams(String(href).split("?")[1]).get(name);
 };
+
+/** The position a handler asked the route to restart the player from. */
+const restartPosition = () => restartParam("playbackPosition");
 
 const progressEvent = (position: number) =>
   ({
@@ -447,7 +486,7 @@ describe("direct player stop report", () => {
     mockControlsProps = null;
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
-    mockServerStreams = [];
+    mockMediaStreams = [];
     mockAudioTracks = [];
     mockAutoSubtitle = null;
     mockPlayer.getAudioTracks.mockClear();
@@ -918,7 +957,7 @@ describe("direct player stop report", () => {
   describe("on TV, when mpv finds audio tracks the server does not list", () => {
     beforeEach(() => {
       stubReactNative({ isTV: true });
-      mockServerStreams = [
+      mockMediaStreams = [
         { Type: "Video", Index: 0 },
         { Type: "Audio", Index: 1, Language: "fre" },
       ] as MediaStream[];
@@ -962,9 +1001,6 @@ describe("direct player stop report", () => {
       await tracksReady();
       mockAudioTracks = found;
       await tracksReady();
-      await waitFor(() =>
-        expect(mockPlayer.getAudioTracks).toHaveBeenCalledTimes(2),
-      );
       // The controls are handed the row, so it can be picked from the menu.
       const english = await waitFor(() => {
         const row = mockControlsProps?.mediaSource?.MediaStreams?.find(
@@ -1036,7 +1072,7 @@ describe("direct player stop report", () => {
     ])(
       "follows a track the route carries onto the row the server now lists it under, when its list %s",
       async (_, audio) => {
-        mockServerStreams = [
+        mockMediaStreams = [
           { Type: "Video", Index: 0 },
           ...audio,
         ] as MediaStream[];
@@ -1067,7 +1103,7 @@ describe("direct player stop report", () => {
     // goes back to the stream's initial track, the server's default, and
     // announces the tracks again, as many as before.
     test("puts mpv back on a track the route carries once the loaded file resets its track", async () => {
-      mockServerStreams = [
+      mockMediaStreams = [
         { Type: "Video", Index: 0 },
         { Type: "Audio", Index: 1, Language: "fre" },
         { Type: "Audio", Index: 2, Language: "eng" },
@@ -1145,7 +1181,7 @@ describe("direct player stop report", () => {
   // route has to drop a track a transcode cannot carry, or a later direct
   // stream would put mpv back on it.
   test("clears an mpv-only audio index from the route when a transcode plays the server's default", async () => {
-    mockServerStreams = [
+    mockMediaStreams = [
       { Type: "Video", Index: 0 },
       { Type: "Audio", Index: 1, Language: "fre" },
     ] as MediaStream[];
@@ -1169,6 +1205,7 @@ describe("direct player stop report", () => {
 
     beforeEach(() => {
       stubReactNative({ isTV: true });
+      mockAskedSubtitles.length = 0;
       mockPlayer.addSubtitleFile.mockClear();
       mockPlayer.disableSubtitles.mockClear();
       // The rows the item page showed.
@@ -1182,8 +1219,11 @@ describe("direct player stop report", () => {
       stubReactNative();
       fakeFiles.clear();
       mockSavedSubtitles = [];
+      mockMediaStreams = [];
+      mockTranscodingUrl = undefined;
       mockParams.subtitleIndex = "";
       mockParams.subtitlePath = "";
+      mockParams.subtitleDelay = "";
     });
 
     /** MPV has opened the file: the page adds the saved subtitles to it. */
@@ -1201,6 +1241,121 @@ describe("direct player stop report", () => {
         >[0]);
       });
     const added = () => mockPlayer.addSubtitleFile.mock.calls;
+
+    test.each([
+      ["image", false, undefined],
+      ["encoded text", true, "Encode" as const],
+    ])(
+      "replaces a transcode with a burned-in %s subtitle once when a saved file is picked",
+      async (_kind, isText, delivery) => {
+        fakeFiles.add(FRENCH, GERMAN, ENGLISH);
+        mockParams.subtitleIndex = "3";
+        mockTranscodingUrl = "/videos/item-1/master.m3u8";
+        mockMediaStreams = [
+          {
+            Type: "Subtitle",
+            Index: 3,
+            IsTextSubtitleStream: isText,
+            DeliveryMethod: delivery,
+          },
+        ];
+        await openPlayer();
+        await announceTracks();
+        const picked = mockSubtitleTracks?.find(
+          (track) => track.localPath === GERMAN,
+        );
+        expect(picked).toBeDefined();
+
+        await act(async () => {
+          mockControlsProps?.onSubtitleDelayChange?.(0.75);
+          picked?.setTrack();
+        });
+
+        expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+        expect(added()).toEqual([]);
+        expect(restartParam("subtitleIndex")).toBe(
+          String(localSubtitleIndex(1)),
+        );
+        expect(restartParam("subtitlePath")).toBe(GERMAN);
+        expect(restartParam("subtitleDelay")).toBe("0.75");
+
+        // The first saved file went away while the route was being replaced.
+        await screen.unmount();
+        await waitFor(() => expect(stopReports()).toHaveLength(1));
+        api.mock.resetHistory();
+        mockSavedSubtitles = mockSavedSubtitles.filter(
+          (saved) => saved.filePath !== FRENCH,
+        );
+        mockParams.subtitleIndex = restartParam("subtitleIndex") ?? "";
+        mockParams.subtitlePath = restartParam("subtitlePath") ?? "";
+        mockParams.subtitleDelay = restartParam("subtitleDelay") ?? "";
+        await openPlayer();
+
+        expect(mockAskedSubtitles).toEqual([3, -1]);
+        mockPlayer.getSubtitleTracks.mockResolvedValueOnce([
+          {
+            id: 6,
+            lang: "ger",
+            title: "German",
+            codec: "subrip",
+            external: true,
+            externalFilename: GERMAN,
+          },
+        ]);
+        await announceTracks();
+        expect(mockPlayer.setSubtitleTrack).toHaveBeenLastCalledWith(6);
+        expect(mockPlayer.setSubtitleDelay).toHaveBeenLastCalledWith(0.75);
+        await loadVideo();
+        expect(added()).toEqual([
+          [ENGLISH, false],
+          [GERMAN, true],
+        ]);
+      },
+    );
+
+    test("adds a saved file in place when the stream has no burned-in subtitle", async () => {
+      fakeFiles.add(GERMAN);
+      await openPlayer();
+      await announceTracks();
+      const picked = mockSubtitleTracks?.find(
+        (track) => track.localPath === GERMAN,
+      );
+      expect(picked).toBeDefined();
+
+      await act(async () => picked?.setTrack());
+
+      expect(added()).toEqual([[GERMAN, true]]);
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(mockControlsProps?.subtitleIndex).toBe(localSubtitleIndex(0));
+    });
+
+    test.each([
+      ["turns the subtitle off in place", true, 0],
+      ["replaces a transcode that has it burned in", false, 1],
+    ])("%s when None is picked", async (_outcome, isText, replacements) => {
+      mockParams.subtitleIndex = "3";
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      mockMediaStreams = [
+        { Type: "Subtitle", Index: 3, IsTextSubtitleStream: isText },
+      ];
+      await openPlayer();
+      await announceTracks();
+      const none = mockSubtitleTracks?.find((track) => track.index === -1);
+      expect(none).toBeDefined();
+      mockPlayer.disableSubtitles.mockClear();
+
+      await act(async () => none?.setTrack());
+
+      expect(mockRouter.replace).toHaveBeenCalledTimes(replacements);
+      expect(mockPlayer.disableSubtitles).toHaveBeenCalledTimes(
+        1 - replacements,
+      );
+      if (replacements) {
+        expect(restartParam("subtitleIndex")).toBe("-1");
+      } else {
+        expect(mockControlsProps?.subtitleIndex).toBe(-1);
+      }
+    });
 
     // mpv selects a subtitle added with select off as well ("cached"), so
     // the last file added is the one that plays.
@@ -1651,6 +1806,181 @@ describe("direct player quality", () => {
     expect(
       new URLSearchParams(String(href).split("?")[1]).get("bitrateValue"),
     ).toBe("max");
+  });
+});
+
+describe("direct player subtitle delay", () => {
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockControlsProps = null;
+    mockPlayerMounts = 0;
+    api.mock.reset();
+    for (const id of ["item-1", "item-2"]) {
+      api.mock.onGet(new RegExp(`/Items/${id}`)).reply(200, {
+        Id: id,
+        Type: "Episode",
+        RunTimeTicks: RUNTIME_TICKS,
+      });
+    }
+    api.mock.onPost(/\/Sessions\/Playing/).reply(204);
+  });
+
+  afterEach(async () => {
+    const sessions = new Set(
+      startReports().map((request) => JSON.parse(request.data).PlaySessionId),
+    ).size;
+    screen.unmount();
+    await waitFor(() => expect(stopReports()).toHaveLength(sessions));
+    stubReactNative();
+    delete mockSettings.videoPlayer;
+    delete mockSettings.nativeVideoPlayerAndroidTV;
+    mockTranscodingUrl = undefined;
+    mockParams.itemId = "item-1";
+    mockParams.playbackPosition = String(RESUME_TICKS);
+    mockParams.subtitleDelay = "";
+    jest.restoreAllMocks();
+  });
+
+  /** What the native view sends once MPV has listed the tracks of a file. */
+  const announceTracks = async () => {
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+  };
+
+  const pickDelay = async (seconds: number) => {
+    await act(async () => mockControlsProps?.onSubtitleDelayChange?.(seconds));
+  };
+
+  // Both menus were there, the page never wired them: a delay picked on
+  // either screen never reached MPV.
+  test.each([
+    ["a phone", false],
+    ["TV", true],
+  ])(
+    "hands the delay picked on %s to the player, back to zero included",
+    async (_screen, isTV) => {
+      stubReactNative({ isTV });
+      await openPlayer();
+      await act(async () => mockControlsProps?.onSubtitleDelayChange?.(-0.5));
+      expect(mockControlsProps?.subtitleDelay).toBe(-0.5);
+      await act(async () => mockControlsProps?.onSubtitleDelayChange?.(0));
+
+      expect(mockPlayer.setSubtitleDelay.mock.calls).toEqual([[-0.5], [0]]);
+      expect(mockControlsProps?.subtitleDelay).toBe(0);
+    },
+  );
+
+  // The native player keeps the delay while the same item reloads, for a
+  // track or a quality the server has to stream again, and so must this one:
+  // the reload is a new page and a new MPV.
+  test.each([
+    ["quality", () => mockControlsProps?.onBitrateChange?.(4_000_000)],
+    [
+      "transcoded audio track",
+      () => mockControlsProps?.onAudioIndexChange?.(2),
+    ],
+  ])(
+    "carries the delay into the stream a %s change asks for",
+    async (_change, reload) => {
+      stubReactNative({ isTV: true });
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      await openPlayer();
+      await pickDelay(-0.5);
+      await act(async () => reload());
+
+      expect(restartParam("subtitleDelay")).toBe("-0.5");
+    },
+  );
+
+  // The TV subtitle sheet keeps the callbacks it was opened with and applies a
+  // pick after it closes, so a delay changed in the sheet meanwhile must still
+  // ride the reload those older callbacks start.
+  test.each([
+    [
+      "quality",
+      (props: ControlsProps | null) => props?.onBitrateChange?.(4_000_000),
+    ],
+    [
+      "subtitle",
+      (props: ControlsProps | null) => props?.onSubtitleIndexChange?.(3),
+    ],
+    [
+      "transcoded audio track",
+      (props: ControlsProps | null) => props?.onAudioIndexChange?.(2),
+    ],
+  ])(
+    "carries a delay picked after the TV controls took their %s callback",
+    async (_change, reload) => {
+      stubReactNative({ isTV: true });
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      await openPlayer();
+      const retained = mockControlsProps;
+      await act(async () => {
+        retained?.onSubtitleDelayChange?.(-0.5);
+        await reload(retained);
+      });
+
+      expect(restartParam("subtitleDelay")).toBe("-0.5");
+    },
+  );
+
+  test("gives a reloaded item the delay its route carries", async () => {
+    mockParams.subtitleDelay = "-0.5";
+    await openPlayer();
+    await announceTracks();
+
+    expect(mockPlayer.setSubtitleDelay).toHaveBeenLastCalledWith(-0.5);
+    expect(mockControlsProps?.subtitleDelay).toBe(-0.5);
+  });
+
+  // A switch can keep this page and mount a new MPV for the stream, which
+  // starts without the delay the menu still shows.
+  test("reapplies the latest delay when MPV announces tracks in the same batch", async () => {
+    await openPlayer();
+    const retainedTracksReady = mockPlayerProps?.onTracksReady;
+    await act(async () => {
+      mockControlsProps?.onSubtitleDelayChange?.(1);
+      retainedTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+    expect(mockPlayer.setSubtitleDelay.mock.calls).toEqual([[1], [1]]);
+  });
+
+  // The native player starts every other item at no delay.
+  test("starts the next item at no delay when the page stays", async () => {
+    await openPlayer();
+    await pickDelay(-0.5);
+    const previousPick = mockControlsProps?.onSubtitleDelayChange;
+
+    mockParams.itemId = "item-2";
+    mockParams.playbackPosition = "";
+    await screen.rerender(<DirectPlayerPage />);
+    await waitFor(() => expect(mockPlayerMounts).toBe(2));
+    await waitFor(() => expect(startReports()).toHaveLength(2));
+    await act(async () => previousPick?.(2));
+    await announceTracks();
+
+    expect(mockControlsProps?.subtitleDelay).toBe(0);
+    expect(mockPlayer.setSubtitleDelay).toHaveBeenLastCalledWith(0);
+  });
+
+  // ExoPlayer (Android TV) has no subtitle delay: the menu would do nothing.
+  // The native player hides it on that engine too.
+  test("offers no delay when ExoPlayer plays", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    mockSettings.videoPlayer = VideoPlayer.ExoPlayer;
+    mockSettings.nativeVideoPlayerAndroidTV = false;
+    await openPlayer();
+    await announceTracks();
+
+    expect(mockControlsProps).not.toBeNull();
+    expect(mockControlsProps?.onSubtitleDelayChange).toBeUndefined();
+    expect(mockPlayer.setSubtitleDelay).not.toHaveBeenCalled();
   });
 });
 

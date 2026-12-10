@@ -26,6 +26,20 @@ import expo.modules.mpvplayer.playback.MediaPlaybackController
 import expo.modules.mpvplayer.playback.MediaPlaybackTarget
 import expo.modules.mpvplayer.playback.NowPlayingInfo
 
+internal class PendingSourceLoad(private val load: (VideoLoadConfig) -> Unit) {
+    private var pendingSource: VideoLoadConfig? = null
+
+    fun stage(config: VideoLoadConfig) {
+        pendingSource = config
+    }
+
+    fun flush() {
+        val config = pendingSource ?: return
+        pendingSource = null
+        load(config)
+    }
+}
+
 /**
  * MpvPlayerView - ExpoView that hosts the MPV player.
  *
@@ -77,8 +91,20 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     private val playsOnAfterRecovery: Boolean
         get() = shouldPlayAfterResumeRecovery(intendedPlayState, renderer?.lastRequestPaused == true)
     private var surfaceReady: Boolean = false
+    // The source prop's config, loaded once every prop of the update is in
+    // (OnViewDidUpdateProps): props apply in no fixed order, and the start has
+    // to know whether this view is a preview.
+    private val pendingSourceLoad = PendingSourceLoad(::loadVideo)
     private var pendingConfig: VideoLoadConfig? = null
+    // The clip playing, to take it back after a player borrowed mpv.
+    private var loadedConfig: VideoLoadConfig? = null
     private var rendererStarted: Boolean = false
+    // The subtitle preview (the preview prop): gives mpv up to a player.
+    // Never the player screen, whose film keeps it.
+    private var preview = false
+    private val detachedPreviewClip = DetachedPreviewClip()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val giveMpvUp: () -> Unit = { mainHandler.post(::yieldRenderer) }
     private var activeSurface: Surface? = null
 
     // PiP state tracking
@@ -247,6 +273,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             // with the same voDriver would skip the branch above and never
             // hear onProgress/onError again.
             renderer?.delegate = this
+            renderer?.onPreempted = giveMpvUp.takeIf { preview }
             renderer?.start(PlayerEngine.Owner.EMBEDDED_VIEW) {
                 rendererStarted = true
 
@@ -264,6 +291,25 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             Log.e(TAG, "Failed to start renderer: ${e.message}")
             onError(mapOf("error" to "Failed to start renderer: ${e.message}"))
         }
+    }
+
+    /**
+     * A player wants mpv (a remote Play, a group starting, while this preview
+     * is on screen under it): stop the clip and queue behind the
+     * player, which goes first. The clip restarts from the top once the
+     * player is done; it is decorative, its position does not matter.
+     */
+    private fun yieldRenderer() {
+        val clip = pendingConfig ?: loadedConfig
+        Log.i(TAG, "Giving mpv to the player")
+        renderer?.stop()
+        rendererStarted = false
+        currentUrl = null
+        loadedConfig = null
+        // Gone with its screen: nothing to take back.
+        if (clip == null || !isAttachedToWindow) return
+        pendingConfig = clip
+        if (surfaceReady) ensureRendererStarted(clip.voDriver)
     }
 
     private fun loadPendingVideo() {
@@ -329,6 +375,14 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
     // MARK: - Video Loading
 
+    fun setPendingSource(config: VideoLoadConfig) {
+        pendingSourceLoad.stage(config)
+    }
+
+    fun flushPendingSource() {
+        pendingSourceLoad.flush()
+    }
+
     fun loadVideo(config: VideoLoadConfig) {
         // Skip reload if same URL and loop flag are already playing
         if (currentUrl == config.url && currentLoop == config.loop) {
@@ -344,6 +398,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     private fun loadVideoInternal(config: VideoLoadConfig) {
         currentUrl = config.url
         currentLoop = config.loop
+        loadedConfig = config
         playbackFailed = false
         ensureMediaPlayback()
 
@@ -374,6 +429,12 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     fun setSessionSkipSeconds(forward: Double?, backward: Double?) {
         forward?.takeIf { it > 0 }?.let { sessionSkipForward = it }
         backward?.takeIf { it > 0 }?.let { sessionSkipBack = it }
+    }
+
+    /** Read when the renderer claims mpv; a live renderer follows it too. */
+    fun setPreview(enabled: Boolean) {
+        preview = enabled
+        renderer?.onPreempted = giveMpvUp.takeIf { enabled }
     }
 
     /** Turns the media session and service on or off, before a load or after it. */
@@ -465,6 +526,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         // ensureRendererStarted() reads it from surfaceView.holder.surface.
         rendererStarted = false
         pendingConfig = null
+        loadedConfig = null
         currentUrl = null
         activeSurface = null
         // After rendererStarted: the renderer keeps its last pause state, so
@@ -825,6 +887,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
      */
     fun cleanup() {
         pipHandler.removeCallbacksAndMessages(null)
+        mainHandler.removeCallbacksAndMessages(null)
         releaseMediaPlayback()
         unregisterLifecycleCallbacks()
         pipController?.stopPictureInPicture()
@@ -835,12 +898,25 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         activeSurface = null
         surfaceReady = false
         pendingConfig = null
+        loadedConfig = null
         currentUrl = null
         rendererStarted = false
     }
 
+    // A preview whose screen comes back (a JS player closed over it) starts its
+    // clip again; cleanup() on the detach dropped it and freed mpv.
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val clip = detachedPreviewClip.takeBack(queued = pendingConfig) ?: return
+        Log.i(TAG, "Preview back on screen: starting its clip again")
+        registerLifecycleCallbacks()
+        pendingConfig = clip
+        if (surfaceReady) ensureRendererStarted(clip.voDriver)
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        detachedPreviewClip.keep(preview, pendingConfig ?: loadedConfig)
         cleanup()
     }
 }

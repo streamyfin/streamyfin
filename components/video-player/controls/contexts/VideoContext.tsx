@@ -63,6 +63,7 @@ import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
+import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
 import {
   applyMpvSubtitleSelection,
   getExternalSubtitleUrl,
@@ -86,13 +87,16 @@ import { usePlayerContext, usePlayerControls } from "./PlayerContext";
 interface VideoContextProps {
   subtitleTracks: Track[] | null;
   audioTracks: Track[] | null;
+  getSubtitleDelay?: () => number;
 }
 
 const VideoContext = createContext<VideoContextProps | undefined>(undefined);
 
-export const VideoProvider: React.FC<{ children: ReactNode }> = ({
-  children,
-}) => {
+export const VideoProvider: React.FC<{
+  children: ReactNode;
+  getSubtitleDelay?: () => number;
+  onTvSubtitleSelect?: (index: number, localPath?: string) => void;
+}> = ({ children, getSubtitleDelay, onTvSubtitleSelect }) => {
   const [subtitleTracks, setSubtitleTracks] = useState<Track[] | null>(null);
   const [audioTracks, setAudioTracks] = useState<Track[] | null>(null);
 
@@ -191,6 +195,7 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
       mediaSourceId: mediaSource?.Id ?? "",
       bitrateValue: bitrateValue,
       playbackPosition: playbackPosition,
+      ...subtitleDelayQuery(getSubtitleDelay?.() ?? 0),
     }).toString();
     router.replace(`player/direct-player?${queryParams}` as any);
   };
@@ -268,6 +273,10 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
             // baked into the file.
             if (row.kind === "burnedIn") return;
             rememberRef.current("subtitle", row);
+            if (onTvSubtitleSelect) {
+              onTvSubtitleSelect(row.index);
+              return;
+            }
             if (row.kind === "off") {
               playerControls.setSubtitleTrack(-1);
               router.setParams({ subtitleIndex: "-1" });
@@ -311,6 +320,10 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
         localPath: row.localPath,
         setTrack: () => {
           rememberRef.current("subtitle", row);
+          if (onTvSubtitleSelect) {
+            onTvSubtitleSelect(row.index, row.localPath);
+            return;
+          }
           if (row.kind === "sidecar" && row.localPath) {
             playerControls.addSubtitleFile(row.localPath, true);
             router.setParams({ subtitleIndex: String(row.index) });
@@ -402,11 +415,13 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({
     currentSubtitleIndex,
     currentAudioIndex,
     originalAudioLabel,
+    getSubtitleDelay,
+    onTvSubtitleSelect,
   ]);
 
   const value = useMemo<VideoContextProps>(
-    () => ({ subtitleTracks, audioTracks }),
-    [subtitleTracks, audioTracks],
+    () => ({ subtitleTracks, audioTracks, getSubtitleDelay }),
+    [subtitleTracks, audioTracks, getSubtitleDelay],
   );
 
   return (
