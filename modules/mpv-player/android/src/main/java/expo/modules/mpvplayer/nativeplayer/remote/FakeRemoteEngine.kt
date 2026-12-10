@@ -1,9 +1,17 @@
 package expo.modules.mpvplayer.nativeplayer.remote
 
 import expo.modules.mpvplayer.cast.engine.CastEngineConstants
+import expo.modules.mpvplayer.cast.engine.CastLoadResult
+import expo.modules.mpvplayer.cast.receiver.ReceiverLoadError
+import expo.modules.mpvplayer.cast.receiver.ReceiverLoadOutcome
+import expo.modules.mpvplayer.cast.receiver.ReceiverMessage
+import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
+import expo.modules.mpvplayer.cast.receiver.ReceiverProtocol
+import expo.modules.mpvplayer.cast.receiver.ReceiverServer
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
-import expo.modules.mpvplayer.nativeplayer.engine.ChromeEngine
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
+import expo.modules.mpvplayer.nativeplayer.engine.RemoteEngine
+import expo.modules.mpvplayer.nativeplayer.engine.RemotePhase
 import expo.modules.mpvplayer.nativeplayer.engine.TransportEngine
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
 
@@ -13,19 +21,25 @@ data class FakeRemoteItem(val id: String, val durationSec: Double)
  * A TV that is not there, for the remote chrome's tests and the debug probe: a list of items on a clock
  * that moves one second per progress step, with the Cast engine's transport and queue faces. It has no
  * rendering face, so the chrome reads it as remote. Every entry runs through [runOnMain], as the Cast
- * engine's do; after [stop] it announces nothing.
+ * engine's do; after [stop] it announces nothing. The simulate calls play the scenes of a real TV the
+ * remote screen has to follow: a suspended session, its resume, a stop from the TV's own remote. A load plays
+ * the items it asks for, [PlayerConstants.FAKE_REMOTE_ITEM_SEC] each, and one that starts with
+ * [PlayerConstants.FAKE_REMOTE_FAIL_ID] fails as a receiver that cannot play it.
  */
 class FakeRemoteEngine(
     private val schedule: (Long, () -> Unit) -> (() -> Unit),
     private val runOnMain: (() -> Unit) -> Unit,
-    private val items: List<FakeRemoteItem> = DEFAULT_ITEMS,
-) : ChromeEngine {
+    private var items: List<FakeRemoteItem> = DEFAULT_ITEMS,
+) : RemoteEngine {
     companion object {
         val DEFAULT_ITEMS = (1..3).map { FakeRemoteItem("fake-episode-$it", PlayerConstants.FAKE_REMOTE_ITEM_SEC) }
+        const val STOPPED_ERROR = "The fake TV was let go of"
+        private const val FAIL_MESSAGE = """{"type":"playbackerror","message":"NotAllowed"}"""
     }
 
     override var delegate: TransportEngine.Delegate? = null
     override var playbackResumeIntent = true
+    override var onStateChanged: (() -> Unit)? = null
 
     private var index = 0
     private var position = 0.0
@@ -33,8 +47,12 @@ class FakeRemoteEngine(
     private var loaded = false
     private var stopped = false
     private var cancelLoad: (() -> Unit)? = null
+    private var pendingResult: ((CastLoadResult) -> Unit)? = null
     private var cancelTick: (() -> Unit)? = null
     private var volume = 0.5
+    private var suspended = false
+    private var stoppedFromReceiver = false
+    private var heardState: List<Any?>? = null
 
     private val current: FakeRemoteItem? get() = items.getOrNull(index)
 
@@ -45,6 +63,18 @@ class FakeRemoteEngine(
     override val canChangeSpeed = false
     override val currentItemId: String? get() = if (loaded) current?.id else null
     override val targetVolume: Double get() = volume
+
+    override val phase: RemotePhase
+        get() = when {
+            !loaded -> if (cancelLoad != null) RemotePhase.LOADING else RemotePhase.NONE
+            current == null -> RemotePhase.ENDED
+            stoppedFromReceiver -> RemotePhase.STOPPED
+            paused -> RemotePhase.PAUSED
+            else -> RemotePhase.PLAYING
+        }
+    override val reconnecting: Boolean get() = suspended
+    override val queueItemIds: List<String> get() = items.map { it.id }
+    override val playingIndex: Int get() = if (loaded && current != null) index else -1
 
     // MARK: - Lifecycle
 
@@ -59,13 +89,16 @@ class FakeRemoteEngine(
             delegate?.onReadyToSeek()
             setPaused(false)
             report()
+            notifyState()
         }
+        notifyState()
     }
 
     override fun stop() = runOnMain {
         stopped = true
         cancelLoad?.invoke()
         cancelLoad = null
+        pendingResult?.let { pendingResult = null; it(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)) }
         stopTicking()
     }
 
@@ -73,11 +106,84 @@ class FakeRemoteEngine(
     override fun load(config: VideoLoadConfig) {}
     override fun reloadCurrentItem() {}
 
+    // The fake has no envelope to carry: its TV plays on as it was.
+    override fun useServer(server: ReceiverServer) {}
+    override fun reloadCurrentItem(server: ReceiverServer) {}
+
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) = runOnMain {
+        if (stopped) {
+            onResult(CastLoadResult.NotSent(STOPPED_ERROR))
+            return@runOnMain
+        }
+        // The load before this one, still on its way, is replaced; the TV starts over on this one.
+        cancelLoad?.invoke()
+        pendingResult?.let { pendingResult = null; it(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)) }
+        stopTicking()
+        loaded = false
+        stoppedFromReceiver = false
+        pendingResult = onResult
+        delegate?.onLoadingChanged(true)
+        cancelLoad = schedule(PlayerConstants.FAKE_REMOTE_LOAD_MS) {
+            cancelLoad = null
+            pendingResult = null
+            items = request.items.map { FakeRemoteItem(it.id.orEmpty(), PlayerConstants.FAKE_REMOTE_ITEM_SEC) }
+            delegate?.onLoadingChanged(false)
+            if (request.items.firstOrNull()?.id == PlayerConstants.FAKE_REMOTE_FAIL_ID) {
+                notifyState()
+                onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Failed(ReceiverLoadError.PLAYBACK_FAILED, ReceiverMessage.Unparsed(FAIL_MESSAGE))))
+                return@schedule
+            }
+            index = request.startIndex ?: 0
+            position = (request.startPositionTicks ?: 0L).toDouble() / ReceiverProtocol.TICKS_PER_SECOND
+            loaded = true
+            delegate?.onReadyToSeek()
+            if (paused) setPaused(false) else scheduleTick()
+            report()
+            notifyState()
+            onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded))
+        }
+        notifyState()
+    }
+
     // MARK: - Transport
 
-    override fun play() = runOnMain { if (loaded && !stopped) setPaused(false) }
+    // A TV stopped from its own remote plays again from where it stopped, as the Cast engine resumes it.
+    override fun play() = runOnMain { if (loaded && !stopped) resume() }
     override fun pause() = runOnMain { if (loaded && !stopped) setPaused(true) }
-    override fun togglePause() = runOnMain { if (loaded && !stopped) setPaused(!paused) }
+    override fun togglePause() = runOnMain { if (loaded && !stopped) if (paused) resume() else setPaused(true) }
+
+    private fun resume() {
+        stoppedFromReceiver = false
+        setPaused(false)
+        notifyState()
+    }
+
+    // MARK: - Scenes of a real TV
+
+    /** The session suspended (the phone asleep, the app in the background): the TV plays on, unheard. */
+    fun simulateSuspended() = runOnMain {
+        if (stopped || suspended) return@runOnMain
+        suspended = true
+        delegate?.onLoadingChanged(true)
+        notifyState()
+    }
+
+    /** The session back: the TV's state is heard again, where its clock went meanwhile. */
+    fun simulateResumed() = runOnMain {
+        if (stopped || !suspended) return@runOnMain
+        suspended = false
+        delegate?.onLoadingChanged(false)
+        report()
+        notifyState()
+    }
+
+    /** Stopped from the TV's remote before the end: the item stays where it was, the session holds. */
+    fun simulateStoppedFromReceiver() = runOnMain {
+        if (!loaded || stopped || current == null) return@runOnMain
+        stoppedFromReceiver = true
+        setPaused(true)
+        notifyState()
+    }
 
     override fun seekTo(seconds: Double) = runOnMain { move(seconds)?.let { report() } }
 
@@ -127,6 +233,7 @@ class FakeRemoteEngine(
         paused = value
         delegate?.onPauseChanged(value)
         if (value) stopTicking() else scheduleTick()
+        notifyState()
     }
 
     private fun scheduleTick() {
@@ -160,13 +267,25 @@ class FakeRemoteEngine(
             position = 0.0
             paused = true
             stopTicking()
-            delegate?.onPlaybackEnded()
+            if (!suspended) delegate?.onPlaybackEnded()
+            notifyState()
             return
         }
         index = next
         position = 0.0
         report()
+        notifyState()
     }
 
-    private fun report() = delegate?.onPositionChanged(position, duration, 0.0)
+    // A suspended session hears nothing of the TV.
+    private fun report() {
+        if (!suspended) delegate?.onPositionChanged(position, duration, 0.0)
+    }
+
+    private fun notifyState() {
+        val state = listOf(phase, suspended, currentItemId, playingIndex)
+        if (state == heardState || stopped) return
+        heardState = state
+        onStateChanged?.invoke()
+    }
 }

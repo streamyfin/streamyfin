@@ -7,6 +7,10 @@ import type {
   CastStateValue,
   OutputPickerOptions,
   PlayServicesStateValue,
+  ReceiverPlayRequest,
+  ReceiverServerRecord,
+  RemoteLoadResult,
+  RemotePlaybackState,
   RemoteTargetState,
   UnansweredMediaStatus,
 } from "./Cast.types";
@@ -30,6 +34,17 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   /** The connected receiver's own volume, 0 to 1; the state follows what the SDK reports back. */
   setTargetVolume(level: number): Promise<void>;
   setTargetMuted(muted: boolean): Promise<void>;
+  /** What the TV plays, as the native holder of the remote engine publishes it. */
+  getRemotePlayback(): RemotePlaybackState;
+  /** The account's server for the remote engine; null drops the engine, sending nothing to the TV. */
+  setRemoteServer(server: ReceiverServerRecord | null): Promise<void>;
+  /** Loads on the TV through the session's engine; resolves when the load settles. */
+  loadOnReceiver(
+    server: ReceiverServerRecord,
+    request: ReceiverPlayRequest,
+  ): Promise<RemoteLoadResult>;
+  /** Reloads what the TV plays under this server, from where it is. */
+  reloadOnReceiver(server: ReceiverServerRecord): Promise<void>;
   showExpandedControls(): Promise<boolean>;
   /** The output sheet: true once on screen, false on a TV or a Mac, which have none. */
   presentOutputPicker(options: OutputPickerOptions): Promise<boolean>;

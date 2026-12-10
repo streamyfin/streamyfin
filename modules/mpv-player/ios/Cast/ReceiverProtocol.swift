@@ -1,7 +1,7 @@
 import Foundation
 
 /// What every message carries: the receiver re-reads the server and the token on each one.
-struct ReceiverServer {
+struct ReceiverServer: Equatable {
   let serverAddress: String
   let accessToken: String
   let userId: String
@@ -90,6 +90,13 @@ enum ReceiverProtocol {
   /// Same value as RECEIVER_UNCAPPED_BITRATE in constants/Cast.ts.
   static let uncappedBitrate: Int64 = 120_000_000
   static let ticksPerSecond = 10_000_000.0
+
+  /// A whole count JS sent as a number (a cap, ticks): none for no number, an infinity or one below zero, which a
+  /// cap of zero would not say. Int64(Double) traps on those and past Int64, which gives the largest Int64 here.
+  static func whole(fromJs value: Double?) -> Int64? {
+    guard let value, value.isFinite, value >= 0 else { return nil }
+    return value >= Double(Int64.max) ? Int64.max : Int64(value)
+  }
 
   /// A playlist, an artist or a genre sent first plays through its children, as any folder does.
   private static let containerTypes: Set<String> = ["Playlist", "MusicArtist", "MusicGenre"]
@@ -279,6 +286,27 @@ enum ReceiverProtocol {
   static func isContainer(_ item: ReceiverItem) -> Bool {
     containerTypes.contains(item.type ?? "") || item.isFolder
   }
+
+  /// The phase of what the TV plays (phases.json), from the media status in CastMapping's names and
+  /// what the engine holds: a load or reload on its way, the wait for the next item after an end, and
+  /// a list it can play again. An interrupted item is loading: the SDK names that idle reason for a
+  /// stream another load replaces.
+  static func phase(
+    hasMedia: Bool, playerState: String, idleReason: String, loadPending: Bool, waitingForNext: Bool, hasQueue: Bool
+  ) -> RemotePhase {
+    if loadPending || playerState == "buffering" || playerState == "loading" { return .loading }
+    switch playerState {
+    case "playing": return .playing
+    case "paused": return .paused
+    case "idle": break
+    default: return .none
+    }
+    switch idleReason {
+    case "finished": return waitingForNext ? .between : .ended
+    case "interrupted": return .loading
+    default: return hasMedia || hasQueue ? .stopped : .none
+    }
+  }
 }
 
 /// A request holding a container, refused before anything is sent: the receiver plays children it
@@ -309,6 +337,12 @@ enum ReceiverLoadOutcome {
     case .superseded: return "superseded"
     }
   }
+}
+
+/// How a load ended: settled by what the receiver reported, or never sent.
+enum CastLoadResult {
+  case settled(ReceiverLoadOutcome)
+  case notSent(String)
 }
 
 /// Settles one PlayNow from what the receiver reports, the first event winning. Sending only means

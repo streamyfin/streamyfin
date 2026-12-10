@@ -176,7 +176,141 @@ enum FakeRemoteEngineTests {
 		)
 	}
 
+	// The phase and the scenes the remote screen is tried on.
+
+	static func countStateChanges(_ engine: FakeRemoteEngine) -> () -> Int {
+		var changes = 0
+		engine.onStateChanged = { changes += 1 }
+		return { changes }
+	}
+
+	static func theFakePhaseFollowsItsList() {
+		let bench = Bench()
+		var ok = bench.engine.phase == .none
+		try? bench.engine.start()
+		ok = ok && bench.engine.phase == .loading
+		bench.clock.advance(PlayerConstants.fakeRemoteLoadMs)
+		ok = ok && bench.engine.phase == .playing && bench.engine.queueItemIds == ["a", "b"] && bench.engine.playingIndex == 0
+		bench.engine.pause()
+		ok = ok && bench.engine.phase == .paused
+		bench.engine.play()
+		bench.tick(3)
+		ok = ok && bench.engine.playingIndex == 1
+		bench.tick(2)
+		check(ok && bench.engine.phase == .ended, "theFakePhaseFollowsItsList")
+	}
+
+	static func theFakeTellsItsStateButNotItsTicks() {
+		let bench = Bench()
+		bench.started()
+		let changes = countStateChanges(bench.engine)
+		bench.tick()
+		var ok = changes() == 0
+		bench.engine.pause()
+		ok = ok && changes() == 1
+		bench.engine.skipToNext()
+		check(ok && changes() == 2, "theFakeTellsItsStateButNotItsTicks")
+	}
+
+	static func aSimulatedSuspensionSaysReconnectingUntilTheResume() {
+		let bench = Bench()
+		bench.started()
+		let changes = countStateChanges(bench.engine)
+		bench.engine.simulateSuspended()
+		var ok = bench.engine.reconnecting && changes() == 1
+		let heard = bench.delegate.positions.count
+		bench.tick(2)
+		ok = ok && bench.delegate.positions.count == heard
+		bench.engine.simulateResumed()
+		check(
+			ok && !bench.engine.reconnecting && changes() == 2 && bench.delegate.positions.last == 2,
+			"aSimulatedSuspensionSaysReconnectingUntilTheResume"
+		)
+	}
+
+	static func aSimulatedStopIsStoppedAndPlayResumesWhereItWas() {
+		let bench = Bench()
+		bench.started()
+		bench.tick(2)
+		bench.engine.simulateStoppedFromReceiver()
+		var ok = bench.engine.phase == .stopped && bench.engine.isPaused()
+		bench.tick(3)
+		ok = ok && bench.engine.getCurrentPosition() == 2
+		bench.engine.play()
+		check(
+			ok && bench.engine.phase == .playing && bench.engine.getCurrentPosition() == 2,
+			"aSimulatedStopIsStoppedAndPlayResumesWhereItWas"
+		)
+	}
+
+	static let loadServer = ReceiverServer(serverAddress: "https://jellyfin.example.test", accessToken: "tok-123", userId: "user-1")
+
+	static func describe(_ result: CastLoadResult) -> String {
+		switch result {
+		case .settled(let outcome):
+			if case .failed(let error, _) = outcome { return "failed \(error.rawValue)" }
+			return outcome.wireName
+		case .notSent(let error):
+			return "notSent \(error)"
+		}
+	}
+
+	// What JS asks for is what the fake plays: loading for the fake's load time, then the items asked, each as
+	// long as a default one, from the start asked.
+	static func theFakeEnginePlaysWhatItIsAskedToLoad() {
+		let bench = Bench()
+		bench.started()
+		var results: [String] = []
+		let request = ReceiverPlayRequest(
+			items: [ReceiverItem(id: "ep-1"), ReceiverItem(id: "ep-2")], startIndex: 1, startPositionTicks: 300_000_000
+		)
+		bench.engine.load(server: loadServer, request: request) { results.append(describe($0)) }
+		let loading = bench.engine.phase == .loading && bench.delegate.loadings.last == true && results.isEmpty
+		bench.clock.advance(PlayerConstants.fakeRemoteLoadMs)
+		check(
+			loading && results == ["loaded"] && bench.engine.phase == .playing && bench.engine.queueItemIds == ["ep-1", "ep-2"]
+				&& bench.engine.playingIndex == 1 && bench.engine.currentItemId == "ep-2" && bench.engine.getCurrentPosition() == 30
+				&& bench.engine.getDuration() == PlayerConstants.fakeRemoteItemSec && bench.delegate.loadings.last == false,
+			"theFakeEnginePlaysWhatItIsAskedToLoad"
+		)
+	}
+
+	static func theFakeEngineFailsOnDemand() {
+		let bench = Bench()
+		bench.started()
+		var results: [String] = []
+		bench.engine.load(server: loadServer, request: ReceiverPlayRequest(items: [ReceiverItem(id: PlayerConstants.fakeRemoteFailId)])) {
+			results.append(describe($0))
+		}
+		bench.clock.advance(PlayerConstants.fakeRemoteLoadMs)
+		check(
+			results == ["failed playback_failed"] && bench.engine.phase == .none && bench.engine.currentItemId == nil
+				&& bench.delegate.loadings.last == false,
+			"theFakeEngineFailsOnDemand"
+		)
+	}
+
+	// Two loads that cross: the first answers superseded, the TV plays the second.
+	static func theFakeEngineSupersedesALoadWithTheNextOne() {
+		let bench = Bench()
+		bench.started()
+		var first: [String] = []
+		var second: [String] = []
+		bench.engine.load(server: loadServer, request: ReceiverPlayRequest(items: [ReceiverItem(id: "ep-1")])) { first.append(describe($0)) }
+		bench.engine.load(server: loadServer, request: ReceiverPlayRequest(items: [ReceiverItem(id: "ep-2")])) { second.append(describe($0)) }
+		let superseded = first == ["superseded"]
+		bench.clock.advance(PlayerConstants.fakeRemoteLoadMs)
+		check(
+			superseded && second == ["loaded"] && bench.engine.currentItemId == "ep-2",
+			"theFakeEngineSupersedesALoadWithTheNextOne"
+		)
+	}
+
 	static func main() {
+		theFakePhaseFollowsItsList()
+		theFakeTellsItsStateButNotItsTicks()
+		aSimulatedSuspensionSaysReconnectingUntilTheResume()
+		aSimulatedStopIsStoppedAndPlayResumesWhereItWas()
 		theFakeLoadsThenPlaysAndReportsItsPosition()
 		aPauseStopsTheClock()
 		aSeekMovesThePositionAndAnswersItsRequest()
@@ -184,6 +318,9 @@ enum FakeRemoteEngineTests {
 		skippingMovesToTheNextItem()
 		theFakeCannotChangeSpeed()
 		stoppingSendsNothingMore()
+		theFakeEnginePlaysWhatItIsAskedToLoad()
+		theFakeEngineFailsOnDemand()
+		theFakeEngineSupersedesALoadWithTheNextOne()
 		print("PASS: fake remote engine (\(cases) cases)")
 	}
 }

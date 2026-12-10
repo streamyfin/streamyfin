@@ -42,8 +42,10 @@ import {
   resolvePlay,
   waitForTarget,
 } from "@/utils/cast/playTarget";
+import { remotePlayerRouted } from "@/utils/cast/remotePlayerGate";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
+import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
 import { Text } from "./common/Text";
@@ -143,18 +145,24 @@ export const PlayButton: React.FC<Props> = ({
             now?.ServerId !== user.ServerId
           );
         };
-        const result = await sendToReceiver(
-          { api, userId: user.Id, store, t },
-          {
-            item,
-            positionTicks,
-            mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
-            audioIndex: selectedOptions.audioIndex,
-            subtitleIndex: selectedOptions.subtitleIndex,
-          },
-          remote,
-          isStale,
-        );
+        const deps = { api, userId: user.Id, store, t };
+        const play = {
+          item,
+          positionTicks,
+          mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
+          audioIndex: selectedOptions.audioIndex,
+          subtitleIndex: selectedOptions.subtitleIndex,
+        };
+        if (remotePlayerRouted()) {
+          // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
+          // screen that could not open is said here.
+          const result = await playOnRemote(deps, play, remote, isStale);
+          if (result.status === "failed") {
+            Alert.alert(t("player.client_error"), result.message);
+          }
+          return;
+        }
+        const result = await sendToReceiver(deps, play, remote, isStale);
         if (isStale()) return;
         if (result.status === "notStarted" || result.status === "failed") {
           Alert.alert(t("player.client_error"), result.message);
