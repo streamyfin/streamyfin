@@ -691,6 +691,7 @@ const NativePlayerProviderInner: React.FC<{
       },
       seek: async (ticks) => {
         const session = sessionRef.current;
+        if (isLiveTvItem(session?.item)) return;
         if (session) session.positionMs = ticks / 10_000;
         await nativePlayerSeekTo(ticks / 10_000_000);
       },

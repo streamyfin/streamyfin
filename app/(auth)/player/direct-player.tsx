@@ -303,8 +303,9 @@ export default function DirectPlayerPage() {
       resolveStartTicks(
         playbackPositionFromUrl,
         item?.UserData?.PlaybackPositionTicks,
+        item,
       ),
-    [playbackPositionFromUrl, item?.UserData?.PlaybackPositionTicks],
+    [playbackPositionFromUrl, item],
   );
 
   // Pinned on mount: the initial seek must not follow the position the player

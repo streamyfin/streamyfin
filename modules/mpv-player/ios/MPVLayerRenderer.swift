@@ -172,6 +172,8 @@ final class MPVLayerRenderer {
     private var activeLoadTlsRetryAttempted = false
     /// Position updates dropped while a load waits for its file; logged at START_FILE.
     private var skippedReplacedFileUpdates = 0
+    /// Queue-confined: whether the file the latest load() asked for is a live stream.
+    private var currentIsLive = false
     /// `Deinterlace on/off` lines already written for this file, read and written on `queue`.
     private var deinterlaceLog = DeinterlaceLog()
 
@@ -720,6 +722,7 @@ final class MPVLayerRenderer {
         cacheSeconds: Int? = nil,
         demuxerMaxBytes: Int? = nil,
         demuxerMaxBackBytes: Int? = nil,
+        isLive: Bool = false,
         loadGeneration: UInt
     ) {
         requestedLoadGeneration = loadGeneration
@@ -740,6 +743,7 @@ final class MPVLayerRenderer {
             self.initialSubtitleSelectionGeneration = self.subtitleSelectionGeneration
             self.pendingInitialSubtitlesGeneration = nil
             self.initialAudioId = initialAudioId
+            self.currentIsLive = isLive
             self.isLoading = true
             self.isReadyToSeek = false
             // Fresh file, fresh recovery budget (see performDecoderReset)
@@ -758,7 +762,7 @@ final class MPVLayerRenderer {
             self.apply(commands: preset.commands, on: handle)
             // Stop previous playback before loading new file
             self.command(handle, ["stop"])
-            self.updateHTTPHeaders(headers)
+            self.updateHTTPHeaders(headers, on: handle)
 
             // Set looping
             self.setProperty(name: "loop-file", value: loop ? "inf" : "no")
@@ -777,12 +781,8 @@ final class MPVLayerRenderer {
                 self.setProperty(name: "demuxer-max-back-bytes", value: "\(maxBackBytes)MiB")
             }
 
-            // Set start position
-            if let startPos = startPosition, startPos > 0 {
-                self.setProperty(name: "start", value: String(format: "%.2f", startPos))
-            } else {
-                self.setProperty(name: "start", value: "0")
-            }
+            self.setProperty(
+                name: "start", value: mpvStartOption(startPosition: startPosition, isLive: isLive))
             // Until the first time-pos arrives the file is where it was told
             // to start. The duration event emits this cache as the position,
             // and left at 0 (or at the previous file's position) it told the
@@ -935,21 +935,11 @@ final class MPVLayerRenderer {
         }
     }
     
-    private func updateHTTPHeaders(_ headers: [String: String]?) {
-        // Emptying the list is what clears it; MPV_FORMAT_NONE is rejected for a
-        // string list, which would leave the previous item's headers in place.
-        setProperty(name: "http-header-fields", value: "")
-        guard let headers, !headers.isEmpty else { return }
-
-        // http-header-fields is an mpv string *list*, and through the property
-        // interface only the plain comma-separated form is understood: the
-        // %<len>% escape arrives at the server as part of the field name, and
-        // the -append modifier is ignored outright. A header value containing a
-        // comma therefore cannot be expressed here (it would split into two).
-        let headerString = headers
-            .map { key, value in "\(key): \(value)" }
-            .joined(separator: ",")
-        setProperty(name: "http-header-fields", value: headerString)
+    private func updateHTTPHeaders(_ headers: [String: String]?, on handle: OpaquePointer) {
+        commandSync(handle, ["no-osd", "change-list", "http-header-fields", "clr", ""])
+        for (name, value) in headers ?? [:] {
+            commandSync(handle, ["no-osd", "change-list", "http-header-fields", "append", "\(name): \(value)"])
+        }
     }
     
     private func observeProperties() {
@@ -1266,6 +1256,10 @@ final class MPVLayerRenderer {
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_DOUBLE, value: &value)
             if status >= 0 {
                 cachedDuration = value
+                // A live stream's duration is how far mpv has read, and it moves
+                // many times a second: posting each one sent JS a full tick for
+                // nothing. Its position still ticks with time-pos.
+                guard !currentIsLive else { break }
                 let generation = activeLoadGeneration
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
