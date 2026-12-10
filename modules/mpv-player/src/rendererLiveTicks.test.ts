@@ -21,13 +21,9 @@ describe("iOS renderer position ticks on a live stream", () => {
 
   // mpv gives as a live stream's duration how far it has read, which moves
   // many times a second: each value went to JS as a full position tick.
-  test("sends no tick for a live stream's growing duration", () => {
+  test("ticks when a film's duration is known and skips a live stream's growing duration", () => {
     expect(durationCase).toMatch(
       /cachedDuration = value[\s\S]*guard !currentIsLive else \{ break \}[\s\S]*didUpdatePosition/,
     );
-  });
-
-  test("still ticks when a film's duration is known", () => {
-    expect(durationCase).toContain("didUpdatePosition");
   });
 });

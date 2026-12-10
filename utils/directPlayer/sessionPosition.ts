@@ -59,25 +59,17 @@ export function resolveSessionPositionTicks(session: {
  * a position instead of falling back, and NaN would reach the player.
  */
 export function resolveStartTicks(
-  playbackPosition: string | undefined,
+  playbackPosition: string | number | undefined,
   resumeTicks: number | null | undefined,
   item?: Pick<BaseItemDto, "Type"> | null,
 ): number {
-  const raw = playbackPosition?.trim();
-  return resolveInitialPlaybackTicks(
-    raw ? Number(raw) : undefined,
-    resumeTicks,
-    item,
-  );
-}
-
-export function resolveInitialPlaybackTicks(
-  positionTicks: number | undefined,
-  resumeTicks: number | null | undefined,
-  item: Pick<BaseItemDto, "Type"> | null | undefined,
-): number {
   if (isLiveTvItem(item)) return 0;
-  return positionTicks !== undefined &&
+  let positionTicks = playbackPosition;
+  if (typeof positionTicks === "string") {
+    const raw = positionTicks.trim();
+    positionTicks = raw ? Number(raw) : undefined;
+  }
+  return typeof positionTicks === "number" &&
     Number.isInteger(positionTicks) &&
     positionTicks >= 0
     ? positionTicks

@@ -249,8 +249,9 @@ extension StreamConfigRecord {
 	/// Convert to the engine's load config. Returns nil for an unparseable URL.
 	func toVideoLoadConfig() -> VideoLoadConfig? {
 		guard let videoURL = URL(string: url) else { return nil }
-		var config = VideoLoadConfig(
+		return VideoLoadConfig(
 			url: videoURL,
+			requestedURL: url,
 			headers: headers,
 			externalSubtitles: externalSubtitles,
 			startPosition: startPositionSec,
@@ -260,10 +261,8 @@ extension StreamConfigRecord {
 			cacheEnabled: cacheConfig?.enabled,
 			cacheSeconds: cacheConfig?.cacheSeconds,
 			demuxerMaxBytes: cacheConfig?.maxBytes,
-			demuxerMaxBackBytes: cacheConfig?.maxBackBytes
+			demuxerMaxBackBytes: cacheConfig?.maxBackBytes,
+			isLive: isLive
 		)
-		config.requestedURL = url
-		config.isLive = isLive
-		return config
 	}
 }

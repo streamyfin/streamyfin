@@ -40,7 +40,7 @@ import {
   getJellyfinHeadersForUrl,
   hasHeaders,
 } from "@/utils/customHeaders";
-import { resolveInitialPlaybackTicks } from "@/utils/directPlayer/sessionPosition";
+import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -479,7 +479,7 @@ export async function buildNativePlayerConfig(params: {
   }
   if (!item?.Id) return null;
 
-  const startTicks = resolveInitialPlaybackTicks(
+  const startTicks = resolveStartTicks(
     req.playbackPositionTicks,
     item.UserData?.PlaybackPositionTicks,
     item,

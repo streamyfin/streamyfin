@@ -97,7 +97,7 @@ struct TVControlsRow: View {
 					.focused($focusedControl, equals: .previousEpisode)
 					.tvFocusGated(focusGate, TVControl.previousEpisode)
 			}
-			if !viewModel.isLive {
+			if isAvailable(.skipBack) {
 				seekIconButton("gobackward", viewModel.seekBackwardSec) {
 					viewModel.seekBackward()
 				}
@@ -119,7 +119,7 @@ struct TVControlsRow: View {
 					.focused($focusedControl, equals: .nextChapter)
 					.tvFocusGated(focusGate, TVControl.nextChapter)
 			}
-			if !viewModel.isLive {
+			if isAvailable(.skipForward) {
 				seekIconButton("goforward", viewModel.seekForwardSec) {
 					viewModel.seekForward()
 				}
@@ -202,7 +202,7 @@ struct TVControlsRow: View {
 					.focused($focusedControl, equals: .subtitles)
 					.tvFocusGated(focusGate, TVControl.subtitles)
 			}
-			if viewModel.canChangeSpeed {
+			if isAvailable(.speed) {
 				speedMenu
 					.focused($focusedControl, equals: .speed)
 					.tvFocusGated(focusGate, TVControl.speed)

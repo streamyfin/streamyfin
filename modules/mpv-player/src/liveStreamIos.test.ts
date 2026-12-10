@@ -19,12 +19,12 @@ describe("iOS player on a Live TV channel", () => {
     [
       "the JS player's view reads it from its source",
       "MpvPlayerModule.swift",
-      /config\.isLive = \(source\["isLive"\] as\? Bool\) \?\? false/,
+      /isLive: \(source\["isLive"\] as\? Bool\) \?\? false\s*\)\s*view\.setPendingLoad\(config\)/,
     ],
     [
       "the load config gets it",
       "NativePlayer/PlayerConfig.swift",
-      /config\.isLive = isLive/,
+      /return VideoLoadConfig\(\s*url: videoURL,\s*requestedURL: url,[\s\S]*?isLive: isLive\s*\)/,
     ],
     [
       "the engine hands it to the renderer",
