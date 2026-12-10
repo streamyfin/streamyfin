@@ -42,7 +42,16 @@ appId: com.fredrikburmester.streamyfin
 # Jellyfin Web sends a visitor without a session to its login page first, and back to the Quick Connect page after.
 # Chrome keeps the session of an earlier run on the same emulator, and then the Quick Connect page comes up at once,
 # so the sign in only runs when the login page shows. The fixture's accounts may be listed as tiles; the manual form
-# is the same either way.
+# is the same either way. Jellyfin Web asks for notifications once signed in, and Chrome's prompt hides the whole
+# page from Maestro and blocks the tab's buttons, so it is declined wherever it comes up.
+- extendedWaitUntil:
+    visible: "Sign In|Manual Login|Authorize|Block"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Block"
+    commands:
+      - tapOn: "Block"
 - extendedWaitUntil:
     visible: "Sign In|Manual Login|Authorize"
     timeout: 60000
@@ -65,12 +74,18 @@ appId: com.fredrikburmester.streamyfin
       - tapOn: "Sign In"
 # The code is filled in from the address, so Authorize is all that is left.
 - extendedWaitUntil:
+    visible: "Authorize|Block"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Block"
+    commands:
+      - tapOn: "Block"
+- extendedWaitUntil:
     visible: "Authorize"
     timeout: 30000
 - takeScreenshot: browser-quick-connect-authorize
 - tapOn: "Authorize"
-# Jellyfin Web asks for notifications once signed in. Chrome's prompt hides the whole page from Maestro and blocks the
-# tab's buttons, so it is declined wherever it comes up.
 - extendedWaitUntil:
     visible: "You have successfully authenticated your device!|Block"
     timeout: 15000

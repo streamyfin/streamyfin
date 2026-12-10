@@ -8,12 +8,18 @@ Connect page in a Custom Tab, the flow signs in there with the account's passwor
 the prefilled code and closes the tab. The app must reach Home without opening the page a second
 time. It needs an English device, as Jellyfin Web and Chrome are found by their text, and a
 server with Quick Connect on that the device reaches. CI runs it after the cast flows, on the
-SyncPlay suite's throwaway server (`e2e/suites/syncplay/setup.py`) through `adb reverse`; on the
-bench, any server and account do:
+SyncPlay suite's throwaway server (`e2e/suites/syncplay/setup.py`) through `adb reverse`.
+`bun run e2e:setup` needs Docker or the native backend, and FFmpeg; see
+`e2e/suites/syncplay/README.md` for the prerequisites. On the bench, these commands create the
+server and account, build and install the app, forward the port and run the flow. Another server
+or account works by changing the `--env` values:
 
 ```sh
+bun run e2e:setup
+bun run prebuild
 bun run build:android:local
-adb install -r android/app/build/outputs/apk/release/app-release.apk
+adb -s emulator-5554 install -r android/app/build/outputs/apk/release/app-release.apk
+adb -s emulator-5554 reverse tcp:18096 tcp:18096
 python3 e2e/bench/maestro.py --flow e2e/suites/login/flows/browser-quick-connect-android.yml --device emulator-5554 \
   --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-guest --env PASSWORD=SyncPlay-local-2026
 ```
