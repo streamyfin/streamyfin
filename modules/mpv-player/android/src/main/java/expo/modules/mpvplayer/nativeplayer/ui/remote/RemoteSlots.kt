@@ -171,6 +171,7 @@ internal fun RemoteBar(viewModel: PlayerViewModel, enabled: Boolean, inkToEdges:
             viewModel = viewModel,
             enabled = enabled,
             horizontalPadding = if (inkToEdges) 0.dp else PlayerBottomBarHorizontalPadding,
+            bubbleHeight = PlayerConstants.REMOTE_TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
         )
     }
 }

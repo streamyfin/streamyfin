@@ -82,7 +82,7 @@ class RemoteLayoutTest {
     fun theUprightChromeMatchesTheMeasuredScreen() {
         val one = RemoteMetrics.chromeHeight(RemoteLayout.PORTRAIT, 1.0)
         val two = RemoteMetrics.chromeHeight(RemoteLayout.PORTRAIT, 2.0)
-        assertEquals(409.0, one, 0.0)
+        assertEquals(425.0, one, 0.0)
         assertEquals(83.0, two - one, 0.0)
     }
 

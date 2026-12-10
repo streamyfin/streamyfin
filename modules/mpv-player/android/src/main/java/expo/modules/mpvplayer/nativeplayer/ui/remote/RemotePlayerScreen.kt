@@ -76,8 +76,6 @@ import expo.modules.mpvplayer.nativeplayer.ui.SubtitleSearchSheet
 import expo.modules.mpvplayer.nativeplayer.ui.TechnicalInfoOverlay
 import expo.modules.mpvplayer.nativeplayer.ui.remoteImageHeaders
 
-private val SlotGap = 16.dp
-
 /**
  * The remote player's screen. Its layout follows the window's size class (RemoteLayout): upright, the six slots
  * stand top to bottom; couched, the menus share a bar across the top, and the image fills the left half with the
@@ -162,7 +160,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                         ) {
                             Column(Modifier.fillMaxWidth().heightIn(min = slotsHeight)) {
                                 arrangement.column.forEachIndexed { index, slot ->
-                                    if (index > 0) Spacer(Modifier.height(SlotGap))
+                                    if (index > 0) Spacer(Modifier.height(arrangement.gapAbove(index).dp))
                                     if (index in arrangement.spaces) Spacer(Modifier.weight(1f))
                                     Slot(slot, viewModel, screen, model, layout, artwork)
                                 }

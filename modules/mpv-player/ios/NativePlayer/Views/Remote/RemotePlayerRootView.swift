@@ -12,7 +12,6 @@ struct RemotePlayerRootView: View {
 	/// Measured: the couched image takes the band under it, and its TV button grows with the text size.
 	@State private var topBarHeight: Double?
 
-	private static let slotGap: CGFloat = 16
 	private static let padding = CGFloat(PlayerConstants.remoteHorizontalPadding)
 	private static let gutter = CGFloat(PlayerConstants.remoteLandscapeGutter)
 	private static let infoInset = CGFloat(PlayerConstants.remoteTechnicalInfoInset)
@@ -71,7 +70,7 @@ struct RemotePlayerRootView: View {
 					GeometryReader { viewport in
 						let slotsHeight = layout == .landscape ? min(artwork.height, viewport.size.height) : viewport.size.height
 						ScrollView {
-							VStack(alignment: .leading, spacing: Self.slotGap) {
+							VStack(alignment: .leading, spacing: 0) {
 								ForEach(Array(arrangement.column.enumerated()), id: \.element) { index, item in
 									spaced(index, of: arrangement) { slot(item, slots) }
 								}
@@ -243,6 +242,8 @@ struct RemotePlayerRootView: View {
 	/// the column's own gap is not added around the spacers.
 	private func spaced<Content: View>(_ index: Int, of arrangement: RemoteArrangement, @ViewBuilder _ content: () -> Content) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
+			// The fixed gap first, as the stack's spacing put it, then the share of the free height.
+			if index > 0 { Color.clear.frame(height: CGFloat(arrangement.gapAbove(index))) }
 			if arrangement.spaces.contains(index) { Spacer(minLength: 0) }
 			content()
 			if index == arrangement.column.count - 1 && arrangement.spaces.contains(arrangement.column.count) {

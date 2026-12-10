@@ -203,7 +203,10 @@ struct RemoteBar: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			CurrentChapterLabel(viewModel: viewModel, time: viewModel.time)
-			PlayerBottomBar(viewModel: viewModel, time: viewModel.time, showsDuration: true)
+			PlayerBottomBar(
+				viewModel: viewModel, time: viewModel.time, showsDuration: true,
+				bubbleHeight: CGFloat(PlayerConstants.remoteTrickplayBubbleHeight)
+			)
 		}
 	}
 }

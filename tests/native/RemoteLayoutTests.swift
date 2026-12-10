@@ -77,7 +77,7 @@ enum RemoteLayoutTests {
 	static func theUprightChromeMatchesTheMeasuredScreen() {
 		let one = RemoteMetrics.chromeHeight(layout: .portrait, fontScale: 1)
 		let two = RemoteMetrics.chromeHeight(layout: .portrait, fontScale: 2)
-		check(one == 378, "theUprightChromeMatchesTheMeasuredScreen: \(one), measured 378")
+		check(one == 394, "theUprightChromeMatchesTheMeasuredScreen: \(one), measured 394")
 		check(two - one == 73, "theUprightChromeMatchesTheMeasuredScreen: text \(two - one), measured 73")
 	}
 
@@ -99,7 +99,8 @@ enum RemoteLayoutTests {
 		check(abs(ipad - 738) < 1e-9, "uprightTheArtworkGrowsWithTheScreen: iPad Air upright \(ipad), not 738")
 		let ipadPro = RemoteMetrics.artworkHeight(layout: .portrait, width: 1032, height: 1332, fontScale: 1)
 		check(abs(ipadPro - 928.8) < 1e-9, "uprightTheArtworkGrowsWithTheScreen: iPad Pro 13 upright \(ipadPro), not 928.8")
-		for (width, height, side) in [(375.0, 647.0, 269.0), (402, 778, 354), (440, 830, 392)] {
+		// The smallest phone is bound by its height: its artwork gave the transport's two wider gaps their 16 (09/12).
+		for (width, height, side) in [(375.0, 647.0, 253.0), (402, 778, 354), (440, 830, 392)] {
 			let phone = RemoteMetrics.artworkHeight(layout: .portrait, width: width, height: height, fontScale: 1)
 			check(phone == side, "uprightTheArtworkGrowsWithTheScreen: phone \(width) is \(phone), was \(side)")
 		}

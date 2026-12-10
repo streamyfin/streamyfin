@@ -729,6 +729,8 @@ struct PlayerBottomBar: View {
 	@ObservedObject var time: PlaybackTimeModel
 	/// The remote screen's right side: "Ends at" and the duration on one line, in place of the time left.
 	var showsDuration = false
+	/// The trickplay bubble's height; the remote screen's is a little larger.
+	var bubbleHeight = CGFloat(PlayerConstants.trickplayBubbleHeight)
 
 	private static let endsAtFormatter: DateFormatter = {
 		let formatter = DateFormatter()
@@ -742,7 +744,7 @@ struct PlayerBottomBar: View {
 		let remaining = max(0, viewModel.duration - position)
 
 		VStack(alignment: .leading, spacing: 6) {
-			ScrubberView(viewModel: viewModel, time: time)
+			ScrubberView(viewModel: viewModel, time: time, bubbleHeight: bubbleHeight)
 				.anchorPreference(
 					key: PlayerChromeAnchorPreferenceKey.self,
 					value: .bounds
