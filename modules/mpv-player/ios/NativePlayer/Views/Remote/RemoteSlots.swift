@@ -171,9 +171,10 @@ struct RemoteTitles: View {
 	// Dynamic Type: each size grows with the text style it stands for, as Android's sp do.
 	@ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 22
 	@ScaledMetric(relativeTo: .subheadline) private var subtitleSize: CGFloat = 15
+	private static let gap: CGFloat = 4
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
+		VStack(alignment: .leading, spacing: Self.gap) {
 			Text(viewModel.metadata?.title ?? "")
 				.font(.system(size: titleSize, weight: .bold))
 				.foregroundStyle(.white)
@@ -185,6 +186,14 @@ struct RemoteTitles: View {
 					.lineLimit(2)
 			}
 		}
+		// What they take past their first lines: an upright poster gives it up (RemoteMetrics.artworkBox). Under a
+		// point it is the text's rounding, not a line.
+		.background {
+			GeometryReader { box in
+				let extra = box.size.height - firstLines
+				Color.clear.preference(key: RemoteTitlesExtraKey.self, value: extra >= 1 ? extra : 0)
+			}
+		}
 		.padding(.top, capsAtTop ? -capsLift : 0)
 	}
 
@@ -192,6 +201,22 @@ struct RemoteTitles: View {
 	private var capsLift: CGFloat {
 		let font = UIFont.systemFont(ofSize: titleSize, weight: .bold)
 		return max(font.ascender - font.capHeight, 0)
+	}
+
+	/// The titles on one line each: the title, and the subtitle under it when there is one.
+	private var firstLines: CGFloat {
+		let title = UIFont.systemFont(ofSize: titleSize, weight: .bold).lineHeight
+		guard viewModel.metadata?.subtitle != nil else { return title }
+		return title + Self.gap + UIFont.systemFont(ofSize: subtitleSize).lineHeight
+	}
+}
+
+/// What RemoteTitles take past their first lines, which RemotePlayerRootView hands to RemoteMetrics.artworkBox.
+struct RemoteTitlesExtraKey: PreferenceKey {
+	static let defaultValue: CGFloat = 0
+
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+		value = max(value, nextValue())
 	}
 }
 

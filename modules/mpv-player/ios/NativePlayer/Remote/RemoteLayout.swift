@@ -41,7 +41,8 @@ enum RemoteTopBarEnd: Equatable {
 /// How big the artwork is. Upright and wide, a square: what the rest of the screen leaves once its text is counted
 /// at the font scale asked for, between remoteArtworkMin and remoteArtworkMax (upright, at least
 /// remotePortraitArtworkMaxShare of the width); the artwork gives up its height first, and when nothing fits even at
-/// its minimum, the column scrolls. Couched, the image in its own shape, as
+/// its minimum, the column scrolls. Upright, a poster's box then grows taller than its square, into the height the
+/// rest of the screen leaves. Couched, the image in its own shape, as
 /// large as the left half and the band under the top bar leave it: the text stands beside it, and scrolls there.
 enum RemoteMetrics {
 	/// The height the rest of the screen takes above and below the artwork. Couched, `topBarHeight` is the top bar as
@@ -76,16 +77,22 @@ enum RemoteMetrics {
 
 	/// The artwork's box. `aspectRatio` is the image's width over its height, as JS sends it (artworkAspectRatio);
 	/// couched, an unknown or impossible one gives the square the artwork had before the screen knew shapes, and
-	/// `topBarHeight` is the measured top bar (see chromeHeight).
+	/// `topBarHeight` is the measured top bar (see chromeHeight). Upright, `titlesExtra` is what the titles take past
+	/// their first lines, which chromeHeight does not count.
 	static func artworkBox(
 		layout: RemoteLayout, width: Double, height: Double, fontScale: Double, aspectRatio: Double?,
-		topBarHeight: Double? = nil
+		topBarHeight: Double? = nil, titlesExtra: Double = 0
 	) -> RemoteBox {
+		let shape = aspectRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
 		guard layout == .landscape else {
 			let side = artworkHeight(layout: layout, width: width, height: height, fontScale: fontScale)
-			return RemoteBox(width: side, height: side)
+			guard layout == .portrait, let shape else { return RemoteBox(width: side, height: side) }
+			// A poster stood in its square, narrower than the column: it grows taller instead, into the height the
+			// rest of the screen and the titles' extra lines leave, never narrower than the square nor shorter.
+			let room = height - chromeHeight(layout: layout, fontScale: fontScale) - titlesExtra
+			return RemoteBox(width: side, height: max(side, min(room, side / shape)))
 		}
-		let ratio = aspectRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 1
+		let ratio = shape ?? 1
 		let maxWidth = besideWidth(layout: layout, width: width) ?? 0
 		let maxHeight = max(height - chromeHeight(layout: layout, fontScale: fontScale, topBarHeight: topBarHeight), 0)
 		// Wider than the room's shape, the width binds; otherwise the height does.

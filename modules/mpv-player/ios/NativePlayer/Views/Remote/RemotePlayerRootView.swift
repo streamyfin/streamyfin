@@ -11,6 +11,8 @@ struct RemotePlayerRootView: View {
 	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
 	/// Measured: the couched image takes the band under it, and its TV button grows with the text size.
 	@State private var topBarHeight: Double?
+	/// Measured: what the titles take past their first lines, which an upright poster gives up.
+	@State private var titlesExtra: Double = 0
 
 	private static let padding = CGFloat(PlayerConstants.remoteHorizontalPadding)
 	private static let gutter = CGFloat(PlayerConstants.remoteLandscapeGutter)
@@ -34,7 +36,7 @@ struct RemotePlayerRootView: View {
 			let layout = RemoteLayout.of(width: width, height: height)
 			let box = RemoteMetrics.artworkBox(
 				layout: layout, width: width, height: height, fontScale: fontScale,
-				aspectRatio: viewModel.metadata?.artworkAspectRatio, topBarHeight: topBarHeight
+				aspectRatio: viewModel.metadata?.artworkAspectRatio, topBarHeight: topBarHeight, titlesExtra: titlesExtra
 			)
 			let artwork = CGSize(width: box.width, height: box.height)
 			let fitted = RemoteMetrics.imageSize(box: box, aspectRatio: viewModel.metadata?.artworkAspectRatio)
@@ -91,6 +93,7 @@ struct RemotePlayerRootView: View {
 			.padding(.horizontal, Self.padding)
 		}
 		.onPreferenceChange(RemoteTopBarHeightKey.self) { topBarHeight = $0 > 0 ? Double($0) : nil }
+		.onPreferenceChange(RemoteTitlesExtraKey.self) { titlesExtra = Double($0) }
 		// Over the top bar, not in the stack: showing it moves nothing.
 		.overlay(alignment: .top) { RemoteVolumeIndicatorView(indicator: screen.volumeIndicator) }
 		// The technical info panel is drawn in the artwork's slot, which a rotation moves: asked for here, the lines JS

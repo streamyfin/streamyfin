@@ -81,7 +81,8 @@ object RemoteMetrics {
     /**
      * The artwork's box. [aspectRatio] is the image's width over its height, as JS sends it (artworkAspectRatio);
      * couched, an unknown or impossible one gives the square the artwork had before the screen knew shapes, and
-     * [topBarDp] is the measured top bar (see [chromeHeight]).
+     * [topBarDp] is the measured top bar (see [chromeHeight]). Upright, [titlesExtraDp] is what the titles take past
+     * their first lines, which [chromeHeight] does not count.
      */
     fun artworkBox(
         layout: RemoteLayout,
@@ -90,9 +91,19 @@ object RemoteMetrics {
         fontScale: Double,
         aspectRatio: Double?,
         topBarDp: Double? = null,
+        titlesExtraDp: Double = 0.0,
     ): RemoteBox {
+        val shape = aspectRatio?.takeIf { it.isFinite() && it > 0 }
+        if (layout == RemoteLayout.PORTRAIT) {
+            val side = artworkHeight(layout, widthDp, heightDp, fontScale)
+            // A poster stood in its square, narrower than the column: it grows taller instead, into the height the
+            // rest of the screen and the titles' extra lines leave, never narrower than the square nor shorter.
+            val room = heightDp - chromeHeight(layout, fontScale) - titlesExtraDp
+            val tall = shape?.let { minOf(room, side / it) } ?: side
+            return RemoteBox(side, maxOf(side, tall))
+        }
         if (layout != RemoteLayout.LANDSCAPE) return artworkHeight(layout, widthDp, heightDp, fontScale).let { RemoteBox(it, it) }
-        val ratio = aspectRatio?.takeIf { it.isFinite() && it > 0 } ?: 1.0
+        val ratio = shape ?: 1.0
         val maxWidth = besideWidth(layout, widthDp) ?: 0.0
         val maxHeight = (heightDp - chromeHeight(layout, fontScale, topBarDp)).coerceAtLeast(0.0)
         // Wider than the room's shape, the width binds; otherwise the height does.
