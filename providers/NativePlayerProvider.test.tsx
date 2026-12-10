@@ -19,6 +19,7 @@ import {
   localSubtitleIndex,
   SUBTITLES_OFF,
 } from "@/utils/subtitles/subtitleIndex";
+import type { SyncPlayPlayerAdapter } from "@/utils/syncplay/types";
 import { NativePlayerProvider, useNativePlayer } from "./NativePlayerProvider";
 
 jest.mock(
@@ -118,7 +119,7 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerGetSubtitleTracks: jest.fn(async () => []),
     nativePlayerPause: done,
     nativePlayerPlay: done,
-    nativePlayerSeekTo: done,
+    nativePlayerSeekTo: jest.fn(done),
     nativePlayerSetAudioTrack: done,
     nativePlayerSetSpeed: done,
     nativePlayerSetSubtitleTrack: done,
@@ -317,7 +318,7 @@ const mockSyncPlay = {
   playlist: [],
   error: null,
   resolveVideos: async () => [],
-  registerPlayer: () => mockNoop,
+  registerPlayer: (_player: SyncPlayPlayerAdapter) => mockNoop,
   notifyBuffering: mockNoop,
   requestSeek: jest.fn(async (_ticks: number) => undefined),
 };
@@ -462,9 +463,11 @@ const { File } = jest.requireActual("@/test-utils/fileSystem")
   .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
 const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   dismissNativePlayer: () => Promise<void>;
+  isNativePlayerSyncPlayAvailable: () => boolean;
   nativePlayerAddExternalSubtitle: jest.Mock;
   nativePlayerDisableSubtitles: jest.Mock;
   nativePlayerGetSubtitleTracks: jest.Mock;
+  nativePlayerSeekTo: jest.Mock;
   updateNativePlayerTrackMenus: jest.Mock;
 };
 
@@ -1970,6 +1973,39 @@ describe("a Live TV stream", () => {
 
     expect(mockSyncPlay.requestSeek).toHaveBeenCalledWith(600_000_000);
   });
+
+  test.each([
+    { media: "a live channel", live: true },
+    { media: "a film", live: false },
+  ])(
+    "applies SyncPlay adapter seeks only when the item can seek ($media)",
+    async ({ live }) => {
+      jest
+        .spyOn(nativePlayerMock, "isNativePlayerSyncPlayAvailable")
+        .mockReturnValue(true);
+      const registerPlayer = jest.spyOn(mockSyncPlay, "registerPlayer");
+      await mount();
+      mockNegotiation.live = live;
+      await open("item-1");
+
+      const [[adapter]] = registerPlayer.mock.calls;
+      const { canSeek, positionTicks } = adapter.getState();
+      expect(canSeek).toBe(!live);
+
+      const target = 600_000_000;
+      await act(async () => adapter.seek(target));
+
+      expect(adapter.getState().positionTicks).toBe(
+        live ? positionTicks : target,
+      );
+      if (live) {
+        expect(nativePlayerMock.nativePlayerSeekTo).not.toHaveBeenCalled();
+      } else {
+        expect(nativePlayerMock.nativePlayerSeekTo).toHaveBeenCalledTimes(1);
+        expect(nativePlayerMock.nativePlayerSeekTo).toHaveBeenCalledWith(60);
+      }
+    },
+  );
 
   // Other devices offer a seek bar on a session the server says can seek,
   // and a seek sent to a channel goes nowhere.

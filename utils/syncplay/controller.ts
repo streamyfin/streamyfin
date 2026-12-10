@@ -1348,6 +1348,7 @@ export class SyncPlayController {
     const command = this.command;
     if (
       !state ||
+      state.canSeek === false ||
       !command ||
       command.Command !== "Unpause" ||
       command === this.staleDriftCommand ||

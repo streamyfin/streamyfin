@@ -862,6 +862,27 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(player.seek).toHaveBeenCalledTimes(calls);
   });
 
+  test("non-seekable progress skips drift correction without starting its cooldown", async () => {
+    await join();
+    queue();
+    state.canSeek = false;
+    await ready();
+    command("Unpause", 0, 0);
+    await tick(0);
+
+    await tick(4000);
+    controller.notifyProgress();
+    await tick(1000);
+    controller.notifyProgress();
+    expect(player.seek).not.toHaveBeenCalled();
+
+    state.canSeek = true;
+    controller.notifyProgress();
+    expect(player.seek).toHaveBeenCalledTimes(1);
+    expect(player.seek).toHaveBeenCalledWith(50_000_000);
+    expect(transport.seek).not.toHaveBeenCalled();
+  });
+
   // Jellyfin re-times the group around a member that stalled and sends the
   // new Unpause to everyone else. The stalled member's own command still
   // describes the old timeline, which is now ahead by the stall.
