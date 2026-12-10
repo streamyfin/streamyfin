@@ -869,7 +869,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // An audiobook took the native player: what music had is gone from it, so
   // drop the queue here too, without touching the player the book now uses.
   // Starts and edits still waiting check the generation and give up.
-  const reportStopForOwnerChangeRef = useRef<() => void>(() => {});
+  const endPhoneSessionRef = useRef<() => void>(() => {});
   useEffect(
     () =>
       onAudioOwnerChange((next) => {
@@ -877,7 +877,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         // The queue is the book's own again.
         bookPartsOnPlayerRef.current = false;
         sessionGenerationRef.current += 1;
-        reportStopForOwnerChangeRef.current();
+        endPhoneSessionRef.current();
         clearPersistedQueue();
         setState((prevState) => ({
           ...defaultState,
@@ -1162,19 +1162,30 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     },
     [api, user?.Id],
   );
-  // A book took the player: the phone's session ends. A downloaded track's
-  // has no play session id, and ends all the same.
-  reportStopForOwnerChangeRef.current = () => {
+  // A downloaded or replayed track has no play session id, and ends all the same.
+  const endPhoneSession = useCallback(() => {
     const open = phoneSessionOpenRef.current;
     phoneSessionOpenRef.current = false;
-    if (state.currentTrack && (state.playSessionId || open)) {
-      reportPlaybackStopped(
-        state.currentTrack,
-        state.progress * 10000000,
-        state.playSessionId,
-      );
-    }
-  };
+    const sessionId = state.playSessionId;
+    if (!state.currentTrack || (!sessionId && !open)) return;
+    reportPlaybackStopped(
+      state.currentTrack,
+      state.progress * 10000000,
+      sessionId,
+    );
+    if (!sessionId) return;
+    setState((prev) =>
+      prev.playSessionId === sessionId
+        ? { ...prev, playSessionId: null }
+        : prev,
+    );
+  }, [
+    state.currentTrack,
+    state.playSessionId,
+    state.progress,
+    reportPlaybackStopped,
+  ]);
+  endPhoneSessionRef.current = endPhoneSession;
 
   // Helper to prepare a single track - checks cache first, then fetches from server
   const prepareTrack = useCallback(
@@ -1473,6 +1484,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           // stops instead of adding its tracks to this one.
           queueGenerationRef.current += 1;
           await TrackPlayer.reset();
+          if (generation === sessionGenerationRef.current) {
+            endPhoneSessionRef.current();
+          }
           bookPartsOnPlayerRef.current = false;
           if (isStale()) return false;
           // Before the first sample: the track change event that also sets
@@ -1677,33 +1691,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   });
   const { begin: beginOnReceiver, end: endOnReceiver } = remote;
 
-  // The queue leaves the phone for the receiver: the phone's play session ends
-  // with it, or the server lists the phone playing next to the TV, from its
-  // last report. Ended once: a later stop finds no session to report.
-  const endPhoneSessionForReceiver = useCallback(() => {
-    // A downloaded track's session has no play session id, and ends all the same.
-    const open = phoneSessionOpenRef.current;
-    phoneSessionOpenRef.current = false;
-    const sessionId = state.playSessionId;
-    if (!state.currentTrack || (!sessionId && !open)) return;
-    reportPlaybackStopped(
-      state.currentTrack,
-      state.progress * 10000000,
-      sessionId,
-    );
-    if (!sessionId) return;
-    setState((prev) =>
-      prev.playSessionId === sessionId
-        ? { ...prev, playSessionId: null }
-        : prev,
-    );
-  }, [
-    state.currentTrack,
-    state.playSessionId,
-    state.progress,
-    reportPlaybackStopped,
-  ]);
-
   // A connected Cast session plays the music on the receiver, and the phone
   // stops so that one place plays. The player shows the queue from the send.
   // A hand-off ends the phone's play session once the receiver took the queue:
@@ -1745,8 +1732,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         endOnReceiver(sent);
         return;
       }
-      // A session the tap left open (a downloaded track's, which has no play session id to stop) ends here too.
-      if (handOff || phoneSessionOpenRef.current) endPhoneSessionForReceiver();
+      if (handOff || phoneSessionOpenRef.current) endPhoneSession();
       if (isStale()) return;
       // Taken by the receiver, the phone lets go rather than stay paused: a paused player stays on the lock screen,
       // the notification and the headset buttons, whose Play started the phone alongside the receiver. Until then it
@@ -1772,7 +1758,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       releasePhonePlayer,
       beginOnReceiver,
       endOnReceiver,
-      endPhoneSessionForReceiver,
+      endPhoneSession,
     ],
   );
 
@@ -1925,20 +1911,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
   const playTrack = useCallback(
     (track: BaseItemDto, queue?: BaseItemDto[]) => {
-      // A downloaded track, or one played again after the queue ended, plays in a session without a play session id.
-      if (
-        state.currentTrack &&
-        (state.playSessionId || phoneSessionOpenRef.current)
-      ) {
-        // A new queue ends the phone's session: a pause after the stop is no longer that session's.
-        phoneSessionOpenRef.current = false;
-        reportPlaybackStopped(
-          state.currentTrack,
-          state.progress * 10000000,
-          state.playSessionId,
-        );
-      }
-
       const newQueue = queue || [track];
       const queueIndex = newQueue.findIndex((t) => t.Id === track.Id);
       // Ready, not just connected: iOS reads connected before the session has
@@ -1950,34 +1922,12 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
       loadAndPlayQueue(newQueue, Math.max(queueIndex, 0));
     },
-    [
-      state.currentTrack,
-      state.playSessionId,
-      state.progress,
-      reportPlaybackStopped,
-      loadAndPlayQueue,
-      castReady,
-      castTapped,
-    ],
+    [loadAndPlayQueue, castReady, castTapped],
   );
 
   const playQueue = useCallback(
     (queue: BaseItemDto[], startIndex = 0) => {
       if (queue.length === 0) return;
-
-      // A downloaded track, or one played again after the queue ended, plays in a session without a play session id.
-      if (
-        state.currentTrack &&
-        (state.playSessionId || phoneSessionOpenRef.current)
-      ) {
-        // A new queue ends the phone's session: a pause after the stop is no longer that session's.
-        phoneSessionOpenRef.current = false;
-        reportPlaybackStopped(
-          state.currentTrack,
-          state.progress * 10000000,
-          state.playSessionId,
-        );
-      }
 
       let finalQueue = queue;
       let finalIndex = startIndex;
@@ -2008,17 +1958,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
       loadAndPlayQueue(finalQueue, finalIndex);
     },
-    [
-      state.currentTrack,
-      state.playSessionId,
-      state.progress,
-      state.shuffleEnabled,
-      reportPlaybackStopped,
-      loadAndPlayQueue,
-      isOffline,
-      castReady,
-      castTapped,
-    ],
+    [state.shuffleEnabled, loadAndPlayQueue, isOffline, castReady, castTapped],
   );
 
   const playAlbum = useCallback(

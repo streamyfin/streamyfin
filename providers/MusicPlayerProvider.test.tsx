@@ -4099,6 +4099,42 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     expect(reports(PROGRESS_URL)[before]).toMatchObject({ IsPaused: true });
   });
 
+  test.each([
+    ["track", (p: Player) => p.playTrack(ALBUM[0])],
+    ["queue", (p: Player) => p.playQueue([ALBUM[0]])],
+  ])(
+    "a failed %s replacement keeps reporting the downloaded track",
+    async (_, replace) => {
+      mockLocalPaths.set("track-1", "file:///music/track-1.flac");
+      await startPlaying();
+      mockStream.missing.add("t0");
+
+      await run(replace);
+
+      expect(nativeActiveId()).toBe("track-1");
+      expect(mockNative.playing).toBe(true);
+      expect(reports(STOPPED_URL)).toHaveLength(0);
+
+      await run((p) => p.togglePlayPause());
+
+      expect(reports(PROGRESS_URL)).toContainEqual(
+        expect.objectContaining({ ItemId: "track-1", IsPaused: true }),
+      );
+
+      mockStream.missing.delete("t0");
+      const before = api.mock.history.post.length;
+      await run(replace);
+
+      expect(nativeActiveId()).toBe("t0");
+      expect(reports(STOPPED_URL)).toEqual([
+        expect.objectContaining({ ItemId: "track-1" }),
+      ]);
+      expect(api.mock.history.post.slice(before).map(({ url }) => url)).toEqual(
+        [STOPPED_URL, START_URL],
+      );
+    },
+  );
+
   // Seen on an iPhone simulator (06/12): the server showed a new queue's first track at 20 s from its start, where
   // the track played before had stopped (20290 ms).
   test("a new queue's track is reported from its start, not where the last one stood", async () => {
