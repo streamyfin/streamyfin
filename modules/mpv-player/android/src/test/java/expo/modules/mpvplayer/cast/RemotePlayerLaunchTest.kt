@@ -2,7 +2,13 @@ package expo.modules.mpvplayer.cast
 
 import android.content.Intent
 import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import expo.modules.kotlin.Promise
+import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.NativePlayerSession
+import expo.modules.mpvplayer.nativeplayer.PlayerPresentConfigRecord
+import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
+import expo.modules.mpvplayer.nativeplayer.StreamConfigRecord
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -109,21 +115,45 @@ class RemotePlayerLaunchTest {
     }
 
     // Remote in the local player's sheet: the module refuses the remote player over the local one, so the request
-    // goes once the local player is gone.
+    // goes once the local player is gone. The player is shown first: one never shown emits no dismiss (#2586).
     @Test
     fun theLocalPlayersRemoteClosesItBeforeAskingForTheRemotePlayer() {
+        PlayerTestLooper.holdFrames()
         val events = mutableListOf<String>()
+        var shown = false
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val session = NativePlayerSession(
             emit = { name, payload -> if (name == "onDismiss") events += "dismiss:${payload["reason"]}" },
             onTornDown = { events += "tornDown" },
-            presenterProvider = { null },
+            presenterProvider = { activity },
         )
-        val stop = RemotePlayerRequests.listen { events += "requested" }
+        try {
+            session.present(film(), object : Promise {
+                override fun resolve(value: Any?) { shown = true }
+                override fun reject(code: String?, message: String?, cause: Throwable?) {}
+            })
+            PlayerTestLooper.run()
+            assertTrue(shown)
+            val stop = RemotePlayerRequests.listen { events += "requested" }
 
-        session.openRemotePlayer()
+            session.openRemotePlayer()
+            PlayerTestLooper.run()
 
-        assertEquals(listOf("dismiss:closeButton", "tornDown", "requested"), events)
-        assertNotNull(RemotePlayerRequests.consume())
-        stop()
+            assertEquals(listOf("dismiss:closeButton", "tornDown", "requested"), events)
+            assertNotNull(RemotePlayerRequests.consume())
+            stop()
+        } finally {
+            // The renderer token is process-wide: a session left holding it keeps the next test's engine from starting.
+            session.teardownImmediately()
+            PlayerTestLooper.run()
+            PlayerTestLooper.releaseFrames()
+        }
+    }
+
+    // ExoPlayer: mpv's native library does not load on the JVM. Nothing listens on the discard port.
+    private fun film() = PlayerPresentConfigRecord().apply {
+        engine = "exoplayer"
+        stream = StreamConfigRecord().apply { url = "http://127.0.0.1:9/Videos/item/stream.mkv" }
+        metadata = MetadataRecord().apply { itemId = "film" }
     }
 }
