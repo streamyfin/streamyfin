@@ -22,6 +22,7 @@ import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
 import { SheetColors } from "@/constants/Colors";
 import { useSeerr } from "@/hooks/useSeerr";
+import { writeErrorLog } from "@/utils/log";
 import type { SeerrIssueSeason } from "@/utils/seerr/issues";
 import { IssueType, IssueTypeName } from "@/utils/seerr/types";
 import { createSubmission } from "@/utils/submission";
@@ -69,6 +70,7 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
     const [seasonDropdownOpen, setSeasonDropdownOpen] = useState(false);
     const [episodeDropdownOpen, setEpisodeDropdownOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState<string>();
     const submission = useRef(createSubmission()).current;
 
     useEffect(() => {
@@ -92,14 +94,23 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
       setMessage("");
       setSelectedSeason(defaultSeason);
       setSelectedEpisode(episodeNumber ?? 0);
+      setSubmitError(undefined);
     }, [defaultSeason, episodeNumber]);
 
+    // Marks this presentation live again: the sheet stays mounted between
+    // opens, and a submission from an earlier presentation must not clear or
+    // close a draft the user reopened and is typing into.
+    const handleShow = useCallback(() => {
+      submission.show();
+    }, [submission]);
+
     const handleDismiss = useCallback(() => {
+      submission.dismiss();
       setSeasonDropdownOpen(false);
       setEpisodeDropdownOpen(false);
       resetForm();
       onDismiss?.();
-    }, [onDismiss, resetForm]);
+    }, [onDismiss, resetForm, submission]);
 
     const handleSubmit = useCallback(async () => {
       const trimmedMessage = message.trim();
@@ -107,6 +118,7 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
       if (!submission.start()) return;
 
       setIsSubmitting(true);
+      setSubmitError(undefined);
       try {
         await seerrApi.submitIssue(
           mediaId,
@@ -115,11 +127,21 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
           mediaType === "tv" ? selectedSeason : undefined,
           mediaType === "tv" ? selectedEpisode : undefined,
         );
-        resetForm();
-        onSubmitted?.();
-        (ref as React.RefObject<BottomSheetModalMethods>)?.current?.close();
+        // Only apply the result if this is still the presentation that sent
+        // it — a dismissed-and-reopened sheet already holds a newer draft.
+        if (submission.finish()) {
+          resetForm();
+          onSubmitted?.();
+          (ref as React.RefObject<BottomSheetModalMethods>)?.current?.close();
+        }
+      } catch (error) {
+        // The response interceptor already reports the failure with its
+        // route; this only needs to surface it to the user.
+        writeErrorLog("Seerr submitIssue failed", String(error));
+        if (submission.finish()) {
+          setSubmitError(t("seerr.submit_error"));
+        }
       } finally {
-        submission.finish();
         setIsSubmitting(false);
       }
     }, [
@@ -134,6 +156,7 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
       selectedIssueType,
       selectedSeason,
       submission,
+      t,
     ]);
 
     const seasonOptions = useMemo(
@@ -214,6 +237,9 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
         ref={ref}
         enableDynamicSizing
         enableDismissOnClose
+        onChange={(index) => {
+          if (index >= 0) handleShow();
+        }}
         onDismiss={handleDismiss}
         handleIndicatorStyle={{ backgroundColor: "white" }}
         backgroundStyle={{ backgroundColor: SheetColors.background }}
@@ -273,7 +299,10 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
             <View className='p-3 border border-neutral-800 rounded-xl bg-neutral-900'>
               <BottomSheetTextInput
                 value={message}
-                onChangeText={setMessage}
+                onChangeText={(value) => {
+                  setMessage(value);
+                  setSubmitError(undefined);
+                }}
                 multiline
                 maxLength={254}
                 autoCorrect={false}
@@ -294,7 +323,7 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
                   <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 opacity-50'>
                     <Text numberOfLines={1}>
                       {selectedSeason === 0
-                        ? t("seerr.all_seasons")
+                        ? t("seerr.specials")
                         : t("seerr.season_number", {
                             season_number: selectedSeason,
                           })}
@@ -321,7 +350,7 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
                 )}
               </View>
 
-              {selectedSeason > 0 && (
+              {(selectedSeason > 0 || episodeNumber !== undefined) && (
                 <View style={{ gap: 8 }}>
                   <Text className='opacity-50 text-xs'>
                     {t("seerr.affected_episode")}
@@ -356,6 +385,10 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
                 </View>
               )}
             </View>
+          )}
+
+          {submitError && (
+            <Text className='text-red-400 text-xs'>{submitError}</Text>
           )}
 
           <View className='flex-row' style={{ gap: 12 }}>

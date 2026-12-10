@@ -581,6 +581,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                     showIssueModal({
                       title: issueTarget.title,
                       mediaId: issueTarget.mediaId,
+                      seasonNumber: Number(selectedSeasonIndex),
                     })
                   }
                 >

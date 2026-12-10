@@ -1145,6 +1145,7 @@
     "types": "Types",
     "issue_details": "Please provide a detailed explanation of the issue you encountered.",
     "submit_button": "Submit",
+    "submit_error": "Could not submit the report. Please try again.",
     "report_issue_button": "Report issue",
     "all_seasons": "All seasons",
     "all_episodes": "All episodes",

@@ -61,13 +61,15 @@ export const useSeerrIssueTarget = (item: BaseItemDto | undefined) => {
   });
 
   const target = useMemo<SeerrIssueTarget | undefined>(() => {
-    if (!context || details?.mediaInfo?.id === undefined) return undefined;
+    if (isOffline || !context || details?.mediaInfo?.id === undefined) {
+      return undefined;
+    }
     return {
       ...context,
       mediaId: details.mediaInfo.id,
       seasons: seerrIssueSeasons(details),
     };
-  }, [context, details]);
+  }, [context, details, isOffline]);
 
   return { target, isFetching };
 };
