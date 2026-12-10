@@ -27,6 +27,8 @@ struct StreamConfigRecord: Record {
 	/// Source video dimensions (for zoom-to-fill subtitle compensation).
 	@Field var videoWidth: Int?
 	@Field var videoHeight: Int?
+	/// A Live TV channel: no seek is offered and the chrome shows LIVE.
+	@Field var isLive: Bool = false
 }
 
 struct MetadataRecord: Record {
@@ -289,8 +291,9 @@ extension StreamConfigRecord {
 	/// Convert to the engine's load config. Returns nil for an unparseable URL.
 	func toVideoLoadConfig() -> VideoLoadConfig? {
 		guard let videoURL = URL(string: url) else { return nil }
-		var config = VideoLoadConfig(
+		return VideoLoadConfig(
 			url: videoURL,
+			requestedURL: url,
 			headers: headers,
 			externalSubtitles: externalSubtitles,
 			startPosition: startPositionSec,
@@ -300,9 +303,8 @@ extension StreamConfigRecord {
 			cacheEnabled: cacheConfig?.enabled,
 			cacheSeconds: cacheConfig?.cacheSeconds,
 			demuxerMaxBytes: cacheConfig?.maxBytes,
-			demuxerMaxBackBytes: cacheConfig?.maxBackBytes
+			demuxerMaxBackBytes: cacheConfig?.maxBackBytes,
+			isLive: isLive
 		)
-		config.requestedURL = url
-		return config
 	}
 }

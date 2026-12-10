@@ -85,7 +85,7 @@ struct PlayerTopBar: View {
 				.accessibilityLabel(viewModel.str("episodes", "Episodes"))
 			}
 
-			if !compact && !viewModel.isSyncPlayActive && viewModel.capabilities.speed {
+			if !compact && viewModel.canChangeSpeed {
 				SpeedMenu(viewModel: viewModel) { barIcon(systemName: "speedometer") }
 			}
 

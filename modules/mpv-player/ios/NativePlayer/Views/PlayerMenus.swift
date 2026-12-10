@@ -188,7 +188,7 @@ struct MoreMenu<MenuLabel: View>: View {
 						}
 					}
 				}
-				if !viewModel.isSyncPlayActive && viewModel.capabilities.speed {
+				if viewModel.canChangeSpeed {
 					Menu {
 						SpeedMenuEntries(viewModel: viewModel)
 					} label: {
