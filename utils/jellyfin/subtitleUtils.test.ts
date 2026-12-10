@@ -724,13 +724,12 @@ describe("requiresStreamRestart", () => {
     });
     expect(requiresStreamRestart(pgsFile, { isTranscoding: true })).toBe(false);
     expect(isImageSubtitleFile(pgsFile)).toBe(true);
-    // Not on the device yet: still the server's business.
-    expect(
-      isImageSubtitleFile({
-        ...pgsFile,
-        DeliveryUrl: "/Videos/x/Stream.pgssub",
-      }),
-    ).toBe(false);
+    // Not on the device yet: not a file the player can add.
+    const failed = { ...pgsFile, DeliveryUrl: "/Videos/x/Stream.pgssub" };
+    expect(isImageSubtitleFile(failed)).toBe(false);
+    // But not in the pixels either: the server sent it as a file, and a
+    // restart cannot bring it back offline.
+    expect(requiresStreamRestart(failed, { isTranscoding: true })).toBe(false);
     expect(isImageSubtitleFile(emb(0, { IsTextSubtitleStream: false }))).toBe(
       false,
     );

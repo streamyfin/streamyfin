@@ -68,9 +68,12 @@ export const isImageSubtitleFile = (sub: MediaStream): boolean =>
 /**
  * An image subtitle that, under a transcode, lives in the video's pixels:
  * switching to it or away from it needs the server to rebuild the stream.
+ * One the server sent as a file is never in the pixels, even when the file
+ * did not reach the device: that track is missing, and a restart offline
+ * cannot bring it back.
  */
 export const isImageSubtitleInVideo = (sub: MediaStream): boolean =>
-  isImageBasedSubtitle(sub) && !isImageSubtitleFile(sub);
+  isImageBasedSubtitle(sub) && !isExternalSubtitle(sub);
 
 /**
  * The exact URL/path an external sub is (or would be) loaded into the player
