@@ -207,12 +207,16 @@ class BackgroundDownloaderModule : Module() {
         check(downloadManager.awaitWriter(destinationPath)) { "previous writer is still closing" }
         val taskId = synchronized(stateLock) {
           check((pauseCancels[itemId] ?: 0) == cancelsBefore) { "cancelled while resuming" }
-          val paused = pausedDownloads.remove(itemId)
+          // No pause to resume — a cancel that landed before cancelsBefore was read has
+          // already removed it. Starting anyway would resurrect a cancelled item (and the
+          // started handler would cancel the new task without discarding its partial), so
+          // fail the resume instead: JS sees the record is gone and stays silent.
+          val paused = checkNotNull(pausedDownloads.remove(itemId)) { "no paused download to resume" }
           try {
             startDownloadLocked(urlString, destinationPath, itemId, headers, resume = true)
           } catch (e: Exception) {
             // Still paused: the queue stays held and JS keeps a card to resume or cancel from.
-            pausedDownloads[itemId] = paused ?: PausedDownload(urlString, destinationPath)
+            pausedDownloads[itemId] = paused
             throw e
           }
         }

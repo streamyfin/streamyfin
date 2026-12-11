@@ -294,6 +294,7 @@ class OkHttpDownloadManager {
         // would truncate the .part a pause promised to keep. The resumability decision above
         // has already been taken from this response, so stopForCancel's keep/discard uses it.
         if (call.isCanceled()) {
+          response.close()
           stopForCancel()
           return
         }

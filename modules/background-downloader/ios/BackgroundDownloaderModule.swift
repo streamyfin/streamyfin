@@ -931,9 +931,14 @@ public class BackgroundDownloaderModule: Module {
       cancelledTaskIds.remove(taskId)
     }
 
-    // Stale resume data first: a fresh start that itself loses its connection pauses (below)
-    // like any other transfer.
-    if !isCancelled, retryFreshAfterResumeDataLocked(taskId: taskId) {
+    // Stale resume data first, except for a connection loss: that is not stale data, it is
+    // the network going away mid-resume, and restarting it from byte zero would throw away
+    // the progress the resume data still holds. Those pause below with their resume data
+    // kept, like any other interrupted transfer. A fresh start that itself loses its
+    // connection likewise pauses.
+    if !isCancelled, !isConnectionLossError(error as NSError),
+      retryFreshAfterResumeDataLocked(taskId: taskId)
+    {
       return
     }
 
@@ -975,17 +980,21 @@ public class BackgroundDownloaderModule: Module {
   /// when the server supports resuming -- a transcode never does -- so without it the pause
   /// keeps nothing and resuming starts over, exactly as a tapped pause of the same stream does.
   /// Returns whether it paused.
-  private func pauseAfterConnectionLossLocked(taskId: Int, error: NSError) -> Bool {
-    // Cancelled while the connection was dropping: the cancel's tombstone wins over the pause.
-    if cancelledTaskIds.remove(taskId) != nil {
-      return false
-    }
+  private func isConnectionLossError(_ error: NSError) -> Bool {
     let connectionLossCodes: Set<Int> = [
       NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut,
       NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed,
       NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff, NSURLErrorSecureConnectionFailed,
     ]
-    guard error.domain == NSURLErrorDomain, connectionLossCodes.contains(error.code),
+    return error.domain == NSURLErrorDomain && connectionLossCodes.contains(error.code)
+  }
+
+  private func pauseAfterConnectionLossLocked(taskId: Int, error: NSError) -> Bool {
+    // Cancelled while the connection was dropping: the cancel's tombstone wins over the pause.
+    if cancelledTaskIds.remove(taskId) != nil {
+      return false
+    }
+    guard isConnectionLossError(error),
       let info = downloadTasks[taskId], let itemId = info.metadata?.itemId
     else {
       return false

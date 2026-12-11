@@ -109,9 +109,17 @@ function getSavedServerHeadersForUrl(
       (server) => server.address,
     );
 
-    const address = cachedServerAddresses.find((candidate) =>
-      isUrlForBaseUrl(url, candidate),
-    );
+    // The most specific saved server wins, as in getHeadersForUrl below: saved
+    // servers are not reordered by selection, so with both
+    // https://example.test and https://example.test/jellyfin saved, a
+    // first-match lookup would hand the root server's headers (or none) to a
+    // download that was enqueued against the /jellyfin one.
+    const address = cachedServerAddresses
+      .filter((candidate) => isUrlForBaseUrl(url, candidate))
+      .sort(
+        (a, b) =>
+          normalizeHttpBaseUrl(b).length - normalizeHttpBaseUrl(a).length,
+      )[0];
     if (!address) return undefined;
 
     const headers = getJellyfinHeaders(address);
