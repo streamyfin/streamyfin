@@ -81,14 +81,19 @@ export const sortLibraryResults = (
   if (!items || sort === "Relevance") return items;
   const value = libraryValue[sort];
   const direction = order === "asc" ? 1 : -1;
-  return [...items].sort((a, b) => {
-    const x = value(a);
-    const y = value(b);
-    if (x === undefined) return y === undefined ? 0 : 1;
-    if (y === undefined) return -1;
-    if (typeof x === "string" && typeof y === "string") {
-      return x.localeCompare(y) * direction;
-    }
-    return ((x as number) - (y as number)) * direction;
-  });
+  // Each item's key is derived once: DateCreated parses and name lowercasing
+  // inside the comparator ran O(n log n) times instead of O(n).
+  return items
+    .map((item) => ({ item, value: value(item) }))
+    .sort((a, b) => {
+      const x = a.value;
+      const y = b.value;
+      if (x === undefined) return y === undefined ? 0 : 1;
+      if (y === undefined) return -1;
+      if (typeof x === "string" && typeof y === "string") {
+        return x.localeCompare(y) * direction;
+      }
+      return ((x as number) - (y as number)) * direction;
+    })
+    .map(({ item }) => item);
 };

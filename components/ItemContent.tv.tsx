@@ -7,7 +7,6 @@ import type {
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BlurView } from "expo-blur";
-import { File } from "expo-file-system";
 import { useAtom } from "jotai";
 import React, {
   useCallback,
@@ -52,11 +51,14 @@ import {
 } from "@/components/tv";
 import { useTVCast } from "@/components/tv/useTVCast";
 import type { Track } from "@/components/video-player/controls/types";
+import { LOGO_HEIGHT } from "@/constants/Images";
 import {
+  TV_DETAIL_EPISODE_WIDTH_RATIO,
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
   TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
+import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
@@ -72,17 +74,19 @@ import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import { getSubtitlesForItem } from "@/utils/atoms/downloadedSubtitles";
 import { useSettings } from "@/utils/atoms/settings";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { bitrateLabel, toBitrateRequest } from "@/utils/bitrate";
-import { getLogoImageUrlById } from "@/utils/jellyfin/image/getLogoImageUrlById";
-import { getPrimaryImageUrlById } from "@/utils/jellyfin/image/getPrimaryImageUrlById";
+import {
+  getItemImageUrl,
+  getRelatedPosterUrl,
+} from "@/utils/jellyfin/image/getItemImageUrl";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
 import { scaleSize } from "@/utils/scaleSize";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
+import { savedSubtitleFiles } from "@/utils/subtitles/savedSubtitles";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import {
   buildAudioMenu,
@@ -100,6 +104,8 @@ export type SelectedOptions = {
   mediaSource: MediaSourceInfo | undefined;
   audioIndex: number | undefined;
   subtitleIndex: number;
+  /** The file of a subtitle saved on this device, when one is picked. */
+  subtitlePath?: string;
 };
 
 interface ItemContentTVProps {
@@ -112,7 +118,17 @@ interface ItemContentTVProps {
 export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
   ({ item, itemWithSources }) => {
     const typography = useScaledTVTypography();
+    const sizes = useScaledTVSizes();
     const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+    // The box the page draws the item's picture in, see the right-hand column.
+    const detailImageWidth =
+      item?.Type === "Episode"
+        ? windowWidth * TV_DETAIL_EPISODE_WIDTH_RATIO
+        : windowWidth * TV_DETAIL_POSTER_WIDTH_RATIO;
+    const detailImageHeight =
+      item?.Type === "Episode"
+        ? (detailImageWidth * 9) / 16
+        : (detailImageWidth * 3) / 2;
     const [api] = useAtom(apiAtom);
     const [user] = useAtom(userAtom);
     const isOffline = useOfflineMode();
@@ -195,7 +211,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     } = useDefaultPlaySettings(itemWithSources ?? item, settings);
 
     const logoUrl = useMemo(
-      () => (item ? getLogoImageUrlById({ api, item }) : null),
+      () =>
+        getItemImageUrl(api, item, "logo", {
+          height: LOGO_HEIGHT,
+        }),
       [api, item],
     );
 
@@ -231,6 +250,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             itemId: item.Id!,
             audioIndex: selectedOptions.audioIndex,
             subtitleIndex: selectedOptions.subtitleIndex,
+            subtitlePath: selectedOptions.subtitlePath,
             mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
             bitrateValue: toBitrateRequest(selectedOptions.bitrate),
             offline: isOffline,
@@ -317,14 +337,15 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     // State to trigger refresh of local subtitles list
     const [localSubtitlesRefreshKey, setLocalSubtitlesRefreshKey] = useState(0);
 
-    /** Client-side downloads that still exist on disk (the cache may be cleared). */
-    const localSubFiles = useMemo(() => {
-      if (!item?.Id) return [];
-      return getSubtitlesForItem(item.Id)
-        .filter((s) => new File(s.filePath).exists)
-        .map((s) => ({ name: s.name, filePath: s.filePath }));
+    /**
+     * Client-side downloads that still exist on disk (the cache may be
+     * cleared). The player resolves a sidecar row from the same list.
+     */
+    const localSubFiles = useMemo(
+      () => (item?.Id ? savedSubtitleFiles(item.Id) : []),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [item?.Id, localSubtitlesRefreshKey]);
+      [item?.Id, localSubtitlesRefreshKey],
+    );
 
     const audioRows = useMemo(
       () =>
@@ -439,7 +460,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const handleSubtitleChange = useCallback(
       (row: TrackMenuRow) => {
         setSelectedOptions((prev) =>
-          prev ? { ...prev, subtitleIndex: row.index } : undefined,
+          prev
+            ? {
+                ...prev,
+                subtitleIndex: row.index,
+                subtitlePath:
+                  row.kind === "sidecar" ? row.localPath : undefined,
+              }
+            : undefined,
         );
         rememberSeriesTrackFromRow({
           item: itemWithSources ?? item,
@@ -584,40 +612,46 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const { cards: fullCast, castInText } = useTVCast(item);
 
     // Series/Season image URLs for episodes
-    const seriesImageUrl = useMemo(() => {
-      if (item?.Type !== "Episode" || !item.SeriesId) return null;
-      return getPrimaryImageUrlById({ api, id: item.SeriesId, width: 300 });
-    }, [api, item?.Type, item?.SeriesId]);
+    const seriesImageUrl = useMemo(
+      () =>
+        item?.Type === "Episode"
+          ? getRelatedPosterUrl(api, item, "seriesPrimary", {
+              width: sizes.posters.poster,
+            })
+          : null,
+      [api, item, sizes.posters.poster],
+    );
 
-    const seasonImageUrl = useMemo(() => {
-      if (item?.Type !== "Episode") return null;
-      const seasonId = item.SeasonId || item.ParentId;
-      if (!seasonId) return null;
-      return getPrimaryImageUrlById({ api, id: seasonId, width: 300 });
-    }, [api, item?.Type, item?.SeasonId, item?.ParentId]);
+    const seasonImageUrl = useMemo(
+      () =>
+        item?.Type === "Episode"
+          ? getRelatedPosterUrl(api, item, "seasonPrimary", {
+              width: sizes.posters.poster,
+            })
+          : null,
+      [api, item, sizes.posters.poster],
+    );
 
-    // Episode thumbnail URL - episode's own primary image (16:9 for episodes)
-    const episodeThumbnailUrl = useMemo(() => {
-      if (item?.Type !== "Episode" || !api) return null;
-      return `${api.basePath}/Items/${item.Id}/Images/Primary?fillHeight=700&quality=80`;
-    }, [api, item]);
-
-    // Series thumb URL - used when showSeriesPosterOnEpisode setting is enabled
-    const seriesThumbUrl = useMemo(() => {
-      if (item?.Type !== "Episode" || !api) return null;
-      // No parent thumb means the series carries no Thumb image, and the tagless
-      // request below 404s. Use the series backdrop instead, like the cards do.
-      const parentBackdropTag = item.ParentBackdropImageTags?.[0];
-      if (
-        !(item.ParentThumbItemId && item.ParentThumbImageTag) &&
-        item.ParentBackdropItemId &&
-        parentBackdropTag
-      ) {
-        return `${api.basePath}/Items/${item.ParentBackdropItemId}/Images/Backdrop?fillHeight=700&quality=80&tag=${parentBackdropTag}`;
-      }
-      if (!item.SeriesId) return null;
-      return `${api.basePath}/Items/${item.SeriesId}/Images/Thumb?fillHeight=700&quality=80`;
-    }, [api, item]);
+    // Prefer the episode's still unless showSeriesPosterOnEpisode selects the
+    // series-first landscape chain.
+    const episodeImageUrl = useMemo(
+      () =>
+        item?.Type === "Episode"
+          ? getItemImageUrl(
+              api,
+              item,
+              settings.showSeriesPosterOnEpisode ? "wide" : "primary",
+              { width: detailImageWidth, height: detailImageHeight },
+            )
+          : null,
+      [
+        api,
+        item,
+        settings.showSeriesPosterOnEpisode,
+        detailImageWidth,
+        detailImageHeight,
+      ],
+    );
 
     // Navigation handlers
     const handleActorPress = useCallback(
@@ -966,10 +1000,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             {/* Right side - Poster */}
             <View
               style={{
-                width:
-                  item.Type === "Episode"
-                    ? windowWidth * 0.35
-                    : windowWidth * TV_DETAIL_POSTER_WIDTH_RATIO,
+                width: detailImageWidth,
                 marginLeft: scaleSize(50),
               }}
             >
@@ -985,20 +1016,27 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 }}
               >
                 {item.Type === "Episode" ? (
-                  <Image
-                    source={{
-                      uri:
-                        settings.showSeriesPosterOnEpisode && seriesThumbUrl
-                          ? seriesThumbUrl
-                          : episodeThumbnailUrl!,
-                    }}
-                    style={{ width: "100%", height: "100%" }}
-                    contentFit='cover'
-                  />
+                  episodeImageUrl ? (
+                    <Image
+                      source={{ uri: episodeImageUrl }}
+                      style={{ width: "100%", height: "100%" }}
+                      contentFit='cover'
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        backgroundColor: "rgba(255,255,255,0.1)",
+                      }}
+                    />
+                  )
                 ) : (
                   <ItemImage
-                    variant='Primary'
+                    kind='primary'
                     item={item}
+                    width={detailImageWidth}
+                    height={detailImageHeight}
                     style={{
                       width: "100%",
                       height: "100%",
@@ -1049,7 +1087,6 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             {fullCast.length > 0 && (
               <TVCastSection
                 cast={fullCast}
-                apiBasePath={api?.basePath}
                 onActorPress={handleActorPress}
                 firstActorRefSetter={setFirstActorCardRef}
                 horizontalPadding={insets.left + scaleSize(80)}

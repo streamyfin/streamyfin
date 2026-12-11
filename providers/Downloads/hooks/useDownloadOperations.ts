@@ -163,7 +163,7 @@ export function useDownloadOperations({
           itemId: item.Id,
           deviceId,
           progress: 0,
-          status: "downloading",
+          status: "queued",
           timestamp: new Date(),
           mediaSource: additionalAssets.updatedMediaSource,
           maxBitrate,
@@ -293,6 +293,17 @@ export function useDownloadOperations({
             status: "downloading",
             taskId,
           });
+          setProcesses((prev) =>
+            prev.map((p) =>
+              p.id === processId && p.status === "queued"
+                ? {
+                    ...p,
+                    status: "downloading",
+                    startTime: p.startTime ?? new Date(),
+                  }
+                : p,
+            ),
+          );
         }
 
         toast.success(
@@ -365,6 +376,7 @@ export function useDownloadOperations({
 
       removePendingDownload(id);
       removeProcess(id);
+      clearSpeedData(id);
 
       // The record knows which files the enqueue step wrote. A start cancelled before it saved
       // one is cleaned up here as well, not when it resumes: by then the same names may belong

@@ -1,8 +1,12 @@
 import type { Api } from "@jellyfin/sdk";
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import type {
+  BaseItemDto,
+  MediaStream,
+} from "@jellyfin/sdk/lib/generated-client";
 import i18next from "i18next";
 import type { NativePlayerStrings } from "@/modules/mpv-player";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
+import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { buildNativePlayerConfig } from "./buildNativePlayerConfig";
@@ -17,8 +21,14 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
 // The settings module drags the settings UI in behind it, and none of it has
 // a say in the headers.
 jest.mock("@/utils/atoms/settings", () => ({
-  getActivePlayerType: () => "mpv",
+  getActivePlayerType: jest.fn(() => "mpv"),
 }));
+// The sidecar cache, faked so the external-subtitle pass can be exercised
+// hermetically (same double as externalSubtitles.test.ts).
+jest.mock(
+  "expo-file-system",
+  () => jest.requireActual("@/test-utils/fileSystem").fileSystemModule,
+);
 jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   detectBitrate: (...args: unknown[]) => mockDetectBitrate(...args),
 }));
@@ -28,6 +38,10 @@ jest.mock("@/utils/profiles/native", () => ({
 jest.mock("@/utils/subtitles/subtitleStyle", () => ({
   buildSubtitleStyle: () => ({}),
 }));
+let mockCastAvailable = true;
+jest.mock("@/modules/mpv-player/src/cast", () => ({
+  isCastAvailable: () => mockCastAvailable,
+}));
 
 const mockDetectBitrate = jest.fn(async (..._args: unknown[]) => 12_000_000);
 
@@ -35,11 +49,19 @@ const SERVER = "https://jellyfin.example";
 const api = { basePath: SERVER, accessToken: "token" } as Api;
 const item: BaseItemDto = { Id: "item-1", Name: "Movie", Type: "Movie" };
 
+const { File } = jest.requireActual("@/test-utils/fileSystem")
+  .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
+const { localSubtitleFileName } =
+  require("./externalSubtitles") as typeof import("./externalSubtitles");
+const getActivePlayerType = jest.requireMock("@/utils/atoms/settings")
+  .getActivePlayerType as jest.Mock;
+
 /** The stream headers the native player is handed for one negotiated stream. */
 const streamHeaders = async (stream: {
   url: string;
   requiredHttpHeaders?: Record<string, string>;
   remote?: boolean;
+  transcodingUrl?: string;
 }) => {
   jest.mocked(getStreamUrl).mockResolvedValue({
     url: stream.url,
@@ -48,6 +70,7 @@ const streamHeaders = async (stream: {
       Id: "source-1",
       MediaStreams: [],
       ...(stream.remote ? { IsRemote: true, Protocol: "Http" } : {}),
+      TranscodingUrl: stream.transcodingUrl,
     },
     requiredHttpHeaders: stream.requiredHttpHeaders,
   } as Awaited<ReturnType<typeof getStreamUrl>>);
@@ -108,13 +131,36 @@ describe("the native player's stream headers", () => {
     });
   });
 
-  test("keep a header the media source requires instead", async () => {
+  // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
+  // with it; sent to the server, it reads as a browser to a proxy in front.
+  test("leave out what the source requires when the server serves the stream", async () => {
     expect(
       await streamHeaders({
         url: `${SERVER}/Videos/1/stream.mkv`,
-        requiredHttpHeaders: { "Accept-Language": "ja" },
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
       }),
-    ).toMatchObject({ "Accept-Language": "ja" });
+    ).not.toHaveProperty("User-Agent");
+  });
+
+  test("carry what the source requires to a remote stream", async () => {
+    expect(
+      await streamHeaders({
+        url: "https://cdn.example/live.m3u8",
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
+        remote: true,
+      }),
+    ).toEqual({ "User-Agent": "Mozilla/5.0" });
+  });
+
+  test("leave out what a remote source requires when the server transcodes it", async () => {
+    expect(
+      await streamHeaders({
+        url: `${SERVER}/videos/1/master.m3u8`,
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
+        remote: true,
+        transcodingUrl: "/videos/1/master.m3u8",
+      }),
+    ).not.toHaveProperty("User-Agent");
   });
 
   test("say nothing about the language to a remote stream", async () => {
@@ -499,5 +545,166 @@ describe("the native player's swipe gestures", () => {
       brightnessSwipeEnabled: true,
       volumeSwipeEnabled: true,
     });
+  });
+});
+
+// External sidecar subtitles: the config build used to download them inline
+// (ExoPlayer), spending up to the whole prefetch budget between the play tap
+// and the player appearing on a slow path. It now links cached files
+// synchronously, strips the rest and hands them to the coordinator as a
+// background plan.
+describe("external sidecar subtitles", () => {
+  const DELIVERY_URL = "/Videos/item-1/source-1/Subtitles/5/0/Stream.srt";
+  const ABSOLUTE_URL = `${SERVER}${DELIVERY_URL}`;
+  // Fresh per build: the ExoPlayer pass mutates DeliveryUrl on the streams it
+  // strips, and one test's stripped stream must not leak into the next.
+  const sidecar = (): MediaStream =>
+    ({
+      Type: "Subtitle",
+      Index: 5,
+      Codec: "subrip",
+      DisplayTitle: "English (SRT)",
+      DeliveryMethod: "External",
+      DeliveryUrl: DELIVERY_URL,
+    }) as MediaStream;
+  const FINAL_URI = `${CACHE}/subtitles/${localSubtitleFileName(
+    item,
+    "source-1",
+    sidecar(),
+    ABSOLUTE_URL,
+    SERVER,
+  )}`;
+
+  const buildWithSidecar = async () => {
+    jest.mocked(getStreamUrl).mockResolvedValue({
+      url: `${SERVER}/Videos/item-1/stream?static=true`,
+      sessionId: "session-1",
+      mediaSource: {
+        Id: "source-1",
+        MediaStreams: [{ Type: "Video", Index: 0 }, sidecar()],
+      },
+    } as Awaited<ReturnType<typeof getStreamUrl>>);
+
+    return buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: false },
+      getDownloadedItemById: () => undefined,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      qualityLabel: (bitrate: { key: string }) =>
+        bitrate.key === "Auto" ? "Auto" : bitrate.key,
+      item,
+    });
+  };
+
+  beforeEach(() => {
+    fakeFiles.clear();
+    // Only ExoPlayer gets the sidecar pass; mpv fetches its own sidecars.
+    getActivePlayerType.mockReturnValue("exoplayer");
+  });
+
+  afterEach(() => {
+    getActivePlayerType.mockReturnValue("mpv");
+  });
+
+  test("does not wait for sidecar downloads — the build starts none", async () => {
+    // Never settles: with the old inline prefetch this awaited the download
+    // (and started it); the build must return with the sidecar stripped.
+    const downloadSpy = jest
+      .spyOn(File, "downloadFileAsync")
+      .mockReturnValue(new Promise(() => undefined));
+
+    const built = await buildWithSidecar();
+
+    expect(built?.config.stream.externalSubtitles).toBeUndefined();
+    // The coordinator gets the remote URL to fetch after the player is up.
+    expect(built?.seed.subtitleDelivery.remoteUrls).toEqual({
+      5: ABSOLUTE_URL,
+    });
+    expect(fakeFiles.downloads()).toEqual([]);
+    // The spy bypasses the fake file system's download log, so assert on it
+    // directly: a detached download would otherwise go unnoticed.
+    expect(downloadSpy).not.toHaveBeenCalled();
+  });
+
+  test("hands an already-cached sidecar straight to the engine", async () => {
+    fakeFiles.add(FINAL_URI);
+
+    const built = await buildWithSidecar();
+
+    expect(built?.config.stream.externalSubtitles).toEqual([FINAL_URI]);
+    expect(built?.seed.subtitleDelivery.remoteUrls).toEqual({});
+    expect(fakeFiles.downloads()).toEqual([]);
+  });
+
+  test("mpv keeps its remote sidecar URLs — it fetches them itself", async () => {
+    getActivePlayerType.mockReturnValue("mpv");
+
+    const built = await buildWithSidecar();
+
+    expect(built?.config.stream.externalSubtitles).toEqual([ABSOLUTE_URL]);
+    expect(built?.seed.subtitleDelivery.remoteUrls).toEqual({});
+  });
+});
+
+// The player's Cast button hands the video off to a receiver: only online and with Cast; the player hides it in a
+// SyncPlay group.
+describe("the native player's Cast button", () => {
+  const castButton = async (options: { offline?: boolean } = {}) => {
+    jest.mocked(getStreamUrl).mockResolvedValue({
+      url: `${SERVER}/Videos/1/stream.mkv`,
+      sessionId: "session-1",
+      mediaSource: { Id: "source-1", MediaStreams: [] },
+    } as Awaited<ReturnType<typeof getStreamUrl>>);
+    const downloaded = {
+      item,
+      videoFilePath: "file:///downloads/movie.mkv",
+      mediaSource: { Id: "source-1", MediaStreams: [] },
+      userData: {},
+    };
+
+    const built = await buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: options.offline ?? false },
+      getDownloadedItemById: () => downloaded as never,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      qualityLabel: (bitrate: { key: string }) =>
+        bitrate.key === "Auto" ? "Auto" : bitrate.key,
+      item,
+      outputPickerStrings: { title: "Play on" } as never,
+    });
+    return built?.config.ui;
+  };
+
+  afterEach(() => {
+    mockCastAvailable = true;
+  });
+
+  test("is offered online, with the sheet's texts", async () => {
+    const ui = await castButton();
+
+    expect(ui?.allowCast).toBe(true);
+    expect(ui?.outputPickerStrings?.title).toBe("Play on");
+  });
+
+  test("is not offered offline", async () => {
+    expect((await castButton({ offline: true }))?.allowCast).toBe(false);
+  });
+
+  test("is not offered without the Cast module", async () => {
+    mockCastAvailable = false;
+
+    expect((await castButton())?.allowCast).toBe(false);
   });
 });

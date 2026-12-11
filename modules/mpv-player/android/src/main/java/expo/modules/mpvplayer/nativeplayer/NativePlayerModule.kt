@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import android.app.Activity
 import android.os.Handler
 import android.os.HandlerThread
 import expo.modules.kotlin.Promise
@@ -7,6 +8,8 @@ import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
+import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
 
 class PlayerAlreadyPresentedException :
     CodedException("A native player is already presented; call load() to swap the stream instead")
@@ -17,6 +20,17 @@ class NoActivePlayerException :
 class InvalidStreamUrlException :
     CodedException("The stream config contains an unparseable URL")
 
+class UnsupportedEngineException(name: String?) :
+    CodedException("The native player does not run the engine \"$name\"")
+
+/** Why presentPlayer refuses [config] before it builds a session, checked in this order; null when it presents it. */
+internal fun presentRefusal(presented: Boolean, config: PlayerPresentConfigRecord): CodedException? = when {
+    presented -> PlayerAlreadyPresentedException()
+    config.stream.toVideoLoadConfig() == null -> InvalidStreamUrlException()
+    NativeEngineKind.of(config.engine) == null -> UnsupportedEngineException(config.engine)
+    else -> null
+}
+
 class NativePlayerModule : Module() {
 
     private var session: NativePlayerSession? = null
@@ -24,6 +38,30 @@ class NativePlayerModule : Module() {
     // HandlerThread for off-main MPV property reads to prevent UI thread blockage
     private val propsThread = HandlerThread("mpv-props").apply { start() }
     private val propsHandler = Handler(propsThread.looper)
+
+    internal fun presentPlayer(
+        config: PlayerPresentConfigRecord,
+        promise: Promise,
+        presenterProvider: () -> Activity?,
+        emit: (String, Map<String, Any?>) -> Unit
+    ) {
+        presentRefusal(session != null, config)?.let {
+            promise.reject(it)
+            return
+        }
+
+        lateinit var newSession: NativePlayerSession
+        newSession = NativePlayerSession(
+            emit = emit,
+            onTornDown = {
+                // Only its own: a late teardown must not drop a newer player.
+                if (session === newSession) session = null
+            },
+            presenterProvider = presenterProvider
+        )
+        session = newSession
+        newSession.present(config, promise)
+    }
 
     override fun definition() = ModuleDefinition {
         Name("NativePlayer")
@@ -37,40 +75,13 @@ class NativePlayerModule : Module() {
             "onNextEpisodeRequested", "onPreviousEpisodeRequested",
             "onEpisodeSelected", "onPlaybackEnded", "onDismiss",
             "onSubtitleSearchRequested", "onSubtitleDownloadRequested",
-            "onMuteStateChanged", "onSyncPlayAction"
+            "onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested"
         )
 
         // MARK: - Lifecycle
 
         AsyncFunction("presentPlayer") { config: PlayerPresentConfigRecord, promise: Promise ->
-            if (this@NativePlayerModule.session != null) {
-                promise.reject(PlayerAlreadyPresentedException())
-                return@AsyncFunction
-            }
-            if (config.stream.toVideoLoadConfig() == null) {
-                promise.reject(InvalidStreamUrlException())
-                return@AsyncFunction
-            }
-
-            val newSession = NativePlayerSession(
-                emit = { name, payload ->
-                    sendEvent(name, payload)
-                },
-                onTornDown = {
-                    this@NativePlayerModule.session = null
-                },
-                presenterProvider = {
-                    appContext.currentActivity
-                }
-            )
-            this@NativePlayerModule.session = newSession
-
-            try {
-                newSession.present(config, promise)
-            } catch (e: Exception) {
-                this@NativePlayerModule.session = null
-                promise.reject("PRESENT_FAILED", e.message, e)
-            }
+            presentPlayer(config, promise, presenterProvider = { appContext.currentActivity }, emit = ::sendEvent)
         }
 
         AsyncFunction("load") { config: PlayerPresentConfigRecord, promise: Promise ->
@@ -244,7 +255,7 @@ class NativePlayerModule : Module() {
                 return@AsyncFunction
             }
             propsHandler.post {
-                val info = r.getTechnicalInfo()
+                val info = technicalInfoOf(r)
                 promise.resolve(info)
             }
         }

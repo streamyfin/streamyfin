@@ -26,19 +26,23 @@
     "test:unit": "jest",
     "test:coverage": "jest --coverage",
     "e2e:smoke": "python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/smoke-launch.yml",
+    "e2e:setup": "python3 e2e/suites/syncplay/setup.py",
+    "e2e:seed": "python3 e2e/suites/syncplay/seed.py",
+    "e2e:enrich": "python3 e2e/suites/syncplay/enrich.py",
+    "e2e:down": "python3 e2e/suites/syncplay/teardown.py",
     "e2e:bench:test": "python3 -m unittest discover -s e2e -t e2e",
     "test": "bun run typecheck && bun run test:unit && bun run e2e:bench:test && bun run lint && bun run format && bun run i18n:check && bun run doctor",
     "seerr:types": "bun run scripts/seerr/generate-types.ts",
     "seerr:capture": "bun run scripts/seerr/capture.ts",
     "perf": "reassure -- --config jest.perf.config.js",
     "perf:baseline": "reassure --baseline -- --config jest.perf.config.js",
-    "perf:baseline:branch": "bun scripts/reassure-baseline.ts"
+    "perf:baseline:branch": "bun scripts/reassure-baseline.ts",
+    "perf:stability": "reassure check-stability -- --config jest.perf.config.js"
   },
   "overrides": {
     "uuid": "11.1.1"
   },
   "dependencies": {
-    "@douglowder/expo-av-route-picker-view": "^0.0.5",
     "@expo/metro-runtime": "~58.0.17",
     "@expo/react-native-action-sheet": "^4.1.1",
     "@expo/ui": "~58.0.27",
@@ -46,7 +50,7 @@
     "@gorhom/bottom-sheet": "5.2.14",
     "@jellyfin/sdk": "1.0.2",
     "@react-native-community/netinfo": "12.0.1",
-    "@react-navigation/native": "7.5.1",
+    "@react-navigation/native": "7.5.3",
     "@sentry/react-native": "^8.33.0",
     "@shopify/flash-list": "2.3.3",
     "@tanstack/query-sync-storage-persister": "5.107.1",
@@ -92,23 +96,22 @@
     "lodash": "4.18.1",
     "nativewind": "^2.0.11",
     "react": "19.3.0",
-    "react-i18next": "18.0.1",
+    "react-i18next": "18.0.3",
     "react-native": "npm:react-native-tvos@0.88.1-0",
     "react-native-awesome-slider": "^2.9.0",
     "react-native-drax": "1.1.0",
     "react-native-edge-to-edge": "1.8.2",
     "react-native-gesture-handler": "3.5.0",
-    "react-native-google-cast": "^4.9.1",
     "react-native-image-colors": "2.6.1",
     "react-native-mmkv": "4.3.2",
     "react-native-nitro-modules": "0.37.2",
-    "react-native-pager-view": "10.0.0",
+    "react-native-pager-view": "10.0.3",
     "react-native-qrcode-svg": "^6.3.49",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "4.30.1",
     "react-native-svg": "15.16.1",
-    "react-native-tab-view": "4.3.4",
+    "react-native-tab-view": "4.3.5",
     "react-native-text-ticker": "1.16.0",
     "react-native-track-player": "github:lovegaoshi/react-native-track-player#d371784",
     "react-native-udp": "^4.1.7",
@@ -117,13 +120,13 @@
     "tailwindcss": "3.3.2"
   },
   "devDependencies": {
-    "@babel/core": "7.29.13",
-    "@biomejs/biome": "2.6.7",
+    "@babel/core": "7.29.17",
+    "@biomejs/biome": "2.6.10",
     "@expo/repack-app": "0.10.4",
     "@react-native-tvos/config-tv": "0.1.7",
     "@react-native/jest-preset": "0.88.1",
     "@testing-library/react-native": "14.1.0",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.4.5",
     "@types/jest": "30.0.0",
     "@types/lodash": "4.17.27",
     "@types/node": "26.6.6",
@@ -132,10 +135,10 @@
     "cross-env": "10.1.0",
     "expo-doctor": "1.21.5",
     "husky": "9.1.7",
-    "ignore": "7.0.14",
+    "ignore": "7.0.17",
     "jest": "30.5.2",
     "jest-expo": "~58.0.14",
-    "lint-staged": "17.6.0",
+    "lint-staged": "17.7.0",
     "openapi-typescript": "7.13.0",
     "reassure": "1.6.1",
     "tsx": "4.23.15",
@@ -152,7 +155,6 @@
     "doctor": {
       "reactNativeDirectoryCheck": {
         "exclude": [
-          "react-native-google-cast",
           "react-native-udp",
           "react-native-track-player",
           "@jellyfin/sdk",
@@ -182,7 +184,7 @@
       "biome check --write --unsafe --no-errors-on-unmatched"
     ],
     "*.json": [
-      "biome format --write"
+      "biome format --write --no-errors-on-unmatched"
     ]
   },
   "trustedDependencies": [
@@ -192,7 +194,6 @@
   "patchedDependencies": {
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "react-native-track-player@github:lovegaoshi/react-native-track-player#d371784": "patches/react-native-track-player@4.1.1.patch",
-    "react-native-google-cast@4.9.1": "patches/react-native-google-cast@4.9.1.patch",
     "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch"
   }
 }

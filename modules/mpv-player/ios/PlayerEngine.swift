@@ -5,50 +5,11 @@ import CoreMedia
 import MediaPlayer
 import UIKit
 
-/// Delegate mirroring `MPVLayerRendererDelegate` granularity so the two hosts
-/// (`MpvPlayerView` for the RN-embedded player, `NativePlayerViewController`
-/// for the presented native player) can map callbacks 1:1 onto their own
-/// event surfaces without any payload translation. All callbacks arrive on
-/// the main thread.
-protocol MPVPlayerEngineDelegate: AnyObject {
-	func engine(_ engine: MPVPlayerEngine, didLoad config: VideoLoadConfig)
-	func engine(_ engine: MPVPlayerEngine, didUpdateProgress position: Double, duration: Double, cacheSeconds: Double)
-	func engine(_ engine: MPVPlayerEngine, didChangePause isPaused: Bool)
-	func engine(_ engine: MPVPlayerEngine, didChangeLoading isLoading: Bool)
-	func engine(_ engine: MPVPlayerEngine, didBecomeReadyToSeek ready: Bool)
-	func engine(_ engine: MPVPlayerEngine, didBecomeTracksReady ready: Bool)
-	func engine(_ engine: MPVPlayerEngine, didChangePictureInPicture isActive: Bool)
-	func engine(_ engine: MPVPlayerEngine, didFailWithError message: String)
-	func engine(_ engine: MPVPlayerEngine, didDetectHDRMode mode: HDRMode, fps: Double)
-	func engineDidReachEnd(_ engine: MPVPlayerEngine)
-	/// Seeks the engine receives from the system — lock screen, Control
-	/// Center, PiP. A host that keeps its own position bookkeeping performs
-	/// the seek itself so it is treated like every other seek; the engine only
-	/// forwards the request.
-	func engine(_ engine: MPVPlayerEngine, requestsSeekTo position: Double)
-	func engine(_ engine: MPVPlayerEngine, requestsSeekBy offset: Double)
-	func engine(_ engine: MPVPlayerEngine, requestsPlaying playing: Bool)
-}
-
-/// Hosts without position bookkeeping of their own let the engine seek.
-extension MPVPlayerEngineDelegate {
-	func engine(_ engine: MPVPlayerEngine, requestsPlaying playing: Bool) {
-		if playing { engine.play() } else { engine.pause() }
-	}
-	func engine(_ engine: MPVPlayerEngine, requestsSeekTo position: Double) {
-		engine.seekTo(position: position)
-	}
-
-	func engine(_ engine: MPVPlayerEngine, requestsSeekBy offset: Double) {
-		engine.seekBy(offset: offset)
-	}
-}
-
 /// Non-UI playback engine: owns the display layer, the libmpv renderer, PiP,
 /// Now Playing and the audio session. Hosts are responsible only for putting
 /// `displayLayer` into a layer tree and keeping its frame updated.
-final class MPVPlayerEngine: NSObject {
-	weak var delegate: MPVPlayerEngineDelegate?
+final class MPVPlayerEngine: NSObject, PlayerEngine {
+	weak var delegate: PlayerEngineDelegate?
 
 	/// Hosts add this to their layer tree and update its frame on layout.
 	let displayLayer = AVSampleBufferDisplayLayer()
@@ -60,6 +21,9 @@ final class MPVPlayerEngine: NSObject {
 
 	private var currentURL: URL?
 	private var currentLoop = false
+	/// A Live TV channel: Now Playing, the lock screen and the PiP window offer
+	/// no seek and no duration for it.
+	private var currentIsLive = false
 	private var cachedPosition: Double = 0
 	private var cachedDuration: Double = 0
 	private var loadGeneration: UInt = 0
@@ -270,12 +234,18 @@ final class MPVPlayerEngine: NSObject {
 	///   The presented native player re-negotiates streams in place (burned-in
 	///   subtitles, bitrate changes) where the URL can legitimately repeat.
 	func loadVideo(config: VideoLoadConfig, force: Bool = false) {
-		// Skip reload if the same URL and loop mode are already playing.
-		if !force && currentURL == config.url && currentLoop == config.loop {
+		// Skip reload if the same URL, loop mode and live status are already playing.
+		if !force && currentURL == config.url && currentLoop == config.loop
+			&& currentIsLive == config.isLive {
 			return
 		}
 		currentURL = config.url
 		currentLoop = config.loop
+		currentIsLive = config.isLive
+		if backgroundPlayback {
+			nowPlayingManager.setLive(config.isLive)
+		}
+		pipController?.setLive(config.isLive)
 		loadGeneration &+= 1
 		let currentLoadGeneration = loadGeneration
 		#if os(iOS)
@@ -313,6 +283,7 @@ final class MPVPlayerEngine: NSObject {
 			cacheSeconds: config.cacheSeconds,
 			demuxerMaxBytes: config.demuxerMaxBytes,
 			demuxerMaxBackBytes: config.demuxerMaxBackBytes,
+			isLive: config.isLive,
 			loadGeneration: currentLoadGeneration
 		)
 
@@ -585,6 +556,7 @@ final class MPVPlayerEngine: NSObject {
 				delegate: self
 			)
 			pipController = controller
+			controller.setLive(currentIsLive)
 			controller.setPlaybackRate(intendedPlayState ? 1.0 : 0.0)
 			controller.setCurrentTimeFromSeconds(cachedPosition)
 			Logger.shared.log(
@@ -783,9 +755,10 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		}
 	}
 
-	func renderer(_: MPVLayerRenderer, didBecomeTracksReady ready: Bool) {
+	func renderer(_: MPVLayerRenderer, didBecomeTracksReady ready: Bool, loadGeneration: UInt) {
 		DispatchQueue.main.async { [weak self] in
-			guard let self else { return }
+			// A loadVideo() or a destroy() can land between the two hops.
+			guard let self, loadGeneration == self.loadGeneration else { return }
 			self.delegate?.engine(self, didBecomeTracksReady: ready)
 		}
 	}
@@ -824,6 +797,16 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		DispatchQueue.main.async { [weak self] in
 			guard let self else { return }
 			self.delegate?.engineDidReachEnd(self)
+		}
+	}
+
+	func renderer(_: MPVLayerRenderer, didFailToLoad message: String, loadGeneration: UInt) {
+		DispatchQueue.main.async { [weak self] in
+			// A loadVideo() or a destroy() can land between the two hops.
+			guard let self, loadGeneration == self.loadGeneration else { return }
+			// The same source must be able to load again.
+			self.currentURL = nil
+			self.delegate?.engine(self, didFailWithError: message)
 		}
 	}
 }
@@ -912,7 +895,9 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	}
 
 	func pipControllerDuration(_ controller: PiPController) -> Double {
-		return getDuration()
+		// mpv gives as a live stream's duration how far it has read. With none,
+		// the window shows the stream as live (an infinite time range).
+		return currentIsLive ? 0 : getDuration()
 	}
 
 	func pipControllerCurrentPosition(_ controller: PiPController) -> Double {

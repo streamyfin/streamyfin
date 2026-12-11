@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name           = 'SystemVolume'
   s.version        = '1.0.0'
   s.summary        = 'Read and observe the system output volume'
-  s.description    = 'Read-only KVO observation of AVAudioSession.outputVolume, iOS and tvOS.'
+  s.description    = 'Read-only KVO observation of AVAudioSession.outputVolume, iOS and tvOS, and the system AirPlay route picker.'
   s.author         = ''
   s.homepage       = 'https://github.com/streamyfin/streamyfin'
   s.platforms      = { :ios => '15.1', :tvos => '15.1' }
@@ -11,7 +11,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
 
-  s.frameworks = 'AVFoundation'
+  s.frameworks = 'AVFoundation', 'AVKit'
 
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',

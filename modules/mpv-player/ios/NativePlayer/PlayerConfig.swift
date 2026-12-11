@@ -27,6 +27,8 @@ struct StreamConfigRecord: Record {
 	/// Source video dimensions (for zoom-to-fill subtitle compensation).
 	@Field var videoWidth: Int?
 	@Field var videoHeight: Int?
+	/// A Live TV channel: no seek is offered and the chrome shows LIVE.
+	@Field var isLive: Bool = false
 }
 
 struct MetadataRecord: Record {
@@ -182,6 +184,9 @@ struct UIOptionsRecord: Record {
 	/// stopPlayingTitle a %TITLE% placeholder). Native falls
 	/// back to English for missing keys.
 	@Field var strings: [String: String] = [:]
+	/// The Cast button, and the texts of the output sheet it opens (JS: buildNativePlayerConfig).
+	@Field var allowCast: Bool = false
+	@Field var outputPickerStrings: [String: String] = [:]
 }
 
 struct SyncPlayPlaylistItemRecord: Record {
@@ -234,9 +239,9 @@ struct PlayerPresentConfigRecord: Record {
 	@Field var tracks: TrackMenusRecord?
 	@Field var subtitleStyle: SubtitleStyleRecord?
 	@Field var ui: UIOptionsRecord = UIOptionsRecord()
-	/// Which engine decodes the stream ("mpv" | "exoplayer"). Mirrored for
-	/// record-shape parity with Android; iOS's chrome always runs mpv and
-	/// ignores this field.
+	/// Which engine decodes the stream ("mpv" | "exoplayer"). iOS builds mpv
+	/// only: the module refuses any other name (NativeEngineKind) rather than
+	/// running mpv in its place.
 	@Field var engine: String?
 }
 
@@ -244,8 +249,9 @@ extension StreamConfigRecord {
 	/// Convert to the engine's load config. Returns nil for an unparseable URL.
 	func toVideoLoadConfig() -> VideoLoadConfig? {
 		guard let videoURL = URL(string: url) else { return nil }
-		var config = VideoLoadConfig(
+		return VideoLoadConfig(
 			url: videoURL,
+			requestedURL: url,
 			headers: headers,
 			externalSubtitles: externalSubtitles,
 			startPosition: startPositionSec,
@@ -255,9 +261,8 @@ extension StreamConfigRecord {
 			cacheEnabled: cacheConfig?.enabled,
 			cacheSeconds: cacheConfig?.cacheSeconds,
 			demuxerMaxBytes: cacheConfig?.maxBytes,
-			demuxerMaxBackBytes: cacheConfig?.maxBackBytes
+			demuxerMaxBackBytes: cacheConfig?.maxBackBytes,
+			isLive: isLive
 		)
-		config.requestedURL = url
-		return config
 	}
 }

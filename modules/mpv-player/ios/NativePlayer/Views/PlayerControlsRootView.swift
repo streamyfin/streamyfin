@@ -54,7 +54,12 @@ struct PlayerControlsRootView: View {
 				// and must cover the play/skip buttons in landscape, not duck
 				// under them. Hit-testing is unaffected — the layer's empty
 				// middle isn't tappable.
-				topChrome(compact: size.width < 500)
+				topChrome(
+					compact: size.width < 500,
+					// The fold makes room for the Cast button: without it the row fits.
+					foldsPictureInPicture: size.width < PlayerTopBar.pictureInPictureFoldWidth
+						&& viewModel.capabilities.cast && !viewModel.isSyncPlayActive
+				)
 					.transition(.opacity)
 					.zIndex(1)
 			}
@@ -156,7 +161,7 @@ struct PlayerControlsRootView: View {
 				.transition(.opacity)
 			}
 
-			if viewModel.showTechnicalInfo {
+			if viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo {
 				VStack {
 					HStack {
 						TechnicalInfoOverlay(viewModel: viewModel)
@@ -269,13 +274,14 @@ struct PlayerControlsRootView: View {
 	/// The tap catcher. With double-tap-to-seek on, the double tap is
 	/// composed exclusively before the single tap, so the toggle waits out
 	/// the double-tap window; when off (the default, and in lock mode where
-	/// taps must keep revealing the unlock pill instantly) no double tap is
-	/// attached at all and the toggle stays immediate.
+	/// taps must keep revealing the unlock pill instantly, and on a live
+	/// stream, which has nowhere to seek) no double tap is attached at all and
+	/// the toggle stays immediate.
 	@ViewBuilder
 	private func tapSurface(size: CGSize) -> some View {
 		let surface = Color.clear.contentShape(Rectangle())
 		if viewModel.doubleTapToSeekEnabled && !viewModel.controlsLocked
-			&& !viewModel.showSubtitleScaleControl {
+			&& !viewModel.showSubtitleScaleControl && !viewModel.isLive {
 			surface.gesture(
 				SpatialTapGesture(count: 2)
 					.onEnded { value in
@@ -375,8 +381,9 @@ struct PlayerControlsRootView: View {
 						dragAxis = .vertical
 						dragOnLeftHalf = onLeftHalf
 						if dragOnLeftHalf {
-							// First: starting the interaction reads the screen's brightness.
-							viewModel.brightnessController.isUserInteracting = true
+							// First: starting the interaction reads the screen's brightness. An engine with no
+							// screen here leaves no brightness to drive.
+							viewModel.brightnessController.isUserInteracting = viewModel.capabilities.brightness
 							dragStartLevel = viewModel.brightnessController.brightness
 						} else {
 							dragStartLevel = viewModel.volumeController.volume
@@ -394,8 +401,10 @@ struct PlayerControlsRootView: View {
 				case .vertical:
 					let level = dragStartLevel - value.translation.height / verticalDragRange
 					if dragOnLeftHalf {
-						viewModel.brightnessController.setBrightness(level)
-						viewModel.revealBrightnessSliderTransiently()
+						if viewModel.capabilities.brightness {
+							viewModel.brightnessController.setBrightness(level)
+							viewModel.revealBrightnessSliderTransiently()
+						}
 					} else {
 						viewModel.volumeController.setVolume(level)
 						viewModel.revealVolumeSliderTransiently()
@@ -443,9 +452,9 @@ struct PlayerControlsRootView: View {
 		viewModel.scheduleAutoHide()
 	}
 
-	private func topChrome(compact: Bool) -> some View {
+	private func topChrome(compact: Bool, foldsPictureInPicture: Bool) -> some View {
 		VStack(spacing: 0) {
-			PlayerTopBar(viewModel: viewModel, compact: compact)
+			PlayerTopBar(viewModel: viewModel, compact: compact, foldsPictureInPicture: foldsPictureInPicture)
 			Spacer()
 		}
 		.padding(.horizontal, 24)
@@ -453,7 +462,7 @@ struct PlayerControlsRootView: View {
 	}
 
 	private var brightnessSliderVisible: Bool {
-		viewModel.showBrightnessSlider
+		viewModel.showBrightnessSlider && viewModel.capabilities.brightness
 			&& (viewModel.controlsVisible || viewModel.brightnessSliderRevealed)
 	}
 
@@ -741,6 +750,25 @@ struct PlayerBottomBar: View {
 	}()
 
 	var body: some View {
+		// A live stream has no timeline: the badge stands where a film has
+		// its bar and its times.
+		if viewModel.isLive {
+			HStack(alignment: .center) {
+				LiveBadge(
+					text: viewModel.str("live", "LIVE"),
+					fontSize: 12, horizontalPadding: 8, verticalPadding: 3
+				)
+				Spacer()
+				sleepCountdown
+			}
+			.padding(.bottom, 8)
+		} else {
+			timeline
+		}
+	}
+
+	@ViewBuilder
+	private var timeline: some View {
 		let position = viewModel.isScrubbing ? viewModel.scrubPosition : time.displayPosition
 		let remaining = max(0, viewModel.duration - position)
 
@@ -762,26 +790,31 @@ struct PlayerBottomBar: View {
 							.font(.system(size: 10).monospacedDigit())
 							.foregroundStyle(.white.opacity(0.55))
 					}
-					if viewModel.sleepTimerMinutes != nil, let end = viewModel.sleepTimerEndDate {
-						// TimelineView ticks the label on its own — the
-						// countdown must keep moving while paused, when the
-						// display-link clock driving this bar is frozen.
-						TimelineView(.periodic(from: .now, by: 1)) { context in
-							HStack(spacing: 3) {
-								Image(systemName: "moon.zzz.fill")
-									.font(.system(size: 9))
-								Text(formatTime(max(0, end.timeIntervalSince(context.date))))
-									.font(.system(size: 10).monospacedDigit())
-							}
-							.foregroundStyle(.white.opacity(0.55))
-						}
-					}
+					sleepCountdown
 				}
 			}
 			.font(.footnote.monospacedDigit())
 			.foregroundStyle(.white.opacity(0.85))
 		}
 		.padding(.bottom, 8)
+	}
+
+	@ViewBuilder
+	private var sleepCountdown: some View {
+		if viewModel.sleepTimerMinutes != nil, let end = viewModel.sleepTimerEndDate {
+			// TimelineView ticks the label on its own — the
+			// countdown must keep moving while paused, when the
+			// display-link clock driving this bar is frozen.
+			TimelineView(.periodic(from: .now, by: 1)) { context in
+				HStack(spacing: 3) {
+					Image(systemName: "moon.zzz.fill")
+						.font(.system(size: 9))
+					Text(formatTime(max(0, end.timeIntervalSince(context.date))))
+						.font(.system(size: 10).monospacedDigit())
+				}
+				.foregroundStyle(.white.opacity(0.55))
+			}
+		}
 	}
 
 	/// Wall-clock finish time. The i18n template carries a %TIME% placeholder;
