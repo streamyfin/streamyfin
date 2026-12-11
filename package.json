@@ -120,7 +120,7 @@
     "tailwindcss": "3.3.2"
   },
   "devDependencies": {
-    "@babel/core": "7.29.13",
+    "@babel/core": "7.29.17",
     "@biomejs/biome": "2.6.7",
     "@expo/repack-app": "0.10.4",
     "@react-native-tvos/config-tv": "0.1.7",
