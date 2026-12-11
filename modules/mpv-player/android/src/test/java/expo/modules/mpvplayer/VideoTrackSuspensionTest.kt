@@ -19,11 +19,16 @@ class VideoTrackSuspensionTest {
         @Volatile var holdOn: Pair<String, String>? = null
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
+        // The held write is in.
+        val landed = CountDownLatch(1)
+        // Runs after each write is in.
+        @Volatile var afterWrite: (String, String) -> Unit = { _, _ -> }
 
         override fun get(name: String): String? = synchronized(this) { values[name] }
 
         override fun set(name: String, value: String) {
-            if (holdOn == (name to value)) {
+            val holding = holdOn == (name to value)
+            if (holding) {
                 held.countDown()
                 release.await(5, TimeUnit.SECONDS)
             }
@@ -31,6 +36,8 @@ class VideoTrackSuspensionTest {
                 values[name] = value
                 writes += name to value
             }
+            if (holding) landed.countDown()
+            afterWrite(name, value)
         }
     }
 
@@ -45,6 +52,38 @@ class VideoTrackSuspensionTest {
         worker.submit {}.get(5, TimeUnit.SECONDS)
     }
 
+    /**
+     * The next file's load, on a thread of its own, while a switch is held on
+     * the worker in the middle of its write of vid. The switch is let through
+     * right after the load writes its reset, as a busy core can order it, or
+     * once the load waits for it. Returns vid as the load's loadfile finds it.
+     */
+    private fun loadWhileASwitchIsHeld(tracks: VideoTrackSuspension, mpv: FakeMpv): String? {
+        assertTrue(mpv.held.await(5, TimeUnit.SECONDS))
+        mpv.afterWrite = { name, value ->
+            if (name == "vid" && value == "auto") {
+                mpv.release.countDown()
+                mpv.landed.await(5, TimeUnit.SECONDS)
+            }
+        }
+        var vidAtLoadfile: String? = null
+        val load = Thread {
+            tracks.endForNextFile(mpv)
+            vidAtLoadfile = mpv.get("vid")
+        }
+        load.start()
+        // Until the load either wrote its reset or waits for the switch.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (load.state == Thread.State.NEW || load.state == Thread.State.RUNNABLE) {
+            if (System.nanoTime() > deadline) break
+            Thread.sleep(1)
+        }
+        mpv.release.countDown()
+        load.join(5_000)
+        assertFalse(load.isAlive)
+        return vidAtLoadfile
+    }
+
     private fun suspendedPlayer(): Pair<VideoTrackSuspension, FakeMpv> {
         val mpv = FakeMpv("aid" to "1", "vid" to "1")
         val tracks = VideoTrackSuspension(worker)
@@ -55,17 +94,18 @@ class VideoTrackSuspensionTest {
 
     // Review of #2441: a restore that passed its check, then a file change
     // before it wrote, put the old file's track ID on the new file and
-    // cleared the suspension, so the reset that followed did nothing.
+    // cleared the suspension, so the reset that followed did nothing. Its
+    // write could also land between the reset and the loadfile, which then
+    // picked the old file's track ID.
     @Test fun restoreUnderWayWhenTheFileChangesLeavesTheNextFileOnAuto() {
         val (tracks, mpv) = suspendedPlayer()
         mpv.holdOn = "vid" to "1"
 
         tracks.restore(mpv)
-        assertTrue(mpv.held.await(5, TimeUnit.SECONDS))
-        tracks.endForNextFile(mpv)
-        mpv.release.countDown()
+        val vidAtLoadfile = loadWhileASwitchIsHeld(tracks, mpv)
         drain()
 
+        assertEquals("auto", vidAtLoadfile)
         assertEquals("auto", mpv.values["vid"])
         assertEquals("vid" to "auto", mpv.writes.last())
         assertFalse(tracks.isSuspended)
@@ -91,19 +131,20 @@ class VideoTrackSuspensionTest {
         assertFalse(tracks.isSuspended)
     }
 
-    // The caller's reset can be overtaken by a switch already under way on
-    // the worker; the worker, which runs in order, writes it again after it.
-    @Test fun aSuspensionUnderWayWhenTheFileChangesIsResetAfterIt() {
+    // Review of #2441: a suspension already writing vid=no when the file
+    // changed could land after the caller's reset and before its loadfile,
+    // which then started the next file without video (and rejected one with
+    // no audio track). The worker wrote the reset again, but only after that.
+    @Test fun aSuspensionUnderWayWhenTheFileChangesLandsBeforeTheReset() {
         val mpv = FakeMpv("aid" to "1", "vid" to "1")
         val tracks = VideoTrackSuspension(worker)
         mpv.holdOn = "vid" to "no"
 
         tracks.suspend(mpv)
-        assertTrue(mpv.held.await(5, TimeUnit.SECONDS))
-        tracks.endForNextFile(mpv)
-        mpv.release.countDown()
+        val vidAtLoadfile = loadWhileASwitchIsHeld(tracks, mpv)
         drain()
 
+        assertEquals("auto", vidAtLoadfile)
         assertEquals("auto", mpv.values["vid"])
         assertEquals("vid" to "auto", mpv.writes.last())
         assertFalse(tracks.isSuspended)

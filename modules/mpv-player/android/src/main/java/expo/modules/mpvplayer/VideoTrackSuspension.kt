@@ -18,7 +18,7 @@ internal interface TrackProperties {
  * for. [endForNextFile] drops the switches still queued for the file being
  * replaced and puts the track selection back to automatic, on the caller's
  * thread: that one is about to load the next file and waits for the core
- * anyway.
+ * anyway. A switch's write and that reset never overlap (see [lock]).
  */
 internal class VideoTrackSuspension(
     private val worker: Executor,
@@ -28,13 +28,18 @@ internal class VideoTrackSuspension(
     // Which file a queued switch was asked for: endForNextFile moves it on,
     // and a switch queued for an earlier file is dropped.
     private val epoch = AtomicInteger(0)
-    // The track switched off, to restore. Written on the worker only.
+    // Held by a switch from its last look at the epoch until its write of vid
+    // has returned, and by endForNextFile while it moves the epoch on and
+    // writes the reset. A switch under way when the file changes lands before
+    // the reset, and one that has not written yet finds the new epoch and is
+    // dropped, so nothing written for the old file comes between the reset
+    // and the next file's loadfile, which picks that file's tracks.
+    private val lock = Any()
+    // The track switched off, to restore.
     private val suspended = AtomicReference<String?>(null)
-    // A switch wrote vid since the last file change. Written on the worker,
-    // read by endForNextFile. Kept apart from the suspension: a restore that
-    // passed its check before a file change still writes the old file's track
-    // and clears the suspension.
-    @Volatile private var trackWritten = false
+    // A switch wrote vid since the last file change, so the change resets it.
+    // Guarded by lock.
+    private var trackWritten = false
     // Bumped before and after every write of vid, so odd while one is under
     // way: lets isOutputBroken tell a look that a switch landed in.
     private val writes = AtomicInteger(0)
@@ -83,9 +88,14 @@ internal class VideoTrackSuspension(
                 if (aid.isNullOrEmpty() || aid == "no") return@execute
                 val vid = props.get("vid")
                 if (vid.isNullOrEmpty() || vid == "no") return@execute
-                suspended.set(vid)
-                trackWritten = true
-                writeTrack { props.set("vid", "no") }
+                synchronized(lock) {
+                    // The reads above wait for the core: the file may have
+                    // changed meanwhile.
+                    if (askedFor != epoch.get()) return@execute
+                    suspended.set(vid)
+                    trackWritten = true
+                    writeTrack { props.set("vid", "no") }
+                }
                 log("audio only — video track $vid off")
             } catch (e: Exception) {
                 warn("could not switch to audio only: ${e.message}")
@@ -96,18 +106,20 @@ internal class VideoTrackSuspension(
     fun restore(props: TrackProperties) {
         val askedFor = epoch.get()
         worker.execute {
-            if (askedFor != epoch.get()) return@execute
-            val vid = suspended.get() ?: return@execute
-            trackWritten = true
-            try {
-                writeTrack { props.set("vid", vid) }
-                log("video track $vid back")
-            } catch (e: Exception) {
-                warn("could not restore the video track: ${e.message}")
+            synchronized(lock) {
+                if (askedFor != epoch.get()) return@execute
+                val vid = suspended.get() ?: return@execute
+                trackWritten = true
+                try {
+                    writeTrack { props.set("vid", vid) }
+                    log("video track $vid back")
+                } catch (e: Exception) {
+                    warn("could not restore the video track: ${e.message}")
+                }
+                // Cleared only once the track is back: until then the resume
+                // recovery must keep reading the missing video as intended.
+                suspended.set(null)
             }
-            // Cleared only once the track is back: until then the resume
-            // recovery must keep reading the missing video as intended.
-            suspended.set(null)
         }
     }
 
@@ -121,25 +133,33 @@ internal class VideoTrackSuspension(
      * mpv picks the next file's tracks as soon as loadfile returns, a few
      * milliseconds later for a local file, so a reset queued on the worker
      * could come too late, and a vid=no still set then rejects a file with
-     * no audio track. A switch already under way on the worker can still
-     * land after this write; the worker runs in order, and writes the reset
-     * again when one did.
+     * no audio track. A switch writing vid at this moment is waited for, so
+     * its write lands first and the reset overrides it: one property write,
+     * the same wait on the core as the loadfile that follows.
      */
     fun endForNextFile(props: TrackProperties?) {
-        epoch.incrementAndGet()
-        val writesBefore = writes.get()
-        // What the count reads once the worker gets here if no switch wrote
-        // vid since: the reset's own two bumps, or a retry when it failed.
-        val settled = when {
-            props == null || !trackWritten -> writesBefore
-            writeReset(props) -> writesBefore + 2
-            else -> RETRY_RESET
+        if (props == null) {
+            // The player stops: no reset, and no wait for a switch whose
+            // handle is going away. The worker runs in order, so the
+            // suspension is cleared after any switch still under way.
+            epoch.incrementAndGet()
+            worker.execute {
+                synchronized(lock) {
+                    suspended.set(null)
+                    trackWritten = false
+                }
+            }
+            return
         }
-        worker.execute {
+        val resetFailed = synchronized(lock) {
+            epoch.incrementAndGet()
+            val failed = trackWritten && !writeReset(props)
             suspended.set(null)
             trackWritten = false
-            if (props != null && writes.get() != settled) writeReset(props)
+            failed
         }
+        // Once more from the worker; nothing for the next file is queued yet.
+        if (resetFailed) worker.execute { writeReset(props) }
     }
 
     private fun writeReset(props: TrackProperties): Boolean = try {
@@ -152,7 +172,5 @@ internal class VideoTrackSuspension(
 
     private companion object {
         const val HEALTH_CHECK_LOOKS = 3
-        // Never a count of writes, so the worker always writes the reset.
-        const val RETRY_RESET = -1
     }
 }
