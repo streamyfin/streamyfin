@@ -54,6 +54,11 @@ class FakeFile extends FakeEntry {
   info() {
     return { exists: this.exists, size: sizes.get(this.location) ?? 0 };
   }
+
+  /** The same modelled size, unset like the real accessor leaves it. */
+  get size() {
+    return sizes.get(this.location);
+  }
 }
 
 class FakeDirectory extends FakeEntry {
@@ -101,8 +106,9 @@ export const DISK_AVAILABLE = 10_000_000_000;
  * `test-utils/fileSystemModule.ts`; `fakeFiles` seeds and reads back the fake disk.
  *
  * Only what the app's delete and download paths call is implemented: the `File` and `Directory`
- * constructors, `uri`, `exists`, `delete()`, `File.downloadFileAsync()`, `File.move()`,
- * `File.info()` for the completion handler, and `create()` and `list()` on a directory.
+ * constructors, `uri`, `exists`, `size`, `delete()`, `File.downloadFileAsync()`,
+ * `File.move()`, `File.info()` for the completion handler, and `create()` and
+ * `list()` on a directory.
  */
 export const fileSystemModule = {
   File: FakeFile,
