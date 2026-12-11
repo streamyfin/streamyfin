@@ -202,7 +202,9 @@ class BackgroundDownloaderModule : Module() {
         requireNotNull(destinationPath) { "no destination path" }
         val cancelsBefore = synchronized(stateLock) { pauseCancels[itemId] ?: 0 }
         // Outside the lock: the paused writer reports progress, which takes it, before it closes.
-        downloadManager.awaitWriter(destinationPath)
+        // A writer that does not close in time fails the resume rather than racing a second
+        // writer on the same .part: the pause stays, and JS can offer resume again.
+        check(downloadManager.awaitWriter(destinationPath)) { "previous writer is still closing" }
         val taskId = synchronized(stateLock) {
           check((pauseCancels[itemId] ?: 0) == cancelsBefore) { "cancelled while resuming" }
           val paused = pausedDownloads.remove(itemId)
@@ -230,14 +232,37 @@ class BackgroundDownloaderModule : Module() {
       }
     }
 
-    Function("cancelPausedDownload") { itemId: String, destinationPath: String? ->
-      synchronized(stateLock) {
-        pauseCancels[itemId] = (pauseCancels[itemId] ?: 0) + 1
-        val paused = pausedDownloads.remove(itemId)
-        // JS passes the path too: after a process death this map has forgotten the pause.
-        (paused?.destinationPath ?: destinationPath)?.let { downloadManager.discardPartial(it) }
-        processNextInQueueLocked()
-        syncServiceLocked()
+    AsyncFunction("cancelPausedDownload") { itemId: String, destinationPath: String?, promise: Promise ->
+      try {
+        // The pause goes first, under the lock, so a resume that already passed its wait either
+        // lands before this (and is found as the active task below) or after (and finds its
+        // pause gone). A transfer a racing resume just started for this item is cancelled too:
+        // discarding its .part under a live writer would corrupt whatever comes next.
+        val (activeTaskId, path) = synchronized(stateLock) {
+          pauseCancels[itemId] = (pauseCancels[itemId] ?: 0) + 1
+          val paused = pausedDownloads.remove(itemId)
+          val active = downloadTasks.entries.firstOrNull { it.value.itemId == itemId }
+          active?.key to (paused?.destinationPath ?: destinationPath ?: active?.value?.destinationPath)
+        }
+        if (activeTaskId != null) {
+          downloadManager.cancelDownload(activeTaskId)
+        }
+        // Outside the lock, as in resume: the writer reports progress through it before closing.
+        if (path != null) {
+          downloadManager.awaitWriter(path)
+        }
+        synchronized(stateLock) {
+          if (activeTaskId != null) {
+            downloadTasks.remove(activeTaskId)
+          }
+          // JS passes the path too: after a process death this map has forgotten the pause.
+          path?.let { downloadManager.discardPartial(it) }
+          processNextInQueueLocked()
+          syncServiceLocked()
+        }
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("DOWNLOAD_ERROR", "Failed to cancel paused download: ${e.message}", e)
       }
     }
 
@@ -347,8 +372,11 @@ class BackgroundDownloaderModule : Module() {
     itemId?.let { payload["itemId"] = it }
     sendEvent("onDownloadStarted", payload)
 
-    // Start the download with OkHttp
-    downloadManager.startDownload(
+    // Start the download with OkHttp. A synchronous throw here (an invalid URL or header) must
+    // not leave the registered task behind: nothing would ever remove it, and the queue would
+    // wait on a transfer that does not exist.
+    try {
+      downloadManager.startDownload(
       taskId = taskId,
       url = urlString,
       destinationPath = destinationPath,
@@ -363,10 +391,15 @@ class BackgroundDownloaderModule : Module() {
       onError = { error ->
         handleError(taskId, error)
       },
-      onInterrupted = { reason ->
-        handleInterrupted(taskId, reason)
+      onInterrupted = { reason, kept ->
+        handleInterrupted(taskId, reason, kept)
       }
-    )
+      )
+    } catch (e: Exception) {
+      downloadTasks.remove(taskId)
+      syncServiceLocked()
+      throw e
+    }
 
     return taskId
   }
@@ -487,7 +520,7 @@ class BackgroundDownloaderModule : Module() {
    * resumes from where it stopped. Downloads with no item id have no pause to come back to, so
    * they fail as before.
    */
-  private fun handleInterrupted(taskId: Int, reason: String) {
+  private fun handleInterrupted(taskId: Int, reason: String, kept: Boolean) {
     val (info, itemId) = synchronized(stateLock) {
       val info = downloadTasks[taskId] ?: return
       val itemId = info.itemId
@@ -505,10 +538,10 @@ class BackgroundDownloaderModule : Module() {
       return
     }
 
-    Log.w(TAG, "Connection lost, download paused: taskId=$taskId, reason=$reason")
+    Log.w(TAG, "Connection lost, download paused: taskId=$taskId, reason=$reason, kept=$kept")
     sendEvent(
       "onDownloadPaused",
-      mapOf("taskId" to taskId, "itemId" to itemId, "reason" to "connection", "kept" to true)
+      mapOf("taskId" to taskId, "itemId" to itemId, "reason" to "connection", "kept" to kept)
     )
   }
 

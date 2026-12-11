@@ -40,41 +40,50 @@ class OkHttpDownloadManager {
 
   // ETag or Last-Modified of the response the .part file came from, sent back as If-Range so a
   // file that changed on the server since is downloaded whole instead of spliced. A .part without
-  // one is never continued: nothing could tell a changed file from the same one.
+  // one is never continued: nothing could tell a changed file from the same one. The sidecar's
+  // second line is that response's total length: a 206 whose total differs is a different file
+  // (Jellyfin's date validator has one-second granularity and no ETag, so the length is the only
+  // other bound on what the .part prefix belongs to). Sidecars written before the length existed
+  // carry one line and leave the total unknown (-1).
   private fun validatorFileFor(destinationPath: String) = File("$destinationPath.part.validator")
+
+  private data class SavedValidator(val validator: String, val totalBytes: Long)
+
+  private fun readValidator(destinationPath: String): SavedValidator {
+    val file = validatorFileFor(destinationPath)
+    val text = try {
+      if (file.exists()) file.readText() else ""
+    } catch (e: IOException) {
+      ""
+    }
+    val (validator, totalBytes) = ResumeValidation.parseValidatorSidecar(text)
+    return SavedValidator(validator, totalBytes)
+  }
+
+  private fun writeValidator(destinationPath: String, validator: String, totalBytes: Long) {
+    validatorFileFor(destinationPath).writeText("$validator\n$totalBytes")
+  }
 
   private val contentRangePattern = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
 
-  /**
-   * A failure the network caused (no route, no DNS, reset, timeout, a body cut short), as opposed
-   * to one the server or the disk did. Only these turn a resumable transfer into a pause.
-   */
-  private fun isConnectionLoss(error: Throwable): Boolean {
-    var cause: Throwable? = error
-    while (cause != null) {
-      if (cause is java.net.UnknownHostException ||
-        cause is java.net.SocketException ||
-        cause is java.io.InterruptedIOException ||
-        cause is java.io.EOFException ||
-        cause is java.net.ProtocolException
-      ) {
-        return true
-      }
-      cause = cause.cause
-    }
-    return false
-  }
+  private fun isConnectionLoss(error: Throwable): Boolean =
+    ResumeValidation.isConnectionLoss(error)
 
-  /** Waits, briefly, for the writer of a paused download to close its .part file. */
-  fun awaitWriter(destinationPath: String) {
-    writers[destinationPath]?.await(WRITER_CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+  /**
+   * Waits, briefly, for the writer of a paused download to close its .part file. False when it
+   * did not close in time: starting another writer on the same path would race it.
+   */
+  fun awaitWriter(destinationPath: String): Boolean {
+    val latch = writers[destinationPath] ?: return true
+    return latch.await(WRITER_CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
   }
 
   /**
    * @param resume continue from an existing .part file with a Range request. Without it, a
    * leftover .part is overwritten: only a download the user paused is safe to splice onto.
-   * @param onInterrupted the connection was lost while the bytes so far can be continued: the
-   * .part and its validator are kept, as for a pause. Called instead of onError.
+   * @param onInterrupted the connection was lost: the download becomes a pause instead of a
+   * failure. `kept` says whether its bytes so far can be continued (a server that offered
+   * ranges); otherwise resuming starts over. Called instead of onError.
    */
   fun startDownload(
     taskId: Int,
@@ -85,17 +94,15 @@ class OkHttpDownloadManager {
     onProgress: (bytesWritten: Long, totalBytes: Long) -> Unit,
     onComplete: (filePath: String) -> Unit,
     onError: (error: String) -> Unit,
-    onInterrupted: (reason: String) -> Unit
+    onInterrupted: (reason: String, kept: Boolean) -> Unit
   ) {
     Log.d(TAG, "Starting download: taskId=$taskId, resume=$resume, url=${redactCredentials(url)}")
 
     val partFileAtStart = partFileFor(destinationPath)
     val validatorFile = validatorFileFor(destinationPath)
-    val savedValidator = try {
-      if (validatorFile.exists()) validatorFile.readText().trim() else ""
-    } catch (e: IOException) {
-      ""
-    }
+    val saved = readValidator(destinationPath)
+    val savedValidator = saved.validator
+    val savedTotalBytes = saved.totalBytes
     val resumeOffset =
       if (resume && savedValidator.isNotEmpty() && partFileAtStart.exists()) partFileAtStart.length() else 0L
     // A resume is continuable before its response arrives: a pause in that wait keeps the .part
@@ -118,32 +125,58 @@ class OkHttpDownloadManager {
       activeDownloads[taskId] = call
     }
 
+    // Registered before the call exists, not when its writer opens: a pause that lands while the
+    // response is still in flight must find the latch, or a resume starts a second writer on the
+    // same .part while this call's response is still arriving.
+    val writerClosed = CountDownLatch(1)
+    writers[destinationPath] = writerClosed
+
     call.enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
-        Log.e(TAG, "Download failed: taskId=$taskId, error=${e.message}")
-        activeDownloads.remove(taskId, call)
-        resumableTasks.remove(taskId)
-        if (call.isCanceled()) {
-          // Don't report cancellation as error. A pause before the response keeps what an
-          // earlier pause left in the .part file; a cancel removes it.
-          if (!pausingTasks.remove(taskId)) {
-            discardPartial(destinationPath)
+        try {
+          Log.e(TAG, "Download failed: taskId=$taskId, error=${e.message}")
+          activeDownloads.remove(taskId, call)
+          resumableTasks.remove(taskId)
+          if (call.isCanceled()) {
+            // Don't report cancellation as error. A pause before the response keeps what an
+            // earlier pause left in the .part file; a cancel removes it.
+            if (!pausingTasks.remove(taskId)) {
+              discardPartial(destinationPath)
+            }
+            return
           }
-          return
+          // No response at all to a resume, typically one tapped while offline: what the earlier
+          // pause kept is still continuable, so this is a pause again rather than a failure that
+          // deletes it. A fresh start never splices onto a leftover .part, so it fails as before.
+          if (resumeOffset > 0 && isConnectionLoss(e) && partFileFor(destinationPath).exists() &&
+            validatorFileFor(destinationPath).exists()
+          ) {
+            onInterrupted(e.message ?: "Connection lost", true)
+            return
+          }
+          onError(e.message ?: "Download failed")
+        } finally {
+          writerClosed.countDown()
+          writers.remove(destinationPath, writerClosed)
         }
-        // No response at all to a resume, typically one tapped while offline: what the earlier
-        // pause kept is still continuable, so this is a pause again rather than a failure that
-        // deletes it. A fresh start never splices onto a leftover .part, so it fails as before.
-        if (resumeOffset > 0 && isConnectionLoss(e) && partFileFor(destinationPath).exists() &&
-          validatorFileFor(destinationPath).exists()
-        ) {
-          onInterrupted(e.message ?: "Connection lost")
-          return
-        }
-        onError(e.message ?: "Download failed")
       }
 
       override fun onResponse(call: Call, response: Response) {
+        try {
+        // A pause or cancel that landed while the response was in flight: this call must not
+        // touch the .part file at all. Opening the writer would truncate the bytes a pause
+        // promised to keep (a 200 here), or append under a cancel. `resumableTasks` still holds
+        // the pre-response state, which is what the pause answer was computed from.
+        if (call.isCanceled()) {
+          response.close()
+          val keep = pausingTasks.remove(taskId) && resumableTasks.contains(taskId)
+          if (!keep) {
+            discardPartial(destinationPath)
+          }
+          resumableTasks.remove(taskId)
+          activeDownloads.remove(taskId, call)
+          return
+        }
         // Starts the file over without a Range, unless this call was paused or cancelled in the
         // meantime: then the task is no longer this call's, and nothing must replace it.
         fun startOver(reason: String) {
@@ -166,22 +199,38 @@ class OkHttpDownloadManager {
         }
 
         if (!response.isSuccessful) {
+          // A resume the server answers with a transient error (a proxy blip, a rate limit, a
+          // rotated token) keeps its .part and validator and becomes a pause again, like the
+          // no-response path: one HTTP answer must not destroy the bytes a pause exists to
+          // keep. A permanent answer (the item is gone) still fails the download.
+          val keptBytesExist = resumeOffset > 0 && partFileFor(destinationPath).exists() &&
+            validatorFileFor(destinationPath).exists()
+          val transient = ResumeValidation.isTransientHttpCode(response.code)
           Log.e(TAG, "Download failed with HTTP code: ${response.code}")
+          response.close()
           activeDownloads.remove(taskId, call)
-          onError("HTTP error: ${response.code} ${response.message}")
+          resumableTasks.remove(taskId)
+          if (keptBytesExist && transient) {
+            onInterrupted("HTTP error: ${response.code} ${response.message}", true)
+          } else {
+            onError("HTTP error: ${response.code} ${response.message}")
+          }
           return
         }
 
-        // 206 continues the .part, but only a range that starts where the .part ends and runs to
-        // the end of the file. Anything else would splice or truncate it.
+        // 206 continues the .part, but only a range that starts where the .part ends, runs to the
+        // end of the file, and names that file's length: one that matches the length stored with
+        // the validator, when the pause recorded one. Anything else would splice or truncate it.
+        // A `*` total (a middlebox capping ranges) names no length, so it never continues a .part.
         var rangeTotal = -1L
         if (response.code == 206) {
           val range = response.header("Content-Range")?.let { contentRangePattern.find(it) }
           val first = range?.groupValues?.get(1)?.toLongOrNull()
           val last = range?.groupValues?.get(2)?.toLongOrNull()
           rangeTotal = range?.groupValues?.get(3)?.toLongOrNull() ?: -1L
-          val continuesPart = resumeOffset > 0 && first == resumeOffset && last != null &&
-            (rangeTotal < 0 || last == rangeTotal - 1)
+          val continuesPart = ResumeValidation.rangeContinuesPart(
+            resumeOffset, first, last, rangeTotal, savedTotalBytes
+          )
           if (!continuesPart) {
             if (resumeOffset > 0) {
               startOver("range did not continue the partial file")
@@ -225,8 +274,14 @@ class OkHttpDownloadManager {
           activeDownloads.remove(taskId, call)
         }
 
-        val writerClosed = CountDownLatch(1)
-        writers[destinationPath] = writerClosed
+        // The counter below is not a measurement: if the .part changed size since the offset was
+        // captured (a racing discard, another writer's last buffer), appending would splice on
+        // a wrong boundary while the counter still claims the whole file. Start over instead.
+        if (appending && partFile.length() != resumeOffset) {
+          startOver("partial file changed size before resume")
+          return
+        }
+
         try {
           val totalBytes = when {
             appending && rangeTotal > 0 -> rangeTotal
@@ -236,6 +291,8 @@ class OkHttpDownloadManager {
           val inputStream = response.body?.byteStream()
 
           if (inputStream == null) {
+            response.close()
+            resumableTasks.remove(taskId)
             activeDownloads.remove(taskId, call)
             onError("Failed to get response body")
             return
@@ -254,7 +311,7 @@ class OkHttpDownloadManager {
           val outputStream = java.io.FileOutputStream(partFile, appending)
           if (!appending && resumableTasks.contains(taskId) && validator != null) {
             try {
-              validatorFile.writeText(validator)
+              writeValidator(destinationPath, validator, bodyLength)
             } catch (e: IOException) {
               validatorFile.delete()
               resumableTasks.remove(taskId)
@@ -287,6 +344,12 @@ class OkHttpDownloadManager {
 
                 bytes = input.read(buffer)
               }
+              // One sync per completed transfer, before the rename: writes are unbuffered, so
+              // this only orders the tail against the rename across a power loss. A process
+              // death needs neither -- the kernel keeps the data either way.
+              if (!call.isCanceled()) {
+                output.fd.sync()
+              }
             }
           }
 
@@ -313,6 +376,18 @@ class OkHttpDownloadManager {
             return
           }
 
+          // Measured, not counted: the file that is about to be renamed must actually be the
+          // whole file, whatever the counter accumulated while writing it.
+          if (totalBytes > 0 && partFile.length() != totalBytes) {
+            Log.e(TAG, "Download file size mismatch: taskId=$taskId, ${partFile.length()} of $totalBytes bytes")
+            partFile.delete()
+            validatorFile.delete()
+            resumableTasks.remove(taskId)
+            activeDownloads.remove(taskId, call)
+            onError("Downloaded file is not the whole file")
+            return
+          }
+
           if (destFile.exists()) {
             destFile.delete()
           }
@@ -321,6 +396,7 @@ class OkHttpDownloadManager {
           if (!partFile.renameTo(destFile)) {
             Log.e(TAG, "Failed to move completed file into place: taskId=$taskId")
             partFile.delete()
+            validatorFile.delete()
             activeDownloads.remove(taskId, call)
             onError("Failed to move completed file into place")
             return
@@ -338,13 +414,20 @@ class OkHttpDownloadManager {
             return
           }
           activeDownloads.remove(taskId, call)
-          // The connection dropped mid-body: the .part holds every byte written (the stream is
-          // closed by now) and the validator says which file they are from.
-          if (isConnectionLoss(e) && resumableTasks.remove(taskId) && partFile.exists() &&
-            validatorFile.exists()
-          ) {
-            Log.w(TAG, "Connection lost, keeping the partial file: taskId=$taskId")
-            onInterrupted(e.message ?: "Connection lost")
+          // The connection dropped mid-body. When the bytes so far can be continued, the .part
+          // holds every byte written (the stream is closed by now) and the validator says which
+          // file they are from: keep both. When they cannot (a transcode), the download still
+          // becomes a pause -- resuming starts it over, as a tapped pause of the same stream
+          // does -- instead of a failure that deletes its card.
+          if (isConnectionLoss(e)) {
+            val kept = resumableTasks.remove(taskId) && partFile.exists() && validatorFile.exists()
+            if (!kept) {
+              partFile.delete()
+              validatorFile.delete()
+            } else {
+              Log.w(TAG, "Connection lost, keeping the partial file: taskId=$taskId")
+            }
+            onInterrupted(e.message ?: "Connection lost", kept)
             return
           }
           resumableTasks.remove(taskId)
@@ -358,6 +441,7 @@ class OkHttpDownloadManager {
           }
 
           onError(e.message ?: "Download failed")
+        }
         } finally {
           writerClosed.countDown()
           writers.remove(destinationPath, writerClosed)
