@@ -122,6 +122,7 @@ export const TVLibraryToolbar: React.FC<Props> = ({
               onPress={onPress}
               disabled={disabled}
               variant='glass'
+              accessibilityLabel={label}
               hasTVPreferredFocus={key === preferredActionKey}
               refSetter={(ref) => {
                 buttons.current[key] = ref;

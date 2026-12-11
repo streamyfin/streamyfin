@@ -78,6 +78,16 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
     return (
       <Pressable
         ref={ref}
+        accessible
+        accessibilityRole='button'
+        accessibilityLabel={[
+          username,
+          isCurrent ? t("home.settings.switch_user.current") : null,
+          getSecurityText(),
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        accessibilityState={{ disabled: isCurrent }}
         onPress={isCurrent ? undefined : onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}

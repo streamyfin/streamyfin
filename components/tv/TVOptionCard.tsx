@@ -10,6 +10,8 @@ export interface TVOptionCardProps {
   label: string;
   sublabel?: string;
   selected: boolean;
+  /** Marks a card that can't act (kept focusable, dimmed by the caller). */
+  disabled?: boolean;
   hasTVPreferredFocus?: boolean;
   onPress: () => void;
   width?: number;
@@ -22,6 +24,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
       label,
       sublabel,
       selected,
+      disabled = false,
       hasTVPreferredFocus = false,
       onPress,
       width = 160,
@@ -36,6 +39,10 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
     return (
       <Pressable
         ref={ref}
+        accessible
+        accessibilityRole='button'
+        accessibilityLabel={[label, sublabel].filter(Boolean).join(", ")}
+        accessibilityState={{ selected, disabled }}
         onPress={onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}

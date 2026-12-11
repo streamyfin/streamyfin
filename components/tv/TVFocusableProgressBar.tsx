@@ -23,6 +23,8 @@ export interface TVFocusableProgressBarProps {
   cacheProgress?: SharedValue<number>;
   /** Chapter positions as percentages (0-100) for tick marks */
   chapterPositions?: number[];
+  /** Spoken name for VoiceOver, e.g. "Seek bar"; read when the bar is focused */
+  accessibilityLabel?: string;
   /** Callback when the progress bar receives focus */
   onFocus?: () => void;
   /** Callback when the progress bar loses focus */
@@ -51,6 +53,7 @@ export const TVFocusableProgressBar: React.FC<TVFocusableProgressBarProps> =
       max,
       cacheProgress,
       chapterPositions = [],
+      accessibilityLabel,
       onFocus,
       onBlur,
       refSetter,
@@ -78,6 +81,8 @@ export const TVFocusableProgressBar: React.FC<TVFocusableProgressBarProps> =
       return (
         <Pressable
           ref={refSetter}
+          accessible
+          accessibilityLabel={accessibilityLabel}
           onFocus={handleFocus}
           onBlur={handleBlur}
           disabled={disabled}

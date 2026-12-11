@@ -32,6 +32,10 @@ export const TVTabButton: React.FC<TVTabButtonProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole='tab'
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
       onPress={onSelect}
       onFocus={handleFocus}
       onBlur={handleBlur}

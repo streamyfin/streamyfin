@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { useFavorite } from "@/hooks/useFavorite";
 import { scaleSize } from "@/utils/scaleSize";
 import { TVButton } from "./TVButton";
@@ -21,6 +22,7 @@ export const TVFavoriteButton: React.FC<TVFavoriteButtonProps> = ({
   hasTVPreferredFocus,
 }) => {
   const { isFavorite, toggleFavorite } = useFavorite(item);
+  const { t } = useTranslation();
 
   return (
     <TVButton
@@ -29,6 +31,11 @@ export const TVFavoriteButton: React.FC<TVFavoriteButtonProps> = ({
       square
       disabled={disabled}
       hasTVPreferredFocus={hasTVPreferredFocus}
+      accessibilityLabel={
+        isFavorite
+          ? t("music.track_options.remove_from_favorites")
+          : t("music.track_options.add_to_favorites")
+      }
     >
       <Ionicons
         name={isFavorite ? "heart" : "heart-outline"}

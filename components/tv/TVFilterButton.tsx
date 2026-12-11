@@ -28,6 +28,9 @@ export const TVFilterButton: React.FC<TVFilterButtonProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={[label, value].filter(Boolean).join(", ")}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}

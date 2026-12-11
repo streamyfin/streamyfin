@@ -475,6 +475,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                 disabled={isSeasonModalVisible}
                 variant='primary'
                 refSetter={setPlayButtonRef}
+                accessibilityLabel={playButtonText}
               >
                 <Ionicons
                   name='play'
@@ -500,6 +501,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                   onPress={handleOpenSeasonModal}
                   disabled={isSeasonModalVisible}
                   variant='glass'
+                  accessibilityLabel={selectedSeasonName ?? undefined}
                 >
                   <Text
                     numberOfLines={1}
@@ -526,6 +528,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                   onPress={handleShuffle}
                   disabled={isSeasonModalVisible}
                   variant='primary'
+                  accessibilityLabel={t("player.shuffle")}
                 >
                   <Ionicons
                     name='shuffle'
@@ -552,6 +555,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                   onPress={requestMore}
                   disabled={isSeasonModalVisible}
                   variant='primary'
+                  accessibilityLabel={t("seerr.request_more")}
                 >
                   <SeerrRequestIcon size={scaleSize(28)} color='#000000' />
                   <Text

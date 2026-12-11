@@ -121,8 +121,21 @@ const TVLibraryRow: React.FC<{
     return t("library.item_types.items");
   }, [library.CollectionType, t]);
 
+  const accessibilityLabel =
+    [
+      library.Name,
+      library.itemCount !== undefined
+        ? `${library.itemCount} ${itemTypeName}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(", ") || undefined;
+
   return (
     <Pressable
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       onFocus={() => {
         setFocused(true);

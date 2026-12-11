@@ -19,6 +19,7 @@ import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeSubtitle } from "@/utils/episodeLabel";
 import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 import { scaleSize } from "@/utils/scaleSize";
@@ -539,6 +540,13 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
     );
   };
 
+  // Spoken name for VoiceOver: the same title and episode details the main app
+  // announces, via the shared episodeSubtitle formatter.
+  const accessibilityLabel =
+    (item.Type === "Episode"
+      ? [episodeSubtitle(t, item), item.Name].filter(Boolean).join(", ")
+      : (item.Name ?? "")) || undefined;
+
   return (
     <View
       style={[
@@ -555,6 +563,9 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
     >
       <Pressable
         ref={refSetter}
+        accessible
+        accessibilityRole='button'
+        accessibilityLabel={accessibilityLabel}
         onPress={handlePress}
         onLongPress={onLongPress ? handleLongPress : undefined}
         onFocus={handleFocus}

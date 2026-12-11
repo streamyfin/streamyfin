@@ -14,6 +14,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  AccessibilityInfo,
   Pressable,
   StyleSheet,
   TVFocusGuideView,
@@ -612,6 +613,7 @@ export const Controls: FC<Props> = ({
   );
   const continuousSeekRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const seekAccelerationRef = useRef(1);
+  const seekAnnounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controlsInteractionRef = useRef<() => void>(() => {});
   const goToNextItemRef = useRef<(opts?: { isAutoPlay?: boolean }) => void>(
     () => {},
@@ -625,6 +627,25 @@ export const Controls: FC<Props> = ({
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
     setSeekBubbleTime({ hours, minutes, seconds });
+
+    // VoiceOver can't see the seek bubble, so speak the position being seeked
+    // to, the same string the bubble shows. Only fires on a seek (never on
+    // playback ticks), debounced so a run of presses or a held seek settles on
+    // one final spoken position instead of a queue of them.
+    if (seekAnnounceRef.current) {
+      clearTimeout(seekAnnounceRef.current);
+    }
+    seekAnnounceRef.current = setTimeout(() => {
+      AccessibilityInfo.announceForAccessibility(formatTimeString(ms, "ms"));
+    }, 450);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (seekAnnounceRef.current) {
+        clearTimeout(seekAnnounceRef.current);
+      }
+    };
   }, []);
 
   // Show minimal seek bar (only progress bar, no buttons)
@@ -1528,6 +1549,7 @@ export const Controls: FC<Props> = ({
           <View style={styles.controlButtonsRow}>
             <TVControlButton
               icon='play-skip-back'
+              accessibilityLabel={t("accessibility.previous")}
               onPress={handlePreviousItem}
               disabled={!previousItem}
               size={28}
@@ -1536,6 +1558,7 @@ export const Controls: FC<Props> = ({
             {hasChapters && (
               <TVControlButton
                 icon='play-back'
+                accessibilityLabel={t("accessibility.previous_chapter")}
                 onPress={goToPreviousChapter}
                 disabled={!hasPreviousChapter}
                 size={24}
@@ -1544,6 +1567,9 @@ export const Controls: FC<Props> = ({
             )}
             <TVControlButton
               icon={isPlaying ? "pause" : "play"}
+              accessibilityLabel={
+                isPlaying ? t("accessibility.pause") : t("accessibility.play")
+              }
               onPress={handlePlayPauseButton}
               size={36}
               refSetter={setPlayButtonRef}
@@ -1557,6 +1583,7 @@ export const Controls: FC<Props> = ({
             {hasChapters && (
               <TVControlButton
                 icon='play-forward'
+                accessibilityLabel={t("accessibility.next_chapter")}
                 onPress={goToNextChapter}
                 disabled={!hasNextChapter}
                 size={24}
@@ -1565,6 +1592,7 @@ export const Controls: FC<Props> = ({
             )}
             <TVControlButton
               icon='play-skip-forward'
+              accessibilityLabel={t("accessibility.next")}
               onPress={handleNextItemButton}
               disabled={!nextItem}
               size={28}
@@ -1580,6 +1608,9 @@ export const Controls: FC<Props> = ({
             {onToggleMute && (
               <TVControlButton
                 icon={isMuted ? "volume-off" : "volume-medium"}
+                accessibilityLabel={
+                  isMuted ? t("accessibility.unmute") : t("accessibility.mute")
+                }
                 onPress={handleToggleMuteButton}
                 size={28}
                 focusable={showControls}
@@ -1591,6 +1622,7 @@ export const Controls: FC<Props> = ({
             {onBitrateChange && !offline && !isLiveTV && (
               <TVControlButton
                 icon='speedometer'
+                accessibilityLabel={t("player.menu.quality")}
                 onPress={handleOpenQualitySheet}
                 hasTVPreferredFocus={
                   !isCountdownActive && lastOpenedModal === "quality"
@@ -1602,6 +1634,7 @@ export const Controls: FC<Props> = ({
             {audioOptions.length > 0 && (
               <TVControlButton
                 icon='volume-high'
+                accessibilityLabel={t("player.menu.audio")}
                 onPress={handleOpenAudioSheet}
                 focusable={showControls}
                 hasTVPreferredFocus={
@@ -1613,6 +1646,7 @@ export const Controls: FC<Props> = ({
 
             <TVControlButton
               icon='text'
+              accessibilityLabel={t("player.menu.subtitles")}
               onPress={handleOpenSubtitleSheet}
               focusable={showControls}
               hasTVPreferredFocus={
@@ -1624,6 +1658,7 @@ export const Controls: FC<Props> = ({
             {getTechnicalInfo && (
               <TVControlButton
                 icon='code-slash'
+                accessibilityLabel={t("item_card.technical_details")}
                 onPress={handleToggleTechnicalInfo}
                 focusable={showControls}
                 hasTVPreferredFocus={
@@ -1669,6 +1704,7 @@ export const Controls: FC<Props> = ({
               max={max}
               cacheProgress={cacheProgress}
               chapterPositions={chapterPositions}
+              accessibilityLabel={t("accessibility.seek_bar")}
               onFocus={() => setIsProgressBarFocused(true)}
               onBlur={() => setIsProgressBarFocused(false)}
               refSetter={setProgressBarRef}

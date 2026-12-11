@@ -825,6 +825,7 @@ const LibraryPage = () => {
             <TVFocusablePoster
               onPress={handlePress}
               onLongPress={() => showItemActions(item)}
+              accessibilityLabel={item.Name ?? undefined}
             >
               <View
                 style={{

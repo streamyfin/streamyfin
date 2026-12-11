@@ -11,6 +11,11 @@ import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
 export interface TVControlButtonProps {
   icon: keyof typeof Ionicons.glyphMap;
+  /**
+   * Spoken name for VoiceOver. Required because the button is icon-only, so
+   * without it VoiceOver falls back to reading the raw glyph name.
+   */
+  accessibilityLabel: string;
   onPress: () => void;
   onLongPress?: () => void;
   onPressOut?: () => void;
@@ -30,6 +35,7 @@ export interface TVControlButtonProps {
 
 export const TVControlButton: FC<TVControlButtonProps> = ({
   icon,
+  accessibilityLabel,
   onPress,
   onLongPress,
   onPressOut,
@@ -46,6 +52,10 @@ export const TVControlButton: FC<TVControlButtonProps> = ({
   return (
     <Pressable
       ref={refSetter}
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: !!disabled }}
       onPress={onPress}
       onLongPress={onLongPress}
       onPressOut={onPressOut}

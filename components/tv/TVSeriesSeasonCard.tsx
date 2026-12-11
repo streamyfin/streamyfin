@@ -49,6 +49,9 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
     <View style={{ width: sizes.posters.poster }}>
       <Pressable
         ref={refSetter}
+        accessible
+        accessibilityRole='button'
+        accessibilityLabel={[title, subtitle].filter(Boolean).join(", ")}
         onPress={onPress}
         onFocus={() => {
           setFocused(true);

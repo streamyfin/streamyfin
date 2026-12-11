@@ -35,6 +35,9 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
 }) => {
   const { t } = useTranslation();
   const isDisabled = disabled || disabledByAdmin;
+  // A secure field holds a secret (e.g. a custom-header value), so keep its
+  // contents out of the spoken label; VoiceOver would otherwise read it aloud.
+  const spokenValue = secureTextEntry ? undefined : value;
   const typography = useScaledTVTypography();
   const inputRef = useRef<TextInputInstance>(null);
   const { focused, handleFocus, handleBlur, animatedStyle } =
@@ -47,6 +50,13 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={
+        disabledByAdmin
+          ? `${[label, spokenValue].filter(Boolean).join(", ")}, ${t("home.settings.disabled_by_admin")}`
+          : [label, spokenValue].filter(Boolean).join(", ")
+      }
       onPress={() => inputRef.current?.focus()}
       onFocus={handleFocus}
       onBlur={handleInputBlur}
@@ -90,6 +100,7 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
         )}
         <TextInput
           ref={inputRef}
+          accessibilityLabel={label}
           value={value}
           placeholder={placeholder}
           placeholderTextColor='#6B7280'

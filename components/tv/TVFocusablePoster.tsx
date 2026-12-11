@@ -22,6 +22,8 @@ export interface TVFocusablePosterProps {
   focusableWhenDisabled?: boolean;
   /** Setter function for the ref (for focus guide destinations) */
   refSetter?: (ref: ViewInstance | null) => void;
+  /** Spoken name for VoiceOver. */
+  accessibilityLabel?: string;
 }
 
 export const TVFocusablePoster: React.FC<TVFocusablePosterProps> = ({
@@ -37,6 +39,7 @@ export const TVFocusablePoster: React.FC<TVFocusablePosterProps> = ({
   disabled = false,
   focusableWhenDisabled = false,
   refSetter,
+  accessibilityLabel,
 }) => {
   const [focused, setFocused] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
@@ -54,6 +57,9 @@ export const TVFocusablePoster: React.FC<TVFocusablePosterProps> = ({
   return (
     <Pressable
       ref={refSetter}
+      accessible
+      accessibilityRole='button'
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       onLongPress={onLongPress}
       onFocus={() => {

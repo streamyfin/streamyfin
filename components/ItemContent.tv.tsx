@@ -852,6 +852,11 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                     onPress={handlePlay}
                     hasTVPreferredFocus
                     variant='primary'
+                    accessibilityLabel={
+                      hasProgress
+                        ? `${t("item_card.resume_playback")}, ${remainingTime} ${t("item_card.left")}`
+                        : t("common.play")
+                    }
                   >
                     <Ionicons
                       name='play'

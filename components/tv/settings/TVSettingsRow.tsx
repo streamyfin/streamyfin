@@ -27,6 +27,9 @@ export const TVSettingsRow: React.FC<TVSettingsRowProps> = ({
 
   return (
     <Pressable
+      accessible
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={[label, value].filter(Boolean).join(", ")}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}
