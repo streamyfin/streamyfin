@@ -131,27 +131,35 @@ class OkHttpDownloadManager {
     val writerClosed = CountDownLatch(1)
     writers[destinationPath] = writerClosed
 
-    call.enqueue(object : Callback {
+    try {
+      call.enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
         try {
           Log.e(TAG, "Download failed: taskId=$taskId, error=${e.message}")
           activeDownloads.remove(taskId, call)
-          resumableTasks.remove(taskId)
+          val wasResumable = resumableTasks.remove(taskId)
           if (call.isCanceled()) {
             // Don't report cancellation as error. A pause before the response keeps what an
-            // earlier pause left in the .part file; a cancel removes it.
-            if (!pausingTasks.remove(taskId)) {
+            // earlier pause left in the .part file, when it was continuable; a cancel removes
+            // it. Mirrors the onResponse gate, so the kept/discarded answer JS was told holds
+            // whichever callback the cancel lands in.
+            val keep = pausingTasks.remove(taskId) && wasResumable
+            if (!keep) {
               discardPartial(destinationPath)
             }
             return
           }
-          // No response at all to a resume, typically one tapped while offline: what the earlier
-          // pause kept is still continuable, so this is a pause again rather than a failure that
-          // deletes it. A fresh start never splices onto a leftover .part, so it fails as before.
-          if (resumeOffset > 0 && isConnectionLoss(e) && partFileFor(destinationPath).exists() &&
-            validatorFileFor(destinationPath).exists()
-          ) {
-            onInterrupted(e.message ?: "Connection lost", true)
+          // No response at all, typically a resume tapped while offline or a fresh start with
+          // no route: a connection-caused failure becomes a pause, keeping the earlier pause's
+          // bytes when there are continuable ones and discarding them when there are not --
+          // the same answers the mid-body path gives.
+          if (isConnectionLoss(e)) {
+            val kept = resumeOffset > 0 && wasResumable && partFileFor(destinationPath).exists() &&
+              validatorFileFor(destinationPath).exists()
+            if (!kept) {
+              discardPartial(destinationPath)
+            }
+            onInterrupted(e.message ?: "Connection lost", kept)
             return
           }
           onError(e.message ?: "Download failed")
@@ -447,7 +455,13 @@ class OkHttpDownloadManager {
           writers.remove(destinationPath, writerClosed)
         }
       }
-    })
+      })
+    } catch (e: Exception) {
+      // enqueue itself refused the call: no callback will ever count this latch down.
+      writerClosed.countDown()
+      writers.remove(destinationPath, writerClosed)
+      throw e
+    }
   }
 
   fun cancelDownload(taskId: Int) {

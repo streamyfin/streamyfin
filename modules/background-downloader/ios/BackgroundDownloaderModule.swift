@@ -194,6 +194,8 @@ public class BackgroundDownloaderModule: Module {
         // Restore tasks left behind by a previous process before reconnecting to the session, so a
         // download that completed while we were dead can still be moved into place.
         self.downloadTasks = self.taskStore.load()
+        self.resumedFromResumeDataTaskIds = Set(
+          self.downloadTasks.filter { $0.value.resumedFromResumeData == true }.keys)
         self.downloadQueue = self.taskStore.loadQueue()
         self.pausedDownloads = self.taskStore.loadPaused()
         self.taskStore.sweepResumeData(
@@ -374,16 +376,35 @@ public class BackgroundDownloaderModule: Module {
     }
 
     Function("cancelPausedDownload") { (itemId: String, _: String?) in
-      self.stateQueue.sync {
+      let racedTaskId: Int? = self.stateQueue.sync {
         if let paused = self.pausedDownloads.removeValue(forKey: itemId) {
           if let fileName = paused.resumeDataFileName {
             self.taskStore.deleteResumeData(fileName: fileName)
           }
           self.taskStore.savePaused(self.pausedDownloads)
         }
+        // A resume that already passed its checks may have started a transfer JS still shows
+        // as paused: tombstone and forget it here (Android cancels its call likewise), or only
+        // the started event reaching a JS runtime with no record would stop it.
+        let raced = self.downloadTasks.first(where: { $0.value.metadata?.itemId == itemId })?.key
+        if let raced {
+          self.cancelledTaskIds.insert(raced)
+          self.resumedFromResumeDataTaskIds.remove(raced)
+          self.downloadTasks.removeValue(forKey: raced)
+          self.persistTasksLocked()
+        }
         // Unconditional: a failed begin during resume can strand the queue behind a pause
         // native no longer holds, and only an event reaching here restarts it.
         self.processNextInQueueSafelyLocked()
+        return raced
+      }
+      if let racedTaskId {
+        let session = self.stateQueue.sync { self.session }
+        session?.getAllTasks { tasks in
+          for task in tasks where task.taskIdentifier == racedTaskId {
+            task.cancel()
+          }
+        }
       }
     }
 
@@ -601,7 +622,8 @@ public class BackgroundDownloaderModule: Module {
       url: urlString,
       destinationPath: destinationPath,
       metadata: metadata,
-      headers: headers
+      headers: headers,
+      resumedFromResumeData: resumeData != nil ? true : nil
     )
     persistTasksLocked()
 
@@ -715,6 +737,7 @@ public class BackgroundDownloaderModule: Module {
       // transfer finished, so no cancellation error follows for handleErrorLocked to advance the
       // queue from; without this the downloads queued behind it would wait for the next launch.
       lastProgressTime.removeValue(forKey: taskId)
+      resumedFromResumeDataTaskIds.remove(taskId)
       processNextInQueueSafelyLocked()
       return
     }
@@ -747,6 +770,7 @@ public class BackgroundDownloaderModule: Module {
       sendEvent("onDownloadError", payload)
 
       downloadTasks.removeValue(forKey: taskId)
+      resumedFromResumeDataTaskIds.remove(taskId)
       lastProgressTime.removeValue(forKey: taskId)
       persistTasksLocked()
 
@@ -822,6 +846,7 @@ public class BackgroundDownloaderModule: Module {
       sendEvent("onDownloadError", payload)
 
       downloadTasks.removeValue(forKey: taskId)
+      resumedFromResumeDataTaskIds.remove(taskId)
       lastProgressTime.removeValue(forKey: taskId)
       persistTasksLocked()
 
@@ -834,12 +859,15 @@ public class BackgroundDownloaderModule: Module {
   /// system's temporary data is gone), which is native's failure to recover from, not the
   /// download's. Assumes stateQueue. The fresh task is not flagged, so it fails normally.
   private func retryFreshAfterResumeDataLocked(taskId: Int) -> Bool {
+    // A user cancel of this task wins over the retry, as it wins over a pause: restarting a
+    // cancelled download would resurrect a transfer JS has dropped its card for.
+    if cancelledTaskIds.contains(taskId) {
+      resumedFromResumeDataTaskIds.remove(taskId)
+      return false
+    }
     guard resumedFromResumeDataTaskIds.remove(taskId) != nil,
       let info = downloadTasks[taskId]
     else { return false }
-    downloadTasks.removeValue(forKey: taskId)
-    lastProgressTime.removeValue(forKey: taskId)
-    persistTasksLocked()
     do {
       _ = try beginDownloadLocked(
         urlString: info.url,
@@ -847,6 +875,11 @@ public class BackgroundDownloaderModule: Module {
         metadata: info.metadata,
         headers: info.headers
       )
+      // Only once the fresh task exists: if it could not be created, the caller still finds
+      // this task's info (and its item id) to report the original failure against.
+      downloadTasks.removeValue(forKey: taskId)
+      lastProgressTime.removeValue(forKey: taskId)
+      persistTasksLocked()
       backgroundDownloaderLog.notice(
         "Task \(taskId) failed from stale resume data; restarted from the start")
       return true
@@ -931,6 +964,7 @@ public class BackgroundDownloaderModule: Module {
     }
 
     downloadTasks.removeValue(forKey: taskId)
+    resumedFromResumeDataTaskIds.remove(taskId)
     lastProgressTime.removeValue(forKey: taskId)
     persistTasksLocked()
     let resumeData = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
@@ -961,6 +995,7 @@ public class BackgroundDownloaderModule: Module {
     // Everything was cancelled while this pause was producing its resume data.
     guard generation == pauseGeneration else {
       pausingTaskIds.remove(taskId)
+      resumedFromResumeDataTaskIds.remove(taskId)
       return "failed"
     }
     // This download was cancelled while its pause was producing resume data: the cancel wins,

@@ -16,6 +16,10 @@ struct DownloadTaskInfo: Codable {
   let destinationPath: String?
   var metadata: DownloadActivityMetadata?
   var createdAt: Date = Date()
+  /// Whether this task was created from resume data, so a stale-data failure after a relaunch
+  /// still restarts fresh instead of erroring the download away. Optional so records saved
+  /// before it existed decode as nil.
+  var resumedFromResumeData: Bool?
   /// Custom proxy auth headers. Deliberately left out of `CodingKeys`: these are
   /// credentials, and this store is an unencrypted App Group container. A
   /// background transfer already carries them in its own request, so nothing is
@@ -23,7 +27,7 @@ struct DownloadTaskInfo: Codable {
   var headers: [String: String]?
 
   private enum CodingKeys: String, CodingKey {
-    case url, destinationPath, metadata, createdAt
+    case url, destinationPath, metadata, createdAt, resumedFromResumeData
   }
 }
 
@@ -166,19 +170,21 @@ final class DownloadTaskStore {
     guard let directory = Self.resumeDataDirectory else { return nil }
     let fileName = "\(itemId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? UUID().uuidString).resumedata"
     do {
-      // The blob embeds the original request, proxy auth headers included. Complete file
-      // protection keeps it unreadable while the device is locked, and excluding the directory
-      // from backups keeps it out of an unencrypted backup; neither costs the transfer anything,
-      // as URLSession reads it through the same process.
+      // The blob embeds the original request, proxy auth headers included. File protection until
+      // first user authentication keeps it encrypted at rest before the first unlock but writable
+      // in the locked-device background wakes where pauses are produced -- complete protection
+      // would make those writes fail and degrade every background pause to a restart. Excluding
+      // the directory from backups keeps it out of an unencrypted backup either way.
       try FileManager.default.createDirectory(
         at: directory, withIntermediateDirectories: true,
-        attributes: [.protectionKey: FileProtectionType.complete])
+        attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
       var excluded = directory
       var values = URLResourceValues()
       values.isExcludedFromBackup = true
       try? excluded.setResourceValues(values)
       try data.write(
-        to: directory.appendingPathComponent(fileName), options: [.atomic, .completeFileProtection])
+        to: directory.appendingPathComponent(fileName),
+        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       return fileName
     } catch {
       return nil

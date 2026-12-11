@@ -248,8 +248,10 @@ class BackgroundDownloaderModule : Module() {
           downloadManager.cancelDownload(activeTaskId)
         }
         // Outside the lock, as in resume: the writer reports progress through it before closing.
-        if (path != null) {
-          downloadManager.awaitWriter(path)
+        // A writer that outlasts the wait is still discarded under, best effort: the alternative
+        // (keeping the pause alive) would strand a download JS has already cancelled.
+        if (path != null && !downloadManager.awaitWriter(path)) {
+          Log.w(TAG, "Paused writer still closing while its partial is discarded: itemId=$itemId")
         }
         synchronized(stateLock) {
           if (activeTaskId != null) {
