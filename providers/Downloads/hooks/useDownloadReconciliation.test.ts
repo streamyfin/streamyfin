@@ -1,6 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook, waitFor } from "@testing-library/react-native";
+import { toast } from "sonner-native";
+import { DOWNLOAD_FAILURE_TOAST_DURATION_MS } from "@/constants/Downloads";
 import type { PendingDownload } from "../pendingDownloads";
+import { getDownloadToastId } from "../utils";
 
 const mockDownloader = {
   getActiveDownloads: jest.fn(),
@@ -131,4 +134,33 @@ it("finalizes a paused record whose video finished while the app was dead", asyn
   ).toEqual([1234]);
   expect(mockDownloader.restorePausedDownload).not.toHaveBeenCalled();
   expect(setProcesses).not.toHaveBeenCalled();
+});
+
+// A transfer that ended early while the app was dead (a length-less stream cut after its
+// header) left a header-only file where the finished video should be. Finalizing it would
+// record an unplayable file as downloaded; dropping it silently left the download vanishing
+// on relaunch, so it fails like the live completion path does. Notification permission is
+// undetermined in the double, so the failure reaches the user as the toast fallback.
+it("tells the user a download that ended early while the app was dead failed", async () => {
+  const { useDownloadReconciliation, pending, database, fakeFiles, DOCUMENTS } =
+    load();
+  pending.savePendingDownload({
+    ...record("truncated-item", "downloading"),
+    mediaSource: { Size: 100_000_000 },
+  });
+  fakeFiles.add(`${DOCUMENTS}/truncated-item.mp4`);
+  fakeFiles.setSize(`${DOCUMENTS}/truncated-item.mp4`, 2048);
+
+  renderHook(() => useDownloadReconciliation({ setProcesses: jest.fn() }));
+
+  await waitFor(() =>
+    expect(jest.mocked(toast.error)).toHaveBeenCalledWith(expect.any(String), {
+      id: getDownloadToastId("truncated-item"),
+      description: expect.any(String),
+      duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+    }),
+  );
+  expect(pending.getPendingDownload("truncated-item")).toBeUndefined();
+  expect(database.getAllDownloadedItems()).toEqual([]);
+  expect(fakeFiles.remaining()).toEqual([]);
 });

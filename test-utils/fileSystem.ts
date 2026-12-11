@@ -58,6 +58,11 @@ class FakeFile extends FakeEntry {
   info() {
     return { exists: this.exists, size: this.size };
   }
+
+  /** The same modelled size, unset like the real accessor leaves it. */
+  get size() {
+    return sizes.get(this.location);
+  }
 }
 
 class FakeDirectory extends FakeEntry {

@@ -1,6 +1,9 @@
 import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
+import { toast } from "sonner-native";
+import { DOWNLOAD_FAILURE_TOAST_DURATION_MS } from "@/constants/Downloads";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
@@ -9,7 +12,12 @@ import {
   isTruncatedDownload,
 } from "@/utils/downloadSize";
 import { logAndCaptureError } from "@/utils/log";
+import { downloadFailureReason } from "../downloadErrors";
 import { deletePendingDownloadFiles } from "../fileOperations";
+import {
+  getNotificationContent,
+  sendDownloadNotification,
+} from "../notifications";
 import {
   finalizePendingDownload,
   getPendingDownload,
@@ -20,7 +28,7 @@ import {
   updatePendingDownload,
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
-import { isPlainFileName, uriToFilePath } from "../utils";
+import { getDownloadToastId, isPlainFileName, uriToFilePath } from "../utils";
 
 interface UseDownloadReconciliationProps {
   setProcesses: (updater: (prev: JobStatus[]) => JobStatus[]) => void;
@@ -125,6 +133,8 @@ export function useDownloadReconciliation({
   setProcesses,
   onDataChange,
 }: UseDownloadReconciliationProps) {
+  const { t } = useTranslation();
+
   useEffect(() => {
     if (Platform.isTV || hasReconciled) return;
     hasReconciled = true;
@@ -234,13 +244,44 @@ export function useDownloadReconciliation({
           if (isTruncatedDownload(finishedSize, expectedBytes)) {
             // The transfer ended early while the app was dead (e.g. a
             // length-less stream cut after its header): the file on disk is
-            // not the finished download it looks like. Drop it like a lost
-            // download instead of finalizing an unplayable file.
+            // not the finished download it looks like. Drop it instead of
+            // finalizing an unplayable file, and tell the user it failed as
+            // the live completion path does — the record is gone either way,
+            // so without this the download vanishes silently on relaunch.
             console.log(
               `[RECONCILE] Truncated download dropped: ${record.item.Name}`,
             );
+            logAndCaptureError(
+              "Downloaded file is far smaller than expected",
+              new Error(
+                `Truncated download: ${finishedSize} of ~${expectedBytes} bytes`,
+              ),
+              { itemType: record.item?.Type },
+            );
             removePendingDownload(record.itemId);
             deletePendingDownloadFiles(record);
+            const notificationContent = getNotificationContent(
+              record.item,
+              t,
+              downloadFailureReason(
+                "unexpected end of stream",
+                !!record.mediaSource.TranscodingUrl,
+              ),
+            );
+            const notified = await sendDownloadNotification(
+              notificationContent.title,
+              notificationContent.body,
+            );
+            const toastId = getDownloadToastId(record.itemId);
+            if (notified) {
+              toast.dismiss(toastId);
+            } else {
+              toast.error(notificationContent.title, {
+                id: toastId,
+                description: notificationContent.body,
+                duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+              });
+            }
             continue;
           }
           console.log(
@@ -281,5 +322,5 @@ export function useDownloadReconciliation({
         });
       }
     })();
-  }, [setProcesses, onDataChange]);
+  }, [setProcesses, onDataChange, t]);
 }
