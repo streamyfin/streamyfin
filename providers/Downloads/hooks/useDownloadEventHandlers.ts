@@ -14,6 +14,10 @@ import type {
   DownloadStartedEvent,
 } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
+import {
+  expectedDownloadSize,
+  isTruncatedDownload,
+} from "@/utils/downloadSize";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import {
   classifyDownloadError,
@@ -289,6 +293,57 @@ export function useDownloadEventHandlers({
           console.log(
             `[COMPLETE] Video download complete (${videoFileSize} bytes) for ${record.item.Name}`,
           );
+
+          // A length-less stream that ends early (the server stalls, the
+          // stream is cut after its header) is indistinguishable from a
+          // complete one to the native layer, which reports completion with
+          // only the container header on disk. Anything far below the
+          // expected size is that early end: fail the download and delete
+          // the file instead of finalizing an unplayable one.
+          const expectedBytes = expectedDownloadSize(
+            record.mediaSource,
+            record.maxBitrate?.value,
+            record.item.RunTimeTicks,
+          );
+          if (isTruncatedDownload(videoFileSize, expectedBytes)) {
+            logAndCaptureError(
+              "Downloaded file is far smaller than expected",
+              new Error(
+                `Truncated download: ${videoFileSize} of ~${expectedBytes} bytes`,
+              ),
+              { itemType: record.item?.Type },
+            );
+            removePendingDownload(itemId);
+            deletePendingDownloadFiles(record);
+            updateProcess(itemId, { status: "error" });
+            clearSpeedData(itemId);
+            const notificationContent = getNotificationContent(
+              record.item,
+              t,
+              downloadFailureReason(
+                "unexpected end of stream",
+                !!record.mediaSource.TranscodingUrl,
+              ),
+            );
+            const notified = await sendDownloadNotification(
+              notificationContent.title,
+              notificationContent.body,
+            );
+            const toastId = getDownloadToastId(itemId);
+            if (notified) {
+              toast.dismiss(toastId);
+            } else {
+              toast.error(notificationContent.title, {
+                id: toastId,
+                description: notificationContent.body,
+                duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+              });
+            }
+            setTimeout(() => {
+              removeProcess(itemId);
+            }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+            return;
+          }
 
           // In-memory process may carry a live isTranscoding signal derived from progress events;
           // finalize falls back to the media source when it is gone (e.g. after a relaunch).

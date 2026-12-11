@@ -1,6 +1,8 @@
 import {
   estimateDownloadActivitySize,
   estimateTranscodeSize,
+  expectedDownloadSize,
+  isTruncatedDownload,
 } from "./downloadSize";
 
 // One hour, in ticks.
@@ -70,5 +72,60 @@ describe("download Live Activity totals", () => {
         HOUR,
       ),
     ).toBe(sizeAt(2_000_000));
+  });
+});
+
+describe("expectedDownloadSize", () => {
+  test("uses the source's real size for a direct download", () => {
+    expect(
+      expectedDownloadSize(
+        { Size: 123_456_789, Bitrate: 4_000_000 },
+        2_000_000,
+        HOUR,
+      ),
+    ).toBe(123_456_789);
+  });
+
+  test("a download transcoded below the source bitrate expects the estimate, not the source size", () => {
+    expect(
+      expectedDownloadSize(
+        { Size: 10_000_000_000, Bitrate: 15_000_000 },
+        2_000_000,
+        HOUR,
+      ),
+    ).toBe(sizeAt(2_000_000));
+  });
+
+  test("estimates a transcoded download from bitrate and runtime", () => {
+    expect(expectedDownloadSize({ Bitrate: 15_000_000 }, undefined, HOUR)).toBe(
+      sizeAt(15_000_000),
+    );
+    expect(expectedDownloadSize({ Bitrate: 15_000_000 }, 4_000_000, HOUR)).toBe(
+      sizeAt(4_000_000),
+    );
+  });
+
+  test("gives up without a size, bitrate or duration to judge by", () => {
+    expect(expectedDownloadSize({}, undefined, HOUR)).toBeUndefined();
+    expect(
+      expectedDownloadSize({ Bitrate: 4_000_000 }, undefined, undefined),
+    ).toBeUndefined();
+  });
+});
+
+describe("isTruncatedDownload", () => {
+  test("a header-only file against a full-length expectation is truncated", () => {
+    expect(isTruncatedDownload(2048, 1_000_000_000)).toBe(true);
+    expect(isTruncatedDownload(499_000_000, 1_000_000_000)).toBe(true);
+  });
+
+  test("a file at or above half the expected size stands", () => {
+    expect(isTruncatedDownload(500_000_000, 1_000_000_000)).toBe(false);
+    expect(isTruncatedDownload(1_100_000_000, 1_000_000_000)).toBe(false);
+  });
+
+  test("without an expectation there is nothing to judge by", () => {
+    expect(isTruncatedDownload(0, undefined)).toBe(false);
+    expect(isTruncatedDownload(2048, 0)).toBe(false);
   });
 });

@@ -4,6 +4,10 @@ import { Platform } from "react-native";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
+import {
+  expectedDownloadSize,
+  isTruncatedDownload,
+} from "@/utils/downloadSize";
 import { logAndCaptureError } from "@/utils/log";
 import { deletePendingDownloadFiles } from "../fileOperations";
 import {
@@ -222,6 +226,23 @@ export function useDownloadReconciliation({
 
         const finishedSize = completedFileSize(record);
         if (finishedSize > 0) {
+          const expectedBytes = expectedDownloadSize(
+            record.mediaSource,
+            record.maxBitrate?.value,
+            record.item.RunTimeTicks,
+          );
+          if (isTruncatedDownload(finishedSize, expectedBytes)) {
+            // The transfer ended early while the app was dead (e.g. a
+            // length-less stream cut after its header): the file on disk is
+            // not the finished download it looks like. Drop it like a lost
+            // download instead of finalizing an unplayable file.
+            console.log(
+              `[RECONCILE] Truncated download dropped: ${record.item.Name}`,
+            );
+            removePendingDownload(record.itemId);
+            deletePendingDownloadFiles(record);
+            continue;
+          }
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );

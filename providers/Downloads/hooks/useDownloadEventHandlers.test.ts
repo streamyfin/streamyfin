@@ -449,3 +449,24 @@ describe("a download that loses its connection", () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 });
+
+describe("a completed download far smaller than expected", () => {
+  // A length-less stream cut after its header (the server stalled, or the
+  // stream was superseded) still reports completion to native, with only
+  // the container header on disk. Finalizing it records an unplayable file
+  // as downloaded; it must fail and be deleted instead.
+  it("fails the download and deletes the truncated file instead of finalizing it", async () => {
+    savePendingDownload({
+      ...record,
+      mediaSource: { Size: 100_000_000 },
+    });
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 2048);
+
+    await complete(completed);
+
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+});
