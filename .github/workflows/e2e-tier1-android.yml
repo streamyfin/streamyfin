@@ -61,6 +61,7 @@ jobs:
               - 'components/login/Login.tsx'
               # The login through the server's web page, which the login flow drives.
               - 'hooks/useQuickConnect.ts'
+              - 'providers/JellyfinProvider.tsx'
               - 'utils/quickConnectPairing.ts'
               - 'constants/QuickConnect.ts'
               - 'components/IntroSheet.tsx'
