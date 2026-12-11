@@ -1,6 +1,7 @@
 const existing = new Set<string>();
 const deleted: string[] = [];
 const undeletable = new Set<string>();
+const sizes = new Map<string, number>();
 const downloaded: { url: string; destination: string }[] = [];
 
 const withoutTrailingSlash = (uri: string) => uri.replace(/\/+$/, "");
@@ -49,9 +50,9 @@ class FakeFile extends FakeEntry {
     existing.add(to);
   }
 
-  /** Sizes are not modelled: every file reports 0 bytes. */
+  /** Sizes are modelled only where a spec sets one (see fakeFiles.setSize). */
   info() {
-    return { exists: this.exists, size: 0 };
+    return { exists: this.exists, size: sizes.get(this.location) ?? 0 };
   }
 }
 
@@ -129,6 +130,9 @@ export const fakeFiles = {
   deleted: () => [...deleted],
   /** Every download so far, in order. */
   downloads: () => [...downloaded],
+  /** Gives the file at `path` a size for File.info() to report. */
+  setSize: (path: string, bytes: number) =>
+    void sizes.set(withoutTrailingSlash(path), bytes),
   /** Makes deleting `path` throw, as a locked or protected file would. */
   lock: (path: string) => void undeletable.add(withoutTrailingSlash(path)),
   /** Empties the fake disk. Call it from `beforeEach` so tests stay isolated. */
@@ -137,5 +141,6 @@ export const fakeFiles = {
     deleted.length = 0;
     downloaded.length = 0;
     undeletable.clear();
+    sizes.clear();
   },
 };
