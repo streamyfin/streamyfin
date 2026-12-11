@@ -19,7 +19,8 @@ enum DisplayLayerRecovery: Equatable {
     /// decoder for it).
     case decodeInSoftware
 
-    /// `visible`: the app is active, or picture in picture shows the video.
+    /// `visible`: the window scene holding the layer is in the foreground and
+    /// active, or picture in picture shows the video.
     static func action(failed: Bool, requiresFlush: Bool, visible: Bool) -> DisplayLayerRecovery {
         if requiresFlush { return visible ? .flush : .flushWhenVisible }
         return failed ? .decodeInSoftware : .none

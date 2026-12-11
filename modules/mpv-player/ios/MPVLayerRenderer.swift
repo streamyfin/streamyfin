@@ -134,7 +134,9 @@ final class MPVLayerRenderer {
     
     // Display layer recovery (see recoverDisplayLayer)
     private var statusObservation: NSKeyValueObservation?
-    private var becomeActiveObserver: NSObjectProtocol?
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    /// Main thread: when hardware decoding lost off screen is asked for again.
+    private var hardwareWatch = HardwareDecodingWatch()
     /// Set by the engine: picture in picture shows the layer while the app is away.
     var isPictureInPictureActive: () -> Bool = { false }
     /// Main thread: flushes not yet written to the log, and when the last line was.
@@ -249,16 +251,70 @@ final class MPVLayerRenderer {
         stateQueue.setSpecific(key: Self.stateQueueKey, value: true)
     }
 
-    /// The layer's failures, and the moment a layer waiting for the screen can
-    /// be flushed. Armed by every start(): stop() disarms it.
+    /// The layer's failures, and the moments the layer may leave or come back
+    /// to the screen. Armed by every start(): stop() disarms it. Both the app's
+    /// and any scene's notifications: the layer's own scene decides
+    /// (isLayerVisible), and a scene can change while the app stays active.
     private func observeDisplayLayer() {
         statusObservation = displayLayer.observe(\.status, options: [.new]) { [weak self] _, _ in
             // KVO fires on the thread that failed the layer; the app's state is read on main.
             DispatchQueue.main.async { self?.recoverDisplayLayer() }
         }
-        becomeActiveObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.recoverDisplayLayer() }
+        let center = NotificationCenter.default
+        for name in [UIApplication.willResignActiveNotification, UIScene.willDeactivateNotification] {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.hardwareWatch.layerHidden()
+            })
+        }
+        for name in [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification] {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.layerMayBeVisible()
+            })
+        }
+    }
+
+    /// Main thread. The layer can be seen: the window scene holding it is in
+    /// the foreground and active, or picture in picture shows it. Asked of the
+    /// layer's own scene rather than the app: a scene on an external display
+    /// stays active while the phone is locked.
+    private func isLayerVisible() -> Bool {
+        if isPictureInPictureActive() { return true }
+        guard let window = (displayLayer.superlayer?.delegate as? UIView)?.window else { return false }
+        guard let scene = window.windowScene else {
+            return UIApplication.shared.applicationState == .active
+        }
+        return scene.activationState == .foregroundActive
+    }
+
+    /// Main thread: an activation may have brought the layer back.
+    private func layerMayBeVisible() {
+        recoverDisplayLayer()
+        if isLayerVisible(), hardwareWatch.layerVisible() {
+            restoreHardwareDecoding()
+        }
+    }
+
+    /// Main thread. mpv's `hwdec-current` changed; see HardwareDecodingWatch.
+    private func hardwareDecoderChanged(hardware: Bool) {
+        if hardwareWatch.decoderChanged(hardware: hardware, visible: isLayerVisible()) {
+            restoreHardwareDecoding()
+        }
+    }
+
+    /// Main thread. Asks mpv for hardware decoding again after iOS took it away
+    /// off screen. Setting hwdec reinitializes the decoder and seeks exactly to
+    /// the last video frame; that seek also flushes the layer. "no" first: the
+    /// option still says videotoolbox, and setting the same value changes nothing.
+    private func restoreHardwareDecoding() {
+        guard isRunning, !isStopping, configuredHwdec != "no" else { return }
+        hardwareWatch.decoderSwitchedOnPurpose()
+        Logger.shared.log("Hardware decoding was lost off screen: asking for \(configuredHwdec) again", type: "Info")
+        let hwdec = configuredHwdec
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv, !self.isStopping else { return }
+            self.commandSync(handle, ["set", "hwdec", "no"])
+            self.commandSync(handle, ["set", "hwdec", hwdec])
+        }
     }
 
     /// Main thread. Flushes a layer iOS interrupted, as Apple documents and VLC
@@ -268,11 +324,10 @@ final class MPVLayerRenderer {
     /// on, and only a seek brought it back.
     private func recoverDisplayLayer() {
         guard isRunning, !isStopping else { return }
-        let visible = UIApplication.shared.applicationState == .active || isPictureInPictureActive()
         let action = DisplayLayerRecovery.action(
             failed: displayLayer.status == .failed,
             requiresFlush: displayLayer.requiresFlushToResumeDecoding,
-            visible: visible)
+            visible: isLayerVisible())
         let error = (displayLayer.error as NSError?).map { "\($0.domain)/\($0.code)" } ?? "no error"
         switch action {
         case .none:
@@ -329,6 +384,8 @@ final class MPVLayerRenderer {
         }
         decoderResetCount = attempt
 
+        // Queued ahead of the hwdec-current changes these commands cause.
+        DispatchQueue.main.async { [weak self] in self?.hardwareWatch.decoderSwitchedOnPurpose() }
         Logger.shared.log("Resetting decoder (\(attempt)/\(Self.maxDecoderResets))", type: "Warn")
         commandSync(handle, ["set", "hwdec", "no"])
 
@@ -415,7 +472,11 @@ final class MPVLayerRenderer {
 
         // Hardware decoding with VideoToolbox
         // On simulator, use software decoding since VideoToolbox is not available
-        // On device, use VideoToolbox with software fallback enabled
+        // On device, use VideoToolbox. mpv falls back to software after its default
+        // three failures in a row: "yes" means one, and then the single
+        // `invalid session` iOS raises when the app leaves the screen, which
+        // FFmpeg recovers from by restarting the session, ended hardware
+        // decoding for the rest of the file.
         #if targetEnvironment(simulator)
         configuredHwdec = "no"
         #else
@@ -423,7 +484,6 @@ final class MPVLayerRenderer {
         #endif
         checkError(mpv_set_option_string(handle, "hwdec", configuredHwdec))
         checkError(mpv_set_option_string(handle, "hwdec-codecs", "all"))
-        checkError(mpv_set_option_string(handle, "hwdec-software-fallback", "yes"))
         // The avfoundation output draws decoder frames as they come, so interlaced video
         // combs. mpv's own filter chain runs in front of the output and, in auto mode,
         // only touches frames flagged interlaced. It downloads VideoToolbox frames itself.
@@ -659,10 +719,8 @@ final class MPVLayerRenderer {
         // Stop observing display layer status
         statusObservation?.invalidate()
         statusObservation = nil
-        if let becomeActiveObserver {
-            NotificationCenter.default.removeObserver(becomeActiveObserver)
-            self.becomeActiveObserver = nil
-        }
+        lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
+        lifecycleObservers.removeAll()
 
         if let routeChangeObserver {
             NotificationCenter.default.removeObserver(routeChangeObserver)
@@ -769,6 +827,8 @@ final class MPVLayerRenderer {
         loadGeneration: UInt
     ) {
         requestedLoadGeneration = loadGeneration
+        // Ahead of the new file's hwdec-current changes, which hop to main too.
+        DispatchQueue.main.async { [weak self] in self?.hardwareWatch.fileStarted() }
         queue.async { [weak self] in
             guard let self, self.requestedLoadGeneration == loadGeneration, !self.isStopping else { return }
             // Assigned on the queue, not the caller's thread: these values are
@@ -997,7 +1057,8 @@ final class MPVLayerRenderer {
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
             ("current-ao", MPV_FORMAT_STRING),
-            ("deinterlace-active", MPV_FORMAT_FLAG)
+            ("deinterlace-active", MPV_FORMAT_FLAG),
+            ("hwdec-current", MPV_FORMAT_STRING)
         ]
         for (name, format) in properties {
             mpv_observe_property(handle, 0, name, format)
@@ -1404,6 +1465,11 @@ final class MPVLayerRenderer {
             }
         case "deinterlace-active":
             logDeinterlaceActive(atReconfig: false)
+        case "hwdec-current":
+            // Unavailable or empty while no video decoder exists.
+            guard let current = getStringProperty(handle: handle, name: name), !current.isEmpty else { break }
+            let hardware = current != "no"
+            DispatchQueue.main.async { [weak self] in self?.hardwareDecoderChanged(hardware: hardware) }
         default:
             break
         }

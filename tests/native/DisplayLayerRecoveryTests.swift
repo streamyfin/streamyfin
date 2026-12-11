@@ -20,8 +20,8 @@ enum DisplayLayerRecoveryTests {
                .none, "a rendering layer")
 
         // The reported freeze: interrupted in the background, then on screen
-        // again (the app active, or the picture in picture window, where the
-        // layer failed too on a device).
+        // again (the layer's scene active, or the picture in picture window,
+        // where the layer failed too on a device).
         expect(DisplayLayerRecovery.action(failed: true, requiresFlush: true, visible: true),
                .flush, "an interrupted layer on screen is flushed, not handed to the software decoder")
         // Nothing shows the video: the next frame would fail the layer again.
