@@ -520,7 +520,6 @@ export function useDownloadOperations({
           status: "downloading",
           lastProgressUpdateTime: new Date(),
         });
-        forgetProgress(id);
         toast.info(t("home.downloads.toasts.download_resumed"));
       } catch (error) {
         // Cancelled and started again while native was resuming it: the record is no longer

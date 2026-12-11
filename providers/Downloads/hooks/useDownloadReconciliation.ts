@@ -351,11 +351,17 @@ export function useDownloadReconciliation({
           console.log(
             `[RECONCILE] Process died mid-download, pausing at the partial: ${record.item.Name}`,
           );
-          const expectedBytes = expectedDownloadSize(
-            record.mediaSource,
-            record.maxBitrate?.value,
-            record.item.RunTimeTicks,
-          );
+          // A continuable partial is a direct file's bytes (a transcode has no validator), so
+          // the source Size is its true total when known; the bitrate estimate can undershoot
+          // a direct file and would inflate the paused percentage.
+          const expectedBytes =
+            record.mediaSource.Size && record.mediaSource.Size > 0
+              ? record.mediaSource.Size
+              : expectedDownloadSize(
+                  record.mediaSource,
+                  record.maxBitrate?.value,
+                  record.item.RunTimeTicks,
+                );
           const estimatedTotalSizeBytes =
             expectedBytes ?? record.estimatedTotalSizeBytes;
           const progress =
@@ -408,16 +414,16 @@ export function useDownloadReconciliation({
           return [
             ...prev,
             // A completion event may have finalized (and removed) a record while the native query
-            // above was in flight -- only restore processes whose record still exists, and whose
-            // restored status is still the record's (an event during the loop may have paused,
-            // completed, or restarted it since its snapshot was taken).
-            ...restored.filter((process) => {
+            // above was in flight. One landing after an item's iteration (its connection drops
+            // during a later record's awaits) leaves its record correctly paused while the
+            // snapshot restored it downloading: rebuild each restored process from the record's
+            // current state rather than dropping it, which would strand a paused download with
+            // no card (this pass runs once per launch) while native holds the queue behind it.
+            ...restored.flatMap((process) => {
               const current = getPendingDownload(process.id);
-              return (
-                !known.has(process.id) &&
-                !!current &&
-                current.status === process.status
-              );
+              return current && !known.has(process.id)
+                ? [jobFromRecord(current, current.status)]
+                : [];
             }),
           ];
         });

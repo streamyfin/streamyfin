@@ -418,6 +418,12 @@ export function useDownloadEventHandlers({
         const record = getPendingDownload(itemId);
         if (!record) return;
 
+        // Another transfer of the item (cancelled and restarted): deleting by item id would
+        // take the new record and its files with it, as the completion handler guards against.
+        if (record.taskId !== undefined && record.taskId !== event.taskId) {
+          return;
+        }
+
         // User-environment failures stay in the local log; the rest is
         // reported once per distinct error per session, however many queued
         // items fail the same way. The scrubbers redact any scheme-less
