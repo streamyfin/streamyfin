@@ -151,6 +151,18 @@ public class BackgroundDownloaderModule: Module {
   /// cancelled must not then save a paused record, which would hold the queue with no card left
   /// to resume or cancel it from.
   private var pauseGeneration = 0
+  /// Tasks `cancelDownload` stopped while a pause (the user's, or one native made after a lost
+  /// connection) was still producing its outcome. The tombstone is what tells that outcome it
+  /// lost: without it, a pause landing after JS dropped its record and card saves a paused
+  /// record nothing can reach, holding the queue forever. Session task identifiers are not
+  /// reused within a session, so an entry consumed (or left when neither outcome ever lands)
+  /// cannot shadow a later task.
+  private var cancelledTaskIds: Set<Int> = []
+  /// Tasks created from saved resume data. If such a task fails before completing, the data was
+  /// stale (the file changed, the credentials rotated, the system's temporary data is gone):
+  /// the download starts over with the request JS handed to the resume, instead of failing --
+  /// and being deleted by JS -- over data native chose.
+  private var resumedFromResumeDataTaskIds: Set<Int> = []
   /// Mirrors the JS `showDownloadLiveActivity` setting. Gates both the module's own activity
   /// (also gated inside the controller) and the continued-processing keeper, whose system UI is
   /// equally lock-screen download UI the user asked to turn off.
@@ -184,6 +196,8 @@ public class BackgroundDownloaderModule: Module {
         self.downloadTasks = self.taskStore.load()
         self.downloadQueue = self.taskStore.loadQueue()
         self.pausedDownloads = self.taskStore.loadPaused()
+        self.taskStore.sweepResumeData(
+          referencedFileNames: Set(self.pausedDownloads.values.compactMap(\.resumeDataFileName)))
         backgroundDownloaderLog.notice(
           "Module created: restored \(self.downloadTasks.count) task(s), \(self.downloadQueue.count) queued"
         )
@@ -276,6 +290,9 @@ public class BackgroundDownloaderModule: Module {
       // cancels by the task id it still has. The pause must go too, or it holds the queue with no
       // card left to resume or cancel it from.
       self.stateQueue.sync {
+        // Tombstone first, whatever state the task is in: a pause outcome still in flight for
+        // this task must find the cancel here rather than save a record JS has dropped.
+        self.cancelledTaskIds.insert(taskId)
         guard let paused = self.pausedDownloads.first(where: { $0.value.taskId == taskId })
         else { return }
         self.pausedDownloads.removeValue(forKey: paused.key)
@@ -358,11 +375,14 @@ public class BackgroundDownloaderModule: Module {
 
     Function("cancelPausedDownload") { (itemId: String, _: String?) in
       self.stateQueue.sync {
-        guard let paused = self.pausedDownloads.removeValue(forKey: itemId) else { return }
-        if let fileName = paused.resumeDataFileName {
-          self.taskStore.deleteResumeData(fileName: fileName)
+        if let paused = self.pausedDownloads.removeValue(forKey: itemId) {
+          if let fileName = paused.resumeDataFileName {
+            self.taskStore.deleteResumeData(fileName: fileName)
+          }
+          self.taskStore.savePaused(self.pausedDownloads)
         }
-        self.taskStore.savePaused(self.pausedDownloads)
+        // Unconditional: a failed begin during resume can strand the queue behind a pause
+        // native no longer holds, and only an event reaching here restarts it.
         self.processNextInQueueSafelyLocked()
       }
     }
@@ -447,7 +467,7 @@ public class BackgroundDownloaderModule: Module {
       (downloadTasks, downloadQueue, pausedDownloads)
     }
 
-    let running = sessionTasks.compactMap { task -> [String: Any]? in
+    var running = sessionTasks.compactMap { task -> [String: Any]? in
       guard task is URLSessionDownloadTask, let info = tasksSnapshot[task.taskIdentifier] else {
         return nil
       }
@@ -463,6 +483,24 @@ public class BackgroundDownloaderModule: Module {
         entry["destinationPath"] = destinationPath
       }
       return entry
+    }
+    // The other direction of the same race: a task created (a resume, a dequeue) after the
+    // session listed its tasks is in neither that list nor a paused record the resume consumed.
+    // The snapshot, taken after the listing, is the later truth for those.
+    let sessionTaskIds = Set(sessionTasks.map(\.taskIdentifier))
+    for (taskId, info) in tasksSnapshot where !sessionTaskIds.contains(taskId) {
+      var entry: [String: Any] = [
+        "taskId": taskId,
+        "url": info.url,
+        "state": "running"
+      ]
+      if let itemId = info.metadata?.itemId {
+        entry["itemId"] = itemId
+      }
+      if let destinationPath = info.destinationPath {
+        entry["destinationPath"] = destinationPath
+      }
+      running.append(entry)
     }
     let queued = queueSnapshot.map { queued -> [String: Any] in
       var entry: [String: Any] = [
@@ -540,11 +578,24 @@ public class BackgroundDownloaderModule: Module {
       request.setValue(value, forHTTPHeaderField: key)
     }
 
+    // A fresh start for an item native still holds paused supersedes that pause: leaving it
+    // would keep the queue held behind a record nobody can resume from (the JS flow and the
+    // queue gate already prevent this path; a direct startDownload bypasses the gate).
+    if let itemId = metadata?.itemId, let paused = pausedDownloads.removeValue(forKey: itemId) {
+      if let fileName = paused.resumeDataFileName {
+        taskStore.deleteResumeData(fileName: fileName)
+      }
+      taskStore.savePaused(pausedDownloads)
+    }
+
     // Resume data carries the original request, headers included.
     let task =
       resumeData.map { session.downloadTask(withResumeData: $0) }
       ?? session.downloadTask(with: request)
     let taskId = task.taskIdentifier
+    if resumeData != nil {
+      resumedFromResumeDataTaskIds.insert(taskId)
+    }
 
     downloadTasks[taskId] = DownloadTaskInfo(
       url: urlString,
@@ -675,6 +726,12 @@ public class BackgroundDownloaderModule: Module {
     // rejects these in OkHttpDownloadManager.)
     if let httpResponse = downloadTask.response as? HTTPURLResponse,
        !(200...299).contains(httpResponse.statusCode) {
+      // A resumed task answered with an error status is stale resume data (the request it
+      // carries is no longer accepted), not a failed download: restart it fresh, as the error
+      // path does. The error body in `location` is discarded with the task.
+      if retryFreshAfterResumeDataLocked(taskId: taskId) {
+        return
+      }
       backgroundDownloaderLog.error(
         "Task \(taskId) finished with HTTP \(httpResponse.statusCode); treating as failure"
       )
@@ -744,6 +801,7 @@ public class BackgroundDownloaderModule: Module {
       sendEvent("onDownloadComplete", payload)
 
       downloadTasks.removeValue(forKey: taskId)
+      resumedFromResumeDataTaskIds.remove(taskId)
       lastProgressTime.removeValue(forKey: taskId)
       persistTasksLocked()
 
@@ -771,12 +829,50 @@ public class BackgroundDownloaderModule: Module {
     }
   }
 
+  /// Restarts, with a fresh request, a task created from resume data that failed before
+  /// completing: the data was stale (the file changed, the credentials it embeds rotated, the
+  /// system's temporary data is gone), which is native's failure to recover from, not the
+  /// download's. Assumes stateQueue. The fresh task is not flagged, so it fails normally.
+  private func retryFreshAfterResumeDataLocked(taskId: Int) -> Bool {
+    guard resumedFromResumeDataTaskIds.remove(taskId) != nil,
+      let info = downloadTasks[taskId]
+    else { return false }
+    downloadTasks.removeValue(forKey: taskId)
+    lastProgressTime.removeValue(forKey: taskId)
+    persistTasksLocked()
+    do {
+      _ = try beginDownloadLocked(
+        urlString: info.url,
+        destinationPath: info.destinationPath,
+        metadata: info.metadata,
+        headers: info.headers
+      )
+      backgroundDownloaderLog.notice(
+        "Task \(taskId) failed from stale resume data; restarted from the start")
+      return true
+    } catch {
+      backgroundDownloaderLog.error(
+        "Restarting after stale resume data failed: \(error.localizedDescription, privacy: .public)")
+      return false
+    }
+  }
+
   private func handleErrorLocked(taskId: Int, error: Error) {
     let isCancelled = (error as NSError).code == NSURLErrorCancelled
 
     // The pause's own cancellation. didPauseLocked does the bookkeeping, before or after this.
     if isCancelled, pausingTaskIds.remove(taskId) != nil {
       lastProgressTime.removeValue(forKey: taskId)
+      return
+    }
+
+    if isCancelled {
+      cancelledTaskIds.remove(taskId)
+    }
+
+    // Stale resume data first: a fresh start that itself loses its connection pauses (below)
+    // like any other transfer.
+    if !isCancelled, retryFreshAfterResumeDataLocked(taskId: taskId) {
       return
     }
 
@@ -804,6 +900,7 @@ public class BackgroundDownloaderModule: Module {
     }
 
     downloadTasks.removeValue(forKey: taskId)
+    resumedFromResumeDataTaskIds.remove(taskId)
     lastProgressTime.removeValue(forKey: taskId)
     persistTasksLocked()
 
@@ -812,16 +909,22 @@ public class BackgroundDownloaderModule: Module {
   }
 
   /// A background session mostly waits out a dropped connection, but when it does give up on one
-  /// it hands over resume data. A download with an item id then becomes a pause, as if the user had
-  /// tapped it, instead of a failure that throws the bytes away. Returns whether it did.
+  /// a download with an item id becomes a pause, as if the user had tapped it, instead of a
+  /// failure that throws the bytes (and the record) away. The error carries resume data only
+  /// when the server supports resuming -- a transcode never does -- so without it the pause
+  /// keeps nothing and resuming starts over, exactly as a tapped pause of the same stream does.
+  /// Returns whether it paused.
   private func pauseAfterConnectionLossLocked(taskId: Int, error: NSError) -> Bool {
+    // Cancelled while the connection was dropping: the cancel's tombstone wins over the pause.
+    if cancelledTaskIds.remove(taskId) != nil {
+      return false
+    }
     let connectionLossCodes: Set<Int> = [
       NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut,
       NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed,
-      NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff
+      NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff, NSURLErrorSecureConnectionFailed,
     ]
     guard error.domain == NSURLErrorDomain, connectionLossCodes.contains(error.code),
-      let resumeData = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data,
       let info = downloadTasks[taskId], let itemId = info.metadata?.itemId
     else {
       return false
@@ -830,7 +933,8 @@ public class BackgroundDownloaderModule: Module {
     downloadTasks.removeValue(forKey: taskId)
     lastProgressTime.removeValue(forKey: taskId)
     persistTasksLocked()
-    let resumeDataFileName = taskStore.saveResumeData(resumeData, itemId: itemId)
+    let resumeData = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+    let resumeDataFileName = resumeData.flatMap { taskStore.saveResumeData($0, itemId: itemId) }
     pausedDownloads[itemId] = PausedDownloadInfo(
       url: info.url,
       destinationPath: info.destinationPath,
@@ -859,6 +963,17 @@ public class BackgroundDownloaderModule: Module {
       pausingTaskIds.remove(taskId)
       return "failed"
     }
+    // This download was cancelled while its pause was producing resume data: the cancel wins,
+    // and no paused record is saved for a card JS has already taken down.
+    if cancelledTaskIds.remove(taskId) != nil {
+      pausingTaskIds.remove(taskId)
+      downloadTasks.removeValue(forKey: taskId)
+      resumedFromResumeDataTaskIds.remove(taskId)
+      persistTasksLocked()
+      lastProgressTime.removeValue(forKey: taskId)
+      processNextInQueueSafelyLocked()
+      return "failed"
+    }
     guard let info = downloadTasks.removeValue(forKey: taskId),
       let itemId = info.metadata?.itemId
     else {
@@ -867,6 +982,7 @@ public class BackgroundDownloaderModule: Module {
       return "failed"
     }
     persistTasksLocked()
+    resumedFromResumeDataTaskIds.remove(taskId)
     lastProgressTime.removeValue(forKey: taskId)
 
     let resumeDataFileName = resumeData.flatMap {

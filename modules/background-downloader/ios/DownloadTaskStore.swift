@@ -133,14 +133,19 @@ final class DownloadTaskStore {
     defaults.set(data, forKey: Self.queueStorageKey)
   }
 
-  /// Not age-capped like the tasks: a pause is the user's, and lasts until they resume or cancel.
+  /// Age-capped like the tasks, and for the same practical reason: a pause's resume data embeds
+  /// the original request (credentials included, below), and URLSession's own temporary data
+  /// does not survive indefinitely, so a weeks-old pause resumes from byte 0 anyway. Dropping
+  /// the native record after the cap leaves the JS card standing: reconciliation hands the
+  /// pause back with no resume data, and resuming starts over.
   func loadPaused() -> [String: PausedDownloadInfo] {
     guard let data = defaults.data(forKey: Self.pausedStorageKey),
       let decoded = try? JSONDecoder().decode([String: PausedDownloadInfo].self, from: data)
     else {
       return [:]
     }
-    return decoded
+    let cutoff = Date().addingTimeInterval(-Self.maxEntryAge)
+    return decoded.filter { $0.value.pausedAt > cutoff }
   }
 
   func savePaused(_ paused: [String: PausedDownloadInfo]) {
@@ -161,11 +166,35 @@ final class DownloadTaskStore {
     guard let directory = Self.resumeDataDirectory else { return nil }
     let fileName = "\(itemId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? UUID().uuidString).resumedata"
     do {
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      try data.write(to: directory.appendingPathComponent(fileName), options: .atomic)
+      // The blob embeds the original request, proxy auth headers included. Complete file
+      // protection keeps it unreadable while the device is locked, and excluding the directory
+      // from backups keeps it out of an unencrypted backup; neither costs the transfer anything,
+      // as URLSession reads it through the same process.
+      try FileManager.default.createDirectory(
+        at: directory, withIntermediateDirectories: true,
+        attributes: [.protectionKey: FileProtectionType.complete])
+      var excluded = directory
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try? excluded.setResourceValues(values)
+      try data.write(
+        to: directory.appendingPathComponent(fileName), options: [.atomic, .completeFileProtection])
       return fileName
     } catch {
       return nil
+    }
+  }
+
+  /// Deletes resume-data files no loaded paused record references. A process death between
+  /// writing a blob and saving its record, a container move at app update, and a JS-side record
+  /// drop that never reached native all strand files here otherwise — each holding credentials
+  /// (above) with nothing left to resume from.
+  func sweepResumeData(referencedFileNames: Set<String>) {
+    guard let directory = Self.resumeDataDirectory,
+      let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+    else { return }
+    for file in files where !referencedFileNames.contains(file) {
+      try? FileManager.default.removeItem(at: directory.appendingPathComponent(file))
     }
   }
 
