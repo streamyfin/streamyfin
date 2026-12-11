@@ -112,4 +112,10 @@ class ResumeValidationTest {
     assertFalse(ResumeValidation.rangeContinuesPart(0, 0, 999, 1000, 1000))
     assertFalse(ResumeValidation.rangeContinuesPart(400, null, null, -1, 1000))
   }
+
+  @Test
+  fun invertedRangeRefuses() {
+    // bytes 1000-999/1000 passes start/length arithmetic but names no byte at all.
+    assertFalse(ResumeValidation.rangeContinuesPart(1000, 1000, 999, 1000, 1000))
+  }
 }

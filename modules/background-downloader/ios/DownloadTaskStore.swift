@@ -16,15 +16,15 @@ struct DownloadTaskInfo: Codable {
   let destinationPath: String?
   var metadata: DownloadActivityMetadata?
   var createdAt: Date = Date()
-  /// Whether this task was created from resume data, so a stale-data failure after a relaunch
-  /// still restarts fresh instead of erroring the download away. Optional so records saved
-  /// before it existed decode as nil.
-  var resumedFromResumeData: Bool?
   /// Custom proxy auth headers. Deliberately left out of `CodingKeys`: these are
   /// credentials, and this store is an unencrypted App Group container. A
   /// background transfer already carries them in its own request, so nothing is
   /// lost by not persisting them.
   var headers: [String: String]?
+  /// Whether this task was created from resume data, so a stale-data failure after a relaunch
+  /// still restarts fresh instead of erroring the download away. Optional so records saved
+  /// before it existed decode as nil.
+  var resumedFromResumeData: Bool?
 
   private enum CodingKeys: String, CodingKey {
     case url, destinationPath, metadata, createdAt, resumedFromResumeData
@@ -137,11 +137,12 @@ final class DownloadTaskStore {
     defaults.set(data, forKey: Self.queueStorageKey)
   }
 
-  /// Age-capped like the tasks, and for the same practical reason: a pause's resume data embeds
-  /// the original request (credentials included, below), and URLSession's own temporary data
-  /// does not survive indefinitely, so a weeks-old pause resumes from byte 0 anyway. Dropping
-  /// the native record after the cap leaves the JS card standing: reconciliation hands the
-  /// pause back with no resume data, and resuming starts over.
+  /// The record itself is not age-capped -- it is the user's pause, and the queue hold behind
+  /// it: dropping the record at startup would release the queue before JS restores the card.
+  /// Only its resume data expires, for the same practical reason as the task cap: the blob
+  /// embeds the original request (credentials included, below) and URLSession's temporary data
+  /// does not survive indefinitely, so a weeks-old pause resumes from byte 0 anyway. The
+  /// orphan sweep then deletes the unreferenced blob files.
   func loadPaused() -> [String: PausedDownloadInfo] {
     guard let data = defaults.data(forKey: Self.pausedStorageKey),
       let decoded = try? JSONDecoder().decode([String: PausedDownloadInfo].self, from: data)
@@ -149,7 +150,12 @@ final class DownloadTaskStore {
       return [:]
     }
     let cutoff = Date().addingTimeInterval(-Self.maxEntryAge)
-    return decoded.filter { $0.value.pausedAt > cutoff }
+    return decoded.mapValues { entry in
+      guard entry.pausedAt <= cutoff, entry.resumeDataFileName != nil else { return entry }
+      var expired = entry
+      expired.resumeDataFileName = nil
+      return expired
+    }
   }
 
   func savePaused(_ paused: [String: PausedDownloadInfo]) {
@@ -181,7 +187,9 @@ final class DownloadTaskStore {
       var excluded = directory
       var values = URLResourceValues()
       values.isExcludedFromBackup = true
-      try? excluded.setResourceValues(values)
+      // Propagated, not swallowed: a blob that could not be excluded from backups must not be
+      // written at all -- the caller then takes the restart-from-zero path (kept=false).
+      try excluded.setResourceValues(values)
       try data.write(
         to: directory.appendingPathComponent(fileName),
         options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

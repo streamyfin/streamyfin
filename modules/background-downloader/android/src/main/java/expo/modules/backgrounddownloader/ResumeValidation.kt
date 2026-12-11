@@ -66,7 +66,7 @@ internal object ResumeValidation {
     rangeTotal: Long,
     savedTotalBytes: Long
   ): Boolean {
-    return resumeOffset > 0 && first == resumeOffset && last != null &&
+    return resumeOffset > 0 && first == resumeOffset && last != null && last >= first &&
       rangeTotal > 0 && last == rangeTotal - 1 &&
       (savedTotalBytes < 0 || rangeTotal == savedTotalBytes)
   }

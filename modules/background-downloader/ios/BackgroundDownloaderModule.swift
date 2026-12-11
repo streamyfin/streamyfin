@@ -357,6 +357,23 @@ public class BackgroundDownloaderModule: Module {
       (itemId: String, urlString: String, destinationPath: String?,
         metadata: DownloadMetadataRecord?, headers: [String: String]?) -> Int in
       try self.stateQueue.sync {
+        // Validate before consuming anything: a rejected URL must leave the pause (and its
+        // resume data) intact for a corrected retry.
+        guard URL(string: urlString) != nil else { throw DownloadError.invalidURL }
+        // Already resuming or running for this item (a previous process began the resume and
+        // JS never recorded its task): hand back that task instead of starting a second
+        // transfer to the same destination.
+        if let existingTaskId = self.downloadTasks.first(where: {
+          $0.value.metadata?.itemId == itemId
+        })?.key {
+          if let paused = self.pausedDownloads.removeValue(forKey: itemId) {
+            if let fileName = paused.resumeDataFileName {
+              self.taskStore.deleteResumeData(fileName: fileName)
+            }
+            self.taskStore.savePaused(self.pausedDownloads)
+          }
+          return existingTaskId
+        }
         let paused = self.pausedDownloads.removeValue(forKey: itemId)
         self.taskStore.savePaused(self.pausedDownloads)
         let resumeData = paused?.resumeDataFileName.flatMap {
@@ -473,9 +490,15 @@ public class BackgroundDownloaderModule: Module {
     }
 
     AsyncFunction("getActiveDownloads") { () -> [[String: Any]] in
-      let session = self.stateQueue.sync { self.session }
+      // IDs known before the session is listed: the snapshot fallback in activeDownloadEntries
+      // is only for tasks created during the listing, never for restored records the session
+      // has not (yet) listed.
+      let (session, preEnumerationTaskIds) = self.stateQueue.sync {
+        (self.session, Set(self.downloadTasks.keys))
+      }
       let tasks = await session?.allTasks ?? []
-      return self.activeDownloadEntries(sessionTasks: tasks)
+      return self.activeDownloadEntries(
+        sessionTasks: tasks, enumeratedBeforeIds: preEnumerationTaskIds)
     }
   }
 
@@ -483,7 +506,9 @@ public class BackgroundDownloaderModule: Module {
   /// session listed its tasks, in one stateQueue block: a pause that lands while the session is
   /// queried is then either a task still listed or a paused record, never missing from both. The
   /// same holds for an item dequeued and started.
-  private func activeDownloadEntries(sessionTasks: [URLSessionTask]) -> [[String: Any]] {
+  private func activeDownloadEntries(
+    sessionTasks: [URLSessionTask], enumeratedBeforeIds: Set<Int>
+  ) -> [[String: Any]] {
     let (tasksSnapshot, queueSnapshot, pausedSnapshot) = stateQueue.sync {
       (downloadTasks, downloadQueue, pausedDownloads)
     }
@@ -507,9 +532,12 @@ public class BackgroundDownloaderModule: Module {
     }
     // The other direction of the same race: a task created (a resume, a dequeue) after the
     // session listed its tasks is in neither that list nor a paused record the resume consumed.
-    // The snapshot, taken after the listing, is the later truth for those.
+    // The snapshot, taken after the listing, is the later truth for those -- but only for ids
+    // that did not exist before the listing: a restored record the session omits is not a
+    // running transfer (its completion callback can still arrive and resolve it).
     let sessionTaskIds = Set(sessionTasks.map(\.taskIdentifier))
-    for (taskId, info) in tasksSnapshot where !sessionTaskIds.contains(taskId) {
+    for (taskId, info) in tasksSnapshot
+    where !sessionTaskIds.contains(taskId) && !enumeratedBeforeIds.contains(taskId) {
       var entry: [String: Any] = [
         "taskId": taskId,
         "url": info.url,
@@ -963,10 +991,6 @@ public class BackgroundDownloaderModule: Module {
       return false
     }
 
-    downloadTasks.removeValue(forKey: taskId)
-    resumedFromResumeDataTaskIds.remove(taskId)
-    lastProgressTime.removeValue(forKey: taskId)
-    persistTasksLocked()
     let resumeData = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
     let resumeDataFileName = resumeData.flatMap { taskStore.saveResumeData($0, itemId: itemId) }
     pausedDownloads[itemId] = PausedDownloadInfo(
@@ -976,7 +1000,14 @@ public class BackgroundDownloaderModule: Module {
       resumeDataFileName: resumeDataFileName,
       taskId: taskId
     )
+    // The pause is committed before the task is forgotten: a termination between the two writes
+    // then restores both records (the session task is cancelled, so the pause is the live one)
+    // instead of neither.
     taskStore.savePaused(pausedDownloads)
+    downloadTasks.removeValue(forKey: taskId)
+    resumedFromResumeDataTaskIds.remove(taskId)
+    lastProgressTime.removeValue(forKey: taskId)
+    persistTasksLocked()
 
     backgroundDownloaderLog.notice("Task \(taskId) lost its connection; paused")
     cancelLiveActivity(taskId: taskId)
@@ -1009,16 +1040,13 @@ public class BackgroundDownloaderModule: Module {
       processNextInQueueSafelyLocked()
       return "failed"
     }
-    guard let info = downloadTasks.removeValue(forKey: taskId),
+    guard let info = downloadTasks[taskId],
       let itemId = info.metadata?.itemId
     else {
       // Finished (or failed) before the cancel landed: there is no cancellation to wait for.
       pausingTaskIds.remove(taskId)
       return "failed"
     }
-    persistTasksLocked()
-    resumedFromResumeDataTaskIds.remove(taskId)
-    lastProgressTime.removeValue(forKey: taskId)
 
     let resumeDataFileName = resumeData.flatMap {
       taskStore.saveResumeData($0, itemId: itemId)
@@ -1030,7 +1058,12 @@ public class BackgroundDownloaderModule: Module {
       resumeDataFileName: resumeDataFileName,
       taskId: taskId
     )
+    // Committed above, before the task is forgotten (see pauseAfterConnectionLossLocked).
     taskStore.savePaused(pausedDownloads)
+    downloadTasks.removeValue(forKey: taskId)
+    resumedFromResumeDataTaskIds.remove(taskId)
+    lastProgressTime.removeValue(forKey: taskId)
+    persistTasksLocked()
 
     backgroundDownloaderLog.notice(
       "Paused task \(taskId) \(resumeDataFileName == nil ? "without" : "with", privacy: .public) resume data"

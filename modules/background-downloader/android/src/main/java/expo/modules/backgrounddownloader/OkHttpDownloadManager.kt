@@ -290,6 +290,14 @@ class OkHttpDownloadManager {
           return
         }
 
+        // A pause or cancel landing between the gate at the top and here: opening the writer
+        // would truncate the .part a pause promised to keep. The resumability decision above
+        // has already been taken from this response, so stopForCancel's keep/discard uses it.
+        if (call.isCanceled()) {
+          stopForCancel()
+          return
+        }
+
         try {
           val totalBytes = when {
             appending && rangeTotal > 0 -> rangeTotal
@@ -372,6 +380,12 @@ class OkHttpDownloadManager {
             stopForCancel()
             return
           }
+
+          // Completion commits here: deregistering the call makes a late pause find nothing to
+          // pause (it answers "failed" and the completion below stands), instead of pausing
+          // after the last bytes while this callback still renames the finished file -- the
+          // module would then delete that finished file as a cancelled task's leftover.
+          activeDownloads.remove(taskId, call)
 
           // A body that ended short of its length is not the file.
           if (totalBytes > 0 && bytesWritten != totalBytes) {

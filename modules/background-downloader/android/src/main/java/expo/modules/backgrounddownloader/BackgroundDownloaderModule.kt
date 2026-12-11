@@ -242,6 +242,12 @@ class BackgroundDownloaderModule : Module() {
           pauseCancels[itemId] = (pauseCancels[itemId] ?: 0) + 1
           val paused = pausedDownloads.remove(itemId)
           val active = downloadTasks.entries.firstOrNull { it.value.itemId == itemId }
+          // Removed from the task map NOW, before the writer wait: an interruption landing in
+          // between must find no task to pause, or it would resurrect a paused entry for a
+          // download JS has already cancelled -- holding the queue with no card to reach it by.
+          if (active != null) {
+            downloadTasks.remove(active.key)
+          }
           active?.key to (paused?.destinationPath ?: destinationPath ?: active?.value?.destinationPath)
         }
         if (activeTaskId != null) {
@@ -254,9 +260,6 @@ class BackgroundDownloaderModule : Module() {
           Log.w(TAG, "Paused writer still closing while its partial is discarded: itemId=$itemId")
         }
         synchronized(stateLock) {
-          if (activeTaskId != null) {
-            downloadTasks.remove(activeTaskId)
-          }
           // JS passes the path too: after a process death this map has forgotten the pause.
           path?.let { downloadManager.discardPartial(it) }
           processNextInQueueLocked()
@@ -366,17 +369,11 @@ class BackgroundDownloaderModule : Module() {
 
     Log.d(TAG, "Starting download: taskId=$taskId, url=${redactCredentials(urlString)}")
 
-    // Send started event
-    val payload = mutableMapOf<String, Any>(
-      "taskId" to taskId,
-      "url" to urlString
-    )
-    itemId?.let { payload["itemId"] = it }
-    sendEvent("onDownloadStarted", payload)
-
     // Start the download with OkHttp. A synchronous throw here (an invalid URL or header) must
     // not leave the registered task behind: nothing would ever remove it, and the queue would
-    // wait on a transfer that does not exist.
+    // wait on a transfer that does not exist. The started event goes out only after the call is
+    // enqueued: announcing a task that never started left JS marking the download downloading
+    // (and, on a failed resume, having lost its paused record to resume from).
     try {
       downloadManager.startDownload(
       taskId = taskId,
@@ -397,6 +394,12 @@ class BackgroundDownloaderModule : Module() {
         handleInterrupted(taskId, reason, kept)
       }
       )
+      val payload = mutableMapOf<String, Any>(
+        "taskId" to taskId,
+        "url" to urlString
+      )
+      itemId?.let { payload["itemId"] = it }
+      sendEvent("onDownloadStarted", payload)
     } catch (e: Exception) {
       downloadTasks.remove(taskId)
       syncServiceLocked()
