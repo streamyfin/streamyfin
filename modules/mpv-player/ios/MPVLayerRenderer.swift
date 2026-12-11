@@ -183,6 +183,9 @@ final class MPVLayerRenderer {
     /// position after the swap at once, under the new item, and a stale one
     /// near the end of the old file marks the new item played.
     private var isLoadPending: Bool { activeLoadGeneration != latestLoadGeneration }
+    /// Queue-confined: whether the current load has played yet. Until it has,
+    /// the load reads as loading and its time-pos is not reported.
+    private var playbackStart = MpvPlaybackStart()
 
     // Progress update throttling - CRITICAL for performance!
     // DO NOT REMOVE THIS THROTTLE - it is essential for battery life and CPU efficiency.
@@ -733,6 +736,7 @@ final class MPVLayerRenderer {
             self.resetSubtitleDownloads()
             self.pendingExternalSubtitles = externalSubtitles ?? []
             self.latestLoadGeneration = loadGeneration
+            self.playbackStart.loadRequested()
             self.activeVideoURL = url
             self.activeVideoHeaders = headers
             self.activeLoadUsedCachedCaFile = false
@@ -783,12 +787,15 @@ final class MPVLayerRenderer {
 
             self.setProperty(
                 name: "start", value: mpvStartOption(startPosition: startPosition, isLive: isLive))
-            // Until the first time-pos arrives the file is where it was told
-            // to start. The duration event emits this cache as the position,
+            // Until its playback starts the file is where it was told to
+            // start. The duration event emits this cache as the position,
             // and left at 0 (or at the previous file's position) it told the
             // delegate a resumed file was at 0:00, which was then reported to
             // the server and cleared the item's resume point.
             self.cachedPosition = max(0, startPosition ?? 0)
+            // Nothing of the new file is read yet. The replaced file's cache
+            // drew a buffered stretch on the scrubber over the open.
+            self.cachedCacheSeconds = 0
             // Set initial audio track if specified
             if let audioId = self.initialAudioId, audioId > 0 {
                 self.setAudioTrack(audioId)
@@ -1036,6 +1043,29 @@ final class MPVLayerRenderer {
         }
     }
 
+    /// The load's playback started: its clock starts where mpv's did, reported
+    /// now rather than at the next throttled time-pos, so the loading ends on
+    /// it. Without a readable time-pos the position it was told to start at
+    /// stands.
+    private func reportPlaybackStart(generation: UInt) {
+        guard let handle = mpv else { return }
+        var position = cachedPosition
+        var value = Double(0)
+        if getProperty(handle: handle, name: "time-pos", format: MPV_FORMAT_DOUBLE, value: &value) >= 0,
+           value.isFinite, value >= 0 {
+            position = value
+            cachedPosition = value
+        }
+        lastProgressUpdateTime = CFAbsoluteTimeGetCurrent()
+        let duration = cachedDuration
+        let cacheSeconds = cachedCacheSeconds
+        Logger.shared.log("Playback started at \(String(format: "%.1f", position)) s", type: "Info")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.delegate?.renderer(self, didUpdatePosition: position, duration: duration, cacheSeconds: cacheSeconds, loadGeneration: generation)
+        }
+    }
+
     private func handleEvent(_ event: mpv_event) {
         switch event.event_id {
         case MPV_EVENT_COMMAND_REPLY:
@@ -1122,14 +1152,10 @@ final class MPVLayerRenderer {
                     self.delegate?.renderer(self, didBecomeReadyToSeek: true)
                 }
             }
-            // Notify loading ended
-            if isLoading {
-                isLoading = false
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.delegate?.renderer(self, didChangeLoading: false)
-                }
-            }
+            // The loading goes on: the file is open, but its first frame can
+            // wait seconds more for the server. Ended here, it ran the clock
+            // over an empty screen and Auto quality took the rest of the open
+            // for a stall. It ends at the load's first playback restart.
 
             // Detect HDR mode for tvOS display switching
             detectHDRMode()
@@ -1149,6 +1175,9 @@ final class MPVLayerRenderer {
             // Video playback has started/restarted (including after seek)
             isSeeking = false
             let generation = activeLoadGeneration
+            if playbackStart.playbackRestarted(loadPending: isLoadPending) {
+                reportPlaybackStart(generation: generation)
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.delegate?.rendererPlaybackDidRestart(
@@ -1156,7 +1185,9 @@ final class MPVLayerRenderer {
                     loadGeneration: generation
                 )
             }
-            if isLoading {
+            // A seek ending in the file being replaced leaves the new load
+            // opening.
+            if playbackStart.hasStarted, isLoading {
                 isLoading = false
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
@@ -1271,6 +1302,10 @@ final class MPVLayerRenderer {
                 skippedReplacedFileUpdates += 1
                 break
             }
+            // Until the load plays, time-pos is 0 (before the start seek) or
+            // that seek's target, not where playback is. The cache keeps the
+            // start load() seeded, or a seek asked for meanwhile.
+            guard playbackStart.hasStarted else { break }
             var value = Double(0)
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_DOUBLE, value: &value)
             if status >= 0 {
@@ -1288,6 +1323,7 @@ final class MPVLayerRenderer {
                 }
             }
         case "demuxer-cache-duration":
+            guard !isLoadPending else { break }
             var value = Double(0)
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_DOUBLE, value: &value)
             if status >= 0 {
@@ -1304,8 +1340,9 @@ final class MPVLayerRenderer {
                     // cachedPosition can contain an optimistic seek target.
                     // Capture mpv's physical clock before the immediate pause
                     // report, keeping both callbacks immutable and ordered.
+                    // None before the load plays: it has no clock yet.
                     var physicalPosition = Double(0)
-                    let positionStatus = newPaused && !isLoadPending
+                    let positionStatus = newPaused && playbackStart.hasStarted
                         ? getProperty(handle: handle, name: "time-pos", format: MPV_FORMAT_DOUBLE, value: &physicalPosition)
                         : -1
                     let pausedPosition: Double? = positionStatus >= 0
@@ -1324,6 +1361,11 @@ final class MPVLayerRenderer {
                 }
             }
         case "paused-for-cache":
+            // A stall of a load that plays. Before that the load is opening and
+            // reads as loading already: mpv does not pause for its cache before
+            // the first restart, and a "no" then, or one from the file being
+            // replaced, would end that loading early.
+            guard playbackStart.hasStarted else { break }
             var flag: Int32 = 0
             let status = getProperty(handle: handle, name: name, format: MPV_FORMAT_FLAG, value: &flag)
             if status >= 0 {
