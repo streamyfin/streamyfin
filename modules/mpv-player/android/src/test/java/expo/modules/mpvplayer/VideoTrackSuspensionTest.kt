@@ -71,6 +71,44 @@ class VideoTrackSuspensionTest {
         assertFalse(tracks.isSuspended)
     }
 
+    // Review of #2441: the reset was only queued on the worker, while mpv
+    // picks the next file's tracks as soon as the caller's loadfile returns.
+    // A vid=no still set then started the file without video, and rejected
+    // one with no audio track (mpv did with the reset 5 ms late). The worker
+    // is held here, as a busy or not yet scheduled thread would be.
+    @Test fun theResetIsInPlaceWhenTheNextFileLoads() {
+        val (tracks, mpv) = suspendedPlayer()
+        val gate = CountDownLatch(1)
+        worker.execute { gate.await(5, TimeUnit.SECONDS) }
+
+        tracks.endForNextFile(mpv)
+        val vidAtLoadfile = mpv.get("vid")
+        gate.countDown()
+        drain()
+
+        assertEquals("auto", vidAtLoadfile)
+        assertEquals(listOf("vid" to "no", "vid" to "auto"), mpv.writes)
+        assertFalse(tracks.isSuspended)
+    }
+
+    // The caller's reset can be overtaken by a switch already under way on
+    // the worker; the worker, which runs in order, writes it again after it.
+    @Test fun aSuspensionUnderWayWhenTheFileChangesIsResetAfterIt() {
+        val mpv = FakeMpv("aid" to "1", "vid" to "1")
+        val tracks = VideoTrackSuspension(worker)
+        mpv.holdOn = "vid" to "no"
+
+        tracks.suspend(mpv)
+        assertTrue(mpv.held.await(5, TimeUnit.SECONDS))
+        tracks.endForNextFile(mpv)
+        mpv.release.countDown()
+        drain()
+
+        assertEquals("auto", mpv.values["vid"])
+        assertEquals("vid" to "auto", mpv.writes.last())
+        assertFalse(tracks.isSuspended)
+    }
+
     @Test fun restoreQueuedBeforeAFileChangeIsDropped() {
         val (tracks, mpv) = suspendedPlayer()
         val gate = CountDownLatch(1)

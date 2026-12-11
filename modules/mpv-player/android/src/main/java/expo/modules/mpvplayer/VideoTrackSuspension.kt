@@ -16,7 +16,9 @@ internal interface TrackProperties {
  * Every switch waits for the player core, which can be busy for seconds, so
  * they all run on [worker], one at a time and in the order they were asked
  * for. [endForNextFile] drops the switches still queued for the file being
- * replaced and puts the track selection back to automatic.
+ * replaced and puts the track selection back to automatic, on the caller's
+ * thread: that one is about to load the next file and waits for the core
+ * anyway.
  */
 internal class VideoTrackSuspension(
     private val worker: Executor,
@@ -28,10 +30,11 @@ internal class VideoTrackSuspension(
     private val epoch = AtomicInteger(0)
     // The track switched off, to restore. Written on the worker only.
     private val suspended = AtomicReference<String?>(null)
-    // A switch wrote vid since the last file change. Worker only. Kept apart
-    // from the suspension: a restore that passed its check before a file
-    // change still writes the old file's track and clears the suspension.
-    private var trackWritten = false
+    // A switch wrote vid since the last file change. Written on the worker,
+    // read by endForNextFile. Kept apart from the suspension: a restore that
+    // passed its check before a file change still writes the old file's track
+    // and clears the suspension.
+    @Volatile private var trackWritten = false
     // Bumped before and after every write of vid, so odd while one is under
     // way: lets isOutputBroken tell a look that a switch landed in.
     private val writes = AtomicInteger(0)
@@ -110,26 +113,46 @@ internal class VideoTrackSuspension(
 
     /**
      * Before a file replaces the current one, or [props] null when the player
-     * stops. The worker runs in order, so this runs after a switch already
-     * under way; whatever it wrote outlives the loadfile (vid=no would start
-     * the next file without video, a restored ID would pick that track in
-     * it), so the selection goes back to automatic.
+     * stops. Whatever a switch wrote outlives the loadfile (vid=no would start
+     * the next file without video, a restored ID would pick that track in it),
+     * so the selection goes back to automatic.
+     *
+     * The reset is written here, on the caller's thread, before its loadfile:
+     * mpv picks the next file's tracks as soon as loadfile returns, a few
+     * milliseconds later for a local file, so a reset queued on the worker
+     * could come too late, and a vid=no still set then rejects a file with
+     * no audio track. A switch already under way on the worker can still
+     * land after this write; the worker runs in order, and writes the reset
+     * again when one did.
      */
     fun endForNextFile(props: TrackProperties?) {
         epoch.incrementAndGet()
+        val writesBefore = writes.get()
+        // What the count reads once the worker gets here if no switch wrote
+        // vid since: the reset's own two bumps, or a retry when it failed.
+        val settled = when {
+            props == null || !trackWritten -> writesBefore
+            writeReset(props) -> writesBefore + 2
+            else -> RETRY_RESET
+        }
         worker.execute {
             suspended.set(null)
-            if (!trackWritten) return@execute
             trackWritten = false
-            try {
-                if (props != null) writeTrack { props.set("vid", "auto") }
-            } catch (e: Exception) {
-                warn("could not reset the video track: ${e.message}")
-            }
+            if (props != null && writes.get() != settled) writeReset(props)
         }
+    }
+
+    private fun writeReset(props: TrackProperties): Boolean = try {
+        writeTrack { props.set("vid", "auto") }
+        true
+    } catch (e: Exception) {
+        warn("could not reset the video track: ${e.message}")
+        false
     }
 
     private companion object {
         const val HEALTH_CHECK_LOOKS = 3
+        // Never a count of writes, so the worker always writes the reset.
+        const val RETRY_RESET = -1
     }
 }
