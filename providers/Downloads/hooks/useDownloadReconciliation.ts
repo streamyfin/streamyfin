@@ -204,7 +204,7 @@ export function useDownloadReconciliation({
             logAndCaptureError(
               "Downloaded file is far smaller than expected",
               new Error(
-                `Truncated download: ${file.size ?? 0} of ~${expectedBytes} bytes`,
+                `Truncated download: ${file.size ?? 0} of ~${expectedBytes?.bytes} bytes`,
               ),
               { itemType: record.item?.Type },
             );

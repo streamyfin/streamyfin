@@ -2,10 +2,19 @@ export const DOWNLOAD_TICKS_PER_SECOND = 10_000_000;
 export const DOWNLOAD_BITS_PER_BYTE = 8;
 // Leave 10% room for the container and metadata in transcoded estimates.
 export const DOWNLOAD_SIZE_OVERHEAD = 1.1;
-// A finished download below this fraction of its expected size ended early
-// (a length-less stream cut after its header), rather than being a complete
-// file whose estimate was off: estimates vary, but never by half.
+// A finished download below this fraction of an exact expected size (a
+// direct download's real Size) ended early (a length-less stream cut after
+// its header), rather than being a complete file.
 export const DOWNLOAD_MIN_COMPLETION_FRACTION = 0.5;
+// A bitrate-and-runtime estimate is not an expected size but a cap: Jellyfin
+// pairs -maxrate at the chosen bitrate with a CRF quality target (23/28) for
+// libx264/libx265, so a complete low-complexity transcode can legitimately
+// land far below the estimate — under half of it, without anything being
+// wrong. Only an orders-of-magnitude shortfall (a header-only file, or a
+// stream cut seconds in) is evidence of an early end for these, so estimates
+// are judged at this much lower fraction. The price is that a transcode
+// ending after this fraction of its run finalizes as before.
+export const DOWNLOAD_MIN_ESTIMATE_COMPLETION_FRACTION = 0.1;
 
 // Names of what a download writes next to its video. The writer and the cleanup both go
 // through the builders in providers/Downloads/utils.ts, so a rename cannot leave the cleanup

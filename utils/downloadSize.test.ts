@@ -83,7 +83,7 @@ describe("expectedDownloadSize", () => {
         2_000_000,
         HOUR,
       ),
-    ).toBe(123_456_789);
+    ).toEqual({ bytes: 123_456_789, exact: true });
   });
 
   test("a download transcoded below the source bitrate expects the estimate, not the source size", () => {
@@ -97,7 +97,7 @@ describe("expectedDownloadSize", () => {
         2_000_000,
         HOUR,
       ),
-    ).toBe(sizeAt(2_000_000));
+    ).toEqual({ bytes: sizeAt(2_000_000), exact: false });
   });
 
   test("estimates a transcoded download from bitrate and runtime", () => {
@@ -105,12 +105,14 @@ describe("expectedDownloadSize", () => {
       Bitrate: 15_000_000,
       TranscodingUrl: "/Videos/item/stream.mp4",
     };
-    expect(expectedDownloadSize(transcoded, undefined, HOUR)).toBe(
-      sizeAt(15_000_000),
-    );
-    expect(expectedDownloadSize(transcoded, 4_000_000, HOUR)).toBe(
-      sizeAt(4_000_000),
-    );
+    expect(expectedDownloadSize(transcoded, undefined, HOUR)).toEqual({
+      bytes: sizeAt(15_000_000),
+      exact: false,
+    });
+    expect(expectedDownloadSize(transcoded, 4_000_000, HOUR)).toEqual({
+      bytes: sizeAt(4_000_000),
+      exact: false,
+    });
   });
 
   test("gives up without a size, bitrate or duration to judge by", () => {
@@ -144,7 +146,7 @@ describe("expectedDownloadSize", () => {
       2_000_000,
       undefined,
     );
-    expect(expected).toBe(100_000_000);
+    expect(expected).toEqual({ bytes: 100_000_000, exact: true });
     expect(isTruncatedDownload(20_000_000, expected)).toBe(true);
   });
 
@@ -159,23 +161,53 @@ describe("expectedDownloadSize", () => {
         2_000_000,
         HOUR,
       ),
-    ).toBe(sizeAt(2_000_000));
+    ).toEqual({ bytes: sizeAt(2_000_000), exact: false });
+  });
+
+  // The estimate for a CRF encode (Jellyfin's libx264/libx265 pair a
+  // -maxrate cap with -crf, and set no average bitrate) is a cap, not the
+  // size a complete transcode lands at: simple content completes far below
+  // it, so a complete file at a quarter of the estimate must stand, while a
+  // header-only early end (orders of magnitude below) is still truncated.
+  test("a complete transcode far below its estimate is not truncated, a header-only one is", () => {
+    const expected = expectedDownloadSize(
+      {
+        Size: 10_000_000_000,
+        Bitrate: 15_000_000,
+        TranscodingUrl: "/Videos/item/stream.mp4",
+      },
+      2_000_000,
+      HOUR,
+    );
+    expect(expected).toEqual({ bytes: sizeAt(2_000_000), exact: false });
+    expect(isTruncatedDownload(sizeAt(2_000_000) / 4, expected)).toBe(false);
+    expect(isTruncatedDownload(2048, expected)).toBe(true);
+    expect(isTruncatedDownload(sizeAt(2_000_000) / 20, expected)).toBe(true);
   });
 });
 
 describe("isTruncatedDownload", () => {
-  test("a header-only file against a full-length expectation is truncated", () => {
-    expect(isTruncatedDownload(2048, 1_000_000_000)).toBe(true);
-    expect(isTruncatedDownload(499_000_000, 1_000_000_000)).toBe(true);
+  const exact = { bytes: 1_000_000_000, exact: true };
+  const estimate = { bytes: 1_000_000_000, exact: false };
+
+  test("a header-only file against an exact expectation is truncated", () => {
+    expect(isTruncatedDownload(2048, exact)).toBe(true);
+    expect(isTruncatedDownload(499_000_000, exact)).toBe(true);
   });
 
-  test("a file at or above half the expected size stands", () => {
-    expect(isTruncatedDownload(500_000_000, 1_000_000_000)).toBe(false);
-    expect(isTruncatedDownload(1_100_000_000, 1_000_000_000)).toBe(false);
+  test("a file at or above half an exact expectation stands", () => {
+    expect(isTruncatedDownload(500_000_000, exact)).toBe(false);
+    expect(isTruncatedDownload(1_100_000_000, exact)).toBe(false);
+  });
+
+  test("an estimate is judged far more leniently than an exact size", () => {
+    expect(isTruncatedDownload(200_000_000, estimate)).toBe(false);
+    expect(isTruncatedDownload(50_000_000, estimate)).toBe(true);
+    expect(isTruncatedDownload(2048, estimate)).toBe(true);
   });
 
   test("without an expectation there is nothing to judge by", () => {
     expect(isTruncatedDownload(0, undefined)).toBe(false);
-    expect(isTruncatedDownload(2048, 0)).toBe(false);
+    expect(isTruncatedDownload(2048, { bytes: 0, exact: true })).toBe(false);
   });
 });

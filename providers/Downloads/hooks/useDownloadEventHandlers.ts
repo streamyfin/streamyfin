@@ -247,7 +247,7 @@ export function useDownloadEventHandlers({
             logAndCaptureError(
               "Downloaded file is far smaller than expected",
               new Error(
-                `Truncated download: ${videoFileSize} of ~${expectedBytes} bytes`,
+                `Truncated download: ${videoFileSize} of ~${expectedBytes?.bytes} bytes`,
               ),
               { itemType: record.item?.Type },
             );
