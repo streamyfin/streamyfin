@@ -50,8 +50,12 @@ export interface BackgroundDownloader {
     metadata?: DownloadActivityMetadata,
     headers?: Record<string, string>,
   ): Promise<number>;
-  /** Drops a paused download and what it saved, and lets the queue move on. */
-  cancelPausedDownload(itemId: string, destinationPath?: string): void;
+  /**
+   * Drops a paused download and what it saved, and lets the queue move on. Async on Android,
+   * where it also stops and waits out a transfer a racing resume just started; callers that
+   * cancel from JS do not need to await it.
+   */
+  cancelPausedDownload(itemId: string, destinationPath?: string): Promise<void>;
   /**
    * Tells native of a pause it no longer knows (Android forgets them with the process), so it
    * holds the queue again. No-op when native already has it.
@@ -166,8 +170,14 @@ const BackgroundDownloader: BackgroundDownloader = {
     );
   },
 
-  cancelPausedDownload(itemId: string, destinationPath?: string): void {
-    BackgroundDownloaderModule.cancelPausedDownload(itemId, destinationPath);
+  async cancelPausedDownload(
+    itemId: string,
+    destinationPath?: string,
+  ): Promise<void> {
+    await BackgroundDownloaderModule.cancelPausedDownload(
+      itemId,
+      destinationPath,
+    );
   },
 
   restorePausedDownload(

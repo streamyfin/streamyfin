@@ -3,7 +3,11 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import { toast } from "sonner-native";
-import { DOWNLOAD_FAILURE_TOAST_DURATION_MS } from "@/constants/Downloads";
+import {
+  DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+  DOWNLOAD_PART_FILE_SUFFIX,
+  DOWNLOAD_PART_VALIDATOR_SUFFIX,
+} from "@/constants/Downloads";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
@@ -78,6 +82,28 @@ function completedFileSize(record: PendingDownload): number {
 }
 
 /**
+ * Bytes of a continuable partial download, or 0. Android stages transfers in
+ * `<video>.part` beside its `.part.validator` (the response the bytes belong to); both
+ * surviving a process death is exactly what a user pause keeps, and what a resume splices
+ * onto. Without the validator the bytes belong to no known file, so they are not continued.
+ * iOS keeps partials in URLSession's own store, never in Documents, so this is 0 there --
+ * its equivalent pause arrives through the native task list instead.
+ */
+function resumablePartialSize(record: PendingDownload): number {
+  if (!isPlainFileName(record.videoFileName)) return 0;
+  const part = new File(
+    Paths.document,
+    `${record.videoFileName}${DOWNLOAD_PART_FILE_SUFFIX}`,
+  );
+  const validator = new File(
+    Paths.document,
+    `${record.videoFileName}${DOWNLOAD_PART_VALIDATOR_SUFFIX}`,
+  );
+  if (!part.exists || !validator.exists) return 0;
+  return part.size ?? 0;
+}
+
+/**
  * Hands a record back to the native queue, with the headers it has to be sent
  * with. Returns whether the record survived — a failed re-enqueue drops it.
  */
@@ -126,6 +152,8 @@ async function reEnqueue(
  *   that persistence, so a download that needs them is re-queued with them
  * - never started (`queued`) and native lost it (Android process death) → re-enqueue as a backstop
  * - video file exists → the download finished while JS was dead; finalize it into the database
+ * - downloading, no task, no finished file, but a continuable `.part` survived (Android process
+ *   death) → resurrect as paused, with the partial's progress; resuming continues it
  * - started but no task and no file → genuinely lost (e.g. force-quit cancels background
  *   transfers); drop the record
  */
@@ -159,9 +187,10 @@ export function useDownloadReconciliation({
 
       // Before the loop re-enqueues anything: native holds its queue behind a pause, but only one it
       // knows of.
-      for (const record of pending) {
+      for (const snapshot of pending) {
+        const record = getPendingDownload(snapshot.itemId);
         if (
-          record.status === "paused" &&
+          record?.status === "paused" &&
           !nativeByItemId.has(record.itemId) &&
           completedFileSize(record) === 0
         ) {
@@ -181,7 +210,12 @@ export function useDownloadReconciliation({
 
       const restored: JobStatus[] = [];
 
-      for (const record of pending) {
+      for (const snapshot of pending) {
+        // Re-read the record: events land while this loop awaits below (a connection pause, a
+        // completion, a cancel), and branching on the snapshot taken at launch would write
+        // that stale state back over them.
+        const record = getPendingDownload(snapshot.itemId);
+        if (!record) continue;
         const nativeTask = nativeByItemId.get(record.itemId);
 
         if (nativeTask?.state === "queued") {
@@ -209,11 +243,16 @@ export function useDownloadReconciliation({
         }
 
         // A pause whose answer never reached JS (the app died while native paused) is still a
-        // pause: native reports it, the record does not know it yet.
+        // pause: native reports it, the record does not know it yet. A record JS itself paused
+        // after the native snapshot was taken (its connection dropped during this loop) outranks
+        // that snapshot's now-stale "running": writing downloading back would resurrect a card
+        // for a transfer native has stopped, holding the queue.
         if (record.status === "paused" || nativeTask?.state === "paused") {
           const finishedWhileDead =
             !nativeTask && completedFileSize(record) > 0;
-          if (nativeTask?.state !== "running" && !finishedWhileDead) {
+          const nativeRunning =
+            nativeTask?.state === "running" && record.status !== "paused";
+          if (!nativeRunning && !finishedWhileDead) {
             console.log(`[RECONCILE] Still paused: ${record.item.Name}`);
             updatePendingDownload(record.itemId, {
               status: "paused",
@@ -302,6 +341,62 @@ export function useDownloadReconciliation({
           continue;
         }
 
+        // The process died mid-transfer (Android): native is gone, but its continuable .part
+        // and validator are on disk -- exactly what a user pause keeps. The download becomes
+        // a pause at the partial's progress instead of being dropped for a fresh download
+        // from zero. (A transcode's .part has no validator beside it, so it still drops.)
+        const partialSize =
+          record.status === "downloading" ? resumablePartialSize(record) : 0;
+        if (partialSize > 0) {
+          console.log(
+            `[RECONCILE] Process died mid-download, pausing at the partial: ${record.item.Name}`,
+          );
+          const expectedBytes = expectedDownloadSize(
+            record.mediaSource,
+            record.maxBitrate?.value,
+            record.item.RunTimeTicks,
+          );
+          const estimatedTotalSizeBytes =
+            expectedBytes ?? record.estimatedTotalSizeBytes;
+          const progress =
+            estimatedTotalSizeBytes && estimatedTotalSizeBytes > 0
+              ? Math.min(
+                  99,
+                  Math.floor((partialSize / estimatedTotalSizeBytes) * 100),
+                )
+              : (record.progress ?? 0);
+          updatePendingDownload(record.itemId, {
+            status: "paused",
+            taskId: undefined,
+            progress,
+            bytesDownloaded: partialSize,
+            estimatedTotalSizeBytes,
+          });
+          try {
+            BackgroundDownloader.restorePausedDownload(
+              record.itemId,
+              record.inputUrl,
+              uriToFilePath(pendingDownloadFileUri(record)),
+            );
+          } catch (error) {
+            logAndCaptureError("Restoring a paused download failed", error, {
+              itemType: record.item?.Type,
+            });
+          }
+          restored.push(
+            jobFromRecord(
+              {
+                ...record,
+                progress,
+                bytesDownloaded: partialSize,
+                estimatedTotalSizeBytes,
+              },
+              "paused",
+            ),
+          );
+          continue;
+        }
+
         console.log(`[RECONCILE] Lost download dropped: ${record.item.Name}`);
         removePendingDownload(record.itemId);
         deletePendingDownloadFiles(record);
@@ -313,11 +408,17 @@ export function useDownloadReconciliation({
           return [
             ...prev,
             // A completion event may have finalized (and removed) a record while the native query
-            // above was in flight — only restore processes whose record still exists.
-            ...restored.filter(
-              (process) =>
-                !known.has(process.id) && getPendingDownload(process.id),
-            ),
+            // above was in flight -- only restore processes whose record still exists, and whose
+            // restored status is still the record's (an event during the loop may have paused,
+            // completed, or restarted it since its snapshot was taken).
+            ...restored.filter((process) => {
+              const current = getPendingDownload(process.id);
+              return (
+                !known.has(process.id) &&
+                !!current &&
+                current.status === process.status
+              );
+            }),
           ];
         });
       }

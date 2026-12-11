@@ -110,7 +110,7 @@ export interface BackgroundDownloaderModuleType {
     metadata?: DownloadActivityMetadata,
     headers?: Record<string, string>,
   ): Promise<number>;
-  cancelPausedDownload(itemId: string, destinationPath?: string): void;
+  cancelPausedDownload(itemId: string, destinationPath?: string): Promise<void>;
   restorePausedDownload(
     itemId: string,
     url: string,

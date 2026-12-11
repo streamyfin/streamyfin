@@ -37,7 +37,11 @@ import {
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
-import { latestProgress, rememberProgress } from "../progressCache";
+import {
+  forgetProgress,
+  latestProgress,
+  rememberProgress,
+} from "../progressCache";
 import type { JobStatus } from "../types";
 import { filePathToUri, getDownloadToastId } from "../utils";
 import {
@@ -94,7 +98,13 @@ export function useDownloadEventHandlers({
           status: "downloading",
           taskId: event.taskId,
         });
-        updateProcess(itemId, { status: "downloading", startTime: new Date() });
+        updateProcess(itemId, {
+          status: "downloading",
+          startTime: new Date(),
+          // A resumed transfer's first stall window runs from now, not from whenever the
+          // previous task last progressed (which the stall check prefers over startTime).
+          lastProgressUpdateTime: new Date(),
+        });
       },
     );
 
@@ -139,6 +149,7 @@ export function useDownloadEventHandlers({
           ...(event.kept ? {} : { progress: 0, bytesDownloaded: 0 }),
         });
         clearSpeedData(itemId);
+        forgetProgress(itemId);
         toast.info(
           t(
             event.kept
@@ -317,6 +328,7 @@ export function useDownloadEventHandlers({
             deletePendingDownloadFiles(record);
             updateProcess(itemId, { status: "error" });
             clearSpeedData(itemId);
+            forgetProgress(itemId);
             const notificationContent = getNotificationContent(
               record.item,
               t,
@@ -370,6 +382,7 @@ export function useDownloadEventHandlers({
 
           // Clean up speed data when download completes
           clearSpeedData(itemId);
+          forgetProgress(itemId);
 
           // Remove process after short delay
           setTimeout(() => {
@@ -386,6 +399,7 @@ export function useDownloadEventHandlers({
           removePendingDownload(itemId);
           updateProcess(itemId, { status: "error" });
           clearSpeedData(itemId);
+          forgetProgress(itemId);
           removeProcess(itemId);
         }
       },
@@ -423,6 +437,7 @@ export function useDownloadEventHandlers({
 
         // Clean up speed data
         clearSpeedData(itemId);
+        forgetProgress(itemId);
 
         const notificationContent = getNotificationContent(
           record.item,

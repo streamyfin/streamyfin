@@ -875,6 +875,44 @@ it("stays quiet when a resume fails because the download was cancelled meanwhile
   expect(toast.error).not.toHaveBeenCalled();
 });
 
+// Cancelled and started again while native was resuming the first attempt: its rejection is
+// about a download that no longer exists, and must not toast (or log) against the new one.
+it("stays quiet when a resume fails after the download was restarted meanwhile", async () => {
+  mockDownloader.pauseDownload.mockResolvedValue("kept");
+  const { operations } = await renderOperations();
+  await act(() =>
+    operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+  );
+  await act(() => operations.pauseDownload("item-1"));
+  const first = getPendingDownload("item-1");
+  let refuse!: (error: Error) => void;
+  mockDownloader.resumeDownload.mockReturnValue(
+    new Promise<number>((_, reject) => {
+      refuse = reject;
+    }),
+  );
+
+  const resuming = operations.resumeDownload("item-1");
+  await act(() => operations.cancelDownload("item-1"));
+  savePendingDownload({
+    ...(first as NonNullable<typeof first>),
+    enqueuedAt: "2026-11-18T12:00:00.000Z",
+    status: "paused",
+    taskId: undefined,
+  });
+  (toast.error as jest.Mock).mockClear();
+  await act(async () => {
+    refuse(new Error("cancelled while resuming"));
+    await resuming;
+  });
+
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(getPendingDownload("item-1")).toMatchObject({
+    enqueuedAt: "2026-11-18T12:00:00.000Z",
+    status: "paused",
+  });
+});
+
 // Resumed while still offline: native starts the transfer, loses the connection at once and
 // pauses it again before it has answered the resume. The resume must not then mark it running.
 it("stays paused when the resumed transfer loses its connection before native answers", async () => {

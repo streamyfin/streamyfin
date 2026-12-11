@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
@@ -34,6 +34,40 @@ const formatBytes = (bytes: number): string => {
 interface DownloadCardProps extends TouchableOpacityProps {
   process: JobStatus;
 }
+
+/**
+ * The pause/resume button, memoized on its stable props. Cards re-render on every progress
+ * tick (500ms while downloading) and consume a context whose value changes with them; the
+ * button's own inputs do not, so this subtree -- icon, labels, handlers -- bails out of
+ * those renders instead of rebuilding per tick per card.
+ */
+const PauseResumeButton = memo(function PauseResumeButton({
+  processId,
+  isPaused,
+  onPause,
+  onResume,
+}: {
+  processId: string;
+  isPaused: boolean;
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <TouchableOpacity
+      onPress={() => (isPaused ? onResume(processId) : onPause(processId))}
+      accessibilityRole='button'
+      accessibilityLabel={t(
+        isPaused
+          ? "home.downloads.resume_download"
+          : "home.downloads.pause_download",
+      )}
+      className='p-2 bg-neutral-800 rounded-full'
+    >
+      <Ionicons name={isPaused ? "play" : "pause"} size={20} color='white' />
+    </TouchableOpacity>
+  );
+});
 
 export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
   const { t } = useTranslation();
@@ -153,24 +187,12 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
       {/* Action buttons in bottom right corner */}
       <View className='absolute bottom-2 right-2 flex flex-row items-center gap-x-2 z-10'>
         {(process.status === "downloading" || isPaused) && (
-          <TouchableOpacity
-            onPress={() =>
-              isPaused ? resumeDownload(process.id) : pauseDownload(process.id)
-            }
-            accessibilityRole='button'
-            accessibilityLabel={t(
-              isPaused
-                ? "home.downloads.resume_download"
-                : "home.downloads.pause_download",
-            )}
-            className='p-2 bg-neutral-800 rounded-full'
-          >
-            <Ionicons
-              name={isPaused ? "play" : "pause"}
-              size={20}
-              color='white'
-            />
-          </TouchableOpacity>
+          <PauseResumeButton
+            processId={process.id}
+            isPaused={isPaused}
+            onPause={pauseDownload}
+            onResume={resumeDownload}
+          />
         )}
         <TouchableOpacity
           onPress={() => handleDelete(process.id)}

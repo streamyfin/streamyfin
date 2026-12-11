@@ -3,7 +3,7 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { File, Paths } from "expo-file-system";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import type { Bitrate } from "@/components/BitrateSelector";
@@ -35,7 +35,7 @@ import {
   savePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
-import { latestProgress } from "../progressCache";
+import { forgetProgress, latestProgress } from "../progressCache";
 import type { JobStatus } from "../types";
 import { generateFilename, getDownloadToastId, uriToFilePath } from "../utils";
 import { clearSpeedData } from "./useDownloadSpeedCalculator";
@@ -98,6 +98,11 @@ export function useDownloadOperations({
   const { t } = useTranslation();
   const { saveSeriesPrimaryImage } = useDownloadHelper();
   const { saveImage } = useImageStorage();
+  // pauseDownload reads the fallback progress from the processes of the render it runs in, a
+  // JS-only value: a ref keeps its identity stable across progress ticks (processes changes on
+  // every one), which the memoized card button below depends on.
+  const processesRef = useRef(processes);
+  processesRef.current = processes;
 
   const startBackgroundDownload = useCallback(
     async (
@@ -377,6 +382,7 @@ export function useDownloadOperations({
       removePendingDownload(id);
       removeProcess(id);
       clearSpeedData(id);
+      forgetProgress(id);
 
       // The record knows which files the enqueue step wrote. A start cancelled before it saved
       // one is cleaned up here as well, not when it resumes: by then the same names may belong
@@ -445,7 +451,7 @@ export function useDownloadOperations({
 
       // Read now, not before the await: progress kept arriving while native paused.
       const latest = latestProgress(id, record.taskId);
-      const process = processes.find((p) => p.id === id);
+      const process = processesRef.current.find((p) => p.id === id);
       const kept = result === "kept";
       const progress = kept ? (latest?.progress ?? process?.progress ?? 0) : 0;
       const bytesDownloaded = kept
@@ -466,6 +472,8 @@ export function useDownloadOperations({
         speed: undefined,
       });
       clearSpeedData(id);
+      // The task this progress came from is stopped; its cache entry must not outlive it.
+      forgetProgress(id);
       toast.info(
         t(
           kept
@@ -474,7 +482,7 @@ export function useDownloadOperations({
         ),
       );
     },
-    [processes, patchProcess, t],
+    [patchProcess, t],
   );
 
   const resumeDownload = useCallback(
@@ -506,11 +514,25 @@ export function useDownloadOperations({
         if (current.taskId !== undefined && current.taskId !== taskId) return;
 
         updatePendingDownload(id, { status: "downloading", taskId });
-        patchProcess(id, { status: "downloading" });
+        // A fresh stall window from the resume: the pre-pause lastProgressUpdateTime would
+        // otherwise read as stalled (and hide speed/ETA) until the first new progress event.
+        patchProcess(id, {
+          status: "downloading",
+          lastProgressUpdateTime: new Date(),
+        });
+        forgetProgress(id);
         toast.info(t("home.downloads.toasts.download_resumed"));
       } catch (error) {
-        // Cancelled while native was resuming it: the cancel has told the user.
-        if (!getPendingDownload(id)) return;
+        // Cancelled and started again while native was resuming it: the record is no longer
+        // this resume's, and its card must not get this resume's error toast or log entry.
+        const current = getPendingDownload(id);
+        if (
+          !current ||
+          current.enqueuedAt !== record.enqueuedAt ||
+          current.status !== "paused"
+        ) {
+          return;
+        }
         logAndCaptureError("Resuming download failed", error, {
           itemType: record.item?.Type,
         });

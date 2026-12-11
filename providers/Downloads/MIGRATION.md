@@ -71,8 +71,8 @@ const {
 These methods exist but do nothing in the new version:
 
 - `startDownload()` - Use `startBackgroundDownload()` instead
-- `pauseDownload()` - Not supported yet
-- `resumeDownload()` - Not supported yet
+- `pauseDownload()` / `resumeDownload()` - Supported since the pause/resume work: they stop a
+  transfer keeping its bytes where the server allows (direct files resume; transcodes restart)
 - `deleteFileByType()` - Not needed (only video files)
 - `cleanCacheDirectory()` - Not needed
 - `updateDownloadedItem()` - Not needed

@@ -164,3 +164,62 @@ it("tells the user a download that ended early while the app was dead failed", a
   expect(database.getAllDownloadedItems()).toEqual([]);
   expect(fakeFiles.remaining()).toEqual([]);
 });
+
+// Android killed mid-transfer: no native task, no finished file, but the .part and validator
+// its pause would have kept are on disk. Dropping the record here threw away a download that
+// provably continues; it becomes a pause at the partial's progress instead.
+it("pauses a download whose process died over a continuable partial", async () => {
+  const { useDownloadReconciliation, pending, fakeFiles, DOCUMENTS } = load();
+  pending.savePendingDownload({
+    ...record("killed-item", "downloading"),
+    mediaSource: { Size: 10_000 },
+  });
+  fakeFiles.add(
+    `${DOCUMENTS}/killed-item.mp4.part`,
+    `${DOCUMENTS}/killed-item.mp4.part.validator`,
+  );
+  fakeFiles.setSize(`${DOCUMENTS}/killed-item.mp4.part`, 4000);
+  const setProcesses = jest.fn();
+
+  await renderHook(() => useDownloadReconciliation({ setProcesses }));
+  await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+
+  expect(pending.getPendingDownload("killed-item")).toMatchObject({
+    status: "paused",
+    progress: 40,
+    bytesDownloaded: 4000,
+  });
+  expect(mockDownloader.restorePausedDownload).toHaveBeenCalledWith(
+    "killed-item",
+    record("killed-item", "downloading").inputUrl,
+    expect.stringMatching(/killed-item\.mp4$/),
+  );
+  const [update] = setProcesses.mock.calls[0];
+  expect(
+    update([]).map((job: { id: string; status: string }) => [
+      job.id,
+      job.status,
+    ]),
+  ).toEqual([["killed-item", "paused"]]);
+});
+
+// A transcode's .part has no validator beside it (the server offered no ranges), so its bytes
+// belong to no continuable file: the lost-download drop is still what happens to it.
+it("still drops a lost download whose partial has no validator", async () => {
+  const { useDownloadReconciliation, pending, fakeFiles, DOCUMENTS } = load();
+  pending.savePendingDownload({
+    ...record("transcoded-item", "downloading"),
+    mediaSource: { TranscodingUrl: "/videos/transcoded-item/stream.mp4" },
+  });
+  fakeFiles.add(`${DOCUMENTS}/transcoded-item.mp4.part`);
+  fakeFiles.setSize(`${DOCUMENTS}/transcoded-item.mp4.part`, 4000);
+  const setProcesses = jest.fn();
+
+  renderHook(() => useDownloadReconciliation({ setProcesses }));
+
+  await waitFor(() =>
+    expect(pending.getPendingDownload("transcoded-item")).toBeUndefined(),
+  );
+  expect(setProcesses).not.toHaveBeenCalled();
+  expect(fakeFiles.remaining()).toEqual([]);
+});

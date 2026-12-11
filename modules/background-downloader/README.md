@@ -137,9 +137,11 @@ enqueued with, so it also works when native no longer knows of the pause.
 - **Android:** a `Range` request onto the `.part` file, with `If-Range` set to the first
   response's `ETag` or `Last-Modified`. A `200` answer starts the file over; a `416` restarts it.
 
-#### `cancelPausedDownload(itemId: string, destinationPath?: string): void`
+#### `cancelPausedDownload(itemId: string, destinationPath?: string): Promise<void>`
 
-Drops a paused download and the bytes it saved, and lets the queue move on.
+Drops a paused download and the bytes it saved, and lets the queue move on. On Android it also
+stops (and waits out) a transfer a racing resume just started for the same item before discarding
+the partial.
 
 #### `restorePausedDownload(itemId: string, url: string, destinationPath?: string): void`
 
