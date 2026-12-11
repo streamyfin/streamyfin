@@ -132,10 +132,14 @@ final class MPVLayerRenderer {
         set { stateQueue.sync(flags: .barrier) { _isMuted = newValue } }
     }
     
-    // KVO observation for display layer status
+    // Display layer recovery (see recoverDisplayLayer)
     private var statusObservation: NSKeyValueObservation?
-
-    // Display layer recovery (see performDecoderReset)
+    private var becomeActiveObserver: NSObjectProtocol?
+    /// Set by the engine: picture in picture shows the layer while the app is away.
+    var isPictureInPictureActive: () -> Bool = { false }
+    /// Main thread: flushes not yet written to the log, and when the last line was.
+    private var unloggedFlushes = 0
+    private var lastFlushLog: CFTimeInterval = 0
     private static let maxDecoderResets = 3
     private var _decoderResetCount = 0
     private var decoderResetCount: Int {
@@ -243,32 +247,66 @@ final class MPVLayerRenderer {
         self.queue = DispatchQueue(label: "mpv.avfoundation", qos: .userInitiated)
         queue.setSpecific(key: Self.queueKey, value: true)
         stateQueue.setSpecific(key: Self.stateQueueKey, value: true)
-        observeDisplayLayerStatus()
     }
-    
-   
-    /// Watches for display layer failures and auto-recovers.
-    ///
-    /// iOS aggressively kills VideoToolbox decoder sessions when the app is
-    /// backgrounded, the screen is locked, or system resources are low.
-    /// This causes the video to go black - especially problematic for PiP.
-    ///
-    /// This KVO observer detects when the display layer status becomes `.failed`
-    /// and automatically reinitializes the hardware decoder to restore video.
-    private func observeDisplayLayerStatus() {
-        statusObservation = displayLayer.observe(\.status, options: [.new]) { [weak self] layer, _ in
-            guard let self else { return }
-            
-            if layer.status == .failed {
-                print("🔧 Display layer failed - auto-resetting decoder")
-                self.queue.async {
-                    self.performDecoderReset()
-                }
+
+    /// The layer's failures, and the moment a layer waiting for the screen can
+    /// be flushed. Armed by every start(): stop() disarms it.
+    private func observeDisplayLayer() {
+        statusObservation = displayLayer.observe(\.status, options: [.new]) { [weak self] _, _ in
+            // KVO fires on the thread that failed the layer; the app's state is read on main.
+            DispatchQueue.main.async { self?.recoverDisplayLayer() }
+        }
+        becomeActiveObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.recoverDisplayLayer() }
+    }
+
+    /// Main thread. Flushes a layer iOS interrupted, as Apple documents and VLC
+    /// and WebKit do; see DisplayLayerRecovery. Resetting mpv's decoder instead
+    /// cleared such a layer only when the switch changed the frame format (the
+    /// VO's reconfiguration flushes it), so the picture froze, the sound went
+    /// on, and only a seek brought it back.
+    private func recoverDisplayLayer() {
+        guard isRunning, !isStopping else { return }
+        let visible = UIApplication.shared.applicationState == .active || isPictureInPictureActive()
+        let action = DisplayLayerRecovery.action(
+            failed: displayLayer.status == .failed,
+            requiresFlush: displayLayer.requiresFlushToResumeDecoding,
+            visible: visible)
+        let error = (displayLayer.error as NSError?).map { "\($0.domain)/\($0.code)" } ?? "no error"
+        switch action {
+        case .none:
+            return
+        case .flush:
+            // While iOS still withholds the resources the next frame fails the
+            // layer again and it asks again: one line per 5 seconds of those.
+            unloggedFlushes += 1
+            let now = CACurrentMediaTime()
+            if now - lastFlushLog >= 5 {
+                Logger.shared.log(
+                    "Display layer interrupted (\(error)): flushed (\(unloggedFlushes) flush(es) since the last line)",
+                    type: "Warn")
+                lastFlushLog = now
+                unloggedFlushes = 0
             }
+            if #available(iOS 18.0, tvOS 17.0, *) {
+                displayLayer.sampleBufferRenderer.flush()
+            } else {
+                displayLayer.flush()
+            }
+        case .flushWhenVisible:
+            Logger.shared.log(
+                "Display layer interrupted (\(error)) with nothing on screen: flushed once the app is active",
+                type: "Info")
+        case .decodeInSoftware:
+            Logger.shared.log(
+                "Display layer failed (\(error)) without asking for a flush: resetting the decoder",
+                type: "Warn")
+            queue.async { [weak self] in self?.performDecoderReset() }
         }
     }
-    
-    /// Actually performs the decoder reset (called by observer or manually)
+
+    /// For a failure no flush clears (see recoverDisplayLayer).
     ///
     /// Bounded on purpose. The reset re-enables hardware decoding, so if the
     /// layer failed *because* the codec has no hardware decoder on this device
@@ -291,7 +329,7 @@ final class MPVLayerRenderer {
         }
         decoderResetCount = attempt
 
-        print("🔧 Resetting decoder (\(attempt)/\(Self.maxDecoderResets)): status=\(displayLayer.status.rawValue), requiresFlush=\(displayLayer.requiresFlushToResumeDecoding)")
+        Logger.shared.log("Resetting decoder (\(attempt)/\(Self.maxDecoderResets))", type: "Warn")
         commandSync(handle, ["set", "hwdec", "no"])
 
         // On the final attempt, stay on software decoding rather than handing
@@ -344,6 +382,7 @@ final class MPVLayerRenderer {
         // handler.
         checkError(mpv_request_log_messages(handle, "info"))
 
+        observeDisplayLayer()
         logAudioRoute("player start")
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil
@@ -620,6 +659,10 @@ final class MPVLayerRenderer {
         // Stop observing display layer status
         statusObservation?.invalidate()
         statusObservation = nil
+        if let becomeActiveObserver {
+            NotificationCenter.default.removeObserver(becomeActiveObserver)
+            self.becomeActiveObserver = nil
+        }
 
         if let routeChangeObserver {
             NotificationCenter.default.removeObserver(routeChangeObserver)

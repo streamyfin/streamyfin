@@ -75,6 +75,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 		renderer = MPVLayerRenderer(displayLayer: displayLayer)
 		renderer?.delegate = self
+		renderer?.isPictureInPictureActive = { [weak self] in self?.isPictureInPictureActive() ?? false }
 
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleAudioSessionInterruption),
