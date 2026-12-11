@@ -68,15 +68,30 @@ export function estimateDownloadActivitySize(
  * bitrate legitimately weighs far less than the source, while a direct
  * download weighs its Size, so a complete file clears the smaller figure
  * either way and a header-only one clears neither.
+ *
+ * The exception is a transcoded download with no estimate — no runtime (or
+ * no bitrate) to build one from. Its output size is set by the encode
+ * bitrate, so the source's Size is not a bound on it at all: a complete
+ * transcode can legitimately weigh a small fraction of the source. With
+ * nothing sound to judge by, there is no expectation and the download
+ * stands; direct downloads keep the Size check, which is exact for them.
  */
 export function expectedDownloadSize(
-  mediaSource: Pick<MediaSourceInfo, "Size" | "Bitrate">,
+  mediaSource: Pick<MediaSourceInfo, "Size" | "Bitrate" | "TranscodingUrl">,
   maxBitrate: number | undefined,
   runTimeTicks?: number | null,
 ): number | undefined {
+  const transcodeEstimate = estimateTranscodeSize(
+    maxBitrate,
+    mediaSource.Bitrate,
+    runTimeTicks,
+  );
+  if (mediaSource.TranscodingUrl && transcodeEstimate === undefined) {
+    return undefined;
+  }
   const candidates = [
     mediaSource.Size && mediaSource.Size > 0 ? mediaSource.Size : undefined,
-    estimateTranscodeSize(maxBitrate, mediaSource.Bitrate, runTimeTicks),
+    transcodeEstimate,
   ].filter((b): b is number => b !== undefined);
   if (candidates.length === 0) return undefined;
   return Math.min(...candidates);

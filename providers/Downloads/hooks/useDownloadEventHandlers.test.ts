@@ -355,4 +355,34 @@ describe("a completed download far smaller than expected", () => {
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(fakeFiles.remaining()).toEqual([]);
   });
+
+  // The item carries no RunTimeTicks, so there is no transcode estimate to
+  // judge by: the source's 100 MB Size says nothing about a download encoded
+  // at a lower bitrate. A complete 20 MB transcode is far below that Size and
+  // must be finalized, not deleted as truncated.
+  it("finalizes a complete transcode without runtime, even far below the source size", async () => {
+    savePendingDownload({
+      ...record,
+      item: { ...item, RunTimeTicks: undefined },
+      mediaSource: {
+        Size: 100_000_000,
+        Bitrate: 15_000_000,
+        TranscodingUrl: "/videos/item-1/stream.mp4",
+      },
+      maxBitrate: { key: "2 Mb/s", value: 2_000_000 },
+    });
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 20_000_000);
+    // The handler takes the card down on a timer, which would outlive the test.
+    jest.useFakeTimers();
+
+    await complete(completed);
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getDownloadedItemById("item-1")).toBeDefined();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
 });

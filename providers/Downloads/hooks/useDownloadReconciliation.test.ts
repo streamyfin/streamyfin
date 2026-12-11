@@ -59,15 +59,38 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+const TRANSCODED_VIDEO = `${DOCUMENTS}/show_s01e02.mp4`;
+
+// No RunTimeTicks, as an item that reached the download path with only an ID
+// can carry, so no transcode estimate exists to judge the file by.
+const transcodedRecord: PendingDownload = {
+  ...record,
+  itemId: "item-2",
+  videoFileName: "show_s01e02.mp4",
+  item: { ...item, Id: "item-2", IndexNumber: 2 },
+  mediaSource: {
+    Size: 100_000_000,
+    Bitrate: 15_000_000,
+    TranscodingUrl: "/videos/item-2/stream.mp4",
+  },
+  maxBitrate: { key: "2 Mb/s", value: 2_000_000 },
+};
+
 // Reconciliation runs once per JS runtime (see `hasReconciled` in the hook), so
-// this spec can only settle one relaunch: the truncated one, which is the
-// regression. Notification permission is undetermined in the double, so the
-// failure has to reach the user as the toast fallback, as it does live.
-describe("a download that ended early while the app was dead", () => {
-  it("tells the user it failed instead of dropping it silently", async () => {
+// this spec can only settle one relaunch. Both outcomes therefore ride on that
+// single run: the truncated direct download, which is the regression the toast
+// assertion pins, and the complete transcode without runtime below it.
+// Notification permission is undetermined in the double, so the failure has to
+// reach the user as the toast fallback, as it does live.
+describe("downloads that finished while the app was dead", () => {
+  it("tells the user a truncated download failed instead of dropping it silently, and finalizes a complete transcode without runtime", async () => {
     savePendingDownload(record);
+    savePendingDownload(transcodedRecord);
     fakeFiles.add(VIDEO);
     fakeFiles.setSize(VIDEO, 2048);
+    fakeFiles.add(TRANSCODED_VIDEO);
+    // A complete transcode at the chosen bitrate, far below the source Size.
+    fakeFiles.setSize(TRANSCODED_VIDEO, 20_000_000);
 
     renderHook(() => useDownloadReconciliation({ setProcesses: jest.fn() }));
 
@@ -81,8 +104,18 @@ describe("a download that ended early while the app was dead", () => {
         },
       ),
     );
+    await waitFor(() =>
+      expect(getDownloadedItemById("item-2")).toMatchObject({
+        videoFileSize: 20_000_000,
+      }),
+    );
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(getDownloadedItemById("item-1")).toBeUndefined();
-    expect(fakeFiles.remaining()).toEqual([]);
+    expect(getPendingDownload("item-2")).toBeUndefined();
+    expect(jest.mocked(toast.error)).not.toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ id: getDownloadToastId("item-2") }),
+    );
+    expect(fakeFiles.remaining()).toEqual([TRANSCODED_VIDEO]);
   });
 });

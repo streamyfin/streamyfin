@@ -89,7 +89,11 @@ describe("expectedDownloadSize", () => {
   test("a download transcoded below the source bitrate expects the estimate, not the source size", () => {
     expect(
       expectedDownloadSize(
-        { Size: 10_000_000_000, Bitrate: 15_000_000 },
+        {
+          Size: 10_000_000_000,
+          Bitrate: 15_000_000,
+          TranscodingUrl: "/Videos/item/stream.mp4",
+        },
         2_000_000,
         HOUR,
       ),
@@ -97,10 +101,14 @@ describe("expectedDownloadSize", () => {
   });
 
   test("estimates a transcoded download from bitrate and runtime", () => {
-    expect(expectedDownloadSize({ Bitrate: 15_000_000 }, undefined, HOUR)).toBe(
+    const transcoded = {
+      Bitrate: 15_000_000,
+      TranscodingUrl: "/Videos/item/stream.mp4",
+    };
+    expect(expectedDownloadSize(transcoded, undefined, HOUR)).toBe(
       sizeAt(15_000_000),
     );
-    expect(expectedDownloadSize({ Bitrate: 15_000_000 }, 4_000_000, HOUR)).toBe(
+    expect(expectedDownloadSize(transcoded, 4_000_000, HOUR)).toBe(
       sizeAt(4_000_000),
     );
   });
@@ -110,6 +118,48 @@ describe("expectedDownloadSize", () => {
     expect(
       expectedDownloadSize({ Bitrate: 4_000_000 }, undefined, undefined),
     ).toBeUndefined();
+  });
+
+  // An item can reach the download path with an ID but no RunTimeTicks, so a
+  // transcode can have no estimate at all. Its output size is governed by the
+  // encode bitrate, never by the source's Size: a complete 20 MB transcode of
+  // a 100 MB source must stand, not be deleted as truncated.
+  test("a transcoded download without runtime is not judged against the source size", () => {
+    const expected = expectedDownloadSize(
+      {
+        Size: 100_000_000,
+        Bitrate: 15_000_000,
+        TranscodingUrl: "/Videos/item/stream.mp4",
+      },
+      2_000_000,
+      undefined,
+    );
+    expect(expected).toBeUndefined();
+    expect(isTruncatedDownload(20_000_000, expected)).toBe(false);
+  });
+
+  test("a direct download without runtime still expects the source size", () => {
+    const expected = expectedDownloadSize(
+      { Size: 100_000_000, Bitrate: 15_000_000 },
+      2_000_000,
+      undefined,
+    );
+    expect(expected).toBe(100_000_000);
+    expect(isTruncatedDownload(20_000_000, expected)).toBe(true);
+  });
+
+  test("a transcoded download with runtime still expects the transcode estimate", () => {
+    expect(
+      expectedDownloadSize(
+        {
+          Size: 10_000_000_000,
+          Bitrate: 15_000_000,
+          TranscodingUrl: "/Videos/item/stream.mp4",
+        },
+        2_000_000,
+        HOUR,
+      ),
+    ).toBe(sizeAt(2_000_000));
   });
 });
 
