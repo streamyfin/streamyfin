@@ -40,8 +40,10 @@ export interface BackgroundDownloader {
   pauseDownload(taskId: number): Promise<PauseDownloadResult>;
   /**
    * Continues a paused download, or starts it again when its bytes could not be kept. Takes what
-   * the download was enqueued with, so it also works when native has forgotten the pause (an
-   * Android process death). Resolves with the new task id.
+   * the download was enqueued with. On Android the pause must still be known to native: after a
+   * process death call `restorePausedDownload` first (the app's reconciliation does), because a
+   * resume with no known pause is rejected there rather than resurrecting a cancelled download.
+   * On iOS pauses are persisted and survive an app kill. Resolves with the new task id.
    */
   resumeDownload(
     itemId: string,

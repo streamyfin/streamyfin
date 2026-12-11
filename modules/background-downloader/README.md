@@ -133,7 +133,10 @@ cancelled. Pausing is how a user stops all transfers, for instance when leaving 
 #### `resumeDownload(itemId, url, destinationPath?, metadata?, headers?): Promise<number>`
 
 Continues a paused download and resolves with its new task id. Takes what the download was
-enqueued with, so it also works when native no longer knows of the pause.
+enqueued with. On Android the pause must be known to native: after a process death call
+`restorePausedDownload` first (the app's reconciliation does this), because a resume with no
+known pause is rejected there rather than resurrecting a cancelled download. On iOS pauses are
+persisted, so no restore is needed.
 
 - **iOS:** the URLSession resume data, kept in Application Support and surviving an app kill.
 - **Android:** a `Range` request onto the `.part` file, with `If-Range` set to the first

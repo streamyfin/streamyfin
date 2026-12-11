@@ -11,7 +11,7 @@ import {
 import { normalizeCustomHeaders } from "./normalize";
 import { customHeadersVersionAtom } from "./secureValues";
 import type { IntegrationKey } from "./types";
-import { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
+import { baseUrlSpecificity, isUrlForBaseUrl } from "./urlMatching";
 
 /**
  * Resolving headers parses the saved-server list and reads SecureStore (a
@@ -116,10 +116,7 @@ function getSavedServerHeadersForUrl(
     // download that was enqueued against the /jellyfin one.
     const address = cachedServerAddresses
       .filter((candidate) => isUrlForBaseUrl(url, candidate))
-      .sort(
-        (a, b) =>
-          normalizeHttpBaseUrl(b).length - normalizeHttpBaseUrl(a).length,
-      )[0];
+      .sort((a, b) => baseUrlSpecificity(b) - baseUrlSpecificity(a))[0];
     if (!address) return undefined;
 
     const headers = getJellyfinHeaders(address);
@@ -163,9 +160,7 @@ export function getHeadersForUrl(
     .filter((candidate) => candidate !== null)
     .filter((candidate) => isUrlForBaseUrl(url, candidate.baseUrl))
     .sort(
-      (a, b) =>
-        normalizeHttpBaseUrl(b.baseUrl).length -
-        normalizeHttpBaseUrl(a.baseUrl).length,
+      (a, b) => baseUrlSpecificity(b.baseUrl) - baseUrlSpecificity(a.baseUrl),
     )[0];
 
   if (match) {
