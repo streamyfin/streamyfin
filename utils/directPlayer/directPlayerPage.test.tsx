@@ -118,6 +118,8 @@ const mockStreamHold: {
   held: boolean;
   release?: () => void;
   liveStreamId?: string;
+  requiredHttpHeaders?: Record<string, string>;
+  remote?: boolean;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
@@ -280,9 +282,11 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
         MediaStreams: mockMediaStreams,
         TranscodingUrl: mockTranscodingUrl,
         LiveStreamId: mockStreamHold.liveStreamId,
+        ...(mockStreamHold.remote ? { IsRemote: true, Protocol: "Http" } : {}),
       },
       sessionId: `session-${item.Id}`,
       url: `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
 }));
@@ -469,6 +473,8 @@ describe("direct player stop report", () => {
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
     mockStreamHold.liveStreamId = undefined;
+    mockStreamHold.requiredHttpHeaders = undefined;
+    mockStreamHold.remote = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockRouter.setParams.mockClear();
@@ -1328,6 +1334,24 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.audioOnlyWhenHidden).toBe(false);
   });
 
+  // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
+  // with it; sent to the server, it reads as a browser to a proxy in front.
+  test("keeps the headers the tuner requires off a stream the server serves", async () => {
+    mockStreamHold.requiredHttpHeaders = { "User-Agent": "Mozilla/5.0" };
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
+  });
+
+  test("keeps the headers a remote source requires off its transcode", async () => {
+    mockStreamHold.requiredHttpHeaders = { "User-Agent": "Mozilla/5.0" };
+    mockStreamHold.remote = true;
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
+  });
+
   test("reports 0 for an item that starts at the beginning", async () => {
     mockParams.playbackPosition = "0";
     try {
@@ -1815,6 +1839,8 @@ describe("a player left while its stream is negotiated", () => {
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockStreamHold.liveStreamId = undefined;
+    mockStreamHold.requiredHttpHeaders = undefined;
+    mockStreamHold.remote = undefined;
     jest.restoreAllMocks();
   });
 
