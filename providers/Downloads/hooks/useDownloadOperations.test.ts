@@ -670,6 +670,7 @@ describe("pauseDownload and resumeDownload", () => {
     const setProcesses = jest.fn();
     const process = {
       id: "item-1",
+      status: "downloading",
       progress: 42,
       bytesDownloaded: 420,
     } as JobStatus;
@@ -747,7 +748,7 @@ describe("pauseDownload and resumeDownload", () => {
     await act(() => operations.pauseDownload("item-1"));
 
     expect(getPendingDownload("item-1")?.status).toBe("downloading");
-    expect(card().status).toBeUndefined();
+    expect(card().status).toBe("downloading");
     expect(toast.error).toHaveBeenCalledWith(
       "home.downloads.toasts.could_not_pause_download",
     );

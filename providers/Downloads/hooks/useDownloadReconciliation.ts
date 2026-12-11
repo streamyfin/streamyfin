@@ -246,12 +246,21 @@ export function useDownloadReconciliation({
         // pause: native reports it, the record does not know it yet. A record JS itself paused
         // after the native snapshot was taken (its connection dropped during this loop) outranks
         // that snapshot's now-stale "running": writing downloading back would resurrect a card
-        // for a transfer native has stopped, holding the queue.
+        // for a transfer native has stopped, holding the queue. The two pauses are told apart by
+        // the interrupted task: a pause received during this loop names the very task the snapshot
+        // still calls running, while a persisted pause's marker is an earlier task's -- and a
+        // persisted paused record beside a running native task is a resume a previous process
+        // began and JS never recorded, adopted below as downloading.
         if (record.status === "paused" || nativeTask?.state === "paused") {
           const finishedWhileDead =
             !nativeTask && completedFileSize(record) > 0;
+          const pausedDuringLoop =
+            record.status === "paused" &&
+            record.interruptedTaskId !== undefined &&
+            nativeTask?.state === "running" &&
+            record.interruptedTaskId === nativeTask.taskId;
           const nativeRunning =
-            nativeTask?.state === "running" && record.status !== "paused";
+            nativeTask?.state === "running" && !pausedDuringLoop;
           if (!nativeRunning && !finishedWhileDead) {
             console.log(`[RECONCILE] Still paused: ${record.item.Name}`);
             updatePendingDownload(record.itemId, {

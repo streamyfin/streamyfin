@@ -9,7 +9,10 @@ import { toast } from "sonner-native";
 import type { Bitrate } from "@/components/BitrateSelector";
 import useImageStorage from "@/hooks/useImageStorage";
 import { BackgroundDownloader } from "@/modules";
-import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import {
+  getHeadersForUrl,
+  getJellyfinHeadersForUrl,
+} from "@/utils/customHeaders";
 import { getOrSetDeviceId } from "@/utils/device";
 import useDownloadHelper from "@/utils/download";
 import { estimateDownloadActivitySize } from "@/utils/downloadSize";
@@ -364,10 +367,19 @@ export function useDownloadOperations({
       const record = getPendingDownload(id);
 
       if (record?.status === "paused") {
-        BackgroundDownloader.cancelPausedDownload(
-          id,
-          destinationPathOf(record),
-        );
+        // Awaited so a native rejection is reported instead of surfacing as an unhandled
+        // rejection after the cancel already told the user it worked. Native removes the pause
+        // in its first step, before anything that can throw, so the cancel stands either way.
+        try {
+          await BackgroundDownloader.cancelPausedDownload(
+            id,
+            destinationPathOf(record),
+          );
+        } catch (error) {
+          logAndCaptureError("Cancelling a paused download failed", error, {
+            itemType: record.item?.Type,
+          });
+        }
       } else if (
         record?.status === "downloading" &&
         record.taskId !== undefined
@@ -491,17 +503,22 @@ export function useDownloadOperations({
       const record = getPendingDownload(id);
       if (record?.status !== "paused") return;
       togglesInFlight.add(id);
-      // A marker an earlier attempt left must not be read as this one's: Android numbers its
-      // tasks from 1 in every process, so an old task id can come back.
-      updatePendingDownload(id, { interruptedTaskId: undefined });
 
       try {
+        // A marker an earlier attempt left must not be read as this one's: Android numbers its
+        // tasks from 1 in every process, so an old task id can come back. Inside the try so a
+        // storage write failure still releases the toggle guard in the finally below.
+        updatePendingDownload(id, { interruptedTaskId: undefined });
         const taskId = await BackgroundDownloader.resumeDownload(
           id,
           record.inputUrl,
           destinationPathOf(record),
           record.activityMetadata,
-          getJellyfinHeadersForUrl(record.inputUrl, api?.basePath),
+          // Resolved against the saved servers, not the connected one: the stored URL is the
+          // one the download was enqueued with, which may be the remote gateway's while the
+          // app has since switched to the LAN address (and vice versa). The resolver keeps
+          // its origin checks, so headers only ever go to a configured server's own URL.
+          getHeadersForUrl(record.inputUrl, {}),
         );
         // Cancelled while native was starting it: the started handler has already cancelled
         // the new task, as it does for any task without a record.

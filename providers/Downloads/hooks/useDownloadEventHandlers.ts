@@ -168,6 +168,22 @@ export function useDownloadEventHandlers({
   // Track last logged progress per process to avoid spam
   const lastLoggedProgress = useRef<Map<string, number>>(new Map());
 
+  // The delayed card removals below fire seconds after the event that scheduled them, against
+  // whatever processes the latest render holds: a mirror ref lets them check the card still
+  // shows the attempt that scheduled them (an error card's removal must not take a restarted
+  // download's card with it, keyed only by the shared item id).
+  const processesRef = useRef(processes);
+  processesRef.current = processes;
+  // The terminal paths above remove the pending record before scheduling: a record present at
+  // fire time is a restarted attempt's, and a card present in any other status is too --
+  // either way the delayed removal is no longer this attempt's to make.
+  const removeIfStatus = (itemId: string, status: JobStatus["status"]) => {
+    if (getPendingDownload(itemId)) return;
+    const current = processesRef.current.find((p) => p.id === itemId);
+    if (current && current.status !== status) return;
+    removeProcess(itemId);
+  };
+
   // Handle download progress events
   useEffect(() => {
     const progressSub = BackgroundDownloader.addProgressListener(
@@ -352,7 +368,7 @@ export function useDownloadEventHandlers({
               });
             }
             setTimeout(() => {
-              removeProcess(itemId);
+              removeIfStatus(itemId, "error");
             }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
             return;
           }
@@ -386,7 +402,7 @@ export function useDownloadEventHandlers({
 
           // Remove process after short delay
           setTimeout(() => {
-            removeProcess(itemId);
+            removeIfStatus(itemId, "completed");
           }, 2000);
         } catch (error) {
           // A download that finished on disk gets discarded here — one of
@@ -472,7 +488,7 @@ export function useDownloadEventHandlers({
 
         // Remove process after short delay
         setTimeout(() => {
-          removeProcess(itemId);
+          removeIfStatus(itemId, "error");
         }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
       },
     );

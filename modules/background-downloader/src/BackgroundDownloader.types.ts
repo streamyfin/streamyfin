@@ -61,7 +61,8 @@ export interface ActiveDownload {
 /**
  * What a pause did: `kept` stopped the transfer with its bytes saved, `discarded` stopped it but
  * resuming starts again from the first byte (a transcode, or a server without range requests),
- * `failed` found nothing to pause, usually because the transfer had just ended.
+ * `failed` found nothing to pause -- no transfer with that id has a metadata itemId (pausing is
+ * keyed on it), or the transfer had just ended.
  */
 export type PauseDownloadResult = "kept" | "discarded" | "failed";
 

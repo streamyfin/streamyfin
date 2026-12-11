@@ -22,7 +22,6 @@ The following features from the old implementation have been temporarily removed
 - ✗ Series primary image caching
 - ✗ Intro/credit segment fetching
 - ✗ Download queue management with concurrent limits
-- ✗ Pause/Resume functionality
 - ✗ Speed calculation and ETA
 - ✗ Cache directory management
 
@@ -47,6 +46,8 @@ const {
   // Core functionality
   startBackgroundDownload,
   cancelDownload,
+  pauseDownload,
+  resumeDownload,
   
   // Database operations
   getDownloadedItems,
@@ -71,8 +72,6 @@ const {
 These methods exist but do nothing in the new version:
 
 - `startDownload()` - Use `startBackgroundDownload()` instead
-- `pauseDownload()` / `resumeDownload()` - Supported since the pause/resume work: they stop a
-  transfer keeping its bytes where the server allows (direct files resume; transcodes restart)
 - `deleteFileByType()` - Not needed (only video files)
 - `cleanCacheDirectory()` - Not needed
 - `updateDownloadedItem()` - Not needed
@@ -96,8 +95,7 @@ These methods exist but do nothing in the new version:
 
 Planned features to add back:
 
-1. **Pause/Resume**: Using NSURLSession's built-in pause/resume
-2. **Queue Management**: Better control over concurrent downloads
+1. **Queue Management**: Better control over concurrent downloads
 3. **Trickplay**: Re-add trickplay image downloading
 4. **Subtitles**: Download and link subtitle files
 5. **Progress Persistence**: Resume downloads after app restart

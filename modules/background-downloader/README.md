@@ -120,7 +120,9 @@ Cancels all active downloads, queued and paused ones included.
 
 #### `pauseDownload(taskId: number): Promise<'kept' | 'discarded' | 'failed'>`
 
-Stops a running download. `kept`: its bytes are saved and resuming continues from them.
+Stops a running download. Requires the download to have been started with `metadata.itemId` —
+pausing is keyed on it, and a download started without metadata answers `"failed"` while its
+transfer continues. `kept`: its bytes are saved and resuming continues from them.
 `discarded`: stopped, but resuming starts from the first byte, which is the case for transcodes
 (streamed as the server makes them) and servers without range requests. `failed`: there was no
 such transfer, usually because it had just finished.
