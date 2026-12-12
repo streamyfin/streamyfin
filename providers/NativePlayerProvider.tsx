@@ -67,6 +67,7 @@ import {
   type NativePlayerSubtitleSearchResult,
   nativePlayerAddExternalSubtitle,
   nativePlayerDisableSubtitles,
+  nativePlayerGetAudioTracks,
   nativePlayerGetSubtitleTracks,
   nativePlayerPause,
   nativePlayerPlay,
@@ -147,9 +148,13 @@ import {
   findSubtitleTrackIdentity,
   getExternalSubtitleUrl,
   isImageBasedSubtitle,
+  type PlayerAudioTrack,
   pickAutoSubtitleTrack,
+  playerAudioRowIndex,
   resolveAudioSwitch,
   type SubtitleSelectablePlayer,
+  serverAudioIndex,
+  withPlayerAudioTracks,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeErrorLog, writeToLog } from "@/utils/log";
 import { applyLoadEvent } from "@/utils/nativePlayer/applyLoadEvent";
@@ -214,6 +219,25 @@ import { useVideoSession } from "@/utils/videoSession";
 
 const NEXT_EPISODE_COUNTDOWN_SECONDS = NEXT_EPISODE_COUNTDOWN_MS / 1000;
 
+/** The server's source plus the audio tracks only mpv found: what the menus and the audio switch read. */
+const trackSource = (session: NativeSession) =>
+  withPlayerAudioTracks(session.stream.mediaSource, session.playerAudioTracks);
+
+/**
+ * Puts mpv on the selected audio track when the stream carries it. A switch
+ * mpv refuses leaves it on the track it plays.
+ */
+const putMpvOnAudio = async (
+  mediaSource: NativeSession["stream"]["mediaSource"],
+  index: number | undefined,
+) => {
+  if (index === undefined) return;
+  const target = resolveAudioSwitch(mediaSource, index);
+  if (!target.reload) {
+    await nativePlayerSetAudioTrack(target.mpvId).catch(() => {});
+  }
+};
+
 /**
  * One presented native-player session. Mirrors the ref discipline of
  * direct-player.tsx: everything the event handlers read must live here, not
@@ -229,6 +253,12 @@ interface NativeSession extends NativePlayerSessionSeed {
   syncPlaylistItemId?: string;
   currentAudioIndex: number | undefined;
   currentSubtitleIndex: number;
+  /**
+   * The audio tracks mpv found when the server listed fewer. `stream` keeps
+   * the server's own source, which is what a re-negotiation and the progress
+   * reports may name tracks from; the menus read {@link trackSource}.
+   */
+  playerAudioTracks: PlayerAudioTrack[];
   positionMs: number;
   isPlaying: boolean;
   hasPlaybackStarted: boolean;
@@ -372,7 +402,7 @@ const rememberSeriesSelection = (
   // A sidecar has no server-side stream to read a language off, so there is
   // nothing to remember for the next episode.
   if (isLocalSubtitleIndex(jellyfinIndex)) return;
-  const streams = session.stream.mediaSource.MediaStreams;
+  const streams = trackSource(session).MediaStreams;
   if (kind === "audio") {
     if (!settings?.rememberAudioSelections) return;
     const lang = streams?.find(
@@ -776,7 +806,10 @@ const NativePlayerProviderInner: React.FC<{
       ItemId: session.item.Id!,
       // Live selections so server-side session/resume state reflects
       // mid-playback track changes; 0 is valid, -1 means "off".
-      AudioStreamIndex: session.currentAudioIndex,
+      AudioStreamIndex: serverAudioIndex(
+        session.stream.mediaSource,
+        session.currentAudioIndex,
+      ),
       SubtitleStreamIndex: session.currentSubtitleIndex,
       MediaSourceId: session.mediaSourceId,
       PositionTicks: msToTicks(session.positionMs),
@@ -1171,7 +1204,7 @@ const NativePlayerProviderInner: React.FC<{
     (session: NativeSession) => {
       void updateNativePlayerTrackMenus(
         buildTrackMenus({
-          mediaSource: session.stream.mediaSource,
+          mediaSource: trackSource(session),
           audioIndex: session.currentAudioIndex,
           // While the local sidecar is active no server stream (nor "Off")
           // may show a checkmark — a sidecar index matches no server row.
@@ -1336,6 +1369,8 @@ const NativePlayerProviderInner: React.FC<{
         adaptive?: AdaptiveAuto;
         /** Asked by Auto, not by the user: not worth holding a SyncPlay group. */
         byAuto?: boolean;
+        /** The audio track was picked for this swap, not carried over. */
+        audioOverride?: boolean;
       },
     ): Promise<boolean> => {
       const currentSettings = settingsRef.current;
@@ -1438,6 +1473,7 @@ const NativePlayerProviderInner: React.FC<{
         syncPlaylistItemId: built.config.syncPlay?.currentPlaylistItemId,
         currentAudioIndex: built.seed.audioIndex,
         currentSubtitleIndex: built.seed.subtitleIndex,
+        playerAudioTracks: [],
         positionMs: built.seed.startTicks / 10_000,
         isPlaying: false,
         hasPlaybackStarted: false,
@@ -1522,6 +1558,32 @@ const NativePlayerProviderInner: React.FC<{
           session.localSubtitle = previous.localSubtitle;
         }
       }
+      // A track only mpv found has no server index, so the new stream was
+      // asked for without one (replaceStream); the selection stays and
+      // syncPlayerAudioTracks puts mpv back on it once it lists the tracks.
+      // The same holds for one picked while the swap negotiated or its stop
+      // report was pending, after the request had taken the earlier
+      // selection. A transcode carries only the server's default, which it
+      // falls back to.
+      // Once it has carried one, a later pick of a listed track replaces it:
+      // mpv is put on that one instead.
+      let carriedPlayerAudio = false;
+      const carryPlayerAudio = () => {
+        if (!options.replace || !previous) return;
+        if (previous.item.Id !== session.item.Id) return;
+        // A player-only index is a position in one file.
+        if (previous.stream.mediaSource.Id !== session.stream.mediaSource.Id) {
+          return;
+        }
+        if (session.stream.mediaSource.TranscodingUrl) return;
+        if (options.audioOverride) return;
+        const latest = previous.currentAudioIndex;
+        if (latest === undefined) return;
+        carriedPlayerAudio ||=
+          serverAudioIndex(previous.stream.mediaSource, latest) === undefined;
+        if (carriedPlayerAudio) session.currentAudioIndex = latest;
+      };
+      carryPlayerAudio();
 
       if (previous) {
         // Mute belongs to the device and the engine, not to the item: it does
@@ -1552,6 +1614,8 @@ const NativePlayerProviderInner: React.FC<{
           // old session playing and reportable.
           await reportPlaybackStopped(previous);
           releaseLiveStream(previous);
+          // The old session took picks during that round trip.
+          carryPlayerAudio();
           // A newer request started during that round trip: yield to it, as
           // the token check above does, so the newest request still wins.
           if (
@@ -1768,6 +1832,7 @@ const NativePlayerProviderInner: React.FC<{
         item: options?.item,
         replace: sessionRef.current !== null,
         isCurrent: options?.isCurrent,
+        audioOverride: req.audioIndex !== undefined,
       });
     },
     [beginSession],
@@ -1794,7 +1859,12 @@ const NativePlayerProviderInner: React.FC<{
     ): Promise<boolean> => {
       const req: PlayRequest = {
         itemId: session.item.Id!,
-        audioIndex: overrides.audioIndex ?? session.currentAudioIndex,
+        audioIndex:
+          overrides.audioIndex ??
+          serverAudioIndex(
+            session.stream.mediaSource,
+            session.currentAudioIndex,
+          ),
         subtitleIndex: overrides.subtitleIndex ?? session.currentSubtitleIndex,
         // The source the stream plays, not the one the request named: a channel's page names the channel's own,
         // which the server matches to none of its tuner's, and asked for none it picks another.
@@ -1817,6 +1887,7 @@ const NativePlayerProviderInner: React.FC<{
           adaptive: session.adaptive,
         }),
         byAuto: overrides.cap !== undefined,
+        audioOverride: overrides.audioIndex !== undefined,
       });
     },
     [beginSession],
@@ -1959,6 +2030,52 @@ const NativePlayerProviderInner: React.FC<{
     [pushTrackMenus],
   );
 
+  /**
+   * Add the audio tracks mpv found to a source that listed fewer (a server
+   * that names tracks from the file name), so the menu offers all of them,
+   * and put mpv back on the selected one: a stream re-negotiated for a
+   * subtitle or a bitrate is asked for without a track the server does not
+   * list (serverAudioIndex), so mpv starts it on the default track. A no-op
+   * once the tracks are known, so it is safe on every onTracksReady.
+   */
+  const syncPlayerAudioTracks = useCallback(
+    async (session: NativeSession) => {
+      if (session.offline) return;
+      const tracks = await nativePlayerGetAudioTracks().catch(() => []);
+      if (sessionRef.current !== session) return;
+      // Known since a merge or a carried pick: this tracksReady may follow
+      // FILE_LOADED, where mpv goes back to the stream's initial track. Not
+      // awaited: the mute automation after this need not wait on it.
+      if (tracks.length === session.playerAudioTracks.length) {
+        if (tracks.length > 0) {
+          void putMpvOnAudio(trackSource(session), session.currentAudioIndex);
+        }
+        return;
+      }
+      const mediaSource = withPlayerAudioTracks(
+        session.stream.mediaSource,
+        tracks,
+      );
+      // A track carried by its position may be listed by the server now.
+      const selected = session.currentAudioIndex;
+      const index =
+        selected === undefined
+          ? undefined
+          : playerAudioRowIndex(mediaSource, selected, tracks.length);
+      if (mediaSource === session.stream.mediaSource && index === selected) {
+        return;
+      }
+      session.playerAudioTracks = tracks;
+      session.currentAudioIndex = index;
+      // The menus and the mute automation after this go on whatever mpv did.
+      await putMpvOnAudio(mediaSource, index);
+      // Another play may have taken the player during that hop.
+      if (sessionRef.current !== session) return;
+      pushTrackMenus(session);
+    },
+    [pushTrackMenus],
+  );
+
   const handleAudioSelection = useCallback(
     async (
       session: NativeSession,
@@ -1968,11 +2085,16 @@ const NativePlayerProviderInner: React.FC<{
       // A track the stream does not carry (any other on a transcode, an
       // external audio file on a direct stream) needs a re-negotiated stream
       // (mirror of handleAudioIndexChange).
-      const target = resolveAudioSwitch(
-        session.stream.mediaSource,
-        jellyfinIndex,
-      );
+      const target = resolveAudioSwitch(trackSource(session), jellyfinIndex);
       if (target.reload) {
+        // A row of an earlier stream's menu (a track only mpv found, tapped
+        // before a transcode replaced it) is no track the server can encode.
+        if (
+          serverAudioIndex(session.stream.mediaSource, jellyfinIndex) ===
+          undefined
+        ) {
+          return;
+        }
         await replaceStream(session, {
           audioIndex: jellyfinIndex,
           positionTicks: msToTicks(positionSec * 1000),
@@ -1981,6 +2103,8 @@ const NativePlayerProviderInner: React.FC<{
       }
       session.currentAudioIndex = jellyfinIndex;
       await nativePlayerSetAudioTrack(target.mpvId);
+      // Another play may have taken the player during that hop.
+      if (sessionRef.current !== session) return;
       pushTrackMenus(session);
     },
     [replaceStream, pushTrackMenus],
@@ -2111,7 +2235,7 @@ const NativePlayerProviderInner: React.FC<{
       const settings = settingsRef.current;
       if (!settings?.subtitlesOnMute) return;
 
-      const streams = session.stream.mediaSource.MediaStreams ?? [];
+      const streams = trackSource(session).MediaStreams ?? [];
       const subtitleStreams = streams.filter((s) => s.Type === "Subtitle");
       // A client-side sidecar shows without a server index. Report it in the
       // sentinel block so the policy sees "a subtitle is already on" rather
@@ -2614,7 +2738,7 @@ const NativePlayerProviderInner: React.FC<{
         }
       }),
 
-      addNativePlayerListener("onTracksReady", () => {
+      addNativePlayerListener("onTracksReady", async () => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad) return;
         session.subtitleTracksReady = true;
@@ -2650,6 +2774,10 @@ const NativePlayerProviderInner: React.FC<{
             }
           })();
         }
+        // Before the automation: it picks the subtitle from the language of
+        // the audio track playing, which the merge may be the only list of.
+        await syncPlayerAudioTracks(session);
+        if (sessionRef.current !== session) return;
         // Mirror of the JS player, which waits for tracksReady before letting
         // the automation act: a track picked before mpv has enumerated them
         // would resolve to notFound and pointlessly re-negotiate the stream.
@@ -3046,6 +3174,7 @@ const NativePlayerProviderInner: React.FC<{
     reportNativeProgress,
     applySubtitleSelection,
     applyLocalSubtitleSelection,
+    syncPlayerAudioTracks,
     handleAudioSelection,
     handleSubtitleSelection,
     handleSubtitleSearch,

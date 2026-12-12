@@ -1,3 +1,4 @@
+import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import { INITIAL_AUTO_SUBTITLE_STATE } from "@/utils/autoSubtitleOnMute";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 import {
@@ -24,6 +25,7 @@ const session: HandOffSession = {
   stream: {
     mediaSource: {
       MediaStreams: [
+        { Type: "Audio", Index: 2, Language: "fra" },
         { Type: "Subtitle", Index: 3, Language: "eng", IsForced: false },
         { Type: "Subtitle", Index: 4, Language: "fra", IsForced: false },
       ],
@@ -39,6 +41,17 @@ test("the hand-off sends the session's streams at the position", () => {
     audioIndex: 2,
     subtitleIndex: 4,
   });
+});
+
+// The server lists French only; mpv found English in the file too, under an index of the player's own. The server
+// resolves an index it does not list to one of its tracks, so the receiver is left on the server's default.
+test("an audio track only the player found goes to the receiver as the server's default", () => {
+  expect(
+    resolveCastHandOff(
+      { ...session, currentAudioIndex: PLAYER_AUDIO_INDEX_BASE + 1 },
+      0,
+    ).audioIndex,
+  ).toBeUndefined();
 });
 
 // During an in-place swap the native position is still the outgoing stream's: the incoming item goes from where its
