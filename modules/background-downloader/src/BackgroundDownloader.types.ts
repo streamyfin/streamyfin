@@ -31,6 +31,25 @@ export interface DownloadStartedEvent {
   itemId?: string;
 }
 
+/**
+ * Native paused a download itself: its connection was lost. It is in the paused list and holds
+ * the queue, exactly as if the user had paused it. Read `kept` before assuming the partial file
+ * survived: the bytes so far are only kept when it is true, and resuming starts from zero
+ * otherwise.
+ */
+export interface DownloadPausedEvent {
+  taskId: number;
+  /** Jellyfin item id, echoed from the metadata passed at enqueue time. */
+  itemId?: string;
+  /**
+   * `connection`: the transfer lost its connection. `stale`: after a relaunch, its saved resume
+   * data no longer matched, and native handed it back instead of retrying without credentials.
+   */
+  reason: "connection" | "stale";
+  /** Whether the bytes so far were saved. When false, resuming starts from the first byte. */
+  kept: boolean;
+}
+
 export interface ActiveDownload {
   /** Native task id; `-1` for queued entries, which have no task yet. */
   taskId: number;
@@ -38,9 +57,26 @@ export interface ActiveDownload {
   /** Jellyfin item id, echoed from the metadata passed at enqueue time (absent without metadata). */
   itemId?: string;
   destinationPath?: string;
-  /** `running` for the transfer in flight, `queued` for entries waiting behind it. */
-  state?: "running" | "queued";
+  /**
+   * `running` for the transfer in flight, `queued` for entries waiting behind it, `paused` for
+   * downloads the user paused (these hold the queue until resumed or cancelled).
+   */
+  state?: "running" | "queued" | "paused";
+  /**
+   * For a `paused` entry: whether a resume continues the bytes that were kept. False means the
+   * saved progress is not what will resume (nothing survived, or it has expired), so it must be
+   * reset rather than shown.
+   */
+  kept?: boolean;
 }
+
+/**
+ * What a pause did: `kept` stopped the transfer with its bytes saved, `discarded` stopped it but
+ * resuming starts again from the first byte (a transcode, or a server without range requests),
+ * `failed` found nothing to pause -- no transfer with that id has a metadata itemId (pausing is
+ * keyed on it), or the transfer had just ended.
+ */
+export type PauseDownloadResult = "kept" | "discarded" | "failed";
 
 /**
  * Everything the iOS Live Activity needs in order to render without a JS runtime.
@@ -79,6 +115,20 @@ export interface BackgroundDownloaderModuleType {
   cancelDownload(taskId: number): void;
   cancelQueuedDownload(url: string): void;
   cancelAllDownloads(): void;
+  pauseDownload(taskId: number): Promise<PauseDownloadResult>;
+  resumeDownload(
+    itemId: string,
+    url: string,
+    destinationPath?: string,
+    metadata?: DownloadActivityMetadata,
+    headers?: Record<string, string>,
+  ): Promise<number>;
+  cancelPausedDownload(itemId: string, destinationPath?: string): Promise<void>;
+  restorePausedDownload(
+    itemId: string,
+    url: string,
+    destinationPath?: string,
+  ): void;
   getActiveDownloads(): Promise<ActiveDownload[]>;
   /** iOS only — absent from the Android module. */
   setLiveActivityEnabled?(enabled: boolean): void;

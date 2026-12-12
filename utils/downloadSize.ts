@@ -1,6 +1,7 @@
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   DOWNLOAD_BITS_PER_BYTE,
+  DOWNLOAD_MIN_COMPLETION_FRACTION,
   DOWNLOAD_SIZE_OVERHEAD,
   DOWNLOAD_TICKS_PER_SECOND,
 } from "@/constants/Downloads";
@@ -57,4 +58,42 @@ export function estimateDownloadActivitySize(
 ): number | undefined {
   if (!mediaSource.TranscodingUrl) return undefined;
   return estimateTranscodeSize(maxBitrate, mediaSource.Bitrate, runTimeTicks);
+}
+
+/**
+ * What a finished download of this source should weigh, for telling a
+ * complete file from one whose transfer ended early. Two figures are
+ * available: the source's real size, and a bitrate-and-runtime estimate.
+ * The smaller is the expectation — a download transcoded below the source
+ * bitrate legitimately weighs far less than the source, while a direct
+ * download weighs its Size, so a complete file clears the smaller figure
+ * either way and a header-only one clears neither.
+ */
+export function expectedDownloadSize(
+  mediaSource: Pick<MediaSourceInfo, "Size" | "Bitrate">,
+  maxBitrate: number | undefined,
+  runTimeTicks?: number | null,
+): number | undefined {
+  const candidates = [
+    mediaSource.Size && mediaSource.Size > 0 ? mediaSource.Size : undefined,
+    estimateTranscodeSize(maxBitrate, mediaSource.Bitrate, runTimeTicks),
+  ].filter((b): b is number => b !== undefined);
+  if (candidates.length === 0) return undefined;
+  return Math.min(...candidates);
+}
+
+/**
+ * Whether a transfer that native reports complete ended far short of the
+ * expected size. Length-less responses (transcoded/progressive streams)
+ * carry no Content-Length to check against, so an early end — server
+ * stalled, stream cut after its header — otherwise finalizes as a
+ * successful download of an unplayable file. Without an expected size
+ * there is nothing to judge by, and the download stands.
+ */
+export function isTruncatedDownload(
+  actualBytes: number,
+  expectedBytes: number | undefined,
+): boolean {
+  if (!expectedBytes || expectedBytes <= 0) return false;
+  return actualBytes < expectedBytes * DOWNLOAD_MIN_COMPLETION_FRACTION;
 }

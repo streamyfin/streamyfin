@@ -1,6 +1,6 @@
 # Background Downloader Module
 
-A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and `DownloadManager` (Android).
+A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and an OkHttp transfer in a foreground service (Android).
 
 ## Features
 
@@ -8,6 +8,7 @@ A native iOS and Android module for downloading large files in the background us
 - **Progress Tracking**: Real-time progress updates via events
 - **Multiple Downloads**: Support for concurrent downloads
 - **Cancellation**: Cancel individual or all downloads
+- **Pause and resume**: Pause a download and continue it later from the byte it stopped at, where the server allows
 - **Custom Destination**: Optionally specify custom file paths
 - **Error Handling**: Comprehensive error reporting
 - **Cross-Platform**: Works on both iOS and Android
@@ -67,6 +68,40 @@ const taskId = await BackgroundDownloader.startDownload(
 );
 ```
 
+### Pausing a Download
+
+Pause and resume are keyed on `metadata.itemId`, so pass it when starting:
+
+```typescript
+import { BackgroundDownloader } from '@/modules';
+
+const metadata = {
+  itemId: 'item-123',
+  title: 'Episode',
+  subtitle: '',
+  labels: {},
+};
+
+const taskId = await BackgroundDownloader.startDownload(
+  'https://example.com/video.mp4',
+  destinationPath,
+  metadata
+);
+
+const result = await BackgroundDownloader.pauseDownload(taskId);
+// 'kept'      -> resuming continues from the bytes on disk
+// 'discarded' -> stopped, but resume starts again from the first byte
+// 'failed'    -> nothing was paused (no transfer with that id, or it had just finished)
+
+// Takes what the download was started with.
+await BackgroundDownloader.resumeDownload(
+  'item-123',
+  'https://example.com/video.mp4',
+  destinationPath,
+  metadata
+);
+```
+
 ### Managing Multiple Downloads
 
 ```typescript
@@ -97,13 +132,20 @@ BackgroundDownloader.cancelAllDownloads();
 
 ### Methods
 
-#### `startDownload(url: string, destinationPath?: string): Promise<number>`
+#### `startDownload(url: string, destinationPath?: string, metadata?: DownloadActivityMetadata, headers?: Record<string, string>): Promise<number>`
 
 Starts a new background download.
 
 - **Parameters:**
   - `url`: The URL of the file to download
   - `destinationPath`: (Optional) Custom file path for the downloaded file
+  - `metadata`: (Optional) Live Activity payload. Its `itemId` is what pause, resume
+    and the download events are keyed on: a download started without one cannot be paused
+    (`pauseDownload` answers `"failed"` and the transfer continues). See
+    [Pausing a Download](#pausing-a-download).
+  - `headers`: (Optional) Custom proxy auth headers for a server behind an access gateway.
+    They are not persisted, so a download that outlives the process has to be restarted
+    from the app.
 - **Returns:** Promise that resolves to the task ID (number)
 
 #### `cancelDownload(taskId: number): void`
@@ -115,7 +157,47 @@ Cancels a specific download by task ID.
 
 #### `cancelAllDownloads(): void`
 
-Cancels all active downloads.
+Cancels all active downloads, queued and paused ones included.
+
+#### `pauseDownload(taskId: number): Promise<'kept' | 'discarded' | 'failed'>`
+
+Stops a running download. Requires the download to have been started with `metadata.itemId` —
+pausing is keyed on it, and a download started without metadata answers `"failed"` while its
+transfer continues. `kept`: its bytes are saved and resuming continues from them.
+`discarded`: stopped, but resuming starts from the first byte, which is the case for transcodes
+(streamed as the server makes them) and servers without range requests. `failed`: there was no
+such transfer, usually because it had just finished.
+
+A paused download holds the queue: nothing queued behind it starts until it is resumed or
+cancelled. Pausing is how a user stops all transfers, for instance when leaving Wi-Fi.
+
+#### `resumeDownload(itemId, url, destinationPath?, metadata?, headers?): Promise<number>`
+
+Continues a paused download and resolves with its new task id. Takes what the download was
+enqueued with. On Android the pause must be known to native: after a process death call
+`restorePausedDownload` first (the app's reconciliation does this), because a resume with no
+known pause is rejected there rather than resurrecting a cancelled download. On iOS pauses are
+persisted, so no restore is needed.
+
+- **iOS:** the URLSession resume data, kept in Application Support and surviving an app kill.
+- **Android:** a `Range` request onto the `.part` file, with `If-Range` set to the first
+  response's strong `ETag`. A server that sends no ETag at all (Jellyfin sends only
+  `Last-Modified`) gets that date instead, and the resume then also re-reads the bytes just
+  before the `.part`'s end from the server and compares them with the file before appending --
+  a date cannot tell two versions written in the same second apart, the bytes can. A `200`
+  answer starts the file over; a `416` restarts it.
+
+#### `cancelPausedDownload(itemId: string, destinationPath?: string): Promise<void>`
+
+Drops a paused download and the bytes it saved, and lets the queue move on. On Android it also
+stops (and waits out) a transfer a racing resume just started for the same item before discarding
+the partial.
+
+#### `restorePausedDownload(itemId: string, url: string, destinationPath?: string): void`
+
+Hands native a pause it has forgotten, so the queue is held again. Android keeps pauses in memory,
+so after a process death JS reconciliation calls this before it re-enqueues anything. No-op when
+native already has the pause.
 
 #### `getActiveDownloads(): Promise<ActiveDownload[]>`
 
@@ -152,6 +234,23 @@ Listens for download errors.
   - `taskId`: number
   - `error`: string
 
+#### `addPausedListener(listener: (event: DownloadPausedEvent) => void): Subscription`
+
+Native paused a download itself: `reason` says why, and it is in the paused list holding the
+queue, as if the user had paused it. `connection` is a lost connection; `stale` (iOS) is saved
+resume data that no longer matched after a relaunch, handed back rather than retried without the
+download's headers. `kept` says whether the bytes so far were saved; when false, resuming starts
+over.
+
+Only downloads enqueued with metadata carrying an `itemId` are paused this way: without one there
+is nothing to resume from later, and a lost connection raises `onDownloadError` as before.
+
+- **Android:** a connection failure of a transfer whose bytes can be continued, or of a
+  length-less one (a transcode, which restarts on resume). A fixed-length transfer that kept
+  nothing raises `onDownloadError`.
+- **iOS:** the background session mostly waits out a lost connection. When it gives up with resume
+  data and a connection error code, that becomes this pause instead of an error.
+
 #### `addStartedListener(listener: (event: DownloadStartedEvent) => void): Subscription`
 
 Listens for download start confirmation.
@@ -187,9 +286,14 @@ interface DownloadStartedEvent {
 }
 
 interface ActiveDownload {
-  taskId: number;
+  taskId: number; // -1 for queued and paused entries
   url: string;
-  state: 'running' | 'suspended' | 'canceling' | 'completed' | 'unknown';
+  itemId?: string;
+  destinationPath?: string;
+  state?: 'running' | 'queued' | 'paused';
+  // For a paused entry: whether a resume continues the saved bytes. False means the shown
+  // progress is not what will resume, and it should be reset.
+  kept?: boolean;
 }
 ```
 
@@ -204,10 +308,11 @@ interface ActiveDownload {
 
 ### Android Background Downloads
 
-- Uses Android's `DownloadManager` API
-- Downloads are managed by the system and continue in the background
-- Shows download notification in the notification tray
-- Downloads continue even if the app is closed
+- Streams with OkHttp into a `.part` file inside a `dataSync` foreground service, renamed into
+  place when complete
+- Shows a download notification while a transfer runs; a paused download releases it
+- Queue and pauses live in memory: after a process death JS re-enqueues, and a resume still finds
+  the `.part` file
 - Requires `INTERNET` permission (automatically added by Expo)
 
 ### Background Modes

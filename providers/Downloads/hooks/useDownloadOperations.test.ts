@@ -17,6 +17,9 @@ const mockDownloader = {
   enqueueDownload: jest.fn(),
   cancelDownload: jest.fn(),
   cancelQueuedDownload: jest.fn(),
+  pauseDownload: jest.fn(),
+  resumeDownload: jest.fn(),
+  cancelPausedDownload: jest.fn(),
 };
 jest.mock("@/modules", () => ({
   get BackgroundDownloader() {
@@ -49,7 +52,9 @@ import {
   getPendingDownload,
   removePendingDownload,
   savePendingDownload,
+  updatePendingDownload,
 } from "../pendingDownloads";
+import { forgetProgress, rememberProgress } from "../progressCache";
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadOperations } from "./useDownloadOperations";
@@ -133,6 +138,7 @@ const writeSidecars = () => {
 };
 
 beforeEach(() => {
+  forgetProgress("item-1");
   clearMmkv();
   fakeFiles.clear();
   resetAllSpeedData();
@@ -656,5 +662,424 @@ describe("appSizeUsage", () => {
       remaining: DISK_AVAILABLE,
       appSize: 0,
     });
+  });
+
+  // Android stages a transfer in `<name>.part`: the bytes a paused download
+  // holds are real disk usage and used to be invisible to the storage bar.
+  it("counts the staged bytes of an unfinished download", async () => {
+    const { operations } = await renderOperations();
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    const videoFileName = getPendingDownload("item-1")?.videoFileName;
+    fakeFiles.add(`${DOCUMENTS}/${videoFileName}.part`);
+    fakeFiles.setSize(`${DOCUMENTS}/${videoFileName}.part`, 2048);
+    const { result } = await renderHook(() =>
+      useDownloadOperations({
+        processes: [{ id: "item-1", status: "paused", item } as JobStatus],
+        setProcesses: jest.fn(),
+        removeProcess: jest.fn(),
+        api: { basePath: "https://jellyfin.example" },
+        authHeader: "token",
+      }),
+    );
+
+    expect((await result.current.appSizeUsage()).appSize).toBe(2048);
+  });
+});
+
+describe("pauseDownload and resumeDownload", () => {
+  const renderWithProcess = async () => {
+    const setProcesses = jest.fn();
+    const process = {
+      id: "item-1",
+      status: "downloading",
+      progress: 42,
+      bytesDownloaded: 420,
+    } as JobStatus;
+    const { result } = await renderHook(() =>
+      useDownloadOperations({
+        processes: [process],
+        setProcesses,
+        removeProcess: jest.fn(),
+        api: { basePath: "https://jellyfin.example" },
+        authHeader: "token",
+      }),
+    );
+    // What the hook's setProcesses updates did to the card.
+    const card = () =>
+      setProcesses.mock.calls.reduce(
+        (list: JobStatus[], [update]) => update(list),
+        [process],
+      )[0];
+    return { operations: result.current, card };
+  };
+
+  const startDownloading = async () => {
+    const { operations } = await renderOperations();
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    expect(getPendingDownload("item-1")?.taskId).toBe(7);
+  };
+
+  beforeEach(() => {
+    mockDownloader.pauseDownload.mockResolvedValue("kept");
+    mockDownloader.resumeDownload.mockResolvedValue(9);
+  });
+
+  it("pauses the running task and keeps where it got to", async () => {
+    await startDownloading();
+    const { operations, card } = await renderWithProcess();
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(mockDownloader.pauseDownload).toHaveBeenCalledWith(7);
+    const record = getPendingDownload("item-1");
+    expect(record?.status).toBe("paused");
+    expect(record?.taskId).toBeUndefined();
+    expect(record?.progress).toBe(42);
+    expect(card()).toMatchObject({ status: "paused", progress: 42 });
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_paused",
+    );
+    // Its files stay: resuming needs them.
+    expect(fakeFiles.remaining()).toEqual(SIDECARS);
+  });
+
+  // The card's size line must survive a pause taken before any progress event: the pause
+  // patch used to clear it, since it fell back only to the in-flight process.
+  it("keeps the total size the record already knew", async () => {
+    await startDownloading();
+    updatePendingDownload("item-1", { estimatedTotalSizeBytes: 1234 });
+    const { operations } = await renderWithProcess();
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(getPendingDownload("item-1")?.estimatedTotalSizeBytes).toBe(1234);
+  });
+
+  // A transcode is streamed as the server makes it, so nothing of it can be kept. Showing the
+  // old percentage would promise a resume that starts again from zero.
+  it("says so when a pause cannot keep the download's progress", async () => {
+    mockDownloader.pauseDownload.mockResolvedValue("discarded");
+    await startDownloading();
+    const { operations, card } = await renderWithProcess();
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(getPendingDownload("item-1")?.progress).toBe(0);
+    expect(card()).toMatchObject({ status: "paused", progress: 0 });
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_paused_will_restart",
+    );
+  });
+
+  it("leaves the download running when native had nothing to pause", async () => {
+    mockDownloader.pauseDownload.mockResolvedValue("failed");
+    await startDownloading();
+    const { operations, card } = await renderWithProcess();
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(getPendingDownload("item-1")?.status).toBe("downloading");
+    expect(card().status).toBe("downloading");
+    expect(toast.error).toHaveBeenCalledWith(
+      "home.downloads.toasts.could_not_pause_download",
+    );
+  });
+
+  // The transfer finished while native was pausing it: the completion handler has finalized it
+  // and told the user, so the pause says nothing.
+  it("stays quiet when the download ended while it was being paused", async () => {
+    mockDownloader.pauseDownload.mockImplementation(async () => {
+      removePendingDownload("item-1");
+      return "failed";
+    });
+    await startDownloading();
+    const { operations } = await renderWithProcess();
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+  });
+
+  it("resumes with what the download was started with", async () => {
+    await startDownloading();
+    const { operations, card } = await renderWithProcess();
+    await act(() => operations.pauseDownload("item-1"));
+
+    await act(() => operations.resumeDownload("item-1"));
+
+    const [itemId, resumeUrl, destinationPath] =
+      mockDownloader.resumeDownload.mock.calls[0];
+    expect([itemId, resumeUrl]).toEqual(["item-1", url]);
+    expect(destinationPath).toBe(
+      mockDownloader.enqueueDownload.mock.calls[0][1],
+    );
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "downloading",
+      taskId: 9,
+    });
+    expect(card().status).toBe("downloading");
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_resumed",
+    );
+  });
+
+  it("stays paused when native cannot resume", async () => {
+    mockDownloader.resumeDownload.mockRejectedValue(new Error("no session"));
+    await startDownloading();
+    const { operations } = await renderWithProcess();
+    await act(() => operations.pauseDownload("item-1"));
+
+    await act(() => operations.resumeDownload("item-1"));
+
+    expect(getPendingDownload("item-1")?.status).toBe("paused");
+    expect(toast.error).toHaveBeenCalledWith(
+      "home.downloads.toasts.could_not_resume_download",
+    );
+  });
+
+  // A paused download has no task to cancel; native holds its saved bytes and the queue behind it.
+  it("cancels a paused download through native's paused list", async () => {
+    await startDownloading();
+    const { operations } = await renderWithProcess();
+    await act(() => operations.pauseDownload("item-1"));
+
+    await act(() => operations.cancelDownload("item-1"));
+
+    expect(mockDownloader.cancelPausedDownload).toHaveBeenCalledWith(
+      "item-1",
+      mockDownloader.enqueueDownload.mock.calls[0][1],
+    );
+    expect(mockDownloader.cancelDownload).not.toHaveBeenCalled();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  // Native removes the pause before anything that can throw, so a rejection during its cleanup
+  // is logged, not surfaced: the cancel the user was told about stands.
+  it("keeps the cancel when native rejects while dropping the pause", async () => {
+    await startDownloading();
+    const { operations } = await renderWithProcess();
+    await act(() => operations.pauseDownload("item-1"));
+    mockDownloader.cancelPausedDownload.mockRejectedValue(
+      new Error("cleanup failed"),
+    );
+
+    await act(() => operations.cancelDownload("item-1"));
+
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_cancelled",
+    );
+  });
+});
+
+describe("a second tap while native is still answering", () => {
+  // The record stays paused until native answers, so a second tap used to pass the same check
+  // and start a second transfer to the same file.
+  it("resumes once", async () => {
+    mockDownloader.pauseDownload.mockResolvedValue("kept");
+    const { operations } = await renderOperations();
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    await act(() => operations.pauseDownload("item-1"));
+    const resume = hold<number>();
+    mockDownloader.resumeDownload.mockReturnValue(resume.promise);
+
+    const first = operations.resumeDownload("item-1");
+    await act(() => operations.resumeDownload("item-1"));
+    resume.release(9);
+    await act(() => first);
+
+    expect(mockDownloader.resumeDownload).toHaveBeenCalledTimes(1);
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "downloading",
+      taskId: 9,
+    });
+  });
+});
+
+// Native refuses a resume the user cancelled while it waited; the cancel already said so.
+it("stays quiet when a resume fails because the download was cancelled meanwhile", async () => {
+  mockDownloader.pauseDownload.mockResolvedValue("kept");
+  const { operations } = await renderOperations();
+  await act(() =>
+    operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+  );
+  await act(() => operations.pauseDownload("item-1"));
+  let refuse!: (error: Error) => void;
+  mockDownloader.resumeDownload.mockReturnValue(
+    new Promise<number>((_, reject) => {
+      refuse = reject;
+    }),
+  );
+
+  const resuming = operations.resumeDownload("item-1");
+  await act(() => operations.cancelDownload("item-1"));
+  await act(async () => {
+    refuse(new Error("cancelled while resuming"));
+    await resuming;
+  });
+
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+// Cancelled and started again while native was resuming the first attempt: its rejection is
+// about a download that no longer exists, and must not toast (or log) against the new one.
+it("stays quiet when a resume fails after the download was restarted meanwhile", async () => {
+  mockDownloader.pauseDownload.mockResolvedValue("kept");
+  const { operations } = await renderOperations();
+  await act(() =>
+    operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+  );
+  await act(() => operations.pauseDownload("item-1"));
+  const first = getPendingDownload("item-1");
+  let refuse!: (error: Error) => void;
+  mockDownloader.resumeDownload.mockReturnValue(
+    new Promise<number>((_, reject) => {
+      refuse = reject;
+    }),
+  );
+
+  const resuming = operations.resumeDownload("item-1");
+  await act(() => operations.cancelDownload("item-1"));
+  savePendingDownload({
+    ...(first as NonNullable<typeof first>),
+    enqueuedAt: "2026-11-18T12:00:00.000Z",
+    status: "paused",
+    taskId: undefined,
+  });
+  (toast.error as jest.Mock).mockClear();
+  await act(async () => {
+    refuse(new Error("cancelled while resuming"));
+    await resuming;
+  });
+
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(getPendingDownload("item-1")).toMatchObject({
+    enqueuedAt: "2026-11-18T12:00:00.000Z",
+    status: "paused",
+  });
+});
+
+// Resumed while still offline: native starts the transfer, loses the connection at once and
+// pauses it again before it has answered the resume. The resume must not then mark it running.
+it("stays paused when the resumed transfer loses its connection before native answers", async () => {
+  mockDownloader.pauseDownload.mockResolvedValue("kept");
+  const { operations } = await renderOperations();
+  await act(() =>
+    operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+  );
+  await act(() => operations.pauseDownload("item-1"));
+  mockDownloader.resumeDownload.mockImplementation(async () => {
+    // What the paused handler writes when native reports the lost connection.
+    updatePendingDownload("item-1", {
+      status: "paused",
+      taskId: undefined,
+      interruptedTaskId: 9,
+    });
+    return 9;
+  });
+
+  await act(() => operations.resumeDownload("item-1"));
+
+  expect(mockDownloader.resumeDownload).toHaveBeenCalledTimes(1);
+  expect(getPendingDownload("item-1")).toMatchObject({
+    status: "paused",
+    interruptedTaskId: 9,
+  });
+  expect(toast.info).not.toHaveBeenCalledWith(
+    "home.downloads.toasts.download_resumed",
+  );
+});
+
+// Android numbers its tasks from 1 in every process, so the task an earlier attempt lost its
+// connection on can share its id with this attempt's. That old marker silenced a resume that
+// worked.
+it("confirms a resume whose task id matches an earlier attempt's interruption", async () => {
+  mockDownloader.pauseDownload.mockResolvedValue("kept");
+  const { operations } = await renderOperations();
+  await act(() =>
+    operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+  );
+  await act(() => operations.pauseDownload("item-1"));
+  updatePendingDownload("item-1", { interruptedTaskId: 9 });
+  mockDownloader.resumeDownload.mockResolvedValue(9);
+
+  await act(() => operations.resumeDownload("item-1"));
+
+  expect(getPendingDownload("item-1")).toMatchObject({
+    status: "downloading",
+    taskId: 9,
+  });
+  expect(toast.info).toHaveBeenCalledWith(
+    "home.downloads.toasts.download_resumed",
+  );
+});
+
+describe("an answer from native that lands late", () => {
+  // Progress kept arriving while native paused: the pause saved the percentage the card showed
+  // when it was tapped, behind what had been downloaded.
+  it("saves the progress from the moment native paused", async () => {
+    const { operations } = await renderOperations();
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    rememberProgress("item-1", {
+      taskId: 7,
+      progress: 42,
+      bytesDownloaded: 420,
+    });
+    mockDownloader.pauseDownload.mockImplementation(async () => {
+      rememberProgress("item-1", {
+        taskId: 7,
+        progress: 45,
+        bytesDownloaded: 450,
+      });
+      return "kept";
+    });
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "paused",
+      progress: 45,
+      bytesDownloaded: 450,
+    });
+  });
+
+  // Cancelled and started again while native paused the first transfer: the late answer marked
+  // the new download paused, with its task id gone, so nothing could stop its transfer.
+  it("leaves a download started again meanwhile alone", async () => {
+    const { operations } = await renderOperations();
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    const first = getPendingDownload("item-1");
+    mockDownloader.pauseDownload.mockImplementation(async () => {
+      removePendingDownload("item-1");
+      savePendingDownload({
+        ...(first as NonNullable<typeof first>),
+        enqueuedAt: "2026-11-18T12:00:00.000Z",
+        status: "downloading",
+        taskId: 11,
+      });
+      return "kept";
+    });
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "downloading",
+      taskId: 11,
+    });
+    expect(toast.info).not.toHaveBeenCalledWith(
+      "home.downloads.toasts.download_paused",
+    );
   });
 });
