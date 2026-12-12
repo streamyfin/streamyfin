@@ -95,7 +95,10 @@ export interface BackgroundDownloader {
     listener: (event: DownloadStartedEvent) => void,
   ): EventSubscription;
 
-  /** Native paused a download because its connection was lost (it kept the bytes). */
+  /**
+   * Native paused a download because its connection was lost. Read `kept` on the event rather
+   * than assuming the partial file survived: the bytes so far are only kept when it is true.
+   */
   addPausedListener(
     listener: (event: DownloadPausedEvent) => void,
   ): EventSubscription;

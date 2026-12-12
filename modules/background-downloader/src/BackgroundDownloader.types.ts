@@ -32,8 +32,10 @@ export interface DownloadStartedEvent {
 }
 
 /**
- * Native paused a download itself: its connection was lost while the bytes so far could be kept.
- * It is in the paused list and holds the queue, exactly as if the user had paused it.
+ * Native paused a download itself: its connection was lost. It is in the paused list and holds
+ * the queue, exactly as if the user had paused it. Read `kept` before assuming the partial file
+ * survived: the bytes so far are only kept when it is true, and resuming starts from zero
+ * otherwise.
  */
 export interface DownloadPausedEvent {
   taskId: number;
