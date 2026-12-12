@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import android.app.Activity
 import android.os.Handler
 import android.os.HandlerThread
 import expo.modules.kotlin.Promise
@@ -38,6 +39,30 @@ class NativePlayerModule : Module() {
     private val propsThread = HandlerThread("mpv-props").apply { start() }
     private val propsHandler = Handler(propsThread.looper)
 
+    internal fun presentPlayer(
+        config: PlayerPresentConfigRecord,
+        promise: Promise,
+        presenterProvider: () -> Activity?,
+        emit: (String, Map<String, Any?>) -> Unit
+    ) {
+        presentRefusal(session != null, config)?.let {
+            promise.reject(it)
+            return
+        }
+
+        lateinit var newSession: NativePlayerSession
+        newSession = NativePlayerSession(
+            emit = emit,
+            onTornDown = {
+                // Only its own: a late teardown must not drop a newer player.
+                if (session === newSession) session = null
+            },
+            presenterProvider = presenterProvider
+        )
+        session = newSession
+        newSession.present(config, promise)
+    }
+
     override fun definition() = ModuleDefinition {
         Name("NativePlayer")
 
@@ -56,30 +81,7 @@ class NativePlayerModule : Module() {
         // MARK: - Lifecycle
 
         AsyncFunction("presentPlayer") { config: PlayerPresentConfigRecord, promise: Promise ->
-            presentRefusal(this@NativePlayerModule.session != null, config)?.let {
-                promise.reject(it)
-                return@AsyncFunction
-            }
-
-            val newSession = NativePlayerSession(
-                emit = { name, payload ->
-                    sendEvent(name, payload)
-                },
-                onTornDown = {
-                    this@NativePlayerModule.session = null
-                },
-                presenterProvider = {
-                    appContext.currentActivity
-                }
-            )
-            this@NativePlayerModule.session = newSession
-
-            try {
-                newSession.present(config, promise)
-            } catch (e: Exception) {
-                this@NativePlayerModule.session = null
-                promise.reject("PRESENT_FAILED", e.message, e)
-            }
+            presentPlayer(config, promise, presenterProvider = { appContext.currentActivity }, emit = ::sendEvent)
         }
 
         AsyncFunction("load") { config: PlayerPresentConfigRecord, promise: Promise ->

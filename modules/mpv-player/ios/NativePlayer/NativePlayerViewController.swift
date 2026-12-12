@@ -540,8 +540,8 @@ final class NativePlayerViewController: UIViewController {
 		addPressRecognizer(for: .select, action: #selector(handleSelectPress))
 		addPressRecognizer(for: .leftArrow, action: #selector(handleLeftPress))
 		addPressRecognizer(for: .rightArrow, action: #selector(handleRightPress))
-		addPressRecognizer(for: .downArrow, action: #selector(handleDownPress))
-		addPressRecognizer(for: .upArrow, action: #selector(handleDownPress))
+		addPressRecognizer(for: .downArrow, action: #selector(showControlsForEdgePress))
+		addPressRecognizer(for: .upArrow, action: #selector(showControlsForEdgePress))
 
 		let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
 		view.addGestureRecognizer(pan)
@@ -667,6 +667,8 @@ final class NativePlayerViewController: UIViewController {
 	@objc private func handleLeftPress() {
 		if viewModel.isScrubbing {
 			nudgeScrub(by: -viewModel.seekBackwardSec)
+		} else if viewModel.isLive {
+			showControlsForEdgePress()
 		} else {
 			viewModel.seekBackward()
 			viewModel.flashSeekFeedback()
@@ -676,15 +678,16 @@ final class NativePlayerViewController: UIViewController {
 	@objc private func handleRightPress() {
 		if viewModel.isScrubbing {
 			nudgeScrub(by: viewModel.seekForwardSec)
+		} else if viewModel.isLive {
+			showControlsForEdgePress()
 		} else {
 			viewModel.seekForward()
 			viewModel.flashSeekFeedback()
 		}
 	}
 
-	/// Clickpad top/bottom-edge clicks (up/down keys in the simulator):
-	/// summon the chrome, like Select.
-	@objc private func handleDownPress() {
+	/// Top/bottom clicks summon the chrome, as do skip clicks on a live stream.
+	@objc private func showControlsForEdgePress() {
 		guard viewModel.errorMessage == nil, !viewModel.isScrubbing else { return }
 		viewModel.showControls()
 	}

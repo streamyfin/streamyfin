@@ -12,10 +12,13 @@ import {
   type RemoteTarget,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import { userAtom } from "@/providers/JellyfinProvider";
+import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import {
   type CastDoubleState,
   createCastDoubleState,
   emitCastEvent,
+  emitCastSessionEvent,
   emitRemoteTarget,
   nextCastDoubleState,
   setCastSession,
@@ -23,11 +26,17 @@ import {
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { JELLYFIN_CAST_NAMESPACE } from "@/utils/cast/jellyfinReceiver";
-import { holdForTarget } from "@/utils/cast/playTarget";
+import { choosePlay, holdForTarget } from "@/utils/cast/playTarget";
 import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { isExpectedError } from "@/utils/errors";
-import { logAndCaptureError } from "@/utils/log";
+import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
+import {
+  noteNativeQueueRanOut,
+  pauseNative,
+  playNative,
+} from "@/utils/music/nativePlay";
+import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
 
@@ -45,14 +54,31 @@ const mockNative = {
   activeIndex: undefined as number | undefined,
   /** Whether the phone plays: what play and pause last left it at. */
   playing: false,
+  /**
+   * Where the player stands short of playing, still meaning to play if `playing`: a failed stream, one loading again,
+   * the queue's end.
+   */
+  stoppedOn: undefined as "error" | "buffering" | "ended" | undefined,
+  /** Runs inside a read of the playback state, before it answers. */
+  beforeStateRead: undefined as (() => Promise<void>) | undefined,
+  /** Runs between the native side answering playWhenReady and the caller seeing the answer. */
+  afterIntentRead: undefined as (() => Promise<void>) | undefined,
   /** Where the native player stands, in seconds. */
   position: 0,
+  /** How long the track it stands on is, in seconds. */
+  duration: 0,
+  /** Whether it played its queue out: at the very end, play() alone plays nothing there. */
+  ended: false,
   /** Runs inside a pause, before it lands. */
   onPause: undefined as (() => Promise<void>) | undefined,
   /** Run inside an add or a play, before it lands. */
   onAdd: undefined as (() => Promise<void>) | undefined,
   onPlay: undefined as (() => Promise<void>) | undefined,
   onReset: undefined as (() => Promise<void>) | undefined,
+  /** Runs inside a seek, before it lands. */
+  onSeek: undefined as (() => Promise<void>) | undefined,
+  /** Runs inside an updateOptions, before it lands. */
+  onOptions: undefined as (() => Promise<void>) | undefined,
   outOfBounds: () => new Error("The track index is out of bounds"),
   /**
    * Runs between the native side answering a queue read and the caller seeing
@@ -69,7 +95,13 @@ const mockNative = {
   /** How long setupPlayer takes to answer, in milliseconds. */
   setupDelayMs: 0,
   repeatModes: [] as number[],
+  /** The playback speed. Android's reset keeps it, so a book's speed outlives the book. */
+  rate: 1,
+  /** The lock screen buttons each updateOptions asked for, in order. */
+  options: [] as unknown[][],
   notInitialized: () => new Error("The player is not initialized"),
+  /** What the app listens to on the native player, by event name. */
+  listeners: new Map<string, (event: unknown) => unknown>(),
 };
 
 // The package is installed from git with `main` pointing at a build output it
@@ -78,9 +110,34 @@ jest.mock(
   "react-native-track-player",
   () => ({
     __esModule: true,
-    Capability: {},
+    Event: { PlaybackQueueEnded: "playback-queue-ended" },
+    Capability: {
+      Play: "play",
+      Pause: "pause",
+      Stop: "stop",
+      SeekTo: "seek",
+      SkipToNext: "next",
+      SkipToPrevious: "previous",
+      JumpForward: "jump-forward",
+      JumpBackward: "jump-backward",
+    },
     RepeatMode: { Off: 0, Track: 1, Queue: 2 },
+    State: {
+      Ended: "ended",
+      Playing: "playing",
+      Paused: "paused",
+      Buffering: "buffering",
+      Loading: "loading",
+      Error: "error",
+    },
     default: {
+      addEventListener: (
+        name: string,
+        listener: (event: unknown) => unknown,
+      ) => {
+        mockNative.listeners.set(name, listener);
+        return { remove: () => mockNative.listeners.delete(name) };
+      },
       setupPlayer: async () => {
         mockNative.calls.push("setupPlayer");
         await (mockNative.setupDelayMs
@@ -96,24 +153,59 @@ jest.mock(
         if (mockNative.setupError) throw mockNative.setupError;
         mockNative.initialized = true;
       },
-      updateOptions: async () => undefined,
+      updateOptions: async (options: { capabilities?: unknown[] }) => {
+        await mockNative.onOptions?.();
+        mockNative.options.push(options.capabilities ?? []);
+      },
       setRepeatMode: async (mode: number) => {
         mockNative.repeatModes.push(mode);
       },
       setVolume: async () => undefined,
+      setRate: async (rate: number) => {
+        mockNative.rate = rate;
+      },
       play: async () => {
         if (!mockNative.initialized) throw mockNative.notInitialized();
         await mockNative.onPlay?.();
+        if (mockNative.ended && mockNative.position >= mockNative.duration) {
+          return;
+        }
         mockNative.playing = true;
+        mockNative.ended = false;
       },
       pause: async () => {
         await mockNative.onPause?.();
         mockNative.playing = false;
       },
-      seekTo: async () => undefined,
+      seekTo: async (position: number) => {
+        await mockNative.onSeek?.();
+        mockNative.position = position;
+      },
+      getPlaybackState: async () => {
+        await mockNative.beforeStateRead?.();
+        if (!mockNative.initialized) throw mockNative.notInitialized();
+        return {
+          state:
+            mockNative.stoppedOn ??
+            (mockNative.ended
+              ? "ended"
+              : mockNative.playing
+                ? "playing"
+                : "paused"),
+        };
+      },
+      getPlayWhenReady: async () => {
+        const answer = mockNative.playing;
+        await mockNative.afterIntentRead?.();
+        return answer;
+      },
       getProgress: async () => {
         await mockNative.beforeProgress?.();
-        return { position: mockNative.position, duration: 0, buffered: 0 };
+        return {
+          position: mockNative.position,
+          duration: mockNative.duration,
+          buffered: 0,
+        };
       },
       getQueue: async () => {
         const answer = [...mockNative.queue];
@@ -129,8 +221,11 @@ jest.mock(
         mockNative.calls.push("reset");
         if (!mockNative.initialized) throw mockNative.notInitialized();
         await mockNative.onReset?.();
-        // RNTP's reset stops what plays as it clears the queue.
+        // RNTP's reset stops what plays as it clears the queue, and a queue that ran out with it: the next one plays.
         mockNative.playing = false;
+        mockNative.ended = false;
+        mockNative.position = 0;
+        mockNative.duration = 0;
         mockNative.queue = [];
         mockNative.activeIndex = undefined;
       },
@@ -175,6 +270,9 @@ jest.mock(
           throw mockNative.outOfBounds();
         }
         mockNative.activeIndex = index;
+        // Another track, from its start.
+        mockNative.position = 0;
+        mockNative.ended = false;
       },
       skipToNext: async () => {
         if ((mockNative.activeIndex ?? -1) < mockNative.queue.length - 1) {
@@ -198,7 +296,11 @@ const mockHandlers = new Map<string, (data: unknown) => void>();
 const mockHeldStreams = new Map<string, Array<() => void>>();
 
 /** How long a stream URL request takes, in milliseconds: the network. */
-const mockStream = { delayMs: 0 };
+const mockStream = {
+  delayMs: 0,
+  /** Tracks the server gives no stream for. */
+  missing: new Set<string>(),
+};
 
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async (_api: unknown, _userId: string, itemId: string) => {
@@ -207,6 +309,7 @@ jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
     if (mockStream.delayMs) {
       await new Promise((resolve) => setTimeout(resolve, mockStream.delayMs));
     }
+    if (mockStream.missing.has(itemId)) return null;
     return {
       url: `https://jellyfin.example.com/Audio/${itemId}/stream`,
       sessionId: `session-${itemId}`,
@@ -363,6 +466,25 @@ const settleRequests = () =>
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
+/**
+ * The native player running out of tracks: it pauses on the last one, says so
+ * with this event alone (no track change follows), and its state turns paused.
+ */
+const queueEnds = async (position = 30) => {
+  await act(async () => {
+    mockNative.playing = false;
+    mockNative.ended = true;
+    mockNative.position = position;
+    mockNative.duration = position;
+    await mockNative.listeners.get("playback-queue-ended")?.({
+      track: mockNative.activeIndex,
+      position,
+    });
+  });
+  await settle();
+  await run((p) => p.setIsPlaying(false));
+};
+
 /** Mounts the player with one track playing and its start reported. */
 const startPlaying = async () => {
   await mount();
@@ -372,17 +494,26 @@ const startPlaying = async () => {
 
 beforeEach(() => {
   clearMmkv();
+  // Each test starts with a native player that was never set up.
+  resetTrackPlayerSetupForTests();
   mockLocalPaths.clear();
   mockHandlers.clear();
   mockHeldStreams.clear();
   mockNative.queue = [];
   mockNative.activeIndex = undefined;
   mockNative.playing = false;
+  mockNative.stoppedOn = undefined;
+  mockNative.beforeStateRead = undefined;
+  mockNative.afterIntentRead = undefined;
   mockNative.position = 0;
+  mockNative.duration = 0;
+  mockNative.ended = false;
   mockNative.onPause = undefined;
   mockNative.onAdd = undefined;
   mockNative.onPlay = undefined;
   mockNative.onReset = undefined;
+  mockNative.onSeek = undefined;
+  mockNative.onOptions = undefined;
   mockNative.afterQueueRead = undefined;
   mockNative.beforeProgress = undefined;
   mockNetwork.isConnected = true;
@@ -392,11 +523,17 @@ beforeEach(() => {
   mockNative.setupError = undefined;
   mockNative.setupDelayMs = 0;
   mockStream.delayMs = 0;
+  mockStream.missing.clear();
   mockNative.repeatModes = [];
+  mockNative.rate = 1;
+  mockNative.options = [];
   (logAndCaptureError as jest.Mock).mockClear();
   getDefaultStore().set(userAtom, { Id: "user", ServerId: "server" });
   api.mock.reset();
   api.mock.onPost().reply(204);
+  // The session of the test before ends with it: a PlayNow it never answered would hold the casts of this one, every
+  // test opening the same session id.
+  emitCastSessionEvent(mockCast, "ended");
   // No Cast session unless a test opens one: the player plays on the phone.
   mockCast = nextCastDoubleState(mockCast);
   mockCast.castState = "notConnected";
@@ -942,6 +1079,208 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await settle();
 
     expect(playNows()).toEqual([]);
+  });
+
+  // Reported by the Android bench of #2551: a stream error, then a Chromecast picked in the output sheet. The phone
+  // does not play the stream again for a Cast session (MusicPlaybackEngine), so the queue the error stopped while it
+  // meant to play goes to the receiver as one that plays. A pause keeps it on the phone, as before.
+  describe("a session that connects after a stream error", () => {
+    let releasePress = () => {};
+    afterEach(() => {
+      releasePress();
+      releasePress = () => {};
+      claimAudioOwner("music");
+      releaseAudioOwner("music");
+    });
+
+    /** The phone played a track (the album's second) to 30 s, then the stream failed: the polling reads it stopped. */
+    const failStream = async ({
+      paused = false,
+      queue = ALBUM,
+      index = 1,
+    } = {}) => {
+      await mount();
+      await run((p) => p.playQueue(queue, index));
+      await run((p) => p.setProgress(30));
+      if (paused) await run((p) => p.pause());
+      mockNative.stoppedOn = "error";
+      await run((p) => p.setIsPlaying(false));
+    };
+
+    /**
+     * A session connects, and `meanwhile` happens while the phone's player is read: during the state read, or once
+     * the native side answered the last read, playWhenReady, before the caller sees it.
+     */
+    const connectWhileRead = async (
+      meanwhile: () => unknown = () => {},
+      at: "state" | "intent" = "state",
+    ) => {
+      let answer = () => {};
+      const hold = () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+      if (at === "state") mockNative.beforeStateRead = hold;
+      else mockNative.afterIntentRead = hold;
+      await connectCast();
+      await settle();
+      await meanwhile();
+      await act(async () => answer());
+      await settle();
+    };
+
+    test("moves the queue the error stopped while it meant to play, from where it stopped", async () => {
+      await failStream();
+
+      await connectWhileRead();
+
+      expect(playNows()).toHaveLength(1);
+      expect(playNows()[0].options.startIndex).toBe(1);
+      expect(startSeconds(0)).toBeCloseTo(30, 0);
+      // Taken by the receiver, the phone lets go of its failed player.
+      await receiverLoads("t1");
+      expect(nativeIds()).toEqual([]);
+    });
+
+    // Reported on #2551 by CodeRabbit: the queue went from the track's first place, and the receiver played on from there.
+    // Seen on the Android bench of #2551 (8p): a stream error, a Chromecast picked, then Play on the mini player while
+    // it connects. The Play loads the stream again on the phone, the network still down, and the session found it
+    // loading: the queue stayed on the phone, which failed again, and the TV got nothing.
+    test("moves the queue a Play loads again on the phone while the session connects, the phone silent", async () => {
+      await failStream();
+      await act(async () => {
+        emitRemoteTarget(mockCast, {
+          ...NO_REMOTE_TARGET,
+          state: "connecting",
+          target: LIVING_ROOM,
+        });
+      });
+      await run((p) => p.togglePlayPause());
+      mockNative.stoppedOn = "buffering";
+      await run((p) => p.setIsPlaying(false));
+
+      await connectWhileRead();
+
+      expect(playNows()).toHaveLength(1);
+      expect(playNows()[0].options.startIndex).toBe(1);
+      expect(startSeconds(0)).toBeCloseTo(30, 0);
+      expect(mockNative.playing).toBe(false);
+    });
+
+    test("moves a track that is twice in the queue from the place it failed at", async () => {
+      await failStream({
+        queue: [track("t0"), track("t1"), track("t0")],
+        index: 2,
+      });
+
+      await connectWhileRead();
+
+      expect(playNows()[0].options.startIndex).toBe(2);
+    });
+
+    // Reported on #2551 by CodeRabbit: the queue the error stopped went after the one picked, and replaced it.
+    test("leaves the receiver to a queue picked while the player is read", async () => {
+      await failStream();
+
+      await connectWhileRead(() =>
+        run((p) => p.playQueue([track("n0"), track("n1")], 0)),
+      );
+
+      expect(playNows().map((sent) => sent.options.items[0].Id)).toEqual([
+        "n0",
+      ]);
+    });
+
+    test.each([
+      [
+        "the user paused it",
+        async () => {
+          await mount();
+          await run((p) => p.playQueue(ALBUM, 1));
+          await run((p) => p.pause());
+        },
+        () => {},
+      ],
+      ["it failed while paused", () => failStream({ paused: true }), () => {}],
+      // Reported on #2551 by CodeRabbit.
+      [
+        "the user pauses it while the player is read",
+        () => failStream(),
+        () => run((p) => p.pause()),
+      ],
+      [
+        "it played to the end of the queue",
+        async () => {
+          await failStream();
+          mockNative.stoppedOn = "ended";
+        },
+        () => {},
+      ],
+      [
+        "a Play waits for the receiver while the player is read",
+        () => failStream(),
+        () => {
+          releasePress = holdForTarget();
+        },
+      ],
+      [
+        "a book holds the player",
+        async () => {
+          persistQueue(ALBUM, 2);
+          claimAudioOwner("audiobook");
+          await mount();
+          // The book's own stream failed while it played.
+          mockNative.playing = true;
+          mockNative.stoppedOn = "error";
+        },
+        () => {},
+      ],
+    ])(
+      "leaves the queue on the phone when %s",
+      async (_, arrange, meanwhile) => {
+        await arrange();
+
+        await connectWhileRead(meanwhile);
+
+        expect(playNows()).toEqual([]);
+        // Nor a cast tried and failed: it would say so to the user.
+        expect(logAndCaptureError).not.toHaveBeenCalled();
+      },
+    );
+
+    // Reported on #2551 by CodeRabbit: the hand-off still paused the phone for the session that had dropped, so a
+    // stream that came back stayed silent.
+    test.each(["state", "intent"] as const)(
+      "leaves the phone meaning to play when the session drops during the %s read",
+      async (at) => {
+        await failStream();
+
+        await connectWhileRead(() => disconnectCast(), at);
+
+        expect(playNows()).toEqual([]);
+        expect(logAndCaptureError).not.toHaveBeenCalled();
+        expect(mockNative.playing).toBe(true);
+      },
+    );
+
+    // Earlier, the reset of the switch leaves playWhenReady false: once the native side answered it, only the account
+    // tells the read is stale.
+    test("leaves the queue on the phone when the account changes as the player is read", async () => {
+      await failStream();
+
+      await connectWhileRead(
+        () =>
+          act(async () => {
+            getDefaultStore().set(userAtom, {
+              Id: "other",
+              ServerId: "server",
+            });
+          }),
+        "intent",
+      );
+
+      expect(playNows()).toEqual([]);
+    });
   });
 
   // Seen on the iPhone simulator (15/11): the iOS SDK reports the state connected before the session has started, so
@@ -1511,6 +1850,28 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(mockNative.playing).toBe(false);
   });
 
+  // The next TV's app closed: the connection to it is lost and its session ends.
+  const loseBedroom = async () => {
+    await act(async () => {
+      mockCast.castState = "notConnected";
+      setCastSession(mockCast, null);
+      emitCastEvent(mockCast, "onCastStateChanged", {
+        state: "notConnected",
+      });
+      emitRemoteTarget(mockCast, {
+        ...NO_REMOTE_TARGET,
+        error: "The connection to this device was lost",
+        failedTarget: BEDROOM,
+      });
+      emitCastEvent(mockCast, "onSessionEvent", {
+        event: "ended",
+        sessionId: "session-2",
+        error: "Cast controller status code 2055",
+      });
+    });
+    await settle();
+  };
+
   // T4a (bench 7, 03/12): the Change took, then the next TV's app closed before the queue played there. The app goes
   // back to the TV left, and the queue sent to the next TV goes with it, from where it was.
   test.each([
@@ -1537,24 +1898,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
         await switchCast();
         expect(playNows()).toHaveLength(2);
         await meanwhile();
-        await act(async () => {
-          mockCast.castState = "notConnected";
-          setCastSession(mockCast, null);
-          emitCastEvent(mockCast, "onCastStateChanged", {
-            state: "notConnected",
-          });
-          emitRemoteTarget(mockCast, {
-            ...NO_REMOTE_TARGET,
-            error: "The connection to this device was lost",
-            failedTarget: BEDROOM,
-          });
-          emitCastEvent(mockCast, "onSessionEvent", {
-            event: "ended",
-            sessionId: "session-2",
-            error: "Cast controller status code 2055",
-          });
-        });
-        await settle();
+        await loseBedroom();
         expect(mockCast.connectRequests).toEqual([LIVING_ROOM.id]);
         await act(async () => {
           setCastSession(mockCast, "session-3");
@@ -1582,6 +1926,27 @@ describe("MusicPlayerProvider and a Cast session", () => {
       expect(mockNative.playing).toBe(false);
     },
   );
+
+  // A Play chosen on the next TV (a film) wins over the queue the Change took there: that TV lost while it loads is a
+  // TV lost, as for a film, not a Change that failed (review of #2580).
+  test("a next receiver lost while it loads, once a Play was chosen there, takes nothing back to the TV left", async () => {
+    const stopSwitchBack = watchSwitchBack({ tell: () => {} });
+    try {
+      await castAlbum();
+      await targetConnected();
+      await receiverStatus("t2", "playing", 30);
+      await switchCast();
+      expect(playNows()).toHaveLength(2);
+
+      choosePlay();
+      await loseBedroom();
+    } finally {
+      stopSwitchBack();
+    }
+
+    expect(mockCast.connectRequests).toEqual([]);
+    expect(playNows()).toHaveLength(2);
+  });
 
   // Played there, the queue sent to the next TV is that TV's: a later Change from it that fails goes back to it
   // without the queue of the TV before, which would start over what it paused.
@@ -3734,6 +4099,224 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     expect(reports(PROGRESS_URL)[before]).toMatchObject({ IsPaused: true });
   });
 
+  test.each([
+    ["track", (p: Player) => p.playTrack(ALBUM[0])],
+    ["queue", (p: Player) => p.playQueue([ALBUM[0]])],
+  ])(
+    "a failed %s replacement keeps reporting the downloaded track",
+    async (_, replace) => {
+      mockLocalPaths.set("track-1", "file:///music/track-1.flac");
+      await startPlaying();
+      mockStream.missing.add("t0");
+
+      await run(replace);
+
+      expect(nativeActiveId()).toBe("track-1");
+      expect(mockNative.playing).toBe(true);
+      expect(reports(STOPPED_URL)).toHaveLength(0);
+
+      await run((p) => p.togglePlayPause());
+
+      expect(reports(PROGRESS_URL)).toContainEqual(
+        expect.objectContaining({ ItemId: "track-1", IsPaused: true }),
+      );
+
+      mockStream.missing.delete("t0");
+      const before = api.mock.history.post.length;
+      await run(replace);
+
+      expect(nativeActiveId()).toBe("t0");
+      expect(reports(STOPPED_URL)).toEqual([
+        expect.objectContaining({ ItemId: "track-1" }),
+      ]);
+      expect(api.mock.history.post.slice(before).map(({ url }) => url)).toEqual(
+        [STOPPED_URL, START_URL],
+      );
+    },
+  );
+
+  // Seen on an iPhone simulator (06/12): the server showed a new queue's first track at 20 s from its start, where
+  // the track played before had stopped (20290 ms).
+  test("a new queue's track is reported from its start, not where the last one stood", async () => {
+    await startPlaying();
+    await run((p) => p.setProgress(20));
+    await run((p) => p.playQueue(ALBUM, 4));
+    const before = reports(PROGRESS_URL).length;
+
+    // The native player buffers the new track before it plays: the edge is reported.
+    await run((p) => p.setIsPlaying(false));
+
+    await waitFor(() => expect(reports(PROGRESS_URL)).toHaveLength(before + 1));
+    expect(reports(PROGRESS_URL)[before]).toMatchObject({
+      ItemId: "t4",
+      PositionTicks: 0,
+    });
+  });
+
+  // Seen on an iPhone simulator (08/12): once a track's load stopped reading as a pause, a track the player moved on
+  // to by itself reached the server only at its first heartbeat, 10 s in, and the server showed the one before.
+  test("a track the player moves on to by itself is reported at once", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.setProgress(30));
+    const before = reports(PROGRESS_URL).length;
+
+    mockNative.activeIndex = 1;
+    await run((p) => p.syncFromTrackPlayer());
+
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({
+        ItemId: "t1",
+        PositionTicks: 0,
+        IsPaused: false,
+      }),
+    ]);
+  });
+
+  // Seen on an Android emulator (08/12, E2): Play on a track paused near its end, and the player moved on to the next
+  // one at once. The Play's report of the track left and the report of the next one went out together, and the server
+  // listed the track left for 10 s, until the next heartbeat.
+  test("a track the player moves on to while a Play's report is on its way is reported once that one is answered", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.setProgress(60));
+    await run((p) => p.setIsPlaying(false));
+    let answerPlay = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPlay = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const before = reports(PROGRESS_URL).length;
+
+    await run((p) => p.setIsPlaying(true));
+    mockNative.activeIndex = 1;
+    await run((p) => p.syncFromTrackPlayer());
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({ ItemId: "t0", IsPaused: false }),
+    ]);
+
+    await act(async () => answerPlay());
+    await settle();
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({ ItemId: "t0", IsPaused: false }),
+      expect.objectContaining({
+        ItemId: "t1",
+        PositionTicks: 0,
+        IsPaused: false,
+      }),
+    ]);
+  });
+
+  // Seen on an iPhone simulator (08/12): after Next or Previous in the app, the server heard the stop of the track
+  // left and nothing of the new one until its first heartbeat, 10 s in. The skip sets the track before the player
+  // says it moved, so the change read for point 16 never came. A downloaded track has no play session id, and its stop
+  // left the server with nothing listed until then.
+  const next = (p: Player) => p.next();
+  const previous = (p: Player) => p.previous();
+  test.each([
+    { skip: next, name: "Next", start: 0, itemId: "t1" },
+    {
+      skip: next,
+      name: "Next on the last track, repeating",
+      start: 4,
+      itemId: "t0",
+    },
+    { skip: previous, name: "Previous", start: 2, itemId: "t1" },
+    {
+      skip: previous,
+      name: "Previous on the first track, repeating",
+      start: 0,
+      itemId: "t4",
+    },
+    {
+      skip: (p: Player) => p.jumpToIndex(3),
+      name: "a jump",
+      start: 0,
+      itemId: "t3",
+    },
+    {
+      skip: next,
+      name: "Next on a downloaded track",
+      start: 0,
+      itemId: "t1",
+      downloaded: true,
+    },
+    // A skip to the same track again changes no id: a lone track repeating, or the next copy of it in the queue.
+    {
+      skip: next,
+      name: "Next on a lone downloaded track, repeating,",
+      queue: [ALBUM[0]],
+      start: 0,
+      itemId: "t0",
+      downloaded: true,
+    },
+    {
+      skip: previous,
+      name: "Previous on a lone downloaded track, repeating,",
+      queue: [ALBUM[0]],
+      start: 0,
+      itemId: "t0",
+      downloaded: true,
+    },
+    {
+      skip: next,
+      name: "Next on a downloaded track followed by a copy of it",
+      queue: [ALBUM[0], ALBUM[0], ALBUM[1]],
+      start: 0,
+      itemId: "t0",
+      downloaded: true,
+    },
+  ])(
+    "the track $name moves to is reported at once",
+    async ({ skip, queue, start, itemId, downloaded }) => {
+      storage.set("music_player_repeat_mode", "all");
+      if (downloaded) mockLocalPaths.set("t0", "file:///music/t0.flac");
+      await mount();
+      await run((p) => p.playQueue(queue ?? ALBUM, start));
+      const before = reports(PROGRESS_URL).length;
+
+      await run(skip);
+
+      expect(reports(PROGRESS_URL).slice(before)).toEqual([
+        expect.objectContaining({
+          ItemId: itemId,
+          PositionTicks: 0,
+          IsPaused: false,
+        }),
+      ]);
+    },
+  );
+
+  // The server's stop clears whatever the session plays: landing after the new track's report, it would clear that.
+  test("the track Next moves to is reported once the server answered the stop of the one left", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const before = reports(PROGRESS_URL).length;
+
+    await run((p) => p.next());
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+    expect(reports(PROGRESS_URL)).toHaveLength(before);
+
+    await act(async () => answerStop());
+    await settle();
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({ ItemId: "t1" }),
+    ]);
+  });
+
   // A skip reports the track it leaves stopped, and the next one plays on with its heartbeats and no start of its
   // own: the pauses of that one went unreported again (n° 14).
   test.each([
@@ -3778,4 +4361,1136 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
       expect(reports(PROGRESS_URL)).toHaveLength(before);
     },
   );
+});
+
+describe("MusicPlayerProvider at the end of a queue played on the phone", () => {
+  // Seen on an Android emulator (05/12) and an iPhone simulator (06/12): the last track ended, no stop went out, and
+  // the server listed the phone paused on it for good. The web client reports the stop there.
+  test.each([
+    ["streamed queue", async () => run((p) => p.playQueue(ALBUM, 4))],
+    [
+      "downloaded track",
+      async () => {
+        mockLocalPaths.set("t4", "file:///music/t4.flac");
+        await run((p) => p.playQueue(ALBUM, 4));
+      },
+    ],
+    [
+      "shuffled queue",
+      async () => {
+        await run((p) => p.toggleShuffle());
+        await run((p) => p.playQueue(ALBUM, 2));
+      },
+    ],
+  ])("the end of a %s reports its stop once", async (_, start) => {
+    await mount();
+    await start();
+    // The native player reaches its last track, and the app follows it.
+    mockNative.activeIndex = mockNative.queue.length - 1;
+    await run((p) => p.syncFromTrackPlayer());
+    const lastId = nativeActiveId();
+    const progressBefore = reports(PROGRESS_URL).length;
+
+    await queueEnds(30);
+
+    expect(reports(STOPPED_URL)).toEqual([
+      expect.objectContaining({ ItemId: lastId, PositionTicks: 300_000_000 }),
+    ]);
+    // The pause that follows is no longer that session's: reported, it would list the phone again.
+    expect(reports(PROGRESS_URL)).toHaveLength(progressBefore);
+    expect(writeInfoLog).toHaveBeenCalledWith(
+      expect.stringContaining("Music: the queue ended on the phone"),
+      { itemId: lastId },
+    );
+
+    // Another end, then the mini player closed: the session already ended.
+    await queueEnds(30);
+    await run((p) => p.stop());
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
+  // Seen on an Android emulator (06/12, once in four): the pause of the end reached the server 3 ms after the stop,
+  // and the server listed the phone paused on the last track again, for good.
+  test("a pause on its way as the queue ends reaches the server before the stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerPause = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPause = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    await run((p) => p.setIsPlaying(false));
+
+    await act(async () => {
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    expect(reports(STOPPED_URL)).toHaveLength(0);
+
+    await act(async () => answerPause());
+    await settle();
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
+  test("a pause or the position's last tick as the queue ends reports nothing after the stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await run((p) => p.setProgress(30));
+    const progress = reports(PROGRESS_URL).length;
+    const starts = reports(START_URL).length;
+    let releaseRead = () => {};
+    mockNative.afterQueueRead = () =>
+      new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+
+    await act(async () => {
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    // The native player's pause lands while the end reads the queue.
+    await run((p) => p.setIsPlaying(false));
+    mockNative.afterQueueRead = undefined;
+    await act(async () => releaseRead());
+    await settle();
+    // The heartbeat of the position at the end comes after.
+    await run((p) => p.reportProgress());
+
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+    expect(reports(PROGRESS_URL)).toHaveLength(progress);
+    expect(reports(START_URL)).toHaveLength(starts);
+  });
+
+  // Seen on an iPhone simulator and an Android emulator (06/12): Play after the end showed the track playing and played
+  // nothing (D-M9). Played again, the server heard nothing of it, and its start waited for a heartbeat that a replay
+  // ending within 10 s never sends (decision 435).
+  test("Play after the end plays the last track again from its start, and reports its start and then its stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+
+    await run((p) => p.togglePlayPause());
+
+    expect(mockNative).toMatchObject({ playing: true, position: 0 });
+    expect(player.progress).toBe(0);
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({
+      ItemId: "t4",
+      IsPaused: false,
+    });
+    expect(reports(START_URL)[starts]).not.toHaveProperty("PositionTicks");
+
+    // It ends again before its first heartbeat.
+    await queueEnds(30);
+    expect(reports(STOPPED_URL)).toHaveLength(2);
+  });
+
+  // Seen on an iPhone (08/12, E1): Play from the lock screen after the end played the track from its start, and its
+  // start reached the server at 90.1 s. iOS answers a seek as it asks for it (RNTrackPlayer.seekTo), and the read
+  // after the play still found the end.
+  test("a replay from the lock screen reports its start from 0 while iOS still reads the end", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+    const native = jest.requireMock("react-native-track-player").default;
+    const seekTo = native.seekTo;
+    // The item leaves its end, and its position moves only once the seek lands, after the reads below.
+    native.seekTo = async () => {
+      mockNative.ended = false;
+    };
+    try {
+      await act(async () => {
+        await playNative();
+      });
+      await run((p) => p.setIsPlaying(true));
+    } finally {
+      native.seekTo = seekTo;
+    }
+
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({ ItemId: "t4" });
+    expect(reports(START_URL)[starts]).not.toHaveProperty("PositionTicks");
+  });
+
+  // Seen on an Android emulator (08/12, E1): a Pause right after a replay from the notification reached the server at
+  // the end's 64 s, the player at 0: the app still held the end's position, and no read at 0 replaces it.
+  test("a Pause right after a replay from the lock screen reports the track at its start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await run((p) => p.setProgress(30));
+    await queueEnds(30);
+    await act(async () => {
+      await playNative();
+    });
+    await run((p) => p.setIsPlaying(true));
+    const before = reports(PROGRESS_URL).length;
+
+    await act(async () => {
+      await pauseNative();
+    });
+    await run((p) => p.setIsPlaying(false));
+
+    expect(reports(PROGRESS_URL).slice(before)).toEqual([
+      expect.objectContaining({
+        ItemId: "t4",
+        IsPaused: true,
+        PositionTicks: 0,
+      }),
+    ]);
+  });
+
+  // Seen on an iPhone simulator (06/12): Previous after the end left the track at 0:00, still (D-M9).
+  test("Previous after the end plays the track again from its start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+
+    await run((p) => p.previous());
+    // The native player plays, and the app hears it from its state.
+    await run((p) => p.setIsPlaying(true));
+
+    expect(mockNative).toMatchObject({ playing: true, position: 0 });
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({ ItemId: "t4" });
+  });
+
+  // A seek while paused after the end is no play: a start would list the phone playing while it is paused. The start
+  // waited for a heartbeat, which the engine only offers 10 s after the last one: from 23 s, past the end, so neither
+  // the start nor the stop went out.
+  test("a paused seek after the end reports no start, and Play plays on from there and reports it", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+
+    await run((p) => p.seek(23));
+    expect(reports(START_URL)).toHaveLength(starts);
+
+    await run((p) => p.togglePlayPause());
+
+    expect(mockNative).toMatchObject({ playing: true, position: 23 });
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({
+      ItemId: "t4",
+      PositionTicks: 230_000_000,
+    });
+    await queueEnds(30);
+    expect(reports(STOPPED_URL)).toHaveLength(2);
+  });
+
+  // The end of a 5 s last track, then a jump back to a longer one: every heartbeat stood past where the queue ended,
+  // and the whole track played unreported.
+  test("a jump after the end reports the start of the track jumped to", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(5);
+    const starts = reports(START_URL).length;
+
+    await run((p) => p.jumpToIndex(1));
+    await run((p) => p.setIsPlaying(true));
+
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({ ItemId: "t1" });
+    expect(reports(START_URL)[starts]).not.toHaveProperty("PositionTicks");
+  });
+
+  // A queue read the native side refuses left the session closed and the end marked for good: no heartbeat went out
+  // again, and the rejection went unhandled.
+  test("an end whose native queue cannot be read leaves the session open", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    const progress = reports(PROGRESS_URL).length;
+    mockNative.afterQueueRead = async () => {
+      throw mockNative.notInitialized();
+    };
+
+    await act(async () => {
+      await Promise.resolve(
+        mockNative.listeners.get("playback-queue-ended")?.({
+          track: 4,
+          position: 30,
+        }),
+      ).catch(() => {});
+    });
+    mockNative.afterQueueRead = undefined;
+    await settle();
+    await run((p) => p.reportProgress());
+
+    expect(reports(STOPPED_URL)).toHaveLength(0);
+    expect(reports(PROGRESS_URL)).toHaveLength(progress + 1);
+  });
+
+  // The log's messages go to Sentry as breadcrumbs, where a track's title says what the user listens to.
+  test("the log of the end and of a replay names no track, and keeps its id locally", async () => {
+    await mount();
+    await run((p) =>
+      p.playQueue([{ ...track("t9"), Name: "A Private Title" }]),
+    );
+    await queueEnds(30);
+    await run((p) => p.togglePlayPause());
+
+    expect(writeInfoLog).toHaveBeenCalledWith(
+      expect.stringContaining("Music: the queue ended on the phone"),
+      { itemId: "t9" },
+    );
+    expect(writeInfoLog).toHaveBeenCalledWith(
+      expect.stringContaining("played again after the queue ended"),
+      { itemId: "t9" },
+    );
+    const messages = jest.mocked(writeInfoLog).mock.calls.map(([m]) => m);
+    expect(messages.join("\n")).not.toContain("A Private Title");
+  });
+
+  // On a slow network the stop of the end waits for the report on its way: a Play meanwhile must not reach the server
+  // first, or the stop that follows ends the replay's session there.
+  test("Play while the end's stop waits reports the replay's start after that stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerPause = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPause = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    await run((p) => p.setIsPlaying(false));
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+
+    await run((p) => p.togglePlayPause());
+    await act(async () => answerPause());
+    await settle();
+
+    const ended = api.mock.history.post
+      .map((request) => request.url)
+      .filter((url) => url === START_URL || url === STOPPED_URL);
+    expect(ended.slice(-2)).toEqual([STOPPED_URL, START_URL]);
+  });
+
+  // Sent as soon as the end's stop was sent, the replay's start was on its way with it, and a slow network could land
+  // it first: the stop then ended the replay's session at the server (review of 4b95829ae).
+  test("Play after the end reports the replay's start once the server answered the end's stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+
+    await run((p) => p.togglePlayPause());
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+    expect(reports(START_URL)).toHaveLength(starts);
+
+    await act(async () => answerStop());
+    await settle();
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+  });
+
+  // Reported on #2581 by CodeRabbit: a replay plays on while its start waits for the end's stop, and reached the margin
+  // of the end before the stop was answered: its start said 0, and so did the app, at 29 s. Only a replay that began
+  // at the end and has not moved since reads the end its seek leaves.
+  test.each([
+    ["went on from a seek after the end", () => run((p) => p.seek(23))],
+    [
+      "restarted the track, its seek on its way on iOS",
+      async () => {
+        // The item leaves its end, and its position moves only once the seek lands.
+        jest.requireMock("react-native-track-player").default.seekTo =
+          async () => {
+            mockNative.ended = false;
+          };
+      },
+    ],
+  ])(
+    "a replay that %s and plays into the end's margin during the wait reports where it plays",
+    async (_, beforePlay) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 4));
+      let answerStop = () => {};
+      api.mock.resetHandlers();
+      api.mock.onPost(STOPPED_URL).replyOnce(
+        () =>
+          new Promise((resolve) => {
+            answerStop = () => resolve([204]);
+          }),
+      );
+      api.mock.onPost().reply(204);
+      const starts = reports(START_URL).length;
+      await act(async () => {
+        Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+        void mockNative.listeners.get("playback-queue-ended")?.({
+          track: 4,
+          position: 30,
+        });
+      });
+      await settle();
+      await run((p) => p.setIsPlaying(false));
+      const native = jest.requireMock("react-native-track-player").default;
+      const seekTo = native.seekTo;
+      try {
+        await beforePlay();
+        await run((p) => p.togglePlayPause());
+      } finally {
+        native.seekTo = seekTo;
+      }
+      expect(mockNative.playing).toBe(true);
+      mockNative.position = 29;
+      await act(async () => answerStop());
+      await settle();
+
+      expect(reports(START_URL)).toHaveLength(starts + 1);
+      expect(reports(START_URL)[starts]).toMatchObject({
+        ItemId: "t4",
+        PositionTicks: 290_000_000,
+      });
+      expect(player.progress).toBe(29);
+    },
+  );
+
+  // Reported on #2581 by CodeRabbit (review of 3aff77e6a): the replay began at t4's end, its seek still on its way, and
+  // a jump to t1 during the wait, then a seek to 31 s there, reported t1's start at 0. The end read belongs to t4 only.
+  test("a jump during the wait after a restart at the end reports where the track jumped to plays", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    const native = jest.requireMock("react-native-track-player").default;
+    const seekTo = native.seekTo;
+    // The item leaves its end, and its position moves only once the seek lands: the replay begins at 30 of 30.
+    native.seekTo = async () => {
+      mockNative.ended = false;
+    };
+    try {
+      await run((p) => p.togglePlayPause());
+    } finally {
+      native.seekTo = seekTo;
+    }
+
+    await run((p) => p.jumpToIndex(1));
+    mockNative.duration = 180;
+    await run((p) => p.seek(31));
+    await act(async () => answerStop());
+    await settle();
+
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t1", PositionTicks: 310_000_000 }),
+    ]);
+    expect(player.progress).toBe(31);
+  });
+
+  // On a slow network the stop's answer took longer than the replay's first 10 s: its heartbeat went out before its
+  // start, and the server listed the replay playing before it started (iOS simulator, 6 s each way, 08/12).
+  test("a heartbeat while the replay's start waits for the end's stop goes out only after that start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const posts = api.mock.history.post.length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    let sent = true;
+    await act(async () => {
+      sent = player.reportProgress();
+    });
+    expect(sent).toBe(false);
+    await act(async () => answerStop());
+    await settle();
+    await run((p) => p.reportProgress());
+
+    expect(
+      api.mock.history.post.slice(posts).map((request) => request.url),
+    ).toEqual([STOPPED_URL, START_URL, PROGRESS_URL]);
+  });
+
+  // A queue played during that wait ends the replay, but the hold outlived it: the new queue's heartbeats waited for
+  // the end's stop too, ~12 s at 6 s each way (review of 2336dc4cb). Until its own start, it has no session to report.
+  test("a queue played while the replay's start waits for the end's stop sends its heartbeat from its start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const posts = api.mock.history.post.length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    holdStreams("t1");
+    await run((p) => p.playQueue(ALBUM, 1));
+    const heartbeat = async () => {
+      let sent = false;
+      await act(async () => {
+        sent = player.reportProgress();
+      });
+      await settle();
+      return sent;
+    };
+    expect(await heartbeat()).toBe(false);
+    await releaseStreams();
+
+    expect(await heartbeat()).toBe(true);
+    const sessionReports = () =>
+      api.mock.history.post
+        .slice(posts)
+        .filter((request) =>
+          [STOPPED_URL, START_URL, PROGRESS_URL].includes(request.url ?? ""),
+        )
+        .map((request) => [request.url, JSON.parse(request.data).ItemId]);
+    expect(sessionReports()).toEqual([
+      [STOPPED_URL, "t4"],
+      [START_URL, "t1"],
+      [PROGRESS_URL, "t1"],
+    ]);
+    // The replay it ended reports nothing once the stop is answered.
+    await act(async () => answerStop());
+    await settle();
+    expect(sessionReports()).toHaveLength(3);
+  });
+
+  // A Pause from the lock screen during Play's reads cancelled that Play, and the app still showed the track playing
+  // (review of dbdf2fa9b).
+  test("a Pause from the lock screen while Play reads the player leaves the app paused", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.togglePlayPause());
+    let release = () => {};
+    mockNative.beforeProgress = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+    await act(async () => {
+      void player.togglePlayPause();
+    });
+    await act(async () => pauseNative());
+    mockNative.beforeProgress = undefined;
+    await act(async () => release());
+    await settle();
+
+    expect(mockNative.playing).toBe(false);
+    expect(player.isPlaying).toBe(false);
+  });
+
+  // That Pause, landing while Play took the ended track back to its start, left the app showing the track's end while
+  // the player stood at 0:00 (review of 457818cd2).
+  test("a Pause from the lock screen while Play goes back to the start shows the track paused at 0:00", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await run((p) => p.setProgress(30));
+    await queueEnds(30);
+    mockNative.onSeek = () => pauseNative();
+
+    await run((p) => p.togglePlayPause());
+
+    expect(mockNative).toMatchObject({ playing: false, position: 0 });
+    expect(player.isPlaying).toBe(false);
+    expect(player.progress).toBe(0);
+  });
+
+  // The replay's track was read as its start began waiting for the end's stop: a jump during that wait still sent the
+  // start for the track left (review of dbdf2fa9b).
+  test("a jump while the replay's start waits for the end reports the track jumped to", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    await run((p) => p.jumpToIndex(1));
+    await act(async () => answerStop());
+    await settle();
+
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t1" }),
+    ]);
+  });
+
+  // A pause while the replay's start waited for the end reached no session, and the start then said the phone was
+  // playing (review of 4b95829ae). Paused, the replay is reported at the next Play, as after a seek while paused.
+  test("a pause while the replay's start waits for the end reports nothing until the next Play", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    let answerStop = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(STOPPED_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStop = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const starts = reports(START_URL).length;
+    await act(async () => {
+      Object.assign(mockNative, { ended: true, position: 30, duration: 30 });
+      void mockNative.listeners.get("playback-queue-ended")?.({
+        track: 4,
+        position: 30,
+      });
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(false));
+    await run((p) => p.togglePlayPause());
+
+    await run((p) => p.togglePlayPause());
+    await act(async () => answerStop());
+    await settle();
+    expect(reports(START_URL)).toHaveLength(starts);
+
+    await run((p) => p.togglePlayPause());
+    expect(reports(START_URL)).toHaveLength(starts + 1);
+    expect(reports(START_URL)[starts]).toMatchObject({
+      ItemId: "t4",
+      IsPaused: false,
+    });
+  });
+
+  // Seen on an iPhone simulator (08/12): after the end of a queue, a track tapped in the album played, and the player
+  // turned to playing as the new queue loaded. That read as the last track played again: a start went out for it,
+  // which the server showed for 3 s while the phone played the track tapped, with no stop after it.
+  test("a track tapped after the end reports its own start, not the last track's", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+    holdStreams("t2");
+
+    await run((p) => p.playQueue(ALBUM, 2));
+    await run((p) => p.setIsPlaying(true));
+    await releaseStreams();
+
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t2" }),
+    ]);
+    expect(nativeActiveId()).toBe("t2");
+    expect(mockNative.playing).toBe(true);
+  });
+
+  // Seen on an iPhone simulator (08/12): after the end, a track tapped in the queue stood at 0:00, Play showing, and
+  // the server heard its start and then a pause. The player that ran out does not play again on a skip alone.
+  test("a track tapped in the queue after the end plays, and reports its start", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+
+    await run((p) => p.jumpToIndex(1));
+    await run((p) => p.setIsPlaying(true));
+
+    expect(mockNative).toMatchObject({ playing: true, position: 0 });
+    expect(nativeActiveId()).toBe("t1");
+    expect(reports(START_URL).slice(starts)).toEqual([
+      expect.objectContaining({ ItemId: "t1" }),
+    ]);
+  });
+
+  // Reported on #2581 by CodeRabbit (review of 3aff77e6a): once its queue ran out, iOS can say paused at 89.894 s of
+  // 90 s instead of ended (iPhone, 08/12). Previous went back to 0:00 and a jump to another track, neither playing.
+  test.each([
+    ["Previous", "t4", () => run((p) => p.previous())],
+    ["a jump", "t1", () => run((p) => p.jumpToIndex(1))],
+  ])(
+    "%s after an end iOS reads as paused plays %s from its start",
+    async (_, id, step) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 4));
+      await queueEnds(90);
+      // The end's event came, then a paused state short of the duration.
+      Object.assign(mockNative, { ended: false, position: 89.894 });
+      noteNativeQueueRanOut(true);
+      try {
+        await step();
+      } finally {
+        noteNativeQueueRanOut(false);
+      }
+
+      expect(mockNative).toMatchObject({ playing: true, position: 0 });
+      expect(nativeActiveId()).toBe(id);
+    },
+  );
+
+  // The end left the session without a play session id: closing the mini player during the replay sent no stop, and
+  // the server listed the phone playing.
+  test("closing the player during a replay after the end reports its stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    await run((p) => p.togglePlayPause());
+
+    await run((p) => p.stop());
+
+    expect(reports(STOPPED_URL)).toHaveLength(2);
+    expect(reports(STOPPED_URL)[1]).toMatchObject({ ItemId: "t4" });
+  });
+
+  // Seen on an iPhone simulator (08/12, twice): the mini player closed after the end, and its reset read as playing
+  // for a moment. The app reported the last track played again and nothing after: the server listed it for good.
+  test("closing the player after the end reports no replay when its reset reads as playing", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    const starts = reports(START_URL).length;
+    let releaseReset = () => {};
+    mockNative.onReset = () =>
+      new Promise<void>((resolve) => {
+        releaseReset = resolve;
+      });
+
+    await act(async () => {
+      void player.stop();
+    });
+    await settle();
+    await run((p) => p.setIsPlaying(true));
+    await act(async () => releaseReset());
+    await settle();
+
+    expect(reports(START_URL)).toHaveLength(starts);
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
+  // Seen on an Android emulator (08/12): after a replay, a track tapped in the album started with no stop of the one
+  // playing, and the server never heard it end. A replay's session has no play session id, as on closing the player.
+  const replayByPlay = async () => run((p) => p.togglePlayPause());
+  const replayByJump = async () => {
+    await run((p) => p.jumpToIndex(1));
+    await run((p) => p.setIsPlaying(true));
+  };
+  test.each([
+    [
+      "a track tapped",
+      replayByPlay,
+      async () => run((p) => p.playTrack(ALBUM[1], ALBUM)),
+      "t4",
+    ],
+    [
+      "a queue played",
+      replayByPlay,
+      async () => run((p) => p.playQueue(ALBUM, 1)),
+      "t4",
+    ],
+    ["Previous", replayByPlay, async () => run((p) => p.previous()), "t4"],
+    [
+      "a track tapped once paused",
+      replayByJump,
+      async () => {
+        await run((p) => p.togglePlayPause());
+        await run((p) => p.playTrack(ALBUM[3], ALBUM));
+      },
+      "t1",
+    ],
+    [
+      "a queue played once the replay moved on by itself",
+      replayByJump,
+      async () => {
+        mockNative.activeIndex = 2;
+        await run((p) => p.syncFromTrackPlayer());
+        await run((p) => p.playQueue(ALBUM, 4));
+      },
+      "t2",
+    ],
+    ["Next", replayByJump, async () => run((p) => p.next()), "t1"],
+    [
+      "a jump in the queue",
+      replayByJump,
+      async () => run((p) => p.jumpToIndex(3)),
+      "t1",
+    ],
+  ])(
+    "%s during a replay after the end reports the stop of the track it leaves",
+    async (_, replay, step, leftId) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 4));
+      await queueEnds(30);
+      await replay();
+
+      await step();
+
+      expect(reports(STOPPED_URL).slice(1)).toEqual([
+        expect.objectContaining({ ItemId: leftId }),
+      ]);
+    },
+  );
+
+  // The track left already had its stop at the end, even when the replay's start lands while the jump waits for Play.
+  test("a jump after the end whose replay starts during the jump reports no second stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 4));
+    await queueEnds(30);
+    let releasePlay = () => {};
+    mockNative.onPlay = () =>
+      new Promise<void>((resolve) => {
+        releasePlay = resolve;
+      });
+
+    await act(async () => {
+      void player.jumpToIndex(1);
+    });
+    await settle();
+    mockNative.onPlay = undefined;
+    await run((p) => p.setIsPlaying(true));
+    await act(async () => releasePlay());
+    await settle();
+
+    expect(reports(START_URL).at(-1)).toMatchObject({ ItemId: "t1" });
+    expect(reports(STOPPED_URL)).toHaveLength(1);
+  });
+
+  // A downloaded track's session has no play session id either.
+  test("Next on a downloaded track reports its stop once", async () => {
+    mockLocalPaths.set("t0", "file:///music/t0.flac");
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+
+    await run((p) => p.next());
+
+    expect(reports(STOPPED_URL)).toEqual([
+      expect.objectContaining({ ItemId: "t0" }),
+    ]);
+  });
+
+  test.each([
+    // The rest of the queue is still being added behind the track that ended.
+    [
+      "the native queue still loads",
+      async () => {
+        holdStreams("t1");
+        await run((p) => p.playQueue(ALBUM, 0));
+      },
+    ],
+    // The receiver plays the queue and reports its own stop.
+    [
+      "the queue plays on the receiver",
+      async () => {
+        await run((p) => p.playQueue(ALBUM, 4));
+        await connectCast();
+        await settle();
+        await receiverLoads("t4");
+      },
+    ],
+  ])("an end while %s reports no stop", async (_, start) => {
+    await mount();
+    await start();
+    const stopsBefore = reports(STOPPED_URL).length;
+
+    await queueEnds(30);
+
+    expect(reports(STOPPED_URL)).toHaveLength(stopsBefore);
+    await releaseStreams();
+  });
+
+  // A pause the user makes, a track change and the wrap of a repeated queue go on in the same session.
+  test.each([
+    ["a pause", async () => run((p) => p.togglePlayPause())],
+    [
+      "the next track",
+      async () => {
+        mockNative.activeIndex = 1;
+        await run((p) => p.syncFromTrackPlayer());
+      },
+    ],
+    [
+      "a repeated queue's wrap",
+      async () => {
+        await run((p) => p.setRepeatMode("all"));
+        mockNative.activeIndex = 4;
+        await run((p) => p.syncFromTrackPlayer());
+        mockNative.activeIndex = 0;
+        await run((p) => p.syncFromTrackPlayer());
+      },
+    ],
+  ])("%s reports no stop", async (_, step) => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+
+    await step();
+
+    expect(reports(STOPPED_URL)).toHaveLength(0);
+  });
+});
+
+// Reported on #2532 (D3): a stopped book gives the player up to no one, and
+// music only put its own buttons back when it took the player from a book, so
+// the lock screen kept the book's jumps, which do nothing for a song.
+describe("MusicPlayerProvider after an audiobook stopped", () => {
+  // The owner is module state: the next spec starts from music's.
+  afterEach(() => {
+    claimAudioOwner("music");
+    releaseAudioOwner("music");
+  });
+
+  /** Music played, then a book took the player at its own speed and stopped. */
+  const stopABookAfterMusic = async () => {
+    await mount();
+    await run((p) => p.playQueue([TRACK]));
+    await act(async () => {
+      claimAudioOwner("audiobook");
+      mockNative.rate = 1.5;
+      releaseAudioOwner("audiobook");
+    });
+    mockNative.options = [];
+  };
+
+  test("playing a queue puts music's lock screen buttons back", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.options.at(-1)).toEqual(
+      expect.arrayContaining(["next", "previous"]),
+    );
+  });
+
+  test("playing a queue puts the speed back to normal", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.rate).toBe(1);
+  });
+
+  // Found reviewing the D3 and D4 fixes: only the first of two quick starts
+  // saw the book, and the newer one, the one that goes on, had nothing to undo.
+  test("two quick starts still put music's buttons and speed back", async () => {
+    await stopABookAfterMusic();
+
+    await run((p) => Promise.all([p.playQueue([TRACK]), p.playQueue(ALBUM)]));
+
+    expect(mockNative.options.at(-1)).toEqual(
+      expect.arrayContaining(["next", "previous"]),
+    );
+    expect(mockNative.rate).toBe(1);
+  });
+
+  // Reported on #2532 by CodeRabbit: on Android a book the service played on
+  // is joined at launch, and music's own setup then put its buttons over it.
+  test("a queue restored while a book holds the player leaves the book's buttons", async () => {
+    persistQueue(ALBUM, 2);
+    claimAudioOwner("audiobook");
+
+    await mount();
+
+    expect(mockNative.initialized).toBe(true);
+    expect(mockNative.options).toEqual([]);
+  });
+
+  // Reported on #2532 by CodeRabbit: a book taking the player while music put
+  // its own options back got music's repeat mode and normal speed after its own.
+  test("a book that takes the player while music restores it keeps its repeat and speed", async () => {
+    await stopABookAfterMusic();
+    const repeatsBefore = mockNative.repeatModes.length;
+    mockNative.onOptions = async () => {
+      mockNative.onOptions = undefined;
+      claimAudioOwner("audiobook");
+      mockNative.rate = 1.25;
+    };
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.rate).toBe(1.25);
+    expect(mockNative.repeatModes).toHaveLength(repeatsBefore);
+  });
+
+  // Reported on #2532 by CodeRabbit: a downloaded track, played without a play
+  // session id, was left playing on the server when a book took the player.
+  test.each([
+    ["streamed", null],
+    ["downloaded", "file:///music/t0.flac"],
+  ])(
+    "a %s track a book takes the player from is reported stopped",
+    async (_, path) => {
+      if (path) mockLocalPaths.set("t0", path);
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 0));
+
+      await act(async () => {
+        claimAudioOwner("audiobook");
+      });
+      await settle();
+
+      expect(reports(STOPPED_URL)).toEqual([
+        expect.objectContaining({ ItemId: "t0" }),
+      ]);
+    },
+  );
+
+  // Reported on #2532 by CodeRabbit: a music start that failed after taking
+  // the player from a book left the book playing on, with no controls in the
+  // app.
+  test("a music start that fails after taking the player from a book stops the book", async () => {
+    await mount();
+    await act(async () => {
+      claimAudioOwner("audiobook");
+    });
+    mockNative.queue = [{ id: "b0", url: "https://server/b0" } as NativeTrack];
+    mockNative.activeIndex = 0;
+    mockNative.playing = true;
+    mockStream.missing.add(TRACK.Id!);
+
+    await run((p) => p.playQueue([TRACK]));
+
+    expect(mockNative.queue).toEqual([]);
+    expect(mockNative.playing).toBe(false);
+  });
+
+  // Reported reviewing #2532: a second start, quick behind the first, found
+  // the book's buttons already put back and did not stop the book's parts
+  // when it failed in turn.
+  test("a second quick music start that fails stops the book too", async () => {
+    await mount();
+    await act(async () => {
+      claimAudioOwner("audiobook");
+    });
+    mockNative.queue = [{ id: "b0", url: "https://server/b0" } as NativeTrack];
+    mockNative.activeIndex = 0;
+    mockNative.playing = true;
+    holdStreams(ALBUM[0].Id!);
+    mockStream.missing.add(TRACK.Id!);
+
+    await act(async () => {
+      player.playQueue([ALBUM[0]]);
+    });
+    await settle();
+    await run((p) => p.playQueue([TRACK]));
+    await releaseStreams();
+
+    expect(mockNative.queue).toEqual([]);
+    expect(mockNative.playing).toBe(false);
+  });
+
+  // Reported on #2532 by CodeRabbit: a stop while music's player setup was
+  // still running reset the player once it ended, a book's queue loaded in
+  // between with it.
+  test("a stop during music's setup leaves a book loaded meanwhile", async () => {
+    await mount();
+    let finishSetup = () => {};
+    mockNative.onOptions = () =>
+      new Promise<void>((resolve) => {
+        mockNative.onOptions = undefined;
+        finishSetup = resolve;
+      });
+    await act(async () => {
+      player.playQueue([TRACK]);
+    });
+    await run((p) => p.stop());
+
+    await act(async () => {
+      claimAudioOwner("audiobook");
+      await editNativeQueue(async () => {
+        mockNative.queue = [
+          { id: "b0", url: "https://server/b0" } as NativeTrack,
+        ];
+      });
+    });
+    await act(async () => finishSetup());
+    await settle();
+
+    expect(mockNative.queue.map((track) => track.id)).toEqual(["b0"]);
+  });
+
+  test("music playing on from itself does not set its buttons again", async () => {
+    await mount();
+    await run((p) => p.playQueue([TRACK]));
+    mockNative.options = [];
+
+    await run((p) => p.playQueue(ALBUM));
+
+    expect(mockNative.options).toEqual([]);
+  });
 });

@@ -312,12 +312,19 @@ describe("e2e-tier1-android.yml", () => {
 
     test("covers the screens the flows drive", () => {
       // The flows find their screens by test ids: a change to one of those
-      // screens would otherwise skip the flows that depend on it.
-      const flows = join(root, "e2e/suites/cast/flows");
-      const ids = readdirSync(flows)
-        .filter((name) => name.endsWith(".yml"))
-        .flatMap((name) => [
-          ...readFileSync(join(flows, name), "utf8").matchAll(/id: "([^"]+)"/g),
+      // screens would otherwise skip the flows that depend on it. The flows
+      // are the ones the emulator steps run, whatever suite they belong to.
+      const flows = [
+        ...new Set(
+          [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
+            (match) => match[1],
+          ),
+        ),
+      ];
+      expect(flows).not.toEqual([]);
+      const ids = flows
+        .flatMap((flow) => [
+          ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
         ])
         .map((match) => match[1]);
       // A non-empty list here names ids no screen has: a typo, or a test id
