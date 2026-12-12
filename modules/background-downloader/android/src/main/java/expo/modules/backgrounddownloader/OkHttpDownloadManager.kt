@@ -232,6 +232,30 @@ class OkHttpDownloadManager {
           }
         }
 
+        // Stream into a .part staging file and rename on completion. The destination path must
+        // only ever hold a finished download: a process killed mid-transfer cannot run cleanup,
+        // and JS reconciliation treats an existing destination file as a completed download.
+        val destFile = File(destinationPath)
+        val partFile = partFileFor(destinationPath)
+
+        // Keeps the .part when the download was paused and can be resumed; deletes it otherwise.
+        // `writerOpened` is what tells a pause answered before this response was processed
+        // (its bytes are still the previous pause's consistent pair, so they are kept as the
+        // answer promised) from one answered after the writer took the file over (only this
+        // response's resumability verdict can keep those bytes). See keepsPartialOnCancel.
+        var writerOpened = false
+        fun stopForCancel() {
+          val keep = ResumeValidation.keepsPartialOnCancel(
+            pausingTasks.remove(taskId), writerOpened, resumableTasks.contains(taskId)
+          )
+          if (!keep) {
+            partFile.delete()
+            validatorFile.delete()
+          }
+          resumableTasks.remove(taskId)
+          activeDownloads.remove(taskId, call)
+        }
+
         // The .part already holds every byte; the server cannot send a range past the end. Start
         // over rather than guess the file is whole.
         if (response.code == 416 && resumeOffset > 0) {
@@ -244,13 +268,23 @@ class OkHttpDownloadManager {
           // rotated token) keeps its .part and validator and becomes a pause again, like the
           // no-response path: one HTTP answer must not destroy the bytes a pause exists to
           // keep. A permanent answer (the item is gone) still fails the download.
-          val keptBytesExist = resumeOffset > 0 && partFileFor(destinationPath).exists() &&
-            validatorFileFor(destinationPath).exists()
+          val keptBytesExist = resumeOffset > 0 && partFile.exists() && validatorFile.exists()
           val transient = ResumeValidation.isTransientHttpCode(response.code)
           Log.e(TAG, "Download failed with HTTP code: ${response.code}")
+          // The pause decision is taken under the lock a pause takes: either it is already
+          // answered (and its bytes are kept or discarded exactly as it promised), or this
+          // deregisters the call first and a later pause finds nothing to stop.
+          val pauseAnswer = synchronized(callLock) {
+            val answer = pausingTasks.remove(taskId)
+            activeDownloads.remove(taskId, call)
+            resumableTasks.remove(taskId)
+            answer
+          }
           response.close()
-          activeDownloads.remove(taskId, call)
-          resumableTasks.remove(taskId)
+          if (pauseAnswer != null) {
+            if (!pauseAnswer) discardPartial(destinationPath)
+            return
+          }
           if (keptBytesExist && transient) {
             onInterrupted("HTTP error: ${response.code} ${response.message}", true)
           } else {
@@ -288,12 +322,6 @@ class OkHttpDownloadManager {
         val appending = response.code == 206
         val startOffset = if (appending) resumeOffset else 0L
 
-        // Stream into a .part staging file and rename on completion. The destination path must
-        // only ever hold a finished download: a process killed mid-transfer cannot run cleanup,
-        // and JS reconciliation treats an existing destination file as a completed download.
-        val destFile = File(destinationPath)
-        val partFile = partFileFor(destinationPath)
-
         val bodyLength = response.body?.contentLength() ?: -1L
         val validator = if (appending) savedValidator else ResumeValidation.ifRangeValidator(
           response.header("ETag"), response.header("Last-Modified")
@@ -305,24 +333,6 @@ class OkHttpDownloadManager {
           resumableTasks.add(taskId)
         } else {
           resumableTasks.remove(taskId)
-        }
-
-        // Keeps the .part when the download was paused and can be resumed; deletes it otherwise.
-        // `writerOpened` is what tells a pause answered before this response was processed
-        // (its bytes are still the previous pause's consistent pair, so they are kept as the
-        // answer promised) from one answered after the writer took the file over (only this
-        // response's resumability verdict can keep those bytes). See keepsPartialOnCancel.
-        var writerOpened = false
-        fun stopForCancel() {
-          val keep = ResumeValidation.keepsPartialOnCancel(
-            pausingTasks.remove(taskId), writerOpened, resumableTasks.contains(taskId)
-          )
-          if (!keep) {
-            partFile.delete()
-            validatorFile.delete()
-          }
-          resumableTasks.remove(taskId)
-          activeDownloads.remove(taskId, call)
         }
 
         // The counter below is not a measurement: if the .part changed size since the offset was
@@ -535,6 +545,9 @@ class OkHttpDownloadManager {
 
         } catch (e: Exception) {
           Log.e(TAG, "Error during download: taskId=$taskId, error=${e.message}", e)
+          // Every exit owns the response: paths that throw before the streams are opened
+          // (the overlap read, the directory) would otherwise leave its connection held.
+          response.close()
           // A cancelled call usually ends here, its read failing, rather than at the loop's check.
           if (call.isCanceled()) {
             stopForCancel()
