@@ -2,15 +2,37 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
+import { Platform } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import { eventBus } from "@/utils/eventBus";
 import { storage } from "@/utils/mmkv";
 import { Home } from "./Home";
+
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouterModule"),
+  useSegments: () => ["(auth)", "(tabs)", "(home)"],
+}));
+
+const mockScrollTo = jest.fn();
+jest.mock("react-native/Libraries/Components/ScrollView/ScrollView", () => {
+  const { useImperativeHandle } = jest.requireActual("react");
+  const { default: ScrollView } = jest.requireActual(
+    "react-native/Libraries/Components/ScrollView/ScrollView",
+  );
+  return {
+    __esModule: true,
+    default: ({ ref, ...props }: { ref?: Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({ scrollTo: mockScrollTo }));
+      return <ScrollView {...props} />;
+    },
+  };
+});
 
 jest.mock("@/modules", () => ({
   HeroCarouselView: () => null,
@@ -383,5 +405,31 @@ describe("Home (mobile)", () => {
     await waitFor(() => expect(section2Requests).toBe(1));
     expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
     await flushQueryUpdates();
+  });
+
+  describe("when the Home tab is pressed", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const pressHomeTab = async (os: typeof Platform.OS) => {
+      stubServer();
+      await render(<Home />, { wrapper: QueryWrapper });
+      await screen.findByText("Resume 0");
+      jest.replaceProperty(Platform, "OS", os);
+      await act(async () => eventBus.emit("scrollToTop"));
+      await flushQueryUpdates();
+    };
+
+    // Regression: the native tab already scrolls to the top below the header.
+    // A scrollTo cannot reach that offset, it is negative and React Native
+    // clamps it to 0, so it pulled the first section up under the header.
+    it("leaves the scrolling to the native tab on iOS", async () => {
+      await pressHomeTab("ios");
+      expect(mockScrollTo).not.toHaveBeenCalled();
+    });
+
+    it("scrolls to the top on Android", async () => {
+      await pressHomeTab("android");
+      expect(mockScrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
+    });
   });
 });
