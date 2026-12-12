@@ -14,6 +14,7 @@ internal open class RemoteOnlyEngine : ChromeEngine {
     override var currentPosition = 0.0
     override var duration = 0.0
     override val isTv = false
+    override var currentItemId: String? = null
     var played = 0
     var pauses = 0
     val seeks = mutableListOf<String>()
