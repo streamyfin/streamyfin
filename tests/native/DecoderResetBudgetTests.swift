@@ -45,6 +45,20 @@ enum DecoderResetBudgetTests {
         budget.playbackPauseChanged(false, at: 20)
         precondition(budget.take(at: 21)?.attempt == 2,
                      "A long pause between two failures does not end the run")
+        // A file that loads paused reports its pause state before its first sample.
+        budget = DecoderResetBudget()
+        _ = budget.take(at: 0)
+        budget.playbackPauseChanged(true, at: 1)
+        budget.observeDecoder(hardware: true, at: 2)
+        precondition(budget.take(at: 15)?.attempt == 2,
+                     "Hardware decoding that has only sat paused does not end the run")
+
+        budget = DecoderResetBudget()
+        _ = budget.take(at: 0)
+        budget.observeDecoder(hardware: true, at: 1)
+        budget.playbackPauseChanged(true, at: 2)
+        budget.playbackPauseChanged(false, at: 20)
+        _ = budget.take(at: 21)
         budget.observeDecoder(hardware: true, at: 22)
         budget.playbackPauseChanged(true, at: 25)
         budget.playbackPauseChanged(false, at: 60)

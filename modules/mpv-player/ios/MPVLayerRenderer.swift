@@ -337,6 +337,12 @@ final class MPVLayerRenderer {
         videoToolboxRecovery.observe(active: active)
         if let active {
             var budget = decoderResetBudget
+            // mpv keeps its pause state across a load and sends no event for it, so
+            // read it with the sample: paused time must not start the settling clock.
+            var paused: Int32 = 0
+            if getProperty(handle: handle, name: "pause", format: MPV_FORMAT_FLAG, value: &paused) >= 0 {
+                budget.playbackPauseChanged(paused != 0, at: ProcessInfo.processInfo.systemUptime)
+            }
             budget.observeDecoder(
                 hardware: VideoToolboxRecovery.isVideoToolbox(active),
                 at: ProcessInfo.processInfo.systemUptime
