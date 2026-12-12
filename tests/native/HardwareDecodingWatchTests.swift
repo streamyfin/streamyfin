@@ -68,9 +68,17 @@ enum HardwareDecodingWatchTests {
         watch = HardwareDecodingWatch()
         _ = watch.decoderChanged(hardware: true, visible: true)
         watch.layerHidden()
-        watch.decoderSwitchedOnPurpose()
+        watch.decoderSwitchedOnPurpose(toHardware: true)
         expect(watch.decoderChanged(hardware: false, visible: true), false, "a switch made on purpose")
         expect(watch.layerVisible(), false, "and nothing restored for it")
+
+        // The last decoder reset stays on software on purpose. Made with nothing
+        // showing the layer, its "no" is not a loss off screen either.
+        watch = HardwareDecodingWatch()
+        _ = watch.decoderChanged(hardware: true, visible: true)
+        watch.decoderSwitchedOnPurpose(toHardware: false)
+        expect(watch.decoderChanged(hardware: false, visible: false), false, "the last reset, off screen")
+        expect(watch.layerVisible(), false, "the last reset is not undone on the return")
 
         // A new file starts over.
         watch = HardwareDecodingWatch()

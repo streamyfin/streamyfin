@@ -28,8 +28,10 @@ struct HardwareDecodingWatch {
     }
 
     /// The renderer switches decoders itself (the restore, a layer failure's
-    /// decoder reset): the "no" that follows is not a loss.
-    mutating func decoderSwitchedOnPurpose() {
+    /// decoder reset): the "no" that follows is not a loss. A switch that ends
+    /// on software (the last decoder reset) leaves nothing to restore.
+    mutating func decoderSwitchedOnPurpose(toHardware: Bool) {
+        if !toHardware { hardware = false }
         hiddenWhileHardware = false
         lostOffScreen = false
     }

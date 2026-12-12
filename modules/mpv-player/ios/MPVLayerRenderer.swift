@@ -307,7 +307,7 @@ final class MPVLayerRenderer {
     /// option still says videotoolbox, and setting the same value changes nothing.
     private func restoreHardwareDecoding() {
         guard isRunning, !isStopping, configuredHwdec != "no" else { return }
-        hardwareWatch.decoderSwitchedOnPurpose()
+        hardwareWatch.decoderSwitchedOnPurpose(toHardware: true)
         Logger.shared.log("Hardware decoding was lost off screen: asking for \(configuredHwdec) again", type: "Info")
         let hwdec = configuredHwdec
         queue.async { [weak self] in
@@ -383,15 +383,17 @@ final class MPVLayerRenderer {
             return
         }
         decoderResetCount = attempt
-
-        // Queued ahead of the hwdec-current changes these commands cause.
-        DispatchQueue.main.async { [weak self] in self?.hardwareWatch.decoderSwitchedOnPurpose() }
-        Logger.shared.log("Resetting decoder (\(attempt)/\(Self.maxDecoderResets))", type: "Warn")
-        commandSync(handle, ["set", "hwdec", "no"])
-
         // On the final attempt, stay on software decoding rather than handing
         // the same unsupported stream back to VideoToolbox one more time.
-        if attempt < Self.maxDecoderResets {
+        let backToHardware = attempt < Self.maxDecoderResets
+
+        // Queued ahead of the hwdec-current changes these commands cause.
+        DispatchQueue.main.async { [weak self] in
+            self?.hardwareWatch.decoderSwitchedOnPurpose(toHardware: backToHardware)
+        }
+        Logger.shared.log("Resetting decoder (\(attempt)/\(Self.maxDecoderResets))", type: "Warn")
+        commandSync(handle, ["set", "hwdec", "no"])
+        if backToHardware {
             commandSync(handle, ["set", "hwdec", configuredHwdec])
         }
     }
