@@ -14,7 +14,6 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
-import kotlin.math.abs
 
 /**
  * Android half of the `HeroCarousel` view, hosting the Compose carousel in
@@ -41,9 +40,9 @@ class HeroCarouselExpoView(context: Context, appContext: AppContext) :
   private val onItemPress by EventDispatcher()
   private val onFilterToggle by EventDispatcher()
 
-  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-  private var downX = 0f
-  private var downY = 0f
+  private val touchInterception = HeroTouchInterception(
+    ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+  )
 
   private val composeView = ComposeView(context).also { view ->
     view.id = generateViewId()
@@ -144,6 +143,7 @@ class HeroCarouselExpoView(context: Context, appContext: AppContext) :
   }
 
   init {
+    HeroImageLoader.configure(context)
     // Card shadows and the scaled neighbour cards draw outside our bounds.
     clipChildren = false
     clipToPadding = false
@@ -175,30 +175,49 @@ class HeroCarouselExpoView(context: Context, appContext: AppContext) :
   }
 
   /**
-   * The hero lives inside React Native's vertical ScrollView, which claims a
-   * gesture as soon as it crosses the slop vertically — a diagonal swipe can
-   * therefore be stolen mid-page. Claiming the gesture the moment it reads as
-   * horizontal keeps paging intact while leaving vertical scrolling alone.
-   * Same idea as ViewPager2's `NestedScrollableHost`.
+   * The hero lives inside React Native's vertical ScrollView and
+   * SwipeRefreshLayout, which run `onInterceptTouchEvent` before children and
+   * check only vertical slop — a slightly angled horizontal swipe or dot scrub
+   * can therefore be stolen before horizontal intent is clear.
    *
-   * The disallow flag is cleared by the framework on the next ACTION_DOWN, so
-   * there is nothing to undo here.
+   * Follows ViewPager2's `NestedScrollableHost` pattern: disallow parent
+   * interception immediately on `ACTION_DOWN` (after the parent has already
+   * seen `ACTION_DOWN` and recorded its own start coordinates), then once
+   * movement exceeds touch slop release the parent if vertical movement
+   * dominates or keep it disallowed otherwise.
+   *
+   * Tracked in `dispatchTouchEvent` because Android stops calling
+   * `onInterceptTouchEvent` once a child disallows interception, which Compose
+   * does as soon as it consumes a movement.
    */
-  override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
-        downX = ev.x
-        downY = ev.y
+        parent?.requestDisallowInterceptTouchEvent(touchInterception.onDown(ev.x, ev.y))
       }
 
       MotionEvent.ACTION_MOVE -> {
-        val dx = abs(ev.x - downX)
-        val dy = abs(ev.y - downY)
-        if (dx > touchSlop && dx > dy) {
-          parent?.requestDisallowInterceptTouchEvent(true)
+        touchInterception.onMove(ev.x, ev.y)?.let { disallow ->
+          parent?.requestDisallowInterceptTouchEvent(disallow)
         }
       }
+
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        touchInterception.onUpOrCancel()
+      }
     }
-    return super.onInterceptTouchEvent(ev)
+    return super.dispatchTouchEvent(ev)
+  }
+
+  /**
+   * A pager touched while it settles drags without waiting for touch slop, so
+   * Compose consumes a vertical movement and disallows interception again. A
+   * gesture released as vertical must stay released, or Home cannot scroll or
+   * refresh until the finger lifts.
+   */
+  override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+    super.requestDisallowInterceptTouchEvent(
+      disallowIntercept && !touchInterception.releasedToParent
+    )
   }
 }

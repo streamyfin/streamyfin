@@ -1,10 +1,11 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
 // MARK: - Root
 
 /// Entry point hosted by the ExpoView. iOS 17+ gets the paged ScrollView with
-/// interactive parallax; iOS 15/16 falls back to a paged TabView without the
+/// interactive parallax; iOS 16 falls back to a paged TabView without the
 /// scroll-driven effects. tvOS never renders (the TV home has its own hero).
 struct HeroCarouselRootView: View {
   @ObservedObject var state: HeroCarouselState
@@ -81,6 +82,9 @@ private enum HeroLayout {
   static let dotsArea: CGFloat = 24
   /// Inset of a card's content: the label chip and the info panel.
   static let cardPadding: CGFloat = 12
+  /// Slides within ±2 of the active card retain decoded images in `@State`;
+  /// further slides clear them so `NSCache` controls memory.
+  static let activeImageWindowRadius: Int = 2
 }
 
 // MARK: - Filter
@@ -184,24 +188,26 @@ private struct HeroSlide: Identifiable, Equatable {
 }
 
 private func makeHeroSlides(_ items: [HeroItem]) -> [HeroSlide] {
+  var occurrences: [String: Int] = [:]
+  let realSlides: [HeroSlide] = items.enumerated().map { index, item in
+    let occurrence = occurrences[item.id, default: 0]
+    occurrences[item.id] = occurrence + 1
+    return HeroSlide(
+      id: stableHeroRealSlideID(itemID: item.id, occurrence: occurrence),
+      item: item,
+      realIndex: index,
+      isSentinel: false
+    )
+  }
   guard items.count > 1, let first = items.first, let last = items.last else {
-    return items.enumerated().map { index, item in
-      HeroSlide(
-        id: "real-\(index)-\(item.id)", item: item, realIndex: index,
-        isSentinel: false)
-    }
+    return realSlides
   }
   var slides: [HeroSlide] = [
     HeroSlide(
       id: "lead-\(last.id)", item: last, realIndex: items.count - 1,
       isSentinel: true)
   ]
-  for (index, item) in items.enumerated() {
-    slides.append(
-      HeroSlide(
-        id: "real-\(index)-\(item.id)", item: item, realIndex: index,
-        isSentinel: false))
-  }
+  slides.append(contentsOf: realSlides)
   slides.append(
     HeroSlide(id: "trail-\(first.id)", item: first, realIndex: 0, isSentinel: true)
   )
@@ -216,6 +222,7 @@ private struct PagedHeroCarousel: View {
   let headers: [String: String]
   let onItemPress: (String) -> Void
 
+  @Environment(\.displayScale) private var displayScale
   @State private var scrolledID: String?
   /// The scroll starts at offset 0, which is the leading wrap clone, and
   /// `scrollPosition(id:)` cannot be seeded before the first layout. So the
@@ -233,6 +240,16 @@ private struct PagedHeroCarousel: View {
   var body: some View {
     GeometryReader { proxy in
       let dotsArea = items.count > 1 ? HeroLayout.dotsArea : 0
+      let cardWidth = max(proxy.size.width - HeroLayout.pageMargin * 2, 0)
+      let cardHeight = max(proxy.size.height - dotsArea, 0)
+      let backdropTarget =
+        cardWidth > 0 && cardHeight > 0
+        ? HeroImageTarget.quantized(
+          widthPoints: Double(cardWidth + HeroLayout.parallaxAmount * 2),
+          heightPoints: Double(cardHeight),
+          scale: Double(displayScale)
+        )
+        : nil
       VStack(spacing: 0) {
         ScrollView(.horizontal) {
           // A plain HStack, not LazyHStack: the scroll position is seeded to
@@ -245,6 +262,13 @@ private struct PagedHeroCarousel: View {
               HeroCardView(
                 item: slide.item,
                 headers: headers,
+                backdropTarget: backdropTarget,
+                isActive: isHeroSlideInWindow(
+                  realIndex: slide.realIndex,
+                  activeIndex: activeIndex,
+                  count: items.count,
+                  radius: HeroLayout.activeImageWindowRadius
+                ),
                 onPress: { onItemPress(slide.item.id) }
               )
               // contentMargins already insets the container, so the full
@@ -259,7 +283,7 @@ private struct PagedHeroCarousel: View {
           }
           .scrollTargetLayout()
         }
-        .frame(height: max(proxy.size.height - dotsArea, 0))
+        .frame(height: cardHeight)
         .contentMargins(.horizontal, HeroLayout.pageMargin, for: .scrollContent)
         // `.always`, not the default `.automatic`: automatic only limits a
         // fling to one page in a compact size class, so on iPad (regular)
@@ -339,14 +363,16 @@ private struct PagedHeroCarousel: View {
   }
 }
 
-// MARK: - iOS 15/16 fallback
+// MARK: - iOS 16 fallback
 
 private struct LegacyHeroCarousel: View {
   let items: [HeroItem]
   let headers: [String: String]
   let onItemPress: (String) -> Void
 
+  @Environment(\.displayScale) private var displayScale
   @State private var selection: Int
+  @State private var previousItemCount: Int
 
   private var slides: [HeroSlide] { makeHeroSlides(items) }
 
@@ -360,17 +386,35 @@ private struct LegacyHeroCarousel: View {
     self.onItemPress = onItemPress
     // Slide 0 is the leading wrap clone whenever there is more than one item.
     _selection = State(initialValue: items.count > 1 ? 1 : 0)
+    _previousItemCount = State(initialValue: items.count)
   }
 
   var body: some View {
     GeometryReader { proxy in
       let dotsArea = items.count > 1 ? HeroLayout.dotsArea : 0
+      let cardWidth = max(proxy.size.width - HeroLayout.pageMargin * 2, 0)
+      let cardHeight = max(proxy.size.height - dotsArea, 0)
+      let backdropTarget =
+        cardWidth > 0 && cardHeight > 0
+        ? HeroImageTarget.quantized(
+          widthPoints: Double(cardWidth + HeroLayout.parallaxAmount * 2),
+          heightPoints: Double(cardHeight),
+          scale: Double(displayScale)
+        )
+        : nil
       VStack(spacing: 0) {
         TabView(selection: $selection) {
           ForEach(Array(slides.enumerated()), id: \.element.id) { index, slide in
             HeroCardView(
               item: slide.item,
               headers: headers,
+              backdropTarget: backdropTarget,
+              isActive: isHeroSlideInWindow(
+                realIndex: slide.realIndex,
+                activeIndex: currentRealIndex,
+                count: items.count,
+                radius: HeroLayout.activeImageWindowRadius
+              ),
               onPress: { onItemPress(slide.item.id) }
             )
             .padding(.horizontal, HeroLayout.pageMargin)
@@ -378,7 +422,7 @@ private struct LegacyHeroCarousel: View {
           }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
-        .frame(height: max(proxy.size.height - dotsArea, 0))
+        .frame(height: cardHeight)
         .onChange(of: selection) { _ in
           // Wait out the page animation before swapping a wrap clone for its
           // real twin, otherwise the teleport cuts the animation short.
@@ -387,17 +431,22 @@ private struct LegacyHeroCarousel: View {
           }
         }
         .onChange(of: items) { newItems in
-          // Filtering can shrink the list under us. TabView renders a blank
-          // page when `selection` names a tag that no longer exists, and
-          // every other handler here guards on `indices.contains`, so
-          // nothing would recover it. The iOS 17 path does the same reset.
-          guard !makeHeroSlides(newItems).indices.contains(selection) else {
+          // Filtering or data refreshes can expand 1 -> N (leaving selection 0
+          // on the leading wrap clone) or shrink the list past the current
+          // tag, which leaves TabView blank.
+          let reconciled = reconcileLegacyHeroSelection(
+            current: selection,
+            oldCount: previousItemCount,
+            newCount: newItems.count
+          )
+          previousItemCount = newItems.count
+          guard reconciled != selection else {
             return
           }
           var transaction = Transaction()
           transaction.disablesAnimations = true
           withTransaction(transaction) {
-            selection = newItems.count > 1 ? 1 : 0
+            selection = reconciled
           }
         }
 
@@ -442,6 +491,8 @@ private struct LegacyHeroCarousel: View {
 private struct HeroCardView: View {
   let item: HeroItem
   let headers: [String: String]
+  let backdropTarget: HeroImageTarget?
+  let isActive: Bool
   let onPress: () -> Void
 
   var body: some View {
@@ -452,8 +503,15 @@ private struct HeroCardView: View {
       Button(action: onPress) {
         ZStack {
           // Backdrop, wider than the card so the parallax pan never
-          // exposes an edge.
-          RemoteHeroImage(urlString: item.backdropUrl, headers: headers)
+          // exposes an edge. Wait for a measured target so a zero-size initial
+          // layout pass cannot trigger an uncropped full-resolution fetch.
+          RemoteHeroImage(
+            itemId: item.id,
+            urlString: item.backdropUrl,
+            headers: headers,
+            target: backdropTarget,
+            isActive: isActive && backdropTarget != nil
+          )
             .frame(
               width: geo.size.width + HeroLayout.parallaxAmount * 2,
               height: geo.size.height
@@ -492,7 +550,6 @@ private struct HeroCardView: View {
         .contentShape(shape)
       }
       .buttonStyle(HeroCardPressStyle())
-      .shadow(color: .black.opacity(0.35), radius: 16, x: 0, y: 10)
     }
   }
 
@@ -517,7 +574,12 @@ private struct HeroCardView: View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .center, spacing: 12) {
         if let posterUrl = item.posterUrl {
-          RemoteHeroImage(urlString: posterUrl, headers: headers)
+          RemoteHeroImage(
+            itemId: item.id,
+            urlString: posterUrl,
+            headers: headers,
+            isActive: isActive
+          )
             .frame(width: 62, height: 93)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
@@ -528,9 +590,11 @@ private struct HeroCardView: View {
 
         VStack(alignment: .leading, spacing: 4) {
           HeroLogoView(
+            itemId: item.id,
             urlString: item.logoUrl,
             headers: headers,
-            title: item.title
+            title: item.title,
+            isActive: isActive
           )
 
           if let subtitle = item.subtitle, !subtitle.isEmpty {
@@ -635,6 +699,7 @@ private struct HeroPageDots: View {
   let onSelect: (Int) -> Void
 
   private static let haptics = UISelectionFeedbackGenerator()
+  @GestureState private var isDragging = false
 
   var body: some View {
     HStack(spacing: 6) {
@@ -650,6 +715,9 @@ private struct HeroPageDots: View {
     .padding(.horizontal, 12)
     .frame(maxHeight: .infinity)
     .contentShape(Rectangle())
+    .onAppear {
+      Self.haptics.prepare()
+    }
     .overlay {
       GeometryReader { geo in
         Color.clear
@@ -659,6 +727,12 @@ private struct HeroPageDots: View {
             // surrounding RN scroll view still wins vertical pans (it
             // cancels content touches), so page scrolling isn't blocked.
             DragGesture(minimumDistance: 0)
+              .updating($isDragging) { _, state, _ in
+                if !state {
+                  state = true
+                  Self.haptics.prepare()
+                }
+              }
               .onChanged { value in
                 let step = geo.size.width / CGFloat(count)
                 guard step > 0 else { return }
@@ -680,16 +754,57 @@ private struct HeroPageDots: View {
 /// Shows the title immediately and swaps in the logo artwork once loaded, so
 /// items without a logo image still get a readable heading.
 private struct HeroLogoView: View {
+  let itemId: String
   let urlString: String?
   let headers: [String: String]
   let title: String
+  let isActive: Bool
 
-  @State private var logo: UIImage?
+  @State private var image: UIImage?
+  @State private var loadedItemId: String?
+  @State private var loadedSource: String?
+
+  init(
+    itemId: String,
+    urlString: String?,
+    headers: [String: String],
+    title: String,
+    isActive: Bool
+  ) {
+    self.itemId = itemId
+    self.urlString = urlString
+    self.headers = headers
+    self.title = title
+    self.isActive = isActive
+    let initial =
+      isActive
+      ? urlString.flatMap {
+        HeroImageLoader.shared.cached($0, headers: headers)
+      }
+      : nil
+    _image = State(initialValue: initial)
+    _loadedItemId = State(initialValue: initial != nil ? itemId : nil)
+    _loadedSource = State(
+      initialValue: initial != nil
+        ? urlString.map { heroImageCacheKey(url: $0, headers: headers, target: nil) }
+        : nil
+    )
+  }
+
+  private var taskID: HeroImageTaskID {
+    HeroImageTaskID(
+      itemId: itemId,
+      urlString: urlString,
+      headers: headers,
+      target: nil,
+      isActive: isActive
+    )
+  }
 
   var body: some View {
     Group {
-      if let logo {
-        Image(uiImage: logo)
+      if let image {
+        Image(uiImage: image)
           .resizable()
           .aspectRatio(contentMode: .fit)
           // A fixed height, as on Compose: a flexible one gave up its room to
@@ -702,15 +817,47 @@ private struct HeroLogoView: View {
           .lineLimit(1)
       }
     }
-    .task(id: urlString) {
+    .task(id: taskID) {
+      guard isActive else {
+        image = nil
+        loadedItemId = nil
+        return
+      }
       guard let urlString else {
-        logo = nil
+        image = nil
+        loadedItemId = nil
+        return
+      }
+      if loadedItemId != itemId {
+        image = nil
+        loadedItemId = nil
+      }
+      let source = heroImageCacheKey(url: urlString, headers: headers, target: nil)
+      if let hit = HeroImageLoader.shared.cached(urlString, headers: headers) {
+        image = hit
+        loadedItemId = itemId
+        loadedSource = source
         return
       }
       let loaded = await HeroImageLoader.shared.load(urlString, headers: headers)
-      if !Task.isCancelled {
-        logo = loaded
+      guard !Task.isCancelled else { return }
+      guard let loaded else {
+        // Superseded artwork must not outlive a failed replacement.
+        if loadedSource != source {
+          image = nil
+          loadedItemId = nil
+        }
+        return
       }
+      if image == nil {
+        withAnimation(.easeIn(duration: 0.25)) {
+          image = loaded
+        }
+      } else {
+        image = loaded
+      }
+      loadedItemId = itemId
+      loadedSource = source
     }
   }
 }
@@ -772,25 +919,82 @@ extension View {
 /// Header-aware image loader with an in-memory cache. The Jellyfin server can
 /// sit behind an auth proxy (Cloudflare Access, Pangolin, ...), so every
 /// request carries the custom headers passed down from JS.
-final class HeroImageLoader {
+private actor HeroImageInflight {
+  private var tasks: [String: Task<UIImage?, Never>] = [:]
+
+  func task(
+    for key: String,
+    operation: @escaping @Sendable () async -> UIImage?
+  ) -> Task<UIImage?, Never> {
+    if let existing = tasks[key] {
+      return existing
+    }
+    let task = Task.detached {
+      let image = await operation()
+      await self.finish(key)
+      return image
+    }
+    tasks[key] = task
+    return task
+  }
+
+  private func finish(_ key: String) {
+    tasks[key] = nil
+  }
+}
+
+final class HeroImageLoader: @unchecked Sendable {
   static let shared = HeroImageLoader()
 
   private let cache = NSCache<NSString, UIImage>()
+  private let inflight = HeroImageInflight()
 
   private init() {
     cache.totalCostLimit = 64 * 1024 * 1024
   }
 
-  func cached(_ urlString: String) -> UIImage? {
-    cache.object(forKey: urlString as NSString)
+  func cached(
+    _ urlString: String,
+    headers: [String: String],
+    target: HeroImageTarget? = nil
+  ) -> UIImage? {
+    cache.object(forKey: heroImageCacheKey(url: urlString, headers: headers, target: target) as NSString)
   }
 
-  func load(_ urlString: String, headers: [String: String]) async -> UIImage? {
-    if let hit = cached(urlString) {
+  func load(
+    _ urlString: String,
+    headers: [String: String],
+    target: HeroImageTarget? = nil
+  ) async -> UIImage? {
+    if let hit = cached(urlString, headers: headers, target: target) {
       return hit
     }
     guard let url = URL(string: urlString) else {
       return nil
+    }
+    let key = heroImageCacheKey(url: urlString, headers: headers, target: target)
+    // The shared task is detached from every SwiftUI view task: cancelling a
+    // wrap clone's view must not cancel the fetch its real twin is awaiting.
+    let task = await inflight.task(for: key) {
+      await self.fetchDecodeAndCache(
+        url: url,
+        headers: headers,
+        target: target,
+        key: key
+      )
+    }
+    return await task.value
+  }
+
+  private func fetchDecodeAndCache(
+    url: URL,
+    headers: [String: String],
+    target: HeroImageTarget?,
+    key: String
+  ) async -> UIImage? {
+    // A load can finish between the caller's cache miss and this task's start.
+    if let hit = cache.object(forKey: key as NSString) {
+      return hit
     }
     var request = URLRequest(url: url)
     for (key, value) in headers {
@@ -799,25 +1003,167 @@ final class HeroImageLoader {
     guard
       let (data, response) = try? await URLSession.shared.data(for: request),
       let http = response as? HTTPURLResponse,
-      (200..<300).contains(http.statusCode),
-      let image = UIImage(data: data)
+      (200..<300).contains(http.statusCode)
     else {
       return nil
     }
+
+    let image: UIImage?
+    if let target {
+      image = await decodeBackdrop(data: data, target: target)
+    } else {
+      image = await decodeImage(data: data)
+    }
+    guard let image else { return nil }
+
     // Cost is the decoded footprint, not the compressed download: a backdrop
     // JPEG is an order of magnitude smaller than its bitmap, so charging
     // `data.count` against the limit means eviction would never trigger.
-    let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
-    cache.setObject(image, forKey: urlString as NSString, cost: cost)
+    if let cgImage = image.cgImage {
+      cache.setObject(
+        image,
+        forKey: key as NSString,
+        cost: cgImage.bytesPerRow * cgImage.height
+      )
+    }
     return image
+  }
+
+  private func decodeBackdrop(data: Data, target: HeroImageTarget) async -> UIImage? {
+    guard
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let dimensions = heroImageSourceDimensions(source),
+      let crop = computeHeroBackdropCrop(
+        sourceWidth: dimensions.width,
+        sourceHeight: dimensions.height,
+        targetWidth: target.widthPx,
+        targetHeight: target.heightPx
+      )
+    else {
+      return await decodeImage(data: data)
+    }
+
+    // Always decode through ImageIO's thumbnail API with the transform flag
+    // so EXIF orientation is normalized before cropping even at scale 1,
+    // where `thumbnailMaxPixelSize` equals the source's longest side and
+    // never upscales.
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: crop.thumbnailMaxPixelSize,
+      kCGImageSourceShouldCacheImmediately: false,
+    ]
+    let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+
+    guard
+      let decoded,
+      let decodedCrop = computeHeroBackdropCrop(
+        sourceWidth: decoded.width,
+        sourceHeight: decoded.height,
+        targetWidth: target.widthPx,
+        targetHeight: target.heightPx
+      ),
+      let cropped = decoded.cropping(
+        to: CGRect(
+          x: CGFloat(decodedCrop.sourceCrop.x),
+          y: CGFloat(decodedCrop.sourceCrop.y),
+          width: CGFloat(decodedCrop.sourceCrop.width),
+          height: CGFloat(decodedCrop.sourceCrop.height)
+        )
+      )
+    else {
+      return await decodeImage(data: data)
+    }
+
+    let image = UIImage(cgImage: cropped, scale: 1, orientation: .up)
+    return await preparedForDisplay(image)
+  }
+
+  private func heroImageSourceDimensions(
+    _ source: CGImageSource
+  ) -> (width: Int, height: Int)? {
+    guard
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+        as? [String: Any],
+      let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+      width > 0,
+      height > 0
+    else {
+      return nil
+    }
+    return orientedHeroImageSize(
+      width: width,
+      height: height,
+      exifOrientation: properties[kCGImagePropertyOrientation as String] as? Int ?? 1
+    )
+  }
+
+  private func decodeImage(data: Data) async -> UIImage? {
+    guard let image = UIImage(data: data) else { return nil }
+    return await preparedForDisplay(image)
+  }
+
+  private func preparedForDisplay(_ image: UIImage) async -> UIImage {
+    await image.byPreparingForDisplay() ?? image
   }
 }
 
-private struct RemoteHeroImage: View {
+private struct HeroImageTaskID: Equatable {
+  let itemId: String
   let urlString: String?
   let headers: [String: String]
+  let target: HeroImageTarget?
+  let isActive: Bool
+}
+
+private struct RemoteHeroImage: View {
+  let itemId: String
+  let urlString: String?
+  let headers: [String: String]
+  let target: HeroImageTarget?
+  let isActive: Bool
 
   @State private var image: UIImage?
+  @State private var loadedItemId: String?
+  @State private var loadedSource: String?
+
+  init(
+    itemId: String,
+    urlString: String?,
+    headers: [String: String],
+    target: HeroImageTarget? = nil,
+    isActive: Bool
+  ) {
+    self.itemId = itemId
+    self.urlString = urlString
+    self.headers = headers
+    self.target = target
+    self.isActive = isActive
+    let initial =
+      isActive
+      ? urlString.flatMap {
+        HeroImageLoader.shared.cached($0, headers: headers, target: target)
+      }
+      : nil
+    _image = State(initialValue: initial)
+    _loadedItemId = State(initialValue: initial != nil ? itemId : nil)
+    _loadedSource = State(
+      initialValue: initial != nil
+        ? urlString.map { heroImageCacheKey(url: $0, headers: headers, target: nil) }
+        : nil
+    )
+  }
+
+  private var taskID: HeroImageTaskID {
+    HeroImageTaskID(
+      itemId: itemId,
+      urlString: urlString,
+      headers: headers,
+      target: target,
+      isActive: isActive
+    )
+  }
 
   var body: some View {
     ZStack {
@@ -833,21 +1179,50 @@ private struct RemoteHeroImage: View {
           .transition(.opacity)
       }
     }
-    .task(id: urlString) {
+    .task(id: taskID) {
+      guard isActive else {
+        image = nil
+        loadedItemId = nil
+        return
+      }
       guard let urlString else {
         image = nil
+        loadedItemId = nil
         return
       }
-      if let hit = HeroImageLoader.shared.cached(urlString) {
+      if loadedItemId != itemId {
+        image = nil
+        loadedItemId = nil
+      }
+      let source = heroImageCacheKey(url: urlString, headers: headers, target: nil)
+      if let hit = HeroImageLoader.shared.cached(
+        urlString, headers: headers, target: target)
+      {
         image = hit
+        loadedItemId = itemId
+        loadedSource = source
         return
       }
-      let loaded = await HeroImageLoader.shared.load(urlString, headers: headers)
-      if !Task.isCancelled {
+      let loaded = await HeroImageLoader.shared.load(
+        urlString, headers: headers, target: target)
+      guard !Task.isCancelled else { return }
+      guard let loaded else {
+        // Superseded artwork must not outlive a failed replacement.
+        if loadedSource != source {
+          image = nil
+          loadedItemId = nil
+        }
+        return
+      }
+      if image == nil {
         withAnimation(.easeIn(duration: 0.25)) {
           image = loaded
         }
+      } else {
+        image = loaded
       }
+      loadedItemId = itemId
+      loadedSource = source
     }
   }
 }

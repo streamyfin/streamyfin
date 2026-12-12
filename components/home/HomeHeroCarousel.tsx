@@ -10,6 +10,7 @@ import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useWindowDimensions } from "react-native";
+import { MAX_IMAGE_SIDE_PX } from "@/constants/Images";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useHeadersForUrl } from "@/hooks/useHeadersForUrl";
@@ -29,27 +30,28 @@ import {
 } from "@/utils/atoms/settings";
 import { heroCardMaxFontScale } from "@/utils/heroCardFontScale";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
 import { runtimeTicksToMinutes } from "@/utils/time";
 import { getItemNavigation } from "../common/TouchableItemRouter";
 
 // Space the native view reserves under the cards for the page dots.
 const DOTS_AREA = 24;
 
+/** Tallest hero card layout height, in points. */
+const HERO_MAX_CARD_HEIGHT = 440;
+
 /**
  * Card geometry for the current window width. Derived per render rather than
- * once at import: on iPad the width changes with rotation and Split View.
+ * once at import: on iPad and foldables the width changes with rotation,
+ * Split View, and unfolding.
  */
 const heroMetrics = (windowWidth: number) => {
   // Matches the 36pt page margin inside the native view.
   const cardWidth = Math.max(windowWidth - 72, 1);
-  const cardHeight = Math.round(Math.min(cardWidth * 1.15, 440));
-  return {
-    cardHeight,
-    // The backdrop covers the whole card, which on a phone is taller than
-    // 16:9: the request has to carry both sides.
-    backdropWidth: cardWidth,
-    backdropHeight: cardHeight,
-  };
+  const cardHeight = Math.round(
+    Math.min(cardWidth * 1.15, HERO_MAX_CARD_HEIGHT),
+  );
+  return { cardHeight };
 };
 
 /** Height of the title logo in the native card's info panel, in points. */
@@ -224,27 +226,23 @@ const buildSubtitle = (item: BaseItemDto): string | null => {
   return null;
 };
 
-const buildBackdropUrl = (
-  api: Api,
-  item: BaseItemDto,
-  width: number,
-  height: number,
-): string | null => {
+const buildBackdropUrl = (api: Api, item: BaseItemDto): string | null => {
+  // Independent of the window width, so `backdropUrl` stays identical across
+  // resizes and the HTTP and native caches stay warm.
+  const size = {
+    width: MAX_IMAGE_SIDE_PX,
+    height: toImagePixels(HERO_MAX_CARD_HEIGHT),
+    pixels: true,
+  };
   // Episodes/seasons: prefer the series backdrop over the episode still.
   if (
     isTvChild(item) &&
     item.ParentBackdropItemId &&
     item.ParentBackdropImageTags?.length
   ) {
-    return getItemImageUrl(api, item, "parentBackdrop", {
-      width: width || undefined,
-      height: height || undefined,
-    });
+    return getItemImageUrl(api, item, "parentBackdrop", size);
   }
-  return getItemImageUrl(api, item, "backdrop", {
-    width: width || undefined,
-    height: height || undefined,
-  });
+  return getItemImageUrl(api, item, "backdrop", size);
 };
 
 const buildLogoUrl = (api: Api, item: BaseItemDto): string | null =>
@@ -529,12 +527,7 @@ export const HomeHeroCarousel = () => {
       overview: item.Overview || "",
       label: t(SECTION_LABEL_KEYS[section]),
       labelIcon: SECTION_ICONS[section],
-      backdropUrl: buildBackdropUrl(
-        api,
-        item,
-        metrics.backdropWidth,
-        metrics.backdropHeight,
-      ),
+      backdropUrl: buildBackdropUrl(api, item),
       logoUrl: buildLogoUrl(api, item),
       posterUrl: buildPosterUrl(api, item),
       badges: buildBadges(item),
@@ -543,7 +536,7 @@ export const HomeHeroCarousel = () => {
         ? item.UserData.PlayedPercentage / 100
         : null,
     }));
-  }, [api, entries, t, metrics.backdropWidth, metrics.backdropHeight]);
+  }, [api, entries, t]);
 
   // An admin-locked setting is dropped by updateSettings, so offering its row
   // would just be a dead tap. Omit those rows the way the settings screen
