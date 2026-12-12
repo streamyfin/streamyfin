@@ -1471,7 +1471,13 @@ final class MPVLayerRenderer {
             // Unavailable or empty while no video decoder exists.
             guard let current = getStringProperty(handle: handle, name: name), !current.isEmpty else { break }
             let hardware = current != "no"
-            DispatchQueue.main.async { [weak self] in self?.hardwareDecoderChanged(hardware: hardware) }
+            // A report read before load() for the next file can land on main
+            // after that load's fileStarted(); the next file must not inherit it.
+            let generation = activeLoadGeneration
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.requestedLoadGeneration == generation else { return }
+                self.hardwareDecoderChanged(hardware: hardware)
+            }
         default:
             break
         }
