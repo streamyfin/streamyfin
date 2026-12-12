@@ -32,7 +32,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
-import { useSettings } from "@/utils/atoms/settings";
+import { isExternalPlayerSupported, useSettings } from "@/utils/atoms/settings";
 import { toBitrateRequest } from "@/utils/bitrate";
 import { parseReceiverCustomData } from "@/utils/cast/jellyfinReceiver";
 import {
@@ -43,6 +43,7 @@ import {
   waitForTarget,
 } from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
+import { shouldUseExternalPlayer } from "@/utils/externalPlayer";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -54,6 +55,9 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   selectedOptions: SelectedOptions;
   colors?: ThemeColors;
 }
+
+/** The app a play on this device opens in. Unset, settings.externalPlayerMode decides. */
+type PlayerApp = "streamyfin" | "otherApp" | "chooseApp";
 
 const ANIMATION_DURATION = 500;
 const MIN_PLAYBACK_WIDTH = 15;
@@ -104,11 +108,17 @@ export const PlayButton: React.FC<Props> = ({
   }, []);
 
   const playHere = useCallback(
-    (request: PlayRequest) => {
+    (request: PlayRequest, app?: PlayerApp) => {
       dropReceiverPress();
-      return playMedia(request, { item });
+      return playMedia(request, {
+        item,
+        // The version being played, for the subtitles another app is handed.
+        mediaSource: selectedOptions.mediaSource,
+        externalPlayer: app === undefined ? undefined : app !== "streamyfin",
+        chooseApp: app === "chooseApp",
+      });
     },
-    [dropReceiverPress, playMedia, item],
+    [dropReceiverPress, playMedia, item, selectedOptions.mediaSource],
   );
 
   const playRequestFor = useCallback(
@@ -171,7 +181,7 @@ export const PlayButton: React.FC<Props> = ({
   // One Play action: the target when one is connected, this device otherwise or
   // when asked by a long press. A press while connecting waits for the target.
   const handleNormalPlayFlow = useCallback(
-    async (positionTicks: number, longPress = false) => {
+    async (positionTicks: number, longPress = false, app?: PlayerApp) => {
       if (!item) return;
       const destination = resolvePlay({
         target,
@@ -224,7 +234,7 @@ export const PlayButton: React.FC<Props> = ({
           release();
         }
       }
-      await playHere(playRequestFor(positionTicks));
+      await playHere(playRequestFor(positionTicks), app);
     },
     [
       item,
@@ -240,15 +250,18 @@ export const PlayButton: React.FC<Props> = ({
   );
 
   const startPlayback = useCallback(
-    async (positionTicks: number, longPress = false) => {
+    async (positionTicks: number, longPress = false, app?: PlayerApp) => {
       if (!item) return;
 
       const playDownload = () =>
-        playHere({
-          itemId: item.Id!,
-          offline: true,
-          playbackPositionTicks: positionTicks,
-        });
+        playHere(
+          {
+            itemId: item.Id!,
+            offline: true,
+            playbackPositionTicks: positionTicks,
+          },
+          app,
+        );
 
       // Check if item is downloaded
       const downloadedItem = item.Id
@@ -293,7 +306,7 @@ export const PlayButton: React.FC<Props> = ({
                 <Button
                   onPress={() => {
                     hideModal();
-                    handleNormalPlayFlow(positionTicks, longPress);
+                    handleNormalPlayFlow(positionTicks, longPress, app);
                   }}
                   color='white'
                   variant='border'
@@ -320,7 +333,7 @@ export const PlayButton: React.FC<Props> = ({
               {
                 text: t("player.downloaded_file_no"),
                 onPress: () => {
-                  handleNormalPlayFlow(positionTicks, longPress);
+                  handleNormalPlayFlow(positionTicks, longPress, app);
                 },
               },
               {
@@ -334,7 +347,7 @@ export const PlayButton: React.FC<Props> = ({
       }
 
       // If not downloaded, proceed with normal flow
-      handleNormalPlayFlow(positionTicks, longPress);
+      handleNormalPlayFlow(positionTicks, longPress, app);
     },
     [
       item,
@@ -357,7 +370,7 @@ export const PlayButton: React.FC<Props> = ({
       item.Id;
 
   const play = useCallback(
-    (longPress: boolean) => {
+    (longPress: boolean, app?: PlayerApp) => {
       if (!item) return;
 
       lightHapticFeedback();
@@ -378,7 +391,7 @@ export const PlayButton: React.FC<Props> = ({
       // prompt off in settings, in which case playback resumes right away.
       const progressTicks = item.UserData?.PlaybackPositionTicks ?? 0;
       if (progressTicks > 0 && !settings.showResumeDialog) {
-        void startPlayback(progressTicks, longPress);
+        void startPlayback(progressTicks, longPress, app);
         return;
       }
       if (progressTicks > 0) {
@@ -392,13 +405,13 @@ export const PlayButton: React.FC<Props> = ({
             },
             {
               text: t("item_card.play_from_start"),
-              onPress: () => void startPlayback(0, longPress),
+              onPress: () => void startPlayback(0, longPress, app),
             },
             {
               text: t("item_card.continue_from", {
                 time: formatDuration(progressTicks),
               }),
-              onPress: () => void startPlayback(progressTicks, longPress),
+              onPress: () => void startPlayback(progressTicks, longPress, app),
               isPreferred: true,
             },
           ],
@@ -406,7 +419,7 @@ export const PlayButton: React.FC<Props> = ({
         return;
       }
 
-      void startPlayback(0, longPress);
+      void startPlayback(0, longPress, app);
     },
     [
       item,
@@ -420,28 +433,65 @@ export const PlayButton: React.FC<Props> = ({
     ],
   );
 
-  const onPress = useCallback(() => play(false), [play]);
-
   const destination = resolvePlay({
     target,
     offline: isOffline,
     longPress: false,
   });
 
-  // With a target the long press offers this device; without one there is
-  // nothing else to offer.
+  // Never another app for what cannot go to one (Live TV, a SyncPlay group).
+  const externalPlayerMode = isExternalPlayerSupported
+    ? settings.externalPlayerMode
+    : "off";
+  const canAskPlayer =
+    !inSyncPlayGroup && shouldUseExternalPlayer(externalPlayerMode, item, true);
+  // "ask" asks on a tap that plays here. "askOnLongPress" and "external" ask on
+  // a long press, for "external" the way back to Streamyfin and the chooser.
+  const askPlayerOnTap =
+    canAskPlayer &&
+    externalPlayerMode === "ask" &&
+    destination.where === "here";
+  const askPlayerOnLongPress =
+    canAskPlayer &&
+    (externalPlayerMode === "askOnLongPress" ||
+      externalPlayerMode === "external");
+  // A target always has a long press: it offers this device.
+  const hasLongPress = destination.where !== "here" || askPlayerOnLongPress;
+
+  // The apps a play on this device can open in, Streamyfin first.
+  const askPlayerApp = useCallback(
+    (onPick: (app: PlayerApp) => void) => {
+      const apps: PlayerApp[] = canAskPlayer
+        ? ["streamyfin", "otherApp", "chooseApp"]
+        : ["streamyfin"];
+      const labels: Record<PlayerApp, string> = {
+        streamyfin: t("player.play_here"),
+        otherApp: t("player.play_in_other_app"),
+        chooseApp: t("player.choose_app"),
+      };
+      showActionSheetWithOptions(
+        {
+          options: [...apps.map((app) => labels[app]), t("common.cancel")],
+          cancelButtonIndex: apps.length,
+        },
+        (selectedIndex) => {
+          const app =
+            selectedIndex === undefined ? undefined : apps[selectedIndex];
+          if (app) onPick(app);
+        },
+      );
+    },
+    [canAskPlayer, showActionSheetWithOptions, t],
+  );
+
+  const onPress = useCallback(() => {
+    if (askPlayerOnTap) askPlayerApp((app) => play(false, app));
+    else play(false);
+  }, [askPlayerOnTap, askPlayerApp, play]);
+
   const onLongPress = useCallback(() => {
-    if (destination.where === "here") return;
-    showActionSheetWithOptions(
-      {
-        options: [t("player.play_here"), t("common.cancel")],
-        cancelButtonIndex: 1,
-      },
-      (selectedIndex) => {
-        if (selectedIndex === 0) play(true);
-      },
-    );
-  }, [destination.where, showActionSheetWithOptions, play, t]);
+    if (hasLongPress) askPlayerApp((app) => play(true, app));
+  }, [hasLongPress, askPlayerApp, play]);
 
   const targetLabel =
     destination.where === "target"
@@ -548,16 +598,23 @@ export const PlayButton: React.FC<Props> = ({
         // content description, label included, once it turns undefined.
         accessibilityValue={{ text: targetLabel ?? "" }}
         accessibilityActions={
-          targetLabel
-            ? [{ name: "longpress", label: t("player.play_here") }]
+          hasLongPress
+            ? [
+                {
+                  name: "longpress",
+                  label: targetLabel
+                    ? t("player.play_here")
+                    : t("player.play_in_other_app"),
+                },
+              ]
             : undefined
         }
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === "longpress") onLongPress();
         }}
         onPress={onPress}
-        // Without a target a held press is a press: a long press handler would take it and play nothing.
-        onLongPress={destination.where === "here" ? undefined : onLongPress}
+        // Without one a held press is a press: a long press handler would take it and play nothing.
+        onLongPress={hasLongPress ? onLongPress : undefined}
         className={"relative"}
       >
         <View className='absolute w-full h-full top-0 left-0 rounded-full z-10 overflow-hidden'>
