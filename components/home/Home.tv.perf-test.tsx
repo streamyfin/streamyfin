@@ -1,4 +1,7 @@
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  type BaseItemDto,
+  ItemFilter,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
@@ -83,7 +86,7 @@ const items = (prefix: string, type: "Movie" | "Episode"): BaseItemDto[] =>
     UserData: { Key: "", PlayedPercentage: 40 },
   }));
 
-const stubServer = () => {
+const stubServer = ({ heroDelayMs }: { heroDelayMs?: number } = {}) => {
   api.mock.reset();
   api.mock.onGet(/\/UserViews\?/).reply(200, {
     Items: [
@@ -91,6 +94,16 @@ const stubServer = () => {
       { Id: "shows", Name: "Shows", CollectionType: "tvshows" },
     ],
   });
+  if (heroDelayMs) {
+    api.mock.onGet(/\/UserItems\/Resume.*fields=Overview/).reply(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, heroDelayMs));
+      return [200, { Items: items("Resume", "Movie") }];
+    });
+    api.mock.onGet(/\/Shows\/NextUp.*fields=Overview/).reply(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, heroDelayMs));
+      return [200, { Items: items("NextUp", "Episode") }];
+    });
+  }
   api.mock
     .onGet(/\/UserItems\/Resume/)
     .reply(200, { Items: items("Resume", "Movie") });
@@ -107,6 +120,9 @@ const stubServer = () => {
   api.mock
     .onGet(/\/Items\/Suggestions/)
     .reply(200, { Items: items("Suggested", "Movie") });
+  api.mock
+    .onGet(/\/Items(?!\/(Latest|Suggestions))/)
+    .reply(200, { Items: items("CustomItem", "Movie") });
 };
 
 type Card = ReturnType<typeof screen.container.queryAll>[number];
@@ -236,6 +252,55 @@ describe("TV Home", () => {
             jest.advanceTimersByTime(60 * 1000);
           });
         }
+      },
+    });
+  });
+
+  test("mounts a 20-section custom home with the hero shown", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "Custom Continue Watching",
+            items: { filters: [ItemFilter.IsResumable], limit: 10 },
+          },
+          { title: "Custom Next Up", nextUp: { limit: 10 } },
+          ...Array.from({ length: 18 }, (_, i) => ({
+            title: `Custom Section ${i + 2}`,
+            items: { limit: 10 },
+          })),
+        ],
+      },
+    });
+    const { Wrapper } = createPerfWrapper();
+
+    await measureRenders(<Home />, {
+      wrapper: Wrapper,
+      beforeEach: resetRun,
+      scenario: async () => {
+        await screen.findByText("Custom Section 2");
+        await screen.findAllByText("Resume 0");
+        await focusAlong(along("Resume", 3));
+      },
+    });
+  });
+
+  test("delayed hero arrives after the rows are already rendered", async () => {
+    stubServer({ heroDelayMs: 300 });
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    const { Wrapper } = createPerfWrapper();
+
+    await measureRenders(<Home />, {
+      wrapper: Wrapper,
+      beforeEach: resetRun,
+      scenario: async () => {
+        await screen.findAllByText("LatestMovie 0");
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(300);
+        });
+        await screen.findAllByText("Resume 0");
+        await focusAlong([...along("Resume", 3), ...along("LatestMovie", 3)]);
       },
     });
   });

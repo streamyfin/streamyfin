@@ -1,9 +1,23 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MpvOwnershipTest {
+    private val tokens = mutableListOf<Any>()
+
+    /** A claim's token, given back after the test whatever its assertions did. */
+    private fun token() = Any().also(tokens::add)
+
+    // The registry is process-wide: a test stopped by a failed assertion must not leave its
+    // claims queued in front of the next test's.
+    @After
+    fun releaseEverything() {
+        tokens.forEach(MpvOwnership::cancel)
+        tokens.forEach(MpvOwnership::release)
+    }
+
     @Test
     fun cancelsQueuedClaims() {
         val first = Any()
@@ -44,5 +58,123 @@ class MpvOwnershipTest {
 
         MpvOwnership.release(second)
         assertEquals(MpvOwnership.Owner.NONE, MpvOwnership.owner)
+    }
+
+    // The subtitle preview in Settings held the renderer until its screen went away, which a
+    // screen under the player never does: a remote Play left the native player on its spinner at
+    // 0:00, the clip showing through it.
+    @Test
+    fun aNativePlayerAsksThePreviewToGiveTheRendererUp() {
+        val preview = token()
+        val player = token()
+        var preempted = 0
+        var acquired = ""
+
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = { preempted++ }) { acquired += "preview " }
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, player) { acquired += "player " }
+
+        assertEquals(1, preempted)
+        // The view stops its renderer, which releases the token once mpv is down.
+        MpvOwnership.release(preview)
+        assertEquals("preview player ", acquired)
+        MpvOwnership.release(player)
+    }
+
+    // The player is what the viewer asked for: it goes before the previews waiting, or a preview
+    // reopened meanwhile would hold the renderer again.
+    @Test
+    fun aNativePlayerGoesBeforeThePreviewsWaiting() {
+        val preview = token()
+        val reopenedPreview = token()
+        val player = token()
+        var acquired = ""
+
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = {}) { acquired += "preview " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, reopenedPreview, onPreempted = {}) { acquired += "reopened " }
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, player) { acquired += "player " }
+
+        MpvOwnership.release(preview)
+        assertEquals("preview player ", acquired)
+        MpvOwnership.release(player)
+        assertEquals("preview player reopened ", acquired)
+        MpvOwnership.release(reopenedPreview)
+        assertEquals(MpvOwnership.Owner.NONE, MpvOwnership.owner)
+    }
+
+    // The JS player's film shares the embedded view with the preview but offers no way to give the
+    // renderer up: a native player never stops it, and waits for it to end.
+    @Test
+    fun aFilmInTheJsPlayerKeepsTheRenderer() {
+        val film = token()
+        val player = token()
+        var acquired = ""
+
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, film) { acquired += "film " }
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, player) { acquired += "player " }
+
+        assertEquals("film ", acquired)
+        assertEquals(MpvOwnership.Owner.EMBEDDED_VIEW, MpvOwnership.owner)
+        MpvOwnership.release(film)
+        assertEquals("film player ", acquired)
+        MpvOwnership.release(player)
+    }
+
+    // The JS player opened over the preview (a remote Play with the JS player chosen) waited
+    // behind it the same way: a film comes before the previews too.
+    @Test
+    fun aFilmInTheJsPlayerAsksThePreviewToGiveTheRendererUp() {
+        val preview = token()
+        val reopenedPreview = token()
+        val film = token()
+        var preempted = 0
+        var acquired = ""
+
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = { preempted++ }) { acquired += "preview " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, reopenedPreview, onPreempted = {}) { acquired += "reopened " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, film) { acquired += "film " }
+
+        assertEquals(1, preempted)
+        MpvOwnership.release(preview)
+        assertEquals("preview film ", acquired)
+        MpvOwnership.release(film)
+        assertEquals("preview film reopened ", acquired)
+    }
+
+    // Nor does a native player go before a film waiting its turn, only before the previews after it.
+    @Test
+    fun aNativePlayerKeepsItsTurnBehindAFilmWaiting() {
+        val preview = token()
+        val film = token()
+        val laterPreview = token()
+        val player = token()
+        var acquired = ""
+
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = {}) { acquired += "preview " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, film) { acquired += "film " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, laterPreview, onPreempted = {}) { acquired += "later " }
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, player) { acquired += "player " }
+
+        MpvOwnership.release(preview)
+        MpvOwnership.release(film)
+        MpvOwnership.release(player)
+        assertEquals("preview film player later ", acquired)
+        MpvOwnership.release(laterPreview)
+    }
+
+    // A player closing hands the renderer to the next one: they go in turn, nothing is preempted.
+    @Test
+    fun aNativePlayerWaitsForThePlayerBeforeIt() {
+        val closing = token()
+        val next = token()
+        var preempted = 0
+        var acquired = ""
+
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, closing, onPreempted = { preempted++ }) { acquired += "closing " }
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, next) { acquired += "next " }
+
+        assertEquals(0, preempted)
+        MpvOwnership.release(closing)
+        assertEquals("closing next ", acquired)
+        MpvOwnership.release(next)
     }
 }

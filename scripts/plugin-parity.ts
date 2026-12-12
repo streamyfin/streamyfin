@@ -70,7 +70,7 @@ export const MAX_ENTRIES = 1000;
 
 const PLUGIN_REPO = "https://github.com/streamyfin/jellyfin-plugin-streamyfin";
 const GUIDE =
-  "https://github.com/streamyfin/streamyfin/blob/develop/.github/CONTRIBUTING.md#pull-request-guidelines";
+  "https://github.com/streamyfin/streamyfin/blob/develop/CONTRIBUTING.md#pull-request-guidelines";
 const TITLE = "### 🧩 Plugin parity";
 const NO_ACTION = `The author doesn't have to open it: a maintainer will. [Why this check exists](${GUIDE}).`;
 

@@ -23,8 +23,22 @@ export const stackScreenOptions: ICommonScreenOptions = {
   headerTintColor: "white",
   headerBackButtonDisplayMode: "minimal",
   scrollEdgeEffects: { top: "hidden" },
+  // On TV, UINavigationController must never lay out its opaque bar: it first
+  // frames the stack at the bar's 104pt height, then relayouts full-screen,
+  // which is the visible upward jump on tab mount.
+  ...(Platform.isTV
+    ? { headerShown: false, headerTransparent: Platform.OS === "ios" }
+    : {}),
   headerBackground:
-    Platform.OS === "ios" ? () => <HeaderGradient /> : undefined,
+    Platform.OS === "ios" && !Platform.isTV
+      ? () => <HeaderGradient />
+      : undefined,
+};
+
+/** Index screens of the TV tab stacks — same reason as `stackScreenOptions`. */
+export const tvTabIndexScreenOptions: ICommonScreenOptions = {
+  headerShown: false,
+  headerTransparent: Platform.OS === "ios",
 };
 
 export const commonScreenOptions: ICommonScreenOptions = {
@@ -43,6 +57,8 @@ const routes = [
   "music/album/[albumId]",
   "music/artist/[artistId]",
   "music/playlist/[playlistId]",
+  "audiobooks/book/[bookId]",
+  "audiobooks/author/[author]",
   // The Seerr page opens from library series pages too, not only from search —
   // an undeclared screen falls back to the route name as its title.
   "seerr/page",

@@ -3,8 +3,16 @@
 // registration gone would leave it green while the form opens as a plain page.
 import { render } from "@testing-library/react-native";
 import type { ComponentType, ReactNode } from "react";
+import { requireOnPlatform } from "@/test-utils/reactNative";
 
-type ScreenProps = { name: string; options?: { presentation?: string } };
+type ScreenProps = {
+  name: string;
+  options?: {
+    presentation?: string;
+    headerShown?: boolean;
+    headerTransparent?: boolean;
+  };
+};
 
 const mockScreens: ScreenProps[] = [];
 
@@ -69,4 +77,43 @@ describe("watchlist sheets", () => {
       expect(presentation("watchlists/edit/[watchlistId]")).toBe("modal");
     },
   );
+});
+
+const TV_LAYOUTS: Record<string, () => ComponentType> = {
+  "(tv-favorites)": () =>
+    require("@/app/(auth)/(tabs)/(tv-favorites)/_layout").default,
+  "(tv-settings)": () =>
+    require("@/app/(auth)/(tabs)/(tv-settings)/_layout").default,
+  "(tv-watchlists)": () =>
+    require("@/app/(auth)/(tabs)/(tv-watchlists)/_layout").default,
+};
+
+// A visible header bar makes UINavigationController frame the stack at the
+// bar's height first, then relayout full-screen — the upward jump on mount.
+describe("tv tab index screens", () => {
+  beforeEach(() => {
+    mockScreens.length = 0;
+  });
+
+  test.each(Object.keys(TV_LAYOUTS))(
+    "%s registers index without a navigation bar",
+    async (tab) => {
+      const Layout = TV_LAYOUTS[tab]();
+      await render(<Layout />);
+
+      const index = mockScreens.find((screen) => screen.name === "index");
+      expect(index?.options?.headerShown).toBe(false);
+      expect(index?.options?.headerTransparent).toBe(true);
+    },
+  );
+
+  test("stackScreenOptions hides the header on TV", () => {
+    const options = requireOnPlatform(
+      { OS: "ios", isTV: true },
+      () =>
+        require("@/components/stacks/NestedTabPageStack").stackScreenOptions,
+    );
+    expect(options.headerShown).toBe(false);
+    expect(options.headerTransparent).toBe(true);
+  });
 });

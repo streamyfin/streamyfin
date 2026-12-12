@@ -155,6 +155,8 @@ export function JellyfinCastSwitchCarry() {
       // Lost with no target, the video goes back with the way back or nowhere, once the item is read: the target change
       // that starts the way back can come after the end (Android, bench 8).
       backOnly = false,
+      // Marked carried once it reaches another TV: an end heard before the target moved has no next TV to mark yet.
+      markOnArrival = false,
     ) => {
       const controller = new AbortController();
       wait = controller;
@@ -182,6 +184,32 @@ export function JellyfinCastSwitchCarry() {
         choice,
       };
       loading.current = sent;
+      // The target is read once the item is: a TV lost meanwhile stays a loss, whichever TV is chosen by then.
+      let lost = false;
+      let unmarkArrival: (() => void) | null = null;
+      const unmark = () => {
+        unmarkArrival?.();
+        unmarkArrival = null;
+      };
+      const lossWatch = backOnly
+        ? null
+        : onRemoteTargetChanged((state) => {
+            if (state.state === "none") {
+              lost = true;
+              return;
+            }
+            if (
+              markOnArrival &&
+              !lost &&
+              !unmarkArrival &&
+              !isStale() &&
+              state.state === "connected" &&
+              state.target?.kind === "cast" &&
+              state.target.id !== left
+            ) {
+              unmarkArrival = markSwitchCarried(video.request.itemId, choice);
+            }
+          });
       const item = await getUserItemData({
         api: store.get(apiAtom),
         itemId: video.request.itemId,
@@ -191,8 +219,10 @@ export function JellyfinCastSwitchCarry() {
         writeErrorLog("Cast: reading the video a switch carries", error);
         return null;
       });
+      lossWatch?.remove();
       // The music queue is the music player's to carry.
       if (!item || item.MediaType === "Audio" || isStale()) {
+        unmark();
         if (loading.current === sent) loading.current = null;
         return;
       }
@@ -209,17 +239,20 @@ export function JellyfinCastSwitchCarry() {
           if (!onLeft) moved = true;
           return onLeft && !moved ? { ...state, state: "connecting" } : state;
         };
-        let settled = backOnly
-          ? null
-          : await waitForTarget(
-              () => awaited(remoteTarget()),
-              (listener) => onRemoteTargetChanged((s) => listener(awaited(s))),
-              { signal: controller.signal, timeoutMs: SWITCH_CARRY_WAIT_MS },
-            );
+        let settled =
+          backOnly || lost
+            ? null
+            : await waitForTarget(
+                () => awaited(remoteTarget()),
+                (listener) =>
+                  onRemoteTargetChanged((s) => listener(awaited(s))),
+                { signal: controller.signal, timeoutMs: SWITCH_CARRY_WAIT_MS },
+              );
         // A next TV that failed sends the app back to the TV left: the video goes back there with it. That way back can
         // be over by now (a slow server reading the item): the TV left connected again is then that way back.
         const wayBack =
           backOnly ||
+          lost ||
           (settled !== null &&
             typeof settled !== "string" &&
             (settled.state === "none" ||
@@ -236,7 +269,7 @@ export function JellyfinCastSwitchCarry() {
           typeof settled === "string" ||
           settled.state !== "connected" ||
           settled.target?.kind !== "cast" ||
-          (settled.target.id === left && !cameBack) ||
+          ((settled.target.id === left || lost) && !cameBack) ||
           isStale()
         ) {
           return;
@@ -246,6 +279,8 @@ export function JellyfinCastSwitchCarry() {
         if (!cameBack) {
           sent.on = settled.target.id;
           sent.until = Date.now() + SWITCH_LOAD_WINDOW_MS;
+          if (markOnArrival && !unmarkArrival)
+            markSwitchCarried(video.request.itemId, choice);
         }
         // Alerts are for a press: a carry that does not start leaves the next TV as it was.
         const result = await sendToReceiver(
@@ -270,7 +305,10 @@ export function JellyfinCastSwitchCarry() {
       } finally {
         release();
         // Never sent, the video has nothing to go back from.
-        if (!sent.on && loading.current === sent) loading.current = null;
+        if (!sent.on) {
+          unmark();
+          if (loading.current === sent) loading.current = null;
+        }
       }
     };
 
@@ -300,15 +338,42 @@ export function JellyfinCastSwitchCarry() {
         // With no target, the video goes back with the way back: stopped, or lost by this phone, there is none, and it
         // goes to no TV chosen later.
         const backOnly = target.state === "none";
-        void carry(sent.video, sent.choice, Date.now(), !onNext, on, backOnly);
-        return;
+        if (isLatestPlayChoice(sent.choice)) {
+          // Taken on to another TV, the video is that Change's to undo too (A, B, then C): a way back is none. Heard
+          // before the target moved, the end marks the TV it leaves: the carry marks it again on the next one.
+          if (!backOnly)
+            markSwitchCarried(sent.video.request.itemId, sent.choice);
+          void carry(
+            sent.video,
+            sent.choice,
+            Date.now(),
+            !onNext,
+            on,
+            backOnly,
+            !backOnly,
+          );
+          return;
+        }
+        // A Play chosen since won over it: a Change to another TV takes what that Play put there, buffering still
+        // (below), its end heard before the target moved too. The video the Play won over stays.
+        if (video?.request.itemId === sent.video.request.itemId) return;
       }
       // Read without its TV, the video cannot tell the TV left from the next one.
       if (!video?.deviceId || target.state === "none") return;
       const onLeft =
         target.state === "connected" && target.target?.id === video.deviceId;
-      markSwitchCarried(video.request.itemId, choice);
-      void carry(video, choice, Date.now(), !onLeft);
+      // Heard while the target still reads that TV, the end can be that TV lost: a mark then would make a next TV still
+      // loading a Change that failed, and send the app back. The carry marks it once it reaches another TV.
+      if (!onLeft) markSwitchCarried(video.request.itemId, choice);
+      void carry(
+        video,
+        choice,
+        Date.now(),
+        !onLeft,
+        video.deviceId,
+        false,
+        onLeft,
+      );
     });
     return () => {
       subscription.remove();
