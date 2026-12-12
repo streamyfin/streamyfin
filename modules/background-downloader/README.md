@@ -75,33 +75,6 @@ Pause and resume are keyed on `metadata.itemId`, so pass it when starting:
 ```typescript
 import { BackgroundDownloader } from '@/modules';
 
-const metadata = { itemId: 'item-123', title: 'Episode', subtitle: '', labels: {} };
-const taskId = await BackgroundDownloader.startDownload(
-  'https://example.com/video.mp4',
-  destinationPath,
-  metadata
-);
-
-const result = await BackgroundDownloader.pauseDownload(taskId);
-// 'kept'      -> resuming continues from the bytes on disk
-// 'discarded' -> stopped, but resume starts again from the first byte
-// 'failed'    -> nothing was paused (no transfer with that id, or it had just finished)
-
-await BackgroundDownloader.resumeDownload(
-  'item-123',
-  'https://example.com/video.mp4',
-  destinationPath,
-  metadata
-);
-```
-
-### Pausing a Download
-
-Pause and resume are keyed on `metadata.itemId`, so pass it when starting:
-
-```typescript
-import { BackgroundDownloader } from '@/modules';
-
 const metadata = {
   itemId: 'item-123',
   title: 'Episode',
@@ -115,8 +88,10 @@ const taskId = await BackgroundDownloader.startDownload(
   metadata
 );
 
-// 'kept' | 'discarded' | 'failed'
 const result = await BackgroundDownloader.pauseDownload(taskId);
+// 'kept'      -> resuming continues from the bytes on disk
+// 'discarded' -> stopped, but resume starts again from the first byte
+// 'failed'    -> nothing was paused (no transfer with that id, or it had just finished)
 
 // Takes what the download was started with.
 await BackgroundDownloader.resumeDownload(
