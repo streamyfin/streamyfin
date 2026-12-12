@@ -8,7 +8,7 @@ import type { AxiosAdapter } from "axios";
 import type React from "react";
 import { toast } from "sonner-native";
 import { writeToLog } from "@/utils/log";
-import { DiscoverSliderType } from "@/utils/seerr/types";
+import { DiscoverSliderType, IssueType } from "@/utils/seerr/types";
 import {
   Endpoints,
   SeerrApi,
@@ -155,6 +155,56 @@ describe("SeerrApi.imageProxy", () => {
     expect(
       api.episodeStill("https://image.tmdb.org/t/p/original//abc.jpg"),
     ).toBe("https://seerr.example/imageproxy/tmdb/t/p/w300/abc.jpg");
+  });
+});
+
+describe("SeerrApi.submitIssue", () => {
+  test("sends the affected season and episode when supplied", async () => {
+    const api = new SeerrApi("https://seerr.example");
+    let requestBody: unknown;
+    api.axios.defaults.adapter = async (config) => {
+      requestBody = JSON.parse(config.data);
+      return {
+        data: { id: 1, status: 1 },
+        status: 201,
+        statusText: "Created",
+        headers: {},
+        config,
+      };
+    };
+
+    await api.submitIssue(44, IssueType.VIDEO, "Playback freezes", 2, 3);
+
+    expect(requestBody).toEqual({
+      mediaId: 44,
+      issueType: IssueType.VIDEO,
+      message: "Playback freezes",
+      problemSeason: 2,
+      problemEpisode: 3,
+    });
+  });
+
+  test("leaves series context out for a movie", async () => {
+    const api = new SeerrApi("https://seerr.example");
+    let requestBody: unknown;
+    api.axios.defaults.adapter = async (config) => {
+      requestBody = JSON.parse(config.data);
+      return {
+        data: { id: 1, status: 1 },
+        status: 201,
+        statusText: "Created",
+        headers: {},
+        config,
+      };
+    };
+
+    await api.submitIssue(44, IssueType.AUDIO, "Wrong audio track");
+
+    expect(requestBody).toEqual({
+      mediaId: 44,
+      issueType: IssueType.AUDIO,
+      message: "Wrong audio track",
+    });
   });
 });
 

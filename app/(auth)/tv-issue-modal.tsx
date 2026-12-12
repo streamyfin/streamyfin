@@ -95,7 +95,13 @@ export default function TVIssueModal() {
     setSending(true);
     try {
       // submitIssue says "Issue submitted!" itself.
-      await seerrApi?.submitIssue(modalState.mediaId, issueType, message);
+      await seerrApi?.submitIssue(
+        modalState.mediaId,
+        issueType,
+        message,
+        modalState.seasonNumber,
+        modalState.episodeNumber,
+      );
       if (submission.finish()) close();
     } catch (error) {
       // The response interceptor already reports the failure with its route.
