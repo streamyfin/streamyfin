@@ -41,6 +41,13 @@ export type NativePlayerStreamConfig = {
    * 60Hz panel and judders. Ignored by iOS.
    */
   contentFrameRate?: number;
+  /**
+   * A Live TV channel: the stream has no start, no end and no resume point.
+   * The player offers no seek for it, from the screen, the remote, a headset,
+   * the lock screen or the picture in picture window, plays it at 1x, and
+   * shows LIVE where a film shows its bar and times.
+   */
+  isLive?: boolean;
 };
 
 export type NativePlayerMetadata = {
@@ -235,6 +242,7 @@ export type NativePlayerStrings = Partial<
     | "continueWatching"
     | "goBack"
     | "endsAt"
+    | "live"
     | "zoomToFill"
     | "pictureInPicture"
     | "stop"

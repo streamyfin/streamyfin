@@ -11,45 +11,19 @@ struct VideoLoadConfig {
 	var headers: [String: String]?
 	var externalSubtitles: [String]?
 	var startPosition: Double?
-	var autoplay: Bool
+	var autoplay = true
 	/// MPV subtitle track ID to select on start (1-based, -1 to disable, nil to use default)
 	var initialSubtitleId: Int?
 	/// MPV audio track ID to select on start (1-based, nil to use default)
 	var initialAudioId: Int?
-	var loop: Bool
+	var loop = false
 	/// Cache/buffer settings
 	var cacheEnabled: String?  // "auto", "yes", or "no"
 	var cacheSeconds: Int?     // Seconds of video to buffer
 	var demuxerMaxBytes: Int?  // Max cache size in MB
 	var demuxerMaxBackBytes: Int?  // Max backward cache size in MB
-
-	init(
-		url: URL,
-		headers: [String: String]? = nil,
-		externalSubtitles: [String]? = nil,
-		startPosition: Double? = nil,
-		autoplay: Bool = true,
-		initialSubtitleId: Int? = nil,
-		initialAudioId: Int? = nil,
-		loop: Bool = false,
-		cacheEnabled: String? = nil,
-		cacheSeconds: Int? = nil,
-		demuxerMaxBytes: Int? = nil,
-		demuxerMaxBackBytes: Int? = nil
-	) {
-		self.url = url
-		self.headers = headers
-		self.externalSubtitles = externalSubtitles
-		self.startPosition = startPosition
-		self.autoplay = autoplay
-		self.initialSubtitleId = initialSubtitleId
-		self.initialAudioId = initialAudioId
-		self.loop = loop
-		self.cacheEnabled = cacheEnabled
-		self.cacheSeconds = cacheSeconds
-		self.demuxerMaxBytes = demuxerMaxBytes
-		self.demuxerMaxBackBytes = demuxerMaxBackBytes
-	}
+	/// A Live TV channel: the stream starts where it is, no seek to its start.
+	var isLive = false
 }
 
 /// HDR mode detected from video properties

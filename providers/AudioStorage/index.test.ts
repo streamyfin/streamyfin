@@ -26,20 +26,23 @@ jest.mock("expo-file-system", () => {
   };
 });
 const mockStartDownload = jest.fn(async (..._args: unknown[]) => 1);
+const mockCancelDownload = jest.fn((_taskId: number) => {});
 // What native would call when a download finishes.
 let mockCompleteListener: ((event: unknown) => void) | undefined;
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     startDownload: (...args: unknown[]) => mockStartDownload(...args),
+    cancelDownload: (taskId: number) => mockCancelDownload(taskId),
     addCompleteListener: (listener: (event: unknown) => void) => {
       mockCompleteListener = listener;
       return { remove() {} };
     },
     addErrorListener: () => ({ remove() {} }),
+    addProgressListener: () => ({ remove() {} }),
   },
 }));
 
-import { downloadTrack } from "./index";
+import { downloadTrack, isPermanentDownloading } from "./index";
 
 /** The path native is told to write the track to. */
 const destinationOf = async (
@@ -57,6 +60,7 @@ const destinationOf = async (
 beforeEach(() => {
   fakeFiles.clear();
   mockStartDownload.mockClear();
+  mockCancelDownload.mockClear();
 });
 
 // AudioStorage remembers every id it has started, so each case downloads an id of its own.
@@ -116,6 +120,62 @@ describe("where a track is downloaded to", () => {
       );
     },
   );
+});
+
+// Reported on #2532 (D17): a book downloaded while the look-ahead cache was
+// fetching its next part skipped that part, which then sat in the cache only.
+describe("downloading a track the cache is fetching", () => {
+  it("swaps the cache's download for the permanent one", async () => {
+    mockStartDownload.mockResolvedValueOnce(31).mockResolvedValueOnce(32);
+
+    await destinationOf("cached-then-kept", "mp3", false);
+    const path = await destinationOf("cached-then-kept", "mp3");
+
+    expect(mockCancelDownload.mock.calls).toEqual([[31]]);
+    expect(path).toBe("/documents/streamyfin-audio/cached-then-kept.mp3");
+    expect(isPermanentDownloading("cached-then-kept")).toBe(true);
+  });
+
+  // Reported on #2532 by CodeRabbit: with the cache's start still waiting for
+  // its task id, the cancel found nothing and both downloads ran.
+  it("waits for the cache's start to cancel it, and runs one permanent download", async () => {
+    let started = (_taskId: number) => {};
+    // Run alone, the first start waits for the directories to be made: the
+    // permanent requests go once the native start was really called.
+    let called = () => {};
+    const startCalled = new Promise<void>((resolve) => {
+      called = resolve;
+    });
+    mockStartDownload
+      .mockImplementationOnce(
+        () =>
+          new Promise<number>((resolve) => {
+            started = resolve;
+            called();
+          }),
+      )
+      .mockResolvedValueOnce(42);
+    const url = "https://jellyfin.example/Audio/stream";
+
+    const cache = downloadTrack("cache-starting", url, { permanent: false });
+    await startCalled;
+    const kept = downloadTrack("cache-starting", url, { permanent: true });
+    const keptAgain = downloadTrack("cache-starting", url, { permanent: true });
+    started(41);
+    await Promise.all([cache, kept, keptAgain]);
+
+    expect(mockCancelDownload.mock.calls).toEqual([[41]]);
+    expect(mockStartDownload).toHaveBeenCalledTimes(2);
+    expect(isPermanentDownloading("cache-starting")).toBe(true);
+  });
+
+  it("lets a download already permanent run on alone", async () => {
+    await destinationOf("kept-twice", "mp3");
+    await destinationOf("kept-twice", "mp3");
+
+    expect(mockStartDownload).toHaveBeenCalledTimes(1);
+    expect(mockCancelDownload).not.toHaveBeenCalled();
+  });
 });
 
 // #2252 for music: an iOS update can move the app's container to a new UUID, and the index keeps
@@ -448,5 +508,49 @@ describe("a track stored before an iOS update moved the app's container", () => 
     } finally {
       stubReactNative({ OS: "ios" });
     }
+  });
+});
+
+// Reported on #2532 (D2): "Delete downloaded songs" also deleted the audiobooks
+// kept in this storage, which stayed listed as downloaded and failed to play.
+describe("downloaded songs next to downloaded audiobooks", () => {
+  let audio: typeof import("./index");
+  let files: typeof fakeFiles;
+  const path = (itemId: string) => `/documents/streamyfin-audio/${itemId}.mp3`;
+
+  const download = async (
+    itemId: string,
+    taskId: number,
+    kind?: "audiobook",
+  ) => {
+    mockStartDownload.mockResolvedValueOnce(taskId);
+    await audio.downloadTrack(itemId, "https://jellyfin.example/Audio/stream", {
+      permanent: true,
+      container: "mp3",
+      ...(kind ? { kind } : {}),
+    });
+    files.add(`file://${path(itemId)}`);
+    mockCompleteListener?.({ taskId, filePath: path(itemId) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  beforeEach(async () => {
+    jest.resetModules();
+    audio = require("./index");
+    files = require("@/test-utils/fileSystem").fakeFiles;
+    await download("song-1", 21);
+    await download("book-part-1", 22, "audiobook");
+  });
+
+  it("deleting the songs keeps the audiobook parts", async () => {
+    await audio.clearPermanentDownloads();
+
+    expect(files.deleted()).toEqual([`file://${path("song-1")}`]);
+    expect(audio.isPermanentlyDownloaded("song-1")).toBe(false);
+    expect(audio.isPermanentlyDownloaded("book-part-1")).toBe(true);
+  });
+
+  it("counts only the songs as downloaded songs", () => {
+    expect(audio.getStorageStats().permanentCount).toBe(1);
   });
 });
