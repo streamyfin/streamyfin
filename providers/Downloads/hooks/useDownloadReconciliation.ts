@@ -1,22 +1,32 @@
 import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
+import { toast } from "sonner-native";
+import { DOWNLOAD_FAILURE_TOAST_DURATION_MS } from "@/constants/Downloads";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
+import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError } from "@/utils/log";
+import { downloadFailureReason } from "../downloadErrors";
 import { deletePendingDownloadFiles } from "../fileOperations";
+import {
+  getNotificationContent,
+  sendDownloadNotification,
+} from "../notifications";
 import {
   finalizePendingDownload,
   getPendingDownload,
   getPendingDownloads,
+  isPendingDownloadCurrent,
   type PendingDownload,
   pendingDownloadFileUri,
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
-import { isPlainFileName, uriToFilePath } from "../utils";
+import { getDownloadToastId, isPlainFileName, uriToFilePath } from "../utils";
 
 interface UseDownloadReconciliationProps {
   setProcesses: (updater: (prev: JobStatus[]) => JobStatus[]) => void;
@@ -97,7 +107,9 @@ async function reEnqueue(
  *   process as queued; native starts it when its turn comes. Custom proxy headers don't survive
  *   that persistence, so a download that needs them is re-queued with them
  * - never started (`queued`) and native lost it (Android process death) → re-enqueue as a backstop
- * - video file exists → the download finished while JS was dead; finalize it into the database
+ * - video file exists → the download finished while JS was dead; finalize it into the database,
+ *   unless its media is provably incomplete (the file itself says how far it got), in which
+ *   case it is dropped and reported as failed
  * - started but no task and no file → genuinely lost (e.g. force-quit cancels background
  *   transfers); drop the record
  */
@@ -105,6 +117,8 @@ export function useDownloadReconciliation({
   setProcesses,
   onDataChange,
 }: UseDownloadReconciliationProps) {
+  const { t } = useTranslation();
+
   useEffect(() => {
     if (Platform.isTV || hasReconciled) return;
     hasReconciled = true;
@@ -172,6 +186,56 @@ export function useDownloadReconciliation({
           ? new File(Paths.document, record.videoFileName)
           : undefined;
         if (file?.exists && (file.size ?? 0) > 0) {
+          const incomplete = await isDownloadIncomplete(
+            file,
+            file.size ?? 0,
+            record.mediaSource,
+            record.item.RunTimeTicks,
+          );
+          // Reading the file awaited: a completion event may have settled the
+          // record, or a new download replaced it, meanwhile.
+          if (!isPendingDownloadCurrent(record)) continue;
+          if (incomplete) {
+            // The transfer ended early while the app was dead (e.g. a
+            // length-less stream cut after its header): the file on disk is
+            // not the finished download it looks like. Drop it instead of
+            // finalizing an unplayable file, and tell the user it failed as
+            // the live completion path does — the record is gone either way,
+            // so without this the download vanishes silently on relaunch.
+            console.log(
+              `[RECONCILE] Incomplete download dropped: ${record.item.Name}`,
+            );
+            logAndCaptureError(
+              "Downloaded file is incomplete",
+              new Error(`Incomplete download: ${file.size ?? 0} bytes`),
+              { itemType: record.item?.Type },
+            );
+            removePendingDownload(record.itemId);
+            deletePendingDownloadFiles(record);
+            const notificationContent = getNotificationContent(
+              record.item,
+              t,
+              downloadFailureReason(
+                "unexpected end of stream",
+                !!record.mediaSource.TranscodingUrl,
+              ),
+            );
+            const notified = await sendDownloadNotification(
+              notificationContent.title,
+              notificationContent.body,
+            );
+            const toastId = getDownloadToastId(record.itemId);
+            if (notified) {
+              toast.dismiss(toastId);
+            } else {
+              toast.error(notificationContent.title, {
+                id: toastId,
+                description: notificationContent.body,
+                duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+              });
+            }
+            continue;
+          }
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );
@@ -210,5 +274,5 @@ export function useDownloadReconciliation({
         });
       }
     })();
-  }, [setProcesses, onDataChange]);
+  }, [setProcesses, onDataChange, t]);
 }

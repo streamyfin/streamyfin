@@ -113,6 +113,24 @@ export function removePendingDownload(itemId: string): void {
 }
 
 /**
+ * Whether `record` is still the pending download of its item.
+ *
+ * Acting on a record now takes an async step first (reading the downloaded
+ * media), and a completion event or the relaunch reconciliation can settle
+ * the record meanwhile - or a new download of the item can replace it. The
+ * record's enqueue time and task id tell those apart: both are fixed when it
+ * is saved.
+ */
+export function isPendingDownloadCurrent(record: PendingDownload): boolean {
+  const current = getPendingDownload(record.itemId);
+  return (
+    current !== undefined &&
+    current.taskId === record.taskId &&
+    current.enqueuedAt === record.enqueuedAt
+  );
+}
+
+/**
  * URI of the video file a pending download writes to (derived, never stored).
  *
  * Throws when the stored name is not a plain file name. A record saved before the name builders

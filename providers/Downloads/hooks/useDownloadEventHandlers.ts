@@ -13,6 +13,7 @@ import type {
   DownloadStartedEvent,
 } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
+import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import {
   classifyDownloadError,
@@ -29,6 +30,7 @@ import {
 import {
   finalizePendingDownload,
   getPendingDownload,
+  isPendingDownloadCurrent,
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
@@ -227,6 +229,65 @@ export function useDownloadEventHandlers({
           console.log(
             `[COMPLETE] Video download complete (${videoFileSize} bytes) for ${record.item.Name}`,
           );
+
+          // A length-less stream that ends early (the server stalls, the
+          // stream is cut after its header) is indistinguishable from a
+          // complete one to the native layer, which reports completion with
+          // only part of the media on disk. The file itself is asked: an
+          // exact size when one is known, else its container's timeline.
+          // Provably incomplete media fails the download and is deleted
+          // instead of being finalized as an unplayable one; anything that
+          // cannot be established is kept.
+          const incomplete = await isDownloadIncomplete(
+            videoFile,
+            videoFileSize,
+            record.mediaSource,
+            record.item.RunTimeTicks,
+          );
+          // Reading the file awaited: another settlement (a second completion
+          // event, the relaunch reconciliation) may have taken the record, or
+          // a new download may have replaced it, meanwhile.
+          if (!isPendingDownloadCurrent(record)) {
+            deleteUnclaimedVideo(event.filePath);
+            return;
+          }
+          if (incomplete) {
+            logAndCaptureError(
+              "Downloaded file is incomplete",
+              new Error(`Incomplete download: ${videoFileSize} bytes`),
+              { itemType: record.item?.Type },
+            );
+            removePendingDownload(itemId);
+            deletePendingDownloadFiles(record);
+            updateProcess(itemId, { status: "error" });
+            clearSpeedData(itemId);
+            const notificationContent = getNotificationContent(
+              record.item,
+              t,
+              downloadFailureReason(
+                "unexpected end of stream",
+                !!record.mediaSource.TranscodingUrl,
+              ),
+            );
+            const notified = await sendDownloadNotification(
+              notificationContent.title,
+              notificationContent.body,
+            );
+            const toastId = getDownloadToastId(itemId);
+            if (notified) {
+              toast.dismiss(toastId);
+            } else {
+              toast.error(notificationContent.title, {
+                id: toastId,
+                description: notificationContent.body,
+                duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+              });
+            }
+            setTimeout(() => {
+              removeProcess(itemId);
+            }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+            return;
+          }
 
           // In-memory process may carry a live isTranscoding signal derived from progress events;
           // finalize falls back to the media source when it is gone (e.g. after a relaunch).

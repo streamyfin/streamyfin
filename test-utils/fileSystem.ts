@@ -1,9 +1,17 @@
 const existing = new Set<string>();
 const deleted: string[] = [];
 const undeletable = new Set<string>();
+const sizes = new Map<string, number>();
+const contents = new Map<string, Uint8Array>();
 const downloaded: { url: string; destination: string }[] = [];
+/** Handles opened and not yet closed, so a spec can prove they are released. */
+let openHandles = 0;
 
 const withoutTrailingSlash = (uri: string) => uri.replace(/\/+$/, "");
+
+/** What `File.size` and `File.info()` report: the bytes a spec gave it. */
+const sizeOf = (location: string) =>
+  contents.get(location)?.length ?? sizes.get(location) ?? 0;
 
 class FakeEntry {
   /** The entry's location with no trailing slash, which is how the store keys it. */
@@ -28,7 +36,48 @@ class FakeEntry {
   delete() {
     if (undeletable.has(this.location)) throw new Error("EPERM");
     existing.delete(this.location);
+    sizes.delete(this.location);
+    contents.delete(this.location);
     deleted.push(this.location);
+  }
+}
+
+/**
+ * A file opened for reading: the cursor a spec's code moves with `offset`,
+ * and reads that serve the bytes `fakeFiles.setContent` put there. A file
+ * with only a size reads as that many zero bytes.
+ */
+class FakeFileHandle {
+  offset: number | null = 0;
+  private closed = false;
+  private readonly location: string;
+
+  constructor(location: string) {
+    this.location = location;
+    openHandles += 1;
+  }
+
+  get size() {
+    return this.closed ? null : sizeOf(this.location);
+  }
+
+  async readBytes(length: number): Promise<Uint8Array> {
+    if (this.closed || this.offset === null) {
+      throw new Error("The file handle is closed");
+    }
+    const start = this.offset;
+    const end = Math.min(start + length, sizeOf(this.location));
+    this.offset = end;
+    const bytes = new Uint8Array(Math.max(0, end - start));
+    const content = contents.get(this.location);
+    if (content) bytes.set(content.subarray(start, end));
+    return bytes;
+  }
+
+  close() {
+    if (!this.closed) openHandles -= 1;
+    this.closed = true;
+    this.offset = null;
   }
 }
 
@@ -47,11 +96,31 @@ class FakeFile extends FakeEntry {
     );
     existing.delete(this.location);
     existing.add(to);
+    const size = sizes.get(this.location);
+    if (size !== undefined) {
+      sizes.delete(this.location);
+      sizes.set(to, size);
+    }
+    const content = contents.get(this.location);
+    if (content !== undefined) {
+      contents.delete(this.location);
+      contents.set(to, content);
+    }
   }
 
-  /** Sizes are not modelled: every file reports 0 bytes. */
+  /** Sizes are modelled only where a spec sets one (see fakeFiles.setSize). */
   info() {
-    return { exists: this.exists, size: 0 };
+    return { exists: this.exists, size: this.size };
+  }
+
+  /** The modelled size; 0 when none is known, as the real accessor reports it. */
+  get size() {
+    return sizeOf(this.location);
+  }
+
+  open() {
+    if (!this.exists) throw new Error("The file does not exist");
+    return new FakeFileHandle(this.location);
   }
 }
 
@@ -79,7 +148,11 @@ class FakeDirectory extends FakeEntry {
   delete() {
     super.delete();
     for (const path of existing) {
-      if (path.startsWith(`${this.location}/`)) existing.delete(path);
+      if (path.startsWith(`${this.location}/`)) {
+        existing.delete(path);
+        sizes.delete(path);
+        contents.delete(path);
+      }
     }
   }
 }
@@ -99,13 +172,20 @@ export const DISK_AVAILABLE = 10_000_000_000;
  * download is recorded. `moduleNameMapper` wires it for every spec through
  * `test-utils/fileSystemModule.ts`; `fakeFiles` seeds and reads back the fake disk.
  *
- * Only what the app's delete and download paths call is implemented: the `File` and `Directory`
- * constructors, `uri`, `exists`, `delete()`, `File.downloadFileAsync()`, `File.move()`,
- * `File.info()` for the completion handler, and `create()` and `list()` on a directory.
+ * Only what the app's delete, download and completeness-probe paths call is implemented: the
+ * `File` and `Directory` constructors, `uri`, `exists`, `size`, `delete()`,
+ * `File.downloadFileAsync()`, `File.move()`, `File.info()`, `File.open()` with its handle's
+ * `offset`, `size`, `readBytes()` and `close()`, and `create()` and `list()` on a directory.
  */
 export const fileSystemModule = {
   File: FakeFile,
   Directory: FakeDirectory,
+  FileMode: {
+    ReadOnly: "r",
+    WriteOnly: "w",
+    Append: "wa",
+    Truncate: "wt",
+  },
   Paths: {
     get document() {
       return new FakeDirectory(DOCUMENTS);
@@ -129,6 +209,14 @@ export const fakeFiles = {
   deleted: () => [...deleted],
   /** Every download so far, in order. */
   downloads: () => [...downloaded],
+  /** Gives the file at `path` a size for File.info() to report. */
+  setSize: (path: string, bytes: number) =>
+    void sizes.set(withoutTrailingSlash(path), bytes),
+  /** Gives the file at `path` bytes to read; its size becomes their length. */
+  setContent: (path: string, bytes: Uint8Array) =>
+    void contents.set(withoutTrailingSlash(path), bytes),
+  /** File handles opened and not yet closed. */
+  openHandles: () => openHandles,
   /** Makes deleting `path` throw, as a locked or protected file would. */
   lock: (path: string) => void undeletable.add(withoutTrailingSlash(path)),
   /** Empties the fake disk. Call it from `beforeEach` so tests stay isolated. */
@@ -137,5 +225,8 @@ export const fakeFiles = {
     deleted.length = 0;
     downloaded.length = 0;
     undeletable.clear();
+    sizes.clear();
+    contents.clear();
+    openHandles = 0;
   },
 };
