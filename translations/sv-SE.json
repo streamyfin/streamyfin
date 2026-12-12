@@ -7,7 +7,6 @@
     "invalid_url": "Ange en giltig adress"
   },
   "login": {
-    "username_required": "Användarnamn krävs",
     "error_title": "Fel",
     "login_title": "Logga in",
     "login_to_title": "Logga in till",
@@ -18,6 +17,8 @@
     "password_placeholder": "Lösenord",
     "login_button": "Logga in",
     "quick_connect": "Snabbanslutning",
+    "login_with_browser": "Log in with SSO / Passkey",
+    "browser_not_finished": "Not signed in yet? Continue in the browser",
     "quick_connect_instructions": "Ange koden på en inloggad enhet. Du loggas in automatiskt.",
     "tap_code_to_copy": "Tryck på koden för att kopiera den",
     "code_copied": "Koden kopierad",
@@ -27,6 +28,7 @@
     "could_not_connect_to_server": "Det gick inte att ansluta till servern. Kontrollera webbadressen och din nätverksanslutning.",
     "an_unexpected_error_occurred": "Ett Oväntat Fel Uppstod",
     "change_server": "Byt Server",
+    "server_changed": "Another server was picked before this sign-in finished. Sign in again.",
     "invalid_username_or_password": "Ogiltigt användarnamn eller lösenord",
     "user_does_not_have_permission_to_log_in": "Användaren har inte behörighet att logga in",
     "server_is_taking_too_long_to_respond_try_again_later": "Servern svarar för långsamt, försök igen senare",
@@ -154,6 +156,14 @@
       "playback_controls": {
         "title": "Uppspelning och kontroller"
       },
+      "remote_quality": {
+        "title": "Remote playback quality",
+        "description": "The quality a receiver plays at. The quality chosen on an item page applies to this device only.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Same as Chromecast",
+        "chromecast_stick_auto": "On a Chromecast stick, Auto goes no higher than {{bitrate}}: the stick freezes on the heavier streams the server would send it unconverted.",
+        "forget": "Forget this device"
+      },
       "audio_subtitles": {
         "title": "Ljud och undertexter"
       },
@@ -252,7 +262,9 @@
         "mpv_note": "MPV på TV skickar för närvarande inte HDR-metadata till skärmen, så HDR10-/HDR10+-innehåll konverteras till SDR. Byt till ExoPlayer för HDR-utdata.",
         "native_tv": "Inbyggd spelare (experimentell)",
         "native_tv_note": "Använd den nya helt inbyggda Apple TV-spelaren. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem.",
-        "native_android_tv_note": "Använd den nya helt inbyggda Android TV-spelaren med samma MPV- eller ExoPlayer-motor som du valde ovan. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem."
+        "native_android_tv_note": "Använd den nya helt inbyggda Android TV-spelaren med samma MPV- eller ExoPlayer-motor som du valde ovan. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem.",
+        "match_refresh_rate": "Match display refresh rate",
+        "match_refresh_rate_note": "Switch the TV to a refresh rate matching the video's frame rate, for example 50 Hz for 25 fps, so motion plays smoothly instead of juddering. The screen flashes briefly when the rate changes. Android TV only."
       },
       "buffer": {
         "title": "Bufferinställningar",
@@ -437,6 +449,9 @@
         "caching_description": "Lagra kommande spår i kön i förväg. De äldsta tas bort när storleksgränsen nås.",
         "lookahead_enabled": "Aktivera Look-Ahead Caching",
         "lookahead_count": "Spår till pre-cache",
+        "lookahead_songs_one": "{{count}} song",
+        "lookahead_songs_other": "{{count}} songs",
+        "lookahead_songs": "{{count}} songs",
         "max_cache_size": "Max Cache Storlek"
       },
       "plugins": {
@@ -557,6 +572,21 @@
       },
       "toasts": {
         "error_deleting_files": "Fel vid radering av filer"
+      },
+      "quality": {
+        "title": "Quality",
+        "description": "Auto measures the connection to the server before a stream and asks for one that fits in it. During playback it steps down when the stream stalls, and back up once the connection allows. The rows under the default quality set how it measures.",
+        "share": "Share of the measured speed",
+        "remeasure_after": "Measure again after",
+        "in_network_min": "Minimum in the server's network",
+        "in_network_min_none": "None",
+        "adapt": "Adapt during playback",
+        "last_measure": "Auto streams at",
+        "last_measure_none": "Not measured yet",
+        "last_measure_failed": "Could not measure: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, the last measure failed: {{cause}}",
+        "measure_now": "Measure now",
+        "measuring": "Measuring…"
       },
       "security": {
         "title": "Säkerhet",
@@ -681,6 +711,7 @@
       "something_went_wrong": "Något gick fel",
       "could_not_get_stream_url_from_jellyfin": "Det gick inte att hämta strömadressen från Jellyfin",
       "eta": "{{eta}} kvar",
+      "stalled": "Waiting for data",
       "live_activity": {
         "downloading": "Laddar ner",
         "completed": "Nedladdad",
@@ -699,7 +730,6 @@
         "could_not_delete_download": "Kunde inte radera nedladdning",
         "download_completed": "Nedladdning slutförd",
         "download_failed": "Nerladdningen misslyckades",
-        "download_failed_for_item": "Nedladdning misslyckades för {{item}}: {{error}}",
         "download_completed_for_item": "Nedladdning slutfördes för {{item}}",
         "download_started_for_item": "Nedladdning startades för {{item}}",
         "failed_to_start_download": "Kunde inte starta nedladdning",
@@ -709,6 +739,13 @@
         "could_not_get_download_url_for_item": "Kunde inte hämta nedladdnings-URL för {{itemName}}",
         "no_media_source_to_download": "Det här objektet kan inte laddas ner",
         "file_deleted": "{{item}} Raderad"
+      },
+      "failure": {
+        "conversion": "The server could not convert {{item}} for download. Try again, or download it at Max quality.",
+        "refused": "The server refused to send {{item}} (HTTP {{status}}).",
+        "no_space": "There is not enough free space on this device for {{item}}.",
+        "connection": "The connection to the server dropped while downloading {{item}}.",
+        "other": "Something went wrong while downloading {{item}}. The app logs have the details."
       }
     }
   },
@@ -779,7 +816,14 @@
     "tmdb_studio": "TMDB-studio",
     "tmdb_network": "TMDB nätverk",
     "tmdb_movie_streaming_services": "TMDB Filmströmningstjänster",
-    "tmdb_tv_streaming_services": "TMDB TV-streamingtjänster"
+    "tmdb_tv_streaming_services": "TMDB TV-streamingtjänster",
+    "library_sort": {
+      "Relevance": "Relevance",
+      "Name": "Name",
+      "CommunityRating": "Rating",
+      "ProductionYear": "Year",
+      "DateCreated": "Date added"
+    }
   },
   "library": {
     "no_results": "Inga resultat",
@@ -848,8 +892,8 @@
     "noData": "Objekt du markerar som favoriter visas här."
   },
   "custom_links": {
-    "no_links": "Inga länkar",
-    "could_not_open_link": "Det gick inte att öppna länken"
+    "could_not_open_link": "Det gick inte att öppna länken",
+    "load_failed": "Couldn't load the custom links"
   },
   "player": {
     "live": "LIVE",
@@ -895,8 +939,12 @@
     "client_error": "Klientfel",
     "could_not_create_stream_for_chromecast": "Kunde inte skapa stream för Chromecast",
     "chromecast_playback_failed": "Chromecast kunde inte spela upp den här strömmen",
-    "chromecast_server_unreachable": "Chromecast kunde inte nå din Jellyfin-server",
+    "chromecast_playback_request_failed": "The Chromecast's playback request to your Jellyfin server failed",
     "chromecast_did_not_start": "Chromecasten startade inte uppspelningen. Se till att den kan nå din Jellyfin-server.",
+    "play_on": "Play on {{name}}",
+    "connecting_to": "Connecting to {{name}}…",
+    "play_here": "Play here",
+    "download_plays_here": "Downloads play on this device",
     "message_from_server": "Meddelande från servern: {{message}}",
     "next_episode": "Nästa avsnitt",
     "up_next": "Näst på tur",
@@ -906,10 +954,13 @@
     "downloaded_file_message": "Vill du spela upp den nedladdade filen?",
     "downloaded_file_yes": "Ja",
     "downloaded_file_no": "Nej",
+    "play_downloaded_file": "Play downloaded file",
+    "stream_file": "Stream file",
     "downloaded_file_cancel": "Avbryt",
     "swipe_down_settings": "Svep nedåt för inställningar",
     "ends_at": "Slutar {{time}}",
     "zoom_to_fill": "Fyll skärmen",
+    "picture_in_picture": "Picture in picture",
     "subtitle_sync": "Undertextsynkning",
     "audio_sync": "Ljudsynkning",
     "volume_boost": "Volymförstärkning",
@@ -964,13 +1015,14 @@
     "cast_and_crew": "Medverkande",
     "series": "Serier",
     "seasons": "Säsonger",
-    "season": "Säsong",
+    "episode_number": "Episode {{episode_number}}",
     "from_this_series": "Mer från den här serien",
     "more_from_this_season": "Mer från den här säsongen",
     "view_series": "Visa serien",
     "view_season": "Visa säsongen",
     "select_season": "Välj säsong",
     "no_episodes_for_this_season": "Inga avsnitt för den här säsongen",
+    "episodes_load_failed": "Couldn't load the episodes.",
     "missing": "Saknas",
     "not_yet_aired": "Inte sänt än",
     "overview": "Översikt",
@@ -982,6 +1034,7 @@
     "more_details": "Fler Detaljer",
     "media_options": "Medieinställningar",
     "quality": "Kvalitet",
+    "quality_auto": "Auto",
     "audio": "Ljud",
     "subtitles": {
       "label": "Undertext",
@@ -1128,6 +1181,7 @@
     "advanced": "Avancerat",
     "request_as": "Begär som",
     "tags": "Etiketter",
+    "no_tags": "No tags",
     "quality_profile": "Kvalitetsprofil",
     "root_folder": "Rotkatalog",
     "season_all": "Säsong (alla)",
@@ -1207,8 +1261,50 @@
   "accessibility": {
     "play_button": "Uppspelningsknapp",
     "play_hint": "Tryck för att spela upp media",
+    "cast_button": "Cast button",
+    "cast_connected": "Connected",
+    "cast_not_connected": "Not connected",
+    "playback_position": "Playback position",
     "toggle_orientation": "Växla skärmorientering",
     "toggle_orientation_hint": "Växlar skärmorienteringen mellan stående och liggande läge"
+  },
+  "cast": {
+    "output": {
+      "title": "Play on",
+      "this_phone": "This phone",
+      "this_tablet": "This tablet",
+      "this_iphone": "This iPhone",
+      "this_ipad": "This iPad",
+      "playing": "Playing",
+      "continue_here": "Continue here",
+      "continue_here_failed": "This video could not go on here, so it keeps playing on the receiver.",
+      "continue_here_stopped": "This video stopped on the receiver but could not go on here.",
+      "switch_failed_going_back": "Could not switch to that TV, so playback is going back to {{name}}.",
+      "receiver_failed_title": "Playback stopped on {{name}}",
+      "receiver_failed": "{{title}} could not play there.",
+      "receiver_failed_play_here": "You can play it here from where it stopped.",
+      "cast_caption": "Chromecast",
+      "searching": "Looking for devices",
+      "no_devices": "No devices found",
+      "play_services_missing": "Casting needs Google Play services",
+      "play_services_update": "Casting needs an update of Google Play services",
+      "play_services_action": "Get it",
+      "connecting": "Connecting",
+      "connected": "Chromecast, connected",
+      "reconnecting": "Reconnecting",
+      "change": "Change",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "volume": "Volume",
+      "remote": "Remote",
+      "disconnect": "Disconnect",
+      "device_gone": "This device is no longer on the network",
+      "receiver_unavailable": "The Jellyfin receiver could not start on this device",
+      "network": "The connection to this device was lost",
+      "failed": "The connection failed",
+      "airplay": "AirPlay…",
+      "airplay_caption": "System picker"
+    }
   },
   "not_found": {
     "title": "Den här skärmen finns inte.",
@@ -1220,7 +1316,11 @@
     "library": "Bibliotek",
     "custom_links": "Egna länkar",
     "favorites": "Favoriter",
-    "settings": "Inställningar"
+    "settings": "Inställningar",
+    "more": "More"
+  },
+  "more": {
+    "your_media": "Your media"
   },
   "music": {
     "title": "Musik",
@@ -1228,6 +1328,7 @@
     "queue_empty": "Kön är tom",
     "playing_from_queue": "Spelar från kön",
     "up_next": "Näst på tur",
+    "next_track": "Next track",
     "now_playing": "Spelas nu",
     "missing_library_id": "Saknar musikbiblioteks-ID.",
     "tabs": {
@@ -1242,6 +1343,7 @@
     "frequently_played": "Spelas ofta",
     "top_tracks": "Toppspår",
     "play": "Spela",
+    "pause": "Pause",
     "shuffle": "Blanda spår",
     "play_top_tracks": "Spela populära låtar",
     "no_suggestions": "Inga förslag tillgängliga",
@@ -1293,6 +1395,108 @@
       "date_created": "Datum skapad"
     }
   },
+  "audiobooks": {
+    "title": "Audiobooks",
+    "tabs": {
+      "listen_now": "Listen now",
+      "books": "Books",
+      "authors": "Authors"
+    },
+    "continue_listening": "Continue listening",
+    "recently_added": "Recently added",
+    "downloaded": "Downloaded",
+    "no_books": "No audiobooks in this library",
+    "no_downloaded_books": "No downloaded audiobooks. Download a book to listen offline.",
+    "no_authors": "No authors found. Authors come from the album artist tag of the files.",
+    "failed_to_load_library": "Could not load the library",
+    "failed_to_load": "Could not load this book",
+    "not_downloaded": "This book is not downloaded",
+    "book_not_found": "Book not found",
+    "search_placeholder": "Search title, author or narrator",
+    "sort": {
+      "title": "Sort by",
+      "by_title": "Title",
+      "by_author": "Author",
+      "by_added": "Recently added",
+      "by_listened": "Recently listened"
+    },
+    "filter": {
+      "title": "Show",
+      "all": "All books",
+      "unstarted": "Not started",
+      "started": "In progress",
+      "finished": "Finished"
+    },
+    "book_count": "{{count}} books",
+    "book_count_one": "{{count}} book",
+    "book_count_other": "{{count}} books",
+    "chapter_count": "{{count}} chapters",
+    "chapter_count_one": "{{count}} chapter",
+    "chapter_count_other": "{{count}} chapters",
+    "chapter_of": "{{current}} of {{total}}",
+    "length_hours": "{{hours}} h {{minutes}} min",
+    "length_minutes": "{{minutes}} min",
+    "time_left_hours": "{{hours}} h {{minutes}} min left",
+    "time_left_minutes": "{{minutes}} min left",
+    "book_left_percent": "{{left}} · {{percent}}%",
+    "read_by": "Read by {{names}}",
+    "play": "Play",
+    "pause": "Pause",
+    "resume": "Resume",
+    "listen_again": "Listen again",
+    "play_from_start": "Play from the beginning",
+    "finished": "Finished",
+    "mark_finished": "Mark as finished",
+    "mark_unfinished": "Mark as not finished",
+    "download": "Download",
+    "cancel_download": "Cancel download",
+    "delete_download": "Delete download",
+    "download_unavailable": "Some parts can only be streamed with transcoding and were not downloaded",
+    "go_to_author": "Go to author",
+    "more": "More",
+    "less": "Less",
+    "now_playing": "Now playing",
+    "nothing_playing": "No book playing",
+    "up_next": "Up next",
+    "queue_empty": "No books queued. Add one from its menu.",
+    "previous_chapter": "Previous chapter",
+    "next_chapter": "Next chapter",
+    "skip_back_seconds": "Back {{seconds}} seconds",
+    "skip_forward_seconds": "Forward {{seconds}} seconds",
+    "output": "Output",
+    "bookmark": "Bookmark",
+    "bookmarks": "Bookmarks",
+    "add_bookmark": "Add a bookmark here",
+    "bookmark_added": "Bookmark added at {{time}}",
+    "no_bookmarks": "No bookmarks yet",
+    "sleep": {
+      "title": "Sleep",
+      "off": "Off",
+      "minutes": "{{count}} minutes",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "end_of_chapter": "End of chapter",
+      "chapter_short": "Chapter"
+    },
+    "settings": {
+      "playback_title": "Playback",
+      "playback_description": "The skip buttons also set what the lock screen and headphones skip.",
+      "skip_back": "Skip back",
+      "skip_forward": "Skip forward",
+      "seconds": "{{count}} seconds",
+      "seconds_one": "{{count}} second",
+      "seconds_other": "{{count}} seconds",
+      "auto_rewind": "Rewind on resume",
+      "auto_rewind_hint": "Goes back a few seconds after a pause, more the longer it was.",
+      "storage_title": "Downloads and cache",
+      "storage_description": "The next part of a book in several files is fetched ahead into the audio cache shared with music.",
+      "cache_next_part": "Cache the next part",
+      "delete_downloads": "Delete downloaded audiobooks",
+      "delete_downloads_confirm": "Delete every downloaded audiobook from this device?",
+      "downloads_deleted": "Downloaded audiobooks deleted",
+      "delete_downloads_failed": "Some downloaded audiobooks could not be deleted"
+    }
+  },
   "watchlists": {
     "title": "Bevakningslistor",
     "my_watchlists": "Mina bevakningslistor",
@@ -1311,7 +1515,15 @@
     "is_public_label": "Offentlig bevakningslista",
     "is_public_description": "Tillåt andra att se denna bevakningslista",
     "allowed_type_label": "Typ av innehåll",
+    "all_types": "All types",
+    "movies_only": "Movies only",
+    "series_only": "Series only",
+    "episodes_only": "Episodes only",
     "sort_order_label": "Förvald sortering",
+    "sort_custom": "Custom order",
+    "sort_name": "Name",
+    "sort_date_added": "Date added",
+    "sort_release_date": "Release date",
     "empty_title": "Inga bevakningslistor",
     "empty_description": "Skapa en bevakningslista för att samla det du vill titta på",
     "empty_watchlist": "Den här bevakningslistan är tom",
@@ -1319,12 +1531,15 @@
     "not_configured_title": "Streamystats är inte konfigurerad",
     "not_configured_description": "Konfigurera Streamystats i inställningarna för att använda bevakningslistor",
     "go_to_settings": "Gå till Inställningar",
+    "load_failed_title": "Couldn't load your watchlists",
+    "load_failed_description": "The Streamystats server couldn't be reached or answered with an error. Try again.",
     "add_to_watchlist": "Lägg till i bevakningslistan",
     "remove_from_watchlist": "Ta bort från bevakningslistan",
     "select_watchlist": "Välj bevakningslista",
     "create_new": "Skapa ny bevakningslista",
-    "item": "objekt",
-    "items": "artiklar",
+    "item_count_one": "{{count}} item",
+    "item_count_other": "{{count}} items",
+    "item_count": "{{count}} items",
     "public": "Publik",
     "private": "Privat",
     "you": "Du",
@@ -1336,7 +1551,21 @@
     "remove_item_message": "Ta bort \"{{name}}\" från denna bevakningslista?",
     "loading": "Laddar bevakningslistor...",
     "no_compatible_watchlists": "Inga kompatibla bevakningslistor",
-    "create_one_first": "Skapa en bevakningslista som accepterar denna innehållstyp"
+    "create_one_first": "Skapa en bevakningslista som accepterar denna innehållstyp",
+    "toasts": {
+      "created": "Watchlist created",
+      "updated": "Watchlist updated",
+      "deleted": "Watchlist deleted",
+      "added_to": "Added to {{name}}",
+      "added": "Added to the watchlist",
+      "removed_from": "Removed from {{name}}",
+      "removed": "Removed from the watchlist",
+      "create_failed": "Could not create the watchlist",
+      "update_failed": "Could not save the watchlist",
+      "delete_failed": "Could not delete the watchlist",
+      "add_failed": "Could not add it to the watchlist",
+      "remove_failed": "Could not remove it from the watchlist"
+    }
   },
   "playback_speed": {
     "title": "Uppspelningshastighet",
