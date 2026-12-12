@@ -3,7 +3,8 @@ name: 🎯 E2E tier 1 (Android)
 # Maestro flows on an Android emulator against a release build, the only variant that embeds
 # the JS bundle (a debug build is an Expo dev client that waits for Metro). Cast discovery
 # does not work on emulators, so the cast flows drive fake receivers switched on at build
-# time; this workflow only runs on pull requests that touch cast code or the bench itself.
+# time; this workflow only runs on pull requests that touch cast code, the login through the
+# server's web page, or the bench itself.
 # Cast code is every file that uses the Cast API, and workflows.test.ts fails when the filter
 # below misses one. package.json and bun.lock stay out of it, Cast library bumps included:
 # they change with every dependency update, and the emulator job would add half an hour to
@@ -58,6 +59,11 @@ jobs:
               - 'components/settings/RemotePlaybackQualitySettings.tsx'
               # The screens the flows find by their test ids.
               - 'components/login/Login.tsx'
+              # The login through the server's web page, which the login flow drives.
+              - 'hooks/useQuickConnect.ts'
+              - 'providers/JellyfinProvider.tsx'
+              - 'utils/quickConnectPairing.ts'
+              - 'constants/QuickConnect.ts'
               - 'components/IntroSheet.tsx'
               - 'app.config.ts'
               - 'plugins/withCast*.ts'
@@ -162,9 +168,9 @@ jobs:
         continue-on-error: true
         # A hung attempt has to fail, not run into the job's timeout: a cancelled job skips the
         # retry and the upload. maestro.py stops a stalled flow after 5 minutes, and the runner
-        # then shuts the emulator down. This bound covers both flows, the boot and the install,
+        # then shuts the emulator down. This bound covers the three flows, the boot and the install,
         # and keeps both attempts within the job: the steps before them take about 31 minutes.
-        timeout-minutes: 13
+        timeout-minutes: 18
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
@@ -177,6 +183,7 @@ jobs:
             adb reverse tcp:18096 tcp:18096
             python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/smoke-launch.yml --timeout 300
             python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/output-sheet-fake-receivers.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-host --env PASSWORD=SyncPlay-local-2026
+            python3 e2e/bench/maestro.py --flow e2e/suites/login/flows/browser-quick-connect-android.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-guest --env PASSWORD=SyncPlay-local-2026
 
       - name: 🧹 Stop a leftover emulator
         # A first attempt cut by its timeout-minutes leaves the runner action no time to kill
@@ -188,7 +195,7 @@ jobs:
       - name: 📱 Retry the flows once
         # A cold emulator sometimes misses the first launch; the flow is idempotent.
         if: steps.maestro-run.outcome == 'failure'
-        timeout-minutes: 13
+        timeout-minutes: 18
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
@@ -201,6 +208,7 @@ jobs:
             adb reverse tcp:18096 tcp:18096
             python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/smoke-launch.yml --timeout 300
             python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/output-sheet-fake-receivers.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-host --env PASSWORD=SyncPlay-local-2026
+            python3 e2e/bench/maestro.py --flow e2e/suites/login/flows/browser-quick-connect-android.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-guest --env PASSWORD=SyncPlay-local-2026
 
       - name: 📤 Upload Maestro artifacts
         if: failure()

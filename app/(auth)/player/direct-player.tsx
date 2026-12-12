@@ -1220,8 +1220,13 @@ export default function DirectPlayerPage() {
         getJellyfinHeadersForUrl(stream.url, api?.basePath) ?? {},
       );
 
-      // Add any required headers from the media source (e.g., for external/remote streams)
-      if (stream?.requiredHttpHeaders) {
+      // What the source requires is for whoever fetches it: the server, unless
+      // the player streams the source's own Path (remote and not transcoded).
+      if (
+        isRemoteStream &&
+        !mediaSource?.TranscodingUrl &&
+        stream?.requiredHttpHeaders
+      ) {
         Object.assign(headers, stream.requiredHttpHeaders);
       }
 
