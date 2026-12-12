@@ -262,12 +262,29 @@ export function useDownloadReconciliation({
           const nativeRunning =
             nativeTask?.state === "running" && !pausedDuringLoop;
           if (!nativeRunning && !finishedWhileDead) {
+            // Native can report a pause that kept nothing (a failed resume-data write, a
+            // transcode, expired data). The record may still carry the progress of a file that
+            // was replaced, and a later process would restore it as paused at a percentage the
+            // next resume cannot reach: reset it, persisted and displayed, unless something says
+            // the bytes survived. Native's snapshot is the first word. Without one, a pause the
+            // event handler already processed (interruptedTaskId) is current, and otherwise the
+            // partial left on disk is all the evidence there is (iOS keeps its partials
+            // outside Documents, so nothing there reads as kept).
+            const kept =
+              nativeTask?.state === "paused"
+                ? nativeTask.kept !== false
+                : record.interruptedTaskId !== undefined ||
+                  resumablePartialSize(record) > 0;
+            const pausedRecord = kept
+              ? record
+              : { ...record, progress: 0, bytesDownloaded: 0 };
             console.log(`[RECONCILE] Still paused: ${record.item.Name}`);
             updatePendingDownload(record.itemId, {
               status: "paused",
               taskId: undefined,
+              ...(kept ? {} : { progress: 0, bytesDownloaded: 0 }),
             });
-            restored.push(jobFromRecord(record, "paused"));
+            restored.push(jobFromRecord(pausedRecord, "paused"));
             continue;
           }
         }

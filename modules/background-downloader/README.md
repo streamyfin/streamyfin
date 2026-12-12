@@ -68,6 +68,65 @@ const taskId = await BackgroundDownloader.startDownload(
 );
 ```
 
+### Pausing a Download
+
+Pause and resume are keyed on `metadata.itemId`, so pass it when starting:
+
+```typescript
+import { BackgroundDownloader } from '@/modules';
+
+const metadata = { itemId: 'item-123', title: 'Episode', subtitle: '', labels: {} };
+const taskId = await BackgroundDownloader.startDownload(
+  'https://example.com/video.mp4',
+  destinationPath,
+  metadata
+);
+
+const result = await BackgroundDownloader.pauseDownload(taskId);
+// 'kept'      -> resuming continues from the bytes on disk
+// 'discarded' -> stopped, but resume starts again from the first byte
+// 'failed'    -> nothing was paused (no transfer with that id, or it had just finished)
+
+await BackgroundDownloader.resumeDownload(
+  'item-123',
+  'https://example.com/video.mp4',
+  destinationPath,
+  metadata
+);
+```
+
+### Pausing a Download
+
+Pause and resume are keyed on `metadata.itemId`, so pass it when starting:
+
+```typescript
+import { BackgroundDownloader } from '@/modules';
+
+const metadata = {
+  itemId: 'item-123',
+  title: 'Episode',
+  subtitle: '',
+  labels: {},
+};
+
+const taskId = await BackgroundDownloader.startDownload(
+  'https://example.com/video.mp4',
+  destinationPath,
+  metadata
+);
+
+// 'kept' | 'discarded' | 'failed'
+const result = await BackgroundDownloader.pauseDownload(taskId);
+
+// Takes what the download was started with.
+await BackgroundDownloader.resumeDownload(
+  'item-123',
+  'https://example.com/video.mp4',
+  destinationPath,
+  metadata
+);
+```
+
 ### Managing Multiple Downloads
 
 ```typescript
@@ -98,13 +157,20 @@ BackgroundDownloader.cancelAllDownloads();
 
 ### Methods
 
-#### `startDownload(url: string, destinationPath?: string): Promise<number>`
+#### `startDownload(url: string, destinationPath?: string, metadata?: DownloadActivityMetadata, headers?: Record<string, string>): Promise<number>`
 
 Starts a new background download.
 
 - **Parameters:**
   - `url`: The URL of the file to download
   - `destinationPath`: (Optional) Custom file path for the downloaded file
+  - `metadata`: (Optional) Live Activity payload. Its `itemId` is what pause, resume
+    and the download events are keyed on: a download started without one cannot be paused
+    (`pauseDownload` answers `"failed"` and the transfer continues). See
+    [Pausing a Download](#pausing-a-download).
+  - `headers`: (Optional) Custom proxy auth headers for a server behind an access gateway.
+    They are not persisted, so a download that outlives the process has to be restarted
+    from the app.
 - **Returns:** Promise that resolves to the task ID (number)
 
 #### `cancelDownload(taskId: number): void`
@@ -140,8 +206,11 @@ persisted, so no restore is needed.
 
 - **iOS:** the URLSession resume data, kept in Application Support and surviving an app kill.
 - **Android:** a `Range` request onto the `.part` file, with `If-Range` set to the first
-  response's strong `ETag` (or its `Last-Modified` date when it sends no ETag). A `200` answer
-  starts the file over; a `416` restarts it.
+  response's strong `ETag`. A server that sends no ETag at all (Jellyfin sends only
+  `Last-Modified`) gets that date instead, and the resume then also re-reads the bytes just
+  before the `.part`'s end from the server and compares them with the file before appending --
+  a date cannot tell two versions written in the same second apart, the bytes can. A `200`
+  answer starts the file over; a `416` restarts it.
 
 #### `cancelPausedDownload(itemId: string, destinationPath?: string): Promise<void>`
 
@@ -247,6 +316,9 @@ interface ActiveDownload {
   itemId?: string;
   destinationPath?: string;
   state?: 'running' | 'queued' | 'paused';
+  // For a paused entry: whether a resume continues the saved bytes. False means the shown
+  // progress is not what will resume, and it should be reset.
+  kept?: boolean;
 }
 ```
 

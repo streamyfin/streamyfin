@@ -3,7 +3,7 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { File, Paths } from "expo-file-system";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import type { Bitrate } from "@/components/BitrateSelector";
@@ -106,7 +106,9 @@ export function useDownloadOperations({
   // JS-only value: a ref keeps its identity stable across progress ticks (processes changes on
   // every one), which the memoized card button below depends on.
   const processesRef = useRef(processes);
-  processesRef.current = processes;
+  useEffect(() => {
+    processesRef.current = processes;
+  }, [processes]);
 
   const startBackgroundDownload = useCallback(
     async (

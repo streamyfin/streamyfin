@@ -44,8 +44,9 @@ class OkHttpDownloadManager {
   // one is never continued: nothing could tell a changed file from the same one. The sidecar's
   // second line is that response's total length: a 206 whose total differs is a different file
   // (Jellyfin's date validator has one-second granularity and no ETag, so the length is the only
-  // other bound on what the .part prefix belongs to). Sidecars written before the length existed
-  // carry one line and leave the total unknown (-1).
+  // other bound on what the .part prefix belongs to -- and a date-validated resume also compares
+  // the bytes just before the .part's end with the server's, see ResumeValidation.verifyOverlap).
+  // Sidecars written before the length existed carry one line and leave the total unknown (-1).
   private fun validatorFileFor(destinationPath: String) = File("$destinationPath.part.validator")
 
   private data class SavedValidator(val validator: String, val totalBytes: Long)
@@ -62,7 +63,21 @@ class OkHttpDownloadManager {
   }
 
   private fun writeValidator(destinationPath: String, validator: String, totalBytes: Long) {
-    validatorFileFor(destinationPath).writeText("$validator\n$totalBytes")
+    // Written aside and renamed: the sidecar is the identity of the .part's bytes, and a torn
+    // write would leave half a line under a whole file.
+    val file = validatorFileFor(destinationPath)
+    val temp = File("${file.path}.tmp")
+    try {
+      temp.writeText("$validator\n$totalBytes")
+      if (!temp.renameTo(file)) {
+        file.delete()
+        if (!temp.renameTo(file)) {
+          throw IOException("could not move the validator into place")
+        }
+      }
+    } finally {
+      temp.delete()
+    }
   }
 
   private val contentRangePattern = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
@@ -111,12 +126,24 @@ class OkHttpDownloadManager {
     // not, until its response offers ranges.
     if (resumeOffset > 0) resumableTasks.add(taskId) else resumableTasks.remove(taskId)
 
+    // A strong ETag identifies the file by itself. A Last-Modified date does not (one-second
+    // granularity, and Jellyfin sends nothing else), so such a resume asks for the bytes just
+    // before the .part's end too and compares them with what is on disk: only a byte-identical
+    // overlap may be appended to (see ResumeValidation.tailMatches).
+    val overlap =
+      if (resumeOffset > 0 && !ResumeValidation.isStrongEtag(savedValidator)) {
+        ResumeValidation.verifyOverlap(resumeOffset)
+      } else {
+        0L
+      }
+    val requestStart = resumeOffset - overlap
+
     val requestBuilder = Request.Builder().url(url)
     headers?.forEach { (key, value) ->
       requestBuilder.addHeader(key, value)
     }
     if (resumeOffset > 0) {
-      requestBuilder.header("Range", "bytes=$resumeOffset-")
+      requestBuilder.header("Range", "bytes=$requestStart-")
       requestBuilder.header("If-Range", savedValidator)
     }
     val request = requestBuilder.build()
@@ -193,6 +220,11 @@ class OkHttpDownloadManager {
           synchronized(callLock) {
             if (activeDownloads[taskId] !== call || call.isCanceled()) return
             Log.d(TAG, "Starting over: taskId=$taskId, $reason")
+            // The bytes JS was shown are being discarded, and the fresh transfer starts from
+            // zero: report that under the lock, so a pause answered after this cannot keep the
+            // old percentage. The saved total (when the sidecar has one) keeps the card from
+            // reading this as a transcode.
+            onProgress(0, savedTotalBytes)
             discardPartial(destinationPath)
             startDownload(
               taskId, url, destinationPath, headers, false, onProgress, onComplete, onError, onInterrupted
@@ -238,7 +270,7 @@ class OkHttpDownloadManager {
           val last = range?.groupValues?.get(2)?.toLongOrNull()
           rangeTotal = range?.groupValues?.get(3)?.toLongOrNull() ?: -1L
           val continuesPart = ResumeValidation.rangeContinuesPart(
-            resumeOffset, first, last, rangeTotal, savedTotalBytes
+            resumeOffset, first, last, rangeTotal, savedTotalBytes, overlap
           )
           if (!continuesPart) {
             if (resumeOffset > 0) {
@@ -266,9 +298,10 @@ class OkHttpDownloadManager {
         val validator = if (appending) savedValidator else ResumeValidation.ifRangeValidator(
           response.header("ETag"), response.header("Last-Modified")
         )
-        if (appending ||
-          (response.header("Accept-Ranges") == "bytes" && bodyLength > 0 && validator != null)
-        ) {
+        val responseResumable =
+          appending ||
+            (response.header("Accept-Ranges") == "bytes" && bodyLength > 0 && validator != null)
+        if (responseResumable) {
           resumableTasks.add(taskId)
         } else {
           resumableTasks.remove(taskId)
@@ -320,6 +353,12 @@ class OkHttpDownloadManager {
 
           if (inputStream == null) {
             response.close()
+            // A pause can land between the gate above and here; its answer must hold even
+            // though this response carried no body to write.
+            if (call.isCanceled()) {
+              stopForCancel()
+              return
+            }
             resumableTasks.remove(taskId)
             activeDownloads.remove(taskId, call)
             onError("Failed to get response body")
@@ -332,31 +371,65 @@ class OkHttpDownloadManager {
             destDir.mkdirs()
           }
 
-          // The old validator goes before the .part is truncated, and the new one is written only
-          // after: a process killed in between leaves a .part with no validator, which is never
-          // continued, rather than old bytes under the new file's validator.
+          // A date validator cannot tell two versions of a file written in the same second
+          // apart, so a date-validated resume proves the .part with the bytes themselves: the
+          // response was asked to repeat the last `overlap` bytes already on disk, and only an
+          // identical copy may be appended to. Nothing has been truncated yet, so a mismatch
+          // (or a pause here) still leaves the old .part whole.
+          if (appending && overlap > 0) {
+            val serverBytes = ByteArray(overlap.toInt())
+            val tailComplete = readFully(inputStream, serverBytes)
+            if (call.isCanceled()) {
+              response.close()
+              stopForCancel()
+              return
+            }
+            if (!tailComplete ||
+              !ResumeValidation.tailMatches(serverBytes, readTail(partFile, resumeOffset, overlap))
+            ) {
+              startOver("server bytes do not match the partial file")
+              return
+            }
+          }
+
+          // The old validator goes before the .part is truncated, and the new one is written
+          // inside the same lock: a pause answered after this transition must never claim bytes
+          // that a failed validator write is about to discard.
           // Opened under callLock, re-checking the cancel a pause sets: a pause that lands while
           // this response is processed must not have the .part it promised truncated here.
           val outputStream = synchronized(callLock) {
             if (call.isCanceled()) {
               null
             } else {
-              if (!appending) validatorFile.delete()
-              java.io.FileOutputStream(partFile, appending).also { writerOpened = true }
+              if (!appending) {
+                // The old file is replaced from here: withdraw its verdict until the new
+                // validator is durably written, so pause can only report what is on disk.
+                validatorFile.delete()
+                resumableTasks.remove(taskId)
+              }
+              val stream = java.io.FileOutputStream(partFile, appending)
+              writerOpened = true
+              if (!appending && responseResumable && validator != null) {
+                try {
+                  writeValidator(destinationPath, validator, bodyLength)
+                  resumableTasks.add(taskId)
+                } catch (e: IOException) {
+                  validatorFile.delete()
+                }
+              }
+              if (!appending && resumeOffset > 0) {
+                // The bytes JS last heard about are gone. Queued while the pause lock is
+                // held, so a pause (which takes it) is only answered after this event: it
+                // can never keep a percentage that no longer exists on disk.
+                onProgress(0, totalBytes)
+              }
+              stream
             }
           }
           if (outputStream == null) {
             response.close()
             stopForCancel()
             return
-          }
-          if (!appending && resumableTasks.contains(taskId) && validator != null) {
-            try {
-              writeValidator(destinationPath, validator, bodyLength)
-            } catch (e: IOException) {
-              validatorFile.delete()
-              resumableTasks.remove(taskId)
-            }
           }
           val buffer = ByteArray(8192)
           var bytesWritten = startOffset
@@ -442,7 +515,6 @@ class OkHttpDownloadManager {
           if (destFile.exists()) {
             destFile.delete()
           }
-          validatorFile.delete()
           resumableTasks.remove(taskId)
           if (!partFile.renameTo(destFile)) {
             Log.e(TAG, "Failed to move completed file into place: taskId=$taskId")
@@ -452,6 +524,10 @@ class OkHttpDownloadManager {
             onError("Failed to move completed file into place")
             return
           }
+          // Only after the bytes are in place: a process death before the rename leaves the
+          // complete .part with its validator, which the next resume can still continue, instead
+          // of a complete .part nothing knows the file of.
+          validatorFile.delete()
 
           Log.d(TAG, "Download completed: taskId=$taskId, bytes=$bytesWritten")
           activeDownloads.remove(taskId, call)
@@ -505,7 +581,12 @@ class OkHttpDownloadManager {
       }
       })
     } catch (e: Exception) {
-      // enqueue itself refused the call: no callback will ever count this latch down.
+      // enqueue itself refused the call: no callback will ever count this latch down, and the
+      // registered call would otherwise keep the task looking active forever.
+      synchronized(callLock) {
+        activeDownloads.remove(taskId, call)
+      }
+      resumableTasks.remove(taskId)
       writerClosed.countDown()
       writers.remove(destinationPath, writerClosed)
       throw e
@@ -541,6 +622,44 @@ class OkHttpDownloadManager {
   fun discardPartial(destinationPath: String) {
     partFileFor(destinationPath).delete()
     validatorFileFor(destinationPath).delete()
+  }
+
+  /**
+   * Whether a resume would continue what is on disk: the .part and the validator saying which
+   * file its bytes belong to. Same condition as the resume offset, without a transfer.
+   */
+  fun hasContinuablePartial(destinationPath: String): Boolean {
+    return partFileFor(destinationPath).exists() &&
+      readValidator(destinationPath).validator.isNotEmpty()
+  }
+
+  /** Reads exactly [buffer].size bytes from [input]; false when the stream ends first. */
+  private fun readFully(input: java.io.InputStream, buffer: ByteArray): Boolean {
+    var read = 0
+    while (read < buffer.size) {
+      val count = input.read(buffer, read, buffer.size - read)
+      if (count < 0) return false
+      read += count
+    }
+    return true
+  }
+
+  /** The [length] bytes of [file] ending at [offset], or null when they cannot be read. */
+  private fun readTail(file: File, offset: Long, length: Long): ByteArray? {
+    return try {
+      java.io.RandomAccessFile(file, "r").use { random ->
+        if (random.length() < offset) {
+          null
+        } else {
+          random.seek(offset - length)
+          val bytes = ByteArray(length.toInt())
+          random.readFully(bytes)
+          bytes
+        }
+      }
+    } catch (e: IOException) {
+      null
+    }
   }
 
   fun cancelAllDownloads() {

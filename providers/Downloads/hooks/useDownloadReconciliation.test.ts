@@ -265,6 +265,133 @@ it("keeps a pause received after the native snapshot", async () => {
   });
 });
 
+// A pause native reported with nothing kept (a failed resume-data write, expired data): the
+// record can still carry the percentage of a file that was replaced, and a later process would
+// restore the card as paused at a progress the next resume cannot reach. The native snapshot is
+// what says so, and both the persisted and the displayed progress are reset from it.
+it("resets the progress of a pause that kept nothing", async () => {
+  const { useDownloadReconciliation, pending } = load();
+  pending.savePendingDownload({
+    ...record("unkept-item", "paused"),
+    progress: 60,
+    bytesDownloaded: 600,
+    estimatedTotalSizeBytes: 1000,
+  });
+  mockDownloader.getActiveDownloads.mockResolvedValue([
+    {
+      taskId: -1,
+      itemId: "unkept-item",
+      url: record("unkept-item", "paused").inputUrl,
+      state: "paused",
+      kept: false,
+    },
+  ]);
+  const setProcesses = jest.fn();
+
+  await renderHook(() => useDownloadReconciliation({ setProcesses }));
+  await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+
+  expect(pending.getPendingDownload("unkept-item")).toMatchObject({
+    status: "paused",
+    progress: 0,
+    bytesDownloaded: 0,
+    // The size line is not progress: it still describes the file being resumed.
+    estimatedTotalSizeBytes: 1000,
+  });
+  const [update] = setProcesses.mock.calls[0];
+  expect(update([])[0]).toMatchObject({
+    id: "unkept-item",
+    status: "paused",
+    progress: 0,
+    bytesDownloaded: 0,
+  });
+});
+
+it("keeps the progress of a pause that kept its bytes", async () => {
+  const { useDownloadReconciliation, pending } = load();
+  pending.savePendingDownload({
+    ...record("kept-item", "paused"),
+    progress: 60,
+    bytesDownloaded: 600,
+    estimatedTotalSizeBytes: 1000,
+  });
+  mockDownloader.getActiveDownloads.mockResolvedValue([
+    {
+      taskId: -1,
+      itemId: "kept-item",
+      url: record("kept-item", "paused").inputUrl,
+      state: "paused",
+      kept: true,
+    },
+  ]);
+  const setProcesses = jest.fn();
+
+  await renderHook(() => useDownloadReconciliation({ setProcesses }));
+  await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+
+  expect(pending.getPendingDownload("kept-item")).toMatchObject({
+    status: "paused",
+    progress: 60,
+    bytesDownloaded: 600,
+  });
+  const [update] = setProcesses.mock.calls[0];
+  expect(update([])[0]).toMatchObject({
+    id: "kept-item",
+    status: "paused",
+    progress: 60,
+  });
+});
+
+// Android lost the pause with the process, so the record is the only claim about its progress.
+// With no partial left on disk the next resume starts from zero: restoring the card at the old
+// percentage would promise bytes that are gone.
+it("resets a forgotten pause whose partial is gone", async () => {
+  const { useDownloadReconciliation, pending } = load();
+  pending.savePendingDownload({
+    ...record("gone-partial", "paused"),
+    progress: 60,
+    bytesDownloaded: 600,
+  });
+  const setProcesses = jest.fn();
+
+  await renderHook(() => useDownloadReconciliation({ setProcesses }));
+  await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+
+  expect(pending.getPendingDownload("gone-partial")).toMatchObject({
+    status: "paused",
+    progress: 0,
+    bytesDownloaded: 0,
+  });
+  const [update] = setProcesses.mock.calls[0];
+  expect(update([])[0]).toMatchObject({ id: "gone-partial", progress: 0 });
+});
+
+// The same forgotten pause, but its .part and validator survived: resuming continues those
+// bytes, so the card keeps their percentage.
+it("keeps a forgotten pause's progress while its partial is on disk", async () => {
+  const { useDownloadReconciliation, pending, fakeFiles, DOCUMENTS } = load();
+  pending.savePendingDownload({
+    ...record("kept-partial", "paused"),
+    progress: 60,
+    bytesDownloaded: 600,
+  });
+  fakeFiles.add(
+    `${DOCUMENTS}/kept-partial.mp4.part`,
+    `${DOCUMENTS}/kept-partial.mp4.part.validator`,
+  );
+  fakeFiles.setSize(`${DOCUMENTS}/kept-partial.mp4.part`, 600);
+  const setProcesses = jest.fn();
+
+  await renderHook(() => useDownloadReconciliation({ setProcesses }));
+  await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+
+  expect(pending.getPendingDownload("kept-partial")).toMatchObject({
+    status: "paused",
+    progress: 60,
+    bytesDownloaded: 600,
+  });
+});
+
 // A transcode's .part has no validator beside it (the server offered no ranges), so its bytes
 // belong to no continuable file: the lost-download drop is still what happens to it.
 it("still drops a lost download whose partial has no validator", async () => {

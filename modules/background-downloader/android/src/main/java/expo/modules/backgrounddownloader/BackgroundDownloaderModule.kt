@@ -335,7 +335,13 @@ class BackgroundDownloaderModule : Module() {
               "itemId" to itemId,
               "state" to "paused"
             )
-            pausedItem.destinationPath?.let { entry["destinationPath"] = it }
+            pausedItem.destinationPath?.let {
+              entry["destinationPath"] = it
+              // Whether a resume continues the bytes on disk: the same pair a resume needs.
+              // JS resets the card's progress when this is false, so a pause that kept
+              // nothing never shows a percentage the next resume cannot reach.
+              entry["kept"] = downloadManager.hasContinuablePartial(it)
+            }
             entry
           }
           running + queued + paused
@@ -386,7 +392,7 @@ class BackgroundDownloaderModule : Module() {
       headers = headers,
       resume = resume,
       onProgress = { bytesWritten, totalBytes ->
-        handleProgress(taskId, bytesWritten, totalBytes)
+        handleProgress(taskId, itemId, bytesWritten, totalBytes)
       },
       onComplete = { filePath ->
         handleDownloadComplete(taskId, filePath)
@@ -447,17 +453,18 @@ class BackgroundDownloaderModule : Module() {
 
   // Called from OkHttp dispatcher threads.
 
-  private fun handleProgress(taskId: Int, bytesWritten: Long, totalBytes: Long) {
+  private fun handleProgress(taskId: Int, itemId: String?, bytesWritten: Long, totalBytes: Long) {
     val progress = if (totalBytes > 0) {
       bytesWritten.toDouble() / totalBytes.toDouble()
     } else {
       0.0
     }
 
-    val taskInfo = synchronized(stateLock) { downloadTasks[taskId] }
-
-    // Update notification
-    if (taskInfo != null) {
+    // The item id is the caller's, captured when the download was started, not looked up in the
+    // task map: the manager reports progress while holding its call lock, and taking the state
+    // lock here would be the reverse of the order every pause path takes them in. It also keeps
+    // the event correlated when a pause has just removed the task.
+    if (itemId != null) {
       val progressPercent = (progress * 100).toInt()
       downloadService?.updateProgress("Downloading video", progressPercent)
     }
@@ -468,7 +475,7 @@ class BackgroundDownloaderModule : Module() {
       "totalBytes" to totalBytes,
       "progress" to progress
     )
-    taskInfo?.itemId?.let { payload["itemId"] = it }
+    itemId?.let { payload["itemId"] = it }
     sendEvent("onDownloadProgress", payload)
   }
 

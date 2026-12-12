@@ -62,6 +62,12 @@ export interface ActiveDownload {
    * downloads the user paused (these hold the queue until resumed or cancelled).
    */
   state?: "running" | "queued" | "paused";
+  /**
+   * For a `paused` entry: whether a resume continues the bytes that were kept. False means the
+   * saved progress is not what will resume (nothing survived, or it has expired), so it must be
+   * reset rather than shown.
+   */
+  kept?: boolean;
 }
 
 /**

@@ -86,7 +86,8 @@ export function useDownloadEventHandlers({
         const itemId = event.itemId;
         if (!itemId) return;
 
-        if (!getPendingDownload(itemId)) {
+        const record = getPendingDownload(itemId);
+        if (!record) {
           // The record is saved before the download is handed to native, so a video download
           // that starts without one was cancelled while native was starting it. That cancel
           // only had the queue to try, and the download was no longer in it.
@@ -94,9 +95,19 @@ export function useDownloadEventHandlers({
           return;
         }
 
+        // A started event that replaces a task the record still calls downloading is a
+        // restart (iOS starts over when saved resume data no longer matches): the old task's
+        // progress does not describe the new file, so the card starts from zero. A resume of a
+        // paused record keeps its progress -- its resume data continues those bytes.
+        const restarted =
+          record.status === "downloading" &&
+          record.taskId !== undefined &&
+          record.taskId !== event.taskId;
+
         updatePendingDownload(itemId, {
           status: "downloading",
           taskId: event.taskId,
+          ...(restarted ? { progress: 0, bytesDownloaded: 0 } : {}),
         });
         updateProcess(itemId, {
           status: "downloading",
@@ -104,6 +115,9 @@ export function useDownloadEventHandlers({
           // A resumed transfer's first stall window runs from now, not from whenever the
           // previous task last progressed (which the stall check prefers over startTime).
           lastProgressUpdateTime: new Date(),
+          ...(restarted
+            ? { progress: 0, bytesDownloaded: 0, speed: undefined }
+            : {}),
         });
       },
     );
@@ -175,7 +189,9 @@ export function useDownloadEventHandlers({
   // shows the attempt that scheduled them (an error card's removal must not take a restarted
   // download's card with it, keyed only by the shared item id).
   const processesRef = useRef(processes);
-  processesRef.current = processes;
+  useEffect(() => {
+    processesRef.current = processes;
+  }, [processes]);
   // The terminal paths above remove the pending record before scheduling: a record present at
   // fire time is a restarted attempt's, and a card present in any other status is too --
   // either way the delayed removal is no longer this attempt's to make.

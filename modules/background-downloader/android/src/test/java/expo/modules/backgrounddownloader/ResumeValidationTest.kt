@@ -70,22 +70,44 @@ class ResumeValidationTest {
 
   @Test
   fun weakEtagIsNeverUsed() {
-    // RFC 9110 §13.1.5 excludes weak entity tags from If-Range.
+    // RFC 9110 §13.1.5 excludes weak entity tags from If-Range, and a date is not silently
+    // substituted for the ETag the server did send.
     assertEquals(null, ResumeValidation.ifRangeValidator("W/\"abc123\"", null))
-    // A date is the better available validator when the ETag is weak.
     assertEquals(
-      "Wed, 01 Jan 2026 00:00:00 GMT",
+      null,
       ResumeValidation.ifRangeValidator("W/\"abc123\"", "Wed, 01 Jan 2026 00:00:00 GMT")
     )
   }
 
   @Test
   fun dateIsTheFallbackWhenNoEtagIsSent() {
+    // Jellyfin sends only a date; the overlapping bytes (below) then establish the file.
     assertEquals(
       "Wed, 01 Jan 2026 00:00:00 GMT",
       ResumeValidation.ifRangeValidator(null, "Wed, 01 Jan 2026 00:00:00 GMT")
     )
     assertEquals(null, ResumeValidation.ifRangeValidator(null, null))
+  }
+
+  // ---- overlap verification for a date-validated resume ----
+
+  @Test
+  fun overlapIsCappedByThePartialAndTheWindow() {
+    assertEquals(0L, ResumeValidation.verifyOverlap(0))
+    assertEquals(100L, ResumeValidation.verifyOverlap(100))
+    assertEquals(ResumeValidation.TAIL_VERIFY_BYTES, ResumeValidation.verifyOverlap(10_000_000))
+  }
+
+  @Test
+  fun overlapMustBeByteIdentical() {
+    val tail = byteArrayOf(1, 2, 3, 4)
+    assertTrue(ResumeValidation.tailMatches(byteArrayOf(1, 2, 3, 4), tail))
+    // Same length, one different byte: a replaced file that the date cannot tell apart.
+    assertFalse(ResumeValidation.tailMatches(byteArrayOf(1, 2, 3, 5), tail))
+    assertFalse(ResumeValidation.tailMatches(byteArrayOf(1, 2, 3), tail))
+    // Nothing on disk to prove.
+    assertFalse(ResumeValidation.tailMatches(byteArrayOf(1, 2, 3, 4), null))
+    assertFalse(ResumeValidation.tailMatches(byteArrayOf(), byteArrayOf()))
   }
 
   // ---- connection loss outcome ----
@@ -195,5 +217,16 @@ class ResumeValidationTest {
   fun invertedRangeRefuses() {
     // bytes 1000-999/1000 passes start/length arithmetic but names no byte at all.
     assertFalse(ResumeValidation.rangeContinuesPart(1000, 1000, 999, 1000, 1000))
+  }
+
+  @Test
+  fun overlapRangeMustStartBeforeThePartialEnd() {
+    // A date-validated resume asks from 64 bytes earlier: the range may start there ...
+    assertTrue(ResumeValidation.rangeContinuesPart(400, 336, 999, 1000, 1000, overlap = 64))
+    // ... and never anywhere else, nor claim a different file.
+    assertFalse(ResumeValidation.rangeContinuesPart(400, 400, 999, 1000, 1000, overlap = 64))
+    assertFalse(ResumeValidation.rangeContinuesPart(400, 336, 999, 2000, 1000, overlap = 64))
+    // An overlap larger than the partial itself is not a request we would make.
+    assertFalse(ResumeValidation.rangeContinuesPart(40, 0, 999, 1000, 1000, overlap = 64))
   }
 }

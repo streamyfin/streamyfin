@@ -197,11 +197,30 @@ public class BackgroundDownloaderModule: Module {
         // Restore tasks left behind by a previous process before reconnecting to the session, so a
         // download that completed while we were dead can still be moved into place.
         self.downloadTasks = self.taskStore.load()
+        self.downloadQueue = self.taskStore.loadQueue()
+        self.pausedDownloads = self.taskStore.loadPaused()
+        // A pause is written before its task record is forgotten, so a process death between
+        // the two writes restores both. The pause is the newer record -- a task and a pause for
+        // one item never coexist otherwise -- and the session task behind it was cancelled:
+        // drop the stale task record so it cannot shadow the pause. Left in place,
+        // resumeDownload would adopt that dead task, delete the pause and its resume data, and
+        // return a task id nothing is running.
+        let pausedItemIds = Set(self.pausedDownloads.keys)
+        let shadowedTaskIds = self.downloadTasks.compactMap { taskId, info -> Int? in
+          guard let itemId = info.metadata?.itemId, pausedItemIds.contains(itemId) else {
+            return nil
+          }
+          return taskId
+        }
+        if !shadowedTaskIds.isEmpty {
+          for taskId in shadowedTaskIds {
+            self.downloadTasks.removeValue(forKey: taskId)
+          }
+          self.persistTasksLocked()
+        }
         self.restoredTaskIds = Set(self.downloadTasks.keys)
         self.resumedFromResumeDataTaskIds = Set(
           self.downloadTasks.filter { $0.value.resumedFromResumeData == true }.keys)
-        self.downloadQueue = self.taskStore.loadQueue()
-        self.pausedDownloads = self.taskStore.loadPaused()
         self.taskStore.sweepResumeData(
           referencedFileNames: Set(self.pausedDownloads.values.compactMap(\.resumeDataFileName)))
         backgroundDownloaderLog.notice(
@@ -386,13 +405,29 @@ public class BackgroundDownloaderModule: Module {
         backgroundDownloaderLog.notice(
           "Resuming paused download \(resumeData == nil ? "from the start" : "from resume data", privacy: .public)"
         )
-        return try self.beginDownloadLocked(
-          urlString: urlString,
-          destinationPath: destinationPath,
-          metadata: metadata?.toMetadata() ?? paused?.metadata,
-          headers: headers,
-          resumeData: resumeData
-        )
+        do {
+          return try self.beginDownloadLocked(
+            urlString: urlString,
+            destinationPath: destinationPath,
+            metadata: metadata?.toMetadata() ?? paused?.metadata,
+            headers: headers,
+            resumeData: resumeData
+          )
+        } catch {
+          // Nothing was created, so put the record back: the card it belongs to must still be
+          // resumable or cancellable instead of vanishing. The resume data was consumed, so
+          // this pause now resumes from the first byte.
+          if let paused {
+            self.pausedDownloads[itemId] = PausedDownloadInfo(
+              url: paused.url,
+              destinationPath: paused.destinationPath,
+              metadata: paused.metadata,
+              resumeDataFileName: nil
+            )
+            self.taskStore.savePaused(self.pausedDownloads)
+          }
+          throw error
+        }
       }
     }
 
@@ -579,6 +614,10 @@ public class BackgroundDownloaderModule: Module {
       if let destinationPath = paused.value.destinationPath {
         entry["destinationPath"] = destinationPath
       }
+      // Whether a resume continues the saved bytes. JS resets the card's progress when this is
+      // false, so a pause that kept nothing (a transcode, a failed resume-data write, expired
+      // data) never shows a percentage the next resume cannot reach.
+      entry["kept"] = paused.value.resumeDataFileName != nil
       return entry
     }
     return running + queued + paused
