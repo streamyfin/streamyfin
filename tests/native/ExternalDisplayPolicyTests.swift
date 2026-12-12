@@ -34,6 +34,9 @@ enum ExternalDisplayPolicyTests {
 
 	static func placement() {
 		expect(
+			Policy.placement(displayConnected: false, pictureInPictureActive: true) == .device,
+			"picture in picture with no display's scene keeps the video on the device")
+		expect(
 			Policy.placement(displayConnected: false, pictureInPictureActive: false) == .device,
 			"with no display's scene the video is on the device: no display, an unplug, or the user away")
 		expect(

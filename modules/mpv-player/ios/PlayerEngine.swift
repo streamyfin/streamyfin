@@ -60,7 +60,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private var isPictureInPictureHostVisible = false
 	private var hasRenderedFirstFrame = false
 	private var pictureInPictureAutoStartEnabled = false
-	private var isPictureInPictureAvailable = true
+	private let pictureInPictureAvailability = PictureInPictureAvailability()
 	#endif
 
 	override init() {
@@ -498,7 +498,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// delegate and the layer's timebase stay for the whole playback.
 	func setPictureInPictureAvailable(_ available: Bool) {
 		#if os(iOS)
-		isPictureInPictureAvailable = available
+		pictureInPictureAvailability.set(available)
 		reconcilePictureInPictureState()
 		#endif
 	}
@@ -558,7 +558,6 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private func reconcilePictureInPictureState(
 		allowManualStart: Bool = false
 	) {
-		pipController?.setContentAttached(isPictureInPictureAvailable)
 		guard !isShutDown,
 			  isPictureInPictureHostVisible,
 			  pictureInPictureAutoStartEnabled || allowManualStart,
@@ -581,7 +580,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 					+ "(position=\(cachedPosition) duration=\(cachedDuration))",
 				type: "Info")
 			// Created while the display already shows the video: detached at once.
-			controller.setContentAttached(isPictureInPictureAvailable)
+			pictureInPictureAvailability.controllerCreated(controller)
 		}
 		pipController?.setAutoStartEnabled(pictureInPictureAutoStartEnabled)
 	}

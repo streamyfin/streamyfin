@@ -285,3 +285,5 @@ extension PiPController: AVPictureInPictureSampleBufferPlaybackDelegate {
         completion()
     }
 }
+
+extension PiPController: PictureInPictureContentAttaching {}

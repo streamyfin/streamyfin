@@ -313,8 +313,12 @@ final class MPVLayerRenderer {
     /// so failures from a locked or backgrounded device say nothing about the
     /// stream, and each lock would otherwise spend the budget meant for a codec
     /// the hardware cannot decode, leaving the file on software decoding.
+    /// Queued behind any reset in flight, which reads and writes the count in
+    /// two steps and would otherwise overwrite the refill.
     func resetDecoderRecoveryBudget() {
-        decoderResetCount = 0
+        queue.async { [weak self] in
+            self?.decoderResetCount = 0
+        }
     }
 
     #if os(iOS)
