@@ -493,6 +493,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		isPictureInPictureHostVisible = visible
 		reconcilePictureInPictureState()
 		#endif
+		// A flush deferred while the player view had no window runs once it has one.
+		if visible {
+			renderer?.layerMayBeVisible()
+		}
 	}
 
 	func startPictureInPicture() {

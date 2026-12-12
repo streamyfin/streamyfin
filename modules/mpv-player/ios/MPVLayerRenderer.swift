@@ -286,9 +286,9 @@ final class MPVLayerRenderer {
         return scene.activationState == .foregroundActive
     }
 
-    /// Main thread: an activation, or picture in picture starting, may have
-    /// brought the layer back. A flush deferred while nothing showed the layer
-    /// runs here.
+    /// Main thread: an activation, picture in picture starting, or the player
+    /// view joining a window may have brought the layer back. A flush deferred
+    /// while nothing showed the layer runs here.
     func layerMayBeVisible() {
         recoverDisplayLayer()
         if isLayerVisible(), hardwareWatch.layerVisible() {
