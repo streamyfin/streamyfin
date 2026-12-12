@@ -531,6 +531,7 @@ export const Login: React.FC = () => {
                 {WebBrowser && (
                   <TouchableOpacity
                     onPress={() => handleQuickConnect("browser")}
+                    testID='login-browser'
                     className='flex flex-row items-center justify-center py-3 mr-14'
                     activeOpacity={0.7}
                   >

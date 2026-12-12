@@ -10,7 +10,7 @@ server log, the session the server records, the receiver on the TV.
 | --- | --- |
 | `bench/` | Shared tooling: configuration, Jellyfin client, sessions observer, device inventory, Cast sender, Maestro runner, reports |
 | `fixtures/` | Shared test data: receiver protocol vectors (replayed by Jest and the Python sender, later by JUnit and XCTest), media cases for the playback matrix |
-| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`), each with its own README |
+| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`, `login`), each with its own README |
 | `reports/` | Local run output, ignored by git |
 
 ## Tiers
@@ -31,7 +31,8 @@ server log, the session the server records, the receiver on the TV.
   data. In CI on pull requests that touch cast code, the bench (`e2e/**`) or a screen the
   flows find by test id, and on demand (`.github/workflows/e2e-tier1-android.yml`): the smoke
   flow, then the output sheet on the fake receivers, signed in to a throwaway server
-  (`e2e/suites/cast/README.md`). For local browsing flows, seed the optional throwaway catalog
+  (`e2e/suites/cast/README.md`), then the login through the server's web page
+  (`e2e/suites/login/README.md`). For local browsing flows, seed the optional throwaway catalog
   with `bun run e2e:seed` after the SyncPlay server setup (see `suites/syncplay/README.md`), pass
   `--syncplay` to the bench to hand the flow its sign-in, and remove it with `bun run e2e:down`.
 - **Tier 2, real devices.** Driven from a developer machine against the test server:

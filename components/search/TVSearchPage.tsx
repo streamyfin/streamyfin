@@ -9,6 +9,7 @@ import { TVDiscover } from "@/components/seerr/discover/TVDiscover";
 import { TV_SKELETON } from "@/constants/Colors";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useTVTopInset } from "@/hooks/useTVTopInset";
 import { TvSearchView } from "@/modules/tv-search";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -174,6 +175,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
   const sizes = useScaledTVSizes();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const topInset = useTVTopInset();
   const [api] = useAtom(apiAtom);
 
   // Image URL getter for music items, drawn in a poster card
@@ -246,7 +248,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
       {/* Sticky header: search field stays pinned while results scroll below. */}
       <View
         style={{
-          paddingTop: insets.top + TOP_PADDING,
+          paddingTop: topInset + TOP_PADDING,
         }}
       >
         {/* Search bar: native tvOS SwiftUI `.searchable` on Apple TV, standard

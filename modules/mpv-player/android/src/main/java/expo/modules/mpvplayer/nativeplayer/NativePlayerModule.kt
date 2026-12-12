@@ -3,13 +3,21 @@ package expo.modules.mpvplayer.nativeplayer
 import android.app.Activity
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.mpvplayer.DeviceKind
+import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
+import expo.modules.mpvplayer.cast.target.RemoteTargets
+import expo.modules.mpvplayer.nativeplayer.remote.FakeRemoteEngine
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteEngineLease
+import expo.modules.mpvplayer.nativeplayer.remote.RemotePlayerSession
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
+import java.util.concurrent.atomic.AtomicReference
 
 class PlayerAlreadyPresentedException :
     CodedException("A native player is already presented; call load() to swap the stream instead")
@@ -23,6 +31,23 @@ class InvalidStreamUrlException :
 class UnsupportedEngineException(name: String?) :
     CodedException("The native player does not run the engine \"$name\"")
 
+class NoRemoteEngineException :
+    CodedException("No remote engine to present a remote player over")
+
+class RemotePlayerUnsupportedException :
+    CodedException("This device does not present a remote player")
+
+/**
+ * Why presentRemotePlayer refuses, checked in this order: a player already up (local or remote), a TV (TVs
+ * do not cast), then no remote engine to drive; null when it presents.
+ */
+internal fun remotePresentRefusal(presented: Boolean, hasRemoteEngine: Boolean, isTv: Boolean): CodedException? = when {
+    presented -> PlayerAlreadyPresentedException()
+    isTv -> RemotePlayerUnsupportedException()
+    !hasRemoteEngine -> NoRemoteEngineException()
+    else -> null
+}
+
 /** Why presentPlayer refuses [config] before it builds a session, checked in this order; null when it presents it. */
 internal fun presentRefusal(presented: Boolean, config: PlayerPresentConfigRecord): CodedException? = when {
     presented -> PlayerAlreadyPresentedException()
@@ -33,11 +58,36 @@ internal fun presentRefusal(presented: Boolean, config: PlayerPresentConfigRecor
 
 class NativePlayerModule : Module() {
 
-    private var session: NativePlayerSession? = null
+    /**
+     * The player presented, local or remote: one at a time. presentPlayer runs on Expo's default queue and
+     * presentRemotePlayer on main, so a player takes the slot by compareAndSet, never by a check then a write.
+     */
+    private val slot = AtomicReference<PresentedPlayer?>()
+    private val presented: PresentedPlayer? get() = slot.get()
+
+    /** The local player, for its own calls: load, mpv tracks, SyncPlay, technical info. */
+    private val session: NativePlayerSession? get() = presented as? NativePlayerSession
+
+    /** What JS's transport calls reach: the local player's view model, never the remote one's. */
+    private val transport: PlayerViewModel? get() = jsTransportTarget(presented)
 
     // HandlerThread for off-main MPV property reads to prevent UI thread blockage
     private val propsThread = HandlerThread("mpv-props").apply { start() }
     private val propsHandler = Handler(propsThread.looper)
+
+    /**
+     * The remote engine a screen borrows, null without one. Tier 1 builds (fake Cast receivers) lend a fake
+     * TV, stopped when the screen hands it back; the engine bound to a real Cast session comes later.
+     */
+    private fun remoteEngineLease(): RemoteEngineLease? {
+        if (!RemoteTargets.fakeDevices) return null
+        val main = Handler(Looper.getMainLooper())
+        val fake = FakeRemoteEngine(
+            schedule = mainLooperSchedule(),
+            runOnMain = { block -> if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) },
+        )
+        return RemoteEngineLease(fake) { fake.stop() }
+    }
 
     internal fun presentPlayer(
         config: PlayerPresentConfigRecord,
@@ -45,7 +95,7 @@ class NativePlayerModule : Module() {
         presenterProvider: () -> Activity?,
         emit: (String, Map<String, Any?>) -> Unit
     ) {
-        presentRefusal(session != null, config)?.let {
+        presentRefusal(presented != null, config)?.let {
             promise.reject(it)
             return
         }
@@ -55,12 +105,59 @@ class NativePlayerModule : Module() {
             emit = emit,
             onTornDown = {
                 // Only its own: a late teardown must not drop a newer player.
-                if (session === newSession) session = null
+                slot.compareAndSet(newSession, null)
             },
             presenterProvider = presenterProvider
         )
-        session = newSession
+        // A remote player can have taken the slot since the check above.
+        if (!slot.compareAndSet(null, newSession)) {
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
         newSession.present(config, promise)
+    }
+
+    /** The remote player: the chrome over a remote engine, apart from the local player's entry. */
+    internal fun presentRemotePlayer(
+        config: RemotePlayerConfigRecord,
+        promise: Promise,
+        isTv: Boolean,
+        leaseProvider: () -> RemoteEngineLease?,
+        presenterProvider: () -> Activity?,
+        emit: (String, Map<String, Any?>) -> Unit
+    ) {
+        val alreadyPresented = presented != null
+        val lease = if (!alreadyPresented && !isTv) leaseProvider() else null
+        remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = lease != null, isTv = isTv)?.let {
+            promise.reject(it)
+            return
+        }
+        val activity = presenterProvider()
+        if (lease == null || activity == null) {
+            lease?.release()
+            promise.reject("NO_PRESENTER", "Could not find an Activity to present the remote player from", null)
+            return
+        }
+        lateinit var remote: RemotePlayerSession
+        remote = RemotePlayerSession(
+            lease = lease,
+            emit = emit,
+            onTornDown = { slot.compareAndSet(remote, null) },
+        )
+        // The local player can have taken the slot since the check above: the engine goes back unused.
+        if (!slot.compareAndSet(null, remote)) {
+            lease.release()
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
+        try {
+            remote.present(activity, config)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            remote.teardownImmediately()
+            slot.compareAndSet(remote, null)
+            promise.reject("PRESENT_FAILED", e.message, e)
+        }
     }
 
     override fun definition() = ModuleDefinition {
@@ -84,6 +181,23 @@ class NativePlayerModule : Module() {
             presentPlayer(config, promise, presenterProvider = { appContext.currentActivity }, emit = ::sendEvent)
         }
 
+        AsyncFunction("presentRemotePlayer") { config: RemotePlayerConfigRecord, promise: Promise ->
+            val context = appContext.reactContext
+            presentRemotePlayer(
+                config,
+                promise,
+                isTv = context != null && DeviceKind.isTelevision(context),
+                leaseProvider = { remoteEngineLease() },
+                presenterProvider = { appContext.currentActivity },
+                emit = ::sendEvent
+            )
+        }.runOnQueue(Queues.MAIN)
+
+        // The remote screen's colors, once JS knows the artwork's: nothing when no remote screen is up.
+        AsyncFunction("updateRemotePlayerTint") { tint: RemoteTintRecord ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.updateTint(tint)
+        }.runOnQueue(Queues.MAIN)
+
         AsyncFunction("load") { config: PlayerPresentConfigRecord, promise: Promise ->
             val s = this@NativePlayerModule.session
             if (s == null) {
@@ -99,7 +213,7 @@ class NativePlayerModule : Module() {
         }
 
         AsyncFunction("dismiss") { promise: Promise ->
-            val s = this@NativePlayerModule.session
+            val s = this@NativePlayerModule.presented
             if (s == null) {
                 promise.resolve(null)
                 return@AsyncFunction
@@ -110,7 +224,7 @@ class NativePlayerModule : Module() {
         }
 
         Function("isPresented") {
-            this@NativePlayerModule.session != null
+            this@NativePlayerModule.presented != null
         }
 
         // MARK: - Late-Arriving Data Pushes
@@ -130,49 +244,49 @@ class NativePlayerModule : Module() {
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("updateSegments") { segments: List<MediaSegmentRecord> ->
-            this@NativePlayerModule.session?.viewModel?.updateSegments(segments)
+            this@NativePlayerModule.presented?.viewModel?.updateSegments(segments)
         }
 
         // Main queue, as on iOS: it publishes the playback state, which syncs
         // the window's keep-screen-on flag. On the default queue Android
         // refused that and the call rejected at every playback.
         AsyncFunction("updateNextEpisode") { next: NextEpisodeRecord? ->
-            this@NativePlayerModule.session?.viewModel?.updateNextEpisode(next)
+            this@NativePlayerModule.presented?.viewModel?.updateNextEpisode(next)
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("updateChapters") { chapters: List<ChapterRecord> ->
-            this@NativePlayerModule.session?.viewModel?.updateChapters(chapters)
+            this@NativePlayerModule.presented?.viewModel?.updateChapters(chapters)
         }
 
         AsyncFunction("updateTrickplay") { trickplay: TrickplayRecord? ->
-            this@NativePlayerModule.session?.viewModel?.updateTrickplay(trickplay)
+            this@NativePlayerModule.presented?.viewModel?.updateTrickplay(trickplay)
         }
 
         AsyncFunction("updateTrackMenus") { menus: TrackMenusRecord ->
-            this@NativePlayerModule.session?.viewModel?.updateTrackMenus(menus)
+            this@NativePlayerModule.presented?.viewModel?.updateTrackMenus(menus)
         }
 
         AsyncFunction("updateMetadata") { metadata: MetadataRecord ->
-            this@NativePlayerModule.session?.viewModel?.updateMetadata(metadata)
+            this@NativePlayerModule.presented?.viewModel?.updateMetadata(metadata)
         }
 
         AsyncFunction("updateEpisodeList") { episodes: List<EpisodeListItemRecord> ->
-            this@NativePlayerModule.session?.viewModel?.updateEpisodeList(episodes)
+            this@NativePlayerModule.presented?.viewModel?.updateEpisodeList(episodes)
         }
 
         AsyncFunction("updateSubtitleSearch") { state: SubtitleSearchStateRecord ->
-            this@NativePlayerModule.session?.viewModel?.updateSubtitleSearch(state)
+            this@NativePlayerModule.presented?.viewModel?.updateSubtitleSearch(state)
         }
 
         // Transient one-line notice on the player's own notice surface, for
         // things the JS coordinator decides (automatic subtitles on mute).
         AsyncFunction("showNotice") { text: String ->
-            this@NativePlayerModule.session?.viewModel?.showNotice(text)
+            this@NativePlayerModule.presented?.viewModel?.showNotice(text)
         }
 
         // Jellyfin remote ToggleMute. Same entry point as the TV mute button.
         AsyncFunction("toggleMute") {
-            this@NativePlayerModule.session?.viewModel?.toggleMute()
+            this@NativePlayerModule.transport?.toggleMute()
         }
 
         AsyncFunction("addExternalSubtitle") { url: String ->
@@ -182,11 +296,11 @@ class NativePlayerModule : Module() {
         // MARK: - Transport
 
         AsyncFunction("play") {
-            this@NativePlayerModule.session?.viewModel?.playLocal()
+            this@NativePlayerModule.transport?.playLocal()
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("pause") {
-            this@NativePlayerModule.session?.viewModel?.pauseLocal()
+            this@NativePlayerModule.transport?.pauseLocal()
         }.runOnQueue(Queues.MAIN)
 
         // Main queue, as on iOS: viewModel.seekTo syncs the window's
@@ -195,11 +309,11 @@ class NativePlayerModule : Module() {
         // before the tick that moves JS's tracked position, so a backward
         // remote seek followed by an exit reported the pre-seek position.
         AsyncFunction("seekTo") { positionSec: Double ->
-            this@NativePlayerModule.session?.viewModel?.seekLocal(positionSec)
+            this@NativePlayerModule.transport?.seekLocal(positionSec)
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("setSpeed") { speed: Double ->
-            this@NativePlayerModule.session?.viewModel?.setSpeed(speed)
+            this@NativePlayerModule.transport?.setSpeed(speed)
         }
 
         AsyncFunction("getCurrentPosition") {
@@ -261,8 +375,8 @@ class NativePlayerModule : Module() {
         }
 
         OnDestroy {
-            this@NativePlayerModule.session?.teardownImmediately()
-            this@NativePlayerModule.session = null
+            this@NativePlayerModule.presented?.teardownImmediately()
+            slot.set(null)
             propsThread.quitSafely()
         }
     }
