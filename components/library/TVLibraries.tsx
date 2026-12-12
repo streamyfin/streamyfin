@@ -28,7 +28,6 @@ import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -254,7 +253,6 @@ export const TVLibraries: React.FC = () => {
   const [user] = useAtom(userAtom);
   const { settings } = useSettings();
   const insets = useSafeAreaInsets();
-  const topInset = useTVTopInset();
   const router = useRouter();
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
@@ -418,7 +416,7 @@ export const TVLibraries: React.FC = () => {
     <View
       style={{
         flex: 1,
-        paddingTop: topInset + scaleSize(80),
+        paddingTop: insets.top + scaleSize(80),
         paddingBottom: insets.bottom + scaleSize(40),
       }}
     >

@@ -29,7 +29,7 @@ import {
 } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
+import { useTVHomeTopInset } from "@/hooks/useTVHomeTopInset";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   getItemImageUrl,
@@ -169,7 +169,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 );
 
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
-  const topInset = useTVTopInset();
+  const topInset = useTVHomeTopInset();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   // Extra top padding for tvOS to clear the menu bar
   const tvosTopPadding = scaleSize(145);

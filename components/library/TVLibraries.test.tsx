@@ -1,11 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { Platform } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { logAndCaptureError } from "@/utils/log";
+import { scaleSize } from "@/utils/scaleSize";
 import { TVLibraries } from "./TVLibraries";
 
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 20, right: 0, bottom: 0, left: 0 }),
+}));
 jest.mock("@/providers/JellyfinProvider", () =>
   jest
     .requireActual("@/test-utils/jellyfinProvider")
@@ -58,6 +63,18 @@ const renderLibraries = async (
 };
 
 describe("TVLibraries", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test("adds the measured Apple TV inset to the scaled list spacing", async () => {
+    jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+    await renderLibraries([MOVIES]);
+    await screen.findByText("12 library.item_types.movies");
+
+    expect(screen.root).toHaveStyle({ paddingTop: 20 + scaleSize(80) });
+  });
+
   // Channels are not children of the Live TV view: counting its items gives 0.
   test("counts the channels of the Live TV view", async () => {
     const api = await renderLibraries([LIVE_TV]);

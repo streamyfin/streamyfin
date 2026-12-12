@@ -1,7 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Platform } from "react-native";
 import { TVSearchPage } from "./TVSearchPage";
 
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 20, right: 0, bottom: 0, left: 0 }),
+}));
 jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai");
   return { apiAtom: atom({ basePath: "http://server" }) };
@@ -54,6 +58,17 @@ const renderPage = async (
   );
   return { onItemPress, onItemLongPress };
 };
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+test("adds the measured Apple TV inset to the search field spacing", async () => {
+  jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+  await renderPage({});
+
+  expect(screen.root?.children[0]).toHaveStyle({ paddingTop: 20 + 100 });
+});
 
 describe("TV search studios", () => {
   test("lists the studios in a section of their own and opens one", async () => {

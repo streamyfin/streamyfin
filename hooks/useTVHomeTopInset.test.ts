@@ -2,7 +2,7 @@ import { renderHook } from "@testing-library/react-native";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/TVSizes";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { scaleSize } from "@/utils/scaleSize";
-import { useTVTopInset } from "./useTVTopInset";
+import { useTVHomeTopInset } from "./useTVHomeTopInset";
 
 let mockTopInset = 0;
 
@@ -16,7 +16,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 const renderedTopInset = async () =>
-  (await renderHook(() => useTVTopInset())).result.current;
+  (await renderHook(() => useTVHomeTopInset())).result.current;
 
 test.each([0, 60])(
   "floors an Apple TV inset of %i to the native tab bar",

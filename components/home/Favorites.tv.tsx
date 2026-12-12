@@ -11,7 +11,6 @@ import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 const HORIZONTAL_PADDING = 60;
@@ -31,7 +30,6 @@ export const Favorites = () => {
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const topInset = useTVTopInset();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   // Signing out clears the api, the user and the query cache while this tab
@@ -186,7 +184,7 @@ export const Favorites = () => {
       nestedScrollEnabled
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
-        paddingTop: topInset + TOP_PADDING,
+        paddingTop: insets.top + TOP_PADDING,
         paddingBottom: insets.bottom + 60,
       }}
     >

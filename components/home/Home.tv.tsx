@@ -38,8 +38,8 @@ import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
+import { useTVHomeTopInset } from "@/hooks/useTVHomeTopInset";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
 import { fetchUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 import {
   apiAtom,
@@ -169,7 +169,7 @@ export const Home = () => {
     useHomeInitialFocus(api?.accessToken) &&
     cacheVersion === firstCacheVersion.current;
   const insets = useSafeAreaInsets();
-  const topInset = useTVTopInset();
+  const topInset = useTVHomeTopInset();
   const { settings } = useSettings();
   const {
     isConnected,
