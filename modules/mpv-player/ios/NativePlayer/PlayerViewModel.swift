@@ -728,7 +728,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		}
 	}
 
+	/// Locked controls stay locked whatever asks for them (a pause, which an
+	/// unplugged display or headphones cause, a new item, an error, whose card
+	/// shows on its own): only unlocking shows them.
 	func showControls() {
+		guard !controlsLocked else { return }
 		controlsVisible = true
 		scheduleAutoHide()
 	}
