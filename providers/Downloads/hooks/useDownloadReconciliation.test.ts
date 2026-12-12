@@ -91,17 +91,34 @@ const truncatedTranscodeRecord: PendingDownload = {
   },
 };
 
+// The estimate is a cap, not the size a CRF encode lands at, so a quarter of it
+// is a complete file: it must be finalized and kept, not deleted as truncated.
+const COMPLETE_TRANSCODE_VIDEO = `${DOCUMENTS}/show_s01e04.mp4`;
+const quarterTranscodeRecord: PendingDownload = {
+  ...truncatedTranscodeRecord,
+  itemId: "item-4",
+  videoFileName: "show_s01e04.mp4",
+  item: {
+    ...item,
+    Id: "item-4",
+    IndexNumber: 4,
+    RunTimeTicks: 36_000_000_000,
+  },
+};
+
 // Reconciliation runs once per JS runtime (see `hasReconciled` in the hook), so
 // this spec can only settle one relaunch. Every outcome therefore rides on that
 // single run: the truncated direct download and the truncated transcode, which
-// the toast assertions pin, and the complete transcode without runtime below.
-// Notification permission is undetermined in the double, so the failures have
-// to reach the user as the toast fallback, as they do live.
+// the toast assertions pin, and the two complete transcodes below - one without
+// runtime, one at a quarter of its estimate. Notification permission is
+// undetermined in the double, so the failures have to reach the user as the
+// toast fallback, as they do live.
 describe("downloads that finished while the app was dead", () => {
-  it("reports truncated downloads instead of dropping them silently, and finalizes a complete transcode without runtime", async () => {
+  it("reports truncated downloads instead of dropping them silently, and finalizes complete transcodes", async () => {
     savePendingDownload(record);
     savePendingDownload(transcodedRecord);
     savePendingDownload(truncatedTranscodeRecord);
+    savePendingDownload(quarterTranscodeRecord);
     fakeFiles.add(VIDEO);
     fakeFiles.setSize(VIDEO, 2048);
     fakeFiles.add(TRANSCODED_VIDEO);
@@ -110,6 +127,9 @@ describe("downloads that finished while the app was dead", () => {
     fakeFiles.add(TRANSCODED_RUNTIME_VIDEO);
     // A twentieth of the estimate: an early end, not a low-complexity encode.
     fakeFiles.setSize(TRANSCODED_RUNTIME_VIDEO, 50_000_000);
+    fakeFiles.add(COMPLETE_TRANSCODE_VIDEO);
+    // A quarter of the same estimate: what a CRF encode of the hour can weigh.
+    fakeFiles.setSize(COMPLETE_TRANSCODE_VIDEO, 247_500_000);
 
     renderHook(() => useDownloadReconciliation({ setProcesses: jest.fn() }));
 
@@ -134,15 +154,26 @@ describe("downloads that finished while the app was dead", () => {
         videoFileSize: 20_000_000,
       }),
     );
+    await waitFor(() =>
+      expect(getDownloadedItemById("item-4")).toMatchObject({
+        videoFileSize: 247_500_000,
+      }),
+    );
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(getDownloadedItemById("item-1")).toBeUndefined();
     expect(getPendingDownload("item-2")).toBeUndefined();
     expect(getPendingDownload("item-3")).toBeUndefined();
     expect(getDownloadedItemById("item-3")).toBeUndefined();
-    expect(jest.mocked(toast.error)).not.toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ id: getDownloadToastId("item-2") }),
-    );
-    expect(fakeFiles.remaining()).toEqual([TRANSCODED_VIDEO]);
+    expect(getPendingDownload("item-4")).toBeUndefined();
+    for (const id of ["item-2", "item-4"]) {
+      expect(jest.mocked(toast.error)).not.toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ id: getDownloadToastId(id) }),
+      );
+    }
+    expect(fakeFiles.remaining()).toEqual([
+      TRANSCODED_VIDEO,
+      COMPLETE_TRANSCODE_VIDEO,
+    ]);
   });
 });
