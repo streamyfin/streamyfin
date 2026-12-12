@@ -166,7 +166,7 @@ struct MoreMenu<MenuLabel: View>: View {
 
 	var body: some View {
 		Menu {
-			if foldsPictureInPicture && viewModel.capabilities.pictureInPicture {
+			if foldsPictureInPicture && viewModel.showsPictureInPictureButton {
 				Button {
 					viewModel.togglePictureInPicture()
 				} label: {

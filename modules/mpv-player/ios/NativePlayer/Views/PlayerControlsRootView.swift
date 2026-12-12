@@ -47,6 +47,13 @@ struct PlayerControlsRootView: View {
 				.gesture(surfaceDragGesture(size: size))
 				.gesture(holdSpeedGesture)
 
+			if viewModel.externalDisplay == .display {
+				ExternalDisplayIndicator(
+					text: viewModel.str("playingOnExternalDisplay", "Playing on the external display")
+				)
+				.transition(.opacity)
+			}
+
 			if viewModel.controlsVisible {
 				scrims
 				// zIndex lifts the bars above the center-controls layer below:

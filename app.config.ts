@@ -60,6 +60,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       { receiverAppId: "F007D354" },
     ]);
 
+    // The native player shows the video alone on an external display (a
+    // monitor, TV, dock or AR glasses) while the device keeps the controls.
+    // The role covers iOS 26 and earlier; iOS 27 builds register a scene
+    // accessory in the player instead.
+    config.plugins?.push("./plugins/withExternalDisplayScene.ts");
+
     config.plugins?.push([
       "expo-camera",
       {

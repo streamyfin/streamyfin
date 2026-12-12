@@ -36,6 +36,13 @@ final class NativePlayerViewController: UIViewController {
 	#endif
 	private var cancellables: Set<AnyCancellable> = []
 	private var isViewVisible = false
+	#if os(iOS) && !targetEnvironment(macCatalyst)
+	/// The iOS 27 scene accessory for the external display, a
+	/// `UISceneAccessoryRegistration`. Untyped because a stored property cannot
+	/// carry an availability check. Held for the player's lifetime: the
+	/// registration lapses without a strong reference.
+	private var externalDisplayRegistration: AnyObject?
+	#endif
 	#if os(tvOS)
 	/// Whether the current pan gesture is driving the scrub (a pan that
 	/// merely revealed hidden chrome must not).
@@ -126,6 +133,9 @@ final class NativePlayerViewController: UIViewController {
 			rendering.displayLayer.frame = view.bounds
 			videoContainerView.layer.addSublayer(rendering.displayLayer)
 		}
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		setUpExternalDisplay()
+		#endif
 
 		#if os(tvOS)
 		// The TV chrome is tvOS 26+ by design (native glass menus etc.) —
@@ -310,15 +320,22 @@ final class NativePlayerViewController: UIViewController {
 
 	override func viewDidLayoutSubviews() {
 		super.viewDidLayoutSubviews()
-		// The video fills the physical screen (NOT the safe area); the SwiftUI
-		// overlay reads safe areas itself so controls avoid the notch/home
-		// indicator while scrims extend under them.
+		layoutVideo()
+	}
+
+	/// The video fills the physical screen it is on (NOT the safe area): this
+	/// view's, or the external display's window. The SwiftUI overlay reads safe
+	/// areas itself so controls avoid the notch/home indicator while scrims
+	/// extend under them. The scale and the subtitle geometry follow the screen
+	/// too, so subtitles keep their size on a display of another resolution.
+	private func layoutVideo() {
+		guard let host = videoContainerView.superview else { return }
 		CATransaction.begin()
 		CATransaction.setDisableActions(true)
-		videoContainerView.frame = view.bounds
+		videoContainerView.frame = host.bounds
 		if let rendering {
 			rendering.displayLayer.frame = zoomAwareLayerFrame()
-			rendering.displayLayer.contentsScale = SceneGeometry.displayScale(for: view)
+			rendering.displayLayer.contentsScale = SceneGeometry.displayScale(for: videoContainerView)
 			rendering.syncSubtitleLayerFrame()
 		}
 		CATransaction.commit()
@@ -502,6 +519,11 @@ final class NativePlayerViewController: UIViewController {
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
 		isViewVisible = false
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// The last frame fades out with the player on the device, and the
+		// display goes back to mirroring.
+		if isBeingDismissed { releaseExternalDisplay() }
+		#endif
 		rendering?.setPictureInPictureHostVisible(false)
 		UIApplication.shared.isIdleTimerDisabled = false
 		#if os(iOS)
@@ -861,6 +883,117 @@ extension NativePlayerViewController: UIGestureRecognizerDelegate {
 		shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
 	) -> Bool {
 		true
+	}
+}
+#endif
+
+// MARK: - External display
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+extension NativePlayerViewController: ExternalDisplayClient {
+	/// The video goes to an external display while the player is up, and the
+	/// device keeps the controls. Only a player that draws the video has anything
+	/// to show there; a Cast engine has no layer.
+	fileprivate func setUpExternalDisplay() {
+		guard rendering != nil else { return }
+		registerExternalDisplayAccessory()
+		ExternalDisplayCoordinator.shared.attach(self)
+		// Picture in picture owns the video while it is up.
+		viewModel.$isPipActive
+			.removeDuplicates()
+			.receive(on: DispatchQueue.main)
+			.sink { [weak self] active in
+				guard let self else { return }
+				ExternalDisplayCoordinator.shared.pictureInPictureDidChange(active, in: self)
+			}
+			.store(in: &cancellables)
+	}
+
+	/// Built with the iOS 27 SDK, an app gets the external display's scene only
+	/// for a scene accessory registered on a view controller, and iOS mirrors the
+	/// device otherwise. Registered here, on the player, the scene connects while
+	/// the player is presented and disconnects when it is dismissed, so the
+	/// display mirrors the app everywhere else (Apple, "Presenting content on a
+	/// connected display"). Older SDKs and iOS 26 and earlier use the Info.plist
+	/// role instead. The API ships with the iOS 27.0 SDK and Swift 6.4, hence the
+	/// compiler check.
+	private func registerExternalDisplayAccessory() {
+		#if compiler(>=6.4)
+		guard #available(iOS 27.0, *) else { return }
+		// An iPhone or iPad app on a Mac or an Apple Vision Pro has no external
+		// display to offer.
+		let process = ProcessInfo.processInfo
+		guard !process.isiOSAppOnMac, !process.isiOSAppOnVision else { return }
+		let configuration = UISceneConfiguration(
+			name: ExternalDisplaySceneDelegate.configurationName,
+			sessionRole: .windowExternalDisplayNonInteractive
+		)
+		configuration.sceneClass = UIWindowScene.self
+		configuration.delegateClass = ExternalDisplaySceneDelegate.self
+		externalDisplayRegistration = registerSceneAccessory(
+			.externalNonInteractive(sceneConfiguration: configuration)
+		)
+		#endif
+	}
+
+	var deviceScene: UIWindowScene? { viewIfLoaded?.window?.windowScene }
+
+	var videoState: String {
+		guard let layer = rendering?.displayLayer else { return "layer=none" }
+		let status = switch layer.status {
+		case .rendering: "rendering"
+		case .failed: "failed"
+		default: "unknown"
+		}
+		let timebase = layer.controlTimebase.map { "rate \(CMTimebaseGetRate($0))" } ?? "none"
+		return "layer=\(status) timebase=\(timebase)"
+	}
+
+	func applyExternalDisplay(_ placement: ExternalDisplayPolicy.Placement) {
+		guard isViewLoaded, rendering != nil else { return }
+		// No picture in picture while the display shows the video: made impossible
+		// before the layer leaves the device's window, in the foreground, so the
+		// system hears it for the device's scene; possible again once the layer is
+		// back (see PiPController.setContentAttached).
+		switch placement {
+		case .device:
+			moveVideoContainer(to: view)
+			rendering?.setPictureInPictureAvailable(true)
+		case .display:
+			rendering?.setPictureInPictureAvailable(false)
+			moveVideoContainer(to: ExternalDisplayCoordinator.shared.videoHost ?? view)
+		}
+		layoutVideo()
+		viewModel.setExternalDisplay(placement)
+	}
+
+	func stopPictureInPicture() {
+		rendering?.stopPictureInPicture()
+	}
+
+	func pauseForLostDisplay() {
+		viewModel.pauseForLostExternalDisplay()
+	}
+
+	/// Takes the video back to the device and lets the display go, when the
+	/// player is dismissed. Called by the session before it dismisses, and again
+	/// as the view disappears; the second call finds nothing left to do.
+	func releaseExternalDisplay() {
+		guard rendering != nil else { return }
+		ExternalDisplayCoordinator.shared.detach(self)
+	}
+
+	/// The container carries the display layer, and so the frames mpv enqueues
+	/// and the subtitles burned into them: moving it moves the whole picture
+	/// without touching mpv's video output.
+	private func moveVideoContainer(to host: UIView) {
+		guard videoContainerView.superview !== host else { return }
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		videoContainerView.removeFromSuperview()
+		// Behind everything: on the device the controls sit above it.
+		host.insertSubview(videoContainerView, at: 0)
+		CATransaction.commit()
 	}
 }
 #endif

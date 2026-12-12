@@ -19,6 +19,10 @@ final class PiPController: NSObject {
     private static weak var automaticStartOwner: PiPController?
 
     private var pipController: AVPictureInPictureController?
+    /// Kept for the controller's lifetime and only ever attached again, never
+    /// replaced: AVKit's association from the layer to its controller is cleared
+    /// when any content source for that layer is deallocated.
+    private var contentSource: AVPictureInPictureController.ContentSource?
     private weak var sampleBufferDisplayLayer: AVSampleBufferDisplayLayer?
     
     weak var delegate: PiPControllerDelegate?
@@ -76,6 +80,7 @@ final class PiPController: NSObject {
             sampleBufferDisplayLayer: displayLayer,
             playbackDelegate: self
         )
+        self.contentSource = contentSource
         
         pipController = AVPictureInPictureController(contentSource: contentSource)
         pipController?.delegate = self
@@ -83,6 +88,25 @@ final class PiPController: NSObject {
         Logger.shared.log(
             "PiP: controller created (possible=\(pipController?.isPictureInPicturePossible ?? false))",
             type: "Info")
+    }
+
+    /// Detached, picture in picture is impossible: no button start, and nothing
+    /// published to the system for an automatic start. That is how AVKit itself
+    /// rules it out while AVPlayer plays on a second screen, and the only switch
+    /// that holds for a layer that fills its window: AVKit starts such a layer
+    /// automatically whatever `canStartPictureInPictureAutomaticallyFromInline`
+    /// says, and the system acts on the scene it last saw the layer in.
+    func setContentAttached(_ attached: Bool) {
+        #if !os(tvOS)
+        guard let pipController, let contentSource else { return }
+        let target = attached ? contentSource : nil
+        guard pipController.contentSource !== target else { return }
+        pipController.contentSource = target
+        Logger.shared.log(
+            "PiP: content source \(attached ? "attached" : "detached") "
+                + "(possible=\(pipController.isPictureInPicturePossible))",
+            type: "Info")
+        #endif
     }
 
     /// Enable/disable auto-PiP ("swipe up while playing").
@@ -261,3 +285,5 @@ extension PiPController: AVPictureInPictureSampleBufferPlaybackDelegate {
         completion()
     }
 }
+
+extension PiPController: PictureInPictureContentAttaching {}
