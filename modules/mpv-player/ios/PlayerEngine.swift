@@ -21,6 +21,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	private var currentURL: URL?
 	private var currentLoop = false
+	/// A Live TV channel: Now Playing, the lock screen and the PiP window offer
+	/// no seek and no duration for it.
+	private var currentIsLive = false
 	private var cachedPosition: Double = 0
 	private var cachedDuration: Double = 0
 	private var loadGeneration: UInt = 0
@@ -231,12 +234,18 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	///   The presented native player re-negotiates streams in place (burned-in
 	///   subtitles, bitrate changes) where the URL can legitimately repeat.
 	func loadVideo(config: VideoLoadConfig, force: Bool = false) {
-		// Skip reload if the same URL and loop mode are already playing.
-		if !force && currentURL == config.url && currentLoop == config.loop {
+		// Skip reload if the same URL, loop mode and live status are already playing.
+		if !force && currentURL == config.url && currentLoop == config.loop
+			&& currentIsLive == config.isLive {
 			return
 		}
 		currentURL = config.url
 		currentLoop = config.loop
+		currentIsLive = config.isLive
+		if backgroundPlayback {
+			nowPlayingManager.setLive(config.isLive)
+		}
+		pipController?.setLive(config.isLive)
 		loadGeneration &+= 1
 		let currentLoadGeneration = loadGeneration
 		#if os(iOS)
@@ -274,6 +283,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 			cacheSeconds: config.cacheSeconds,
 			demuxerMaxBytes: config.demuxerMaxBytes,
 			demuxerMaxBackBytes: config.demuxerMaxBackBytes,
+			isLive: config.isLive,
 			loadGeneration: currentLoadGeneration
 		)
 
@@ -546,6 +556,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				delegate: self
 			)
 			pipController = controller
+			controller.setLive(currentIsLive)
 			controller.setPlaybackRate(intendedPlayState ? 1.0 : 0.0)
 			controller.setCurrentTimeFromSeconds(cachedPosition)
 			Logger.shared.log(
@@ -744,9 +755,10 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		}
 	}
 
-	func renderer(_: MPVLayerRenderer, didBecomeTracksReady ready: Bool) {
+	func renderer(_: MPVLayerRenderer, didBecomeTracksReady ready: Bool, loadGeneration: UInt) {
 		DispatchQueue.main.async { [weak self] in
-			guard let self else { return }
+			// A loadVideo() or a destroy() can land between the two hops.
+			guard let self, loadGeneration == self.loadGeneration else { return }
 			self.delegate?.engine(self, didBecomeTracksReady: ready)
 		}
 	}
@@ -792,6 +804,8 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		DispatchQueue.main.async { [weak self] in
 			// A loadVideo() or a destroy() can land between the two hops.
 			guard let self, loadGeneration == self.loadGeneration else { return }
+			// The same source must be able to load again.
+			self.currentURL = nil
 			self.delegate?.engine(self, didFailWithError: message)
 		}
 	}
@@ -881,7 +895,9 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	}
 
 	func pipControllerDuration(_ controller: PiPController) -> Double {
-		return getDuration()
+		// mpv gives as a live stream's duration how far it has read. With none,
+		// the window shows the stream as live (an infinite time range).
+		return currentIsLive ? 0 : getDuration()
 	}
 
 	func pipControllerCurrentPosition(_ controller: PiPController) -> Double {
