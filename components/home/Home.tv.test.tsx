@@ -16,7 +16,9 @@ import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
+  TVPadding,
 } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { clearTvRecommendations } from "@/modules";
 import {
   apiAtom,
@@ -27,6 +29,7 @@ import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
 import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import { scaleSize } from "@/utils/scaleSize";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
 import { Home } from "./Home.tv";
@@ -307,13 +310,16 @@ const deferred = () => {
   return [promise, resolve] as const;
 };
 
-const mountAllVerticalRows = async () => {
-  const verticalList = screen.container.queryAll(
+const homeVerticalLists = () =>
+  screen.container.queryAll(
     (node) =>
       node.type === "RCTScrollView" &&
       !node.props.horizontal &&
       Array.isArray(node.props.data),
-  )[0];
+  );
+
+const mountAllVerticalRows = async () => {
+  const [verticalList] = homeVerticalLists();
   await fireEvent(verticalList, "layout", {
     nativeEvent: { layout: { x: 0, y: 0, width: 1920, height: 1080 } },
   });
@@ -632,6 +638,9 @@ describe("Home.tv behaviours", () => {
     await screen.findByText("LatestMovie 0");
     expect(screen.getByTestId("tv-hero-carousel-skeleton")).toBeTruthy();
     expect(screen.queryByText("Resume 0")).toBeNull();
+    expect(homeVerticalLists()[0].props.contentContainerStyle).toMatchObject({
+      paddingTop: 0,
+    });
 
     await act(async () => {
       answerHero();
@@ -639,6 +648,10 @@ describe("Home.tv behaviours", () => {
 
     expect(await screen.findByText("Resume 0")).toBeTruthy();
     expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
+    expect(homeVerticalLists()[0].props.contentContainerStyle).toMatchObject({
+      paddingTop:
+        scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TVPadding.vertical),
+    });
     expect(hasPreferredFocus(screen.toJSON())).toBe(true);
   });
 
@@ -1187,12 +1200,7 @@ describe("Home.tv behaviours", () => {
 
     await screen.findByText("Custom Section 0");
 
-    const verticalLists = screen.container.queryAll(
-      (node) =>
-        node.type === "RCTScrollView" &&
-        !node.props.horizontal &&
-        Array.isArray(node.props.data),
-    );
+    const verticalLists = homeVerticalLists();
     expect(verticalLists).toHaveLength(1);
     expect(verticalLists[0].props.initialNumToRender).toBeLessThanOrEqual(4);
     expect(verticalLists[0].props.removeClippedSubviews).toBe(false);

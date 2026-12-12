@@ -35,7 +35,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { HeaderButton } from "@/components/common/HeaderButton";
@@ -57,6 +56,7 @@ import {
 import { TVFocusablePoster } from "@/components/tv";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
+import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
@@ -68,6 +68,7 @@ import { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
 import { useOrientation } from "@/hooks/useOrientation";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
@@ -870,7 +871,7 @@ const LibraryPage = () => {
         />
       );
     },
-    [router, showItemActions, api, typography],
+    [router, showItemActions, api, typography, posterSizes.poster],
   );
 
   const generalFilters = useFilterOptions();
@@ -1399,7 +1400,7 @@ const LibraryPage = () => {
     [openSheet, buildTVSheet],
   );
 
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
   const headerHeight = useHeaderHeight();
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);
@@ -1605,14 +1606,42 @@ const LibraryPage = () => {
     },
   ];
 
+  const tvHorizontalPadding = insets.left + TV_HORIZONTAL_PADDING;
+  let lastRowStart = 0;
+  let rowWidth = 0;
+  let previousRowWidth = 0;
+  if (Platform.OS === "ios" && !hasNextPage) {
+    const availableWidth = windowWidth - 2 * tvHorizontalPadding;
+    for (const [index, item] of flatData.entries()) {
+      const itemWidth =
+        item.Type === "Playlist" ? TV_PLAYLIST_SQUARE_SIZE : posterSizes.poster;
+      const nextWidth = rowWidth
+        ? rowWidth + TV_ITEM_GAP + itemWidth
+        : itemWidth;
+      if (rowWidth && nextWidth > availableWidth) {
+        lastRowStart = index;
+        previousRowWidth = rowWidth;
+        rowWidth = itemWidth;
+      } else {
+        rowWidth = nextWidth;
+      }
+    }
+  }
+  // A short centered row can sit outside the focus search from either edge.
+  // Wait for the final page so loading more never reparents a focused poster.
+  const hasShortFinalRow = lastRowStart > 0 && rowWidth < previousRowWidth;
+  const mainItems = hasShortFinalRow
+    ? flatData.slice(0, lastRowStart)
+    : flatData;
+
   // TV return: one toolbar row, then the posters
   return (
     <ScrollView
       style={{ flex: 1 }}
       contentContainerStyle={{
-        paddingTop: insets.top + 100,
+        paddingTop: getTVContentTop(insets.top),
         paddingBottom: insets.bottom + 60,
-        paddingHorizontal: insets.left + TV_HORIZONTAL_PADDING,
+        paddingHorizontal: tvHorizontalPadding,
       }}
       onScroll={({ nativeEvent }) => {
         // Load more when near bottom
@@ -1681,7 +1710,20 @@ const LibraryPage = () => {
             opacity: isJumpLanding ? OUTGOING_LIST_OPACITY : 1,
           }}
         >
-          {flatData.map((item) => renderTVItem(item))}
+          {mainItems.map(renderTVItem)}
+          {hasShortFinalRow && (
+            <TVFocusGuideView
+              autoFocus
+              style={{
+                width: "100%",
+                flexDirection: "row",
+                justifyContent: "center",
+                gap: TV_ITEM_GAP,
+              }}
+            >
+              {flatData.slice(lastRowStart).map(renderTVItem)}
+            </TVFocusGuideView>
+          )}
         </TVFocusGuideView>
       )}
 

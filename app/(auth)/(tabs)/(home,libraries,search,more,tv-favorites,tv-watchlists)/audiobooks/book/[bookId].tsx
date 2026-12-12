@@ -10,7 +10,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { Text } from "@/components/common/Text";
@@ -22,6 +21,7 @@ import {
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
 import { useAudiobookOptions } from "@/hooks/useAudiobookOptions";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   useAudiobookPlayer,
   useAudiobookProgress,
@@ -52,7 +52,7 @@ export default function AudiobookScreen() {
     libraryId?: string;
   }>();
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
   const router = useRouter();
   const windowSize = useWindowDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.

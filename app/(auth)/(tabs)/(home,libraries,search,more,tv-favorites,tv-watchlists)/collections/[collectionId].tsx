@@ -16,7 +16,6 @@ import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, Platform, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { Text } from "@/components/common/Text";
@@ -27,7 +26,9 @@ import { Loader } from "@/components/Loader";
 import { TVFilterButton } from "@/components/tv";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
+import { getTVContentTop } from "@/constants/TVSizes";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
@@ -69,7 +70,7 @@ const page: React.FC = () => {
   const { width: windowWidth } = useWindowDimensions();
 
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
 
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
@@ -695,7 +696,7 @@ const page: React.FC = () => {
         style={{
           flexDirection: "row",
           flexWrap: "nowrap",
-          marginTop: insets.top + 100,
+          marginTop: getTVContentTop(insets.top),
           paddingBottom: 8,
           paddingHorizontal: TV_SCALE_PADDING,
           gap: 12,

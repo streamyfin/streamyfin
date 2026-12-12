@@ -1,14 +1,22 @@
 import { render, renderHook, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet, Text } from "react-native";
-import { TV_TOP_TAB_BAR_CLEARANCE } from "@/constants/TVSizes";
+import { TV_TOP_TAB_BAR_CLEARANCE, TVPadding } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import * as scaleSizeModule from "@/utils/scaleSize";
 import { TVBelowTabBar, useTVBelowTabBarContentTop } from "./TVBelowTabBar";
 
+let mockTopInset = 60;
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 60, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({
+    top: mockTopInset,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
 }));
 
 afterEach(() => {
+  mockTopInset = 60;
   jest.restoreAllMocks();
 });
 
@@ -63,12 +71,18 @@ test("content clears the Android TV bar", async () => {
   ).toBe(120 - TV_TOP_TAB_BAR_CLEARANCE);
 });
 
-test("Apple TV adds Settings spacing to the measured inset without Home's floor", async () => {
+test("keeps Apple TV Settings in place as the tab bar settles", async () => {
   jest.replaceProperty(Platform, "OS", "ios");
   jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
   jest.spyOn(scaleSizeModule, "scaleSize").mockImplementation((size) => size);
 
-  expect(
-    (await renderHook(() => useTVBelowTabBarContentTop(120))).result.current,
-  ).toBe(60 + 120);
+  const { result, rerender } = await renderHook(() =>
+    useTVBelowTabBarContentTop(120),
+  );
+  const initialTop = result.current;
+  mockTopInset = TVOS_TAB_BAR_TOP_INSET;
+  await rerender(undefined);
+
+  expect(result.current).toBe(TVOS_TAB_BAR_TOP_INSET + TVPadding.vertical);
+  expect(initialTop).toBe(result.current);
 });

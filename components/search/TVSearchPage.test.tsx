@@ -1,10 +1,19 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
+import { TVPadding } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import * as scaleSizeModule from "@/utils/scaleSize";
 import { TVSearchPage } from "./TVSearchPage";
 
+let mockTopInset = 60;
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 20, right: 0, bottom: 0, left: 0 }),
+  useSafeAreaInsets: () => ({
+    top: mockTopInset,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  }),
 }));
 jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai");
@@ -41,7 +50,7 @@ const renderPage = async (
   onItemPress = jest.fn(),
   onItemLongPress = jest.fn(),
 ) => {
-  await render(
+  const page = () => (
     <TVSearchPage
       search='pix'
       setSearch={() => {}}
@@ -54,20 +63,29 @@ const renderPage = async (
       searchType='Library'
       setSearchType={() => {}}
       showDiscover={false}
-    />,
+    />
   );
-  return { onItemPress, onItemLongPress };
+  const { rerender } = await render(page());
+  return { onItemPress, onItemLongPress, rerender: () => rerender(page()) };
 };
 
 afterEach(() => {
+  mockTopInset = 60;
   jest.restoreAllMocks();
 });
 
-test("adds the measured Apple TV inset to the search field spacing", async () => {
+test("keeps the Apple TV search field in place as the tab bar settles", async () => {
+  jest.replaceProperty(Platform, "OS", "ios");
   jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
-  await renderPage({});
+  jest.spyOn(scaleSizeModule, "scaleSize").mockImplementation((size) => size);
+  const { rerender } = await renderPage({});
 
-  expect(screen.root?.children[0]).toHaveStyle({ paddingTop: 20 + 100 });
+  const paddingTop = TVOS_TAB_BAR_TOP_INSET + TVPadding.vertical;
+  expect(screen.root?.children[0]).toHaveStyle({ paddingTop });
+  mockTopInset = TVOS_TAB_BAR_TOP_INSET;
+  await rerender();
+
+  expect(screen.root?.children[0]).toHaveStyle({ paddingTop });
 });
 
 describe("TV search studios", () => {

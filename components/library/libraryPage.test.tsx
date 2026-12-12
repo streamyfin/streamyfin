@@ -10,10 +10,27 @@ import {
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
+import { TVPadding } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { writeToLog } from "@/utils/log";
+import { scaleSize } from "@/utils/scaleSize";
+
+let mockTopInset = 0;
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: mockTopInset,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  }),
+}));
+
+afterEach(() => {
+  mockTopInset = 0;
+});
 
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
@@ -132,7 +149,14 @@ jest.mock("@/components/library/TVLibraryToolbar", () => ({
   TVLibraryToolbar: () => null,
 }));
 jest.mock("@/components/tv", () => ({ TVFocusablePoster: () => null }));
-jest.mock("@/components/tv/TVPosterCard", () => ({ TVPosterCard: () => null }));
+jest.mock("@/components/tv/TVPosterCard", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    TVPosterCard: ({ item }: { item: { Name: string } }) => (
+      <Text>{item.Name}</Text>
+    ),
+  };
+});
 
 const LIBRARY_ID = "f137a2dd21bbc1b99aa5c0f6bf02a805";
 
@@ -238,6 +262,38 @@ test("asks for nothing when the library id arrives as a list", async () => {
   const { requested } = await renderLibrary([LIBRARY_ID, LIBRARY_ID]);
 
   expect(requested).toEqual([]);
+});
+
+test.each([20, scaleSize(TVOS_TAB_BAR_TOP_INSET)])(
+  "places the Apple TV library grid at the settled position with an inset of %i",
+  async (topInset) => {
+    stubReactNative({ OS: "ios", isTV: true });
+    mockTopInset = topInset;
+    await renderLibrary(LIBRARY_ID);
+
+    await waitFor(() =>
+      expect(screen.root?.props.contentContainerStyle?.paddingTop).toBe(
+        scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TVPadding.vertical),
+      ),
+    );
+  },
+);
+
+test("gives a short final row a full-width Apple TV focus guide", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  await renderLibrary(
+    LIBRARY_ID,
+    Array.from({ length: 13 }, (_, index) => ({
+      Id: `show-${index + 1}`,
+      Name: `Show ${index + 1}`,
+    })),
+  );
+
+  const first = await screen.findByText("Show 1");
+  const last = await screen.findByText("Show 13");
+  expect(last.parent).not.toBe(first.parent);
+  expect(last.parent?.props.autoFocus).toBe(true);
+  expect(last.parent).toHaveStyle({ width: "100%" });
 });
 
 // The TV tab bar centres its tabs and makes each one focusable, so from the end

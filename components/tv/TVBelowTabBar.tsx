@@ -1,7 +1,9 @@
 import type { PropsWithChildren } from "react";
 import { Platform, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { TV_TOP_TAB_BAR_CLEARANCE } from "@/constants/TVSizes";
+
+import { TV_TOP_TAB_BAR_CLEARANCE, TVPadding } from "@/constants/TVSizes";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { scaleSize } from "@/utils/scaleSize";
 
 // Only Android TV draws its tabs as a JS bar over the page. Apple TV's tab bar
 // is native and opaque, and the page scrolls under it as it always has.
@@ -35,14 +37,13 @@ export function TVBelowTabBar({ children }: PropsWithChildren) {
 }
 
 /**
- * Where content inside TVBelowTabBar starts so that it rests `top` points
- * below the top of the screen, safe area included, on either TV. On Android TV
- * the area itself starts where the tab bar ends: a `top` above that rests at
- * the area's top.
+ * Apple TV reserves the native tab bar inset on first render. On Android TV,
+ * the area starts below the overlay, so the requested top includes that
+ * clearance.
  */
-export function useTVBelowTabBarContentTop(top: number): number {
-  const insets = useSafeAreaInsets();
+export function useTVBelowTabBarContentTop(androidTop: number): number {
+  const { top: topInset } = useSafeAreaInsets({ reserveTVTabBar: true });
   return tabBarOverPage()
-    ? Math.max(0, top - TV_TOP_TAB_BAR_CLEARANCE)
-    : insets.top + top;
+    ? Math.max(0, androidTop - TV_TOP_TAB_BAR_CLEARANCE)
+    : topInset + scaleSize(TVPadding.vertical);
 }

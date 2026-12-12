@@ -3,15 +3,17 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, ScrollView, View } from "react-native";
 import heart from "@/assets/icons/heart.fill.png";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { Colors } from "@/constants/Colors";
+import { TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { scaleSize } from "@/utils/scaleSize";
 
 const HORIZONTAL_PADDING = 60;
 const TOP_PADDING = 100;
@@ -30,6 +32,7 @@ export const Favorites = () => {
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const isAppleTV = Platform.OS === "ios";
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   // Signing out clears the api, the user and the query cache while this tab
@@ -181,15 +184,19 @@ export const Favorites = () => {
 
   return (
     <ScrollView
+      contentInsetAdjustmentBehavior={isAppleTV ? "automatic" : undefined}
       nestedScrollEnabled
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
-        paddingTop: insets.top + TOP_PADDING,
-        paddingBottom: insets.bottom + 60,
+        paddingTop: isAppleTV
+          ? scaleSize(TVPadding.vertical)
+          : insets.top + TOP_PADDING,
+        paddingBottom: (isAppleTV ? 0 : insets.bottom) + 60,
       }}
     >
       <View style={{ gap: SECTION_GAP }}>
         <InfiniteScrollingCollectionList
+          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteSeries}
           queryKey={["home", "favorites", "series"]}
           title={t("favorites.series")}
@@ -198,6 +205,7 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
+          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteMovies}
           queryKey={["home", "favorites", "movies"]}
           title={t("favorites.movies")}
@@ -207,6 +215,7 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
+          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteEpisodes}
           queryKey={["home", "favorites", "episodes"]}
           title={t("favorites.episodes")}
@@ -215,6 +224,7 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
+          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteVideos}
           queryKey={["home", "favorites", "videos"]}
           title={t("favorites.videos")}
@@ -223,6 +233,7 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
+          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteBoxsets}
           queryKey={["home", "favorites", "boxsets"]}
           title={t("favorites.boxsets")}
@@ -231,6 +242,7 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
+          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoritePlaylists}
           queryKey={["home", "favorites", "playlists"]}
           title={t("favorites.playlists")}

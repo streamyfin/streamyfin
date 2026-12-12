@@ -3,18 +3,18 @@ import { useAtomValue } from "jotai";
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { TVChannelsGrid } from "@/components/livetv/TVChannelsGrid";
 import { TVLiveTVGuide } from "@/components/livetv/TVLiveTVGuide";
 import { TVLiveTVPlaceholder } from "@/components/livetv/TVLiveTVPlaceholder";
 import { TVTabButton } from "@/components/tv/TVTabButton";
+import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 const HORIZONTAL_PADDING = 60;
-const TOP_PADDING = 100;
 const SECTION_GAP = 24;
 
 type TabId =
@@ -42,7 +42,7 @@ const TABS: Tab[] = [
 export const TVLiveTVPage: React.FC = () => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
 
@@ -221,7 +221,7 @@ export const TVLiveTVPage: React.FC = () => {
       {/* Header with Title and Tabs */}
       <View
         style={{
-          paddingTop: insets.top + TOP_PADDING,
+          paddingTop: getTVContentTop(insets.top),
           paddingHorizontal: insets.left + HORIZONTAL_PADDING,
           paddingBottom: 24,
         }}

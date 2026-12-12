@@ -22,12 +22,13 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -252,7 +253,7 @@ export const TVLibraries: React.FC = () => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const { settings } = useSettings();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
   const router = useRouter();
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
@@ -416,7 +417,7 @@ export const TVLibraries: React.FC = () => {
     <View
       style={{
         flex: 1,
-        paddingTop: insets.top + scaleSize(80),
+        paddingTop: getTVContentTop(insets.top, scaleSize(80)),
         paddingBottom: insets.bottom + scaleSize(40),
       }}
     >

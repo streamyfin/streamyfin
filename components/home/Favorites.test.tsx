@@ -11,15 +11,17 @@ import {
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { Platform } from "react-native";
+import { TVPadding } from "@/constants/TVSizes";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { queryDehydrateOptions } from "@/utils/queryPersistence";
+import { scaleSize } from "@/utils/scaleSize";
 import { Favorites as PhoneFavorites } from "./Favorites";
 // The TV row's sort options sit next to filter atoms stored in MMKV.
 import { Favorites as TVFavorites } from "./Favorites.tv";
 
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 20, right: 0, bottom: 0, left: 0 }),
+  useSafeAreaInsets: () => ({ top: 20, right: 0, bottom: 20, left: 0 }),
 }));
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
@@ -179,11 +181,19 @@ describe("Favorites on TV", () => {
     jest.restoreAllMocks();
   });
 
-  it("adds the measured Apple TV inset to the favorites row spacing", async () => {
+  it("lets UIKit inset the Apple TV shelves once", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
     jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
     await renderSignedIn(TVFavorites);
 
-    expect(screen.root?.props.contentContainerStyle.paddingTop).toBe(20 + 100);
+    expect(screen.root?.props.contentInsetAdjustmentBehavior).toBe("automatic");
+    expect(screen.root?.props.contentContainerStyle).toMatchObject({
+      paddingTop: scaleSize(TVPadding.vertical),
+      paddingBottom: 60,
+    });
+    expect(
+      screen.getByText("favorites.movies").parent?.parent?.props.autoFocus,
+    ).toBe(true);
   });
 
   // A tab root that sets hasTVPreferredFocus pulls the focus off the tvOS tab
