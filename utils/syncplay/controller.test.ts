@@ -862,6 +862,27 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(player.seek).toHaveBeenCalledTimes(calls);
   });
 
+  test("non-seekable progress skips drift correction without starting its cooldown", async () => {
+    await join();
+    queue();
+    state.canSeek = false;
+    await ready();
+    command("Unpause", 0, 0);
+    await tick(0);
+
+    await tick(4000);
+    controller.notifyProgress();
+    await tick(1000);
+    controller.notifyProgress();
+    expect(player.seek).not.toHaveBeenCalled();
+
+    state.canSeek = true;
+    controller.notifyProgress();
+    expect(player.seek).toHaveBeenCalledTimes(1);
+    expect(player.seek).toHaveBeenCalledWith(50_000_000);
+    expect(transport.seek).not.toHaveBeenCalled();
+  });
+
   // Jellyfin re-times the group around a member that stalled and sends the
   // new Unpause to everyone else. The stalled member's own command still
   // describes the old timeline, which is now ahead by the stall.
@@ -2026,10 +2047,7 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(player.seek).not.toHaveBeenCalled();
   });
 
-  // A live channel has nowhere to seek to: the native player ignores the
-  // Seek. Waiting for its position to reach the target held the group until
-  // the member left it at the readiness timeout.
-  test("a member that cannot seek reports Ready after a Seek it could not apply", async () => {
+  test("a nonseekable member with an unreachable Seek target leaves at the readiness timeout", async () => {
     player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
     await join();
     queue();
@@ -2040,8 +2058,47 @@ describe("SyncPlay server-coordinated playback", () => {
     command("Seek", 1000, 288_000_000);
     await settle();
 
+    expect(transport.ready).not.toHaveBeenCalled();
+    await tick(29_999);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
+    await tick(1);
+    expect(transport.ready).not.toHaveBeenCalled();
+    expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().group).toBeNull();
+    expect(controller.getSnapshot().error).toBe("playback_failed");
+  });
+
+  test("a nonseekable member reports Ready within the Seek tolerance", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 5_000_000);
+    await settle();
+
     expect(transport.ready).toHaveBeenCalledTimes(1);
-    await tick(60_000);
+    expect(transport.ready.mock.calls[0][0].PositionTicks).toBe(0);
+    await tick(30_000);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
+  });
+
+  test("a nonseekable member past the start reports Ready after a Seek to 0", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    state.positionTicks = 600_000_000;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 0);
+    await settle();
+
+    expect(transport.ready).toHaveBeenCalledTimes(1);
+    await tick(30_000);
     expect(transport.leaveGroup).not.toHaveBeenCalled();
   });
 
