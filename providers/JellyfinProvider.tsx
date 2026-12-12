@@ -35,6 +35,7 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
 import {
   getIntegrationHeaders,
+  getJellyfinHeaders,
   makeIntegrationHeadersReadableWhileLocked,
   normalizeHttpBaseUrl,
 } from "@/utils/customHeaders";
@@ -66,9 +67,12 @@ import {
   deleteAccountCredential,
   getAccountCredential,
   getCredentialOrForgetAccount,
+  getServerAccounts,
   hashPIN,
   makeServerHeadersReadableWhileLocked,
   migrateToMultiAccount,
+  removeServerFromList,
+  type ServerCredential,
   saveAccountCredential,
   updateAccountToken,
 } from "@/utils/secureCredentials";
@@ -152,12 +156,20 @@ interface JellyfinContextValue {
     password: string,
   ) => Promise<void>;
   removeSavedCredential: (serverUrl: string, userId: string) => Promise<void>;
+  removeSavedServer: (serverUrl: string) => Promise<void>;
   switchServerUrl: (newUrl: string) => void;
 }
 
 const JellyfinContext = createContext<JellyfinContextValue | undefined>(
   undefined,
 );
+
+/**
+ * The credential of a saved account the user removes. A keychain that will not
+ * hand it over leaves its session running, but must not keep the account.
+ */
+const savedCredentialOrNone = (serverUrl: string, userId: string) =>
+  getAccountCredential(serverUrl, userId).catch(() => null);
 
 export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   children,
@@ -268,6 +280,18 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // session on the first 401 so the app drops cleanly to the login screen,
   // except Quick Connect's own 401 (see endsSession).
   const sessionExpiredRef = useRef(false);
+  // Tokens a switch of account ends on purpose: once the end lands, the
+  // requests they still had out answer 401, which expires nothing.
+  const leftTokensRef = useRef(new Set<string>());
+  // Numbers the sign-outs and the accounts picked in the order the user made
+  // them, and keeps the number of the last one that went through: a switch
+  // that waited for the session it leaves to end gives way to a later one
+  // that went through meanwhile, and only to that.
+  const accountChangesRef = useRef(0);
+  const accountChangeInRef = useRef(0);
+  // The token the session runs on, to tell a session that starts from the
+  // same one moved to another address.
+  const liveTokenRef = useRef<string | undefined>(undefined);
 
   // Shared teardown for manual logout AND forced session expiry — keeping it
   // in one place prevents the two paths from drifting (a 401 expiry must wipe
@@ -318,12 +342,23 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   useEffect(() => {
     // Only guard an authenticated session. A pre-auth api (login screen) keeps
     // its own handling — a wrong-password 401 is not a session expiry.
-    if (!api?.accessToken) return;
+    const token = api?.accessToken;
+    if (!api || !token) {
+      liveTokenRef.current = undefined;
+      return;
+    }
     sessionExpiredRef.current = false; // re-arm for this fresh session
+    // A saved account switched back to signs in with the token it was left
+    // with, which is in use again. Not a move to another address, which
+    // rebuilds the api on the token a switch can be leaving.
+    if (token !== liveTokenRef.current) leftTokensRef.current.delete(token);
+    liveTokenRef.current = token;
     const interceptorId = api.axiosInstance.interceptors.response.use(
       (response) => response,
       (error) => {
-        if (endsSession(error)) {
+        // A request sent before the session was left can come back after the
+        // next one is in, through this interceptor still.
+        if (endsSession(error) && !leftTokensRef.current.has(token)) {
           handleSessionExpired();
         }
         return Promise.reject(error);
@@ -671,6 +706,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
+      accountChangeInRef.current = ++accountChangesRef.current;
       // Not awaited, so sign out does not wait on the server, but in line behind
       // a registration still on its way, which would otherwise bring the row back.
       if (api) {
@@ -687,6 +723,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         // After the push row, whose delete is sent with the token this ends.
         const { basePath, accessToken } = api;
         if (jellyfin && accessToken) {
+          // As at a switch: its late 401s must not sign out the next account.
+          leftTokensRef.current.add(accessToken);
           endSessionOnServerAfter(pushRowDeleted, {
             jellyfin,
             serverUrl: basePath,
@@ -703,6 +741,59 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     },
   });
 
+  /**
+   * Ends on the server the session a switch of account leaves, as a sign-out
+   * does, once the next account is known to sign in. Waited for before the
+   * next account goes live: the server ends every session of the device with
+   * it, and would cut the next account's connection once it is open.
+   *
+   * Then puts the next account live through `goLive`, in the same step as the
+   * last check: two switches back from the wait together would otherwise each
+   * check before the other is live.
+   *
+   * False when a sign-out or an account picked after this one went through
+   * during that wait: the switch stops there, or it would undo it.
+   */
+  const switchSessionTo = useCallback(
+    async (
+      serverUrl: string,
+      nextToken: string,
+      change: number,
+      goLive: () => void,
+    ): Promise<boolean> => {
+      for (;;) {
+        // Before the end as well: the session it would leave can already be
+        // the one the user picked after this one.
+        if (accountChangeInRef.current > change) return false;
+        const current = store.get(apiAtom);
+        const token = current?.accessToken;
+        if (jellyfin && current && token && token !== nextToken) {
+          leftTokensRef.current.add(token);
+          endSessionOnServerAfter(Promise.resolve(), {
+            jellyfin,
+            serverUrl: current.basePath,
+            token,
+            userId: store.get(userAtom)?.Id,
+          });
+        }
+        // With no session to leave as well: an end filed while the sign-in
+        // checked its token, a removed account's, would cut the one it opens.
+        await sessionEndsSettled(serverUrl);
+        if (accountChangeInRef.current > change) return false;
+        // An account picked before this one went in during the wait: this
+        // one replaces it, so that session ends too, first.
+        const live = store.get(apiAtom)?.accessToken;
+        if (live && live !== nextToken && !leftTokensRef.current.has(live)) {
+          continue;
+        }
+        accountChangeInRef.current = change;
+        goLive();
+        return true;
+      }
+    },
+    [jellyfin],
+  );
+
   const loginWithSavedCredentialMutation = useMutation({
     mutationFn: async ({
       serverUrl: savedServerUrl,
@@ -712,6 +803,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       userId: string;
     }) => {
       if (!jellyfin) throw new Error("Jellyfin not initialized");
+      const change = ++accountChangesRef.current;
 
       // An end still on its way would end this session as well. Waited for
       // before the move below, which takes the custom headers the end goes
@@ -753,30 +845,39 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       try {
         const response = await getUserApi(apiInstance).getCurrentUser();
 
-        // Clear React Query cache to prevent data from previous account lingering
-        queryClient.clear();
-        storage.remove("REACT_QUERY_OFFLINE_CACHE");
-        // Nor what it signs in with: its plugin keys and Seerr address. Its
-        // other plugin settings stay until the refresh below replaces them in
-        // one write: cleared now, a tab they turn on would go and come back,
-        // which takes the app down on Apple TV.
-        forgetPluginSignIns();
-        // Nor its Seerr session, as a sign-out does. Not awaited: what it
-        // clears is gone before it returns, and waiting would let a sign-in of
-        // the previous account finish while it is still the one signed in, and
-        // hand its session over again.
-        clearAllSeerrData().catch((e) =>
-          writeErrorLog(
-            `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
-          ),
-        );
+        const wentLive = await switchSessionTo(
+          serverUrl,
+          credential.token,
+          change,
+          () => {
+            // Clear React Query cache to prevent data from previous account lingering
+            queryClient.clear();
+            storage.remove("REACT_QUERY_OFFLINE_CACHE");
+            // Nor what it signs in with: its plugin keys and Seerr address. Its
+            // other plugin settings stay until the refresh below replaces them in
+            // one write: cleared now, a tab they turn on would go and come back,
+            // which takes the app down on Apple TV.
+            forgetPluginSignIns();
+            // Nor its Seerr session, as a sign-out does. Not awaited: what it
+            // clears is gone before it returns, and waiting would let a sign-in of
+            // the previous account finish while it is still the one signed in, and
+            // hand its session over again.
+            clearAllSeerrData().catch((e) =>
+              writeErrorLog(
+                `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
+              ),
+            );
 
-        // Token is valid, update state
-        setApi(apiInstance);
-        setUser(response.data);
-        storage.set("serverUrl", serverUrl);
-        storage.set("token", credential.token);
-        storage.set("user", JSON.stringify(response.data));
+            // Token is valid, update state
+            setApi(apiInstance);
+            setUser(response.data);
+            storage.set("serverUrl", serverUrl);
+            storage.set("token", credential.token);
+            storage.set("user", JSON.stringify(response.data));
+          },
+        );
+        // Given way to a sign-out or a later pick: its saved token stays.
+        if (!wentLive) return;
 
         // Update account info (in case user changed their avatar)
         if (response.data.PrimaryImageTag !== credential.primaryImageTag) {
@@ -841,6 +942,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       password: string;
     }) => {
       if (!jellyfin) throw new Error("Jellyfin not initialized");
+      const change = ++accountChangesRef.current;
 
       // As for a saved token: an end still on its way is waited for before
       // the server moves off a legacy prefix, and after on both addresses.
@@ -876,35 +978,44 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         });
 
       if (auth.data.AccessToken && auth.data.User) {
-        // Clear React Query cache to prevent data from previous account lingering
-        queryClient.clear();
-        storage.remove("REACT_QUERY_OFFLINE_CACHE");
-        // Nor what it signs in with: its plugin keys and Seerr address. Its
-        // other plugin settings stay until the refresh below replaces them in
-        // one write: cleared now, a tab they turn on would go and come back,
-        // which takes the app down on Apple TV.
-        forgetPluginSignIns();
-        // Nor its Seerr session, as a sign-out does. Not awaited: what it
-        // clears is gone before it returns, and waiting would let a sign-in of
-        // the previous account finish while it is still the one signed in, and
-        // hand its session over again.
-        clearAllSeerrData().catch((e) =>
-          writeErrorLog(
-            `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
-          ),
-        );
+        const token = auth.data.AccessToken;
+        const user = auth.data.User;
+        const wentLive = await switchSessionTo(serverUrl, token, change, () => {
+          // Clear React Query cache to prevent data from previous account lingering
+          queryClient.clear();
+          storage.remove("REACT_QUERY_OFFLINE_CACHE");
+          // Nor what it signs in with: its plugin keys and Seerr address. Its
+          // other plugin settings stay until the refresh below replaces them in
+          // one write: cleared now, a tab they turn on would go and come back,
+          // which takes the app down on Apple TV.
+          forgetPluginSignIns();
+          // Nor its Seerr session, as a sign-out does. Not awaited: what it
+          // clears is gone before it returns, and waiting would let a sign-in of
+          // the previous account finish while it is still the one signed in, and
+          // hand its session over again.
+          clearAllSeerrData().catch((e) =>
+            writeErrorLog(
+              `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
+            ),
+          );
 
-        setUser(auth.data.User);
-        storage.set("user", JSON.stringify(auth.data.User));
-        setApi(
-          createApiWithCustomHeaders(
+          setUser(user);
+          storage.set("user", JSON.stringify(user));
+          setApi(createApiWithCustomHeaders(jellyfin, serverUrl, token));
+          storage.set("serverUrl", serverUrl);
+          storage.set("token", token);
+        });
+        if (!wentLive) {
+          // The token the password just got would otherwise stay valid,
+          // with nothing left to sign out of it.
+          endSessionOnServerAfter(Promise.resolve(), {
             jellyfin,
             serverUrl,
-            auth.data.AccessToken,
-          ),
-        );
-        storage.set("serverUrl", serverUrl);
-        storage.set("token", auth.data.AccessToken);
+            token,
+            userId: user.Id,
+          });
+          return;
+        }
 
         // Update the saved credential with new token and image tag
         await updateAccountToken(
@@ -925,6 +1036,32 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     },
   });
 
+  /**
+   * Ends on the server the session of a saved account the user removes, once
+   * it is forgotten: until then the account still signs in with its token,
+   * which the end keeps. Not the session running now, which goes on unsaved.
+   */
+  const endRemovedSessionAfter = useCallback(
+    (
+      removed: Promise<unknown>,
+      serverUrl: string,
+      credential: ServerCredential | null,
+      headers?: Record<string, string>,
+    ) => {
+      if (!jellyfin || !credential?.token) return;
+      if (credential.token === store.get(apiAtom)?.accessToken) return;
+
+      endSessionOnServerAfter(removed, {
+        jellyfin,
+        serverUrl,
+        token: credential.token,
+        userId: credential.userId,
+        headers,
+      });
+    },
+    [jellyfin],
+  );
+
   const removeSavedCredentialMutation = useMutation({
     mutationFn: async ({
       serverUrl,
@@ -933,10 +1070,32 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       serverUrl: string;
       userId: string;
     }) => {
-      await deleteAccountCredential(serverUrl, userId);
+      const credential = await savedCredentialOrNone(serverUrl, userId);
+      const removed = deleteAccountCredential(serverUrl, userId);
+      endRemovedSessionAfter(removed, serverUrl, credential);
+      await removed;
     },
     onError: (error) => {
       console.error("Failed to remove saved credential:", error);
+    },
+  });
+
+  const removeSavedServerMutation = useMutation({
+    mutationFn: async (serverUrl: string) => {
+      // A keychain that will not hand the tokens over leaves their sessions
+      // running, but must not keep the server.
+      const credentials = await getServerAccounts(serverUrl).catch(() => []);
+      // Read now: they go with the server, and a gateway in front of it
+      // refuses the end without them.
+      const headers = getJellyfinHeaders(serverUrl);
+      const removed = removeServerFromList(serverUrl);
+      for (const credential of credentials) {
+        endRemovedSessionAfter(removed, serverUrl, credential, headers);
+      }
+      await removed;
+    },
+    onError: (error) => {
+      console.error("Failed to remove saved server:", error);
     },
   });
 
@@ -1142,6 +1301,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       loginWithPasswordMutation.mutateAsync({ serverUrl, username, password }),
     removeSavedCredential: (serverUrl, userId) =>
       removeSavedCredentialMutation.mutateAsync({ serverUrl, userId }),
+    removeSavedServer: (serverUrl) =>
+      removeSavedServerMutation.mutateAsync(serverUrl),
     switchServerUrl,
   };
 
