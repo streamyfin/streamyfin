@@ -7,10 +7,7 @@ import { DOWNLOAD_FAILURE_TOAST_DURATION_MS } from "@/constants/Downloads";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
-import {
-  expectedDownloadSize,
-  isTruncatedDownload,
-} from "@/utils/downloadSize";
+import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError } from "@/utils/log";
 import { downloadFailureReason } from "../downloadErrors";
 import { deletePendingDownloadFiles } from "../fileOperations";
@@ -22,6 +19,7 @@ import {
   finalizePendingDownload,
   getPendingDownload,
   getPendingDownloads,
+  isPendingDownloadCurrent,
   type PendingDownload,
   pendingDownloadFileUri,
   removePendingDownload,
@@ -109,7 +107,9 @@ async function reEnqueue(
  *   process as queued; native starts it when its turn comes. Custom proxy headers don't survive
  *   that persistence, so a download that needs them is re-queued with them
  * - never started (`queued`) and native lost it (Android process death) → re-enqueue as a backstop
- * - video file exists → the download finished while JS was dead; finalize it into the database
+ * - video file exists → the download finished while JS was dead; finalize it into the database,
+ *   unless its media is provably incomplete (the file itself says how far it got), in which
+ *   case it is dropped and reported as failed
  * - started but no task and no file → genuinely lost (e.g. force-quit cancels background
  *   transfers); drop the record
  */
@@ -186,12 +186,16 @@ export function useDownloadReconciliation({
           ? new File(Paths.document, record.videoFileName)
           : undefined;
         if (file?.exists && (file.size ?? 0) > 0) {
-          const expectedBytes = expectedDownloadSize(
+          const incomplete = await isDownloadIncomplete(
+            file,
+            file.size ?? 0,
             record.mediaSource,
-            record.maxBitrate?.value,
             record.item.RunTimeTicks,
           );
-          if (isTruncatedDownload(file.size ?? 0, expectedBytes)) {
+          // Reading the file awaited: a completion event may have settled the
+          // record, or a new download replaced it, meanwhile.
+          if (!isPendingDownloadCurrent(record)) continue;
+          if (incomplete) {
             // The transfer ended early while the app was dead (e.g. a
             // length-less stream cut after its header): the file on disk is
             // not the finished download it looks like. Drop it instead of
@@ -199,13 +203,11 @@ export function useDownloadReconciliation({
             // the live completion path does — the record is gone either way,
             // so without this the download vanishes silently on relaunch.
             console.log(
-              `[RECONCILE] Truncated download dropped: ${record.item.Name}`,
+              `[RECONCILE] Incomplete download dropped: ${record.item.Name}`,
             );
             logAndCaptureError(
-              "Downloaded file is far smaller than expected",
-              new Error(
-                `Truncated download: ${file.size ?? 0} of ~${expectedBytes?.bytes} bytes`,
-              ),
+              "Downloaded file is incomplete",
+              new Error(`Incomplete download: ${file.size ?? 0} bytes`),
               { itemType: record.item?.Type },
             );
             removePendingDownload(record.itemId);

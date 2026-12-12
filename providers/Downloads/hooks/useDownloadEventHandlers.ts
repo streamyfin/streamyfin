@@ -13,10 +13,7 @@ import type {
   DownloadStartedEvent,
 } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
-import {
-  expectedDownloadSize,
-  isTruncatedDownload,
-} from "@/utils/downloadSize";
+import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import {
   classifyDownloadError,
@@ -33,6 +30,7 @@ import {
 import {
   finalizePendingDownload,
   getPendingDownload,
+  isPendingDownloadCurrent,
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
@@ -235,20 +233,28 @@ export function useDownloadEventHandlers({
           // A length-less stream that ends early (the server stalls, the
           // stream is cut after its header) is indistinguishable from a
           // complete one to the native layer, which reports completion with
-          // only the container header on disk. Anything far below the
-          // expected size is that early end: fail the download and delete
-          // the file instead of finalizing an unplayable one.
-          const expectedBytes = expectedDownloadSize(
+          // only part of the media on disk. The file itself is asked: an
+          // exact size when one is known, else its container's timeline.
+          // Provably incomplete media fails the download and is deleted
+          // instead of being finalized as an unplayable one; anything that
+          // cannot be established is kept.
+          const incomplete = await isDownloadIncomplete(
+            videoFile,
+            videoFileSize,
             record.mediaSource,
-            record.maxBitrate?.value,
             record.item.RunTimeTicks,
           );
-          if (isTruncatedDownload(videoFileSize, expectedBytes)) {
+          // Reading the file awaited: another settlement (a second completion
+          // event, the relaunch reconciliation) may have taken the record, or
+          // a new download may have replaced it, meanwhile.
+          if (!isPendingDownloadCurrent(record)) {
+            deleteUnclaimedVideo(event.filePath);
+            return;
+          }
+          if (incomplete) {
             logAndCaptureError(
-              "Downloaded file is far smaller than expected",
-              new Error(
-                `Truncated download: ${videoFileSize} of ~${expectedBytes?.bytes} bytes`,
-              ),
+              "Downloaded file is incomplete",
+              new Error(`Incomplete download: ${videoFileSize} bytes`),
               { itemType: record.item?.Type },
             );
             removePendingDownload(itemId);

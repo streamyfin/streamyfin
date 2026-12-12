@@ -2,7 +2,6 @@ import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models"
 import {
   DOWNLOAD_BITS_PER_BYTE,
   DOWNLOAD_MIN_COMPLETION_FRACTION,
-  DOWNLOAD_MIN_ESTIMATE_COMPLETION_FRACTION,
   DOWNLOAD_SIZE_OVERHEAD,
   DOWNLOAD_TICKS_PER_SECOND,
 } from "@/constants/Downloads";
@@ -66,70 +65,37 @@ export function estimateDownloadActivitySize(
 }
 
 /**
- * What a finished download of this source should weigh, for telling a
- * complete file from one whose transfer ended early, and how firmly it is
- * known. Each download mode has exactly one sound expectation:
+ * The exact size a finished download of this source must have, when one is
+ * known: a direct download is the source file itself, so its Size is the
+ * finished file's size.
  *
- * - A direct download is the source file itself, so its Size is exact: the
- *   finished file weighs exactly that, never a bitrate estimate.
- * - A transcoded download is judged by the encode's estimate (bitrate and
- *   runtime) only. The estimate is a cap the encode never exceeds, not the
- *   size it lands at (a CRF encode of simple content can complete far below
- *   it). The source's Size describes the file being encoded, not the
- *   output: a complete transcode can legitimately weigh a small fraction
- *   of it, so the Size is not a bound on a transcode.
- *
- * `exact` says which completion fraction `isTruncatedDownload` may judge
- * the file at. A mode with no sound figure has no expectation, and the
- * download stands.
+ * A transcoded download has no exact expectation, so this is undefined for
+ * it. Its bitrate estimate is a cap the encode never exceeds, not the size it
+ * lands at (a CRF encode of simple content can complete far below it), and
+ * the source's Size describes the file being encoded, not the output. Such a
+ * download is judged by the media it contains instead
+ * (utils/downloadedMedia.ts).
  */
-export interface DownloadSizeExpectation {
-  bytes: number;
-  exact: boolean;
-}
-
 export function expectedDownloadSize(
-  mediaSource: Pick<MediaSourceInfo, "Size" | "Bitrate" | "TranscodingUrl">,
-  maxBitrate: number | undefined,
-  runTimeTicks?: number | null,
-): DownloadSizeExpectation | undefined {
-  // A transcoded download is judged by the encode's estimate only: the
-  // source's Size describes the file being encoded, not the output.
-  if (mediaSource.TranscodingUrl) {
-    const estimate = estimateTranscodeSize(
-      maxBitrate,
-      mediaSource.Bitrate,
-      runTimeTicks,
-    );
-    return estimate === undefined
-      ? undefined
-      : { bytes: estimate, exact: false };
-  }
-  // A direct download is the source file itself: its Size is exact.
-  if (mediaSource.Size && mediaSource.Size > 0) {
-    return { bytes: mediaSource.Size, exact: true };
-  }
-  return undefined;
+  mediaSource: Pick<MediaSourceInfo, "Size" | "TranscodingUrl">,
+): number | undefined {
+  if (mediaSource.TranscodingUrl) return undefined;
+  return mediaSource.Size && mediaSource.Size > 0
+    ? mediaSource.Size
+    : undefined;
 }
 
 /**
- * Whether a transfer that native reports complete ended far short of the
- * expected size. Length-less responses (transcoded/progressive streams)
- * carry no Content-Length to check against, so an early end — server
- * stalled, stream cut after its header — otherwise finalizes as a
- * successful download of an unplayable file. Without an expected size
- * there is nothing to judge by, and the download stands. Exact
- * expectations are judged at half their size; estimates, being caps a
- * complete CRF transcode can legitimately undershoot by more than half,
- * only at a tenth — still far above a header-only file.
+ * Whether a transfer that native reports complete ended far short of an exact
+ * expected size (a direct download cut after its header). Without an exact
+ * size there is nothing to judge by here, and the download stands; a
+ * transcoded one is judged by its media timeline instead
+ * (utils/downloadedMedia.ts).
  */
 export function isTruncatedDownload(
   actualBytes: number,
-  expected: DownloadSizeExpectation | undefined,
+  expectedBytes: number | undefined,
 ): boolean {
-  if (!expected || expected.bytes <= 0) return false;
-  const fraction = expected.exact
-    ? DOWNLOAD_MIN_COMPLETION_FRACTION
-    : DOWNLOAD_MIN_ESTIMATE_COMPLETION_FRACTION;
-  return actualBytes < expected.bytes * fraction;
+  if (!expectedBytes || expectedBytes <= 0) return false;
+  return actualBytes < expectedBytes * DOWNLOAD_MIN_COMPLETION_FRACTION;
 }

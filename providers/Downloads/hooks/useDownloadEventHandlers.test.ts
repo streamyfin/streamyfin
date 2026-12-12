@@ -8,6 +8,7 @@ import type {
 } from "@/modules";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { transcodedMp4 } from "@/test-utils/mp4";
 
 // The pending records and the downloads database are real, over the MMKV double: together they
 // are what says whether a completed file belongs to anything.
@@ -192,6 +193,7 @@ describe("a completed download whose record waits on another task", () => {
   // completed by whichever transfer reports for the item.
   it("finalizes a record that has no task id yet", async () => {
     fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 1024);
     savePendingDownload({ ...record, status: "queued", taskId: undefined });
     // The handler takes the card down on a timer, which would outlive the test.
     jest.useFakeTimers();
@@ -338,9 +340,9 @@ describe("a download that fails", () => {
   });
 });
 
-describe("a completed download far smaller than expected", () => {
-  // A transcode of an hour-long item at 2 Mb/s: its estimate is 990 MB, and
-  // an estimate is a cap the encode is judged against at a tenth.
+describe("a completed download that is not all there", () => {
+  // A transcode of an hour-long item at 2 Mb/s: its size estimate is 990 MB,
+  // but an estimate is a cap, never a completeness check.
   const transcoded = (): PendingDownload => ({
     ...record,
     item: { ...item, RunTimeTicks: HOUR },
@@ -354,9 +356,9 @@ describe("a completed download far smaller than expected", () => {
 
   // A length-less stream cut after its header (the server stalled, or the
   // stream was superseded) still reports completion to native, with only
-  // the container header on disk. Finalizing it records an unplayable file
-  // as downloaded; it must fail, be deleted and be reported instead.
-  it("fails the download and deletes the truncated file instead of finalizing it", async () => {
+  // part of the media on disk. Finalizing it records an unplayable file as
+  // downloaded; it must fail, be deleted and be reported instead.
+  it("fails a direct download cut far below its exact size", async () => {
     savePendingDownload({
       ...record,
       mediaSource: { Size: 100_000_000 },
@@ -377,12 +379,12 @@ describe("a completed download far smaller than expected", () => {
     expect(mockToastDismiss).toHaveBeenCalledWith(getDownloadToastId("item-1"));
   });
 
-  // A transcode has no Content-Length either, and its estimate is only a
-  // cap: the same early end has to be caught there too.
-  it("fails a transcode that ended far below its estimate", async () => {
+  // A transcode has no Content-Length and its estimate is a cap: the file's
+  // own fragment timeline is what says how far the encode got.
+  it("fails a transcode whose media timeline ends far short of the runtime", async () => {
     savePendingDownload(transcoded());
     fakeFiles.add(VIDEO);
-    fakeFiles.setSize(VIDEO, 2048);
+    fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3 }));
     jest.useFakeTimers();
 
     await complete(completed);
@@ -399,31 +401,66 @@ describe("a completed download far smaller than expected", () => {
     );
   });
 
-  // The estimate is a cap, not the size a CRF encode lands at: a complete
-  // transcode at a quarter of it must be finalized, not deleted.
-  it("finalizes a complete transcode at a quarter of its estimate", async () => {
+  // A CRF encode of simple content lands far below its cap - here a fraction
+  // of a percent of it. Only the timeline can tell that from an early end,
+  // and it says the media is complete, so the file must be finalized.
+  it("finalizes a complete transcode far below its estimate", async () => {
     savePendingDownload(transcoded());
     fakeFiles.add(VIDEO);
-    fakeFiles.setSize(VIDEO, 247_500_000);
+    fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3600 }));
     jest.useFakeTimers();
 
     await complete(completed);
     jest.runOnlyPendingTimers();
     jest.useRealTimers();
 
-    expect(getDownloadedItemById("item-1")).toMatchObject({
-      videoFileSize: 247_500_000,
-    });
+    expect(getDownloadedItemById("item-1")).toBeDefined();
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(fakeFiles.remaining()).toEqual([VIDEO]);
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  // The item carries no RunTimeTicks, so there is no transcode estimate to
-  // judge by: the source's 100 MB Size says nothing about a download encoded
-  // at a lower bitrate. A complete 20 MB transcode is far below that Size and
-  // must be finalized, not deleted as truncated.
-  it("finalizes a complete transcode without runtime, even far below the source size", async () => {
+  // Reading the file's media awaits, so two settlements of the same record
+  // (a duplicate event, or the relaunch reconciliation) can overlap. The
+  // second must find the record gone instead of reporting the download again.
+  it("settles a download once when two completion events overlap", async () => {
+    savePendingDownload(transcoded());
+    fakeFiles.add(VIDEO);
+    fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3600 }));
+    jest.useFakeTimers();
+
+    const listener = await listenerFor("complete");
+    await Promise.all([listener(completed), listener(completed)]);
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(mockSendDownloadNotification).toHaveBeenCalledTimes(1);
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(getDownloadedItemById("item-1")).toBeDefined();
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  // A file whose media cannot be read (another container, a damaged header)
+  // is kept: doubt is not evidence of an early end.
+  it("keeps a transcode whose media cannot be read", async () => {
+    savePendingDownload(transcoded());
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 20_000_000);
+    jest.useFakeTimers();
+
+    await complete(completed);
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getDownloadedItemById("item-1")).toBeDefined();
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  // The item carries no RunTimeTicks, so there is no runtime for the media
+  // timeline to be compared with: the download stands rather than being
+  // guessed away.
+  it("keeps a transcode without runtime", async () => {
     savePendingDownload({
       ...record,
       item: { ...item, RunTimeTicks: undefined },
