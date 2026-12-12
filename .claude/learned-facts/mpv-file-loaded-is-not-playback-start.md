@@ -36,9 +36,11 @@ the link was read from the ticks of the open, where neither the position nor
 the cache moved: a reading of 0, which steps to the lowest cap.
 
 The iOS renderer now reads as loading from `load()` until that load's first
-PLAYBACK_RESTART (`MpvPlaybackStart`), ignores `time-pos` and
-`paused-for-cache` before it, and reports mpv's position at that restart: the
-model of AVPlayer, which waits to play and then plays. It also starts each load
+PLAYBACK_RESTART, ignores `time-pos` and `paused-for-cache` before it, and
+reports mpv's position at that restart: the model of AVPlayer, which waits to
+play and then plays. `MpvPlaybackStart` holds that rule and the loading flag;
+the renderer passes it each event and applies the answer, and
+`tests/native/MpvPlaybackStartTests.swift` replays an open through it. It also starts each load
 with an empty cache: the replaced file's `demuxer-cache-duration` drew a
 buffered stretch on the scrubber over the new stream's open. Nothing in mpv's
 restart waits for the player to be unpaused, so a paused load (a SyncPlay late
