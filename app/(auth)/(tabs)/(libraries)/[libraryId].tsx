@@ -17,7 +17,7 @@ import {
   useNavigation,
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom } from "jotai";
 import React, {
   useCallback,
   useEffect,
@@ -132,6 +132,10 @@ import {
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
 import { withSelectedRatings } from "@/utils/library/officialRatings";
+import {
+  defaultSortFor,
+  shouldSelectPlaylistDefault,
+} from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
 import { store } from "@/utils/store";
 
@@ -196,7 +200,7 @@ const LibraryPage = () => {
   const [sortBy, _setSortBy] = useAtom(sortByAtom);
   const [filterBy, _setFilterBy] = useAtom(filterByAtom);
   const [sortOrder, _setSortOrder] = useAtom(sortOrderAtom);
-  const setFilterOwner = useSetAtom(filterOwnerAtom);
+  const [filterOwner, setFilterOwner] = useAtom(filterOwnerAtom);
   // What the item query runs on. The atoms above are shared with every other
   // library screen and only hold this library's selection once the focus
   // effect below has written it, so the query waits for that instead of
@@ -521,22 +525,32 @@ const LibraryPage = () => {
   // A playlist opens in its own order unless the user chose a sort for it. The
   // focus effect may have run before the library loaded and applied the name
   // sort, so the choice is made again here, and only for a playlist with no
-  // saved sort: a sort the user picked is saved and stays.
+  // saved sort: a sort the user picked is saved and stays. The sort atoms are
+  // shared, so it is only touched while this screen owns them.
   const isPlaylistPage = library?.Type === "Playlist";
+  const defaultSortBy = defaultSortFor(isPlaylistPage);
   useEffect(() => {
-    defaultSortRef.current = isPlaylistPage
-      ? SortByOption.Default
-      : SortByOption.SortName;
-    if (!isPlaylistPage || searchParams.sortBy) return;
-    if (getSortByPreference(libraryId, sortByPreference)) return;
-    _setSortBy((current) =>
-      current[0] === SortByOption.SortName ? [SortByOption.Default] : current,
-    );
+    defaultSortRef.current = defaultSortBy;
+    if (
+      !shouldSelectPlaylistDefault({
+        isPlaylist: isPlaylistPage,
+        urlSortBy: searchParams.sortBy,
+        savedSort: getSortByPreference(libraryId, sortByPreference),
+        owner: filterOwner,
+        libraryId,
+        current: sortBy[0],
+      })
+    )
+      return;
+    _setSortBy([SortByOption.Default]);
   }, [
+    defaultSortBy,
     isPlaylistPage,
     libraryId,
     sortByPreference,
     searchParams.sortBy,
+    filterOwner,
+    sortBy,
     _setSortBy,
   ]);
 
@@ -961,7 +975,12 @@ const LibraryPage = () => {
         data={[
           {
             key: "reset",
-            component: <ResetFiltersButton libraryId={libraryId} />,
+            component: (
+              <ResetFiltersButton
+                libraryId={libraryId}
+                defaultSortBy={defaultSortBy}
+              />
+            ),
           },
           {
             key: "genre",
@@ -1153,7 +1172,10 @@ const LibraryPage = () => {
   // Filter bar reset and its visibility, shared with the mobile
   // ResetFiltersButton so sort and order can't be forgotten on one path (they
   // used to be reset on neither).
-  const { hasActiveFilters, resetAllFilters } = useFilterReset(libraryId);
+  const { hasActiveFilters, resetAllFilters } = useFilterReset(
+    libraryId,
+    defaultSortBy,
+  );
 
   // TV Filter options - with "All" option for clearable filters
   const tvGenreFilterOptions = useMemo(
