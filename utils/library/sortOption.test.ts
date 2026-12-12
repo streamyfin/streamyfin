@@ -1,5 +1,9 @@
 import { SortByOption, sortOptionsFor } from "@/utils/atoms/filters";
-import { resolveSortKey } from "./sortOption";
+import {
+  defaultSortFor,
+  resolveSortKey,
+  shouldSelectPlaylistDefault,
+} from "./sortOption";
 
 // settings.ts drags in the provider stack; only the sort constants are used.
 
@@ -34,5 +38,55 @@ describe("resolveSortKey", () => {
     expect(resolveSortKey(undefined, sortOptionsFor("movies"))).toBe(
       SortByOption.SortName,
     );
+  });
+});
+
+describe("defaultSortFor", () => {
+  test("a playlist opens in its own order, any other library by name", () => {
+    expect(defaultSortFor(true)).toBe(SortByOption.Default);
+    expect(defaultSortFor(false)).toBe(SortByOption.SortName);
+  });
+});
+
+describe("shouldSelectPlaylistDefault", () => {
+  const pristine = {
+    isPlaylist: true,
+    urlSortBy: undefined,
+    savedSort: null,
+    owner: "playlist-1",
+    libraryId: "playlist-1",
+    current: SortByOption.SortName,
+  };
+
+  test("selects Default on a pristine playlist the screen owns", () => {
+    expect(shouldSelectPlaylistDefault(pristine)).toBe(true);
+  });
+
+  // The playlist's metadata can arrive after the user moved on: the shared
+  // sort then belongs to the library on screen, and must not be touched.
+  test("leaves the shared sort alone once another library owns it", () => {
+    expect(
+      shouldSelectPlaylistDefault({ ...pristine, owner: "movies-library" }),
+    ).toBe(false);
+    expect(shouldSelectPlaylistDefault({ ...pristine, owner: null })).toBe(
+      false,
+    );
+  });
+
+  // The page rejects a sort in the link that is not one of ours and opens on
+  // Name, so such a link must not stop the playlist from moving to Default.
+  test("ignores a sort in the link that is not a sort", () => {
+    expect(
+      shouldSelectPlaylistDefault({ ...pristine, urlSortBy: "not-a-sort" }),
+    ).toBe(true);
+  });
+
+  test.each([
+    ["is not a playlist", { isPlaylist: false }],
+    ["has a sort in its link", { urlSortBy: SortByOption.DateCreated }],
+    ["has a saved sort", { savedSort: SortByOption.SortName }],
+    ["already sorts by something else", { current: SortByOption.Runtime }],
+  ])("does nothing when the page %s", (_name, change) => {
+    expect(shouldSelectPlaylistDefault({ ...pristine, ...change })).toBe(false);
   });
 });

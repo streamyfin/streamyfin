@@ -34,7 +34,12 @@ import {
  * otherwise the stored preference resurfaces when the screen's focus effect
  * re-applies it the next time the screen gains focus.
  */
-export const useFilterReset = (libraryId: string) => {
+export const useFilterReset = (
+  libraryId: string,
+  // What the library opens on: a playlist keeps its own order, see
+  // defaultSortFor. Anything else counts as a changed sort.
+  defaultSortBy: SortByOption = SortByOption.SortName,
+) => {
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedOfficialRatings, setSelectedOfficialRatings] = useAtom(
     officialRatingFilterAtom,
@@ -62,7 +67,7 @@ export const useFilterReset = (libraryId: string) => {
     subtitleLanguagePreferenceAtom,
   );
 
-  // SortName / Ascending is the baseline a library opens with (the mount-effect
+  // The default sort / Ascending is the baseline a library opens with (the mount-effect
   // fallback), so any other value counts as an active, resettable sort.
   const hasActiveFilters =
     selectedGenres.length > 0 ||
@@ -72,7 +77,7 @@ export const useFilterReset = (libraryId: string) => {
     selectedAudioLanguages.length > 0 ||
     selectedSubtitleLanguages.length > 0 ||
     filterBy.length > 0 ||
-    sortBy[0] !== SortByOption.SortName ||
+    sortBy[0] !== defaultSortBy ||
     sortOrder[0] !== SortOrderOption.Ascending;
 
   const resetAllFilters = useCallback(() => {
@@ -83,7 +88,7 @@ export const useFilterReset = (libraryId: string) => {
     setSelectedAudioLanguages([]);
     setSelectedSubtitleLanguages([]);
     setFilterBy([]);
-    setSortBy([SortByOption.SortName]);
+    setSortBy([defaultSortBy]);
     setSortOrder([SortOrderOption.Ascending]);
 
     const forget = <T extends Record<string, unknown>>(prev: T): T => {
@@ -103,6 +108,7 @@ export const useFilterReset = (libraryId: string) => {
     setSubtitleLanguagePreference(forget);
   }, [
     libraryId,
+    defaultSortBy,
     setSelectedGenres,
     setSelectedOfficialRatings,
     setSelectedYears,
