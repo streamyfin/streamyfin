@@ -93,6 +93,33 @@ describe("iOS audio session", () => {
     );
   });
 
+  // The movie mode's signal processing all but cancels the volume on wired
+  // headphones: on an iPhone 13 mini (iOS 27.2.1) with EarPods the system
+  // volume went from 5 to 100 % and the sound stayed about as loud.
+  test("only tvOS plays in the movie mode", () => {
+    expect(sessionSource).toMatch(
+      /#if os\(tvOS\)\s*private static let mode: AVAudioSession\.Mode = \.moviePlayback\s*#else\s*private static let mode: AVAudioSession\.Mode = \.default\s*#endif/,
+    );
+    expect(sessionSource.match(/\.moviePlayback/g)).toHaveLength(1);
+    expect(sessionSource).toMatch(
+      /setCategory\(\.playback, mode: Self\.mode, policy: \.longFormAudio/,
+    );
+  });
+
+  // mpv sets the movie mode and mixing back each time it opens its audio
+  // output. A file that swaps in at another sample rate reopens it without
+  // "current-ao" changing, so only the event mpv sends for it will do.
+  test("the session is applied again whenever mpv reopens its audio output", () => {
+    const reconfig = section(
+      rendererSource,
+      "case MPV_EVENT_AUDIO_RECONFIG:",
+      "case MPV_EVENT_",
+    );
+
+    expect(reconfig).toContain("notifyAudioOutputOpened()");
+    expect(rendererSource).not.toContain('("current-ao"');
+  });
+
   test("the session is settled before mpv is told to load", () => {
     const load = section(
       rendererSource,
