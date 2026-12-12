@@ -113,6 +113,7 @@
     "@sentry/cli",
   ],
   "patchedDependencies": {
+    "expo-modules-core@58.0.30": "patches/expo-modules-core@58.0.30.patch",
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch",
     "react-native-track-player@github:lovegaoshi/react-native-track-player#d371784": "patches/react-native-track-player@4.1.1.patch",

@@ -260,7 +260,10 @@ final class MPVLayerRenderer {
             guard let self else { return }
             
             if layer.status == .failed {
-                print("🔧 Display layer failed - auto-resetting decoder")
+                Logger.shared.log(
+                    "Display layer failed: resetting the decoder (error: \(layer.error?.localizedDescription ?? "none"))",
+                    type: "Warn"
+                )
                 self.queue.async {
                     self.performDecoderReset()
                 }
@@ -291,7 +294,10 @@ final class MPVLayerRenderer {
         }
         decoderResetCount = attempt
 
-        print("🔧 Resetting decoder (\(attempt)/\(Self.maxDecoderResets)): status=\(displayLayer.status.rawValue), requiresFlush=\(displayLayer.requiresFlushToResumeDecoding)")
+        Logger.shared.log(
+            "Resetting decoder (\(attempt)/\(Self.maxDecoderResets)): status=\(displayLayer.status.rawValue), requiresFlush=\(displayLayer.requiresFlushToResumeDecoding)",
+            type: "Warn"
+        )
         commandSync(handle, ["set", "hwdec", "no"])
 
         // On the final attempt, stay on software decoding rather than handing
@@ -299,6 +305,16 @@ final class MPVLayerRenderer {
         if attempt < Self.maxDecoderResets {
             commandSync(handle, ["set", "hwdec", configuredHwdec])
         }
+    }
+
+    /// Gives the layer its full budget of decoder resets again. Called when the
+    /// app comes back to the foreground: iOS fails the layer when decoding is not
+    /// allowed (Apple, AVSampleBufferVideoRenderer.requiresFlushToResumeDecoding),
+    /// so failures from a locked or backgrounded device say nothing about the
+    /// stream, and each lock would otherwise spend the budget meant for a codec
+    /// the hardware cannot decode, leaving the file on software decoding.
+    func resetDecoderRecoveryBudget() {
+        decoderResetCount = 0
     }
 
     #if os(iOS)

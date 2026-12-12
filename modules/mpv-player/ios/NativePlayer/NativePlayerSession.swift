@@ -316,6 +316,11 @@ final class NativePlayerSession {
 			completion?()
 		}
 
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// Not left to the view's disappearance: a sheet over the player is
+		// dismissed with it, and the last frame fades out on the device.
+		viewController?.releaseExternalDisplay()
+		#endif
 		if let vc = viewController, let presenter = vc.presentingViewController {
 			presenter.dismiss(animated: true) {
 				// The landscape lock died with the VC, but iOS never re-reads
@@ -343,6 +348,7 @@ final class NativePlayerSession {
 		viewModel.willTeardown()
 		#if os(iOS) && !targetEnvironment(macCatalyst)
 		OutputPickerPresenter.shared.releasePlayerSheet()
+		viewController?.releaseExternalDisplay()
 		#endif
 		let presenter = viewController?.presentingViewController
 		presenter?.dismiss(animated: false)
