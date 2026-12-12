@@ -33,6 +33,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/MediaTypes.ts` | Media type unions |
 | `constants/Images.ts` | Server image requests: the detail page logo height, and the pixel caps and steps on what is asked for |
 | `constants/TVSizes.ts` | TV poster sizes, gaps, padding, animation timings, how close to the end a growing grid asks for more, where Android TV's top tab bar ends |
+| `constants/TVLaunch.ts` | Android TV launch background color, logo dp size and asset path shared by `plugins/withAndroidTVLaunchBackground.ts` and `components/tv/TVLaunchCover.tsx` |
 | `constants/TVTypography.ts` | TV type scale and the `useScaledTVTypography` hook |
 | `constants/TVSheet.ts` | How TV sheets come in: backdrop fade, slide, and the delays before their cards mount and take focus |
 | `constants/TVPosterSizes.ts` | TV poster size keys |

@@ -1,8 +1,11 @@
 import * as Sentry from "@sentry/react-native";
 import type { ErrorBoundaryProps } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, Pressable, Text, View } from "react-native";
+import { tvLaunchReadyAtom } from "@/utils/atoms/launch";
+import { store } from "@/utils/store";
 
 /**
  * Fallback UI for render-phase crashes, exported as `ErrorBoundary` from
@@ -18,6 +21,14 @@ export function RouteErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
+
+  // A crash during startup unmounts JellyfinProvider before it can release the
+  // native splash screen, leaving expo-splash-screen's pre-draw gate blocking
+  // this retry screen forever.
+  useEffect(() => {
+    store.set(tvLaunchReadyAtom, true);
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
 
   return (
     <View

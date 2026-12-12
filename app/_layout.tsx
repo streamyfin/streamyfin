@@ -20,6 +20,8 @@ import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
+import { TVLaunchCover } from "@/components/tv/TVLaunchCover";
+import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { enableTVMenuKeyInterception } from "@/hooks/useTVBackHandler";
 import i18n from "@/i18n";
@@ -232,9 +234,17 @@ if (!Platform.isTV) {
 
 function RootLayout() {
   Appearance.setColorScheme("dark");
+  const isAndroidTV = Platform.isTV && Platform.OS === "android";
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView
+      style={{
+        flex: 1,
+        // Keep the root view opaque on Android TV so the native launch logo in
+        // DecorView's windowBackground can never peek through after dismissal.
+        ...(isAndroidTV && { backgroundColor: TV_LAUNCH_BACKGROUND_COLOR }),
+      }}
+    >
       <JotaiProvider store={jotaiStore}>
         <ActionSheetProvider>
           <I18nextProvider i18n={i18n}>
@@ -243,6 +253,7 @@ function RootLayout() {
             <Layout />
           </I18nextProvider>
         </ActionSheetProvider>
+        <TVLaunchCover />
       </JotaiProvider>
     </GestureHandlerRootView>
   );

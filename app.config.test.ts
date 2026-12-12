@@ -181,3 +181,41 @@ test("leaves the build number alone outside a repack", () => {
   } as ConfigContext);
   expect(resolved.ios?.buildNumber).toBe(appJson.expo.ios?.buildNumber);
 });
+
+// Android TV's Leanback launcher displays a 320x180 xhdpi banner for each app;
+// without androidTVBanner, config-tv emits no android:banner attribute at all.
+test("configures a 320x180 PNG banner for Android TV", () => {
+  const tvPlugin = resolvedPlugins(true).find(
+    (plugin): plugin is [string, { androidTVBanner?: string }] =>
+      Array.isArray(plugin) && plugin[0] === "@react-native-tvos/config-tv",
+  );
+  const bannerPath = tvPlugin?.[1]?.androidTVBanner;
+  expect(bannerPath).toEqual(expect.any(String));
+
+  const png = readFileSync(join(__dirname, bannerPath as string));
+  // PNG signature followed by IHDR chunk (width at offset 16, height at 20).
+  expect(png.subarray(0, 8)).toEqual(
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+  expect(png.readUInt32BE(16)).toBe(320);
+  expect(png.readUInt32BE(20)).toBe(180);
+});
+
+// Android 14+ TV creates no OS starting window, so expo-splash-screen's
+// pre-draw gate freezes the launcher for seconds while Hermes boots. TV builds
+// replace that gate with a native windowBackground plugin; phones keep the
+// standard Android splash screen.
+test("registers the Android TV launch background plugin on TV builds only", () => {
+  expect(resolvedPlugins(true).flat()).toContain(
+    "./plugins/withAndroidTVLaunchBackground.ts",
+  );
+  expect(resolvedPlugins(false).flat()).not.toContain(
+    "./plugins/withAndroidTVLaunchBackground.ts",
+  );
+
+  const png = readFileSync(join(__dirname, "assets/images/tv-launch-logo.png"));
+  expect(png.subarray(0, 8)).toEqual(
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+  expect(png.readUInt32BE(16)).toBe(png.readUInt32BE(20));
+});
