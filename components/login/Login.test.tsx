@@ -6,7 +6,11 @@ import { Alert } from "react-native";
 import { type ToastAction, toast } from "sonner-native";
 import { QUICK_CONNECT_BROWSER_REOPEN_DELAY_MS } from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
-import { pendingAccountSaveAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  apiAtom,
+  pendingAccountSaveAtom,
+  userAtom,
+} from "@/providers/JellyfinProvider";
 import {
   appStateRemovalCount,
   emitAppState,
@@ -74,16 +78,20 @@ const MockCodeModal = (props: CodeModalProps) => {
 };
 type ButtonProps = {
   children: React.ReactNode;
+  testID?: string;
   onPress?: () => void;
   disabled?: boolean;
   loading?: boolean;
 };
 jest.mock("@/components/Button", () => ({
   // Presses are dropped while disabled or loading, as the real Button does.
-  Button: ({ children, onPress, disabled, loading }: ButtonProps) => {
+  Button: ({ children, onPress, disabled, loading, testID }: ButtonProps) => {
     const { Pressable, Text } = jest.requireActual("react-native");
     return (
-      <Pressable onPress={() => !disabled && !loading && onPress?.()}>
+      <Pressable
+        testID={testID}
+        onPress={() => !disabled && !loading && onPress?.()}
+      >
         <Text>{children}</Text>
       </Pressable>
     );
@@ -100,7 +108,32 @@ jest.mock("@/components/JellyfinServerDiscovery", () => ({
   default: () => null,
 }));
 jest.mock("@/components/PreviousServersList", () => ({
-  PreviousServersList: () => null,
+  // One saved server to pick, or to add an account on, as from the list.
+  PreviousServersList: ({
+    onServerSelect,
+    onAddAccount,
+    onQuickLogin,
+  }: {
+    onServerSelect: (server: { address: string }) => void;
+    onAddAccount: (server: { address: string }) => void;
+    onQuickLogin: (serverUrl: string, userId: string) => void;
+  }) => {
+    const { Pressable, Text } = jest.requireActual("react-native");
+    const server = { address: "https://other.example.com" };
+    return (
+      <>
+        <Pressable onPress={() => onServerSelect(server)}>
+          <Text>saved server</Text>
+        </Pressable>
+        <Pressable onPress={() => onAddAccount(server)}>
+          <Text>add account</Text>
+        </Pressable>
+        <Pressable onPress={() => onQuickLogin(server.address, "bob")}>
+          <Text>saved account</Text>
+        </Pressable>
+      </>
+    );
+  },
 }));
 jest.mock("@/components/settings/CustomHeaderSheet", () => ({
   CustomHeaderSheet: () => null,
@@ -111,6 +144,12 @@ jest.mock("@/providers/GlobalModalProvider", () => ({
 jest.mock("@/utils/jellyfin/checkServer", () => ({
   checkJellyfinServer: jest.fn(),
   ServerTooOldError: class extends Error {},
+}));
+/** The params of the link the login screen was opened with, none by default. */
+let mockLinkParams: Record<string, string | string[]> = {};
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useLocalSearchParams: () => mockLinkParams,
 }));
 const mockOpenBrowser = jest.fn(
   async (_url: string): Promise<{ type: string }> => ({ type: "cancel" }),
@@ -488,3 +527,401 @@ describe("Login with a password", () => {
     expect(mockJellyfin.login).not.toHaveBeenCalled();
   });
 });
+
+// #2494: an admin sends streamyfin://login?server=… so a new user does not
+// type the address. The link connects as the Connect button does, through the
+// server check, which also adds the protocol a bare domain lacks.
+describe("Login link", () => {
+  const checkServer = jest.requireMock("@/utils/jellyfin/checkServer")
+    .checkJellyfinServer as jest.Mock;
+
+  beforeEach(() => {
+    mockLinkParams = {};
+    checkServer.mockReset();
+    mockJellyfin.setServer.mockReset();
+    mockJellyfin.login.mockReset();
+    mockJellyfin.removeServer.mockClear();
+    getDefaultStore().set(userAtom as never, null as never);
+    getDefaultStore().set(
+      apiAtom as never,
+      { basePath: "https://media.example.com" } as never,
+    );
+  });
+
+  test("connects to the server the link names", async () => {
+    mockLinkParams = { server: "jellyfin.example.com" };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).toHaveBeenCalledWith("jellyfin.example.com", undefined);
+    expect(mockJellyfin.setServer).toHaveBeenCalledWith({
+      address: "https://jellyfin.example.com",
+    });
+  });
+
+  test("takes apiUrl, the older name, the same way", async () => {
+    mockLinkParams = { apiUrl: "jellyfin.example.com/" };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).toHaveBeenCalledWith("jellyfin.example.com", undefined);
+    expect(mockJellyfin.setServer).toHaveBeenCalledWith({
+      address: "https://jellyfin.example.com",
+    });
+  });
+
+  test("prefers server when the link holds both", async () => {
+    mockLinkParams = { server: "new.example.com", apiUrl: "old.example.com" };
+    checkServer.mockResolvedValue({ url: "https://new.example.com", name: "" });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).toHaveBeenCalledTimes(1);
+    expect(checkServer).toHaveBeenCalledWith("new.example.com", undefined);
+  });
+
+  test("says it could not connect, and keeps the server it had", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockLinkParams = { server: "typo.example.com" };
+    checkServer.mockResolvedValue(undefined);
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(alert).toHaveBeenCalledWith(
+      "login.connection_failed",
+      "login.could_not_connect_to_server",
+    );
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  // A link opened while the app runs reaches a screen already on, whose field
+  // started empty. The address goes in it, to correct when nothing answered.
+  test("writes the server of a link that arrives later in the field", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    checkServer.mockResolvedValue(undefined);
+
+    const view = await render(<Login />);
+    mockLinkParams = { server: "typo.example.com" };
+    await act(async () => {
+      await view.rerender(<Login />);
+    });
+
+    expect(screen.getByTestId("login-server-url").props.value).toBe(
+      "typo.example.com",
+    );
+    alert.mockRestore();
+  });
+
+  // The link only onboards: a user who is signed in keeps the server they
+  // are on, the app takes them Home.
+  test("leaves a signed-in user's server alone", async () => {
+    getDefaultStore().set(userAtom as never, { Id: "alice" } as never);
+    mockLinkParams = { server: "jellyfin.example.com" };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).not.toHaveBeenCalled();
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("connects nowhere without a link", async () => {
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(checkServer).not.toHaveBeenCalled();
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("still signs in with the username and password the link holds", async () => {
+    mockLinkParams = {
+      apiUrl: "jellyfin.example.com",
+      username: "alice",
+      password: "secret",
+    };
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+    selectServerOnSet();
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(mockJellyfin.login).toHaveBeenCalledWith("alice", "secret");
+  });
+
+  // The credentials are for the server the link names. Another one may be
+  // selected while its check runs: they must not go there.
+  test("signs in only once the server the link names is connected", async () => {
+    mockLinkParams = {
+      server: "jellyfin.example.com",
+      username: "alice",
+      password: "secret",
+    };
+    const check = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(check.promise);
+    selectServerOnSet();
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    expect(mockJellyfin.login).not.toHaveBeenCalled();
+
+    await act(async () => {
+      check.resolve({ url: "https://jellyfin.example.com", name: "Home" });
+    });
+    expect(mockJellyfin.login).toHaveBeenCalledWith("alice", "secret");
+  });
+
+  test("sends the credentials nowhere when the server does not answer", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockLinkParams = {
+      server: "typo.example.com",
+      username: "alice",
+      password: "secret",
+    };
+    checkServer.mockResolvedValue(undefined);
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(mockJellyfin.login).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  // A server selected before the link stays selected when the link fails,
+  // and its sign-in form hides the field with the address to correct.
+  test("leaves the server selected before a link that fails", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockLinkParams = { server: "typo.example.com" };
+    checkServer.mockResolvedValue(undefined);
+
+    await act(async () => {
+      await render(<Login />);
+    });
+
+    expect(mockJellyfin.removeServer).toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  // The user may pick another server while the link's check runs: the
+  // later choice counts.
+  test("drops a link's check the user connected past", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValueOnce(linkCheck.promise).mockResolvedValueOnce({
+      url: "https://other.example.com",
+      name: "Other",
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await act(async () => {
+      await fireEvent.press(screen.getByText("saved server"));
+    });
+    await act(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+    });
+
+    expect(mockJellyfin.setServer).toHaveBeenCalledTimes(1);
+    expect(mockJellyfin.setServer).toHaveBeenCalledWith({
+      address: "https://other.example.com",
+    });
+  });
+
+  // Leaving a check behind leaves its spinner too, or Connect stays dead.
+  test("frees Connect when the user leaves a link's check behind", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer
+      .mockReturnValueOnce(linkCheck.promise)
+      .mockResolvedValue(undefined);
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await act(async () => {
+      await fireEvent.press(screen.getByText("add account"));
+    });
+    await act(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+    });
+    await act(async () => {
+      await fireEvent.press(screen.getByTestId("login-connect"));
+    });
+
+    expect(checkServer).toHaveBeenCalledTimes(2);
+    alert.mockRestore();
+  });
+
+  // The server an earlier link settled on is still selected as the next
+  // link arrives: its credentials wait for their own server's check.
+  test("keeps a later link's credentials from the server of the one before", async () => {
+    mockLinkParams = { server: "first.example.com" };
+    checkServer.mockResolvedValueOnce({
+      url: "https://first.example.com",
+      name: "First",
+    });
+    selectServerOnSet();
+    const serverAtLogin: (string | undefined)[] = [];
+    mockJellyfin.login.mockImplementation(async () => {
+      serverAtLogin.push(
+        (getDefaultStore().get(apiAtom as never) as { basePath?: string })
+          ?.basePath,
+      );
+    });
+
+    const view = await render(<Login />);
+    await act(async () => {});
+    const secondCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValueOnce(secondCheck.promise);
+    mockLinkParams = {
+      server: "second.example.com",
+      username: "alice",
+      password: "secret",
+    };
+    await act(async () => {
+      await view.rerender(<Login />);
+    });
+    await act(async () => {
+      secondCheck.resolve({
+        url: "https://second.example.com",
+        name: "Second",
+      });
+    });
+
+    expect(serverAtLogin).toEqual(["https://second.example.com"]);
+  });
+
+  // A sign-in another way while the link's check runs keeps its server.
+  test("drops a link's check once the user is signed in", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await act(async () => {
+      getDefaultStore().set(userAtom as never, { Id: "alice" } as never);
+    });
+    await act(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+    });
+
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("drops a link's check once a password sign-in starts", async () => {
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+    // The link's server answers while the password is being checked.
+    mockJellyfin.login.mockImplementation(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("login.username_placeholder"),
+      "alice",
+    );
+    await act(async () => {
+      await fireEvent.press(screen.getByText("login.login_button"));
+    });
+
+    expect(mockJellyfin.login).toHaveBeenCalled();
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("drops a link's check once a saved account signs in", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+    // The link's server answers while the saved account signs in.
+    mockJellyfin.loginWithSavedCredential.mockImplementation(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await render(<Login />);
+    });
+    await act(async () => {
+      await fireEvent.press(screen.getByText("saved account"));
+    });
+
+    expect(mockJellyfin.loginWithSavedCredential).toHaveBeenCalled();
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+
+  test("drops a link's check once the login screen is gone", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    mockLinkParams = { server: "slow.example.com" };
+    const linkCheck = deferred<{ url: string; name: string } | undefined>();
+    checkServer.mockReturnValue(linkCheck.promise);
+
+    const view = await render(<Login />);
+    await act(async () => {
+      await view.unmount();
+    });
+    await act(async () => {
+      linkCheck.resolve({ url: "https://slow.example.com", name: "Slow" });
+    });
+
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
+  });
+});
+
+/** setServer selects the server, as the provider's does. */
+const selectServerOnSet = () =>
+  mockJellyfin.setServer.mockImplementation(
+    async ({ address }: { address: string }) => {
+      getDefaultStore().set(apiAtom as never, { basePath: address } as never);
+    },
+  );
+
+/** A promise the test settles when it chooses. */
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+};
