@@ -76,21 +76,40 @@ const transcodedRecord: PendingDownload = {
   maxBitrate: { key: "2 Mb/s", value: 2_000_000 },
 };
 
+// The same transcode with its runtime, so an estimate exists (990 MB for the
+// hour at 2 Mb/s) and the file is judged at a tenth of it.
+const TRANSCODED_RUNTIME_VIDEO = `${DOCUMENTS}/show_s01e03.mp4`;
+const truncatedTranscodeRecord: PendingDownload = {
+  ...transcodedRecord,
+  itemId: "item-3",
+  videoFileName: "show_s01e03.mp4",
+  item: {
+    ...item,
+    Id: "item-3",
+    IndexNumber: 3,
+    RunTimeTicks: 36_000_000_000,
+  },
+};
+
 // Reconciliation runs once per JS runtime (see `hasReconciled` in the hook), so
-// this spec can only settle one relaunch. Both outcomes therefore ride on that
-// single run: the truncated direct download, which is the regression the toast
-// assertion pins, and the complete transcode without runtime below it.
-// Notification permission is undetermined in the double, so the failure has to
-// reach the user as the toast fallback, as it does live.
+// this spec can only settle one relaunch. Every outcome therefore rides on that
+// single run: the truncated direct download and the truncated transcode, which
+// the toast assertions pin, and the complete transcode without runtime below.
+// Notification permission is undetermined in the double, so the failures have
+// to reach the user as the toast fallback, as they do live.
 describe("downloads that finished while the app was dead", () => {
-  it("tells the user a truncated download failed instead of dropping it silently, and finalizes a complete transcode without runtime", async () => {
+  it("reports truncated downloads instead of dropping them silently, and finalizes a complete transcode without runtime", async () => {
     savePendingDownload(record);
     savePendingDownload(transcodedRecord);
+    savePendingDownload(truncatedTranscodeRecord);
     fakeFiles.add(VIDEO);
     fakeFiles.setSize(VIDEO, 2048);
     fakeFiles.add(TRANSCODED_VIDEO);
     // A complete transcode at the chosen bitrate, far below the source Size.
     fakeFiles.setSize(TRANSCODED_VIDEO, 20_000_000);
+    fakeFiles.add(TRANSCODED_RUNTIME_VIDEO);
+    // A twentieth of the estimate: an early end, not a low-complexity encode.
+    fakeFiles.setSize(TRANSCODED_RUNTIME_VIDEO, 50_000_000);
 
     renderHook(() => useDownloadReconciliation({ setProcesses: jest.fn() }));
 
@@ -105,6 +124,12 @@ describe("downloads that finished while the app was dead", () => {
       ),
     );
     await waitFor(() =>
+      expect(jest.mocked(toast.error)).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ id: getDownloadToastId("item-3") }),
+      ),
+    );
+    await waitFor(() =>
       expect(getDownloadedItemById("item-2")).toMatchObject({
         videoFileSize: 20_000_000,
       }),
@@ -112,6 +137,8 @@ describe("downloads that finished while the app was dead", () => {
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(getDownloadedItemById("item-1")).toBeUndefined();
     expect(getPendingDownload("item-2")).toBeUndefined();
+    expect(getPendingDownload("item-3")).toBeUndefined();
+    expect(getDownloadedItemById("item-3")).toBeUndefined();
     expect(jest.mocked(toast.error)).not.toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ id: getDownloadToastId("item-2") }),

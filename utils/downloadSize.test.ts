@@ -244,6 +244,13 @@ describe("isTruncatedDownload", () => {
     expect(isTruncatedDownload(2048, estimate)).toBe(true);
   });
 
+  // The boundary is strict: exactly a tenth of an estimate is a complete
+  // file's plausible floor, one byte less is the early end.
+  test("an estimate's boundary is a tenth", () => {
+    expect(isTruncatedDownload(100_000_000, estimate)).toBe(false);
+    expect(isTruncatedDownload(99_999_999, estimate)).toBe(true);
+  });
+
   test("without an expectation there is nothing to judge by", () => {
     expect(isTruncatedDownload(0, undefined)).toBe(false);
     expect(isTruncatedDownload(2048, { bytes: 0, exact: true })).toBe(false);

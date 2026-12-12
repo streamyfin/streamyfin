@@ -60,6 +60,8 @@ import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
 
 const VIDEO = `${DOCUMENTS}/show_s01e01.mp4`;
+// One hour, in ticks: the runtime of every item below that carries one.
+const HOUR = 36_000_000_000;
 
 const item: BaseItemDto = {
   Id: "item-1",
@@ -337,10 +339,23 @@ describe("a download that fails", () => {
 });
 
 describe("a completed download far smaller than expected", () => {
+  // A transcode of an hour-long item at 2 Mb/s: its estimate is 990 MB, and
+  // an estimate is a cap the encode is judged against at a tenth.
+  const transcoded = (): PendingDownload => ({
+    ...record,
+    item: { ...item, RunTimeTicks: HOUR },
+    mediaSource: {
+      Size: 10_000_000_000,
+      Bitrate: 15_000_000,
+      TranscodingUrl: "/videos/item-1/stream.mp4",
+    },
+    maxBitrate: { key: "2 Mb/s", value: 2_000_000 },
+  });
+
   // A length-less stream cut after its header (the server stalled, or the
   // stream was superseded) still reports completion to native, with only
   // the container header on disk. Finalizing it records an unplayable file
-  // as downloaded; it must fail and be deleted instead.
+  // as downloaded; it must fail, be deleted and be reported instead.
   it("fails the download and deletes the truncated file instead of finalizing it", async () => {
     savePendingDownload({
       ...record,
@@ -348,12 +363,60 @@ describe("a completed download far smaller than expected", () => {
     });
     fakeFiles.add(VIDEO);
     fakeFiles.setSize(VIDEO, 2048);
+    // The handler takes the card down on a timer, which would outlive the test.
+    jest.useFakeTimers();
 
     await complete(completed);
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
 
     expect(getDownloadedItemById("item-1")).toBeUndefined();
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(fakeFiles.remaining()).toEqual([]);
+    // The started toast is replaced by the failure the notification carries.
+    expect(mockToastDismiss).toHaveBeenCalledWith(getDownloadToastId("item-1"));
+  });
+
+  // A transcode has no Content-Length either, and its estimate is only a
+  // cap: the same early end has to be caught there too.
+  it("fails a transcode that ended far below its estimate", async () => {
+    savePendingDownload(transcoded());
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 2048);
+    jest.useFakeTimers();
+
+    await complete(completed);
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+    expect(mockGetNotificationContent).toHaveBeenCalledWith(
+      expect.objectContaining({ Id: "item-1" }),
+      expect.any(Function),
+      { kind: "connection" },
+    );
+  });
+
+  // The estimate is a cap, not the size a CRF encode lands at: a complete
+  // transcode at a quarter of it must be finalized, not deleted.
+  it("finalizes a complete transcode at a quarter of its estimate", async () => {
+    savePendingDownload(transcoded());
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 247_500_000);
+    jest.useFakeTimers();
+
+    await complete(completed);
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getDownloadedItemById("item-1")).toMatchObject({
+      videoFileSize: 247_500_000,
+    });
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+    expect(mockToastError).not.toHaveBeenCalled();
   });
 
   // The item carries no RunTimeTicks, so there is no transcode estimate to

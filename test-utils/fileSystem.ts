@@ -29,6 +29,7 @@ class FakeEntry {
   delete() {
     if (undeletable.has(this.location)) throw new Error("EPERM");
     existing.delete(this.location);
+    sizes.delete(this.location);
     deleted.push(this.location);
   }
 }
@@ -48,16 +49,21 @@ class FakeFile extends FakeEntry {
     );
     existing.delete(this.location);
     existing.add(to);
+    const size = sizes.get(this.location);
+    if (size !== undefined) {
+      sizes.delete(this.location);
+      sizes.set(to, size);
+    }
   }
 
   /** Sizes are modelled only where a spec sets one (see fakeFiles.setSize). */
   info() {
-    return { exists: this.exists, size: sizes.get(this.location) ?? 0 };
+    return { exists: this.exists, size: this.size };
   }
 
-  /** The same modelled size, unset like the real accessor leaves it. */
+  /** The modelled size; 0 when none is known, as the real accessor reports it. */
   get size() {
-    return sizes.get(this.location);
+    return sizes.get(this.location) ?? 0;
   }
 }
 
@@ -85,7 +91,10 @@ class FakeDirectory extends FakeEntry {
   delete() {
     super.delete();
     for (const path of existing) {
-      if (path.startsWith(`${this.location}/`)) existing.delete(path);
+      if (path.startsWith(`${this.location}/`)) {
+        existing.delete(path);
+        sizes.delete(path);
+      }
     }
   }
 }
