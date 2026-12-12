@@ -13,6 +13,8 @@ import {
   compareTracksForMenu,
   isBurnedInSubtitle,
   isImageBasedSubtitle,
+  isImageSubtitleFile,
+  isImageSubtitleInVideo,
 } from "@/utils/jellyfin/subtitleUtils";
 import {
   audioDisplayTitle,
@@ -65,14 +67,15 @@ const defaultLabel = (stream: MediaStream): string =>
  * switching *to* one and switching *away from* an active one need a re-process,
  * so the rule is a function of (current, target) — not of the target alone.
  *
- * Tests both predicates: `isImageBasedSubtitle` (PGS/VOBSUB) and
+ * Tests both predicates: `isImageSubtitleInVideo` (PGS/VOBSUB the server did
+ * not send as a file) and
  * `isBurnedInSubtitle` (DeliveryMethod Encode, which also catches a *text*
  * format no profile could deliver). The menus previously checked only the
  * first while the resolver checked only the second, so a text sub the server
  * chose to Encode was offered as a cheap switch and silently failed.
  */
 const needsReprocessing = (stream: MediaStream | undefined): boolean =>
-  !!stream && (isImageBasedSubtitle(stream) || isBurnedInSubtitle(stream));
+  !!stream && (isImageSubtitleInVideo(stream) || isBurnedInSubtitle(stream));
 
 export interface SubtitleMenuOptions {
   /** Currently selected index in the unified space. */
@@ -83,8 +86,9 @@ export interface SubtitleMenuOptions {
   /** Client-side downloads, listed after the server tracks. */
   localSubs?: LocalSubtitleFile[];
   /**
-   * Offline transcoded download: the file carries a subset of streams, and any
-   * image subtitle chosen at download time was burned into the video.
+   * Offline transcoded download: the file carries a subset of streams. An
+   * image subtitle chosen at download time was burned into the video, unless
+   * the download saved it as a file (PGS since this change).
    */
   offlineTranscoded?: { burnedInIndex?: number };
   /** Override the default label format (DisplayTitle → Language → "Track N"). */
@@ -122,7 +126,7 @@ export const buildSubtitleMenu = (
     const burned = subtitleStreams.find(
       (s) => s.Index === offlineTranscoded.burnedInIndex,
     );
-    if (burned && isImageBasedSubtitle(burned)) {
+    if (burned && isImageSubtitleInVideo(burned)) {
       return [
         {
           index: burned.Index,
@@ -149,9 +153,15 @@ export const buildSubtitleMenu = (
   ];
 
   for (const stream of [...subtitleStreams].sort(compareTracksForMenu)) {
-    // Image subs are not present in a transcoded download — only the one that
-    // was burned in was, and that is handled above.
-    if (offlineTranscoded && isImageBasedSubtitle(stream)) continue;
+    // A transcoded download holds an image sub only as a .sup file saved next
+    // to it. Any other one is not there: a file that failed to download, or
+    // one the server dropped. A burned-in one is handled above.
+    if (
+      offlineTranscoded &&
+      isImageBasedSubtitle(stream) &&
+      !isImageSubtitleFile(stream)
+    )
+      continue;
 
     rows.push({
       index: stream.Index,

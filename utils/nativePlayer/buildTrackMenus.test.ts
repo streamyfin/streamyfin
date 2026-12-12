@@ -71,6 +71,63 @@ describe("buildTrackMenus", () => {
     expect(subtitles.map((s) => s.label)).toEqual(["None", "swe"]);
   });
 
+  test("switches between the PGS files of a transcoded download with no reload", () => {
+    // The download keeps its TranscodingUrl, so the native player sees a
+    // transcode. PGS saved as .sup files are not in the pixels: picking one,
+    // or "None" while one is on, must not ask the server for a new stream.
+    // A PGS track an older download burned in still needs one.
+    const pgs = (Index: number, extra: Jellyfin12MediaStream = {}) => ({
+      Type: "Subtitle" as const,
+      Index,
+      Codec: "PGSSUB",
+      IsTextSubtitleStream: false,
+      ...extra,
+    });
+    const build = (streams: Jellyfin12MediaStream[]) =>
+      buildTrackMenus({
+        mediaSource: {
+          MediaStreams: streams,
+          TranscodingUrl: "/videos/x/master.mp4",
+        } as MediaSourceInfo,
+        audioIndex: 1,
+        subtitleIndex: 2,
+        offline: true,
+        downloadedItem: null,
+        offLabel: "None",
+        originalLabel: "Original",
+        qualityLabel: () => "",
+        bitrateValue: "max",
+      }).subtitles.map((s) => [s.jellyfinIndex, s.requiresReload]);
+
+    const file = (Index: number) =>
+      pgs(Index, {
+        DeliveryMethod: "External",
+        DeliveryUrl: `file:///docs/show_subtitle_${Index}.sup`,
+      });
+    expect(build([file(2), file(3)])).toEqual([
+      [-1, false],
+      [2, false],
+      [3, false],
+    ]);
+    expect(build([pgs(2, { DeliveryMethod: "Encode" }), file(3)])).toEqual([
+      [-1, true],
+      [2, true],
+      [3, true],
+    ]);
+    // The picked file failed to download and keeps its server URL. It is
+    // selected at start, so a reload flag here would make every switch away
+    // from it ask the server for a new stream, offline.
+    const failed = pgs(2, {
+      DeliveryMethod: "External",
+      DeliveryUrl: "/Videos/x/x/Subtitles/2/0/Stream.pgssub",
+    });
+    expect(build([failed, file(3)])).toEqual([
+      [-1, false],
+      [2, false],
+      [3, false],
+    ]);
+  });
+
   // The spec mocked the table to nothing, so the quality menu was never
   // checked against the real one.
   test("offers Auto, then Max and every cap, the quality playing marked", () => {

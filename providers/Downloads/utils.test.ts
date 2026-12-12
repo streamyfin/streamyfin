@@ -62,6 +62,15 @@ describe("names of downloads that already exist", () => {
     expect(trickplayDirName(episode)).toBe("the_show__s01e02_trickplay");
   });
 
+  test("names a PGS subtitle file .sup, the extension mpv and ffmpeg know", () => {
+    expect(subtitleFileName(episode, { ...subtitle, Codec: "PGSSUB" })).toBe(
+      "the_show__s01e02_subtitle_2.sup",
+    );
+    expect(subtitleFileName(episode, { ...subtitle, Codec: "pgs" })).toBe(
+      "the_show__s01e02_subtitle_2.sup",
+    );
+  });
+
   test("keeps the Live Activity poster name", () => {
     expect(liveActivityPosterFileName(episode)).toBe("item-1.jpg");
     expect(
