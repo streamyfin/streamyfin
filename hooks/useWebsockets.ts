@@ -82,7 +82,13 @@ export const useWebSocket = ({
   const router = useRouter();
   const { lastMessage } = useWebSocketContext();
   const { t } = useTranslation();
-  const { clearLastMessage } = useWebSocketContext();
+  const { clearLastMessage, retainInBackground } = useWebSocketContext();
+
+  // Picture in picture is the background, where the socket closes unless
+  // something holds it: a remote Stop, Pause or Play would never arrive.
+  useEffect(() => {
+    if (!offline) return retainInBackground();
+  }, [offline, retainInBackground]);
 
   useEffect(() => {
     if (!lastMessage) return;

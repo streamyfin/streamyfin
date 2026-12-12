@@ -64,6 +64,7 @@ const mockRouter = {
 const mockReportProgress = jest.fn(async (_info: unknown) => {});
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
+  stopPictureInPicture: jest.fn(async () => {}),
   seekTo: jest.fn(),
   play: jest.fn(),
   pause: jest.fn(async () => {}),
@@ -863,6 +864,66 @@ describe("direct player stop report", () => {
       for (const key of ["forwardSkipTime", "rewindSkipTime"])
         delete (mockSettings as Record<string, unknown>)[key];
     }
+  });
+
+  describe("on an Android phone, in picture in picture", () => {
+    beforeEach(() => stubReactNative({ OS: "android" }));
+    afterEach(() => stubReactNative());
+
+    const enterPictureInPicture = async (isActive = true) => {
+      await act(async () => {
+        mockPlayerProps?.onPictureInPictureChange?.({
+          nativeEvent: { isActive },
+        } as Parameters<
+          NonNullable<MpvPlayerViewProps["onPictureInPictureChange"]>
+        >[0]);
+      });
+    };
+
+    // Nothing else closes the window there: a remote Stop left it up with
+    // the last frame once the player was gone.
+    test("takes the app out of the window before a remote Stop frees MPV", async () => {
+      await openPlayer();
+      await enterPictureInPicture();
+
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
+      expect(
+        mockPlayer.stopPictureInPicture.mock.invocationCallOrder[0],
+      ).toBeLessThan(mockPlayer.destroy.mock.invocationCallOrder[0]);
+    });
+
+    // Leaving the route stops the player again, and the native side no longer
+    // reports the window closed once asked to close it.
+    test("closes the window once when the page's removal stops the player again", async () => {
+      await openPlayer();
+      await enterPictureInPicture();
+
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ["never entered", false],
+      ["left", true],
+    ])(
+      "leaves the window alone when picture in picture was %s",
+      async (_label, entered) => {
+        await openPlayer();
+        if (entered) {
+          await enterPictureInPicture();
+          await enterPictureInPicture(false);
+        }
+
+        await act(async () => mockSocketCommands.stopPlayback?.());
+
+        expect(mockPlayer.destroy).toHaveBeenCalled();
+        expect(mockPlayer.stopPictureInPicture).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("on TV, where the controls re-negotiate the stream through the page", () => {
