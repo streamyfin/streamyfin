@@ -50,6 +50,28 @@ function withCurrentDocumentPaths(
 }
 
 /**
+ * Labels the embedded subtitles of an original-file download stored before the app described the
+ * original file it chose: the server had labelled its embedded image subtitles burned in
+ * ("Encode") for a transcode that never ran, and the offline player never selected one. A
+ * subtitle the server keeps next to the source (IsExternal) is not in the file, and a record that
+ * never said whether it was transcoded is left as it is. Mutates and returns the item.
+ */
+function withSubtitlesOfTheOriginal(item: DownloadedItem): DownloadedItem {
+  if (item.userData?.isTranscoded !== false) return item;
+  const streams = item.mediaSource?.MediaStreams;
+  for (const stream of Array.isArray(streams) ? streams : []) {
+    if (
+      stream?.Type === "Subtitle" &&
+      stream.IsExternal !== true &&
+      stream.DeliveryMethod === "Encode"
+    ) {
+      stream.DeliveryMethod = "Embed";
+    }
+  }
+  return item;
+}
+
+/**
  * Fills in the sections an older or damaged stored database lacks, so every reader and writer
  * below can rely on them, and drops the entries that are not downloads at all. Mutates and
  * returns the database.
@@ -111,7 +133,10 @@ export function getDownloadsDatabase(): DownloadsDatabase {
   if (file) {
     const db = withAllSections(JSON.parse(file));
     const documents = Paths.document.uri;
-    forEachItem(db, (item) => withCurrentDocumentPaths(item, documents));
+    forEachItem(db, (item) => {
+      withCurrentDocumentPaths(item, documents);
+      withSubtitlesOfTheOriginal(item);
+    });
     cachedDb = db;
     return cachedDb;
   }

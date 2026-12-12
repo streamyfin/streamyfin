@@ -322,6 +322,92 @@ describe("getDownloadStreamUrl", () => {
     });
   });
 
+  // With no transcode on offer (an account that may not transcode, a quality below the source),
+  // the server labels the subtitles for the transcode it planned, and the app downloads the
+  // original file instead: every embedded subtitle is in that file, and only files kept next to
+  // the source are fetched as files.
+  test("describes the subtitles of the original file it downloads", async () => {
+    const api = makeApi();
+    api.mock
+      .onPost(
+        "https://jellyfin.example.com/Items/item-1/PlaybackInfo",
+        bodyContaining({ DeviceProfile: { Name: "1. MPV Download" } }),
+      )
+      .reply(200, {
+        PlaySessionId: "session-1",
+        MediaSources: [
+          {
+            Id: "media-1",
+            SupportsDirectPlay: false,
+            MediaStreams: [
+              { Type: "Video", Index: 0 },
+              {
+                Type: "Subtitle",
+                Index: 2,
+                Codec: "subrip",
+                IsExternal: false,
+                DeliveryMethod: "External",
+                DeliveryUrl:
+                  "/Videos/item-1/media-1/Subtitles/2/0/Stream.subrip",
+              },
+              {
+                Type: "Subtitle",
+                Index: 3,
+                Codec: "PGSSUB",
+                IsExternal: false,
+                DeliveryMethod: "Encode",
+              },
+              {
+                Type: "Subtitle",
+                Index: 4,
+                Codec: "dvdsub",
+                IsExternal: false,
+                DeliveryMethod: "Encode",
+              },
+              {
+                Type: "Subtitle",
+                Index: 5,
+                Codec: "subrip",
+                IsExternal: true,
+                DeliveryMethod: "External",
+                DeliveryUrl:
+                  "/Videos/item-1/media-1/Subtitles/5/0/Stream.subrip",
+              },
+              {
+                Type: "Subtitle",
+                Index: 6,
+                Codec: "PGSSUB",
+                IsExternal: true,
+                DeliveryMethod: "Encode",
+              },
+            ],
+          },
+        ],
+      });
+
+    const result = await getDownloadStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+      mediaSourceId: "media-1",
+      audioStreamIndex: 0,
+      subtitleStreamIndex: 3,
+    });
+
+    expect(new URL(result!.url!).pathname).toBe("/Items/media-1/Download");
+    expect(
+      result!.mediaSource?.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      ).map((s) => [s.Index, s.DeliveryMethod, s.DeliveryUrl ?? null]),
+    ).toEqual([
+      [2, "Embed", null],
+      [3, "Embed", null],
+      [4, "Embed", null],
+      [5, "External", "/Videos/item-1/media-1/Subtitles/5/0/Stream.subrip"],
+      [6, "Encode", null],
+    ]);
+  });
+
   describe("the server says the original needs transcoding (TranscodingUrl present)", () => {
     const downloadGetsAProgressiveMp4 = {
       PlaySessionId: "session-1",

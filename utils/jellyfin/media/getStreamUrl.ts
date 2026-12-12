@@ -4,6 +4,7 @@ import type {
   DeviceProfile,
   MediaSourceInfo,
   PlaybackInfoDto,
+  SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
@@ -112,6 +113,25 @@ const getPlaybackUrl = (
   return directPlayUrl;
 };
 
+/**
+ * The source as the original file holds it: every subtitle the source has inside it is in that
+ * file. With no transcode on offer (an account that may not transcode, a quality below the
+ * source) the server still labels the subtitles for the transcode it planned, files to fetch or
+ * burned in, so only the files kept next to the source keep their labels.
+ */
+const asOriginalFile = (mediaSource: MediaSourceInfo): MediaSourceInfo => ({
+  ...mediaSource,
+  MediaStreams: mediaSource.MediaStreams?.map((stream) =>
+    stream.Type === "Subtitle" && !stream.IsExternal
+      ? {
+          ...stream,
+          DeliveryMethod: "Embed" as SubtitleDeliveryMethod,
+          DeliveryUrl: undefined,
+        }
+      : stream,
+  ),
+});
+
 const getDownloadUrl = (
   api: Api,
   mediaSource: MediaSourceInfo,
@@ -121,7 +141,7 @@ const getDownloadUrl = (
     return {
       url: getLibraryApi(api).getDownloadUrl({ itemId: mediaSource.Id! }),
       sessionId: sessionId || null,
-      mediaSource,
+      mediaSource: asOriginalFile(mediaSource),
     };
   }
 
