@@ -679,6 +679,10 @@ export async function buildNativePlayerConfig(params: {
         settings.matchRefreshRate === true
           ? (videoStream?.RealFrameRate ?? undefined)
           : undefined,
+      // The setting's row shows on phones only: on TV its default would apply
+      // with no way to turn it off.
+      audioOnlyWhenHidden:
+        !Platform.isTV && settings.audioOnlyWhenScreenOff !== false,
       // The native chrome never sees the item: this is all it knows of a
       // channel, which it would otherwise open as a film.
       isLive: isLiveTvItem(item),

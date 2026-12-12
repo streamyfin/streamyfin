@@ -1321,6 +1321,19 @@ describe("direct player stop report", () => {
     });
   });
 
+  // The setting's row shows on phones only, so on TV its default (on) would
+  // suspend the video whenever the surface goes, with no way to turn it off.
+  test("never asks for audio only on TV, where the setting has no row", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    try {
+      await openPlayer();
+    } finally {
+      stubReactNative();
+    }
+
+    expect(mockPlayerProps?.source?.audioOnlyWhenHidden).toBe(false);
+  });
+
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
   // with it; sent to the server, it reads as a browser to a proxy in front.
   test("keeps the headers the tuner requires off a stream the server serves", async () => {

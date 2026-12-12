@@ -7,6 +7,7 @@ import i18next from "i18next";
 import type { NativePlayerStrings } from "@/modules/mpv-player";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
+import { stubReactNative } from "@/test-utils/reactNative";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
@@ -710,6 +711,53 @@ describe("the native player's Cast button", () => {
     mockCastAvailable = false;
 
     expect((await castButton())?.allowCast).toBe(false);
+  });
+});
+
+describe("the native player's audio only mode", () => {
+  const audioOnly = async (audioOnlyWhenScreenOff: boolean | undefined) => {
+    jest.mocked(getStreamUrl).mockResolvedValue({
+      url: `${SERVER}/Videos/1/stream.mkv`,
+      sessionId: "session-1",
+      mediaSource: { Id: "source-1", MediaStreams: [] },
+    } as Awaited<ReturnType<typeof getStreamUrl>>);
+
+    const built = await buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+        audioOnlyWhenScreenOff,
+      } as Settings,
+      req: { itemId: "item-1", offline: false },
+      getDownloadedItemById: () => undefined,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      qualityLabel: (bitrate: { key: string }) =>
+        bitrate.key === "Auto" ? "Auto" : bitrate.key,
+      item,
+    });
+    return built?.config.stream.audioOnlyWhenHidden;
+  };
+
+  // On by default: settings saved before the option existed have no value.
+  test("is asked for unless the setting is off", async () => {
+    expect(await audioOnly(undefined)).toBe(true);
+    expect(await audioOnly(true)).toBe(true);
+    expect(await audioOnly(false)).toBe(false);
+  });
+
+  // The setting's row shows on phones only, so on TV its default (on) would
+  // suspend the video whenever the surface goes, with no way to turn it off.
+  test("is never asked for on TV, where the setting has no row", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    try {
+      expect(await audioOnly(undefined)).toBe(false);
+      expect(await audioOnly(true)).toBe(false);
+    } finally {
+      stubReactNative();
+    }
   });
 });
 
