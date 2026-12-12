@@ -164,6 +164,44 @@ describe("expectedDownloadSize", () => {
     ).toEqual({ bytes: sizeAt(2_000_000), exact: false });
   });
 
+  // The source Size describes the file being encoded, not the output. Even
+  // when it is below the estimate it is no bound on the transcode, so it
+  // must not become the expectation.
+  test("a transcoded download expects the estimate even when the source size is smaller", () => {
+    expect(
+      expectedDownloadSize(
+        {
+          Size: 1_000_000,
+          Bitrate: 15_000_000,
+          TranscodingUrl: "/Videos/item/stream.mp4",
+        },
+        2_000_000,
+        HOUR,
+      ),
+    ).toEqual({ bytes: sizeAt(2_000_000), exact: false });
+  });
+
+  // A direct download is the source file itself. With no Size there is
+  // nothing exact to judge it by, and a bitrate estimate is only a cap, so
+  // it is not used as a fallback.
+  test("a direct download without a size has no expectation, even with a bitrate and runtime", () => {
+    expect(
+      expectedDownloadSize({ Bitrate: 4_000_000 }, 2_000_000, HOUR),
+    ).toBeUndefined();
+  });
+
+  // A direct download's Size wins over a lower estimate, and being exact it
+  // is judged at half: a file at 40% of the Size ended early.
+  test("a direct download expects its size over a lower estimate, and a file at 40% is truncated", () => {
+    const expected = expectedDownloadSize(
+      { Size: 1_000_000_000, Bitrate: 100_000 },
+      50_000,
+      HOUR,
+    );
+    expect(expected).toEqual({ bytes: 1_000_000_000, exact: true });
+    expect(isTruncatedDownload(400_000_000, expected)).toBe(true);
+  });
+
   // The estimate for a CRF encode (Jellyfin's libx264/libx265 pair a
   // -maxrate cap with -crf, and set no average bitrate) is a cap, not the
   // size a complete transcode lands at: simple content completes far below

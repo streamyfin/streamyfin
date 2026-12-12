@@ -68,21 +68,20 @@ export function estimateDownloadActivitySize(
 /**
  * What a finished download of this source should weigh, for telling a
  * complete file from one whose transfer ended early, and how firmly it is
- * known. `exact` is a direct download's real Size — the finished file
- * weighs exactly that. Anything else is a bitrate-and-runtime estimate:
- * a cap the encode never exceeds, not the size it will land at (a CRF
- * encode of simple content can complete far below it). The smaller of the
- * two figures is the expectation either way (a download transcoded below
- * the source bitrate legitimately weighs far less than the source Size, so
- * the Size alone would false-reject it), but the kind says which completion
- * fraction `isTruncatedDownload` may judge it at.
+ * known. Each download mode has exactly one sound expectation:
  *
- * The exception is a transcoded download with no estimate — no runtime (or
- * no bitrate) to build one from. Its output size is set by the encode
- * bitrate, so the source's Size is not a bound on it at all: a complete
- * transcode can legitimately weigh a small fraction of the source. With
- * nothing sound to judge by, there is no expectation and the download
- * stands; direct downloads keep the Size check, which is exact for them.
+ * - A direct download is the source file itself, so its Size is exact: the
+ *   finished file weighs exactly that, never a bitrate estimate.
+ * - A transcoded download is judged by the encode's estimate (bitrate and
+ *   runtime) only. The estimate is a cap the encode never exceeds, not the
+ *   size it lands at (a CRF encode of simple content can complete far below
+ *   it). The source's Size describes the file being encoded, not the
+ *   output: a complete transcode can legitimately weigh a small fraction
+ *   of it, so the Size is not a bound on a transcode.
+ *
+ * `exact` says which completion fraction `isTruncatedDownload` may judge
+ * the file at. A mode with no sound figure has no expectation, and the
+ * download stands.
  */
 export interface DownloadSizeExpectation {
   bytes: number;
@@ -94,31 +93,23 @@ export function expectedDownloadSize(
   maxBitrate: number | undefined,
   runTimeTicks?: number | null,
 ): DownloadSizeExpectation | undefined {
-  const transcodeEstimate = estimateTranscodeSize(
-    maxBitrate,
-    mediaSource.Bitrate,
-    runTimeTicks,
-  );
-  if (mediaSource.TranscodingUrl && transcodeEstimate === undefined) {
-    return undefined;
+  // A transcoded download is judged by the encode's estimate only: the
+  // source's Size describes the file being encoded, not the output.
+  if (mediaSource.TranscodingUrl) {
+    const estimate = estimateTranscodeSize(
+      maxBitrate,
+      mediaSource.Bitrate,
+      runTimeTicks,
+    );
+    return estimate === undefined
+      ? undefined
+      : { bytes: estimate, exact: false };
   }
-  const candidates: DownloadSizeExpectation[] = [];
+  // A direct download is the source file itself: its Size is exact.
   if (mediaSource.Size && mediaSource.Size > 0) {
-    candidates.push({
-      bytes: mediaSource.Size,
-      // A transcoded download's Size describes the source file, not the
-      // encode waiting to be judged, so only a direct download's Size is
-      // an exact expectation.
-      exact: !mediaSource.TranscodingUrl,
-    });
+    return { bytes: mediaSource.Size, exact: true };
   }
-  if (transcodeEstimate !== undefined) {
-    candidates.push({ bytes: transcodeEstimate, exact: false });
-  }
-  if (candidates.length === 0) return undefined;
-  return candidates.reduce((smallest, candidate) =>
-    candidate.bytes < smallest.bytes ? candidate : smallest,
-  );
+  return undefined;
 }
 
 /**
