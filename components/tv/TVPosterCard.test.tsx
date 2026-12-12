@@ -21,6 +21,26 @@ jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 20, body: 20, heading: 30 }),
 }));
 
+// A shelf resolves callout once and hands every card the same number, so the
+// card skips the settings hooks and draws that size exactly.
+test("a caller-supplied calloutFontSize wins over the scaled typography", async () => {
+  const callout = 14;
+  await render(
+    <TVPosterCard
+      item={{ Id: "m1", Name: "Arrival", Type: "Movie" }}
+      imageUrlGetter={() =>
+        "https://jellyfin.example.com/Items/m1/Images/Primary"
+      }
+      width={200}
+      calloutFontSize={callout}
+      onPress={() => {}}
+    />,
+  );
+
+  const title = screen.getByText("Arrival");
+  expect(title).toHaveStyle({ fontSize: callout });
+});
+
 // The badge on the episode a page is about read "Now Playing" in English
 // whatever the language (seen in French on an Android TV, 2026-11-03).
 test("the badge of the current item speaks the user's language", async () => {

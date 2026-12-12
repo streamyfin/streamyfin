@@ -7,7 +7,7 @@ import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useWindowDimensions } from "react-native";
 import { MAX_IMAGE_SIDE_PX } from "@/constants/Images";
@@ -348,7 +348,7 @@ export const HomeHeroCarousel = () => {
     };
   }, [hiddenSections, hiddenMediaTypes]);
 
-  const { data: entries } = useQuery({
+  const { data: entries, isLoading } = useQuery({
     queryKey: [
       "home",
       "heroCarousel",
@@ -630,14 +630,25 @@ export const HomeHeroCarousel = () => {
   // the way back) stays reachable over the empty-state skeleton.
   const hasActiveFilters =
     (hiddenSections?.length ?? 0) > 0 || (hiddenMediaTypes?.length ?? 0) > 0;
+  // Once the menu has had a reason to show, it stays: a filter change loads a
+  // new query, and the menu is the way to undo it.
+  const hasOfferedFilters = useRef(false);
+  useEffect(() => {
+    if (entries !== undefined || hasActiveFilters) {
+      hasOfferedFilters.current = true;
+    }
+  }, [entries, hasActiveFilters]);
+  const showFiltersWhileLoading = hasActiveFilters || hasOfferedFilters.current;
   if (!isHeroCarouselAvailable() || !showHeroCarousel) return null;
-  if (items.length === 0 && !hasActiveFilters) return null;
+  if (!isLoading && items.length === 0 && !hasActiveFilters) return null;
 
   return (
     <HeroCarouselView
       items={items}
       imageHeaders={imageHeaders}
-      filterSections={filterSections}
+      filterSections={
+        isLoading && !showFiltersWhileLoading ? [] : filterSections
+      }
       filterLabel={t("home.hero.filter")}
       maxFontScale={heroCardMaxFontScale(windowWidth)}
       onItemPress={handleItemPress}
