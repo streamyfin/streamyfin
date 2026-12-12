@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { TVTypographyScale, useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -65,11 +66,14 @@ export const useScaledTVTypography = (): ScaledTVTypography => {
     scaleMultipliers[settings.tvTypographyScale] ??
     scaleMultipliers[TVTypographyScale.Default];
 
-  return {
-    display: Math.round(scaleSize(TVTypography.display) * scale),
-    title: Math.round(scaleSize(TVTypography.title) * scale),
-    heading: Math.round(scaleSize(TVTypography.heading) * scale),
-    body: Math.round(scaleSize(TVTypography.body) * scale),
-    callout: Math.round(scaleSize(TVTypography.callout) * scale),
-  };
+  return useMemo(
+    () => ({
+      display: Math.round(scaleSize(TVTypography.display) * scale),
+      title: Math.round(scaleSize(TVTypography.title) * scale),
+      heading: Math.round(scaleSize(TVTypography.heading) * scale),
+      body: Math.round(scaleSize(TVTypography.body) * scale),
+      callout: Math.round(scaleSize(TVTypography.callout) * scale),
+    }),
+    [scale],
+  );
 };

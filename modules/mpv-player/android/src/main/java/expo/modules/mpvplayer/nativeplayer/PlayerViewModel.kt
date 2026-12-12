@@ -134,6 +134,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
             else -> strings.get("castNotConnected", "Not connected")
         }
 
+    /** The position bar's name for TalkBack; its state is the elapsed time. */
+    val playbackPositionLabel: String
+        get() = strings.get("playbackPosition", "Playback position")
+
     fun followCast(hub: RemoteTargetHub = RemoteTargetHub.shared) {
         unfollowCast?.invoke()
         castPhase = hub.snapshot.phase
@@ -674,6 +678,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun scheduleAutoHide(delayMs: Long = PlayerConstants.AUTO_HIDE_DELAY_MS) {
         autoHideJob?.cancel()
+        // A remote control keeps its controls up: nothing under them to uncover.
+        if (!capabilities.autoHide) return
         autoHideJob = scope.launch {
             delay(delayMs)
             if (canAutoHide()) {
@@ -794,6 +800,21 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekTo(target)
     }
 
+    /** The value the position bar publishes to TalkBack: the position shown, as a Float, within the length. */
+    val positionBarValue: Float
+        get() = (if (isScrubbing) scrubPosition else displayPosition).toFloat()
+            .coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
+
+    /** TalkBack's adjustment of the position bar: one skip step toward the value it asks for, as VoiceOver's
+     *  adjustable action on iOS, rather than the 5% of the length Compose would derive. */
+    fun adjustPosition(toward: Float): Boolean {
+        // Compared as the bar published it: a Float within the length, never the Double it came from.
+        val current = positionBarValue
+        if (toward == current) return false
+        seekBy(if (toward > current) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
+        return true
+    }
+
     fun flashSeekFeedback() {
         seekFeedbackVisible = true
         seekFeedbackJob?.cancel()
@@ -810,6 +831,12 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun doubleTapSeek(forward: Boolean) {
         if (!uiOptions.doubleTapToSeekEnabled || isLive) return
+        seekWithPill(forward)
+    }
+
+    /** Seeks one step and flashes the chrome's pill on that side. The remote artwork's double tap calls it
+     *  directly: no setting gates it there, as no single tap shares the artwork with it. */
+    fun seekWithPill(forward: Boolean) {
         val delta = if (forward) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec
         seekBy(delta)
         doubleTapSeekForward = forward
@@ -856,9 +883,28 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     // MARK: - Scrubbing (Phone Touch)
+    /** The item the drag started on. A remote target plays on through the drag and may move to its next item. */
+    private var scrubItemId: String? = null
+
+    /**
+     * A position dragged to belongs to the item it was dragged on: once the target has moved from it to another, it
+     * seeks nothing. An item unknown at either end (the target still loading) is no move.
+     */
+    private fun scrubbedSameItem(): Boolean {
+        val now = engine?.currentItemId
+        return scrubItemId == null || now == null || now == scrubItemId
+    }
+
+    /** Seeks to the position dragged to or, once the target left the item, puts the bar back on its position. */
+    private fun releaseScrub(target: Double) {
+        if (scrubbedSameItem()) seekTo(target) else displayPosition = authoritativePosition
+    }
+
     fun startScrubbing() {
-        wasPlayingBeforeScrub = isPlaying
-        if (isPlaying && !syncPlayActive) engine?.pause()
+        // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
+        wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
+        if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
+        scrubItemId = engine?.currentItemId
         isScrubbing = true
         scrubPosition = displayPosition
         scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
@@ -874,7 +920,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun finishScrubbing(targetPosition: Double) {
         val clamped = max(0.0, targetPosition)
         isScrubbing = false
-        seekTo(clamped)
+        releaseScrub(clamped)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -884,8 +930,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     // MARK: - Scrubbing (TV Remote Armed Scrub)
     fun beginScrub() {
         if (isScrubbing) return
-        wasPlayingBeforeScrub = isPlaying
-        if (isPlaying && !syncPlayActive) engine?.pause()
+        wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
+        if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
+        scrubItemId = engine?.currentItemId
         isScrubbing = true
         scrubPosition = displayPosition
         autoHideJob?.cancel()
@@ -901,7 +948,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        seekTo(target)
+        releaseScrub(target)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -912,7 +959,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        seekTo(target)
+        releaseScrub(target)
         play()
         scheduleAutoHide()
     }
@@ -1122,7 +1169,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     // MARK: - Sleep Timer
     fun setSleepTimer(minutes: Int) {
-        if (syncPlayActive) return
+        // Remote: a sleeping phone could not stop the TV, so the timer is not offered.
+        if (syncPlayActive || !capabilities.sleepTimer) return
         sleepTimerMinutes = minutes
         val deadline = System.currentTimeMillis() + (minutes * 60 * 1000L)
         sleepTimerEndDate = deadline
@@ -1171,7 +1219,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
             }
         }
 
-        // Next episode countdown
+        // Next episode countdown; a remote target moves on by itself.
+        if (!capabilities.nextEpisodeCountdown) return
         val next = nextEpisode ?: return
         if (countdownCanceled || countdownFired) return
 
@@ -1586,10 +1635,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
             return
         }
         val next = nextEpisode
-        if (next != null && next.countdownSeconds > 0 && !countdownCanceled) {
+        if (next != null && capabilities.nextEpisodeCountdown && next.countdownSeconds > 0 && !countdownCanceled) {
             cancelCountdown()
             fireNextEpisode(reason = "countdown")
-        } else if (next?.stillWatchingRequired == true) {
+        } else if (next?.stillWatchingRequired == true && capabilities.nextEpisodeCountdown) {
             isPlaying = false
             showStillWatching = true
             // The media session and its locks follow the play state.
