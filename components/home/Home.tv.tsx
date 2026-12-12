@@ -167,7 +167,7 @@ export const Home = () => {
   const takesInitialFocus =
     useHomeInitialFocus(api?.accessToken) &&
     cacheVersion === firstCacheVersion.current;
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const { settings } = useSettings();
   const {
     isConnected,

@@ -1400,7 +1400,7 @@ const LibraryPage = () => {
     [openSheet, buildTVSheet],
   );
 
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);

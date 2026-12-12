@@ -169,7 +169,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 );
 
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
-  const { top: topInset } = useSafeAreaInsets({ reserveTVTabBar: true });
+  const { top: topInset } = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   // Extra top padding for tvOS to clear the menu bar
   const tvosTopPadding = scaleSize(145);

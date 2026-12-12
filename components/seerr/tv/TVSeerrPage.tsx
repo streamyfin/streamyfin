@@ -175,7 +175,7 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
 
 export const TVSeerrPage: React.FC = () => {
   const typography = useScaledTVTypography();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const params = useLocalSearchParams();
   const { t } = useTranslation();

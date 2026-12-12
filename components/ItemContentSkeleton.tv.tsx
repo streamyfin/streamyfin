@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { scaleSize } from "@/utils/scaleSize";
 
 export const ItemContentSkeletonTV: React.FC = () => {
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
 
   return (

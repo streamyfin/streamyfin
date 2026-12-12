@@ -27,7 +27,7 @@ const HEADING_GAP = 40;
  */
 export const TVStudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const sizes = useScaledTVSizes();
   const typography = useScaledTVTypography();
   const router = useRouter();

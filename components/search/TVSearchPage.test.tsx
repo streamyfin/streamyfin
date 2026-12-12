@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import * as scaleSizeModule from "@/utils/scaleSize";
 import { TVSearchPage } from "./TVSearchPage";
 
@@ -65,7 +66,7 @@ const renderPage = async (
       showDiscover={false}
     />
   );
-  const { rerender } = await render(page());
+  const { rerender } = await render(page(), { wrapper: UnderNativeTabs });
   return { onItemPress, onItemLongPress, rerender: () => rerender(page()) };
 };
 

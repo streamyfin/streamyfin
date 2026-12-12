@@ -172,7 +172,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const [api] = useAtom(apiAtom);
 
   // Image URL getter for music items, drawn in a poster card

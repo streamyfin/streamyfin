@@ -142,7 +142,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
         ? getDownloadedItemById(item.Id)?.userData
         : undefined;
     const { settings } = useSettings();
-    const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+    const insets = useSafeAreaInsets();
     const router = useRouter();
     const { showItemActions } = useTVItemActionModal();
     const { t } = useTranslation();

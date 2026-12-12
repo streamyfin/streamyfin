@@ -14,6 +14,7 @@ import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { writeToLog } from "@/utils/log";
 import { scaleSize } from "@/utils/scaleSize";
@@ -205,6 +206,7 @@ const renderLibrary = async (
         <LibraryPage />
       </JotaiProvider>
     </QueryClientProvider>,
+    { wrapper: UnderNativeTabs },
   );
   // Lets the queries started on mount, and the ones they unlock, settle.
   await act(async () => {});

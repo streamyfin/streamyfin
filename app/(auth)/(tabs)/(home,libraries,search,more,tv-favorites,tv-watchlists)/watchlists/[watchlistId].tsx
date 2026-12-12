@@ -51,7 +51,7 @@ export default function WatchlistDetailScreen() {
   const router = useRouter();
   const { showItemActions } = useTVItemActionModal();
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const { watchlistId } = useLocalSearchParams<{ watchlistId: string }>();
   const user = useAtomValue(userAtom);
   const { width: windowWidth } = useWindowDimensions();

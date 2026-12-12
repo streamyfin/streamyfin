@@ -2,6 +2,7 @@ import { render, renderHook, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet, Text } from "react-native";
 import { TV_TOP_TAB_BAR_CLEARANCE, TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import * as scaleSizeModule from "@/utils/scaleSize";
 import { TVBelowTabBar, useTVBelowTabBarContentTop } from "./TVBelowTabBar";
 
@@ -76,8 +77,9 @@ test("keeps Apple TV Settings in place as the tab bar settles", async () => {
   jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
   jest.spyOn(scaleSizeModule, "scaleSize").mockImplementation((size) => size);
 
-  const { result, rerender } = await renderHook(() =>
-    useTVBelowTabBarContentTop(120),
+  const { result, rerender } = await renderHook(
+    () => useTVBelowTabBarContentTop(120),
+    { wrapper: UnderNativeTabs },
   );
   const initialTop = result.current;
   mockTopInset = TVOS_TAB_BAR_TOP_INSET;

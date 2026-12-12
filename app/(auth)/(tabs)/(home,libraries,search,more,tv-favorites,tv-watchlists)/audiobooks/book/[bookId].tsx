@@ -52,7 +52,7 @@ export default function AudiobookScreen() {
     libraryId?: string;
   }>();
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const windowSize = useWindowDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.

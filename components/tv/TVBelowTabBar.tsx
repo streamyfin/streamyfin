@@ -1,9 +1,7 @@
 import type { PropsWithChildren } from "react";
 import { Platform, View } from "react-native";
-
-import { TV_TOP_TAB_BAR_CLEARANCE, TVPadding } from "@/constants/TVSizes";
+import { getTVContentTop, TV_TOP_TAB_BAR_CLEARANCE } from "@/constants/TVSizes";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import { scaleSize } from "@/utils/scaleSize";
 
 // Only Android TV draws its tabs as a JS bar over the page. Apple TV's tab bar
 // is native and opaque, and the page scrolls under it as it always has.
@@ -42,8 +40,8 @@ export function TVBelowTabBar({ children }: PropsWithChildren) {
  * clearance.
  */
 export function useTVBelowTabBarContentTop(androidTop: number): number {
-  const { top: topInset } = useSafeAreaInsets({ reserveTVTabBar: true });
+  const { top: topInset } = useSafeAreaInsets();
   return tabBarOverPage()
     ? Math.max(0, androidTop - TV_TOP_TAB_BAR_CLEARANCE)
-    : topInset + scaleSize(TVPadding.vertical);
+    : getTVContentTop(topInset);
 }

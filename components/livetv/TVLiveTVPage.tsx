@@ -42,7 +42,7 @@ const TABS: Tab[] = [
 export const TVLiveTVPage: React.FC = () => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
 

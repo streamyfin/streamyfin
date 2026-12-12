@@ -26,7 +26,7 @@ type Props = {
 /** Upcoming episodes on TV: one focusable row of episodes per air day. */
 export const TVUpcoming: React.FC<Props> = ({ parentId }) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const router = useRouter();

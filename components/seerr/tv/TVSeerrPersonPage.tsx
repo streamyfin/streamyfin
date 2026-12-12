@@ -34,7 +34,7 @@ export const TVSeerrPersonPage: React.FC<{ personId: string }> = ({
   personId,
 }) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const sizes = useScaledTVSizes();
   const typography = useScaledTVTypography();
   const router = useRouter();

@@ -25,7 +25,7 @@ export const TVSeerrTitlesPage: React.FC<{
   source: SeerrTitlesSource;
   heading: React.ReactNode;
 }> = ({ source, heading }) => {
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const sizes = useScaledTVSizes();
   const router = useRouter();
   const { titles, loadMore, isLoading } = useSeerrDiscoverTitles(source);

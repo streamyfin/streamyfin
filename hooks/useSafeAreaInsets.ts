@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import { Platform } from "react-native";
 import {
   type EdgeInsets,
@@ -8,18 +8,23 @@ import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { scaleSize } from "@/utils/scaleSize";
 
 /**
- * Read the current safe area on any platform. Set `reserveTVTabBar` for a
- * layout that supplies its own top padding under the native Apple TV tabs.
- * UIKit-adjusted scroll views already reserve that space.
+ * True under the native tab navigator, set around `NativeTabsLayout` in
+ * `app/(auth)/(tabs)/_layout.tsx`. Routes outside `(tabs)`, such as the player
+ * and the TV modals, keep the default. A React Native `Modal` opened from a
+ * tab screen inherits `true`, so a full-screen one on Apple TV must reset it.
  */
-export function useSafeAreaInsets({
-  reserveTVTabBar = false,
-}: {
-  reserveTVTabBar?: boolean;
-} = {}): EdgeInsets {
+export const NativeTabContentContext = createContext(false);
+
+/**
+ * Read the current safe area on any platform. Under the native Apple TV tabs,
+ * the top inset is the settled tab bar inset from the first render. A UIKit
+ * adjusted scroll view already reserves that space and must not add it.
+ */
+export function useSafeAreaInsets(): EdgeInsets {
   const insets = useRawSafeAreaInsets();
+  const underNativeTabs = useContext(NativeTabContentContext);
   const top =
-    reserveTVTabBar && Platform.isTV && Platform.OS === "ios"
+    underNativeTabs && Platform.isTV && Platform.OS === "ios"
       ? Math.max(insets.top, scaleSize(TVOS_TAB_BAR_TOP_INSET))
       : insets.top;
   return useMemo(

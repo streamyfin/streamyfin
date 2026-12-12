@@ -6,6 +6,7 @@ import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { logAndCaptureError } from "@/utils/log";
 import { scaleSize } from "@/utils/scaleSize";
 import { TVLibraries } from "./TVLibraries";
@@ -66,6 +67,7 @@ const renderLibraries = async (
         <TVLibraries />
       </JotaiProvider>
     </QueryClientProvider>,
+    { wrapper: UnderNativeTabs },
   );
   return api;
 };

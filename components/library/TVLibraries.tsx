@@ -253,7 +253,7 @@ export const TVLibraries: React.FC = () => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const { settings } = useSettings();
-  const insets = useSafeAreaInsets({ reserveTVTabBar: true });
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { t } = useTranslation();
   const typography = useScaledTVTypography();

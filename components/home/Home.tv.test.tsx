@@ -26,6 +26,7 @@ import {
   userAtom,
 } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
 import type { Home as HomeLayout } from "@/utils/atoms/settings";
@@ -246,7 +247,11 @@ const makeQueryClient = () =>
 
 const Wrapper = ({ children }: { children: React.ReactNode }) => {
   const [client] = useState(() => makeQueryClient());
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <UnderNativeTabs>{children}</UnderNativeTabs>
+    </QueryClientProvider>
+  );
 };
 
 /**

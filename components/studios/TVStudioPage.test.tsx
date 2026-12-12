@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { scaleSize } from "@/utils/scaleSize";
 import { TVStudioPage } from "./TVStudioPage";
@@ -50,7 +51,9 @@ jest.mock("@/constants/TVTypography", () => ({
 const SCREEN_HEIGHT = 1080;
 
 const layOut = async (contentHeight: number) => {
-  await render(<TVStudioPage studioId='studio-1' />);
+  await render(<TVStudioPage studioId='studio-1' />, {
+    wrapper: UnderNativeTabs,
+  });
   const list = screen.getByTestId("studio-grid");
   await fireEvent(list, "layout", {
     nativeEvent: { layout: { height: SCREEN_HEIGHT } },
@@ -70,7 +73,9 @@ describe("TVStudioPage", () => {
       stubReactNative({ OS: "ios", isTV: true });
       mockTopInset = scaleSize(inset);
 
-      await render(<TVStudioPage studioId='studio-1' />);
+      await render(<TVStudioPage studioId='studio-1' />, {
+        wrapper: UnderNativeTabs,
+      });
 
       expect(
         screen.getByTestId("studio-grid").props.contentContainerStyle,
@@ -84,7 +89,9 @@ describe("TVStudioPage", () => {
     stubReactNative({ OS: "android", isTV: true });
     mockTopInset = 17;
 
-    await render(<TVStudioPage studioId='studio-1' />);
+    await render(<TVStudioPage studioId='studio-1' />, {
+      wrapper: UnderNativeTabs,
+    });
 
     expect(
       screen.getByTestId("studio-grid").props.contentContainerStyle,
