@@ -258,7 +258,10 @@ export type NativePlayerStrings = Partial<
     | "castButton"
     | "castConnected"
     | "castNotConnected"
-    | "castConnecting",
+    | "play"
+    | "pause"
+    | "castConnecting"
+    | "playbackPosition",
     string
   >
 >;
