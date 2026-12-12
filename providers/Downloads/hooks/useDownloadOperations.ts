@@ -7,6 +7,7 @@ import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import type { Bitrate } from "@/components/BitrateSelector";
+import { DOWNLOAD_PART_FILE_SUFFIX } from "@/constants/Downloads";
 import useImageStorage from "@/hooks/useImageStorage";
 import { BackgroundDownloader } from "@/modules";
 import {
@@ -475,7 +476,9 @@ export function useDownloadOperations({
         progress,
         bytesDownloaded,
         estimatedTotalSizeBytes:
-          latest?.estimatedTotalSizeBytes ?? process?.estimatedTotalSizeBytes,
+          latest?.estimatedTotalSizeBytes ??
+          process?.estimatedTotalSizeBytes ??
+          record.estimatedTotalSizeBytes,
       });
       patchProcess(id, {
         status: "paused",
@@ -557,7 +560,7 @@ export function useDownloadOperations({
         togglesInFlight.delete(id);
       }
     },
-    [api, patchProcess, t],
+    [patchProcess, t],
   );
 
   const deleteFile = useCallback(
@@ -662,15 +665,24 @@ export function useDownloadOperations({
 
     // Also count in-progress downloads (they write straight to their final
     // path) so the growing file shows up as app usage instead of drifting
-    // into the generic device share until completion.
+    // into the generic device share until completion. Android stages the
+    // transfer in `<name>.part` until it is complete -- and a paused download
+    // keeps that file indefinitely -- so both are counted, never both existing.
     for (const process of processes) {
       try {
-        const file = new File(
-          Paths.document,
-          `${generateFilename(process.item)}.mp4`,
-        );
+        const videoFileName =
+          getPendingDownload(process.id)?.videoFileName ??
+          `${generateFilename(process.item)}.mp4`;
+        const file = new File(Paths.document, videoFileName);
         if (file.exists) {
           totalSize += file.size ?? 0;
+        }
+        const part = new File(
+          Paths.document,
+          `${videoFileName}${DOWNLOAD_PART_FILE_SUFFIX}`,
+        );
+        if (part.exists) {
+          totalSize += part.size ?? 0;
         }
       } catch {
         // File not created yet — ignore.

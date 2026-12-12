@@ -41,7 +41,11 @@ export interface DownloadPausedEvent {
   taskId: number;
   /** Jellyfin item id, echoed from the metadata passed at enqueue time. */
   itemId?: string;
-  reason: "connection";
+  /**
+   * `connection`: the transfer lost its connection. `stale`: after a relaunch, its saved resume
+   * data no longer matched, and native handed it back instead of retrying without credentials.
+   */
+  reason: "connection" | "stale";
   /** Whether the bytes so far were saved. When false, resuming starts from the first byte. */
   kept: boolean;
 }

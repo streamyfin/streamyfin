@@ -43,16 +43,94 @@ class ResumeValidationTest {
 
   @Test
   fun transientResumeAnswersRePause() {
-    for (code in intArrayOf(401, 403, 408, 425, 429, 500, 502, 503)) {
+    for (code in intArrayOf(408, 425, 429, 500, 502, 503)) {
       assertTrue("HTTP $code", ResumeValidation.isTransientHttpCode(code))
     }
   }
 
   @Test
   fun permanentResumeAnswersFail() {
-    for (code in intArrayOf(400, 404, 410, 416)) {
+    // 401/403 included: the resume reuses the stored URL, so a refusal does not clear by itself.
+    for (code in intArrayOf(400, 401, 403, 404, 410, 416)) {
       assertFalse("HTTP $code", ResumeValidation.isTransientHttpCode(code))
     }
+  }
+
+  // ---- If-Range validator ----
+
+  @Test
+  fun strongEtagIsKeptWhole() {
+    // Quotes are part of the entity tag; a stripped or re-added one changes the value.
+    assertEquals("\"abc123\"", ResumeValidation.ifRangeValidator("\"abc123\"", null))
+    assertEquals(
+      "\"abc123\"",
+      ResumeValidation.ifRangeValidator("\"abc123\"", "Wed, 01 Jan 2026 00:00:00 GMT")
+    )
+  }
+
+  @Test
+  fun weakEtagIsNeverUsed() {
+    // RFC 9110 §13.1.5 excludes weak entity tags from If-Range.
+    assertEquals(null, ResumeValidation.ifRangeValidator("W/\"abc123\"", null))
+    // A date is the better available validator when the ETag is weak.
+    assertEquals(
+      "Wed, 01 Jan 2026 00:00:00 GMT",
+      ResumeValidation.ifRangeValidator("W/\"abc123\"", "Wed, 01 Jan 2026 00:00:00 GMT")
+    )
+  }
+
+  @Test
+  fun dateIsTheFallbackWhenNoEtagIsSent() {
+    assertEquals(
+      "Wed, 01 Jan 2026 00:00:00 GMT",
+      ResumeValidation.ifRangeValidator(null, "Wed, 01 Jan 2026 00:00:00 GMT")
+    )
+    assertEquals(null, ResumeValidation.ifRangeValidator(null, null))
+  }
+
+  // ---- connection loss outcome ----
+
+  @Test
+  fun aKeptTransferAlwaysPauses() {
+    assertTrue(ResumeValidation.pausesAfterConnectionLoss(true, 1000))
+    assertTrue(ResumeValidation.pausesAfterConnectionLoss(true, -1))
+  }
+
+  @Test
+  fun aLengthlessStreamPausesEvenWithoutKeptBytes() {
+    // A transcode: resuming restarts it, which is better than losing the card.
+    assertTrue(ResumeValidation.pausesAfterConnectionLoss(false, -1))
+    assertTrue(ResumeValidation.pausesAfterConnectionLoss(false, 0))
+  }
+
+  @Test
+  fun aFixedLengthTransferThatKeptNothingFails() {
+    assertFalse(ResumeValidation.pausesAfterConnectionLoss(false, 1000))
+  }
+
+  // ---- cancelled writer ----
+
+  @Test
+  fun aPauseAnsweredBeforeTheWriterKeepsWhatItPromised() {
+    // The response turned out non-resumable after the pause was answered from the pre-response
+    // state: the old .part and validator are still the consistent pair it promised to keep.
+    assertTrue(ResumeValidation.keepsPartialOnCancel(true, false, false))
+    assertFalse(ResumeValidation.keepsPartialOnCancel(false, false, true))
+  }
+
+  @Test
+  fun onceTheWriterOpenedTheResponseDecides() {
+    // The pause may have been answered from the pre-response state; the bytes are now the
+    // response's, so only its own resumability verdict may keep them.
+    assertFalse(ResumeValidation.keepsPartialOnCancel(true, true, false))
+    assertTrue(ResumeValidation.keepsPartialOnCancel(true, true, true))
+    assertFalse(ResumeValidation.keepsPartialOnCancel(false, true, true))
+  }
+
+  @Test
+  fun aCancelKeepsNothing() {
+    assertFalse(ResumeValidation.keepsPartialOnCancel(null, false, true))
+    assertFalse(ResumeValidation.keepsPartialOnCancel(null, true, true))
   }
 
   // ---- connection loss ----

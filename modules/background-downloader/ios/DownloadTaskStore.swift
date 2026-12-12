@@ -151,10 +151,13 @@ final class DownloadTaskStore {
     }
     let cutoff = Date().addingTimeInterval(-Self.maxEntryAge)
     return decoded.mapValues { entry in
-      guard entry.pausedAt <= cutoff, entry.resumeDataFileName != nil else { return entry }
-      var expired = entry
-      expired.resumeDataFileName = nil
-      return expired
+      var loaded = entry
+      // Session task ids are not stable across processes: a restored id could name an
+      // unrelated task of the new session, and a cancel by it would drop this pause.
+      loaded.taskId = nil
+      guard entry.pausedAt <= cutoff, entry.resumeDataFileName != nil else { return loaded }
+      loaded.resumeDataFileName = nil
+      return loaded
     }
   }
 

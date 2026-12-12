@@ -663,6 +663,29 @@ describe("appSizeUsage", () => {
       appSize: 0,
     });
   });
+
+  // Android stages a transfer in `<name>.part`: the bytes a paused download
+  // holds are real disk usage and used to be invisible to the storage bar.
+  it("counts the staged bytes of an unfinished download", async () => {
+    const { operations } = await renderOperations();
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    const videoFileName = getPendingDownload("item-1")?.videoFileName;
+    fakeFiles.add(`${DOCUMENTS}/${videoFileName}.part`);
+    fakeFiles.setSize(`${DOCUMENTS}/${videoFileName}.part`, 2048);
+    const { result } = await renderHook(() =>
+      useDownloadOperations({
+        processes: [{ id: "item-1", status: "paused", item } as JobStatus],
+        setProcesses: jest.fn(),
+        removeProcess: jest.fn(),
+        api: { basePath: "https://jellyfin.example" },
+        authHeader: "token",
+      }),
+    );
+
+    expect((await result.current.appSizeUsage()).appSize).toBe(2048);
+  });
 });
 
 describe("pauseDownload and resumeDownload", () => {
@@ -722,6 +745,18 @@ describe("pauseDownload and resumeDownload", () => {
     );
     // Its files stay: resuming needs them.
     expect(fakeFiles.remaining()).toEqual(SIDECARS);
+  });
+
+  // The card's size line must survive a pause taken before any progress event: the pause
+  // patch used to clear it, since it fell back only to the in-flight process.
+  it("keeps the total size the record already knew", async () => {
+    await startDownloading();
+    updatePendingDownload("item-1", { estimatedTotalSizeBytes: 1234 });
+    const { operations } = await renderWithProcess();
+
+    await act(() => operations.pauseDownload("item-1"));
+
+    expect(getPendingDownload("item-1")?.estimatedTotalSizeBytes).toBe(1234);
   });
 
   // A transcode is streamed as the server makes it, so nothing of it can be kept. Showing the
@@ -822,6 +857,24 @@ describe("pauseDownload and resumeDownload", () => {
     expect(mockDownloader.cancelDownload).not.toHaveBeenCalled();
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  // Native removes the pause before anything that can throw, so a rejection during its cleanup
+  // is logged, not surfaced: the cancel the user was told about stands.
+  it("keeps the cancel when native rejects while dropping the pause", async () => {
+    await startDownloading();
+    const { operations } = await renderWithProcess();
+    await act(() => operations.pauseDownload("item-1"));
+    mockDownloader.cancelPausedDownload.mockRejectedValue(
+      new Error("cleanup failed"),
+    );
+
+    await act(() => operations.cancelDownload("item-1"));
+
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_cancelled",
+    );
   });
 });
 

@@ -96,11 +96,10 @@ These methods exist but do nothing in the new version:
 Planned features to add back:
 
 1. **Queue Management**: Better control over concurrent downloads
-3. **Trickplay**: Re-add trickplay image downloading
-4. **Subtitles**: Download and link subtitle files
-5. **Progress Persistence**: Resume downloads after app restart
-6. **Cellular Control**: Respect cellular data settings
-7. **Speed/ETA**: Better download metrics
+2. **Trickplay**: Re-add trickplay image downloading
+3. **Subtitles**: Download and link subtitle files
+4. **Cellular Control**: Respect cellular data settings
+5. **Speed/ETA**: Better download metrics
 
 ## Database Structure
 

@@ -27,8 +27,9 @@ class OkHttpDownloadManager {
   // a callback may be replacing it (a 416 or a mismatched range starts the file over), and a
   // replacement must never outlive the pause that thought it had stopped the task.
   private val callLock = Any()
-  // Tasks whose call was cancelled by pauseDownload: their .part file stays for a Range resume.
-  private val pausingTasks = ConcurrentHashMap.newKeySet<Int>()
+  // Tasks whose call was cancelled by pauseDownload, with the answer that pause gave JS: their
+  // .part file stays for a Range resume when it is true.
+  private val pausingTasks = ConcurrentHashMap<Int, Boolean>()
   // Tasks whose bytes can be continued: the server answered a range, or offered ranges with a
   // length and a validator. A transcode is streamed as it is made and has none of them.
   private val resumableTasks = ConcurrentHashMap.newKeySet<Int>()
@@ -143,7 +144,7 @@ class OkHttpDownloadManager {
             // earlier pause left in the .part file, when it was continuable; a cancel removes
             // it. Mirrors the onResponse gate, so the kept/discarded answer JS was told holds
             // whichever callback the cancel lands in.
-            val keep = pausingTasks.remove(taskId) && wasResumable
+            val keep = pausingTasks.remove(taskId) == true
             if (!keep) {
               discardPartial(destinationPath)
             }
@@ -177,7 +178,7 @@ class OkHttpDownloadManager {
         // the pre-response state, which is what the pause answer was computed from.
         if (call.isCanceled()) {
           response.close()
-          val keep = pausingTasks.remove(taskId) && resumableTasks.contains(taskId)
+          val keep = pausingTasks.remove(taskId) == true
           if (!keep) {
             discardPartial(destinationPath)
           }
@@ -262,7 +263,9 @@ class OkHttpDownloadManager {
         val partFile = partFileFor(destinationPath)
 
         val bodyLength = response.body?.contentLength() ?: -1L
-        val validator = if (appending) savedValidator else response.header("ETag") ?: response.header("Last-Modified")
+        val validator = if (appending) savedValidator else ResumeValidation.ifRangeValidator(
+          response.header("ETag"), response.header("Last-Modified")
+        )
         if (appending ||
           (response.header("Accept-Ranges") == "bytes" && bodyLength > 0 && validator != null)
         ) {
@@ -272,8 +275,15 @@ class OkHttpDownloadManager {
         }
 
         // Keeps the .part when the download was paused and can be resumed; deletes it otherwise.
+        // `writerOpened` is what tells a pause answered before this response was processed
+        // (its bytes are still the previous pause's consistent pair, so they are kept as the
+        // answer promised) from one answered after the writer took the file over (only this
+        // response's resumability verdict can keep those bytes). See keepsPartialOnCancel.
+        var writerOpened = false
         fun stopForCancel() {
-          val keep = pausingTasks.remove(taskId) && resumableTasks.contains(taskId)
+          val keep = ResumeValidation.keepsPartialOnCancel(
+            pausingTasks.remove(taskId), writerOpened, resumableTasks.contains(taskId)
+          )
           if (!keep) {
             partFile.delete()
             validatorFile.delete()
@@ -299,8 +309,9 @@ class OkHttpDownloadManager {
           return
         }
 
+        var totalBytes = -1L
         try {
-          val totalBytes = when {
+          totalBytes = when {
             appending && rangeTotal > 0 -> rangeTotal
             bodyLength > 0 -> startOffset + bodyLength
             else -> -1L
@@ -324,8 +335,21 @@ class OkHttpDownloadManager {
           // The old validator goes before the .part is truncated, and the new one is written only
           // after: a process killed in between leaves a .part with no validator, which is never
           // continued, rather than old bytes under the new file's validator.
-          if (!appending) validatorFile.delete()
-          val outputStream = java.io.FileOutputStream(partFile, appending)
+          // Opened under callLock, re-checking the cancel a pause sets: a pause that lands while
+          // this response is processed must not have the .part it promised truncated here.
+          val outputStream = synchronized(callLock) {
+            if (call.isCanceled()) {
+              null
+            } else {
+              if (!appending) validatorFile.delete()
+              java.io.FileOutputStream(partFile, appending).also { writerOpened = true }
+            }
+          }
+          if (outputStream == null) {
+            response.close()
+            stopForCancel()
+            return
+          }
           if (!appending && resumableTasks.contains(taskId) && validator != null) {
             try {
               writeValidator(destinationPath, validator, bodyLength)
@@ -373,20 +397,24 @@ class OkHttpDownloadManager {
           // Send final progress update
           onProgress(bytesWritten, totalBytes)
 
-          // The loop only sees a cancel after a read that returned data. A cancel that lands
-          // once the last bytes are in must not move the file into place either: that would
-          // replace whatever a finished download already has at the destination.
-          if (call.isCanceled()) {
+          // The loop only sees a cancel after a read that returned data, and a pause can land
+          // once the last bytes are in. Completion commits here, under the lock a pause takes:
+          // either the pause finds the call (and this callback keeps its bytes instead of
+          // moving a file the module would then discard) or this deregisters it first (and the
+          // pause answers "failed" while the completion below stands).
+          val committed = synchronized(callLock) {
+            if (call.isCanceled()) {
+              false
+            } else {
+              activeDownloads.remove(taskId, call)
+              true
+            }
+          }
+          if (!committed) {
             Log.d(TAG, "Download cancelled before it was moved into place: taskId=$taskId")
             stopForCancel()
             return
           }
-
-          // Completion commits here: deregistering the call makes a late pause find nothing to
-          // pause (it answers "failed" and the completion below stands), instead of pausing
-          // after the last bytes while this callback still renames the finished file -- the
-          // module would then delete that finished file as a cancelled task's leftover.
-          activeDownloads.remove(taskId, call)
 
           // A body that ended short of its length is not the file.
           if (totalBytes > 0 && bytesWritten != totalBytes) {
@@ -441,7 +469,8 @@ class OkHttpDownloadManager {
           // holds every byte written (the stream is closed by now) and the validator says which
           // file they are from: keep both. When they cannot (a transcode), the download still
           // becomes a pause -- resuming starts it over, as a tapped pause of the same stream
-          // does -- instead of a failure that deletes its card.
+          // does -- instead of a failure that deletes its card. A fixed-length response cut
+          // short has nothing to continue, so it stays the failure it was.
           if (isConnectionLoss(e)) {
             val kept = resumableTasks.remove(taskId) && partFile.exists() && validatorFile.exists()
             if (!kept) {
@@ -450,7 +479,11 @@ class OkHttpDownloadManager {
             } else {
               Log.w(TAG, "Connection lost, keeping the partial file: taskId=$taskId")
             }
-            onInterrupted(e.message ?: "Connection lost", kept)
+            if (ResumeValidation.pausesAfterConnectionLoss(kept, totalBytes)) {
+              onInterrupted(e.message ?: "Connection lost", kept)
+            } else {
+              onError(e.message ?: "Download interrupted")
+            }
             return
           }
           resumableTasks.remove(taskId)
@@ -494,10 +527,11 @@ class OkHttpDownloadManager {
     synchronized(callLock) {
       val call = activeDownloads.remove(taskId) ?: return null
       Log.d(TAG, "Pausing download: taskId=$taskId")
-      pausingTasks.add(taskId)
       // Before the response arrives this is not known yet, and reads as not kept; a .part an
       // earlier pause left is still there for the next resume.
       val kept = resumableTasks.contains(taskId)
+      // Recorded before the cancel: the callback that runs because of it reads this answer.
+      pausingTasks[taskId] = kept
       call.cancel()
       return kept
     }

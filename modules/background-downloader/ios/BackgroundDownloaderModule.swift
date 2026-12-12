@@ -138,6 +138,9 @@ public class BackgroundDownloaderModule: Module {
   private var session: URLSession?
   private var sessionDelegate: DownloadSessionDelegate?
   private var downloadTasks: [Int: DownloadTaskInfo] = [:]
+  /// Task ids restored from the persisted store at launch. Their headers are gone (credentials
+  /// are never persisted), which is what a fresh retry after stale resume data must not forget.
+  private var restoredTaskIds: Set<Int> = []
   private var downloadQueue: [QueuedDownloadInfo] = []
   private var lastProgressTime: [Int: Date] = [:]
   /// Downloads the user paused, by Jellyfin item id. While any is here the queue is held: pausing
@@ -194,6 +197,7 @@ public class BackgroundDownloaderModule: Module {
         // Restore tasks left behind by a previous process before reconnecting to the session, so a
         // download that completed while we were dead can still be moved into place.
         self.downloadTasks = self.taskStore.load()
+        self.restoredTaskIds = Set(self.downloadTasks.keys)
         self.resumedFromResumeDataTaskIds = Set(
           self.downloadTasks.filter { $0.value.resumedFromResumeData == true }.keys)
         self.downloadQueue = self.taskStore.loadQueue()
@@ -896,6 +900,34 @@ public class BackgroundDownloaderModule: Module {
     guard resumedFromResumeDataTaskIds.remove(taskId) != nil,
       let info = downloadTasks[taskId]
     else { return false }
+    // A task restored from a previous process lost its headers (credentials are deliberately
+    // not persisted). A fresh retry would go out unauthenticated and a gateway would refuse
+    // it, so hand the download back to JS as a pause instead: resuming from there resolves
+    // the current headers and starts it over. In-process retries still carry their headers.
+    if restoredTaskIds.contains(taskId), info.headers == nil,
+      let itemId = info.metadata?.itemId
+    {
+      restoredTaskIds.remove(taskId)
+      pausedDownloads[itemId] = PausedDownloadInfo(
+        url: info.url,
+        destinationPath: info.destinationPath,
+        metadata: info.metadata,
+        resumeDataFileName: nil,
+        taskId: taskId
+      )
+      taskStore.savePaused(pausedDownloads)
+      downloadTasks.removeValue(forKey: taskId)
+      lastProgressTime.removeValue(forKey: taskId)
+      persistTasksLocked()
+      cancelLiveActivity(taskId: taskId)
+      backgroundDownloaderLog.notice(
+        "Task \(taskId) failed from stale resume data after a relaunch; paused for a fresh resume")
+      sendEvent("onDownloadPaused", [
+        "taskId": taskId, "itemId": itemId, "reason": "stale", "kept": false,
+      ])
+      finishContinuedProcessingIfIdleLocked()
+      return true
+    }
     do {
       _ = try beginDownloadLocked(
         urlString: info.url,
@@ -919,7 +951,9 @@ public class BackgroundDownloaderModule: Module {
   }
 
   private func handleErrorLocked(taskId: Int, error: Error) {
-    let isCancelled = (error as NSError).code == NSURLErrorCancelled
+    let nsError = error as NSError
+    let isCancelled =
+      nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
 
     // The pause's own cancellation. didPauseLocked does the bookkeeping, before or after this.
     if isCancelled, pausingTaskIds.remove(taskId) != nil {

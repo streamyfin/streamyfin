@@ -152,9 +152,11 @@ export function useDownloadEventHandlers({
         forgetProgress(itemId);
         toast.info(
           t(
-            event.kept
-              ? "home.downloads.toasts.download_paused_connection_lost"
-              : "home.downloads.toasts.download_paused_connection_lost_restart",
+            event.reason === "stale"
+              ? "home.downloads.toasts.download_paused_stale"
+              : event.kept
+                ? "home.downloads.toasts.download_paused_connection_lost"
+                : "home.downloads.toasts.download_paused_connection_lost_restart",
             { item: record.item.Name },
           ),
           { id: getDownloadToastId(itemId) },

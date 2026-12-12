@@ -288,6 +288,21 @@ describe("a download that fails", () => {
     expect(removeProcess).toHaveBeenCalledWith("item-1");
   });
 
+  // The delayed removal runs seconds later against a shared item id: a download restarted
+  // meanwhile must not lose its card (and its pause/cancel controls) to the old attempt's timer.
+  it("leaves a download restarted meanwhile its card alone", async () => {
+    savePendingDownload(record);
+    const removeProcess = jest.fn();
+    const error = await listenerFor("error", removeProcess, {
+      processes: [{ id: "item-1", status: "downloading" } as JobStatus],
+    });
+
+    await error(failed("HTTP error: 404"));
+    jest.advanceTimersByTime(FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+
+    expect(removeProcess).not.toHaveBeenCalled();
+  });
+
   it("tells the user the server could not convert it", async () => {
     savePendingDownload({
       ...record,
@@ -414,6 +429,24 @@ describe("a download that loses its connection", () => {
     });
     expect(toast.info).toHaveBeenCalledWith(
       "home.downloads.toasts.download_paused_connection_lost_restart",
+      { id: getDownloadToastId("item-1") },
+    );
+  });
+
+  // iOS handed a restored task back instead of retrying it without its headers: the toast
+  // must say to resume, not that the connection is back or that it will restart on its own.
+  it("offers a fresh resume when saved progress no longer matched", async () => {
+    savePendingDownload(record);
+    const onPaused = await listenerFor("paused");
+
+    onPaused({ ...paused, reason: "stale", kept: false });
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "paused",
+      progress: 0,
+    });
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_paused_stale",
       { id: getDownloadToastId("item-1") },
     );
   });

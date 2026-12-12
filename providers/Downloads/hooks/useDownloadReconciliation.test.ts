@@ -203,6 +203,68 @@ it("pauses a download whose process died over a continuable partial", async () =
   ).toEqual([["killed-item", "paused"]]);
 });
 
+// A resume a previous process began and JS never recorded: the record still says paused while
+// native reports the transfer running. Adopting it keeps one transfer; starting another on the
+// next Resume tap would write two tasks to one destination.
+it("adopts a running native task for a persisted pause", async () => {
+  const { useDownloadReconciliation, pending } = load();
+  const saved = { ...record("resumed-item", "paused"), interruptedTaskId: 5 };
+  pending.savePendingDownload(saved);
+  mockDownloader.getActiveDownloads.mockResolvedValue([
+    {
+      taskId: 7,
+      itemId: "resumed-item",
+      url: saved.inputUrl,
+      state: "running",
+    },
+  ]);
+  const setProcesses = jest.fn();
+
+  await renderHook(() => useDownloadReconciliation({ setProcesses }));
+  await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+
+  expect(pending.getPendingDownload("resumed-item")).toMatchObject({
+    status: "downloading",
+    taskId: 7,
+  });
+});
+
+// JS paused the item after the native snapshot was taken (its connection dropped during this
+// loop): the snapshot still calls the interrupted task running, but native has stopped it.
+// Writing downloading back would resurrect a card for a transfer that holds the queue.
+it("keeps a pause received after the native snapshot", async () => {
+  const { useDownloadReconciliation, pending } = load();
+  const saved = {
+    ...record("paused-during-loop", "paused"),
+    interruptedTaskId: 7,
+  };
+  pending.savePendingDownload(saved);
+  mockDownloader.getActiveDownloads.mockResolvedValue([
+    {
+      taskId: 7,
+      itemId: "paused-during-loop",
+      url: saved.inputUrl,
+      state: "running",
+    },
+  ]);
+  const setProcesses = jest.fn();
+
+  await renderHook(() => useDownloadReconciliation({ setProcesses }));
+  await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+
+  expect(pending.getPendingDownload("paused-during-loop")).toMatchObject({
+    status: "paused",
+  });
+  expect(
+    pending.getPendingDownload("paused-during-loop")?.taskId,
+  ).toBeUndefined();
+  const [update] = setProcesses.mock.calls[0];
+  expect(update([])[0]).toMatchObject({
+    id: "paused-during-loop",
+    status: "paused",
+  });
+});
+
 // A transcode's .part has no validator beside it (the server offered no ranges), so its bytes
 // belong to no continuable file: the lost-download drop is still what happens to it.
 it("still drops a lost download whose partial has no validator", async () => {

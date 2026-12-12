@@ -34,8 +34,9 @@ export interface BackgroundDownloader {
   cancelQueuedDownload(url: string): void;
   cancelAllDownloads(): void;
   /**
-   * Stops a running transfer, keeping its bytes where the server allows. A paused download holds
-   * the queue behind it until it is resumed or cancelled.
+   * Stops a running transfer. The answer says whether its bytes were kept: resuming continues
+   * from them, or starts from the first byte when they were not. A paused download holds the
+   * queue behind it until it is resumed or cancelled.
    */
   pauseDownload(taskId: number): Promise<PauseDownloadResult>;
   /**

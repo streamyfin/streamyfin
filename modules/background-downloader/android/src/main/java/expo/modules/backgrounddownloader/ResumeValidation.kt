@@ -20,9 +20,52 @@ internal object ResumeValidation {
     return lines[0].trim() to (lines.getOrNull(1)?.trim()?.toLongOrNull() ?: -1L)
   }
 
-  /** An HTTP answer a resume can be re-paused over rather than failed on. */
+  /**
+   * An HTTP answer a resume can be re-paused over rather than failed on: one that can change by
+   * itself (a rate limit, a proxy blip, a server restart). Not 401/403: the resume reuses the
+   * stored URL, so a refusal is the server's final answer -- going back online does not undo it,
+   * and a pause would hold the queue with a card that can never resume.
+   */
   fun isTransientHttpCode(code: Int): Boolean {
-    return code == 408 || code == 425 || code == 429 || code == 401 || code == 403 || code >= 500
+    return code == 408 || code == 425 || code == 429 || code >= 500
+  }
+
+  /**
+   * The validator to save for If-Range, or null when the response offers none that may be used
+   * there. Only a strong ETag identifies bytes across a range request (RFC 9110 §13.1.5 excludes
+   * weak ones, `W/"..."`), so a weak ETag is never used. A Last-Modified date is accepted only
+   * when the server sent no ETag at all -- Jellyfin answers with a date -- and the sidecar's
+   * total length is then the second bound on which file the .part belongs to.
+   */
+  fun ifRangeValidator(etag: String?, lastModified: String?): String? {
+    if (etag != null && !etag.startsWith("W/")) return etag
+    return lastModified
+  }
+
+  /**
+   * Whether a connection loss becomes a pause instead of a failure. A transfer whose bytes were
+   * kept can always be paused. One that kept nothing is paused only when its stream had no
+   * length (a transcode): resuming restarts it, which beats losing the card. A fixed-length
+   * response cut short has nothing to resume, so it is reported as the failure it is.
+   */
+  fun pausesAfterConnectionLoss(kept: Boolean, totalBytes: Long): Boolean {
+    return kept || totalBytes <= 0
+  }
+
+  /**
+   * Whether a cancelled transfer keeps its .part. A pause answered before this response opened
+   * its writer keeps what it promised: the bytes and validator are still the previous pause's
+   * consistent pair, which a resume revalidates with If-Range. Once the writer has opened they
+   * are this response's, and only its own resumability verdict can keep them. A cancel -- no
+   * pause -- keeps nothing.
+   */
+  fun keepsPartialOnCancel(
+    pauseAnswer: Boolean?,
+    writerOpened: Boolean,
+    resumable: Boolean
+  ): Boolean {
+    if (pauseAnswer != true) return false
+    return !writerOpened || resumable
   }
 
   /**

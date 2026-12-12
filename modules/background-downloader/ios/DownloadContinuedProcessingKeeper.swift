@@ -32,6 +32,9 @@
     private var isRegistered = false
     /// Submitted but the launch handler has not run yet — guards double submission.
     private var isPending = false
+    /// Set when the queue is idle (or cancelled): a request the system launches afterwards must
+    /// end at once instead of keeping the process alive for a queue with nothing to do.
+    private var shouldBeIdle = false
 
     /// Submits the keeper task if none is live. Safe to call on every download start; queue
     /// advances reuse the already-running task and retitle its system UI to the episode that is
@@ -40,6 +43,7 @@
     /// simply degrades to projected progress once the process suspends.
     func ensureRunning(title: String, subtitle: String) {
       queue.async {
+        self.shouldBeIdle = false
         if let task = self.task {
           task.updateTitle(title, subtitle: subtitle)
           return
@@ -77,6 +81,12 @@
     /// Ends the task once the whole queue session is done (or cancelled).
     func finish() {
       queue.async {
+        self.shouldBeIdle = true
+        // A request submitted but not launched yet would otherwise start after this and hold
+        // the process (and the system pill) for a queue that has nothing to do.
+        if self.task == nil, self.isPending {
+          BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskIdentifier)
+        }
         self.isPending = false
         guard let task = self.task else { return }
         task.progress.completedUnitCount = task.progress.totalUnitCount
@@ -94,8 +104,18 @@
         forTaskWithIdentifier: Self.taskIdentifier,
         using: queue
       ) { task in
+        self.isPending = false
         guard let continued = task as? BGContinuedProcessingTask else {
           task.setTaskCompleted(success: false)
+          return
+        }
+        // The queue drained (or was cancelled) before the system launched the request:
+        // finish() already ended the session, so end this launch too instead of installing
+        // a task that keeps the process running for nothing.
+        guard !self.shouldBeIdle else {
+          continued.setTaskCompleted(success: true)
+          backgroundDownloaderLog.notice(
+            "Continued processing task launched for an idle queue; ended")
           return
         }
 
@@ -128,7 +148,6 @@
         }
 
         self.task = continued
-        self.isPending = false
         backgroundDownloaderLog.notice(
           "Continued processing task running; downloads keep reporting while backgrounded"
         )

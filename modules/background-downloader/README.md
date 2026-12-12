@@ -140,7 +140,8 @@ persisted, so no restore is needed.
 
 - **iOS:** the URLSession resume data, kept in Application Support and surviving an app kill.
 - **Android:** a `Range` request onto the `.part` file, with `If-Range` set to the first
-  response's `ETag` or `Last-Modified`. A `200` answer starts the file over; a `416` restarts it.
+  response's strong `ETag` (or its `Last-Modified` date when it sends no ETag). A `200` answer
+  starts the file over; a `416` restarts it.
 
 #### `cancelPausedDownload(itemId: string, destinationPath?: string): Promise<void>`
 
@@ -191,15 +192,18 @@ Listens for download errors.
 
 #### `addPausedListener(listener: (event: DownloadPausedEvent) => void): Subscription`
 
-Native paused a download itself because its connection was lost (`reason: "connection"`). It is
-in the paused list and holds the queue, as if the user had paused it. `kept` says whether the bytes
-so far were saved; when false (iOS could not write the resume data), resuming starts over.
+Native paused a download itself: `reason` says why, and it is in the paused list holding the
+queue, as if the user had paused it. `connection` is a lost connection; `stale` (iOS) is saved
+resume data that no longer matched after a relaunch, handed back rather than retried without the
+download's headers. `kept` says whether the bytes so far were saved; when false, resuming starts
+over.
 
 Only downloads enqueued with metadata carrying an `itemId` are paused this way: without one there
 is nothing to resume from later, and a lost connection raises `onDownloadError` as before.
 
-- **Android:** a connection failure of a transfer whose `.part` has a validator, mid-body or
-  before any response (a resume while offline). Other failures still raise `onDownloadError`.
+- **Android:** a connection failure of a transfer whose bytes can be continued, or of a
+  length-less one (a transcode, which restarts on resume). A fixed-length transfer that kept
+  nothing raises `onDownloadError`.
 - **iOS:** the background session mostly waits out a lost connection. When it gives up with resume
   data and a connection error code, that becomes this pause instead of an error.
 
