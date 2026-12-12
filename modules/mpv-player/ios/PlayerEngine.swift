@@ -75,6 +75,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 		renderer = MPVLayerRenderer(displayLayer: displayLayer)
 		renderer?.delegate = self
+		renderer?.isPictureInPictureActive = { [weak self] in self?.isPictureInPictureActive() ?? false }
 
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleAudioSessionInterruption),
@@ -492,6 +493,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		isPictureInPictureHostVisible = visible
 		reconcilePictureInPictureState()
 		#endif
+		// A flush deferred while the player view had no window runs once it has one.
+		if visible {
+			renderer?.layerMayBeVisible()
+		}
 	}
 
 	func startPictureInPicture() {
@@ -836,6 +841,10 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		isPictureInPictureStarting = false
 		// Ensure current time is synced when PiP starts
 		pipController?.setCurrentTimeFromSeconds(cachedPosition)
+		// The layer may have failed after the app left and before PiP showed it.
+		if didStartPictureInPicture {
+			renderer?.layerMayBeVisible()
+		}
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
 		// is `false` when AVKit reports a failure to start, so reflect that.
 		delegate?.engine(self, didChangePictureInPicture: didStartPictureInPicture)
