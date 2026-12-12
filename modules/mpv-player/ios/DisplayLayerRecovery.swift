@@ -12,7 +12,8 @@ enum DisplayLayerRecovery: Equatable {
     case none
     case flush
     /// Interrupted while nothing shows the video: the next frame would fail the
-    /// layer again. Flushed once the app is active.
+    /// layer again. Flushed once the layer can be seen: an activation, or picture
+    /// in picture starting.
     case flushWhenVisible
     /// A failure no flush clears keeps the earlier recovery: mpv switches to
     /// software decoding (written for AV1 on an Apple TV, which has no hardware

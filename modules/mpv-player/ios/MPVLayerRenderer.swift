@@ -286,8 +286,10 @@ final class MPVLayerRenderer {
         return scene.activationState == .foregroundActive
     }
 
-    /// Main thread: an activation may have brought the layer back.
-    private func layerMayBeVisible() {
+    /// Main thread: an activation, or picture in picture starting, may have
+    /// brought the layer back. A flush deferred while nothing showed the layer
+    /// runs here.
+    func layerMayBeVisible() {
         recoverDisplayLayer()
         if isLayerVisible(), hardwareWatch.layerVisible() {
             restoreHardwareDecoding()
@@ -351,7 +353,7 @@ final class MPVLayerRenderer {
             }
         case .flushWhenVisible:
             Logger.shared.log(
-                "Display layer interrupted (\(error)) with nothing on screen: flushed once the app is active",
+                "Display layer interrupted (\(error)) with nothing on screen: flushed once it can be seen",
                 type: "Info")
         case .decodeInSoftware:
             Logger.shared.log(

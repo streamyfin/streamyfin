@@ -837,6 +837,10 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		isPictureInPictureStarting = false
 		// Ensure current time is synced when PiP starts
 		pipController?.setCurrentTimeFromSeconds(cachedPosition)
+		// The layer may have failed after the app left and before PiP showed it.
+		if didStartPictureInPicture {
+			renderer?.layerMayBeVisible()
+		}
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
 		// is `false` when AVKit reports a failure to start, so reflect that.
 		delegate?.engine(self, didChangePictureInPicture: didStartPictureInPicture)
