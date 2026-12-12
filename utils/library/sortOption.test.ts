@@ -73,6 +73,14 @@ describe("shouldSelectPlaylistDefault", () => {
     );
   });
 
+  // The page rejects a sort in the link that is not one of ours and opens on
+  // Name, so such a link must not stop the playlist from moving to Default.
+  test("ignores a sort in the link that is not a sort", () => {
+    expect(
+      shouldSelectPlaylistDefault({ ...pristine, urlSortBy: "not-a-sort" }),
+    ).toBe(true);
+  });
+
   test.each([
     ["is not a playlist", { isPlaylist: false }],
     ["has a sort in its link", { urlSortBy: SortByOption.DateCreated }],
