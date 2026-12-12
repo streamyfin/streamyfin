@@ -1511,15 +1511,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	/// The controls stay up while the display shows the video: the device is the
-	/// remote then. Locked controls stay locked; unlocking shows them.
+	/// remote then (ExternalDisplayPolicy.controlsChange).
 	func setExternalDisplay(_ placement: ExternalDisplayPolicy.Placement) {
 		guard placement != externalDisplay else { return }
 		externalDisplay = placement
-		if placement == .display {
-			autoHideTask?.cancel()
-			if !controlsLocked { controlsVisible = true }
-		} else if controlsVisible, !isTearingDown {
-			scheduleAutoHide()
+		if placement == .display { autoHideTask?.cancel() }
+		switch ExternalDisplayPolicy.controlsChange(
+			movingTo: placement, controlsLocked: controlsLocked, controlsVisible: controlsVisible)
+		{
+		case .reveal: controlsVisible = true
+		case .autoHide: if !isTearingDown { scheduleAutoHide() }
+		case .none: break
 		}
 	}
 

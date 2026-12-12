@@ -46,4 +46,23 @@ enum ExternalDisplayPolicy {
 	static func pausesWhenDisplayLeaves(videoWasOnDisplay: Bool, deviceActive: Bool) -> Bool {
 		videoWasOnDisplay && !deviceActive
 	}
+
+	enum ControlsChange: Equatable {
+		case none
+		case reveal
+		case autoHide
+	}
+
+	/// What the controls do when the video changes place. On the display the
+	/// device is the remote, so the controls come up and stay, unless they are
+	/// locked: unlocking shows them. Back on the device, visible controls hide
+	/// after the usual delay again.
+	static func controlsChange(movingTo placement: Placement, controlsLocked: Bool, controlsVisible: Bool)
+		-> ControlsChange
+	{
+		switch placement {
+		case .display: controlsLocked ? .none : .reveal
+		case .device: controlsVisible ? .autoHide : .none
+		}
+	}
 }

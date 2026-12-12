@@ -17,6 +17,7 @@ enum ExternalDisplayPolicyTests {
 		roles()
 		placement()
 		pause()
+		controls()
 		print("ExternalDisplayPolicyTests passed")
 	}
 
@@ -57,5 +58,20 @@ enum ExternalDisplayPolicyTests {
 		expect(
 			!Policy.pausesWhenDisplayLeaves(videoWasOnDisplay: false, deviceActive: false),
 			"a display that did not show the video (picture in picture was up) changes nothing")
+	}
+
+	static func controls() {
+		expect(
+			Policy.controlsChange(movingTo: .display, controlsLocked: false, controlsVisible: false) == .reveal,
+			"the display takes the video: the device is the remote, so the controls come up")
+		expect(
+			Policy.controlsChange(movingTo: .display, controlsLocked: true, controlsVisible: false) == .none,
+			"locked controls stay locked when a display connects")
+		expect(
+			Policy.controlsChange(movingTo: .device, controlsLocked: false, controlsVisible: true) == .autoHide,
+			"back on the device, visible controls hide after the usual delay")
+		expect(
+			Policy.controlsChange(movingTo: .device, controlsLocked: true, controlsVisible: false) == .none,
+			"back on the device, locked controls stay as they are")
 	}
 }
