@@ -23,6 +23,11 @@ struct HardwareDecodingWatch {
     }
 
     /// The layer may have left the screen (the app or a scene resigns active).
+    /// Counted even while picture in picture shows the layer: a lock during
+    /// picture in picture also invalidates the VideoToolbox session, the app,
+    /// already in the background, hears nothing of it, and the fallback can come
+    /// while picture in picture is still on screen. A stream failure taken for
+    /// one of these costs a single restore, since the restore spends the trip.
     mutating func layerHidden() {
         if hardware { hiddenWhileHardware = true }
     }
