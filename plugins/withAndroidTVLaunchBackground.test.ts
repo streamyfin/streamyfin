@@ -7,7 +7,7 @@ import {
 } from "./withAndroidTVLaunchBackground";
 
 // expo/config-plugins pulls in the xcode package, which Jest cannot parse;
-// only the pure helpers are under test here, the mods run at prebuild.
+// only the helpers are under test here, the mods run at prebuild.
 jest.mock("expo/config-plugins", () => ({
   AndroidConfig: {
     Manifest: {
@@ -16,10 +16,6 @@ jest.mock("expo/config-plugins", () => ({
       }) => manifest.manifest.application[0].activity[0],
     },
   },
-  withAndroidManifest: (config: unknown) => config,
-  withAndroidStyles: (config: unknown) => config,
-  withDangerousMod: (config: unknown) => config,
-  withFinalizedMod: (config: unknown) => config,
 }));
 
 const SAMPLE_MAIN_ACTIVITY = `package com.fredrikburmester.streamyfin
@@ -69,10 +65,10 @@ test("adds Theme.App.TVLaunch inheriting AppTheme with the launch drawable once"
     },
   };
 
-  const once = applyTVLaunchTheme(styles);
-  const twice = applyTVLaunchTheme(once);
+  applyTVLaunchTheme(styles);
+  applyTVLaunchTheme(styles);
 
-  const launchStyles = (twice.resources.style ?? []).filter(
+  const launchStyles = styles.resources.style.filter(
     (style) => style.$.name === TV_LAUNCH_THEME_NAME,
   );
   expect(launchStyles).toHaveLength(1);

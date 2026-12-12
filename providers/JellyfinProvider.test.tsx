@@ -639,6 +639,12 @@ describe("JellyfinProvider sign-out", () => {
 });
 
 describe("JellyfinProvider launch", () => {
+  const mockSegments = (segments: string[]) => {
+    jest
+      .spyOn(expoRouter, "useSegments")
+      .mockReturnValue(segments as ReturnType<typeof expoRouter.useSegments>);
+  };
+
   const launchChecked = async () => {
     await waitFor(() =>
       expect(
@@ -725,12 +731,7 @@ describe("JellyfinProvider launch", () => {
   // Home before Login mounted.
   it("keeps the splash screen up while redirecting a signed-out launch to login", async () => {
     const hideSplash = jest.mocked(SplashScreen.hideAsync);
-    let currentSegments: string[] = ["(auth)", "(tabs)"];
-    jest
-      .spyOn(expoRouter, "useSegments")
-      .mockImplementation(
-        () => currentSegments as ReturnType<typeof expoRouter.useSegments>,
-      );
+    mockSegments(["(auth)", "(tabs)"]);
 
     const { rerender } = await renderProvider();
 
@@ -740,7 +741,7 @@ describe("JellyfinProvider launch", () => {
     expect(hideSplash).not.toHaveBeenCalled();
     expect(store.get(tvLaunchReadyAtom)).toBe(false);
 
-    currentSegments = ["login"];
+    mockSegments(["login"]);
     await act(async () => {
       rerender();
     });
@@ -749,22 +750,28 @@ describe("JellyfinProvider launch", () => {
     expect(store.get(tvLaunchReadyAtom)).toBe(true);
   });
 
+  it("releases the launch screen when a signed-out launch starts directly on login", async () => {
+    const hideSplash = jest.mocked(SplashScreen.hideAsync);
+    mockSegments(["login"]);
+
+    await renderProvider();
+
+    await waitFor(() => expect(hideSplash).toHaveBeenCalledTimes(1));
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(store.get(tvLaunchReadyAtom)).toBe(true);
+  });
+
   it("hides the splash screen once on a signed-in launch without redirecting", async () => {
     signedInAtLaunch();
     const hideSplash = jest.mocked(SplashScreen.hideAsync);
-    let currentSegments: string[] = ["(auth)", "(tabs)", "(home)"];
-    jest
-      .spyOn(expoRouter, "useSegments")
-      .mockImplementation(
-        () => currentSegments as ReturnType<typeof expoRouter.useSegments>,
-      );
+    mockSegments(["(auth)", "(tabs)", "(home)"]);
 
     const { rerender } = await renderProvider();
 
     await waitFor(() => expect(hideSplash).toHaveBeenCalledTimes(1));
     expect(router.replace).not.toHaveBeenCalled();
 
-    currentSegments = ["(auth)", "(tabs)", "(search)"];
+    mockSegments(["(auth)", "(tabs)", "(search)"]);
     await act(async () => {
       rerender();
     });
@@ -776,19 +783,14 @@ describe("JellyfinProvider launch", () => {
   it("keeps the splash screen up while the signed-in tabs index redirects to Home", async () => {
     signedInAtLaunch();
     const hideSplash = jest.mocked(SplashScreen.hideAsync);
-    let currentSegments = ["(auth)", "(tabs)"];
-    jest
-      .spyOn(expoRouter, "useSegments")
-      .mockImplementation(
-        () => currentSegments as ReturnType<typeof expoRouter.useSegments>,
-      );
+    mockSegments(["(auth)", "(tabs)"]);
     const { rerender } = await renderProvider();
 
     await launchChecked();
     expect(hideSplash).not.toHaveBeenCalled();
     expect(store.get(tvLaunchReadyAtom)).toBe(false);
 
-    currentSegments = ["(auth)", "(tabs)", "(home)"];
+    mockSegments(["(auth)", "(tabs)", "(home)"]);
     await act(() => rerender());
 
     expect(hideSplash).toHaveBeenCalledTimes(1);
@@ -797,12 +799,7 @@ describe("JellyfinProvider launch", () => {
 
   it("waits for initial route segments before hiding the splash screen", async () => {
     const hideSplash = jest.mocked(SplashScreen.hideAsync);
-    let currentSegments: string[] = [];
-    jest
-      .spyOn(expoRouter, "useSegments")
-      .mockImplementation(
-        () => currentSegments as ReturnType<typeof expoRouter.useSegments>,
-      );
+    mockSegments([]);
 
     const { rerender } = await renderProvider();
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -810,7 +807,7 @@ describe("JellyfinProvider launch", () => {
     expect(hideSplash).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
 
-    currentSegments = ["login"];
+    mockSegments(["login"]);
     await act(async () => {
       rerender();
     });
@@ -828,7 +825,7 @@ describe("JellyfinProvider launch", () => {
       .mockImplementation(() => {
         throw new Error("device id unavailable");
       });
-    jest.spyOn(expoRouter, "useSegments").mockReturnValue(["login"]);
+    mockSegments(["login"]);
 
     await renderProvider();
 

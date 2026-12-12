@@ -20,7 +20,6 @@ import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
-import { TVLaunchCover } from "@/components/tv/TVLaunchCover";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { enableTVMenuKeyInterception } from "@/hooks/useTVBackHandler";
@@ -72,6 +71,10 @@ const OutputPickerActions = Platform.isTV
 const CastFailureNotice = Platform.isTV
   ? null
   : require("@/components/cast/CastFailureNotice").CastFailureNotice;
+const isAndroidTV = Platform.isTV && Platform.OS === "android";
+const TVLaunchCover = isAndroidTV
+  ? require("@/components/tv/TVLaunchCover").TVLaunchCover
+  : null;
 
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import { getLocales } from "expo-localization";
@@ -234,7 +237,6 @@ if (!Platform.isTV) {
 
 function RootLayout() {
   Appearance.setColorScheme("dark");
-  const isAndroidTV = Platform.isTV && Platform.OS === "android";
 
   return (
     <GestureHandlerRootView
@@ -253,7 +255,7 @@ function RootLayout() {
             <Layout />
           </I18nextProvider>
         </ActionSheetProvider>
-        <TVLaunchCover />
+        {TVLaunchCover && <TVLaunchCover />}
       </JotaiProvider>
     </GestureHandlerRootView>
   );

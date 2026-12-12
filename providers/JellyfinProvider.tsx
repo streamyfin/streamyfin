@@ -5,7 +5,6 @@ import { getAuthenticationApi, getUserApi } from "@jellyfin/sdk/lib/utils/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import { useSegments } from "expo-router";
-import * as SplashScreen from "expo-splash-screen";
 import { atom, useAtom } from "jotai";
 import type React from "react";
 import {
@@ -32,7 +31,7 @@ import {
 } from "@/hooks/useQuickConnect";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { tvLaunchReadyAtom } from "@/utils/atoms/launch";
+import { releaseLaunchScreen } from "@/utils/atoms/launch";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
 import {
   getIntegrationHeaders,
@@ -1189,6 +1188,8 @@ function useProtectedRoute(user: UserDto | null, loaded = false) {
   const splashHiddenRef = useRef(false);
 
   useEffect(() => {
+    // Wait for Expo Router's initial state to resolve. The `/` route matches
+    // the tabs index with segments ["(auth)", "(tabs)"].
     if (!loaded || segments.length === 0) return;
 
     const target = redirectForAuth(user, segments);
@@ -1200,8 +1201,7 @@ function useProtectedRoute(user: UserDto | null, loaded = false) {
     // TabsIndexGate renders a redirect in place of the navigator at the tabs index.
     if (!splashHiddenRef.current && segments.at(-1) !== "(tabs)") {
       splashHiddenRef.current = true;
-      store.set(tvLaunchReadyAtom, true);
-      SplashScreen.hideAsync().catch(() => {});
+      releaseLaunchScreen();
     }
   }, [user, segments, loaded, router]);
 }

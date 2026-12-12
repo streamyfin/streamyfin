@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import Module from "node:module";
 import { join } from "node:path";
 import type { ConfigContext } from "expo/config";
+import { TV_LAUNCH_LOGO_ASSET } from "@/constants/TVLaunch";
 import resolveConfig from "./app.config";
 
 // Google Play rejects any new app or update that targets a lower API level
@@ -182,6 +183,15 @@ test("leaves the build number alone outside a repack", () => {
   expect(resolved.ios?.buildNumber).toBe(appJson.expo.ios?.buildNumber);
 });
 
+const readPngDimensions = (assetPath: string) => {
+  const png = readFileSync(join(__dirname, assetPath));
+  // PNG signature followed by IHDR chunk (width at offset 16, height at 20).
+  expect(png.subarray(0, 8)).toEqual(
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+};
+
 // Android TV's Leanback launcher displays a 320x180 xhdpi banner for each app;
 // without androidTVBanner, config-tv emits no android:banner attribute at all.
 test("configures a 320x180 PNG banner for Android TV", () => {
@@ -192,13 +202,10 @@ test("configures a 320x180 PNG banner for Android TV", () => {
   const bannerPath = tvPlugin?.[1]?.androidTVBanner;
   expect(bannerPath).toEqual(expect.any(String));
 
-  const png = readFileSync(join(__dirname, bannerPath as string));
-  // PNG signature followed by IHDR chunk (width at offset 16, height at 20).
-  expect(png.subarray(0, 8)).toEqual(
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  );
-  expect(png.readUInt32BE(16)).toBe(320);
-  expect(png.readUInt32BE(20)).toBe(180);
+  expect(readPngDimensions(bannerPath as string)).toEqual({
+    width: 320,
+    height: 180,
+  });
 });
 
 // Android 14+ TV creates no OS starting window, so expo-splash-screen's
@@ -213,9 +220,6 @@ test("registers the Android TV launch background plugin on TV builds only", () =
     "./plugins/withAndroidTVLaunchBackground.ts",
   );
 
-  const png = readFileSync(join(__dirname, "assets/images/tv-launch-logo.png"));
-  expect(png.subarray(0, 8)).toEqual(
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  );
-  expect(png.readUInt32BE(16)).toBe(png.readUInt32BE(20));
+  const { width, height } = readPngDimensions(TV_LAUNCH_LOGO_ASSET);
+  expect(width).toBe(height);
 });

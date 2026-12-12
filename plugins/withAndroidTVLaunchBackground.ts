@@ -66,7 +66,7 @@ export const stripSplashScreenRegistration = (source: string): string =>
 
 export const applyTVLaunchTheme = (
   styles: AndroidConfig.Resources.ResourceXML,
-): AndroidConfig.Resources.ResourceXML => {
+): void => {
   const existingStyles = styles.resources.style ?? [];
   const filtered = existingStyles.filter(
     (style) => style.$.name !== TV_LAUNCH_THEME_NAME,
@@ -81,15 +81,13 @@ export const applyTVLaunchTheme = (
     ],
   });
   styles.resources.style = filtered;
-  return styles;
 };
 
 export const applyMainActivityTVTheme = (
   manifest: AndroidConfig.Manifest.AndroidManifest,
-): AndroidConfig.Manifest.AndroidManifest => {
+): void => {
   const mainActivity = AndroidConfig.Manifest.getMainActivityOrThrow(manifest);
   mainActivity.$["android:theme"] = `@style/${TV_LAUNCH_THEME_NAME}`;
-  return manifest;
 };
 
 const withAndroidTVLaunchBackground: ConfigPlugin = (config) => {
@@ -122,12 +120,12 @@ const withAndroidTVLaunchBackground: ConfigPlugin = (config) => {
   ]);
 
   config = withAndroidStyles(config, (modConfig) => {
-    modConfig.modResults = applyTVLaunchTheme(modConfig.modResults);
+    applyTVLaunchTheme(modConfig.modResults);
     return modConfig;
   });
 
   config = withAndroidManifest(config, (modConfig) => {
-    modConfig.modResults = applyMainActivityTVTheme(modConfig.modResults);
+    applyMainActivityTVTheme(modConfig.modResults);
     return modConfig;
   });
 
