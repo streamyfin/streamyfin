@@ -191,9 +191,6 @@ describe("Favorites on TV", () => {
       paddingTop: scaleSize(TVPadding.vertical),
       paddingBottom: 60,
     });
-    expect(
-      screen.getByText("favorites.movies").parent?.parent?.props.autoFocus,
-    ).toBe(true);
   });
 
   it("adds the native top and bottom insets on Android TV", async () => {

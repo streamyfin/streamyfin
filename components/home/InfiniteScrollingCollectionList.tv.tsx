@@ -11,7 +11,6 @@ import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
   FlatList,
-  TVFocusGuideView,
   useWindowDimensions,
   View,
   type ViewProps,
@@ -39,8 +38,6 @@ interface Props extends ViewProps {
   queryKey: QueryKey;
   queryFn: QueryFunction<BaseItemDto[], QueryKey, number>;
   displayShowName?: boolean;
-  /** Let TV focus enter a shelf even when its cards do not line up with the previous row. */
-  focusAcrossRow?: boolean;
   hideIfEmpty?: boolean;
   pageSize?: number;
   onPressSeeAll?: () => void;
@@ -125,7 +122,6 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
   queryFn,
   queryKey,
   displayShowName,
-  focusAcrossRow,
   hideIfEmpty = false,
   pageSize = 10,
   enabled = true,
@@ -282,7 +278,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
   if (hideIfEmpty === true && allItems.length === 0 && !isLoading) return null;
   if (disabled || !title) return null;
 
-  const shelf = (
+  return (
     <View style={{ overflow: "visible" }} {...props}>
       {/* Section Header */}
       <Text
@@ -427,11 +423,6 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
         />
       )}
     </View>
-  );
-  return focusAcrossRow ? (
-    <TVFocusGuideView autoFocus>{shelf}</TVFocusGuideView>
-  ) : (
-    shelf
   );
 };
 

@@ -195,7 +195,6 @@ export const Favorites = () => {
     >
       <View style={{ gap: SECTION_GAP }}>
         <InfiniteScrollingCollectionList
-          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteSeries}
           queryKey={["home", "favorites", "series"]}
           title={t("favorites.series")}
@@ -204,7 +203,6 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
-          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteMovies}
           queryKey={["home", "favorites", "movies"]}
           title={t("favorites.movies")}
@@ -214,7 +212,6 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
-          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteEpisodes}
           queryKey={["home", "favorites", "episodes"]}
           title={t("favorites.episodes")}
@@ -223,7 +220,6 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
-          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteVideos}
           queryKey={["home", "favorites", "videos"]}
           title={t("favorites.videos")}
@@ -232,7 +228,6 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
-          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoriteBoxsets}
           queryKey={["home", "favorites", "boxsets"]}
           title={t("favorites.boxsets")}
@@ -241,7 +236,6 @@ export const Favorites = () => {
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
-          focusAcrossRow={isAppleTV}
           queryFn={fetchFavoritePlaylists}
           queryKey={["home", "favorites", "playlists"]}
           title={t("favorites.playlists")}
