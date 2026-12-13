@@ -4,7 +4,6 @@ import SwiftUI
 import UIKit
 #if os(tvOS)
 import AVKit
-import CoreMedia
 #endif
 
 /// Full-screen presented player: hosts the engine's display layer and a
@@ -44,6 +43,7 @@ final class NativePlayerViewController: UIViewController {
 	/// so SwiftUI focus owns the remote (a recognizer that fires on .select
 	/// would otherwise eat the press before the focused Button gets it).
 	private var remoteRecognizers: [UIGestureRecognizer] = []
+	private var pendingDisplayCriteria: (mode: HDRMode, fps: Float)?
 	#endif
 
 	init(engine: ChromeEngine, viewModel: PlayerViewModel, lockLandscape: Bool) {
@@ -370,6 +370,9 @@ final class NativePlayerViewController: UIViewController {
 		// view joined a window — no focus system existed and the kick was
 		// dropped. Re-assert now that focus updates can resolve.
 		focusCoordinator.refresh()
+		if let pending = pendingDisplayCriteria {
+			applyDisplayCriteria(for: pending.mode, fps: pending.fps)
+		}
 		#endif
 	}
 
@@ -792,62 +795,28 @@ final class NativePlayerViewController: UIViewController {
 		present(alert, animated: true)
 	}
 
-	// MARK: tvOS HDR display criteria (port of MpvPlayerView's extension —
-	// createHDRFormatDescription + avDisplayManager.preferredDisplayCriteria)
+	// MARK: tvOS Display Criteria
 
 	private func applyDisplayCriteria(for hdrMode: HDRMode, fps: Float) {
+		pendingDisplayCriteria = (hdrMode, fps)
 		guard #available(tvOS 17.0, *), let window = view.window else { return }
 		let manager = window.avDisplayManager
-		if hdrMode == .sdr {
+		guard fps > 0, let formatDescription = DisplayFormatDescriptionFactory.createFormatDescription(for: hdrMode) else {
 			manager.preferredDisplayCriteria = nil
-			return
-		}
-		guard let formatDescription = createHDRFormatDescription(hdrMode: hdrMode) else {
+			pendingDisplayCriteria = nil
 			return
 		}
 		manager.preferredDisplayCriteria = AVDisplayCriteria(
 			refreshRate: fps,
 			formatDescription: formatDescription
 		)
+		pendingDisplayCriteria = nil
 	}
 
 	private func resetDisplayCriteria() {
+		pendingDisplayCriteria = nil
 		guard #available(tvOS 17.0, *), let window = view.window else { return }
 		window.avDisplayManager.preferredDisplayCriteria = nil
-	}
-
-	private func createHDRFormatDescription(hdrMode: HDRMode) -> CMFormatDescription? {
-		var formatDescription: CMFormatDescription?
-		var extensions: [String: Any] = [
-			kCMFormatDescriptionExtension_FullRangeVideo as String: true
-		]
-		switch hdrMode {
-		case .hdr10, .dolbyVision:
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] =
-				kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] =
-				kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] =
-				kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .hlg:
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] =
-				kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] =
-				kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] =
-				kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .sdr:
-			return nil
-		}
-		let status = CMVideoFormatDescriptionCreate(
-			allocator: kCFAllocatorDefault,
-			codecType: kCMVideoCodecType_HEVC,
-			width: 3840,
-			height: 2160,
-			extensions: extensions as CFDictionary,
-			formatDescriptionOut: &formatDescription
-		)
-		return status == noErr ? formatDescription : nil
 	}
 	#endif
 }
