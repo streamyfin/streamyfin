@@ -40,6 +40,7 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
+import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
@@ -190,38 +191,21 @@ const page: React.FC = () => {
     ],
   );
 
+  const itemsQueryKey = [
+    "collection-items",
+    collectionId,
+    selectedGenres,
+    selectedYears,
+    selectedTags,
+    activeSortBy,
+    sortOrder,
+    // Which sort key goes to the server can depend on its version.
+    serverVersion,
+  ];
   const pagination = useInfiniteQuery({
-    queryKey: [
-      "collection-items",
-      collectionId,
-      selectedGenres,
-      selectedYears,
-      selectedTags,
-      activeSortBy,
-      sortOrder,
-      // Which sort key goes to the server can depend on its version.
-      serverVersion,
-    ],
+    queryKey: itemsQueryKey,
     queryFn: fetchItems,
-    getNextPageParam: (lastPage, pages) => {
-      if (
-        !lastPage?.Items ||
-        !lastPage?.TotalRecordCount ||
-        lastPage?.TotalRecordCount === 0
-      )
-        return undefined;
-
-      const totalItems = lastPage.TotalRecordCount;
-      const accumulatedItems = pages.reduce(
-        (acc, curr) => acc + (curr?.Items?.length || 0),
-        0,
-      );
-
-      if (accumulatedItems < totalItems) {
-        return lastPage?.Items?.length * pages.length;
-      }
-      return undefined;
-    },
+    getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
     initialPageParam: 0,
     enabled: !!api && !!user?.Id && !!collection,
   });
@@ -402,6 +386,7 @@ const page: React.FC = () => {
         collection={collection}
         flatData={flatData}
         pagination={pagination}
+        resultKey={JSON.stringify(itemsQueryKey)}
         isLoading={isLoading || isCollectionLoading}
         loader={<CollectionLoader />}
       />

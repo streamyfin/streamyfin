@@ -1,10 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getFilterApi } from "@jellyfin/sdk/lib/utils/api";
-import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   FlatList,
@@ -17,11 +16,17 @@ import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVFilterButton } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
+import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
+import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  type TVGridPagination,
+  useTVGridPaging,
+} from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -48,10 +53,8 @@ type TVCollectionContentProps = {
   collectionId: string;
   collection: BaseItemDto | null | undefined;
   flatData: BaseItemDto[];
-  pagination: Pick<
-    UseInfiniteQueryResult,
-    "fetchNextPage" | "hasNextPage" | "isFetching" | "isFetchNextPageError"
-  >;
+  resultKey: string;
+  pagination: TVGridPagination;
   isLoading: boolean;
   loader?: React.ReactElement | null;
 };
@@ -60,11 +63,13 @@ export function TVCollectionContent({
   collectionId,
   collection,
   flatData,
+  resultKey,
   pagination,
   isLoading,
   loader = null,
 }: TVCollectionContentProps) {
   const { t } = useTranslation();
+  const typography = useScaledTVTypography();
   const insets = useSafeAreaInsets();
   const { poster: posterWidth } = useScaledTVPosterSizes();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -80,8 +85,7 @@ export function TVCollectionContent({
   const [sortOrder, setSortOrder] = useAtom(sortOrderAtom);
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
-  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } =
-    pagination;
+  const { hasNextPage, isFetchNextPageError } = pagination;
 
   // TV Filter queries
   const { data: tvGenreOptions } = useQuery({
@@ -133,19 +137,12 @@ export function TVCollectionContent({
     [flatData, windowWidth, posterWidth],
   );
 
-  const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetching && !isFetchNextPageError) {
-      fetchNextPage({ cancelRefetch: false });
-    }
-  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
-
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [contentHeight, setContentHeight] = useState(0);
-  useEffect(() => {
-    // FlatList sends onEndReached once per content height. Appending to
-    // a partial row can leave the list the same height and unable to scroll.
-    if (contentHeight > 0 && contentHeight <= viewportHeight) loadMore();
-  }, [contentHeight, viewportHeight, flatData.length, loadMore]);
+  const { retry, ...pagingEvents } = useTVGridPaging(
+    pagination,
+    resultKey,
+    flatData.length,
+    !isLoading && !!collection,
+  );
 
   const renderTVItem = useCallback(
     (item: BaseItemDto) => {
@@ -414,10 +411,16 @@ export function TVCollectionContent({
         ListHeaderComponent={filters}
         ListEmptyComponent={
           <View className='flex-1 items-center justify-center'>
-            <Text className='font-bold text-xl text-neutral-500'>
+            <Text
+              className='font-bold text-neutral-500'
+              style={{ fontSize: typography.body }}
+            >
               {t("search.no_results")}
             </Text>
           </View>
+        }
+        ListFooterComponent={
+          isFetchNextPageError ? <TVGridRetry onRetry={retry} /> : undefined
         }
         removeClippedSubviews={false}
         initialNumToRender={3}
@@ -432,10 +435,7 @@ export function TVCollectionContent({
           paddingBottom: insets.bottom + 60,
           paddingHorizontal: TV_SCALE_PADDING,
         }}
-        onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
-        onContentSizeChange={(_width, height) => setContentHeight(height)}
-        onEndReached={loadMore}
-        onEndReachedThreshold={1}
+        {...pagingEvents}
       />
     </TVFocusGuideView>
   );

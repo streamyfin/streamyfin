@@ -221,16 +221,21 @@ const makeGridDriver = () => {
       loadedItems = count;
     },
     async scrollForward(grid: ScrollHost) {
-      offset += SCROLL_STEP;
-      timeStamp += 16;
       const contentHeight = await syncLayout(grid);
+      const nextOffset = Math.min(
+        offset + SCROLL_STEP,
+        Math.max(0, contentHeight - VIEWPORT_HEIGHT),
+      );
+      const velocity = (nextOffset - offset) / 16;
+      offset = nextOffset;
+      timeStamp += 16;
       await fireEvent.scroll(grid, {
         timeStamp,
         nativeEvent: {
           layoutMeasurement: { height: VIEWPORT_HEIGHT, width: 1920 },
           contentOffset: { y: offset, x: 0 },
           contentSize: { height: contentHeight, width: 1920 },
-          velocity: { x: 0, y: SCROLL_STEP / 16 },
+          velocity: { x: 0, y: velocity },
         },
       });
       await syncLayout(grid);

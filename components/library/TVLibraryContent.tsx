@@ -3,7 +3,14 @@ import { getFilterApi } from "@jellyfin/sdk/lib/utils/api";
 import { type UseInfiniteQueryResult, useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { useAtomValue } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   BackHandler,
@@ -24,6 +31,7 @@ import {
 } from "@/components/library/TVLibraryToolbar";
 import { TVFocusablePoster } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
+import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
@@ -34,6 +42,10 @@ import type { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import type { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  type TVGridPagination,
+  useTVGridPaging,
+} from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -90,14 +102,9 @@ interface Props {
   ready: boolean;
   tabState: ReturnType<typeof useLibraryTabs>;
   flatData: BaseItemDto[];
-  pagination: Pick<
-    UseInfiniteQueryResult,
-    | "fetchNextPage"
-    | "hasNextPage"
-    | "isFetching"
-    | "isLoading"
-    | "isFetchNextPageError"
-  >;
+  pagination: TVGridPagination &
+    Pick<UseInfiniteQueryResult, "isLoading" | "isPlaceholderData">;
+  resultKey: string;
   filters: {
     genres: FilterControl;
     years: FilterControl;
@@ -124,6 +131,7 @@ export function TVLibraryContent({
   tabState,
   flatData,
   pagination,
+  resultKey,
   filters,
   queue,
   openUpcoming,
@@ -138,8 +146,8 @@ export function TVLibraryContent({
     isLoading,
     isFetching,
     hasNextPage,
-    fetchNextPage,
     isFetchNextPageError,
+    isPlaceholderData,
   } = pagination;
   const {
     genres: [selectedGenres, setGenres],
@@ -698,28 +706,26 @@ export function TVLibraryContent({
     [flatData, windowWidth, tvHorizontalPadding, posterSizes.poster],
   );
 
-  const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetching) fetchNextPage({ cancelRefetch: false });
-  }, [fetchNextPage, hasNextPage, isFetching]);
-
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [contentHeight, setContentHeight] = useState(0);
-  useEffect(() => {
-    // A page can fill an existing row without changing the content height.
-    // After an error only a return to the list end should retry the page.
+  const readyResults = ready && !isLoading && !isPlaceholderData;
+  const listRef = useRef<FlatList<(typeof rows)[number]>>(null);
+  const previousResultKey = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!readyResults || !listRef.current) return;
     if (
-      !isFetchNextPageError &&
-      contentHeight > 0 &&
-      contentHeight <= viewportHeight
-    )
-      loadMore();
-  }, [
-    contentHeight,
-    viewportHeight,
+      previousResultKey.current !== undefined &&
+      previousResultKey.current !== resultKey
+    ) {
+      listRef.current.scrollToOffset({ offset: 0, animated: false });
+    }
+    previousResultKey.current = resultKey;
+  }, [readyResults, resultKey]);
+
+  const { retry, ...pagingEvents } = useTVGridPaging(
+    pagination,
+    resultKey,
     flatData.length,
-    isFetchNextPageError,
-    loadMore,
-  ]);
+    readyResults,
+  );
 
   if (!ready)
     return (
@@ -756,6 +762,7 @@ export function TVLibraryContent({
       style={{ flex: 1, width: "100%" }}
     >
       <FlatList
+        ref={listRef}
         data={rows}
         keyExtractor={(row) => row.items[0].Id!}
         renderItem={({ item: row }) => (
@@ -795,10 +802,11 @@ export function TVLibraryContent({
             </View>
           )
         }
-        // Use the bottom padding for the spinner. Changing the content height
-        // on a failed append would fire onEndReached again without a scroll.
+        // The loading indicator uses the same space as the bottom padding.
         ListFooterComponent={
-          isFetching ? (
+          isFetchNextPageError ? (
+            <TVGridRetry onRetry={retry} />
+          ) : isFetching ? (
             <Loader style={{ height: TV_BOTTOM_PADDING }} />
           ) : undefined
         }
@@ -814,10 +822,7 @@ export function TVLibraryContent({
           paddingBottom: insets.bottom + (isFetching ? 0 : TV_BOTTOM_PADDING),
           paddingHorizontal: tvHorizontalPadding,
         }}
-        onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
-        onContentSizeChange={(_width, height) => setContentHeight(height)}
-        onEndReached={loadMore}
-        onEndReachedThreshold={1}
+        {...pagingEvents}
       />
     </TVFocusGuideView>
   );

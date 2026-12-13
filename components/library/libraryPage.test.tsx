@@ -16,6 +16,7 @@ import {
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
+import { FlatList } from "react-native";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -50,6 +51,7 @@ jest.mock("react-native-safe-area-context", () => ({
 afterEach(() => {
   mockTopInset = 0;
   mockVersion = undefined;
+  jest.restoreAllMocks();
 });
 
 jest.mock("@/providers/JellyfinProvider", () =>
@@ -184,7 +186,10 @@ const VALIDATION_PROBLEM = {
   errors: { itemId: ["The value is not valid."] },
 };
 
-const libraryServer = (items: { Id: string; Name: string }[] = []) => {
+const libraryServer = (
+  items: { Id: string; Name: string }[] = [],
+  pageSize = 36,
+) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, { Genres: [], Years: [] });
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
@@ -197,7 +202,7 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
     const start = Number(params.get("startIndex"));
-    const limit = Number(params.get("limit"));
+    const limit = Math.min(Number(params.get("limit")), pageSize);
     return [
       200,
       {
@@ -212,9 +217,10 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
 const renderLibrary = async (
   libraryId: unknown,
   items: { Id: string; Name: string }[] = [],
+  pageSize?: number,
 ) => {
   mockParams.current = { libraryId };
-  const api = libraryServer(items);
+  const api = libraryServer(items, pageSize);
   const errors: Error[] = [];
   // No retry, and nothing collected: either keeps Jest from exiting.
   const client = new QueryClient({
@@ -239,7 +245,12 @@ const renderLibrary = async (
   // Lets the queries started on mount, and the ones they unlock, settle.
   await act(async () => {});
   await act(async () => {});
-  return { api, requested: api.mock.history.get.map((get) => get.url), errors };
+  return {
+    api,
+    client,
+    requested: api.mock.history.get.map((get) => get.url),
+    errors,
+  };
 };
 
 describe.each([
@@ -395,6 +406,7 @@ test.each([37, 42, 43])(
   "keeps the Apple TV library poster mounted when appending to %i items",
   async (total) => {
     stubReactNative({ OS: "ios", isTV: true });
+    const scrollToOffset = jest.spyOn(FlatList.prototype, "scrollToOffset");
     await renderLibrary(LIBRARY_ID, shows(total));
     await screen.findByText("Show 1");
     const toolbar = screen.getByText("Films");
@@ -412,6 +424,7 @@ test.each([37, 42, 43])(
     expect(screen.getByText("Show 37").parent).toBe(row);
     expect(row?.props.autoFocus).toBe(total === 37);
     expect(last.parent?.props.autoFocus).toBe(total !== 42);
+    expect(scrollToOffset).not.toHaveBeenCalled();
   },
 );
 
@@ -438,8 +451,70 @@ test("retries a failed TV append when scrolling away and back", async () => {
   expect(starts).toEqual([36, 36]);
 });
 
+test("offers a retry when an unscrollable TV grid fails to fill", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const { api, errors } = await renderLibrary(LIBRARY_ID, shows(7), 3);
+  await screen.findByText("Show 3");
+  const starts: number[] = [];
+  api.mock.onGet(/\/Items\?/).reply(({ url }) => {
+    starts.push(Number(new URL(url!).searchParams.get("startIndex")));
+    return starts.length === 1
+      ? [503, {}]
+      : [200, { Items: shows(7).slice(3), TotalRecordCount: 7 }];
+  });
+
+  await fireEvent(libraryList(), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 1920, height: 1080 } },
+  });
+  await fireEvent(libraryList(), "contentSizeChange", 1920, 620);
+  const retry = await screen.findByText("home.retry");
+  expect(errors).toHaveLength(1);
+  expect(starts).toEqual([3]);
+  await fireEvent.press(retry);
+  expect(await screen.findByText("Show 7")).toBeTruthy();
+  expect(starts).toEqual([3, 3]);
+  expect(screen.queryByText("home.retry")).toBeNull();
+});
+
+test("continues paging after the end is reached during a background refresh", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  const { api, client } = await renderLibrary(LIBRARY_ID, shows(37));
+  await screen.findByText("Show 1");
+  await measureGrid();
+  await screen.findByText("Show 36");
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const starts: number[] = [];
+  api.mock.onGet(/\/Items\?/).reply(async ({ url }) => {
+    const start = Number(new URL(url!).searchParams.get("startIndex"));
+    starts.push(start);
+    if (start === 0) await pending;
+    return [
+      200,
+      { Items: shows(37).slice(start, start + 36), TotalRecordCount: 37 },
+    ];
+  });
+  await act(() => {
+    void client.invalidateQueries({ queryKey: ["library-items", LIBRARY_ID] });
+  });
+  await waitFor(() => expect(starts).toEqual([0]));
+  await waitFor(() =>
+    expect(libraryList().props.ListFooterComponent).toBeTruthy(),
+  );
+  await scrollGrid(1500);
+  expect(starts).toEqual([0]);
+  await act(() => release());
+  expect(await screen.findByText("Show 37")).toBeTruthy();
+  expect(starts).toEqual([0, 36]);
+});
+
 test("keeps the toolbar and dimmed posters while a letter jump lands", async () => {
   stubReactNative({ OS: "ios", isTV: true });
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {});
   mockVersion = "10.11.3";
   const { api } = await renderLibrary(LIBRARY_ID, shows(2));
   const poster = await screen.findByText("Show 1");
@@ -459,6 +534,7 @@ test("keeps the toolbar and dimmed posters while a letter jump lands", async () 
     sheet.onClose?.();
   });
   await waitFor(() => expect(poster.parent).toHaveStyle({ opacity: 0.4 }));
+  expect(scrollToOffset).not.toHaveBeenCalled();
   expect(
     api.mock.history.get.some(({ url }) =>
       url?.includes("nameStartsWithOrGreater=M"),
@@ -469,11 +545,25 @@ test("keeps the toolbar and dimmed posters while a letter jump lands", async () 
   });
   await act(async () => release());
   expect((await screen.findByText("Movie")).parent).toHaveStyle({ opacity: 1 });
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+  expect(scrollToOffset).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(letters);
+  const repeat = mockOpenSheet.mock.lastCall?.[0];
+  if (!repeat) throw new Error("Expected the letter sheet to open again");
+  await act(async () => {
+    repeat.groups[0].onSelect("M");
+    repeat.onClose?.();
+  });
+  expect(scrollToOffset).toHaveBeenCalledTimes(2);
   expect(screen.getByText("library.letters")).toBe(letters);
 });
 
 test("keeps the selected TV tab mounted when its items replace the grid", async () => {
   stubReactNative({ OS: "android", isTV: true });
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {});
   mockVersion = "12.0.0";
   const { api } = await renderLibrary(LIBRARY_ID, shows(2));
   const tab = await screen.findByText("library.tabs.playlists");
@@ -483,6 +573,7 @@ test("keeps the selected TV tab mounted when its items replace the grid", async 
   });
   await fireEvent.press(tab);
   await screen.findByText("Videos");
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
   expect(screen.getByText("library.tabs.playlists")).toBe(tab);
   expect(screen.queryByText("library.sort")).toBeNull();
 });

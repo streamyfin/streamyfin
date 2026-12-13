@@ -90,6 +90,7 @@ import {
   getLanguageFilterLabel,
   withSelectedLanguages,
 } from "@/utils/jellyfin/languageFilters";
+import { nextStartIndex } from "@/utils/jellyfin/search";
 import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
   buildLibraryItemsQuery,
@@ -561,40 +562,23 @@ const LibraryPage = () => {
     [api, library, libraryFilter, activeTab, hasFilterBar, jumpParams],
   );
 
+  const itemsQueryKey = [
+    "library-items",
+    libraryId,
+    activeTab,
+    ...filterKey,
+    jumpParams,
+    // Which sort key goes to the server can depend on its version.
+    serverVersion,
+  ];
   const pagination = useInfiniteQuery({
-    queryKey: [
-      "library-items",
-      libraryId,
-      activeTab,
-      ...filterKey,
-      jumpParams,
-      // Which sort key goes to the server can depend on its version.
-      serverVersion,
-    ],
+    queryKey: itemsQueryKey,
     queryFn: fetchItems,
     // A jump moves within the list already on screen, so that list stays up
     // until the new page lands. Falling back to the loader would unmount the
     // page, and on TV take the focus off the letter that was just pressed.
     placeholderData: jumpLetter ? keepPreviousData : undefined,
-    getNextPageParam: (lastPage, pages) => {
-      if (
-        !lastPage?.Items ||
-        !lastPage?.TotalRecordCount ||
-        lastPage?.TotalRecordCount === 0
-      )
-        return undefined;
-
-      const totalItems = lastPage.TotalRecordCount;
-      const accumulatedItems = pages.reduce(
-        (acc, curr) => acc + (curr?.Items?.length || 0),
-        0,
-      );
-
-      if (accumulatedItems < totalItems) {
-        return lastPage?.Items?.length * pages.length;
-      }
-      return undefined;
-    },
+    getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
     initialPageParam: 0,
     enabled: !!api && !!user?.Id && !!library && !!libraryFilter,
   });
@@ -941,6 +925,7 @@ const LibraryPage = () => {
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
+        resultKey={JSON.stringify([...itemsQueryKey, jump?.serial ?? 0])}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],

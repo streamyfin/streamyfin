@@ -230,6 +230,10 @@ test("keeps paging when three pages fit the same unscrollable row", async () => 
   await screen.findByText("Movie 3");
   api.mock.resetHistory();
   await measureList(800);
+  await screen.findByText("Movie 6");
+  expect(api.mock.history.get).toHaveLength(1);
+  // Jest has no native layout or measure response for the page that just arrived.
+  await fireEvent(collectionList(), "contentSizeChange", mockWindowWidth, 800);
   expect(await screen.findByText("Movie 7")).toBeTruthy();
   expect(
     api.mock.history.get.map(({ url }) =>
@@ -251,13 +255,23 @@ test.each([
       collectionId='collection-1'
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
-      pagination={{ ...pagination, fetchNextPage }}
+      resultKey='collection-1'
+      pagination={{ ...pagination, fetchNextPage, isFetchingNextPage: false }}
       isLoading={false}
     />,
     { wrapper: Wrapper },
   );
   await measureList(800);
   expect(fetchNextPage).not.toHaveBeenCalled();
+  const retry = screen.queryByRole("button", { name: "home.retry" });
+  if (pagination.isFetchNextPageError) {
+    expect(retry).toBeTruthy();
+    await fireEvent.press(retry!);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+  } else {
+    expect(retry).toBeNull();
+  }
 });
 
 test("keeps the phone list and skips TV filters and modal hooks on a phone", async () => {
