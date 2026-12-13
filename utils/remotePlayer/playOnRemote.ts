@@ -82,6 +82,14 @@ const followTint = async (
 };
 
 /**
+ * How a remote play went. The remote player follows the TV's session itself, so a load that started carries no
+ * session back, unlike the Cast send's.
+ */
+export type RemotePlayResult =
+  | Exclude<SendResult, { status: "loaded" }>
+  | { status: "loaded" };
+
+/**
  * Plays on the TV through the remote player: the screen opens at once on the neutral (or takes the new play in place
  * when it is up), then the Cast session's engine loads on the receiver under the account's envelope, at the remote
  * quality's cap. The receiver reports the playback to the server itself: nothing is reported from here. A load the TV
@@ -92,7 +100,7 @@ export const playOnRemote = async (
   play: ReceiverPlay,
   remote: RemoteTarget,
   isStale: () => boolean,
-): Promise<SendResult> => {
+): Promise<RemotePlayResult> => {
   if (isStale()) return { status: "superseded" };
   const send = ++sends;
   // The screen opens for this session's TV: a switch to another one by the time the load leaves sends nothing.
@@ -136,7 +144,7 @@ export const playOnRemote = async (
   }
   void followTint(config, send);
 
-  const failed = async (message: string): Promise<SendResult> => {
+  const failed = async (message: string): Promise<RemotePlayResult> => {
     if (send === sends) {
       await showRemotePlayerFailure({ message, canPlayHere: true });
     }

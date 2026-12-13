@@ -220,7 +220,7 @@ class RemotePlayerSessionTest {
         assertEquals("closeButton", events.single { it.first == "onDismiss" }.second["reason"])
     }
 
-    // JS's dismiss runs on Expo's default queue, Back on main: whoever closes first owns the release, the
+    // JS's dismiss runs on Expo's default queue, Back on main: whoever closes first hands the engine back, the
     // others only complete.
     @Test
     fun aRemoteSessionClosedFromSeveralSidesClosesOnce() {
@@ -233,7 +233,8 @@ class RemotePlayerSessionTest {
         shadowOf(getMainLooper()).idle()
 
         assertEquals(1, completions)
-        assertEquals(1, released)
+        assertEquals(0, engine.stops)
+        assertSame(playback, engine.delegate)
         assertEquals(1, tornDown)
         assertEquals("programmatic", events.single { it.first == "onDismiss" }.second["reason"])
     }
