@@ -157,7 +157,7 @@ private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier
                     viewModel.togglePlayPause()
                 }
                 // The button's own name: the ring shown while the TV loads has no icon to take it from.
-                .semantics { contentDescription = if (viewModel.isPlaying) "Pause" else "Play" },
+                .semantics { contentDescription = viewModel.playPauseLabel },
             contentAlignment = Alignment.Center
         ) {
             if (showsSpinner) {

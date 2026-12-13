@@ -52,10 +52,11 @@ struct RemoteScreenModel: Equatable {
 		before || phase == .playing || phase == .paused
 	}
 
-	/// The screen opens on the TV's state: a film playing or paused then counts as seen, so its end during the
-	/// presentation closes the screen. A stale end, or a load, at the open does not.
-	static func sawPlaybackAtOpen(_ snapshot: RemotePlaybackSnapshot) -> Bool {
-		sawPlayback(before: false, phase: snapshot.phase)
+	/// The screen opens on the TV's state: its own item (`itemId`) playing or paused then counts as seen, so its end
+	/// during the presentation closes the screen. A stale end, a load, or another item still playing (the screen
+	/// opens before its item is sent) does not.
+	static func sawPlaybackAtOpen(_ snapshot: RemotePlaybackSnapshot, itemId: String?) -> Bool {
+		itemId != nil && itemId == snapshot.itemId && sawPlayback(before: false, phase: snapshot.phase)
 	}
 
 	/// `hasNext`: the phone knows an episode after this one. `reduced`: the TV plays media our server does not

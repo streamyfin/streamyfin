@@ -134,6 +134,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
             else -> strings.get("castNotConnected", "Not connected")
         }
 
+    /** The play button's name for TalkBack, in the app's language, the spinner shown or not. */
+    val playPauseLabel: String
+        get() = if (isPlaying) strings.get("pause", "Pause") else strings.get("play", "Play")
+
     /** The position bar's name for TalkBack; its state is the elapsed time. */
     val playbackPositionLabel: String
         get() = strings.get("playbackPosition", "Playback position")
