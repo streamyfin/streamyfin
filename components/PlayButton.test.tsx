@@ -128,6 +128,7 @@ jest.mock("@/utils/atoms/primaryColor", () => ({
 // The stored settings: Bedroom has a quality of its own, so a load shows which receiver it was made for.
 const mockSettings = {
   showResumeDialog: true,
+  externalPlayerMode: "off",
   remotePlaybackQuality: {
     byKind: { cast: "4 Mb/s" },
     byTarget: { "device-b": "2 Mb/s" },
@@ -139,6 +140,7 @@ jest.mock("@/utils/atoms/settings", () => ({
   settingsAtom: jest.requireActual("jotai").atom(null),
   effectiveSettingsAtom: jest.requireActual("jotai").atom(null),
   useSettings: () => ({ settings: mockSettings }),
+  isExternalPlayerSupported: true,
 }));
 jest.mock("@/utils/cast/jellyfinReceiver", () => ({
   castToJellyfinReceiver: jest.fn(async () => ({ status: "loaded" })),
@@ -173,6 +175,7 @@ beforeEach(() => {
   jest.spyOn(Alert, "alert").mockClear();
   mockPlayMedia.mockClear();
   mockShowActionSheet.mockClear();
+  mockSettings.externalPlayerMode = "off";
   mockInGroup = false;
   mockTargetListeners.clear();
   getDefaultStore().set(userAtom as never, { Id: "user-1" } as never);
@@ -663,6 +666,93 @@ test("a screen reader reaches Play here", async () => {
   ]);
 });
 
+describe("another player app", () => {
+  const PLAYER_APPS = [
+    "player.play_here",
+    "player.play_in_other_app",
+    "player.choose_app",
+    "common.cancel",
+  ];
+  const longPress = () =>
+    act(async () =>
+      fireEvent(
+        screen.getByLabelText("accessibility.play_button"),
+        "longPress",
+      ),
+    );
+
+  test("asks on a tap that plays here, and plays where picked", async () => {
+    mockSettings.externalPlayerMode = "ask";
+    mockTarget = mockNoTarget;
+    await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+    await press();
+    const [options, choose] = mockShowActionSheet.mock.calls[0];
+    expect(options.options).toEqual(PLAYER_APPS);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    await act(async () => choose(1));
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ itemId: "item-1" }),
+      expect.objectContaining({ item, externalPlayer: true, chooseApp: false }),
+    );
+  });
+
+  // The output the user picked is the answer: a tap for the target casts.
+  test("a tap for the target casts without asking", async () => {
+    mockSettings.externalPlayerMode = "ask";
+    await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+    await press();
+    expect(mockShowActionSheet).not.toHaveBeenCalled();
+    expect(castToJellyfinReceiver).toHaveBeenCalledTimes(1);
+  });
+
+  test("asks on a long press without a target, a tap plays as set", async () => {
+    mockSettings.externalPlayerMode = "askOnLongPress";
+    mockTarget = mockNoTarget;
+    await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+    await press();
+    expect(mockShowActionSheet).not.toHaveBeenCalled();
+    expect(mockPlayMedia).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ externalPlayer: undefined }),
+    );
+    await longPress();
+    const [options, choose] = mockShowActionSheet.mock.calls[0];
+    expect(options.options).toEqual(PLAYER_APPS);
+    await act(async () => choose(2));
+    expect(mockPlayMedia).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ externalPlayer: true, chooseApp: true }),
+    );
+  });
+
+  // With "external" a play here goes to the other app: the sheet's first row is the way back to Streamyfin.
+  test("a long press for a target offers this device and the other apps", async () => {
+    mockSettings.externalPlayerMode = "external";
+    await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+    await longPress();
+    const [options, choose] = mockShowActionSheet.mock.calls[0];
+    expect(options.options).toEqual(PLAYER_APPS);
+    await act(async () => choose(0));
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ externalPlayer: false }),
+    );
+    expect(castToJellyfinReceiver).not.toHaveBeenCalled();
+  });
+
+  test("never offers another app for Live TV", async () => {
+    mockSettings.externalPlayerMode = "ask";
+    mockTarget = mockNoTarget;
+    const channel = { Id: "channel-1", Type: "TvChannel" } as never;
+    await render(
+      <PlayButton item={channel} selectedOptions={selectedOptions} />,
+    );
+    await press();
+    expect(mockShowActionSheet).not.toHaveBeenCalled();
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+});
+
 // A press that goes to the target leaves the group alone: the group's glyph is for a play here.
 test("in a group, a press for the target shows no group glyph", async () => {
   mockInGroup = true;
@@ -865,6 +955,6 @@ test.each([
   );
   expect(mockPlayMedia).toHaveBeenCalledWith(
     expect.objectContaining({ itemId: "item-1", bitrateValue: value }),
-    { item },
+    expect.objectContaining({ item }),
   );
 });
