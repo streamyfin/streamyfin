@@ -114,34 +114,51 @@ const getPlaybackUrl = (
 };
 
 /**
- * The source as the original file holds it: every subtitle the source has inside it is in that
- * file. With no transcode on offer (an account that may not transcode, a quality below the
- * source) the server still labels the subtitles for the transcode it planned, files to fetch or
- * burned in, so only the files kept next to the source keep their labels.
+ * The source as its original file holds it. When the server planned a transcode it cannot offer
+ * (an account that may not transcode), the answer has neither direct play nor a TranscodingUrl:
+ * the app plays or downloads the original file, yet every subtitle is labelled for that planned
+ * transcode, files to fetch or burned in. Playing the original file is direct play, so a player
+ * that reads subtitles from the container (its profile has an Embed entry) gets them the way
+ * direct play would: every subtitle inside the file is Embed, and the files kept next to the
+ * source keep their labels. Any other answer is returned as the server gave it.
  */
-const asOriginalFile = (mediaSource: MediaSourceInfo): MediaSourceInfo => ({
-  ...mediaSource,
-  MediaStreams: mediaSource.MediaStreams?.map((stream) =>
-    stream.Type === "Subtitle" && !stream.IsExternal
-      ? {
-          ...stream,
-          DeliveryMethod: "Embed" as SubtitleDeliveryMethod,
-          DeliveryUrl: undefined,
-        }
-      : stream,
-  ),
-});
+const asOriginalFile = (
+  mediaSource: MediaSourceInfo,
+  profile: DeviceProfile,
+): MediaSourceInfo => {
+  const playsOriginalFileOfPlannedTranscode =
+    !mediaSource.TranscodingUrl && mediaSource.SupportsDirectPlay === false;
+  const readsSubtitlesFromContainer = profile.SubtitleProfiles?.some(
+    (subtitleProfile) => subtitleProfile.Method === "Embed",
+  );
+  if (!playsOriginalFileOfPlannedTranscode || !readsSubtitlesFromContainer) {
+    return mediaSource;
+  }
+  return {
+    ...mediaSource,
+    MediaStreams: mediaSource.MediaStreams?.map((stream) =>
+      stream.Type === "Subtitle" && !stream.IsExternal
+        ? {
+            ...stream,
+            DeliveryMethod: "Embed" as SubtitleDeliveryMethod,
+            DeliveryUrl: undefined,
+          }
+        : stream,
+    ),
+  };
+};
 
 const getDownloadUrl = (
   api: Api,
   mediaSource: MediaSourceInfo,
   sessionId: string | null | undefined,
+  profile: DeviceProfile,
 ): StreamResult => {
   if (!mediaSource.TranscodingUrl) {
     return {
       url: getLibraryApi(api).getDownloadUrl({ itemId: mediaSource.Id! }),
       sessionId: sessionId || null,
-      mediaSource: asOriginalFile(mediaSource),
+      mediaSource: asOriginalFile(mediaSource, profile),
     };
   }
 
@@ -243,6 +260,7 @@ export const getStreamUrl = async ({
         ),
       );
     }
+    mediaSource = asOriginalFile(mediaSource, deviceProfile);
     const url = getPlaybackUrl(api, item.ChannelId!, mediaSource, {
       subtitleStreamIndex,
       audioStreamIndex,
@@ -306,6 +324,7 @@ export const getStreamUrl = async ({
       ),
     );
   }
+  mediaSource = asOriginalFile(mediaSource, deviceProfile);
 
   const url = getPlaybackUrl(api, item.Id!, mediaSource, {
     subtitleStreamIndex,
@@ -356,9 +375,10 @@ export const getDownloadStreamUrl = async ({
     return null;
   }
 
+  const deviceProfile = generateDownloadProfile(audioMode);
   const playbackInfoDto: PlaybackInfoRequest = {
     UserId: userId,
-    DeviceProfile: generateDownloadProfile(audioMode),
+    DeviceProfile: deviceProfile,
     SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: 0,
     isPlayback: true,
@@ -383,5 +403,5 @@ export const getDownloadStreamUrl = async ({
     return null;
   }
 
-  return getDownloadUrl(api, mediaSource, sessionId);
+  return getDownloadUrl(api, mediaSource, sessionId, deviceProfile);
 };

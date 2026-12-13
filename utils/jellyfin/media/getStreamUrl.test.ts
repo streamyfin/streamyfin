@@ -8,6 +8,7 @@ jest.mock(
 
 import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { isExpectedError } from "@/utils/errors";
+import { getSubtitleProfiles } from "../../profiles/subtitles";
 import { getDownloadStreamUrl, getStreamUrl } from "./getStreamUrl";
 
 describe("getStreamUrl", () => {
@@ -205,6 +206,101 @@ describe("getStreamUrl", () => {
       expect(api.mock.history.post).toHaveLength(0);
     },
   );
+
+  // An account that may not transcode: the server planned a transcode it cannot offer, so the
+  // answer has neither direct play nor a TranscodingUrl and the app plays the original file,
+  // while every subtitle is still labelled for that planned transcode.
+  describe("plays the original file of a transcode the server cannot offer", () => {
+    const answerFor = (supportsDirectPlay: boolean) => ({
+      PlaySessionId: "session-1",
+      MediaSources: [
+        {
+          Id: "media-1",
+          Container: "mkv",
+          SupportsDirectPlay: supportsDirectPlay,
+          MediaStreams: [
+            { Type: "Video", Index: 0 },
+            {
+              Type: "Subtitle",
+              Index: 2,
+              Codec: "subrip",
+              IsExternal: false,
+              DeliveryMethod: "External",
+              DeliveryUrl: "/Videos/item-1/media-1/Subtitles/2/0/Stream.subrip",
+            },
+            {
+              Type: "Subtitle",
+              Index: 3,
+              Codec: "PGSSUB",
+              IsExternal: false,
+              DeliveryMethod: "Encode",
+            },
+            {
+              Type: "Subtitle",
+              Index: 4,
+              Codec: "subrip",
+              IsExternal: true,
+              DeliveryMethod: "External",
+              DeliveryUrl: "/Videos/item-1/media-1/Subtitles/4/0/Stream.subrip",
+            },
+            {
+              Type: "Subtitle",
+              Index: 5,
+              Codec: "PGSSUB",
+              IsExternal: true,
+              DeliveryMethod: "Encode",
+            },
+          ],
+        },
+      ],
+    });
+
+    const subtitlesPlayed = async (
+      supportsDirectPlay: boolean,
+      target: "mpv" | "exoplayer",
+    ) => {
+      const api = makeApi();
+      api.mock
+        .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+        .reply(200, answerFor(supportsDirectPlay));
+      const result = await getStreamUrl({
+        api,
+        item: { Id: "item-1", Type: "Movie" },
+        userId: "user-1",
+        startTimeTicks: 0,
+        mediaSourceId: "media-1",
+        subtitleStreamIndex: 3,
+        deviceProfile: { SubtitleProfiles: getSubtitleProfiles({ target }) },
+      });
+      return result!.mediaSource?.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      ).map((s) => [s.Index, s.DeliveryMethod, s.DeliveryUrl ?? null]);
+    };
+
+    const asLabelled = [
+      [2, "External", "/Videos/item-1/media-1/Subtitles/2/0/Stream.subrip"],
+      [3, "Encode", null],
+      [4, "External", "/Videos/item-1/media-1/Subtitles/4/0/Stream.subrip"],
+      [5, "Encode", null],
+    ];
+
+    test("reads every subtitle inside the file from it, as direct play does", async () => {
+      expect(await subtitlesPlayed(false, "mpv")).toEqual([
+        [2, "Embed", null],
+        [3, "Embed", null],
+        [4, "External", "/Videos/item-1/media-1/Subtitles/4/0/Stream.subrip"],
+        [5, "Encode", null],
+      ]);
+    });
+
+    test("keeps the server's labels for a player that reads no subtitle from the container", async () => {
+      expect(await subtitlesPlayed(false, "exoplayer")).toEqual(asLabelled);
+    });
+
+    test("keeps the server's labels of a direct play answer", async () => {
+      expect(await subtitlesPlayed(true, "mpv")).toEqual(asLabelled);
+    });
+  });
 });
 
 describe("getDownloadStreamUrl", () => {
@@ -320,6 +416,51 @@ describe("getDownloadStreamUrl", () => {
 
       expect(url.searchParams.get("ApiKey")).toBe("SECRET_TOKEN");
     });
+  });
+
+  // A direct play answer already labels the subtitles of the file it plays; only the labels of a
+  // planned transcode are rewritten.
+  test("keeps the server's labels of an original file it may direct play", async () => {
+    const api = makeApi();
+    api.mock
+      .onPost(
+        "https://jellyfin.example.com/Items/item-1/PlaybackInfo",
+        bodyContaining({ DeviceProfile: { Name: "1. MPV Download" } }),
+      )
+      .reply(200, {
+        PlaySessionId: "session-1",
+        MediaSources: [
+          {
+            Id: "media-1",
+            SupportsDirectPlay: true,
+            MediaStreams: [
+              { Type: "Video", Index: 0 },
+              {
+                Type: "Subtitle",
+                Index: 3,
+                Codec: "dvbsub",
+                IsExternal: false,
+                DeliveryMethod: "Encode",
+              },
+            ],
+          },
+        ],
+      });
+
+    const result = await getDownloadStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+      mediaSourceId: "media-1",
+      audioStreamIndex: 0,
+      subtitleStreamIndex: -1,
+    });
+
+    expect(
+      result!.mediaSource?.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      ).map((s) => [s.Index, s.DeliveryMethod]),
+    ).toEqual([[3, "Encode"]]);
   });
 
   // With no transcode on offer (an account that may not transcode, a quality below the source),
