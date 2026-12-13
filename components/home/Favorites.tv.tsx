@@ -9,14 +9,12 @@ import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { Colors } from "@/constants/Colors";
-import { TVPadding } from "@/constants/TVSizes";
+import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { scaleSize } from "@/utils/scaleSize";
 
 const HORIZONTAL_PADDING = 60;
-const TOP_PADDING = 100;
 const SECTION_GAP = 10;
 
 type FavoriteTypes =
@@ -182,16 +180,17 @@ export const Favorites = () => {
     );
   }
 
+  // UIKit already applies the safe-area insets to this scroll view on Apple TV.
+  const contentInsets = isAppleTV ? { top: 0, bottom: 0 } : insets;
+
   return (
     <ScrollView
       contentInsetAdjustmentBehavior={isAppleTV ? "automatic" : undefined}
       nestedScrollEnabled
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
-        paddingTop: isAppleTV
-          ? scaleSize(TVPadding.vertical)
-          : insets.top + TOP_PADDING,
-        paddingBottom: (isAppleTV ? 0 : insets.bottom) + 60,
+        paddingTop: getTVContentTop(contentInsets.top),
+        paddingBottom: contentInsets.bottom + 60,
       }}
     >
       <View style={{ gap: SECTION_GAP }}>

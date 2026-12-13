@@ -196,6 +196,18 @@ describe("Favorites on TV", () => {
     ).toBe(true);
   });
 
+  it("adds the native top and bottom insets on Android TV", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+    await renderSignedIn(TVFavorites);
+
+    expect(screen.root?.props.contentInsetAdjustmentBehavior).toBeUndefined();
+    expect(screen.root?.props.contentContainerStyle).toMatchObject({
+      paddingTop: 120,
+      paddingBottom: 80,
+    });
+  });
+
   // A tab root that sets hasTVPreferredFocus pulls the focus off the tvOS tab
   // bar the moment the tab first mounts. The series row is the first one, so
   // a favorite series is what armed it. See docs/conventions/tv.md.
