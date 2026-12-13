@@ -38,7 +38,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
-import { HeaderButton } from "@/components/common/HeaderButton";
+import {
+  HeaderButton,
+  HeaderButtonGroup,
+} from "@/components/common/HeaderButton";
+import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
@@ -54,6 +58,7 @@ import {
   TVLibraryToolbar,
   type TVLibraryToolbarAction,
 } from "@/components/library/TVLibraryToolbar";
+import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { TVFocusablePoster } from "@/components/tv";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
@@ -67,6 +72,7 @@ import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
 import { useOrientation } from "@/hooks/useOrientation";
+import { useRemoveFromPlaylist } from "@/hooks/usePlaylistMutations";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -835,10 +841,27 @@ const LibraryPage = () => {
     [router],
   );
 
+  // A playlist page can edit its playlist, as the music screen does. The
+  // entry id is the row's own, which differs from the item id when the same
+  // video is listed twice.
+  const removeFromPlaylist = useRemoveFromPlaylist();
+  const removePlaylistEntry = useCallback(
+    (item: BaseItemDto) => {
+      if (!libraryId) return;
+      removeFromPlaylist.mutate({
+        playlistId: libraryId,
+        entryIds: [item.PlaylistItemId ?? item.Id!],
+      });
+    },
+    [libraryId, removeFromPlaylist],
+  );
+
   const grid = useCardGrid({
     items: flatData,
     columns: nrOfCols,
     enableActionSheet: true,
+    onRemoveFromPlaylist:
+      isPlaylistPage && !Platform.isTV ? removePlaylistEntry : undefined,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
 
@@ -1467,30 +1490,56 @@ const LibraryPage = () => {
   const canQueue =
     hasFilterBar && !!library && isQueueableLibrary(library.CollectionType);
   const isEmpty = flatData.length === 0;
+  const [playlistOptionsOpen, setPlaylistOptionsOpen] = useState(false);
   // The header has one right-hand slot, so everything that goes there is set
   // in one place. A show library gets Upcoming and is never queueable, so the
   // two do not compete. TV has no header: its buttons sit by the filter bar.
   useEffect(() => {
     if (Platform.isTV) return;
+    // A playlist keeps its play buttons and gains a menu for the playlist
+    // itself, which the music screen offers the same way.
+    const playlistMenu = (
+      <HeaderButton
+        onPress={() => setPlaylistOptionsOpen(true)}
+        accessibilityRole='button'
+        accessibilityLabel={t("music.playlists.playlist_options")}
+      >
+        <HeaderIcon name='more' />
+      </HeaderButton>
+    );
     navigation.setOptions({
-      headerRight: showUpcoming
-        ? () => (
-            <HeaderButton variant='text' onPress={openUpcoming}>
-              <Text>{t("upcoming.title")}</Text>
-            </HeaderButton>
-          )
-        : canQueue
-          ? () => (
+      headerRight: isPlaylistPage
+        ? () =>
+            canQueue ? (
               <LibraryPlayButtons
                 onPlayAll={playAll}
                 onShuffle={shuffle}
                 disabled={isEmpty || isStarting}
-              />
+              >
+                {playlistMenu}
+              </LibraryPlayButtons>
+            ) : (
+              <HeaderButtonGroup>{playlistMenu}</HeaderButtonGroup>
             )
-          : undefined,
+        : showUpcoming
+          ? () => (
+              <HeaderButton variant='text' onPress={openUpcoming}>
+                <Text>{t("upcoming.title")}</Text>
+              </HeaderButton>
+            )
+          : canQueue
+            ? () => (
+                <LibraryPlayButtons
+                  onPlayAll={playAll}
+                  onShuffle={shuffle}
+                  disabled={isEmpty || isStarting}
+                />
+              )
+            : undefined,
     });
   }, [
     navigation,
+    isPlaylistPage,
     showUpcoming,
     openUpcoming,
     t,
@@ -1594,6 +1643,13 @@ const LibraryPage = () => {
           />
         )}
         {grid.actionSheet}
+        {isPlaylistPage && (
+          <PlaylistOptionsSheet
+            open={playlistOptionsOpen}
+            setOpen={setPlaylistOptionsOpen}
+            playlist={library ?? null}
+          />
+        )}
       </>
     );
   }
