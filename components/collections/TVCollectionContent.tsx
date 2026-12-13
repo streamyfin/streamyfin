@@ -16,6 +16,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVFilterButton } from "@/components/tv";
+import { packTVRows } from "@/components/tv/packTVRows";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
@@ -79,13 +80,6 @@ export function TVCollectionContent({
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } =
     pagination;
-
-  const nrOfCols = Math.max(
-    1,
-    Math.floor(
-      (windowWidth - TV_SCALE_PADDING * 2) / (posterWidth + TV_ITEM_GAP),
-    ),
-  );
 
   // TV Filter queries
   const { data: tvGenreOptions } = useQuery({
@@ -330,16 +324,14 @@ export function TVCollectionContent({
   if (isLoading) return loader;
   if (!collection) return null;
 
-  const lastRowLength = flatData.length % nrOfCols;
-  const hasShortFinalRow =
-    Platform.OS === "ios" &&
-    !hasNextPage &&
-    flatData.length > nrOfCols &&
-    lastRowLength > 0;
-  const lastRowStart = flatData.length - lastRowLength;
-  const mainItems = hasShortFinalRow
-    ? flatData.slice(0, lastRowStart)
-    : flatData;
+  const tvRows =
+    Platform.OS === "ios"
+      ? packTVRows(
+          flatData,
+          windowWidth - 2 * TV_SCALE_PADDING,
+          () => posterWidth + TV_ITEM_GAP,
+        )
+      : null;
 
   return (
     <ScrollView
@@ -442,15 +434,17 @@ export function TVCollectionContent({
           trapFocusRight
           style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 10 }}
         >
-          {mainItems.map(renderTVItem)}
-          {hasShortFinalRow && (
-            <TVFocusGuideView
-              autoFocus
-              style={{ width: "100%", flexDirection: "row" }}
-            >
-              {flatData.slice(lastRowStart).map(renderTVItem)}
-            </TVFocusGuideView>
-          )}
+          {tvRows
+            ? tvRows.map((row) => (
+                <TVFocusGuideView
+                  key={row.items[0].Id}
+                  autoFocus={!hasNextPage && row.isShortFinalRow}
+                  style={{ width: "100%", flexDirection: "row" }}
+                >
+                  {row.items.map(renderTVItem)}
+                </TVFocusGuideView>
+              ))
+            : flatData.map(renderTVItem)}
         </TVFocusGuideView>
       )}
     </ScrollView>

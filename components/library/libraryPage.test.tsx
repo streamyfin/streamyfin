@@ -7,7 +7,13 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { TVPadding } from "@/constants/TVSizes";
@@ -20,6 +26,13 @@ import { writeToLog } from "@/utils/log";
 import { scaleSize } from "@/utils/scaleSize";
 
 let mockTopInset = 0;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 1920, height: 1080, scale: 1, fontScale: 1 }),
+}));
+jest.mock("@/constants/TVPosterSizes", () => ({
+  useScaledTVPosterSizes: () => ({ poster: 224 }),
+}));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({
     top: mockTopInset,
@@ -175,9 +188,18 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
     .onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`))
     .reply(200, { Id: LIBRARY_ID, Name: "Films", CollectionType: "movies" });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
-  api.mock
-    .onGet(/\/Items\?/)
-    .reply(200, { Items: items, TotalRecordCount: items.length });
+  api.mock.onGet(/\/Items\?/).reply(({ url }) => {
+    const params = new URL(url!).searchParams;
+    const start = Number(params.get("startIndex"));
+    const limit = Number(params.get("limit"));
+    return [
+      200,
+      {
+        Items: items.slice(start, start + limit),
+        TotalRecordCount: items.length,
+      },
+    ];
+  });
   return api;
 };
 
@@ -281,22 +303,60 @@ test.each([20, scaleSize(TVOS_TAB_BAR_TOP_INSET)])(
   },
 );
 
-test("gives a short final row a full-width Apple TV focus guide", async () => {
+test("fits square playlists and posters exactly across an Apple TV row", async () => {
   stubReactNative({ OS: "ios", isTV: true });
+  // Five 224pt posters, three 180pt playlists and seven 20pt gaps fill 1800pt.
   await renderLibrary(
     LIBRARY_ID,
-    Array.from({ length: 13 }, (_, index) => ({
+    Array.from({ length: 9 }, (_, index) => ({
       Id: `show-${index + 1}`,
       Name: `Show ${index + 1}`,
+      Type: index < 3 ? "Playlist" : "Movie",
     })),
   );
 
-  const first = await screen.findByText("Show 1");
-  const last = await screen.findByText("Show 13");
+  const first = await screen.findByText("Show 4");
+  const last = await screen.findByText("Show 9");
+  expect(screen.getByText("Show 8").parent).toBe(first.parent);
+  expect(first.parent).toHaveStyle({ justifyContent: "center", gap: 20 });
   expect(last.parent).not.toBe(first.parent);
   expect(last.parent?.props.autoFocus).toBe(true);
   expect(last.parent).toHaveStyle({ width: "100%" });
 });
+
+test.each([37, 42, 43])(
+  "keeps the Apple TV library poster mounted when appending to %i items",
+  async (total) => {
+    stubReactNative({ OS: "ios", isTV: true });
+    await renderLibrary(
+      LIBRARY_ID,
+      Array.from({ length: total }, (_, index) => ({
+        Id: `show-${index + 1}`,
+        Name: `Show ${index + 1}`,
+      })),
+    );
+
+    const poster = await screen.findByText("Show 36");
+    const row = poster.parent;
+    expect(row?.props.autoFocus).toBe(false);
+    const scrollView = screen.root;
+    if (!scrollView) throw new Error("Expected the library scroll view");
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        layoutMeasurement: { height: 500 },
+        contentOffset: { y: 600 },
+        contentSize: { height: 1500 },
+      },
+    });
+
+    const last = await screen.findByText(`Show ${total}`);
+    expect(screen.getByText("Show 36")).toBe(poster);
+    expect(screen.getByText("Show 36").parent).toBe(row);
+    expect(screen.getByText("Show 37").parent).toBe(row);
+    expect(row?.props.autoFocus).toBe(total === 37);
+    expect(last.parent?.props.autoFocus).toBe(total !== 42);
+  },
+);
 
 // The TV tab bar centres its tabs and makes each one focusable, so from the end
 // of a grid narrower than it Android's focus search reaches the outermost tab

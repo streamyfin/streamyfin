@@ -54,6 +54,7 @@ import {
   type TVLibraryToolbarAction,
 } from "@/components/library/TVLibraryToolbar";
 import { TVFocusablePoster } from "@/components/tv";
+import { packTVRows } from "@/components/tv/packTVRows";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
@@ -1607,32 +1608,19 @@ const LibraryPage = () => {
   ];
 
   const tvHorizontalPadding = insets.left + TV_HORIZONTAL_PADDING;
-  let lastRowStart = 0;
-  let rowWidth = 0;
-  let previousRowWidth = 0;
-  if (Platform.OS === "ios" && !hasNextPage) {
-    const availableWidth = windowWidth - 2 * tvHorizontalPadding;
-    for (const [index, item] of flatData.entries()) {
-      const itemWidth =
-        item.Type === "Playlist" ? TV_PLAYLIST_SQUARE_SIZE : posterSizes.poster;
-      const nextWidth = rowWidth
-        ? rowWidth + TV_ITEM_GAP + itemWidth
-        : itemWidth;
-      if (rowWidth && nextWidth > availableWidth) {
-        lastRowStart = index;
-        previousRowWidth = rowWidth;
-        rowWidth = itemWidth;
-      } else {
-        rowWidth = nextWidth;
-      }
-    }
-  }
   // A short centered row can sit outside the focus search from either edge.
-  // Wait for the final page so loading more never reparents a focused poster.
-  const hasShortFinalRow = lastRowStart > 0 && rowWidth < previousRowWidth;
-  const mainItems = hasShortFinalRow
-    ? flatData.slice(0, lastRowStart)
-    : flatData;
+  const tvRows =
+    Platform.OS === "ios"
+      ? packTVRows(
+          flatData,
+          windowWidth - 2 * tvHorizontalPadding,
+          (item) =>
+            item.Type === "Playlist"
+              ? TV_PLAYLIST_SQUARE_SIZE
+              : posterSizes.poster,
+          TV_ITEM_GAP,
+        )
+      : null;
 
   // TV return: one toolbar row, then the posters
   return (
@@ -1710,20 +1698,22 @@ const LibraryPage = () => {
             opacity: isJumpLanding ? OUTGOING_LIST_OPACITY : 1,
           }}
         >
-          {mainItems.map(renderTVItem)}
-          {hasShortFinalRow && (
-            <TVFocusGuideView
-              autoFocus
-              style={{
-                width: "100%",
-                flexDirection: "row",
-                justifyContent: "center",
-                gap: TV_ITEM_GAP,
-              }}
-            >
-              {flatData.slice(lastRowStart).map(renderTVItem)}
-            </TVFocusGuideView>
-          )}
+          {tvRows
+            ? tvRows.map((row) => (
+                <TVFocusGuideView
+                  key={row.items[0].Id}
+                  autoFocus={!hasNextPage && row.isShortFinalRow}
+                  style={{
+                    width: "100%",
+                    flexDirection: "row",
+                    justifyContent: "center",
+                    gap: TV_ITEM_GAP,
+                  }}
+                >
+                  {row.items.map(renderTVItem)}
+                </TVFocusGuideView>
+              ))
+            : flatData.map(renderTVItem)}
         </TVFocusGuideView>
       )}
 
