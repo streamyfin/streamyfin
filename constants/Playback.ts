@@ -1,0 +1,151 @@
+import { MAX_BITRATE_KEY } from "@/constants/Bitrate";
+
+/**
+ * Heartbeat cadence, in ms, for the periodic playback progress report. The
+ * players tick once a second, but the server only needs the position often
+ * enough for Now Playing and resume: pause, resume and seeks report on their
+ * own in both players, and the JS player also reports track and mute changes
+ * at once. Shared by the JS and native players so the server sees one cadence.
+ */
+export const PROGRESS_REPORT_INTERVAL = 10_000;
+
+/**
+ * Most items one Play All or Shuffle on a library page may queue. Every queued
+ * item carries its media sources, which the players read to pick the audio
+ * and subtitle tracks of the next one, so the request that builds the queue
+ * grows with it and playback only starts once it has answered. A hundred
+ * titles is several days of video; jellyfin-web stops at 300 with a lighter
+ * payload.
+ */
+export const PLAY_QUEUE_MAX_ITEMS = 100;
+
+/**
+ * How long, in ms, the sessions page shows a repeat or shuffle mode it asked
+ * another client for before that client has reported it. Two rounds of the
+ * 5 s sessions poll: enough for a client that obeys to say so, and short
+ * enough that one ignoring the command does not keep a state it never had.
+ */
+export const REMOTE_MODE_CONFIRM_TIMEOUT = 10_000;
+
+/**
+ * How often, in ms, the stats overlay asks the server how far its transcode
+ * has come. The player's own numbers refresh faster, but these cost a request
+ * to /Sessions each time and move slowly.
+ */
+export const TRANSCODE_PROGRESS_POLL_INTERVAL = 5_000;
+
+/**
+ * Media time left when the next-episode countdown starts, in both players.
+ * The JS countdown fill spans the same window, and the "Still watching?"
+ * decision is taken once it opens.
+ */
+export const NEXT_EPISODE_COUNTDOWN_MS = 10_000;
+
+/**
+ * Longest one playback report may hold the native player's report queue, in
+ * ms. Reports go out one at a time so the server sees them in order, and the
+ * SDK client has no timeout of its own: without this, one request that never
+ * settles would hold every later report, the Stop included.
+ */
+export const PLAYBACK_REPORT_TIMEOUT_MS = 15_000;
+
+/**
+ * How many times a Live TV stream's close goes out, and the wait before the
+ * first retry, in ms, doubled before each later one. Jellyfin shares a
+ * channel's stream between sessions and counts one reference per negotiation;
+ * every close it handles takes one off. So a close is only sent again when no
+ * answer came back, when it most likely never reached the server: one the
+ * server answered, even with an error, took a reference off already.
+ */
+export const LIVE_STREAM_CLOSE_ATTEMPTS = 3;
+export const LIVE_STREAM_CLOSE_RETRY_DELAY_MS = 2_000;
+
+export type Bitrate = {
+  key: string;
+  value: number | undefined;
+};
+
+/**
+ * The streaming caps, highest first: what a download is made at, what the
+ * pickers of this device offer after Auto (`PLAYBACK_BITRATES`), and the
+ * remote playback quality a receiver plays at. Max caps nothing.
+ */
+export const BITRATES: Bitrate[] = [
+  { key: MAX_BITRATE_KEY, value: undefined },
+  { key: "8 Mb/s", value: 8_000_000 },
+  { key: "4 Mb/s", value: 4_000_000 },
+  { key: "2 Mb/s", value: 2_000_000 },
+  { key: "1 Mb/s", value: 1_000_000 },
+  { key: "500 Kb/s", value: 500_000 },
+  { key: "250 Kb/s", value: 250_000 },
+];
+
+/**
+ * How long, in ms, a volume step a server sent keeps being the starting point
+ * of the next one. A step sets the system volume asynchronously: a second one
+ * that read the volume meanwhile would find the old value and add nothing.
+ * After this quiet time the next step reads the volume again, which the keys
+ * may have moved.
+ */
+export const REMOTE_VOLUME_STEP_SETTLE_MS = 1000;
+
+/**
+ * How long, in ms, the volume swipe keeps the system volume indicator away
+ * once it ends, so the swipe's last change does not bring the indicator up as
+ * it ends.
+ */
+export const VOLUME_SWIPE_INDICATOR_RELEASE_MS = 500;
+
+/**
+ * How long, in ms, a new native player waits for one that is closing to be
+ * gone. iOS refuses to present a player until the previous one's
+ * cross-dissolve has ended, a few hundred ms after it emitted onDismiss, and
+ * a play request can land in between (Sentry REACT-NATIVE-BR). Past this,
+ * the present goes ahead and its refusal is reported.
+ */
+export const NATIVE_PLAYER_CLOSE_WAIT_MS = 2_000;
+
+/** How often, in ms, that wait checks whether the closing player is gone. */
+export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
+
+/**
+ * Where the subtitle prefetch keeps its files under Paths.cache (emptied for
+ * every new player), and how long after a cancelled transfer its staging file
+ * is swept once more.
+ */
+export const SUBTITLE_PREFETCH_CACHE_DIR = "subtitles";
+export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
+
+/** Where the TV keeps the subtitles downloaded from OpenSubtitles, under Paths.cache. */
+export const SAVED_SUBTITLES_CACHE_DIR = "streamyfin-subtitles";
+
+/**
+ * Budgets, in ms, for background sidecar subtitle downloads. The total budget
+ * bounds the next-episode warm's run. The per-subtitle cap bounds each
+ * download in the warm and in the coordinator's post-start delivery, stopping
+ * one dead sidecar from starving the rest. Nothing on the path from play tap
+ * to first frame waits on either, so both can stay generous for first-time
+ * server-side subtitle extraction.
+ */
+export const SUBTITLE_BACKGROUND_BUDGET_MS = 20_000;
+export const SUBTITLE_BACKGROUND_PER_SUBTITLE_MS = 10_000;
+
+/**
+ * The query families that show watch progress, refetched after the server's
+ * played state changed under them: by a stop report, a pull to refresh, or
+ * offline progress being pushed once the connection is back.
+ */
+export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
+  ["item"],
+  ["resumeItems"],
+  ["continueWatching"],
+  ["nextUp-all"],
+  ["nextUp"],
+  ["episodes"],
+  ["seasons"],
+  ["home"],
+  ["downloadedItems"],
+  // A similar-items row shows each poster's watched state, and its list
+  // never goes stale by itself.
+  ["similarItems"],
+];

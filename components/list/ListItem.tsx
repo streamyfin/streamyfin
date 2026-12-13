@@ -1,6 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { PropsWithChildren, ReactNode } from "react";
-import { TouchableOpacity, View, type ViewProps } from "react-native";
+import { useTranslation } from "react-i18next";
+import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { Text } from "../common/Text";
 
 interface Props extends ViewProps {
@@ -32,14 +34,22 @@ export const ListItem: React.FC<PropsWithChildren<Props>> = ({
   disabledByAdmin = false,
   ...viewProps
 }) => {
-  const effectiveSubtitle = disabledByAdmin ? "Disabled by admin" : subtitle;
+  const { t } = useTranslation();
+  const effectiveSubtitle = disabledByAdmin
+    ? t("home.settings.disabled_by_admin")
+    : subtitle;
   const isDisabled = disabled || disabledByAdmin;
+  // Keep the row floor uniform; Android trims padding slightly (its native
+  // controls sit taller). Switch height is capped via SettingSwitch so toggle
+  // rows match non-toggle rows.
+  const rowSizing =
+    Platform.OS === "android" ? "min-h-[42px] py-1.5" : "min-h-[42px] py-2";
   if (onPress)
     return (
       <TouchableOpacity
         disabled={isDisabled}
         onPress={onPress}
-        className={`flex flex-row items-center justify-between bg-neutral-900 min-h-[42px] py-2 pr-4 pl-4 ${isDisabled ? "opacity-50" : ""}`}
+        className={`flex flex-row items-center justify-between bg-neutral-900 ${rowSizing} pr-4 pl-4 ${isDisabled ? "opacity-50" : ""}`}
         {...(viewProps as any)}
       >
         <ListItemContent
@@ -58,7 +68,7 @@ export const ListItem: React.FC<PropsWithChildren<Props>> = ({
     );
   return (
     <View
-      className={`flex flex-row items-center justify-between bg-neutral-900 min-h-[42px] py-2 pr-4 pl-4 ${isDisabled ? "opacity-50" : ""}`}
+      className={`flex flex-row items-center justify-between bg-neutral-900 ${rowSizing} pr-4 pl-4 ${isDisabled ? "opacity-50" : ""}`}
       {...viewProps}
     >
       <ListItemContent
@@ -92,11 +102,17 @@ const ListItemContent = ({
     <>
       <View className='flex flex-row items-center w-full'>
         {icon && (
-          <View className='border border-neutral-800 rounded-md h-8 w-8 flex items-center justify-center mr-2'>
-            <Ionicons name='person-circle-outline' size={18} color='white' />
+          <View className='mr-3'>
+            <Ionicons name={icon} size={20} color={Colors.primary} />
           </View>
         )}
-        <View className='flex-1'>
+        {/* The label sizes to its content and only shrinks if it alone
+            overflows; the value column takes whatever is left. That ordering
+            matters — the label used to be `flex-1` with a zero basis, so a long
+            value (the dev build string, say) collapsed it to an ellipsis, while
+            the value itself had no shrink of its own and ran straight past the
+            row to be clipped by the screen edge. */}
+        <View className='shrink'>
           <Text
             className={
               textColor === "blue"
@@ -105,27 +121,33 @@ const ListItemContent = ({
                   ? "text-red-600"
                   : "text-white"
             }
-            numberOfLines={1}
           >
             {title}
           </Text>
           {subtitle && (
             <Text
               className={`text-[12px] mt-0.5 ${subtitleColor === "red" ? "text-red-600" : "text-[#9899A1]"}`}
-              numberOfLines={2}
             >
               {subtitle}
             </Text>
           )}
         </View>
         {value && (
-          <View className='ml-auto items-end'>
-            <Text selectable className=' text-[#9899A1]' numberOfLines={1}>
+          // Values here are diagnostics — build string, token, server URL —
+          // that are only useful in full, so wrap rather than truncate. The row
+          // has a min height, not a fixed one, so it grows to fit.
+          <View className='flex-1 items-end pl-3'>
+            <Text selectable className='text-right text-[#9899A1]'>
               {value}
             </Text>
           </View>
         )}
-        {children && <View className='ml-auto'>{children}</View>}
+        {/* Capped so a control that sizes to its content, a text field
+            holding a URL, cannot squeeze the label, which wraps, to a column
+            of single letters. */}
+        {children && (
+          <View className='ml-auto pl-3 max-w-[70%]'>{children}</View>
+        )}
         {showArrow && (
           <View className={children ? "ml-1" : "ml-auto"}>
             <Ionicons name='chevron-forward' size={18} color='#5A5960' />

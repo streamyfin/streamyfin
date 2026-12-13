@@ -1,4 +1,7 @@
 import axios from "axios";
+import { STREAMYSTATS_REQUEST_TIMEOUT_MS } from "@/constants/Streamystats";
+import { getIntegrationHeaders } from "@/utils/customHeaders";
+import { toRecommendationIds, toSearchIds } from "./responses";
 import type {
   AddWatchlistItemResponse,
   CreateWatchlistRequest,
@@ -33,11 +36,14 @@ export const createStreamystatsApi = (config: StreamystatsApiConfig) => {
   const baseUrl = serverUrl.endsWith("/") ? serverUrl.slice(0, -1) : serverUrl;
 
   const headers = {
+    // Proxy auth headers first: the Jellyfin token below must win a collision.
+    ...getIntegrationHeaders("streamystats"),
     Authorization: `MediaBrowser Token="${jellyfinToken}"`,
   };
 
   const search = async (
     params: StreamystatsSearchParams,
+    signal?: AbortSignal,
   ): Promise<
     StreamystatsSearchIdsResponse | StreamystatsSearchFullResponse
   > => {
@@ -55,7 +61,7 @@ export const createStreamystatsApi = (config: StreamystatsApiConfig) => {
     }
 
     const url = `${baseUrl}/api/search?${queryParams.toString()}`;
-    const response = await axios.get(url, { headers });
+    const response = await axios.get(url, { headers, signal });
 
     return response.data;
   };
@@ -64,13 +70,19 @@ export const createStreamystatsApi = (config: StreamystatsApiConfig) => {
     query: string,
     type?: StreamystatsSearchParams["type"],
     limit?: number,
+    signal?: AbortSignal,
   ): Promise<StreamystatsSearchIdsResponse> => {
-    return search({
-      q: query,
-      format: "ids",
-      type,
-      limit,
-    }) as Promise<StreamystatsSearchIdsResponse>;
+    return toSearchIds(
+      await search(
+        {
+          q: query,
+          format: "ids",
+          type,
+          limit,
+        },
+        signal,
+      ),
+    );
   };
 
   const searchFull = async (
@@ -133,14 +145,16 @@ export const createStreamystatsApi = (config: StreamystatsApiConfig) => {
     type?: StreamystatsRecommendationsParams["type"],
     limit?: number,
   ): Promise<StreamystatsRecommendationsIdsResponse> => {
-    return getRecommendations({
-      jellyfinServerId,
-      format: "ids",
-      type,
-      limit,
-      includeBasedOn: false,
-      includeReasons: false,
-    }) as Promise<StreamystatsRecommendationsIdsResponse>;
+    return toRecommendationIds(
+      await getRecommendations({
+        jellyfinServerId,
+        format: "ids",
+        type,
+        limit,
+        includeBasedOn: false,
+        includeReasons: false,
+      }),
+    );
   };
 
   const getPromotedWatchlists = async (
@@ -205,9 +219,15 @@ export const createStreamystatsApi = (config: StreamystatsApiConfig) => {
    * Get all watchlists (own + public)
    * GET /api/watchlists
    */
-  const getWatchlists = async (): Promise<GetWatchlistsResponse> => {
+  const getWatchlists = async (
+    signal?: AbortSignal,
+  ): Promise<GetWatchlistsResponse> => {
     const url = `${baseUrl}/api/watchlists`;
-    const response = await axios.get(url, { headers });
+    const response = await axios.get(url, {
+      headers,
+      signal,
+      timeout: STREAMYSTATS_REQUEST_TIMEOUT_MS,
+    });
     return response.data;
   };
 

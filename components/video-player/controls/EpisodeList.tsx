@@ -1,28 +1,29 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getTvShowsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useGlobalSearchParams } from "expo-router";
 import { atom, useAtom } from "jotai";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo } from "react";
 import { TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import ContinueWatchingPoster from "@/components/ContinueWatchingPoster";
-import {
-  HorizontalScroll,
-  type HorizontalScrollRef,
-} from "@/components/common/HorizontalScroll";
+import { buildItemCards, type CardData } from "@/components/cards/CardData";
+import { CardRow } from "@/components/cards/CardRow";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import {
   SeasonDropdown,
   type SeasonIndexState,
 } from "@/components/series/SeasonDropdown";
+import { useControlsSafeAreaInsets } from "@/hooks/useControlsSafeAreaInsets";
 import { useDownload } from "@/providers/DownloadProvider";
-import type { DownloadedItem } from "@/providers/Downloads/types";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { useOfflineMode } from "@/providers/OfflineModeProvider";
+import {
+  getDownloadedEpisodesForSeason,
+  getDownloadedSeasonNumbers,
+} from "@/utils/downloads/offline-series";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { runtimeTicksToSeconds } from "@/utils/time";
+import { HEADER_LAYOUT, ICON_SIZES } from "./constants";
 
 type Props = {
   item: BaseItemDto;
@@ -32,18 +33,18 @@ type Props = {
 
 export const seasonIndexAtom = atom<SeasonIndexState>({});
 
+/**
+ * Room under each card for the title, the S:E line, the runtime and up to
+ * seven lines of overview. The row reserves it; it cannot measure a slot.
+ */
+const FOOTER_HEIGHT = 190;
+
 export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const [seasonIndexState, setSeasonIndexState] = useAtom(seasonIndexAtom);
-  const scrollViewRef = useRef<HorizontalScrollRef>(null); // Reference to the HorizontalScroll
-  const scrollToIndex = (index: number) => {
-    scrollViewRef.current?.scrollToIndex(index, 100);
-  };
-  const { offline } = useGlobalSearchParams<{
-    offline: string;
-  }>();
-  const isOffline = offline === "true";
+  const isOffline = useOfflineMode();
+  const insets = useControlsSafeAreaInsets();
 
   // Set the initial season index
   useEffect(() => {
@@ -55,11 +56,12 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
     }
   }, []);
 
+  // Read the live (cached) downloads DB inside the query rather than the
+  // provider's downloadedItems snapshot. The snapshot only refreshes on the
+  // provider refreshKey, so after updateDownloadedItem() invalidates
+  // ["episodes"]/["seasons"] (e.g. progress/played writes) the refetch would
+  // return stale data. getAllDownloadedItems() is cached, so this stays cheap.
   const { getDownloadedItems } = useDownload();
-  const downloadedFiles = useMemo(
-    () => getDownloadedItems(),
-    [getDownloadedItems],
-  );
 
   const seasonIndex = seasonIndexState[item.ParentId ?? ""];
 
@@ -68,27 +70,21 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
     queryFn: async () => {
       if (isOffline) {
         if (!item.SeriesId) return [];
-        const seriesEpisodes = downloadedFiles?.filter(
-          (f: DownloadedItem) => f.item.SeriesId === item.SeriesId,
+        const seasonNumbers = getDownloadedSeasonNumbers(
+          getDownloadedItems(),
+          item.SeriesId,
         );
-        const seasonNumbers = Array.from(
-          new Set(
-            seriesEpisodes
-              ?.map((f: DownloadedItem) => f.item.ParentIndexNumber)
-              .filter(Boolean),
-          ),
-        );
-        // Create fake season objects
+        // Fake season objects, unnamed: SeasonDropdown names them in the
+        // app's language, which a name cached here would not follow.
         return seasonNumbers.map((seasonNumber) => ({
           Id: seasonNumber?.toString(),
           IndexNumber: seasonNumber,
-          Name: `Season ${seasonNumber}`,
           SeriesId: item.SeriesId,
         }));
       }
 
       if (!api || !user?.Id || !item.SeriesId) return [];
-      const response = await getTvShowsApi(api).getSeasons({
+      const response = await getShowApi(api).getSeasons({
         seriesId: item.SeriesId,
         userId: user.Id,
         fields: [
@@ -117,17 +113,15 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
     queryKey: ["episodes", item.SeriesId, selectedSeasonId],
     queryFn: async () => {
       if (isOffline) {
-        if (!item.SeriesId) return [];
-        return downloadedFiles
-          ?.filter(
-            (f: DownloadedItem) =>
-              f.item.SeriesId === item.SeriesId &&
-              f.item.ParentIndexNumber === seasonIndex,
-          )
-          .map((f: DownloadedItem) => f.item);
+        if (!item.SeriesId || typeof seasonIndex !== "number") return [];
+        return getDownloadedEpisodesForSeason(
+          getDownloadedItems(),
+          item.SeriesId,
+          seasonIndex,
+        );
       }
       if (!api || !user?.Id || !item.Id || !selectedSeasonId) return [];
-      const res = await getTvShowsApi(api).getEpisodes({
+      const res = await getShowApi(api).getEpisodes({
         seriesId: item.SeriesId || "",
         userId: user.Id,
         seasonId: selectedSeasonId || undefined,
@@ -140,19 +134,63 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
     enabled: !!api && !!user?.Id && !!selectedSeasonId,
   });
 
-  useEffect(() => {
-    if (item?.Type === "Episode" && item.Id) {
-      const index = episodes?.findIndex((ep: BaseItemDto) => ep.Id === item.Id);
-      if (index !== undefined && index !== -1) {
-        setTimeout(() => {
-          scrollToIndex(index);
-        }, 400);
-      }
-    }
-  }, [episodes, item]);
+  const episodeById = useMemo(
+    () => new Map((episodes ?? []).map((e: BaseItemDto) => [e.Id, e])),
+    [episodes],
+  );
+
+  // The shared card plus the runtime line; the overview goes in the footer
+  // because it is far longer than anything a card carries.
+  const episodeCards = useMemo(() => {
+    const base = buildItemCards(episodes ?? [], {
+      api,
+      kind: "wide",
+      useEpisodePoster: true,
+      selectedId: item.Id,
+    });
+    return base.map((card) => ({
+      ...card,
+      detail: runtimeTicksToSeconds(episodeById.get(card.id)?.RunTimeTicks),
+    }));
+  }, [episodes, api, item.Id, episodeById]);
+
+  const slots = useMemo(
+    () => ({
+      overlay: (card: CardData) =>
+        card.id === item.Id ? null : (
+          <View
+            pointerEvents='none'
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons name='play-circle' size={40} color='white' />
+          </View>
+        ),
+      footer: (card: CardData) => {
+        const overview = episodeById.get(card.id)?.Overview;
+        if (!overview) return null;
+        return (
+          <Text numberOfLines={7} className='text-xs text-neutral-500 mt-1'>
+            {overview}
+          </Text>
+        );
+      },
+    }),
+    [episodeById, item.Id],
+  );
 
   const queryClient = useQueryClient();
   useEffect(() => {
+    // Don't prefetch when offline - data is already local
+    if (isOffline) return;
+
     for (const e of episodes || []) {
       queryClient.prefetchQuery({
         queryKey: ["item", e.Id],
@@ -168,28 +206,24 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
         staleTime: 60 * 5 * 1000,
       });
     }
-  }, [episodes]);
-
-  // Scroll to the current item when episodes are fetched
-  useEffect(() => {
-    if (episodes && scrollViewRef.current) {
-      const currentItemIndex = episodes.findIndex((e) => e.Id === item.Id);
-      if (currentItemIndex !== -1) {
-        scrollViewRef.current.scrollToIndex(currentItemIndex, 16); // Adjust the scroll position based on item width
-      }
-    }
-  }, [episodes, item.Id]);
+  }, [episodes, isOffline]);
 
   return (
-    <SafeAreaView
+    <View
       style={{
         position: "absolute",
         backgroundColor: "black",
         height: "100%",
         width: "100%",
+        paddingTop: insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
       }}
     >
-      <View className='flex-row items-center p-4 z-10'>
+      <View
+        style={{ padding: HEADER_LAYOUT.CONTAINER_PADDING }}
+        className='flex-row items-center z-10'
+      >
         {seasons && seasons.length > 0 && !episodesLoading && episodes && (
           <SeasonDropdown
             item={item}
@@ -207,9 +241,9 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
           onPress={async () => {
             close();
           }}
-          className='aspect-square flex flex-col bg-neutral-800/90 rounded-xl items-center justify-center p-2 ml-auto'
+          className='aspect-square flex flex-col rounded-xl items-center justify-center p-2 ml-auto'
         >
-          <Ionicons name='close' size={24} color='white' />
+          <Ionicons name='close' size={ICON_SIZES.HEADER} color='white' />
         </TouchableOpacity>
       </View>
 
@@ -220,60 +254,23 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
           <Loader />
         </View>
       ) : (
-        <HorizontalScroll
-          ref={scrollViewRef}
-          data={episodes}
-          height={800}
-          extraData={item}
-          // Note otherItem is the item that is being rendered, not the item that is currently selected
-          renderItem={(otherItem, _idx) => (
-            <View
-              key={otherItem.Id}
-              style={{}}
-              className={`flex flex-col w-44 ${
-                item.Id !== otherItem.Id ? "opacity-50" : ""
-              }`}
-            >
-              <TouchableOpacity
-                onPress={() => {
-                  goToItem(otherItem);
-                }}
-              >
-                <ContinueWatchingPoster
-                  item={otherItem}
-                  useEpisodePoster
-                  showPlayButton={otherItem.Id !== item.Id}
-                />
-              </TouchableOpacity>
-              <View className='shrink'>
-                <Text
-                  numberOfLines={2}
-                  style={{
-                    lineHeight: 18, // Adjust this value based on your text size
-                    height: 36, // lineHeight * 2 for consistent two-line space
-                  }}
-                >
-                  {otherItem.Name}
-                </Text>
-                <Text numberOfLines={1} className='text-xs text-neutral-475'>
-                  {`S${otherItem.ParentIndexNumber?.toString()}:E${otherItem.IndexNumber?.toString()}`}
-                </Text>
-                <Text className='text-xs text-neutral-500'>
-                  {runtimeTicksToSeconds(otherItem.RunTimeTicks)}
-                </Text>
-              </View>
-              <Text
-                numberOfLines={7}
-                className='text-xs text-neutral-500 shrink'
-              >
-                {otherItem.Overview}
-              </Text>
-            </View>
-          )}
-          keyExtractor={(e: BaseItemDto) => e.Id ?? ""}
-          showsHorizontalScrollIndicator={false}
+        <CardRow
+          items={episodes}
+          kind='wide'
+          useEpisodePoster
+          cards={episodeCards}
+          // Everything but the episode playing is faded back, and the current
+          // one is brought into view once the row has measured.
+          selectedId={item.Id}
+          scrollToId={item.Id}
+          textPlacement='below'
+          slots={slots}
+          footerHeight={FOOTER_HEIGHT}
+          // Deliberately not the shared navigation: the player swaps items with
+          // router.setParams so the MPV surface is never remounted.
+          onPressItem={goToItem}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 };

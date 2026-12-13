@@ -3,9 +3,18 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { type FC, useCallback, useEffect, useState } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useKeyEventListener } from "expo-key-event";
+import { useLocalSearchParams } from "expo-router";
+import {
+  type FC,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   Easing,
   type SharedValue,
@@ -15,29 +24,58 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import ContinueWatchingOverlay from "@/components/video-player/controls/ContinueWatchingOverlay";
-import { useCreditSkipper } from "@/hooks/useCreditSkipper";
+import { NEXT_EPISODE_COUNTDOWN_MS } from "@/constants/Playback";
+import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
-import { useIntroSkipper } from "@/hooks/useIntroSkipper";
+import { useMediaSegments } from "@/hooks/useMediaSegments";
 import { usePlaybackManager } from "@/hooks/usePlaybackManager";
+import { useServerVersion } from "@/hooks/useServerVersion";
 import { useTrickplay } from "@/hooks/useTrickplay";
+import type { TechnicalInfo } from "@/modules/mpv-player";
+import { useDownload } from "@/providers/DownloadProvider";
 import { DownloadedItem } from "@/providers/Downloads/types";
+import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
+import { hasChapterMarkers } from "@/utils/chapters";
+import { routeTrackSelection } from "@/utils/directPlayer/routeTrackIndexes";
+import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { recordedTracks } from "@/utils/downloads/recordedTracks";
+import {
+  getAdjacentStartTicks,
+  getDefaultPlaySettings,
+} from "@/utils/jellyfin/getDefaultPlaySettings";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
+import { SEGMENT_SKIP_KEY, useSegments } from "@/utils/segments";
+import {
+  decideStillWatchingOnce,
+  isStillWatchingDueAtEnd,
+  markStillWatchingInput,
+  peekStillWatchingDecision,
+  previewStillWatchingDecision,
+  recordStillWatchingAutoplay,
+  releaseStillWatchingDecision,
+  resetStillWatchingSession,
+} from "@/utils/stillWatching";
 import { ticksToMs } from "@/utils/time";
 import { BottomControls } from "./BottomControls";
 import { CenterControls } from "./CenterControls";
 import { CONTROLS_CONSTANTS } from "./constants";
+import { usePlayerContext } from "./contexts/PlayerContext";
+import { AndroidSubtitleScaleOverlay } from "./dropdown/DropdownView";
 import { EpisodeList } from "./EpisodeList";
 import { GestureOverlay } from "./GestureOverlay";
 import { HeaderControls } from "./HeaderControls";
+import { useChapterNavigation } from "./hooks/useChapterNavigation";
 import { useRemoteControl } from "./hooks/useRemoteControl";
 import { useVideoNavigation } from "./hooks/useVideoNavigation";
 import { useVideoSlider } from "./hooks/useVideoSlider";
 import { useVideoTime } from "./hooks/useVideoTime";
+import { SegmentSkippedNotice } from "./SegmentSkippedNotice";
+import { SkipSegmentOverlay } from "./SkipSegmentOverlay";
+import { TechnicalInfoOverlay } from "./TechnicalInfoOverlay";
 import { useControlsTimeout } from "./useControlsTimeout";
 import { PlaybackSpeedScope } from "./utils/playback-speed-settings";
 import { type AspectRatio } from "./VideoScalingModeSelector";
-import { type ScaleFactor } from "./VlcZoomControl";
 
 interface Props {
   item: BaseItemDto;
@@ -50,19 +88,12 @@ interface Props {
   enableTrickplay?: boolean;
   togglePlay: () => void;
   setShowControls: (shown: boolean) => void;
-  offline?: boolean;
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
   startPictureInPicture?: () => Promise<void>;
   play: () => void;
   pause: () => void;
-  useVlcPlayer?: boolean;
-  // VLC-specific props
-  setVideoAspectRatio?: (aspectRatio: string | null) => Promise<void>;
   aspectRatio?: AspectRatio;
-  scaleFactor?: ScaleFactor;
-  setVideoScaleFactor?: (scaleFactor: number) => Promise<void>;
-  // KSPlayer-specific props
   isZoomedToFill?: boolean;
   onZoomToggle?: () => void;
   api?: Api | null;
@@ -70,7 +101,29 @@ interface Props {
   // Playback speed props
   playbackSpeed?: number;
   setPlaybackSpeed?: (speed: number, scope: PlaybackSpeedScope) => void;
+  subtitleDelay?: number;
+  onSubtitleDelayChange?: (seconds: number) => void;
+  onHoldSpeedStart?: () => void;
+  onHoldSpeedEnd?: () => void;
+  // Technical info props
+  showTechnicalInfo?: boolean;
+  onToggleTechnicalInfo?: () => void;
+  getTechnicalInfo?: () => Promise<TechnicalInfo>;
+  playMethod?: "DirectPlay" | "DirectStream" | "Transcode";
+  transcodeReasons?: string[];
 }
+
+const CONTROLS_ANIMATION_CONFIG = {
+  duration: 300,
+  easing: Easing.out(Easing.quad),
+};
+
+// Shares its duration with the scrim dim in GestureOverlay so both halves
+// of the speed boost dim together
+const HOLD_SPEED_DIM_CONFIG = {
+  duration: CONTROLS_CONSTANTS.HOLD_SPEED_DIM_DURATION,
+  easing: Easing.out(Easing.quad),
+};
 
 export const Controls: FC<Props> = ({
   item,
@@ -87,27 +140,44 @@ export const Controls: FC<Props> = ({
   showControls,
   setShowControls,
   mediaSource,
-  useVlcPlayer = false,
-  setVideoAspectRatio,
   aspectRatio = "default",
-  scaleFactor = 0,
-  setVideoScaleFactor,
   isZoomedToFill = false,
   onZoomToggle,
-  offline = false,
   api = null,
   downloadedFiles = undefined,
   playbackSpeed = 1.0,
   setPlaybackSpeed,
+  subtitleDelay = 0,
+  onSubtitleDelayChange,
+  onHoldSpeedStart,
+  onHoldSpeedEnd,
+  showTechnicalInfo = false,
+  onToggleTechnicalInfo,
+  getTechnicalInfo,
+  playMethod,
+  transcodeReasons,
 }) => {
-  const { settings, updateSettings } = useSettings();
+  const offline = useOfflineMode();
+  const { downloadedItem } = usePlayerContext();
+  const { getDownloadedItemById } = useDownload();
+  const { settings } = useSettings();
+  // Decides where a matched alternate version starts, see
+  // getAdjacentStartTicks. Whatever is cached will do: a server does not go
+  // back a major version.
+  const serverVersion = useServerVersion({
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   const router = useRouter();
   const lightHapticFeedback = useHaptic("light");
 
   const [episodeView, setEpisodeView] = useState(false);
   const [showAudioSlider, setShowAudioSlider] = useState(false);
+  const [showSubtitleScale, setShowSubtitleScale] = useState(false);
+  // The "Still watching?" prompt itself waits for the end, so it never covers a video that is
+  // still playing.
+  const [stillWatchingVisible, setStillWatchingVisible] = useState(false);
 
-  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const { previousItem, nextItem } = usePlaybackManager({
     item,
     isOffline: offline,
@@ -118,10 +188,13 @@ export const Controls: FC<Props> = ({
     calculateTrickplayUrl,
     trickplayInfo,
     prefetchAllTrickplayImages,
-  } = useTrickplay(item);
+  } = useTrickplay(item, mediaSource?.Id);
 
   const min = useSharedValue(0);
-  const max = useSharedValue(item.RunTimeTicks || 0);
+  // Regular value for use during render (avoids Reanimated warning)
+  // The playing version's runtime: seek limit, remaining time, countdown.
+  const maxMs = ticksToMs(getPlayingRunTimeTicks(item, mediaSource));
+  const max = useSharedValue(maxMs);
 
   // Animation values for controls
   const controlsOpacity = useSharedValue(showControls ? 1 : 0);
@@ -134,18 +207,51 @@ export const Controls: FC<Props> = ({
 
   // Animate controls visibility
   useEffect(() => {
-    const animationConfig = {
-      duration: 300,
-      easing: Easing.out(Easing.quad),
-    };
-
-    controlsOpacity.value = withTiming(showControls ? 1 : 0, animationConfig);
+    controlsOpacity.value = withTiming(
+      showControls ? 1 : 0,
+      CONTROLS_ANIMATION_CONFIG,
+    );
     headerTranslateY.value = withTiming(
       showControls ? 0 : -10,
-      animationConfig,
+      CONTROLS_ANIMATION_CONFIG,
     );
-    bottomTranslateY.value = withTiming(showControls ? 0 : 10, animationConfig);
+    bottomTranslateY.value = withTiming(
+      showControls ? 0 : 10,
+      CONTROLS_ANIMATION_CONFIG,
+    );
   }, [showControls, controlsOpacity, headerTranslateY, bottomTranslateY]);
+
+  // Dim the controls while a speed boost is held so the video stays readable
+  const handleHoldSpeedStart = useCallback(() => {
+    if (showControls) {
+      controlsOpacity.value = withTiming(
+        CONTROLS_CONSTANTS.HOLD_SPEED_DIM_OPACITY,
+        HOLD_SPEED_DIM_CONFIG,
+      );
+    }
+    onHoldSpeedStart?.();
+  }, [showControls, controlsOpacity, onHoldSpeedStart]);
+
+  const handleHoldSpeedEnd = useCallback(() => {
+    if (showControls) {
+      controlsOpacity.value = withTiming(1, HOLD_SPEED_DIM_CONFIG);
+    }
+    onHoldSpeedEnd?.();
+  }, [showControls, controlsOpacity, onHoldSpeedEnd]);
+
+  // Top edge of the rendered video, so overlays sit inside the frame
+  // instead of in the letterbox bars
+  const videoTopOffset = useMemo(() => {
+    if (isZoomedToFill) return 0;
+    const videoStream = mediaSource?.MediaStreams?.find(
+      (s) => s.Type === "Video",
+    );
+    if (!videoStream?.Width || !videoStream?.Height) return 0;
+    const videoAspect = videoStream.Width / videoStream.Height;
+    const screenAspect = windowWidth / windowHeight;
+    if (screenAspect >= videoAspect) return 0;
+    return (windowHeight - windowWidth / videoAspect) / 2;
+  }, [isZoomedToFill, mediaSource, windowWidth, windowHeight]);
 
   // Create animated styles
   const headerAnimatedStyle = useAnimatedStyle(() => ({
@@ -181,10 +287,20 @@ export const Controls: FC<Props> = ({
   // Initialize progress values - MPV uses milliseconds
   useEffect(() => {
     if (item) {
-      progress.value = ticksToMs(item?.UserData?.PlaybackPositionTicks);
-      max.value = ticksToMs(item.RunTimeTicks || 0);
+      // Where the player starts, not the item's resume point: that is the
+      // primary version's, and can lie past the end of a shorter cut.
+      progress.value = ticksToMs(
+        resolveStartTicks(
+          playbackPositionRef.current,
+          item.UserData?.PlaybackPositionTicks,
+        ),
+      );
     }
-  }, [item, progress, max]);
+  }, [item, progress]);
+
+  useEffect(() => {
+    max.value = maxMs;
+  }, [maxMs, max]);
 
   // Navigation hooks
   const {
@@ -199,11 +315,43 @@ export const Controls: FC<Props> = ({
     play,
   });
 
+  useKeyEventListener((e) => {
+    if (e?.eventType !== "press") return;
+    markStillWatchingInput();
+    // Nothing may resume playback under the prompt but its own answer.
+    if (episodeView || showAudioSlider || stillWatchingVisible) return;
+    const key = e.key;
+
+    if (key === " " || key === "Spacebar" || key === "Space") {
+      togglePlay();
+    } else if (!Platform.isTV && key === "ArrowLeft") {
+      // Exclude TV platforms to prevent conflicts with the remote control,
+      // which uses the same arrow keys for directional UI navigation.
+      handleSkipBackward();
+    } else if (!Platform.isTV && key === "ArrowRight") {
+      handleSkipForward();
+    }
+  });
+
   // Time management hook
   const { currentTime, remainingTime } = useVideoTime({
     progress,
     max,
     isSeeking,
+  });
+
+  // Chapter navigation hook
+  const {
+    hasChapters,
+    hasPreviousChapter,
+    hasNextChapter,
+    goToPreviousChapter,
+    goToNextChapter,
+  } = useChapterNavigation({
+    chapters: item.Chapters,
+    progress,
+    maxMs,
+    seek,
   });
 
   const toggleControls = useCallback(() => {
@@ -246,6 +394,7 @@ export const Controls: FC<Props> = ({
     handleTouchEnd,
     handleSliderComplete,
     handleSliderChange,
+    seekTo,
   } = useVideoSlider({
     progress,
     isSeeking,
@@ -289,126 +438,303 @@ export const Controls: FC<Props> = ({
     [],
   );
 
-  const { bitrateValue, subtitleIndex, audioIndex } = useLocalSearchParams<{
-    bitrateValue: string;
-    audioIndex: string;
-    subtitleIndex: string;
-  }>();
+  const { playbackPosition, bitrateValue, subtitleIndex, audioIndex } =
+    useLocalSearchParams<{
+      playbackPosition: string;
+      bitrateValue: string;
+      audioIndex: string;
+      subtitleIndex: string;
+    }>();
+  // Read when the item changes only: the player rewrites the param as it goes.
+  const playbackPositionRef = useRef(playbackPosition);
+  playbackPositionRef.current = playbackPosition;
 
-  const { showSkipButton, skipIntro } = useIntroSkipper(
-    item.Id!,
-    currentTime,
-    seek,
-    play,
+  // Fetch all segments for the current item
+  const { data: segments } = useSegments(
+    item.Id ?? "",
     offline,
-    api,
     downloadedFiles,
+    api,
   );
 
-  const { showSkipCreditButton, skipCredit, hasContentAfterCredits } =
-    useCreditSkipper(
-      item.Id!,
-      currentTime,
-      seek,
-      play,
-      offline,
-      api,
-      downloadedFiles,
-      max.value,
-    );
+  // Unified segment orchestration (identical mechanism on mobile and TV):
+  // overlap priority + a single auto-skip driver live in the shared hook.
+  const {
+    activeSegment,
+    skipActiveSegment: onSkipSegment,
+    showSkipButton: showSkipSegmentButton,
+    isOutroActive: showSkipOutroButton,
+    skipOutro: onSkipOutro,
+    hasContentAfterCredits,
+    skippedNotice,
+  } = useMediaSegments({
+    segments,
+    currentTime,
+    maxMs,
+    seek,
+    play,
+    isPlaying,
+    isBuffering,
+  });
+
+  const { t } = useTranslation();
+  const skipSegmentButtonText = t(
+    SEGMENT_SKIP_KEY[activeSegment?.type ?? "Intro"],
+  );
+  const skipOutroButtonText = t(SEGMENT_SKIP_KEY.Outro);
+
+  // Same gate as the bookmark icon in BottomControls, so the skip overlay
+  // only shifts left when the icon is actually shown.
+  const showsChapterIcon = useMemo(
+    () => hasChapterMarkers(item.Chapters, maxMs),
+    [item.Chapters, maxMs],
+  );
+
+  const autoPlayWanted = !!nextItem && settings.autoPlayNextEpisode !== false;
+  const inCountdownWindow = remainingTime < NEXT_EPISODE_COUNTDOWN_MS;
+
+  // Autoplay would run at EOF but the session is long enough to ask "Still
+  // watching?" there instead, with playback paused — mirroring the native
+  // player's stillWatchingRequired flow.
+  //
+  // An autoplay records the episode synchronously while currentTime and
+  // remainingTime still hold the outgoing episode's near-zero values (the
+  // next item loads async), so "at EOF" alone would fire the prompt over the
+  // incoming episode. Only a progress tick from mid-playback of the episode
+  // itself arms the trigger, and every navigation disarms it.
+  const stillWatchingArmedRef = useRef(false);
+  // Decided once the credits or the countdown window start, so time passing
+  // can't swap Skip Credits, the countdown and the prompt around under the
+  // viewer; an input can only cancel a due prompt, as the idle rule needs. The decision lives
+  // with the session, not this component, so a track change that remounts
+  // the player keeps it. Taken without the autoplay gate, so a next item that
+  // resolves late still gets the prompt.
+  const isDueNow = () =>
+    isStillWatchingDueAtEnd({
+      preset: settings.stillWatchingPreset,
+      remainingMs: remainingTime,
+      playbackRate: playbackSpeed,
+      tracksInput: true,
+    });
+  const inDecisionWindow = showSkipOutroButton || inCountdownWindow;
+  // Armed: a tick from this episode's own playback has been seen, not the 0/0
+  // a freshly mounted item starts from. Unarmed, a decision already taken for
+  // this episode (before a remount, such as a track change) still holds the
+  // countdown back, but nothing is decided or released on placeholder values,
+  // and only an armed player shows the prompt.
+  const stillWatchingArmed = stillWatchingArmedRef.current;
+  // Only read here: React may run a render and throw it away, and the
+  // decision is shared with the native player and with the next mount. The
+  // effect below takes it, for the render that was kept.
+  const stillWatchingDue =
+    !inDecisionWindow || !item.Id
+      ? false
+      : stillWatchingArmed
+        ? previewStillWatchingDecision(item.Id, isDueNow)
+        : (peekStillWatchingDecision(item.Id) ?? false);
+  const stillWatchingRequired = autoPlayWanted && stillWatchingDue;
+
+  // After every render, on purpose: the window, the arming and the inputs
+  // that can make a "due" decision stale all move between two of them.
+  useEffect(() => {
+    if (!stillWatchingArmed || !item.Id) return;
+    if (inDecisionWindow) {
+      decideStillWatchingOnce(item.Id, isDueNow);
+    } else {
+      // Leaving the window (a seek back) lets go, so the end is judged again.
+      releaseStillWatchingDecision(item.Id);
+    }
+  });
+
+  // Whether the "Next Episode" countdown can be rendered at all. The Skip
+  // Credits button yields to it only when this is true; if autoplay is
+  // disabled or the prompt is due, Skip Credits must stay available. A shown
+  // prompt keeps it away even after a touch makes the prompt no longer due,
+  // or the countdown would auto-advance under an unanswered prompt.
+  const willShowNextEpisode =
+    autoPlayWanted && !stillWatchingRequired && !stillWatchingVisible;
+
+  // Credits segment metadata (hasContentAfterCredits) can be wrong, so this
+  // path only swaps Skip Credits for a manually-tappable Next Episode button
+  // — it must never auto-advance on its own.
+  const showNextEpisodeFromCredits =
+    willShowNextEpisode && showSkipOutroButton && !hasContentAfterCredits;
+
+  // Driven by actual playback position vs. duration, independent of segment
+  // metadata, so it's safe to auto-advance from this trigger.
+  const showNextEpisodeFromRemainingTime =
+    willShowNextEpisode && inCountdownWindow;
+
+  const showNextEpisode =
+    showNextEpisodeFromCredits || showNextEpisodeFromRemainingTime;
+  // Whether reaching the end of the item may advance on its own. Pausing is
+  // not a reason to take that away: the countdown follows the remaining time,
+  // which stops moving while playback does.
+  const autoAdvanceNextEpisode = showNextEpisodeFromRemainingTime;
+
+  // Reset whenever the item changes. direct-player remounts Controls on an
+  // episode switch today, so this mostly covers the mount itself.
+  useEffect(() => {
+    stillWatchingArmedRef.current = false;
+    setStillWatchingVisible(false);
+  }, [item.Id]);
+
+  useEffect(() => {
+    if (stillWatchingVisible || maxMs <= 0) {
+      return;
+    }
+    if (
+      currentTime > 0 &&
+      remainingTime > CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS
+    ) {
+      stillWatchingArmedRef.current = true;
+      return;
+    }
+    if (
+      stillWatchingRequired &&
+      // Or a real tick (not the 0/0 placeholder) after a remount inside the
+      // last moments, where arming can't happen: the known decision held the
+      // countdown back, so the prompt must come or the episode just stops.
+      (stillWatchingArmedRef.current ||
+        (currentTime > 0 &&
+          !!item.Id &&
+          peekStillWatchingDecision(item.Id) === true)) &&
+      remainingTime <= CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS
+    ) {
+      setStillWatchingVisible(true);
+      pause();
+    }
+  }, [
+    stillWatchingVisible,
+    stillWatchingRequired,
+    maxMs,
+    currentTime,
+    remainingTime,
+    pause,
+    item.Id,
+  ]);
 
   const goToItemCommon = useCallback(
     (item: BaseItemDto) => {
       if (!item || !settings) {
         return;
       }
+      stillWatchingArmedRef.current = false;
       lightHapticFeedback();
-      const previousIndexes = {
-        subtitleIndex: subtitleIndex
-          ? Number.parseInt(subtitleIndex, 10)
-          : undefined,
-        audioIndex: audioIndex ? Number.parseInt(audioIndex, 10) : undefined,
-      };
+      // What plays now, as the player and its menus resolve it: a download
+      // opens with no track in its route and plays the ones its record names.
+      const previousIndexes = routeTrackSelection({
+        audioIndex,
+        subtitleIndex,
+        offline,
+        downloaded: downloadedItem?.userData,
+      });
 
+      // Offline the next episode plays its own file, which can be another
+      // version than the server's first, with the tracks its download recorded.
+      const nextDownload =
+        offline && item.Id ? getDownloadedItemById(item.Id) : undefined;
       const {
         mediaSource: newMediaSource,
         audioIndex: defaultAudioIndex,
         subtitleIndex: defaultSubtitleIndex,
-      } = getDefaultPlaySettings(item, settings, {
-        indexes: previousIndexes,
-        source: mediaSource ?? undefined,
-      });
+        carried,
+      } = getDefaultPlaySettings(
+        nextDownload?.mediaSource
+          ? { ...item, MediaSources: [nextDownload.mediaSource] }
+          : item,
+        settings,
+        {
+          indexes: previousIndexes,
+          source: mediaSource ?? undefined,
+          offline,
+        },
+      );
+      // What does not carry over is what the download recorded.
+      const recorded = recordedTracks(nextDownload?.userData);
+      const nextAudioIndex =
+        recorded && !carried?.audio
+          ? recorded.audioStreamIndex
+          : defaultAudioIndex;
+      const nextSubtitleIndex =
+        recorded && !carried?.subtitle
+          ? recorded.subtitleStreamIndex
+          : defaultSubtitleIndex;
 
-      const queryParams = new URLSearchParams({
+      // Use setParams instead of replace to avoid unmounting/remounting the player,
+      // which would create a new MPV native view and crash with "mp_initialize already initialized".
+      router.setParams({
         ...(offline && { offline: "true" }),
         itemId: item.Id ?? "",
-        audioIndex: defaultAudioIndex?.toString() ?? "",
-        subtitleIndex: defaultSubtitleIndex?.toString() ?? "",
+        audioIndex: nextAudioIndex?.toString() ?? "",
+        subtitleIndex: nextSubtitleIndex?.toString() ?? "",
         mediaSourceId: newMediaSource?.Id ?? "",
         bitrateValue: bitrateValue?.toString(),
         playbackPosition:
-          item.UserData?.PlaybackPositionTicks?.toString() ?? "",
-      }).toString();
-
-      router.replace(`player/direct-player?${queryParams}` as any);
+          getAdjacentStartTicks(
+            item,
+            newMediaSource,
+            offline,
+            serverVersion,
+          )?.toString() ?? "",
+      });
     },
-    [settings, subtitleIndex, audioIndex, mediaSource, bitrateValue, router],
+    [
+      settings,
+      subtitleIndex,
+      audioIndex,
+      downloadedItem,
+      getDownloadedItemById,
+      mediaSource,
+      bitrateValue,
+      router,
+      offline,
+      serverVersion,
+    ],
+  );
+
+  // Any navigation the viewer picks is a play they started themselves: a new
+  // session, as in jellyfin-web. Autoplay goes through goToItemCommon alone.
+  const goToItemByUser = useCallback(
+    (target: BaseItemDto) => {
+      resetStillWatchingSession();
+      goToItemCommon(target);
+    },
+    [goToItemCommon],
   );
 
   const goToPreviousItem = useCallback(() => {
     if (!previousItem) {
       return;
     }
-    goToItemCommon(previousItem);
-  }, [previousItem, goToItemCommon]);
+    goToItemByUser(previousItem);
+  }, [previousItem, goToItemByUser]);
 
   const goToNextItem = useCallback(
-    ({
-      isAutoPlay,
-      resetWatchCount,
-    }: {
-      isAutoPlay?: boolean;
-      resetWatchCount?: boolean;
-    }) => {
+    ({ isAutoPlay }: { isAutoPlay?: boolean }) => {
       if (!nextItem) {
         return;
       }
 
+      // "Continue watching" is a deliberate advance too.
       if (!isAutoPlay) {
-        // if we are not autoplaying, we won't update anything, we just go to the next item
-        goToItemCommon(nextItem);
-        if (resetWatchCount) {
-          updateSettings({
-            autoPlayEpisodeCount: 0,
-          });
-        }
+        goToItemByUser(nextItem);
         return;
       }
 
-      // Skip autoplay logic if maxAutoPlayEpisodeCount is -1
-      if (settings.maxAutoPlayEpisodeCount.value === -1) {
-        goToItemCommon(nextItem);
-        return;
-      }
-
-      if (
-        settings.autoPlayEpisodeCount + 1 <
-        settings.maxAutoPlayEpisodeCount.value
-      ) {
-        goToItemCommon(nextItem);
-      }
-
-      // Check if the autoPlayEpisodeCount is less than maxAutoPlayEpisodeCount for the autoPlay
-      if (
-        settings.autoPlayEpisodeCount < settings.maxAutoPlayEpisodeCount.value
-      ) {
-        // update the autoPlayEpisodeCount in settings
-        updateSettings({
-          autoPlayEpisodeCount: settings.autoPlayEpisodeCount + 1,
-        });
-      }
+      // A due or unanswered prompt holds autoplay, whoever asks for it; a tap
+      // on the shown prompt can make it no longer due.
+      if (stillWatchingRequired || stillWatchingVisible) return;
+      recordStillWatchingAutoplay();
+      goToItemCommon(nextItem);
     },
-    [nextItem, goToItemCommon],
+    [
+      nextItem,
+      goToItemCommon,
+      goToItemByUser,
+      stillWatchingRequired,
+      stillWatchingVisible,
+    ],
   );
 
   // Add a memoized handler for autoplay next episode
@@ -421,18 +747,12 @@ export const Controls: FC<Props> = ({
     goToNextItem({ isAutoPlay: false });
   }, [goToNextItem]);
 
-  // Add a memoized handler for ContinueWatchingOverlay
-  const handleContinueWatching = useCallback(
-    (options: { isAutoPlay?: boolean; resetWatchCount?: boolean }) => {
-      goToNextItem(options);
-    },
-    [goToNextItem],
-  );
-
   const hideControls = useCallback(() => {
     setShowControls(false);
     setShowAudioSlider(false);
   }, [setShowControls]);
+  const openSubtitleScale = useCallback(() => setShowSubtitleScale(true), []);
+  const closeSubtitleScale = useCallback(() => setShowSubtitleScale(false), []);
 
   const { handleControlsInteraction } = useControlsTimeout({
     showControls,
@@ -451,23 +771,54 @@ export const Controls: FC<Props> = ({
   }, [isPlaying, togglePlay]);
 
   return (
-    <View style={styles.controlsContainer} pointerEvents='box-none'>
+    <View
+      style={styles.controlsContainer}
+      pointerEvents='box-none'
+      // Any touch on the player counts as "still watching": the idle half of
+      // the prompt's rule. The capture phase sees every touch before a child
+      // claims it, and returning false leaves the touch to that child.
+      onStartShouldSetResponderCapture={() => {
+        markStillWatchingInput();
+        return false;
+      }}
+    >
       {episodeView ? (
         <EpisodeList
           item={item}
           close={() => setEpisodeView(false)}
-          goToItem={goToItemCommon}
+          goToItem={goToItemByUser}
         />
       ) : (
         <>
           <GestureOverlay
-            screenWidth={screenWidth}
-            screenHeight={screenHeight}
             showControls={showControls}
             onToggleControls={toggleControls}
             onSkipForward={handleSkipForward}
             onSkipBackward={handleSkipBackward}
+            onHoldSpeedStart={handleHoldSpeedStart}
+            onHoldSpeedEnd={handleHoldSpeedEnd}
+            isPlaying={isPlaying}
+            videoTopOffset={videoTopOffset}
           />
+          {Platform.OS === "android" && (
+            <AndroidSubtitleScaleOverlay
+              visible={showSubtitleScale}
+              onClose={closeSubtitleScale}
+              onBackgroundPress={hideControls}
+            />
+          )}
+          {/* Technical Info Overlay - rendered outside animated views to stay visible */}
+          {getTechnicalInfo && (
+            <TechnicalInfoOverlay
+              showControls={showControls}
+              visible={showTechnicalInfo}
+              getTechnicalInfo={getTechnicalInfo}
+              playMethod={playMethod}
+              transcodeReasons={transcodeReasons}
+              mediaSource={mediaSource}
+              item={item}
+            />
+          )}
           <Animated.View
             style={headerAnimatedStyle}
             pointerEvents={showControls ? "auto" : "none"}
@@ -475,23 +826,22 @@ export const Controls: FC<Props> = ({
             <HeaderControls
               item={item}
               showControls={showControls}
-              offline={offline}
-              mediaSource={mediaSource}
               startPictureInPicture={startPictureInPicture}
               switchOnEpisodeMode={switchOnEpisodeMode}
               goToPreviousItem={goToPreviousItem}
               goToNextItem={goToNextItem}
               previousItem={previousItem}
               nextItem={nextItem}
-              useVlcPlayer={useVlcPlayer}
               aspectRatio={aspectRatio}
-              setVideoAspectRatio={setVideoAspectRatio}
-              scaleFactor={scaleFactor}
-              setVideoScaleFactor={setVideoScaleFactor}
               isZoomedToFill={isZoomedToFill}
               onZoomToggle={onZoomToggle}
               playbackSpeed={playbackSpeed}
               setPlaybackSpeed={setPlaybackSpeed}
+              subtitleDelay={subtitleDelay}
+              onSubtitleDelayChange={onSubtitleDelayChange}
+              showTechnicalInfo={showTechnicalInfo}
+              onToggleTechnicalInfo={onToggleTechnicalInfo}
+              onOpenSubtitleScale={openSubtitleScale}
             />
           </Animated.View>
           <Animated.View
@@ -507,6 +857,11 @@ export const Controls: FC<Props> = ({
               togglePlay={togglePlay}
               handleSkipBackward={handleSkipBackward}
               handleSkipForward={handleSkipForward}
+              hasChapters={hasChapters}
+              hasPreviousChapter={hasPreviousChapter}
+              hasNextChapter={hasNextChapter}
+              goToPreviousChapter={goToPreviousChapter}
+              goToNextChapter={goToNextChapter}
             />
           </Animated.View>
           <Animated.View
@@ -515,19 +870,13 @@ export const Controls: FC<Props> = ({
           >
             <BottomControls
               item={item}
+              chapters={item.Chapters}
+              durationMs={maxMs}
               showControls={showControls}
               isSliding={isSliding}
               showRemoteBubble={showRemoteBubble}
               currentTime={currentTime}
               remainingTime={remainingTime}
-              showSkipButton={showSkipButton}
-              showSkipCreditButton={showSkipCreditButton}
-              hasContentAfterCredits={hasContentAfterCredits}
-              skipIntro={skipIntro}
-              skipCredit={skipCredit}
-              nextItem={nextItem}
-              handleNextEpisodeAutoPlay={handleNextEpisodeAutoPlay}
-              handleNextEpisodeManual={handleNextEpisodeManual}
               handleControlsInteraction={handleControlsInteraction}
               min={min}
               max={max}
@@ -538,15 +887,39 @@ export const Controls: FC<Props> = ({
               handleSliderChange={handleSliderChange}
               handleTouchStart={handleTouchStart}
               handleTouchEnd={handleTouchEnd}
+              seekTo={seekTo}
               trickPlayUrl={trickPlayUrl}
               trickplayInfo={trickplayInfo}
               time={isSliding || showRemoteBubble ? time : remoteTime}
             />
           </Animated.View>
+          {/* Skip Intro / Skip Credits float independently of the controls so
+              they're visible (and tappable) without summoning the controls. */}
+          <SkipSegmentOverlay
+            showSkipButton={showSkipSegmentButton}
+            skipButtonText={skipSegmentButtonText}
+            showSkipCreditButton={showSkipOutroButton}
+            skipCreditButtonText={skipOutroButtonText}
+            hasContentAfterCredits={hasContentAfterCredits}
+            willShowNextEpisode={willShowNextEpisode}
+            showNextEpisode={showNextEpisode}
+            autoAdvanceNextEpisode={autoAdvanceNextEpisode}
+            remainingTime={remainingTime}
+            isPlaying={isPlaying}
+            itemId={item.Id}
+            nextIsEpisode={nextItem?.Type === "Episode"}
+            skipIntro={onSkipSegment}
+            skipCredit={onSkipOutro}
+            onNextEpisodeFinish={handleNextEpisodeAutoPlay}
+            onNextEpisodePress={handleNextEpisodeManual}
+            controlsVisible={showControls}
+            hasChapters={showsChapterIcon}
+          />
+          <SegmentSkippedNotice segment={skippedNotice} />
         </>
       )}
-      {settings.maxAutoPlayEpisodeCount.value !== -1 && (
-        <ContinueWatchingOverlay goToNextItem={handleContinueWatching} />
+      {stillWatchingVisible && (
+        <ContinueWatchingOverlay goToNextItem={goToNextItem} />
       )}
     </View>
   );

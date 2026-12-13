@@ -1,46 +1,36 @@
-plugins {
-  id 'com.android.library'
-  id 'kotlin-android'
-}
+apply plugin: 'expo-module-gradle-plugin'
 
 group = 'expo.modules.backgrounddownloader'
 version = '1.0.0'
 
-def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
-def kotlinVersion = findProperty('android.kotlinVersion') ?: '1.9.25'
-
-apply from: expoModulesCorePlugin
-
-applyKotlinExpoModulesCorePlugin()
-useDefaultAndroidSdkVersions()
-useCoreDependencies()
-useExpoPublishing()
+expoModule {
+  canBePublished false
+}
 
 android {
   namespace "expo.modules.backgrounddownloader"
-  
-  compileOptions {
-    sourceCompatibility JavaVersion.VERSION_17
-    targetCompatibility JavaVersion.VERSION_17
-  }
-  
-  kotlinOptions {
-    jvmTarget = "17"
-  }
-  
-  lintOptions {
-    abortOnError false
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
   }
 }
 
 dependencies {
-  implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
-  implementation "com.squareup.okhttp3:okhttp:4.12.0"
-}
-
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-  kotlinOptions {
-    jvmTarget = "17"
+  // Must stay on 4.x. React Native 0.86 declares okhttp 4.9.2 in
+  // gradle/libs.versions.toml and exposes it with api(), so it sits on the app
+  // classpath. Gradle resolves the highest version across that classpath, so a
+  // 5.x here silently upgrades React Native's own okhttp and breaks the classes
+  // it was compiled against (JavaNetCookieJar moved in 5), throwing
+  // NoClassDefFoundError on the first request that carries cookies.
+  //
+  // strictly rather than a plain version: a plain one only *requests* 4.12.0,
+  // so any future transitive 5.x would quietly win again. This turns that
+  // conflict into a resolution failure instead of a runtime crash.
+  implementation("com.squareup.okhttp3:okhttp") {
+    version {
+      strictly("4.12.0")
+    }
   }
-}
 
+  testImplementation 'junit:junit:4.13.2'
+}

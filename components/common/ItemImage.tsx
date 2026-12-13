@@ -1,34 +1,33 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { Image, type ImageProps } from "expo-image";
+import type { ImageProps } from "expo-image";
 import { useAtom } from "jotai";
 import { type FC, useMemo } from "react";
 import { View, type ViewProps } from "react-native";
+import { Image } from "@/components/common/ServerImage";
+import { BACKGROUND_IMAGE_TRANSITION } from "@/constants/Values";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImage } from "@/utils/getItemImage";
+import type { ImageKind } from "@/utils/jellyfin/image/resolveItemImage";
 
 interface Props extends ImageProps {
   item: BaseItemDto;
-  variant?:
-    | "Primary"
-    | "Backdrop"
-    | "ParentBackdrop"
-    | "ParentLogo"
-    | "Logo"
-    | "AlbumPrimary"
-    | "SeriesPrimary"
-    | "Screenshot"
-    | "Thumb";
-  quality?: number;
+  kind?: ImageKind;
+  /** Width of the box the image is drawn in, in layout points. */
   width?: number;
+  /**
+   * Height of the box the image is drawn in, in layout points. Pass it with
+   * `width` for a cover fit image, so the request is sized to the box.
+   */
+  height?: number;
   onError?: () => void;
 }
 
 export const ItemImage: FC<Props> = ({
   item,
-  variant = "Primary",
-  quality = 90,
-  width = 1000,
+  kind = "primary",
+  width,
+  height,
   onError,
   ...props
 }) => {
@@ -42,11 +41,11 @@ export const ItemImage: FC<Props> = ({
     return getItemImage({
       item,
       api,
-      variant,
-      quality,
+      kind,
       width,
+      height,
     });
-  }, [api, item, quality, variant, width]);
+  }, [api, item, kind, width, height]);
 
   // return placeholder icon if no source
   if (!source?.uri)
@@ -67,7 +66,7 @@ export const ItemImage: FC<Props> = ({
   return (
     <Image
       cachePolicy={"memory-disk"}
-      transition={300}
+      transition={BACKGROUND_IMAGE_TRANSITION}
       placeholder={{
         blurhash: source?.blurhash,
       }}
@@ -75,9 +74,9 @@ export const ItemImage: FC<Props> = ({
         width: "100%",
         height: "100%",
       }}
-      source={{
-        uri: source?.uri,
-      }}
+      // Pass the uri only: ServerImage resolves the server's proxy auth headers
+      // from it (and re-resolves them when the custom headers change).
+      source={source?.uri}
       {...props}
     />
   );

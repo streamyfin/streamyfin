@@ -1,7 +1,7 @@
-import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
+import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 
 interface UseWebSocketProps {
@@ -88,7 +88,14 @@ export const useWebSocket = ({
     if (!lastMessage) return;
     if (offline) return;
 
-    const _messageType = lastMessage.MessageType;
+    // SyncPlay commands are scheduled by its coordinator. Handling them as
+    // ordinary remote commands would echo pause/seek back into the group.
+    if (
+      lastMessage.MessageType !== "GeneralCommand" &&
+      lastMessage.MessageType !== "Playstate"
+    ) {
+      return;
+    }
     const command: string | undefined =
       lastMessage?.Data?.Command || lastMessage?.Data?.Name;
 
@@ -126,7 +133,8 @@ export const useWebSocket = ({
       console.log("Command ~ FastForward");
       fastForwardPlayback?.();
     } else if (command === "Seek") {
-      const positionStr = args?.SeekPositionTicks;
+      const positionStr =
+        args?.SeekPositionTicks ?? lastMessage.Data?.SeekPositionTicks;
       console.log("Command ~ Seek", { positionStr });
       if (positionStr) {
         const position = Number.parseInt(positionStr, 10);
@@ -144,7 +152,13 @@ export const useWebSocket = ({
       goHome ? goHome() : router.push("/");
     } else if (command === "GoToSettings") {
       console.log("Command ~ GoToSettings");
-      goToSettings ? goToSettings() : router.push("/settings");
+      // TV keeps Settings as a tab of its own (utils/tvTabs.ts); the page in
+      // More, where a phone has it, cannot be reached there.
+      goToSettings
+        ? goToSettings()
+        : router.push(
+            Platform.isTV ? "/(auth)/(tabs)/(tv-settings)" : "/settings",
+          );
     } else if (command === "VolumeUp") {
       console.log("Command ~ VolumeUp");
       volumeUp?.();

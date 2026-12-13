@@ -1,8 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
-import { t } from "i18next";
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
   TouchableOpacity,
@@ -11,11 +10,13 @@ import {
 } from "react-native";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
+import useRouter from "@/hooks/useAppRouter";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useDownload } from "@/providers/DownloadProvider";
 import { calculateSmoothedETA } from "@/providers/Downloads/hooks/useDownloadSpeedCalculator";
+import { useDownloadStalled } from "@/providers/Downloads/hooks/useDownloadStalled";
 import { JobStatus } from "@/providers/Downloads/types";
-import { estimateDownloadSize } from "@/utils/download";
+import { estimateTranscodeSize } from "@/utils/downloadSize";
 import { storage } from "@/utils/mmkv";
 import { formatTimeString } from "@/utils/time";
 
@@ -35,9 +36,11 @@ interface DownloadCardProps extends TouchableOpacityProps {
 }
 
 export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
+  const { t } = useTranslation();
   const { cancelDownload } = useDownload();
   const router = useRouter();
   const queryClient = useNetworkAwareQueryClient();
+  const isStalled = useDownloadStalled(process);
 
   const handleDelete = async (id: string) => {
     try {
@@ -72,17 +75,14 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
     if (process?.estimatedTotalSizeBytes)
       return process.estimatedTotalSizeBytes;
 
-    // Calculate from bitrate + duration (only if bitrate value is defined)
-    if (process?.maxBitrate?.value && process?.item?.RunTimeTicks) {
-      return estimateDownloadSize(
-        process.maxBitrate.value,
-        process.item.RunTimeTicks,
-      );
-    }
-
-    return undefined;
+    return estimateTranscodeSize(
+      process?.maxBitrate?.value,
+      process?.mediaSource?.Bitrate,
+      process?.item?.RunTimeTicks,
+    );
   }, [
     process?.maxBitrate?.value,
+    process?.mediaSource?.Bitrate,
     process?.item?.RunTimeTicks,
     process?.estimatedTotalSizeBytes,
   ]);
@@ -116,9 +116,13 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
   }, [process?.progress]);
 
   // Return null after all hooks have been called
-  if (!process || !process.item || !process.item.Id) {
+  if (!process?.item?.Id) {
     return null;
   }
+
+  const activeSpeed =
+    !isStalled && (process.speed ?? 0) > 0 ? process.speed : undefined;
+  const activeEta = !isStalled ? eta : null;
 
   return (
     <TouchableOpacity
@@ -173,7 +177,9 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
 
             {isTranscoding && (
               <View className='bg-purple-600/20 px-2 py-0.5 rounded-md mt-1 self-start'>
-                <Text className='text-xs text-purple-400'>Transcoding</Text>
+                <Text className='text-xs text-purple-400'>
+                  {t("home.downloads.transcoding")}
+                </Text>
               </View>
             )}
 
@@ -197,15 +203,22 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
             </View>
 
             {/* Row 2: Speed + ETA */}
+            {/* No fragment here: NativeWind 2 spaces gap-x by cloning each direct
+                child with a style, and a fragment cannot take one. */}
             <View className='flex flex-row items-center gap-x-2 mt-0.5'>
-              {process.speed && process.speed > 0 && (
-                <Text className='text-xs text-purple-400'>
-                  {bytesToMB(process.speed).toFixed(2)} MB/s
+              {isStalled && (
+                <Text className='text-xs text-yellow-400'>
+                  {t("home.downloads.stalled")}
                 </Text>
               )}
-              {eta && (
+              {activeSpeed !== undefined && (
+                <Text className='text-xs text-purple-400'>
+                  {bytesToMB(activeSpeed).toFixed(2)} MB/s
+                </Text>
+              )}
+              {activeEta && (
                 <Text className='text-xs text-green-400'>
-                  {t("home.downloads.eta", { eta: eta })}
+                  {t("home.downloads.eta", { eta: activeEta })}
                 </Text>
               )}
             </View>

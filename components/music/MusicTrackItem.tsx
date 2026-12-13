@@ -1,23 +1,26 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { Image } from "expo-image";
 import { useAtom } from "jotai";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { AnimatedEqualizer } from "@/components/music/AnimatedEqualizer";
+import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import {
   audioStorageEvents,
   getLocalPath,
+  isCached,
   isPermanentDownloading,
   isPermanentlyDownloaded,
 } from "@/providers/AudioStorage";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatDuration } from "@/utils/time";
+
+const ARTWORK_SIZE = 44;
 
 interface Props {
   track: BaseItemDto;
@@ -40,32 +43,33 @@ export const MusicTrackItem: React.FC<Props> = ({
   const { isConnected, serverConnected } = useNetworkStatus();
   const haptic = useHaptic("light");
 
-  const imageUrl = useMemo(() => {
-    const albumId = track.AlbumId || track.ParentId;
-    if (albumId) {
-      return `${api?.basePath}/Items/${albumId}/Images/Primary?maxHeight=100&maxWidth=100`;
-    }
-    return getPrimaryImageUrl({ api, item: track });
-  }, [api, track]);
+  const imageUrl = useMemo(
+    () =>
+      getItemImageUrl(api, track, "album", {
+        width: ARTWORK_SIZE,
+        height: ARTWORK_SIZE,
+      }),
+    [api, track],
+  );
 
   const isCurrentTrack = currentTrack?.Id === track.Id;
   const isTrackLoading = loadingTrackId === track.Id;
 
   // Track download status with reactivity to completion events
-  // Only track permanent downloads - we don't show UI for auto-caching
   const [downloadStatus, setDownloadStatus] = useState<
-    "none" | "downloading" | "downloaded"
+    "none" | "downloading" | "downloaded" | "cached"
   >(() => {
     if (isPermanentlyDownloaded(track.Id)) return "downloaded";
     if (isPermanentDownloading(track.Id)) return "downloading";
+    if (isCached(track.Id)) return "cached";
     return "none";
   });
 
-  // Listen for download completion/error events (only for permanent downloads)
+  // Listen for download completion/error events
   useEffect(() => {
     const onComplete = (event: { itemId: string; permanent: boolean }) => {
-      if (event.itemId === track.Id && event.permanent) {
-        setDownloadStatus("downloaded");
+      if (event.itemId === track.Id) {
+        setDownloadStatus(event.permanent ? "downloaded" : "cached");
       }
     };
     const onError = (event: { itemId: string }) => {
@@ -83,12 +87,18 @@ export const MusicTrackItem: React.FC<Props> = ({
     };
   }, [track.Id]);
 
-  // Also check periodically if permanent download started (for when download is triggered externally)
+  // Re-check status when track changes (for list item recycling)
   useEffect(() => {
-    if (downloadStatus === "none" && isPermanentDownloading(track.Id)) {
+    if (isPermanentlyDownloaded(track.Id)) {
+      setDownloadStatus("downloaded");
+    } else if (isPermanentDownloading(track.Id)) {
       setDownloadStatus("downloading");
+    } else if (isCached(track.Id)) {
+      setDownloadStatus("cached");
+    } else {
+      setDownloadStatus("none");
     }
-  });
+  }, [track.Id]);
 
   const _isDownloaded = downloadStatus === "downloaded";
   // Check if available locally (either cached or permanently downloaded)
@@ -129,8 +139,8 @@ export const MusicTrackItem: React.FC<Props> = ({
       {showArtwork && (
         <View
           style={{
-            width: 44,
-            height: 44,
+            width: ARTWORK_SIZE,
+            height: ARTWORK_SIZE,
             borderRadius: 4,
             overflow: "hidden",
             backgroundColor: "#1a1a1a",
@@ -138,7 +148,7 @@ export const MusicTrackItem: React.FC<Props> = ({
           }}
         >
           {imageUrl ? (
-            <Image
+            <ArtworkImage
               source={{ uri: imageUrl }}
               style={{ width: "100%", height: "100%" }}
               contentFit='cover'
@@ -184,7 +194,7 @@ export const MusicTrackItem: React.FC<Props> = ({
         </Text>
       </View>
 
-      {/* Download status indicator */}
+      {/* Download/cache status indicator */}
       {downloadStatus === "downloading" && (
         <ActivityIndicator
           size={14}

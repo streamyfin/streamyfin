@@ -1,23 +1,23 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getTvShowsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
 import { useAtom } from "jotai";
-import { useEffect, useMemo, useRef } from "react";
-import { TouchableOpacity, type ViewStyle } from "react-native";
+import { useMemo } from "react";
+import { View, type ViewStyle } from "react-native";
+import type { CardData } from "@/components/cards/CardData";
+import { CardPill } from "@/components/cards/CardPill";
+import { CardRow } from "@/components/cards/CardRow";
+import useRouter from "@/hooks/useAppRouter";
+import { useEpisodeAirLabels } from "@/hooks/useEpisodeAirLabels";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import ContinueWatchingPoster from "../ContinueWatchingPoster";
-import {
-  HorizontalScroll,
-  type HorizontalScrollRef,
-} from "../common/HorizontalScroll";
-import { ItemCardText } from "../ItemCardText";
+import { useOfflineMode } from "@/providers/OfflineModeProvider";
+import { getDownloadedEpisodesBySeasonId } from "@/utils/downloads/offline-series";
+import { queryResultItems } from "@/utils/jellyfin/queryResult";
 
 interface Props {
   item?: BaseItemDto | null;
   loading?: boolean;
-  isOffline?: boolean;
   style?: ViewStyle;
   containerStyle?: ViewStyle;
 }
@@ -25,23 +25,18 @@ interface Props {
 export const SeasonEpisodesCarousel: React.FC<Props> = ({
   item,
   loading,
-  isOffline,
   style,
   containerStyle,
 }) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
+  const router = useRouter();
+  const isOffline = useOfflineMode();
+  // Read the live (cached) downloads DB inside the query rather than the
+  // provider's downloadedItems snapshot, so refetches after
+  // updateDownloadedItem() reflect the latest state instead of a stale
+  // refreshKey-gated snapshot. getAllDownloadedItems() is cached, so this stays cheap.
   const { getDownloadedItems } = useDownload();
-  const downloadedFiles = useMemo(
-    () => getDownloadedItems(),
-    [getDownloadedItems],
-  );
-
-  const scrollRef = useRef<HorizontalScrollRef>(null);
-
-  const scrollToIndex = (index: number) => {
-    scrollRef.current?.scrollToIndex(index, -16);
-  };
 
   const seasonId = useMemo(() => {
     return item?.SeasonId;
@@ -51,14 +46,10 @@ export const SeasonEpisodesCarousel: React.FC<Props> = ({
     queryKey: ["episodes", seasonId, isOffline],
     queryFn: async () => {
       if (isOffline) {
-        return downloadedFiles
-          ?.filter(
-            (f) => f.item.Type === "Episode" && f.item.SeasonId === seasonId,
-          )
-          .map((f) => f.item);
+        return getDownloadedEpisodesBySeasonId(getDownloadedItems(), seasonId!);
       }
       if (!api || !user?.Id || !item?.SeriesId) return [];
-      const response = await getTvShowsApi(api).getEpisodes({
+      const response = await getShowApi(api).getEpisodes({
         userId: user.Id,
         seasonId: seasonId || undefined,
         seriesId: item.SeriesId,
@@ -71,51 +62,40 @@ export const SeasonEpisodesCarousel: React.FC<Props> = ({
           "Overview",
         ],
       });
-      return response.data.Items as BaseItemDto[];
+      // An answer without the list (a proxy's page, an empty body) fails the
+      // query rather than emptying it: a refetch keeps the episodes shown.
+      return queryResultItems(response);
     },
-    enabled: !!api && !!user?.Id && !!seasonId,
+    enabled: !!seasonId && (isOffline || (!!api && !!user?.Id)),
   });
 
-  useEffect(() => {
-    if (item?.Type === "Episode" && item.Id) {
-      const index = episodes?.findIndex((ep) => ep.Id === item.Id);
-      if (index !== undefined && index !== -1) {
-        setTimeout(() => {
-          scrollToIndex(index);
-        }, 400);
-      }
-    }
-  }, [episodes, item]);
-
-  const snapOffsets = useMemo(() => {
-    const itemWidth = 184; // w-44 (176px) + mr-2 (8px)
-    return episodes?.map((_, index) => index * itemWidth) || [];
-  }, [episodes]);
+  // An episode the library has no file for says so, rather than looking like
+  // one that plays.
+  const { availabilityLabel } = useEpisodeAirLabels();
+  const slots = useMemo(() => {
+    const episodeById = new Map(episodes?.map((e) => [e.Id, e]));
+    return {
+      overlay: (card: CardData) => {
+        const label = availabilityLabel(episodeById.get(card.id));
+        return label ? <CardPill label={label} /> : null;
+      },
+    };
+  }, [episodes, availabilityLabel]);
 
   return (
-    <HorizontalScroll
-      ref={scrollRef}
-      data={episodes}
-      extraData={item}
-      loading={loading || isPending}
-      style={style}
-      containerStyle={containerStyle}
-      renderItem={(_item, _idx) => (
-        <TouchableOpacity
-          key={_item.Id}
-          onPress={() => {
-            router.setParams({ id: _item.Id });
-          }}
-          className={`flex flex-col w-44 
-                  ${item?.Id === _item.Id ? "" : "opacity-50"}
-                `}
-        >
-          <ContinueWatchingPoster item={_item} useEpisodePoster />
-          <ItemCardText item={_item} />
-        </TouchableOpacity>
-      )}
-      snapToOffsets={snapOffsets}
-      decelerationRate='fast'
-    />
+    <View style={[containerStyle, style]}>
+      <CardRow
+        kind='wide'
+        items={episodes ?? []}
+        slots={slots}
+        useEpisodePoster
+        loading={loading || isPending}
+        // Everything but the episode being viewed is faded back.
+        selectedId={item?.Id}
+        scrollToId={item?.Type === "Episode" ? item?.Id : null}
+        // Swaps the item shown by the page rather than navigating.
+        onPressItem={(episode) => router.setParams({ id: episode.Id })}
+      />
+    </View>
   );
 };

@@ -1,119 +1,351 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working in this repository.
 
-## Project Overview
+This file is an index, not a manual. When a topic below points at a document, read that
+document before relying on assumptions: most of these rules exist because their absence
+already broke something, and the reason is written down where the rule lives.
 
-Streamyfin is a cross-platform Jellyfin video streaming client built with Expo (React Native). It supports mobile (iOS/Android) and TV platforms, with features including offline downloads, Chromecast support, and Jellyseerr integration.
+## Keeping this file true
 
-## Development Commands
+This file is loaded into context on every session, so a stale line in it is not a missing
+answer, it is a confident wrong one. When a change makes something here inaccurate, or
+adds something worth knowing, update it in the same PR. The triggers:
 
-**CRITICAL: Always use `bun` for package management. Never use `npm`, `yarn`, or `npx`.**
+- a tab group, route group or top-level directory added or removed
+- a native module added or removed
+- a provider added to the stack in `app/_layout.tsx`, or moved within it
+- an SDK, runtime or major dependency bump that dates the stack section
+- a new convention worth writing down: it goes to `docs/conventions/` with a row in the
+  table below
+- a fact that cost you an afternoon to find: it goes to `.claude/learned-facts/` with a
+  line in the index
+
+`CLAUDE.test.ts` pins the architecture lists, the convention and learned-facts indexes,
+and the `review-pr` and agent-doc references in both directions, so drift fails the
+suite instead of surviving for months. Everything else depends on you noticing.
+
+## Conventions
+
+Read the relevant one before writing code in that area.
+
+| Document | Read it when |
+| --- | --- |
+| [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice |
+| [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
+| [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
+| [docs/conventions/performance.md](docs/conventions/performance.md) | Claiming a change is faster, or writing a Reassure scenario |
+| [docs/conventions/testing.md](docs/conventions/testing.md) | Before writing or reviewing tests, adding or changing mocks, or claiming a fix works |
+| [docs/conventions/tv.md](docs/conventions/tv.md) | Touching anything that renders on Apple TV or Android TV |
+| [docs/conventions/window-dimensions.md](docs/conventions/window-dimensions.md) | Reading window width or height in a component, screen, or hook |
+
+Deep dives: [tv-modal-guide.md](docs/tv-modal-guide.md),
+[tv-focus-guide.md](docs/tv-focus-guide.md), [tv-discovery.md](docs/tv-discovery.md),
+[nested-modals.md](docs/nested-modals.md), [custom-headers.md](docs/custom-headers.md).
+
+## Learned facts
+
+One file per hard won fact in `.claude/learned-facts/`. Read the relevant one before
+debugging in that area.
+
+Navigation:
+- `native-bottom-tabs-userouter-conflict` | useRouter() at provider level used to cause tab switches; since expo-router 57 it is the imperative router, and useAppRouter is safe at the root
+- `introsheet-rendering-location` | IntroSheet in IntroSheetProvider affects native bottom tabs via nav state hooks
+- `intro-modal-trigger-location` | Trigger in Home.tsx, not tabs _layout.tsx
+- `expo-router-top-tabs-runtime-peers` | js-top-tabs requires react-native-tab-view (+ pager-view) at runtime; no import shows it, removing them crashes on launch
+- `shared-route-from-outside-tabs-lands-in-first-group` | a shared route pushed from outside the tabs opens in the alphabetically first tab group; keep `(home)` first
+- `foreign-link-lands-on-library-route` | the library route is /[libraryId], so an unknown one-word link opens it with that word as the id; the music notification's trackplayer://notification.click did, and app/+native-intent.ts drops it
+
+UI and headers:
+- `macos-header-buttons-fix` | macOS Catalyst: use RNGH LegacyPressable, not RN TouchableOpacity or the new RNGH Pressable
+- `header-button-locations` | Defined in _layout.tsx, HeaderBackButton, OutputButton, RoundButton, etc.
+- `stack-screen-header-configuration` | Sub-pages need explicit Stack.Screen with headerTransparent + back button
+- `switch-pointerevents-ignored` | Switch ignores its own pointerEvents (Android); wrap in a View pointerEvents="none"
+- `nativewind-classname-arrives-as-style` | a className passed to one of our own components reaches it as `style`; forward that, reading `className` drops it silently
+- `bottom-sheet-dismiss-before-present` | dismiss() on a BottomSheetModal that is not on screen leaves it unable to present, silently; follow `open` with useSheetOpenState
+- `sheets-draw-under-the-android-nav-bar` | use `@/hooks/useActionSheet`, which also supplies the dark palette; `showModal` content goes in `SheetView` / `SheetScrollView`, a sheet's FlatList takes `useSheetContentPadding()`
+- `swiftui-host-dead-while-keyboard-is-up` | an @expo/ui Host honors the keyboard safe area, so a small one draws but takes no taps while a keyboard is up; set ignoreSafeArea='keyboard'
+- `accessibility-value-undefined-clears-label` | on Android an accessibilityValue that turns undefined wipes the whole content description, label included; keep it an object with a text
+- `android-alert-lost-while-paused` | an Alert asked for while MainActivity is paused (the Cast expanded controls, the background) is dropped on Android with no error; wait for AppState "active"
+
+State and data:
+- `use-network-aware-query-client-limitations` | Object.create breaks private fields; only for invalidateQueries
+- `mark-as-played-flow` | PlayedStatus -> useMarkAsPlayed -> playbackManager with optimistic updates
+- `shared-value-js-write-lands-later` | a shared value set from JS is applied later on the UI thread, the next JS read still gets the old one; keep JS-only state in a ref
+- `jellyfin-unknown-parent-answers-400` | GET /Items with a parentId the server no longer has is a 400 "Error processing request.", not a 404; a renamed library has a new id, and the cache restores the old one for a day. Not reported nor retried, one WARN line in the local log
+- `unobserved-query-reports-its-first-failure` | a query whose key changed under it has no observer left, so React Query cancels its retries and its first failure goes to Sentry; one failing request and an instant event in the breadcrumbs is that
+- `polling-query-rewrites-persisted-cache` | a persisted query with `refetchInterval` re-serializes the whole persisted cache every tick, even when its data never changes (`withoutRedundantSaves` only skips the ticks of queries that are not persisted); enable it only while a consumer is focused, with `gcTime: 0`
+
+Playback and native player:
+- `exoplayer-loadcontrol-time-not-bytes` | prioritize=true is the stuck-buffer fix; the 256MB heap needs a 96MiB byte target (min 5s/max 30s) + 3s back buffer: the forward buffer holds min(bitrate × 30s, 96MiB) but never less than bitrate × 5s, plus bitrate × 3s behind (75MB forward at 20Mbps, ~150MB in all at 150Mbps), where the old setup filled bitrate × 20s and OOM'd a ~100Mbps DV remux (loader → error_code_io_unspecified, or an unrelated thread kills the process); constants duplicated in ExoPlayerView.kt AND ExoPlayerEngine.kt, keep in lockstep
+- `exo-chrome-rebuilds-player-per-load` | the chrome's ExoPlayerEngine releases and rebuilds the player on every accepted load; preparing a new source on the instance that just hit STATE_ENDED stalled the next-episode swap for minutes; ExoPlayerView.kt deliberately keeps one instance (onTracksReady is once-per-view)
+- `mpv-tvos-player-exit-freeze` | mpv_terminate_destroy deadlocks main thread; use DispatchQueue.global()
+- `mpv-avfoundation-composite-osd-ordering` | MUST follow vo=avfoundation, before hwdec options
+- `thread-safe-state-for-stop-flags` | Stop flags need synchronous setter (stateQueue.sync not async)
+- `engine-agnostic-native-chrome` | The native chrome holds a ChromeEngine (transport and queue faces, both platforms) and reaches rendering through a cast; the engine rides config.engine, an unknown one is refused at presentPlayer; resolvers split engine vs renderer; the phone chrome's controls follow ChromeCapabilities
+- `amlogic-dts-decoder-silent` | Amlogic's platform DTS decoder emits silence on DTS-HD without erroring; on bitstream-capable output DTS decode is steered to FFmpeg via dtsExcludingMediaCodecSelector (twin files)
+- `native-player-ignores-js-controls` | the iPhone/iPad default player is a presented native view controller; Controls.tsx and its hooks never mount there, so input (keyboard) needs a native counterpart
+- `mpv-view-first-progress-tick-is-zero` | the MPV renderer emits its position cache once the duration is known; load() seeds it from startPosition, and JS player reports read resolveSessionPositionTicks, never progress.get()
+- `native-player-presented-after-dismiss` | iOS keeps the player session until the cross-dissolve ends, so present() right after onDismiss is refused; a new player waits for the closing one, and a swap whose player closed is dropped unless its stream ended and another item was asked for
+- `mpv-surface-loss-drops-video-track-and-seeks` | a detached surface fails mpv's VO, the video track is dropped and the refresh seek can restart at byte 0 of an unindexed MKV (20 s+ stall at 2h in); detachSurface attaches an offscreen ImageReader sink instead, on Android 10 and later only
+- `track-player-queue-is-not-the-app-queue` | the native music queue only holds the tracks loaded so far, so a state queue index does not address it; on iOS `add` past the end rejects with the same message as `skip`
+
+Cast:
+- `cast-discovery-needs-no-mounted-button` | Android Cast discovery is a MediaRouter callback in the target port with CALLBACK_FLAG_REQUEST_DISCOVERY and CALLBACK_FLAG_PERFORM_ACTIVE_SCAN, run while a hub owner asks (app, sheet, probe); no hidden MediaRouteButton, which the library needed
+- `sdk-expanded-controller-cast-button-is-ours` | the SDK's ExpandedControllerActivity has an empty toolbar; the Cast button (the only "Stop casting" there) is a menu the subclass inflates and wires with CastButtonFactory
+- `cast-resume-rebuilds-the-client` | a Cast resume hands a new media client and drops channel callbacks; register again on resume, never keep either across one. On iOS the resumed session object keeps its old channel and refuses a second, so the hub takes a port's channels off before it drops the port
+- `cast-session-id-goes-null-when-ended` | an ended Android CastSession answers null for its id, so an end matched against the live id matches nothing; keep the id the binding was made with
+- `cast-stop-from-tv-leaves-an-idle-status` | stopped from the TV, the session stays connected and the SDK keeps an idle status with its media, at position 0; play() does nothing there, send the item or queue again from your own position
+- `cast-switch-ends-the-old-session` | a receiver switch is two sessions: iOS startSession(with:) answers NO while one is established, so end it first; Android ends the old one with status 2155, the same code as a network loss, so only the request tells them apart; asked back, the old route is selected only on the turn after its end, or the SDK's cleanup selects the default route over it
+- `cast-launching-session-stops-the-receiver` | the session that launched the receiver app stops it at its end whatever stopCasting says, on both SDKs; only a joined session leaves the TV playing, so the stop reporter checks the receiver after a disconnect without stop
+- `cast-session-setters-freeze-android-volume` | on Android, CastSession.setVolume or setMute stops the session following the receiver; set the level through the MediaRouter route of the session's receiver, as the Cast dialog does, and mute the stream (the SDK's own toggle mutes the device); a fixed-volume receiver (a Google TV on HDMI-CEC) has no level to publish
+- `cast-media-status-position-is-the-last-report` | the media status a sender holds is the receiver's last report, sent on events only, so its position (and the SDK's estimate from it) falls behind a receiver playing undisturbed; requestStatus() first, as requestMediaStatus does
+- `cast-custom-data-keeps-the-loaded-tracks` | the Jellyfin receiver's custom data keeps the stream indexes it was loaded with; subtitles picked on the TV switch the active text track, whose id is the subtitle stream index, so read activeTrackIds
+- `jellyfin-receiver-tells-audio-by-content-type` | the Jellyfin receiver's metadata type follows the item Type (an audiobook is generic, 0, like a video); its content type follows the media type, audio/ for every audio item, so test audio there
+
+Background and lifecycle:
+- `avaudiosession-calls-block-on-the-audio-server` | every AVAudioSession setter AND getter is a synchronous XPC call that can take seconds; never on main, session changes go through PlayerAudioSession
+- `foreground-service-start-must-be-answered` | every startForegroundService() needs startForeground() first in onStartCommand, unconditionally; a refused call still answers it, a skipped one kills the process
+- `android-js-timers-pause-in-background` | Delayed timers don't fire while the Android app is paused (incl. under the Cast expanded controls); zero-delay ones and fetch still do
+- `android17-background-audio-needs-media-fgs` | Android 17 mutes an app with no visible activity and no foreground service (`AudioHardening ... level: partial` in logcat); mpv stalls on the muted sink. The player screen holds the mediaPlayback service from MediaPlaybackController while it is open, paused included; a start refused in the background leaves it without one until the next play in front
+- `native-view-dies-with-a-recreated-activity` | a view added with addContentView stays on the old activity when the system recreates it (font size, display size, a background kill: not in configChanges); watch ON_DESTROY and close it
+
+Native iOS and Android:
+- `expo-view-props-fail-silently` | `try? prop.set()` drops failed prop conversions with NO error; use a JSON string prop
+- `native-swiftui-view-sizing` | Need explicit frame + intrinsicContentSize override in ExpoView
+- `sentry-native-options-fail-silently` | sentry-cocoa ignores an option key it does not know, with no error; check the spelling in Options+Dictionary.swift
+- `keychain-accessibility-set-at-creation` | before SDK 58 a SecureStore item kept the accessibility it was created with, `setItem` over it changed only the data; a default item throws on read when iOS launches the app on a locked phone
+- `drax-drop-needs-patch-in-release` | drax 1.1.0 on Gesture Handler 3 springs a dropped row back in release builds only; `patches/react-native-drax@1.1.0.patch` fixes it, keep it until a release passes its spec
+
+TV platform:
+- `tv-modals-must-use-navigation-pattern` | Use atom+router.push(), never overlay/absolute modals
+- `tv-grid-layout-pattern` | ScrollView+flexWrap, not FlatList numColumns
+- `tv-horizontal-padding-standard` | TV_HORIZONTAL_PADDING=60, not old TV_SCALE_PADDING=20
+- `streamystats-components-location` | components/home/Streamystats*.tv.tsx, watchlists/[watchlistId].tsx
+- `platform-specific-file-suffix-does-not-work` | .tv.* only resolves under EXPO_TV=1; require the TV file explicitly behind Platform.isTV
+- `tvfocusguideview-ignores-display-style` | TVFocusGuideView sets its own display last, so `display: "none"` in its style is ignored; hide it with `enabled={false}`
+- `tv-nav-tab-catches-short-grid-edge-press` | from the end of a grid narrower than the TV tab bar, a left or right press goes to the outermost tab; trap left/right on the grid (a full-width guide row is never the target)
+- `android-tv-modal-close-loses-focus` | a dismissed TV modal route leaves Android TV with nothing focused; the page must hand the focus back with requestTVFocus(). BlurView only tints there
+- `amlogic-fra-fires-before-real-framerate` | the vendor HDMI frame-rate adaptation switches on the codec's 30fps default, before MKV's real rate is known, and never corrects; app-side preferredDisplayModeId matching (matchRefreshRate setting) is the fix
+- `tv-preferred-focus-grabs-on-mount` | hasTVPreferredFocus takes the focus as the view enters the window, out of the tab bar too (tvOS when the bar lands on a tab, Android TV on every press that opens one); tab roots must not set it on mount, Home only once per session
+
+Build and tooling:
+- `eas-archive-drops-gitignored-tracked-files` | EAS uploads skip anything matching .gitignore even if tracked; re-include required assets, keep asset require() at module scope
+- `bun-test-discovery-leaks-fds` | bare `bun test` leaves ~14k fds open; child processes spawned from tests get dead stdio, so do the work in-process
+- `require-hooks-leak-across-jest-specs` | a require hook (tsx/cjs) registered from a spec stays on the Jest worker's Node loader and breaks later specs; map it to a stub
+- `expo-image-prebuilt-glide-logs` | Expo's prebuilt expo-image AAR ships with Glide logs on, every image URL (trickplay ApiKey included) reaches logcat; built from source instead
+- `repack-shrunk-resources-missing-attrs` | AGP 9's R8 resource shrinking leaves XML naming attributes it removed; apktool cannot relink them, so the Android repack declares them and builds again
+- `expo-prebuilt-modules-need-matching-rn` | the prebuilt ExpoModulesCore uses React core classes of the RN patch the SDK targets; expo-modules-core 58.0.30 on react-native-tvos 0.88.0-0 dies in dyld at every iOS launch while the build stays green
+- `new-swift-file-needs-pod-install` | a Swift file added to a local module joins its Pods target only after `pod install`; until then xcodebuild fails on the types it declares
+
+## Project overview
+
+Streamyfin is a cross platform Jellyfin client built with Expo and React Native. It runs
+on iOS, Android, Apple TV and Android TV, with offline downloads, Chromecast and
+Seerr integration. Music and audiobooks play through `react-native-track-player` on
+phones; `services/audioOwner.ts` decides which of the two holds it.
+
+## Commands
+
+**Always use `bun`. Never `npm`, `yarn` or `npx`.**
 
 ```bash
 # Setup
-bun i && bun run submodule-reload
+bun i
 
-# Development builds
-bun run prebuild              # Mobile prebuild
-bun run ios                   # Run iOS
-bun run android               # Run Android
+# Mobile
+bun run prebuild
+bun run ios
+bun run android
 
-# TV builds (suffix with :tv)
+# TV (same commands, :tv suffix)
 bun run prebuild:tv
 bun run ios:tv
 bun run android:tv
 
-# Code quality
-bun run typecheck             # TypeScript check
-bun run check                 # BiomeJS check
-bun run lint                  # BiomeJS lint + fix
-bun run format                # BiomeJS format
-bun run test                  # Run all checks (typecheck, lint, format, doctor)
+# Quality
+bun run typecheck            # TypeScript
+bun run check                # Biome, read only
+bun run lint                 # Biome with fixes
+bun run format               # Biome formatter
+bun run test:unit            # Jest, the whole suite
+bun run test:coverage        # Jest plus a coverage report in coverage/
+bun run perf                 # Reassure performance scenarios (*.perf-test.tsx)
+bun run perf:baseline        # Reassure baseline to compare `bun run perf` against
+bun run perf:baseline:branch # Baseline from the PR's base branch (or a ref you name)
+bun run perf:stability       # Reassure self-comparison, the run-to-run noise check
+bun run test                 # The full gate: typecheck, unit, e2e bench, lint, format, i18n, doctor
 
-# iOS-specific
-bun run ios:install-metal-toolchain  # Fix "missing Metal Toolchain" build errors
+# iOS specific
+bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build errors
 ```
 
-## Tech Stack
+## Stack
 
-- **Runtime**: Bun
-- **Framework**: React Native (Expo SDK 54)
-- **Language**: TypeScript (strict mode)
-- **State Management**: Jotai (global state atoms) + React Query (server state)
-- **API**: Jellyfin SDK (`@jellyfin/sdk`)
-- **Navigation**: Expo Router (file-based)
-- **Linting/Formatting**: BiomeJS
-- **Storage**: react-native-mmkv
+- **Runtime and package manager**: Bun
+- **Framework**: Expo SDK 58, React 19, `react-native-tvos`
+- **Language**: TypeScript, strict mode
+- **State**: Jotai for global state, React Query for server state
+- **API**: Jellyfin SDK 1.0 (`@jellyfin/sdk`)
+- **Navigation**: Expo Router, file based
+- **Lint and format**: Biome
+- **Tests**: Jest with the `jest-expo` preset, React Native Testing Library
+- **Storage**: `react-native-mmkv`
 
-## Architecture
+## Repository layout
 
-### File Structure
+| Path | Holds |
+| --- | --- |
+| `app/` | Expo Router screens, file based routing |
+| `components/` | Reusable UI |
+| `providers/` | React context providers |
+| `hooks/` | Custom hooks |
+| `utils/` | Utilities, including the Jotai atoms in `utils/atoms/` |
+| `constants/` | Shared and tunable values, see the constants convention |
+| `modules/` | Local native modules |
+| `services/` | Long lived services (playback) |
+| `packages/` | Local shims resolved by Metro |
+| `targets/` | Extra native targets (top shelf, download activity) |
+| `plugins/` | Expo config plugins |
+| `patches/` | Patch package overrides |
+| `augmentations/` | Type augmentations |
+| `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, the Cast module, the native player module |
+| `tests/native/` | Standalone native checks (subtitle geometry, app container paths, the hero's Dynamic Type cap, the Cast mapping, the engine protocols, the receiver protocol, the receiver channel hub, the Cast engine, the native engine kind, the chrome capabilities, the remote target, the output sheet, the audio session's queues, the remote player's fake engine, its layout, its arrangement and its gestures), each run by its script in `scripts/ios/`, and subtitle playback fixtures |
+| `translations/` | i18n catalogues, `en.json` is the only source |
+| `scripts/` | Repo tooling run through bun |
+| `biome-plugins/` | Custom Biome (Grit) lint rules, wired up in `biome.json` |
+| `docs/` | Conventions and deep dives |
+| `e2e/` | End-to-end bench and suites (test server, devices, Cast sender, Maestro flows), see `e2e/README.md` |
 
-- `app/` - Expo Router screens with file-based routing
-- `components/` - Reusable UI components
-- `providers/` - React Context providers
-- `hooks/` - Custom React hooks
-- `utils/` - Utilities including Jotai atoms
-- `modules/` - Native modules (vlc-player, mpv-player, background-downloader)
-- `translations/` - i18n translation files
+## Key patterns
 
-### Key Patterns
+**State**
+- Global state is Jotai atoms in `utils/atoms/`.
+- `settingsAtom` in `utils/atoms/settings.ts` holds app settings. A new setting must also
+  be toggleable in the settings UI, mobile or TV depending on its scope, or it is dead.
+- `apiAtom` and `userAtom` in `utils/atoms/api.ts` hold auth state. The provider
+  re-exports them, but code the provider imports, `utils/atoms/` among it, reads
+  them from `@/utils/atoms/api`: going through the provider is a require cycle.
+- Server state goes through React Query.
 
-**State Management**:
-- Global state uses Jotai atoms in `utils/atoms/`
-- `settingsAtom` in `utils/atoms/settings.ts` for app settings
-- `apiAtom` and `userAtom` in `providers/JellyfinProvider.tsx` for auth state
-- Server state uses React Query with `@tanstack/react-query`
+**Jellyfin API**
+- Authenticated calls use `apiAtom`, the current user comes from `userAtom`.
+- Use SDK operations from `@jellyfin/sdk/lib/utils/api` for core Jellyfin requests:
+  `getLibraryApi` for items/latest/resume, `getShowApi` for seasons/episodes,
+  `getUserDataApi` for watched/favorite state, `getSessionApi` for playback reports,
+  and `getAuthenticationApi` for sign-in and Quick Connect.
+- Direct HTTP is reserved for endpoints outside the SDK: Streamyfin and
+  intro-skipper plugins, Web's static configuration, configurable custom sections,
+  and external services (Seerr, StreamyStats, Marlin, OpenSubtitles, Wikidata).
+  One SDK endpoint is the exception: Auto quality's speed test
+  (`utils/jellyfin/bitrateTest.ts`) times the body of `/Playback/BitrateTest` as it
+  streams in, through expo/fetch, which Axios cannot; it sends the same headers.
+  The SDK itself uses Axios; keep its custom-header transport and error handling.
+  Plugin requests use the explicitly named `pluginGet` / `pluginPost` /
+  `pluginPut` / `pluginDelete` extensions, not generic `Api.get` / `post` /
+  `put` / `delete`.
+- Native images, players and downloads need URLs rather than response bodies.
+  Use SDK URL helpers where available, retaining server-supplied streaming URLs
+  and protocol-specific playback parameters. Item images are the exception: they
+  come from `getItemImageUrl`, never `getImageApi` or a hand-built `/Images/` path.
 
-**Jellyfin API Access**:
-- Use `apiAtom` from `JellyfinProvider` for authenticated API calls
-- Access user via `userAtom`
-- Use Jellyfin SDK utilities from `@jellyfin/sdk/lib/utils/api`
+**Navigation**
+- File based routing under `app/`.
+- Tab groups: `(home)`, `(search)`, `(libraries)`, `(more)`, `(tv-favorites)`,
+  `(tv-watchlists)`, `(tv-settings)`. The phone bar shows Home, Search, Library and
+  More, a menu for what it has no room for: favorites, watchlists, custom links,
+  sessions and settings. Downloads stay a button in Home's header. The TV bar has room
+  for every section, so favorites, watchlists and settings stay tabs there, in the
+  `(tv-*)` groups, and More is hidden (`utils/tvTabs.ts`). Routes shared by several
+  tabs live in the combined group
+  `(home,libraries,search,more,tv-favorites,tv-watchlists)`. No tab group may sort
+  before `(home)`, see `shared-route-from-outside-tabs-lands-in-first-group`.
+- **IMPORTANT**: use `useAppRouter` from `@/hooks/useAppRouter`, never `useRouter` or the
+  static `router` from `expo-router`. The wrapper preserves offline mode across
+  navigation.
 
-**Navigation**:
-- File-based routing in `app/` directory
-- Tab navigation: `(home)`, `(search)`, `(favorites)`, `(libraries)`, `(watchlists)`
-- Shared routes use parenthesized groups like `(home,libraries,search,favorites,watchlists)`
+  ```typescript
+  // Correct
+  import useRouter from "@/hooks/useAppRouter";
+  const router = useRouter();
 
-**Providers** (wrapping order in `app/_layout.tsx`):
-1. JotaiProvider
-2. QueryClientProvider
-3. JellyfinProvider (auth, API)
-4. NetworkStatusProvider
-5. PlaySettingsProvider
-6. WebSocketProvider
-7. DownloadProvider
-8. MusicPlayerProvider
+  // Never
+  import { useRouter } from "expo-router";
+  ```
 
-### Native Modules
+**Offline mode**
+- Wrap pages that serve downloaded content in `OfflineModeProvider` from
+  `@/providers/OfflineModeProvider`.
+- `useOfflineMode()` reports whether the current context is offline.
+- `useAppRouter` injects `offline=true` when navigating inside an offline context.
 
-Located in `modules/`:
-- `vlc-player` - VLC video player integration
-- `mpv-player` - MPV video player integration (iOS)
-- `background-downloader` - Background download functionality
-- `sf-player` - Swift player module
+**Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
+provider below depends on the ones above it.
 
-### Path Aliases
+```text
+PersistQueryClientProvider
+  JellyfinProvider          auth, api
+    InactivityProvider
+      WifiSsidProvider
+        ServerUrlProvider
+          NetworkStatusProvider
+            PlaySettingsProvider
+              LogProvider
+                WebSocketProvider
+                  SyncPlayProvider          group playback, needs the socket
+                    DownloadProvider
+                      NativePlayerProvider
+                        MusicPlayerProvider
+                          AudiobookPlayerProvider   shares the track player with music
+                            GlobalModalProvider
+                              BottomSheetModalProvider
+                                IntroSheetProvider
+                                  ThemeProvider
+```
 
-Use `@/` prefix for imports (configured in `tsconfig.json`):
+`JotaiProvider` and `ActionSheetProvider` wrap the tree higher up, at the root layout.
+
+**Native modules** in `modules/`: `mpv-player` (the native player and the Cast support, iOS and Android),
+`exoplayer-player`, `background-downloader`, `hero-carousel`, `notification-settings-link`
+(the iOS Settings link to the Notifications screen), `system-volume`, `top-shelf-cache`,
+`tv-recommendations`, `tv-search`, `tv-user-profile`, `wifi-ssid`.
+
+**Path aliases**: `@/` maps to the repo root.
+
 ```typescript
 import { useSettings } from "@/utils/atoms/settings";
-import { apiAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/utils/atoms/api";
 ```
 
-## Coding Standards
+## Coding standards
 
-- Use TypeScript for all files (no .js)
-- Use functional React components with hooks
-- Use Jotai atoms for global state, React Query for server state
-- Follow BiomeJS formatting rules (2-space indent, semicolons, LF line endings)
-- Handle both mobile and TV navigation patterns
-- Use existing atoms, hooks, and utilities before creating new ones
-- Use Conventional Commits: `feat(scope):`, `fix(scope):`, `chore(scope):`
+- TypeScript everywhere. The only exceptions are the config files whose loaders cannot
+  parse TypeScript: `babel.config.js`, `fingerprint.config.js`, `jest.perf.config.js`, `metro.config.js`,
+  `react-native.config.js`, `tailwind.config.js`.
+- Functional components with hooks.
+- Biome formatting: two space indent, semicolons, LF endings.
+- Reuse the existing atoms, hooks and utilities before adding new ones.
+- Comments explain why, not what. Reach for one at a hook, an early return, or a
+  non obvious decision, and leave the obvious lines alone.
+- Shared or tunable values go to `constants/`. See
+  [docs/conventions/constants.md](docs/conventions/constants.md).
+- Behaviour changes come with tests. A bug fix starts with a test that fails on the
+  reported behaviour. See [docs/conventions/testing.md](docs/conventions/testing.md).
+- **Translations**: add keys to `translations/en.json` only. Every other catalogue is
+  generated by Crowdin and hand edits are overwritten. Check for an existing key first,
+  and keep one key per whole sentence instead of assembling sentences from fragments.
+- **Server images**: for images hosted by Jellyfin or Seerr, import `Image` from
+  `@/components/common/ServerImage` rather than `expo-image`, so the user's custom proxy
+  auth headers are attached. Bundled assets and data URIs can use `expo-image` directly.
+  See [docs/custom-headers.md](docs/custom-headers.md). Build the URL with
+  `getItemImageUrl`, see [docs/conventions/images.md](docs/conventions/images.md).
+- Conventional Commits for commits and PR titles: `feat(scope):`, `fix(scope):`,
+  `chore(scope):`. CI validates the PR title.
 
-## Platform Considerations
+## Platform notes
 
-- TV version uses `:tv` suffix for scripts
-- Platform checks: `Platform.isTV`, `Platform.OS === "android"` or `"ios"`
-- Some features disabled on TV (e.g., notifications, Chromecast)
+- Platform checks: `Platform.isTV`, `Platform.OS === "android" | "ios"`.
+- TV builds use the `:tv` script suffix.
+- Some features are off on TV, notifications and Chromecast among them.
+- The rest of the TV rules, covering focus, modals, typography and lists, live in
+  [docs/conventions/tv.md](docs/conventions/tv.md). Read it before touching TV code.

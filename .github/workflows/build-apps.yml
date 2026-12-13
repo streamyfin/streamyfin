@@ -2,289 +2,922 @@ name: 🏗️ Build Apps
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A push to develop must finish: its iOS artifacts are the binaries that pull
+  # requests and merge queue entries repack (see the fingerprint job). So must
+  # the weekly full build and a manual run, which share develop's group.
+  cancel-in-progress: ${{ !contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) }}
 
 on:
   workflow_dispatch:
+    inputs:
+      full_build:
+        description: Build every app in full, without repacking an earlier build
+        type: boolean
+        default: false
+  # Every repack uploads the binary it started from again, so without this a
+  # native binary could be reused for months, built with a toolchain long
+  # gone. A weekly full build on develop gives every later repack a binary at
+  # most a week old.
+  schedule:
+    - cron: "0 3 * * 1"
   pull_request:
     branches: [develop, master]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [develop, master]
 
+# Exposed to `expo prebuild` (app.config.ts → extra.build) so Settings can show the
+# branch + commit + Actions run a CI build was made from. EAS cloud builds use
+# EAS_BUILD_* instead. The run number maps a sideloaded build back to its Actions
+# run (artifacts + logs) without needing Expo access.
+env:
+  EXPO_PUBLIC_GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
+  EXPO_PUBLIC_GIT_COMMIT: ${{ github.sha }}
+  EXPO_PUBLIC_GIT_RUN_NUMBER: ${{ github.run_number }}
+
 jobs:
-  build-android-phone:
+  # Hashes the native project with `@expo/fingerprint` and finds an earlier
+  # build with the same hash for each job. A job with a match repacks that IPA
+  # or APK with this commit's JS on Linux in a few minutes. For iOS that frees a
+  # macOS runner, the scarce resource the merge queue waits on; for Android it
+  # skips the Gradle build, which is then the longest job in the queue.
+  fingerprint:
     if: (!contains(github.event.head_commit.message, '[skip ci]'))
-    runs-on: ubuntu-24.04
-    name: 🤖 Build Android APK (Phone)
+    runs-on: ubuntu-26.04
+    name: 🧬 Native Fingerprint
     permissions:
       contents: read
+      actions: read # list and download earlier runs' artifacts
+    outputs:
+      ios_hash: ${{ steps.hash.outputs.ios }}
+      tv_hash: ${{ steps.hash.outputs.tv }}
+      android_hash: ${{ steps.hash.outputs.android }}
+      android_tv_hash: ${{ steps.hash.outputs.android_tv }}
+      ios_phone_source: ${{ steps.find.outputs.ios_phone }}
+      ios_phone_unsigned_source: ${{ steps.find.outputs.ios_phone_unsigned }}
+      ios_tv_unsigned_source: ${{ steps.find.outputs.ios_tv_unsigned }}
+      android_phone_source: ${{ steps.find.outputs.android_phone }}
+      android_tv_source: ${{ steps.find.outputs.android_tv }}
 
     steps:
       - name: 📥 Checkout code
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: 🧬 Hash the native project
+        id: hash
+        # fingerprint.config.js keeps the per-build metadata out of the hash.
+        run: |
+          # The fingerprint drops a source it fails to read without a word, and
+          # a hash without the Expo config would match builds it should not.
+          # A failed hash fails the job, and every build then runs in full.
+          # The hash goes to HASH, so the error annotation reaches the log.
+          hash() {
+            local out
+            out=$(EXPO_TV="$1" bunx @expo/fingerprint fingerprint:generate --platform "$2" "${@:3}")
+            if ! jq -e 'any(.sources[]; .id == "expoConfig")' <<<"$out" >/dev/null; then
+              echo "::error::The $2 fingerprint has no Expo config, so no earlier build is reused."
+              return 1
+            fi
+            HASH=$(jq -r .hash <<<"$out")
+          }
+          hash 0 ios; ios=$HASH
+          hash 1 ios; tv=$HASH
+          hash 0 android --ignore-path 'scripts/ios/**/*' --ignore-path 'targets/**/*'; android=$HASH
+          hash 1 android --ignore-path 'scripts/ios/**/*' --ignore-path 'targets/**/*'; android_tv=$HASH
+          {
+            echo "ios=$ios"
+            echo "tv=$tv"
+            echo "android=$android"
+            echo "android_tv=$android_tv"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 🔎 Find an earlier build to repack
+        id: find
+        # Left out, every job builds in full: the weekly rebuild and on request.
+        if: github.event_name != 'schedule' && !inputs.full_build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          IOS: ${{ steps.hash.outputs.ios }}
+          TV: ${{ steps.hash.outputs.tv }}
+          ANDROID: ${{ steps.hash.outputs.android }}
+          ANDROID_TV: ${{ steps.hash.outputs.android_tv }}
+          # A signed IPA is re-signed with files fetched from EAS, so a run
+          # without the EAS token (a fork PR) must build it on macOS.
+          CAN_SIGN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          names=(
+            "ios_phone_unsigned=streamyfin-ios-phone-unsigned-ipa-fp-$IOS"
+            "ios_tv_unsigned=streamyfin-ios-tv-unsigned-ipa-fp-$TV"
+            "android_phone=streamyfin-android-phone-apk-fp-$ANDROID"
+            "android_tv=streamyfin-android-tv-apk-fp-$ANDROID_TV"
+          )
+          if [ "$CAN_SIGN" = "true" ]; then
+            names+=("ios_phone=streamyfin-ios-phone-ipa-fp-$IOS")
+          fi
+          # A failed lookup only means no earlier build is known: the outputs it
+          # did not write stay empty, and those jobs build in full.
+          bun scripts/ci/find-native-build.ts "${names[@]}" ||
+            echo "::warning::The lookup for an earlier build failed; the jobs without a source build in full."
+
+  # Repacks an earlier APK on Linux when the fingerprint job found a source;
+  # the Gradle build below runs when it did not succeed.
+  repack-android-phone:
+    needs: fingerprint
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && needs.fingerprint.outputs.android_phone_source != '' }}
+    runs-on: ubuntu-26.04
+    # A repack takes 2 to 3 minutes; a hung one fails here and the build runs.
+    timeout-minutes: 15
+    name: 🤖 Repack Android APK (Phone)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.android_hash }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: ☕ Set up JDK 17
+        # The repack needs Java for the apktool that repack-app runs.
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: |
+          bun install --frozen-lockfile
+
+      - name: 📦 Repack the earlier APK
+        uses: ./.github/actions/repack
+        with:
+          platform: android
+          source-run-id: ${{ needs.fingerprint.outputs.android_phone_source }}
+          artifact-name: streamyfin-android-phone-apk-fp-${{ env.FINGERPRINT }}
+          output: android/app/build/outputs/apk/release/app-release.apk
+          tv: "0"
+
+      - name: 📤 Upload APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this APK and repack it.
+          name: streamyfin-android-phone-apk-fp-${{ env.FINGERPRINT }}
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+          retention-days: 7
+          # A repack that uploads nothing must fail, or its skipped build would pass.
+          if-no-files-found: error
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
+
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  build-android-phone:
+    needs: [fingerprint, repack-android-phone]
+    # always() keeps a skipped repack job from skipping this required check,
+    # which would count as a pass. The full build runs when no earlier APK can
+    # be repacked or the repack job did not succeed.
+    if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (needs.fingerprint.outputs.android_phone_source == '' || needs.repack-android-phone.result != 'success') }}
+    runs-on: ubuntu-26.04
+    name: 🤖 Build Android APK (Phone)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.android_hash }}
+
+    steps:
+      # Checkout stays out of the parallel group: the runner rewrites the
+      # shared event.json as each step starts, and checkout crashes with
+      # "Unexpected end of JSON input" when it reads the file mid-write.
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
-          submodules: recursive
           show-progress: false
 
-      - name: 🍞 Setup Bun
-        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        with:
-          bun-version: latest
+      - parallel:
+          - name: 🗑️ Free Disk Space
+            uses: BRAINSia/free-disk-space@7048ffbf50819342ac964ef3998a51c2564a8a75 # v2.1.3
+            with:
+              tool-cache: false
+              mandb: true
+              android: false
+              dotnet: true
+              haskell: true
+              large-packages: false
+              docker-images: true
+              swap-storage: false
 
-      - name: 💾 Cache Bun dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-${{ runner.arch }}-bun-develop-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-bun-develop
-            ${{ runner.os }}-bun-develop
+          - name: 🍞 Setup Bun
+            uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            with:
+              # renovate: datasource=npm depName=bun
+              bun-version: "1.4.5"
 
-      - name: 📦 Install dependencies and reload submodules
+          - name: ☕ Set up JDK 17
+            # ubuntu-26.04 defaults to JDK 25, which breaks the RN/AGP native build
+            # (Kotlin falls back to JVM_23, the foojay toolchain + CMake configure
+            # fail). Pin Temurin 17 for a deterministic Android build.
+            uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+            with:
+              distribution: temurin
+              java-version: "17"
+
+      - parallel:
+          - name: 💾 Cache Bun dependencies
+            uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            with:
+              path: ~/.bun/install/cache
+              key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+              restore-keys: |
+                ${{ runner.os }}-${{ runner.arch }}-bun-
+
+          - name: 💾 Cache Gradle global
+            uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            with:
+              path: |
+                ~/.gradle/caches/modules-2
+                ~/.gradle/wrapper
+              key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+              restore-keys: |
+                ${{ runner.os }}-${{ runner.arch }}-gradle-
+
+      - name: 📦 Install dependencies
         run: |
           bun install --frozen-lockfile
-          bun run submodule-reload
-
-      - name: 💾 Cache Gradle global
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
 
       - name: 🛠️ Generate project files
         run: bun run prebuild
 
       - name: 💾 Cache project Gradle (.gradle)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: android/.gradle
-          key: ${{ runner.os }}-android-gradle-develop-${{ hashFiles('android/**/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: ${{ runner.os }}-android-gradle-develop
+          key: ${{ runner.os }}-${{ runner.arch }}-android-gradle-develop-${{ hashFiles('android/**/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-android-gradle-develop
 
       - name: 🚀 Build APK
         env:
           EXPO_TV: 0
+          # CI artifact ships arm64 only (phones; emulators/Chromebooks not a
+          # sideload target). Overrides app.json buildArchs for this build only,
+          # so local `bun run android` (x86_64 emulator) is unaffected.
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
         run: bun run build:android:local
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
 
       - name: 📤 Upload APK artifact
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: streamyfin-android-phone-apk-${{ env.DATE_TAG }}
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this APK and repack it.
+          name: ${{ env.FINGERPRINT != '' && format('streamyfin-android-phone-apk-fp-{0}', env.FINGERPRINT) || format('streamyfin-android-phone-apk-{0}', env.DATE_TAG) }}
           path: |
             android/app/build/outputs/apk/release/*.apk
           retention-days: 7
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
 
-  build-android-tv:
-    if: (!contains(github.event.head_commit.message, '[skip ci]'))
-    runs-on: ubuntu-24.04
-    name: 🤖 Build Android APK (TV)
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  repack-android-tv:
+    needs: fingerprint
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && needs.fingerprint.outputs.android_tv_source != '' }}
+    runs-on: ubuntu-26.04
+    # A repack takes 2 to 3 minutes; a hung one fails here and the build runs.
+    timeout-minutes: 15
+    name: 🤖 Repack Android APK (TV)
     permissions:
       contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.android_tv_hash }}
 
     steps:
       - name: 📥 Checkout code
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: ☕ Set up JDK 17
+        # The repack needs Java for the apktool that repack-app runs.
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: |
+          bun install --frozen-lockfile
+
+      - name: 📦 Repack the earlier APK
+        uses: ./.github/actions/repack
+        with:
+          platform: android
+          source-run-id: ${{ needs.fingerprint.outputs.android_tv_source }}
+          artifact-name: streamyfin-android-tv-apk-fp-${{ env.FINGERPRINT }}
+          output: android/app/build/outputs/apk/release/app-release.apk
+          tv: "1"
+
+      - name: 📤 Upload APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this APK and repack it.
+          name: streamyfin-android-tv-apk-fp-${{ env.FINGERPRINT }}
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+          retention-days: 7
+          # A repack that uploads nothing must fail, or its skipped build would pass.
+          if-no-files-found: error
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
+
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  build-android-tv:
+    needs: [fingerprint, repack-android-tv]
+    # always() keeps a skipped repack job from skipping this required check,
+    # which would count as a pass. The full build runs when no earlier APK can
+    # be repacked or the repack job did not succeed.
+    if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (needs.fingerprint.outputs.android_tv_source == '' || needs.repack-android-tv.result != 'success') }}
+    runs-on: ubuntu-26.04
+    name: 🤖 Build Android APK (TV)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.android_tv_hash }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
-          submodules: recursive
           show-progress: false
 
-      - name: 🍞 Setup Bun
-        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        with:
-          bun-version: latest
+      - parallel:
+          - name: 🗑️ Free Disk Space
+            uses: BRAINSia/free-disk-space@7048ffbf50819342ac964ef3998a51c2564a8a75 # v2.1.3
+            with:
+              tool-cache: false
+              mandb: true
+              android: false
+              dotnet: true
+              haskell: true
+              large-packages: false
+              docker-images: true
+              swap-storage: false
 
-      - name: 💾 Cache Bun dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-${{ runner.arch }}-bun-develop-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-bun-develop
-            ${{ runner.os }}-bun-develop
+          - name: 🍞 Setup Bun
+            uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            with:
+              # renovate: datasource=npm depName=bun
+              bun-version: "1.4.5"
 
-      - name: 📦 Install dependencies and reload submodules
+          - name: ☕ Set up JDK 17
+            # ubuntu-26.04 defaults to JDK 25, which breaks the RN/AGP native build
+            # (Kotlin falls back to JVM_23, the foojay toolchain + CMake configure
+            # fail). Pin Temurin 17 for a deterministic Android build.
+            uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+            with:
+              distribution: temurin
+              java-version: "17"
+
+      - parallel:
+          - name: 💾 Cache Bun dependencies
+            uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            with:
+              path: ~/.bun/install/cache
+              key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+              restore-keys: |
+                ${{ runner.os }}-${{ runner.arch }}-bun-
+
+          - name: 💾 Cache Gradle global
+            uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            with:
+              path: |
+                ~/.gradle/caches/modules-2
+                ~/.gradle/wrapper
+              key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+              restore-keys: |
+                ${{ runner.os }}-${{ runner.arch }}-gradle-
+
+      - name: 📦 Install dependencies
         run: |
           bun install --frozen-lockfile
-          bun run submodule-reload
-
-      - name: 💾 Cache Gradle global
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
 
       - name: 🛠️ Generate project files
         run: bun run prebuild:tv
 
       - name: 💾 Cache project Gradle (.gradle)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: android/.gradle
-          key: ${{ runner.os }}-android-gradle-develop-${{ hashFiles('android/**/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: ${{ runner.os }}-android-gradle-develop
+          key: ${{ runner.os }}-${{ runner.arch }}-android-gradle-develop-${{ hashFiles('android/**/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-android-gradle-develop
 
       - name: 🚀 Build APK
         env:
           EXPO_TV: 1
+          # TV artifact keeps armeabi-v7a too: many older/cheap Android TV boxes
+          # and sticks are still 32-bit ARM. Drops only x86_64. CI build only.
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a,armeabi-v7a
         run: bun run build:android:local
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
 
       - name: 📤 Upload APK artifact
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: streamyfin-android-tv-apk-${{ env.DATE_TAG }}
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this APK and repack it.
+          name: ${{ env.FINGERPRINT != '' && format('streamyfin-android-tv-apk-fp-{0}', env.FINGERPRINT) || format('streamyfin-android-tv-apk-{0}', env.DATE_TAG) }}
           path: |
             android/app/build/outputs/apk/release/*.apk
           retention-days: 7
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
 
-  build-ios-phone:
-    if: (!contains(github.event.head_commit.message, '[skip ci]') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'streamyfin/streamyfin'))
-    runs-on: macos-26
-    name: 🍎 Build iOS IPA (Phone)
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  # Repacks the earlier signed IPA on Linux, freeing the scarce macOS runner.
+  # Runs only when the fingerprint job found a source; anything else goes to
+  # the macOS build below, which also catches a failed repack.
+  repack-ios-phone:
+    needs: fingerprint
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && needs.fingerprint.outputs.ios_phone_source != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'streamyfin/streamyfin') }}
+    runs-on: ubuntu-26.04
+    # A repack takes 2 to 3 minutes; a hung one fails here and the build runs.
+    timeout-minutes: 15
+    name: 🍎 Repack iOS IPA (Phone)
     permissions:
       contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.ios_hash }}
 
     steps:
       - name: 📥 Checkout code
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: |
+          bun install --frozen-lockfile
+
+      - name: 📦 Repack the earlier IPA
+        uses: ./.github/actions/repack
+        with:
+          platform: ios
+          source-run-id: ${{ needs.fingerprint.outputs.ios_phone_source }}
+          artifact-name: streamyfin-ios-phone-ipa-fp-${{ env.FINGERPRINT }}
+          output: build/Streamyfin.ipa
+          tv: "0"
+          expo-token: ${{ secrets.EXPO_TOKEN }}
+          # The app and every extension it embeds; each needs its own profile.
+          bundle-identifiers: com.fredrikburmester.streamyfin com.fredrikburmester.streamyfin.downloadactivity
+          # The macOS job below builds with eas build --profile ci.
+          build-profile: ci
+
+      - name: 📤 Upload IPA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this IPA and repack it.
+          name: streamyfin-ios-phone-ipa-fp-${{ env.FINGERPRINT }}
+          path: build/*.ipa
+          retention-days: 7
+          # A repack that uploads nothing must fail, or its skipped build would pass.
+          if-no-files-found: error
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
+
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  build-ios-phone:
+    needs: [fingerprint, repack-ios-phone]
+    # always() keeps a skipped repack job from skipping this required check,
+    # which would count as a pass. The full build runs when no earlier IPA can
+    # be repacked or the repack job did not succeed.
+    if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'streamyfin/streamyfin') && (needs.fingerprint.outputs.ios_phone_source == '' || needs.repack-ios-phone.result != 'success') }}
+    runs-on: xcode-27
+    name: 🍎 Build iOS IPA (Phone)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.ios_hash }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
-          submodules: recursive
           show-progress: false
 
-      - name: 🍞 Setup Bun
-        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        with:
-          bun-version: latest
+      - parallel:
+          - name: 🍞 Setup Bun
+            uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            with:
+              # renovate: datasource=npm depName=bun
+              bun-version: "1.4.5"
+
+          - name: 🏗️ Setup EAS
+            uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # main
+            with:
+              eas-version: latest
+              token: ${{ secrets.EXPO_TOKEN }}
+              eas-cache: true
 
       - name: 💾 Cache Bun dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-cache-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-bun-cache
+            ${{ runner.os }}-${{ runner.arch }}-bun-
 
-      - name: 📦 Install dependencies and reload submodules
+      - name: 📦 Install dependencies
         run: |
           bun install --frozen-lockfile
-          bun run submodule-reload
 
       - name: 🛠️ Generate project files
         run: bun run prebuild
 
-      - name: 🔧 Setup Xcode
-        uses: maxim-lobanov/setup-xcode@60606e260d2fc5762a71e64e74b2174e8ea3c8bd # v1
-        with:
-          xcode-version: "26.0.1"
-
-      - name: 🏗️ Setup EAS
-        uses: expo/expo-github-action@main
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-          eas-cache: true
-
-      - name: ⚙️ Ensure iOS SDKs installed
-        run: xcodebuild -downloadPlatform iOS
-
       - name: 🚀 Build iOS app
         env:
           EXPO_TV: 0
-        run: eas build -p ios --local --non-interactive
+        # `ci` profile (extends production, autoIncrement off): keeps CI builds out of
+        # the production version tier and stops them inflating the store build counter.
+        run: eas build -p ios --local --non-interactive --profile ci
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
 
       - name: 📤 Upload IPA artifact
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: streamyfin-ios-phone-ipa-${{ env.DATE_TAG }}
-          path: build-*.ipa
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this IPA and repack it.
+          name: ${{ env.FINGERPRINT != '' && format('streamyfin-ios-phone-ipa-fp-{0}', env.FINGERPRINT) || format('streamyfin-ios-phone-ipa-{0}', env.DATE_TAG) }}
+          path: |
+            build-*.ipa
+            build/*.ipa
           retention-days: 7
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
 
-  # Disabled for now - uncomment when ready to build iOS TV
-  # build-ios-tv:
-  #   if: (!contains(github.event.head_commit.message, '[skip ci]') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'streamyfin/streamyfin'))
-  #   runs-on: macos-26
-  #   name: 🍎 Build iOS IPA (TV)
-  #   permissions:
-  #     contents: read
-  #
-  #   steps:
-  #     - name: 📥 Checkout code
-  #       uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-  #       with:
-  #         ref: ${{ github.event.pull_request.head.sha || github.sha }}
-  #         fetch-depth: 0
-  #         submodules: recursive
-  #         show-progress: false
-  #
-  #     - name: 🍞 Setup Bun
-  #       uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-  #       with:
-  #         bun-version: latest
-  #
-  #     - name: 💾 Cache Bun dependencies
-  #       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-  #       with:
-  #         path: ~/.bun/install/cache
-  #         key: ${{ runner.os }}-bun-cache-${{ hashFiles('bun.lock') }}
-  #         restore-keys: |
-  #           ${{ runner.os }}-bun-cache
-  #
-  #     - name: 📦 Install dependencies and reload submodules
-  #       run: |
-  #         bun install --frozen-lockfile
-  #         bun run submodule-reload
-  #
-  #     - name: 🛠️ Generate project files
-  #       run: bun run prebuild:tv
-  #
-  #     - name: 🔧 Setup Xcode
-  #       uses: maxim-lobanov/setup-xcode@v1
-  #       with:
-  #         xcode-version: '26.0.1'
-  #
-  #     - name: 🏗️ Setup EAS
-  #       uses: expo/expo-github-action@main
-  #       with:
-  #         eas-version: latest
-  #         token: ${{ secrets.EXPO_TOKEN }}
-  #         eas-cache: true
-  #
-  #     - name: ⚙️ Ensure tvOS SDKs installed
-  #       run: xcodebuild -downloadPlatform tvOS
-  #
-  #     - name: 🚀 Build iOS app
-  #       env:
-  #         EXPO_TV: 1
-  #       run: eas build -p ios --local --non-interactive
-  #
-  #     - name: 📅 Set date tag
-  #       run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
-  #
-  #     - name: 📤 Upload IPA artifact
-  #       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-  #       with:
-  #         name: streamyfin-ios-tv-ipa-${{ env.DATE_TAG }}
-  #         path: build-*.ipa
-  #         retention-days: 7
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  repack-ios-phone-unsigned:
+    needs: fingerprint
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && needs.fingerprint.outputs.ios_phone_unsigned_source != '' }}
+    runs-on: ubuntu-26.04
+    # A repack takes 2 to 3 minutes; a hung one fails here and the build runs.
+    timeout-minutes: 15
+    name: 🍎 Repack iOS IPA (Phone - Unsigned)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.ios_hash }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: |
+          bun install --frozen-lockfile
+
+      - name: 📦 Repack the earlier IPA
+        uses: ./.github/actions/repack
+        with:
+          platform: ios
+          source-run-id: ${{ needs.fingerprint.outputs.ios_phone_unsigned_source }}
+          artifact-name: streamyfin-ios-phone-unsigned-ipa-fp-${{ env.FINGERPRINT }}
+          output: build/Streamyfin.ipa
+          tv: "0"
+
+      - name: 📤 Upload IPA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this IPA and repack it.
+          name: streamyfin-ios-phone-unsigned-ipa-fp-${{ env.FINGERPRINT }}
+          path: build/*.ipa
+          retention-days: 7
+          # A repack that uploads nothing must fail, or its skipped build would pass.
+          if-no-files-found: error
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
+
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  build-ios-phone-unsigned:
+    needs: [fingerprint, repack-ios-phone-unsigned]
+    # always() keeps a skipped repack job from skipping this required check,
+    # which would count as a pass. The full build runs when no earlier IPA can
+    # be repacked or the repack job did not succeed.
+    if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (needs.fingerprint.outputs.ios_phone_unsigned_source == '' || needs.repack-ios-phone-unsigned.result != 'success') }}
+    runs-on: xcode-27
+    name: 🍎 Build iOS IPA (Phone - Unsigned)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.ios_hash }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          show-progress: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: |
+          bun install --frozen-lockfile
+
+      - name: 🛠️ Generate project files
+        run: bun run prebuild
+
+      - name: 🚀 Build iOS app
+        env:
+          EXPO_TV: 0
+        run: bun run ios:unsigned-build
+
+      - name: 📅 Set date tag
+        run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
+
+      - name: 📤 Upload IPA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this IPA and repack it.
+          name: ${{ env.FINGERPRINT != '' && format('streamyfin-ios-phone-unsigned-ipa-fp-{0}', env.FINGERPRINT) || format('streamyfin-ios-phone-unsigned-ipa-{0}', env.DATE_TAG) }}
+          path: build/*.ipa
+          retention-days: 7
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
+
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  repack-ios-tv-unsigned:
+    needs: fingerprint
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && needs.fingerprint.outputs.ios_tv_unsigned_source != '' }}
+    runs-on: ubuntu-26.04
+    # A repack takes 2 to 3 minutes; a hung one fails here and the build runs.
+    timeout-minutes: 15
+    name: 🍎 Repack tvOS IPA (Unsigned)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.tv_hash }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: |
+          bun install --frozen-lockfile
+
+      - name: 📦 Repack the earlier IPA
+        uses: ./.github/actions/repack
+        with:
+          platform: ios
+          source-run-id: ${{ needs.fingerprint.outputs.ios_tv_unsigned_source }}
+          artifact-name: streamyfin-ios-tv-unsigned-ipa-fp-${{ env.FINGERPRINT }}
+          output: build/Streamyfin.ipa
+          tv: "1"
+
+      - name: 📤 Upload IPA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this IPA and repack it.
+          name: streamyfin-ios-tv-unsigned-ipa-fp-${{ env.FINGERPRINT }}
+          path: build/*.ipa
+          retention-days: 7
+          # A repack that uploads nothing must fail, or its skipped build would pass.
+          if-no-files-found: error
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
+
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment
+
+  build-ios-tv-unsigned:
+    # The only tvOS build in CI: it needs no Apple credentials. Signed tvOS
+    # builds come from release.yml, which holds the tvOS signing files.
+    # always() keeps a skipped repack job from skipping this required check,
+    # which would count as a pass. The full build runs when no earlier IPA can
+    # be repacked or the repack job did not succeed.
+    needs: [fingerprint, repack-ios-tv-unsigned]
+    if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (needs.fingerprint.outputs.ios_tv_unsigned_source == '' || needs.repack-ios-tv-unsigned.result != 'success') }}
+    runs-on: xcode-27
+    name: 🍎 Build tvOS IPA (Unsigned)
+    permissions:
+      contents: read
+      actions: write # dispatch artifact-comment.yml to refresh the PR comment
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.tv_hash }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          show-progress: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 💾 Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: 📦 Install dependencies
+        run: |
+          bun install --frozen-lockfile
+
+      - name: 🛠️ Generate project files
+        run: bun run prebuild:tv
+
+      - name: 🚀 Build iOS app
+        env:
+          EXPO_TV: 1
+        run: bun run ios:unsigned-build:tv
+
+      - name: 📅 Set date tag
+        run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
+
+      - name: 📤 Upload IPA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Named after the fingerprint, so a later run with the same native
+          # code can find this IPA and repack it.
+          name: ${{ env.FINGERPRINT != '' && format('streamyfin-ios-tv-unsigned-ipa-fp-{0}', env.FINGERPRINT) || format('streamyfin-ios-tv-unsigned-ipa-{0}', env.DATE_TAG) }}
+          path: build/*.ipa
+          retention-days: 7
+          # The name is the same on a re-run of this run, which keeps its artifacts.
+          overwrite: true
+
+      - name: 🔄 Refresh PR build comment
+        uses: ./.github/actions/refresh-pr-comment

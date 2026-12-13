@@ -7,6 +7,8 @@
     "paths": {
       "@/*": ["./*"]
     },
+    // TS 6.0: "types" now defaults to [] (no auto-inclusion of node_modules/@types)
+    "types": ["node", "bun", "jest"],
     "incremental": true,
     "tsBuildInfoFile": ".tsbuildinfo",
     "skipLibCheck": true,
@@ -23,22 +25,21 @@
     "assets/**/*",
     "components/**/*",
     "constants/**/*",
+    "e2e/**/*",
     "hooks/**/*",
     "modules/**/*",
     "packages/**/*",
+    "patches/**/*",
     "plugins/**/*",
     "providers/**/*",
     "scripts/**/*",
+    "test-utils/**/*",
+    "utils/**/*",
     "translations/**/*",
     "*.ts",
     "*.tsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "babel.config.js",
-    "metro.config.js",
-    "utils/jellyseerr/**/*"
-  ]
+  "exclude": ["node_modules", "babel.config.js", "metro.config.js"]
 }

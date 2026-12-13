@@ -1,7 +1,11 @@
 import type { Api } from "@jellyfin/sdk";
-import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  DeviceProfile,
+  MediaSourceInfo,
+  PlaybackInfoDto,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
-import native from "@/utils/profiles/native";
+import trackPlayerProfile from "../../profiles/trackplayer";
 
 export interface AudioStreamResult {
   url: string;
@@ -18,21 +22,21 @@ export const getAudioStreamUrl = async (
   api: Api,
   userId: string,
   itemId: string,
+  profile: DeviceProfile = trackPlayerProfile,
 ): Promise<AudioStreamResult | null> => {
   try {
-    const res = await getMediaInfoApi(api).getPlaybackInfo(
-      { itemId },
-      {
-        method: "POST",
-        data: {
-          userId,
-          deviceProfile: native,
-          startTimeTicks: 0,
-          isPlayback: true,
-          autoOpenLiveStream: true,
-        },
-      },
-    );
+    // Preserve the legacy flag omitted from both SDK request and DTO types.
+    const playbackInfoDto: PlaybackInfoDto & { isPlayback: boolean } = {
+      UserId: userId,
+      DeviceProfile: profile,
+      StartTimeTicks: 0,
+      isPlayback: true,
+      AutoOpenLiveStream: true,
+    };
+    const res = await getMediaInfoApi(api).getPostedPlaybackInfo({
+      itemId,
+      playbackInfoDto,
+    });
 
     const sessionId = res.data.PlaySessionId || null;
     const mediaSource = res.data.MediaSources?.[0] || null;
@@ -52,12 +56,13 @@ export const getAudioStreamUrl = async (
       container: mediaSource?.Container || "mp3",
       mediaSourceId: mediaSource?.Id || "",
       deviceId: api.deviceInfo.id,
-      api_key: api.accessToken,
+      ApiKey: api.accessToken,
       userId,
     });
 
     return {
-      url: `${api.basePath}/Audio/${itemId}/stream?${streamParams.toString()}`,
+      // The SDK audio endpoints fetch files rather than return native-player URLs.
+      url: api.getUri(`/Audio/${itemId}/stream`, streamParams),
       sessionId,
       mediaSource,
       isTranscoding: false,

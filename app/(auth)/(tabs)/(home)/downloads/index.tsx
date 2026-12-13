@@ -1,33 +1,60 @@
-import { BottomSheetModal } from "@gorhom/bottom-sheet";
-import { useNavigation, useRouter } from "expo-router";
-import { useAtom } from "jotai";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import {
-  Alert,
-  Platform,
-  ScrollView,
-  TouchableOpacity,
-  View,
-} from "react-native";
+  BottomSheetBackdrop,
+  type BottomSheetBackdropProps,
+  BottomSheetModal,
+  BottomSheetView,
+} from "@gorhom/bottom-sheet";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { useNavigation } from "expo-router";
+import { useAtom, useAtomValue } from "jotai";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Alert, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
+import { DownloadedAudiobooksRow } from "@/components/audiobooks/DownloadedAudiobooksRow";
+import { Button } from "@/components/Button";
+import {
+  buildDownloadedCards,
+  buildSeriesGroupCards,
+} from "@/components/cards/adapters/downloads";
+import type { CardData } from "@/components/cards/CardData";
+import { CardRow } from "@/components/cards/CardRow";
+import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
-import { TouchableItemRouter } from "@/components/common/TouchableItemRouter";
 import ActiveDownloads from "@/components/downloads/ActiveDownloads";
 import { DownloadSize } from "@/components/downloads/DownloadSize";
-import { MovieCard } from "@/components/downloads/MovieCard";
-import { SeriesCard } from "@/components/downloads/SeriesCard";
+import useRouter from "@/hooks/useAppRouter";
+import { useConfirmDelete } from "@/hooks/useConfirmDelete";
+import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useDownload } from "@/providers/DownloadProvider";
 import { type DownloadedItem } from "@/providers/Downloads/types";
+import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
+import { userAtom } from "@/utils/atoms/api";
 import { queueAtom } from "@/utils/atoms/queue";
+import {
+  accountKeyFor,
+  downloadedBookFor,
+  getDownloadedBooks,
+} from "@/utils/audiobooks/storage";
 import { writeToLog } from "@/utils/log";
 
-export default function page() {
+/** Room under each card for its two text lines and the file size. */
+const CARD_FOOTER_HEIGHT = 78;
+
+export default function DownloadsPage() {
   const navigation = useNavigation();
   const { t } = useTranslation();
   const [_queue, _setQueue] = useAtom(queueAtom);
-  const { downloadedItems, deleteFileByType, deleteAllFiles } = useDownload();
+  const user = useAtomValue(userAtom);
+  const {
+    downloadedItems,
+    deleteFile,
+    deleteItems,
+    deleteFileByType,
+    deleteAllFiles,
+  } = useDownload();
+  const confirmDelete = useConfirmDelete();
   const router = useRouter();
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
 
@@ -42,6 +69,7 @@ export default function page() {
       [
         {
           text: t("home.downloads.back"),
+          style: "cancel",
           onPress: () => {
             setShowMigration(false);
             router.back();
@@ -100,15 +128,106 @@ export default function page() {
     }
   }, [downloadedFiles]);
 
+  const movieItems = useMemo(() => movies.map((m) => m.item), [movies]);
+  const otherItems = useMemo(() => otherMedia.map((m) => m.item), [otherMedia]);
+  const seriesGroups = useMemo(
+    () => groupedBySeries.map((group) => group.map((g) => g.item)),
+    [groupedBySeries],
+  );
+
+  const movieCards = useMemo(
+    () => buildDownloadedCards(movieItems),
+    [movieItems],
+  );
+  const otherCards = useMemo(
+    () => buildDownloadedCards(otherItems),
+    [otherItems],
+  );
+  const seriesCards = useMemo(
+    () => buildSeriesGroupCards(seriesGroups),
+    [seriesGroups],
+  );
+
+  const itemById = useMemo(
+    () => new Map([...movieItems, ...otherItems].map((i) => [i.Id, i])),
+    [movieItems, otherItems],
+  );
+  const episodesBySeriesId = useMemo(
+    () =>
+      new Map(
+        seriesGroups.flatMap((group) =>
+          group[0]?.SeriesId ? [[group[0].SeriesId, group] as const] : [],
+        ),
+      ),
+    [seriesGroups],
+  );
+
+  // How much disk an item takes has to be asked for, so it arrives as a slot
+  // rather than a field on the card.
+  const itemSizeSlot = useMemo(
+    () => ({
+      footer: (card: CardData) => {
+        const item = itemById.get(card.id);
+        return item ? <DownloadSize items={[item]} /> : null;
+      },
+    }),
+    [itemById],
+  );
+  const seriesSizeSlot = useMemo(
+    () => ({
+      footer: (card: CardData) => {
+        const episodes = episodesBySeriesId.get(card.id);
+        return episodes ? <DownloadSize items={episodes} /> : null;
+      },
+    }),
+    [episodesBySeriesId],
+  );
+
+  const confirmDeleteItem = useCallback(
+    (item: BaseItemDto) => {
+      if (!item.Id) return;
+      confirmDelete({
+        title: item.Name ?? undefined,
+        onConfirm: () => deleteFile(item.Id!),
+      });
+    },
+    [confirmDelete, deleteFile],
+  );
+
+  const confirmDeleteSeries = useCallback(
+    (seriesId: string) => {
+      const episodes = episodesBySeriesId.get(seriesId);
+      if (!episodes?.length) return;
+      confirmDelete({
+        title: episodes[0].SeriesName ?? undefined,
+        message: t("player.episode_count", { count: episodes.length }),
+        onConfirm: () =>
+          deleteItems(
+            episodes.map((e) => e.Id).filter((id) => id !== undefined),
+          ),
+      });
+    },
+    [confirmDelete, deleteItems, episodesBySeriesId, t],
+  );
+
+  const countPill = useCallback(
+    (count: number) => (
+      <View className='bg-purple-600 rounded-full h-6 w-6 flex items-center justify-center'>
+        <Text className='text-xs font-bold'>{count}</Text>
+      </View>
+    ),
+    [],
+  );
+
   useEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <TouchableOpacity
-          onPress={bottomSheetModalRef.current?.present}
-          className='px-2'
+        <HeaderButton
+          variant='text'
+          onPress={() => bottomSheetModalRef.current?.present()}
         >
           <DownloadSize items={downloadedFiles?.map((f) => f.item) || []} />
-        </TouchableOpacity>
+        </HeaderButton>
       ),
     });
   }, [downloadedFiles]);
@@ -119,7 +238,7 @@ export default function page() {
     }
   }, [showMigration]);
 
-  const _deleteMovies = () =>
+  const deleteMovies = () =>
     deleteFileByType("Movie")
       .then(() =>
         toast.success(
@@ -130,18 +249,18 @@ export default function page() {
         writeToLog("ERROR", reason);
         toast.error(t("home.downloads.toasts.failed_to_delete_all_movies"));
       });
-  const _deleteShows = () =>
+  const deleteShows = () =>
     deleteFileByType("Episode")
       .then(() =>
         toast.success(
-          t("home.downloads.toasts.deleted_all_tvseries_successfully"),
+          t("home.downloads.toasts.deleted_all_series_successfully"),
         ),
       )
       .catch((reason) => {
         writeToLog("ERROR", reason);
-        toast.error(t("home.downloads.toasts.failed_to_delete_all_tvseries"));
+        toast.error(t("home.downloads.toasts.failed_to_delete_all_series"));
       });
-  const _deleteOtherMedia = () =>
+  const deleteOtherMedia = () =>
     Promise.all(
       otherMedia
         .filter((item) => item.item.Type)
@@ -165,146 +284,165 @@ export default function page() {
         ),
     );
 
+  const deleteAllMedia = async () =>
+    await Promise.all([deleteMovies(), deleteShows(), deleteOtherMedia()]);
+
+  // Bulk deletes wipe every matching download, so always ask first.
+  const confirmBulkDelete = (title: string, onConfirm: () => void) => () =>
+    confirmDelete({ title, onConfirm });
+
+  // Books are stored apart from video, in the audio storage music uses, and
+  // their list is no React state: the revision follows it.
+  const downloadedBooksRevision = useDownloadedBooksRevision();
+  const account = accountKeyFor(user);
+  const downloadedBooks = useMemo(
+    () =>
+      Platform.isTV
+        ? []
+        : getDownloadedBooks(user?.ServerId).map((entry) =>
+            downloadedBookFor(entry, account),
+          ),
+    [user?.ServerId, account, downloadedBooksRevision],
+  );
+
   return (
-    <ScrollView
-      showsVerticalScrollIndicator={false}
-      contentInsetAdjustmentBehavior='automatic'
-    >
-      <View style={{ paddingTop: Platform.OS === "android" ? 17 : 0 }}>
-        <View className='mb-4 flex flex-col space-y-4 px-4'>
-          {/* Queue card - hidden */}
-          {/* <View className='bg-neutral-900 p-4 rounded-2xl'>
-                <Text className='text-lg font-bold'>
-                  {t("home.downloads.queue")}
-                </Text>
-                <Text className='text-xs opacity-70 text-red-600'>
-                  {t("home.downloads.queue_hint")}
-                </Text>
-                <View className='flex flex-col space-y-2 mt-2'>
-                  {queue.map((q, index) => (
-                    <TouchableOpacity
-                      onPress={() =>
-                        router.push(`/(auth)/items/page?id=${q.item.Id}`)
-                      }
-                      className='relative bg-neutral-900 border border-neutral-800 p-4 rounded-2xl overflow-hidden flex flex-row items-center justify-between'
-                      key={index}
-                    >
-                      <View>
-                        <Text className='font-semibold'>{q.item.Name}</Text>
-                        <Text className='text-xs opacity-50'>
-                          {q.item.Type}
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        onPress={() => {
-                          removeProcess(q.id);
-                          setQueue((prev) => {
-                            if (!prev) return [];
-                            return [...prev.filter((i) => i.id !== q.id)];
-                          });
-                        }}
-                      >
-                        <Ionicons name='close' size={24} color='red' />
-                      </TouchableOpacity>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+    <OfflineModeProvider isOffline={true}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentInsetAdjustmentBehavior='automatic'
+      >
+        <View style={{ paddingTop: Platform.OS === "android" ? 17 : 0 }}>
+          <View className='mb-4 flex flex-col space-y-4 px-4'>
+            <ActiveDownloads />
+          </View>
 
-                {queue.length === 0 && (
-                  <Text className='opacity-50'>
-                    {t("home.downloads.no_items_in_queue")}
-                  </Text>
-                )}
-              </View> */}
+          {movies.length > 0 && (
+            <CardRow
+              className='mb-4'
+              title={t("home.downloads.movies")}
+              headerAccessory={countPill(movies.length)}
+              kind='portrait'
+              textPlacement='below'
+              items={movieItems}
+              cards={movieCards}
+              slots={itemSizeSlot}
+              footerHeight={CARD_FOOTER_HEIGHT}
+              onLongPressItem={confirmDeleteItem}
+            />
+          )}
 
-          <ActiveDownloads />
+          {groupedBySeries.length > 0 && (
+            <CardRow
+              className='mb-4'
+              title={t("home.downloads.series")}
+              headerAccessory={countPill(groupedBySeries.length)}
+              kind='portrait'
+              textPlacement='below'
+              cards={seriesCards}
+              slots={seriesSizeSlot}
+              footerHeight={CARD_FOOTER_HEIGHT}
+              // The series page has to be told it is offline; the shared
+              // navigation does not carry that param.
+              onPressId={(id) =>
+                router.push({
+                  pathname: "/series/[id]",
+                  params: { id, offline: "true" },
+                })
+              }
+              onLongPressId={confirmDeleteSeries}
+            />
+          )}
+
+          {otherMedia.length > 0 && (
+            <CardRow
+              className='mb-4'
+              title={t("home.downloads.other_media")}
+              headerAccessory={countPill(otherMedia.length)}
+              kind='portrait'
+              textPlacement='below'
+              items={otherItems}
+              cards={otherCards}
+              slots={itemSizeSlot}
+              footerHeight={CARD_FOOTER_HEIGHT}
+              onLongPressItem={confirmDeleteItem}
+            />
+          )}
+
+          {/* Only mounted with books in it: Reassure measured the empty
+              row's hooks on every render of this page. */}
+          {downloadedBooks.length > 0 && (
+            <DownloadedAudiobooksRow books={downloadedBooks} />
+          )}
+
+          {downloadedFiles?.length === 0 && downloadedBooks.length === 0 && (
+            <View className='flex px-4'>
+              <Text className='opacity-50'>
+                {t("home.downloads.no_downloaded_items")}
+              </Text>
+            </View>
+          )}
         </View>
-
-        {movies.length > 0 && (
-          <View className='mb-4'>
-            <View className='flex flex-row items-center justify-between mb-2 px-4'>
-              <Text className='text-lg font-bold'>
-                {t("home.downloads.movies")}
-              </Text>
-              <View className='bg-purple-600 rounded-full h-6 w-6 flex items-center justify-center'>
-                <Text className='text-xs font-bold'>{movies?.length}</Text>
-              </View>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View className='px-4 flex flex-row'>
-                {movies?.map((item) => (
-                  <TouchableItemRouter
-                    item={item.item}
-                    isOffline
-                    key={item.item.Id}
-                  >
-                    <MovieCard item={item.item} />
-                  </TouchableItemRouter>
-                ))}
-              </View>
-            </ScrollView>
-          </View>
+      </ScrollView>
+      <BottomSheetModal
+        ref={bottomSheetModalRef}
+        enableDynamicSizing
+        handleIndicatorStyle={{
+          backgroundColor: "white",
+        }}
+        backgroundStyle={{
+          backgroundColor: "#171717",
+        }}
+        backdropComponent={(props: BottomSheetBackdropProps) => (
+          <BottomSheetBackdrop
+            {...props}
+            disappearsOnIndex={-1}
+            appearsOnIndex={0}
+          />
         )}
-        {groupedBySeries.length > 0 && (
-          <View className='mb-4'>
-            <View className='flex flex-row items-center justify-between mb-2 px-4'>
-              <Text className='text-lg font-bold'>
-                {t("home.downloads.tvseries")}
-              </Text>
-              <View className='bg-purple-600 rounded-full h-6 w-6 flex items-center justify-center'>
-                <Text className='text-xs font-bold'>
-                  {groupedBySeries?.length}
-                </Text>
-              </View>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View className='px-4 flex flex-row'>
-                {groupedBySeries?.map((items) => (
-                  <View className='mb-2 last:mb-0' key={items[0].item.SeriesId}>
-                    <SeriesCard
-                      items={items.map((i) => i.item)}
-                      key={items[0].item.SeriesId}
-                    />
-                  </View>
-                ))}
-              </View>
-            </ScrollView>
+      >
+        <BottomSheetView>
+          <View className='p-4 space-y-4 mb-4'>
+            <Button
+              color='purple'
+              onPress={confirmBulkDelete(
+                t("home.downloads.delete_all_movies_button"),
+                deleteMovies,
+              )}
+            >
+              {t("home.downloads.delete_all_movies_button")}
+            </Button>
+            <Button
+              color='purple'
+              onPress={confirmBulkDelete(
+                t("home.downloads.delete_all_series_button"),
+                deleteShows,
+              )}
+            >
+              {t("home.downloads.delete_all_series_button")}
+            </Button>
+            {otherMedia.length > 0 && (
+              <Button
+                color='purple'
+                onPress={confirmBulkDelete(
+                  t("home.downloads.delete_all_other_media_button"),
+                  deleteOtherMedia,
+                )}
+              >
+                {t("home.downloads.delete_all_other_media_button")}
+              </Button>
+            )}
+            <Button
+              color='red'
+              onPress={confirmBulkDelete(
+                t("home.downloads.delete_all_button"),
+                deleteAllMedia,
+              )}
+            >
+              {t("home.downloads.delete_all_button")}
+            </Button>
           </View>
-        )}
-
-        {otherMedia.length > 0 && (
-          <View className='mb-4'>
-            <View className='flex flex-row items-center justify-between mb-2 px-4'>
-              <Text className='text-lg font-bold'>
-                {t("home.downloads.other_media")}
-              </Text>
-              <View className='bg-purple-600 rounded-full h-6 w-6 flex items-center justify-center'>
-                <Text className='text-xs font-bold'>{otherMedia?.length}</Text>
-              </View>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View className='px-4 flex flex-row'>
-                {otherMedia?.map((item) => (
-                  <TouchableItemRouter
-                    item={item.item}
-                    isOffline
-                    key={item.item.Id}
-                  >
-                    <MovieCard item={item.item} />
-                  </TouchableItemRouter>
-                ))}
-              </View>
-            </ScrollView>
-          </View>
-        )}
-        {downloadedFiles?.length === 0 && (
-          <View className='flex px-4'>
-            <Text className='opacity-50'>
-              {t("home.downloads.no_downloaded_items")}
-            </Text>
-          </View>
-        )}
-      </View>
-    </ScrollView>
+        </BottomSheetView>
+      </BottomSheetModal>
+    </OfflineModeProvider>
   );
 }

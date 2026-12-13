@@ -1,4 +1,3 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
@@ -9,23 +8,36 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { type Href, router } from "expo-router";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { type Href } from "expo-router";
 import { t } from "i18next";
 import { useAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, Switch, View, type ViewProps } from "react-native";
 import { toast } from "sonner-native";
+import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
+import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { Colors } from "@/constants/Colors";
+import useRouter from "@/hooks/useAppRouter";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useDownload } from "@/providers/DownloadProvider";
+import { lacksMediaSource } from "@/providers/Downloads/downloadRequest";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { queueAtom } from "@/utils/atoms/queue";
-import { useSettings } from "@/utils/atoms/settings";
+import { type Settings, useSettings } from "@/utils/atoms/settings";
+import { toDownloadBitrate } from "@/utils/bitrate";
 import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
-import { getDownloadUrl } from "@/utils/jellyfin/media/getDownloadUrl";
+import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { logAndCaptureError, writeToLog } from "@/utils/log";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { AudioTrackSelector } from "./AudioTrackSelector";
 import { type Bitrate, BitrateSelector } from "./BitrateSelector";
 import { Button } from "./Button";
+import {
+  SingleItemDownloadedIcon,
+  SingleItemDownloadIcon,
+} from "./common/DownloadIcons";
 import { Text } from "./common/Text";
 import { Loader } from "./Loader";
 import { MediaSourceSelector } from "./MediaSourceSelector";
@@ -33,11 +45,63 @@ import ProgressCircle from "./ProgressCircle";
 import { RoundButton } from "./RoundButton";
 import { SubtitleTrackSelector } from "./SubtitleTrackSelector";
 
+/**
+ * The progress ring is drawn well under `HEADER_ICON_SIZE`. A stroked circle
+ * fills its box edge to edge where a glyph's strokes leave gaps, so at an equal
+ * size the ring reads heavier than the icons beside it.
+ *
+ * Diameter and stroke are separate knobs: shrinking the circle alone leaves a
+ * chunkier-looking ring, and thinning the stroke alone does not make it smaller.
+ * The stroke is an absolute width rather than a share of the diameter, so
+ * resizing the ring does not change its weight.
+ *
+ * Keep the diameter a whole point. The library draws the stroke tangent to the
+ * SVG's edge — `radius` is `size / 2 - width / 2`, so the outer edge lands
+ * exactly on the boundary with no slack — and a fractional size rounds to
+ * device pixels unevenly, shaving that edge into a visible cutoff.
+ */
+const PROGRESS_RING_SCALE = 0.79;
+const PROGRESS_RING_SIZE = Math.round(HEADER_ICON_SIZE * PROGRESS_RING_SCALE);
+const PROGRESS_RING_WIDTH = 2.5;
+
 export type SelectedOptions = {
   bitrate: Bitrate;
   mediaSource: MediaSourceInfo | undefined;
   audioIndex: number | undefined;
   subtitleIndex: number;
+};
+
+/** A track picked in the sheet, with the version it was picked on. */
+interface TrackPick {
+  source: MediaSourceInfo;
+  index: number;
+}
+
+interface TrackPicks {
+  audio?: TrackPick;
+  subtitle?: TrackPick;
+}
+
+/**
+ * The tracks to download from `version`. Stream indexes are per version, so
+ * each pick is matched again from the version it was made on: a version that
+ * lacks the track falls back to its own default and the pick stays as it was.
+ */
+const tracksOnVersion = (
+  item: BaseItemDto,
+  version: MediaSourceInfo,
+  settings: Settings | null,
+  { audio, subtitle }: TrackPicks,
+): { audioIndex?: number; subtitleIndex: number } => {
+  const { audioIndex, subtitleIndex } = getDefaultPlaySettings(
+    { ...item, MediaSources: [version] },
+    settings,
+    {
+      indexes: { audioIndex: audio?.index, subtitleIndex: subtitle?.index },
+      pickedOn: { audio: audio?.source, subtitle: subtitle?.source },
+    },
+  );
+  return { audioIndex, subtitleIndex: subtitleIndex ?? SUBTITLES_OFF };
 };
 
 interface DownloadProps extends ViewProps {
@@ -62,6 +126,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const [user] = useAtom(userAtom);
   const [queue, _setQueue] = useAtom(queueAtom);
   const { settings } = useSettings();
+  const router = useRouter();
   const [downloadUnwatchedOnly, setDownloadUnwatchedOnly] = useState(false);
 
   const { processes, startBackgroundDownload, downloadedItems } = useDownload();
@@ -70,13 +135,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const [selectedOptions, setSelectedOptions] = useState<
     SelectedOptions | undefined
   >(undefined);
-
-  const {
-    defaultAudioIndex,
-    defaultBitrate,
-    defaultMediaSource,
-    defaultSubtitleIndex,
-  } = useDefaultPlaySettings(items[0], settings);
+  // A default is not a choice, so only a picked track follows a version change.
+  const [picks, setPicks] = useState<TrackPicks>({});
 
   const userCanDownload = useMemo(
     () => user?.Policy?.EnableContentDownloading,
@@ -105,6 +165,21 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     [items, downloadedFiles],
   );
 
+  // The sheet offers a source and tracks when one item is left to download,
+  // and that item is the one they are for. In a season with the rest already
+  // downloaded it is rarely the first of the list.
+  const optionsItem =
+    itemsNotDownloaded.length === 1 ? itemsNotDownloaded[0] : items[0];
+
+  const {
+    defaultAudioIndex,
+    defaultBitrate: defaultPlaybackBitrate,
+    defaultMediaSource,
+    defaultSubtitleIndex,
+  } = useDefaultPlaySettings(optionsItem, settings);
+  // The sheet offers no Auto: a download is made at Max instead.
+  const defaultBitrate = toDownloadBitrate(defaultPlaybackBitrate);
+
   // Initialize selectedOptions with default values
   useEffect(() => {
     setSelectedOptions(() => ({
@@ -113,6 +188,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       subtitleIndex: defaultSubtitleIndex ?? -1,
       audioIndex: defaultAudioIndex,
     }));
+    setPicks({});
   }, [
     defaultAudioIndex,
     defaultBitrate,
@@ -170,9 +246,11 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       firstItem.Type !== "Episode"
         ? "/downloads"
         : ({
-            pathname: `/downloads/${firstItem.SeriesId}`,
+            pathname: "/series/[id]",
             params: {
-              episodeSeasonIndex: firstItem.ParentIndexNumber,
+              id: firstItem.SeriesId!,
+              seasonIndex: firstItem.ParentIndexNumber?.toString(),
+              offline: "true",
             },
           } as Href),
     );
@@ -180,40 +258,78 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   const initiateDownload = useCallback(
     async (...items: BaseItemDto[]) => {
-      if (
-        !api ||
-        !user?.Id ||
-        items.some((p) => !p.Id) ||
-        (itemsNotDownloaded.length === 1 && !selectedOptions?.mediaSource?.Id)
-      ) {
+      if (!api || !user?.Id || items.some((p) => !p.Id)) {
         throw new Error(
           "DownloadItem ~ initiateDownload: No api or user or item",
         );
       }
+      // Reachable by pressing download, unlike the broken state above: the
+      // user is told and nothing is reported. The local log keeps what kind of
+      // item it was.
+      if (
+        lacksMediaSource(
+          itemsNotDownloaded.length,
+          selectedOptions?.mediaSource,
+        )
+      ) {
+        writeToLog("WARN", "Download turned down: item has no media source", {
+          itemType: items[0]?.Type,
+        });
+        toast.error(t("home.downloads.toasts.no_media_source_to_download"));
+        return;
+      }
       const downloadDetailsPromises = items.map(async (item) => {
+        // Ensure the snapshot we store offline carries the Chapters array.
+        // Page-level fetches sometimes use a fields filter that omits it; the
+        // offline player would then render no chapter ticks / list.
+        let itemForDownload = item;
+        if (!itemForDownload.Chapters && itemForDownload.Id) {
+          try {
+            const enriched = await getLibraryApi(api).getItem({
+              itemId: itemForDownload.Id,
+              userId: user.Id!,
+            });
+            if (enriched.data) {
+              itemForDownload = enriched.data;
+            }
+          } catch (e) {
+            console.warn(
+              "[DownloadItem] failed to refresh item for Chapters, falling back to original",
+              e,
+            );
+          }
+        }
+
         const { mediaSource, audioIndex, subtitleIndex } =
           itemsNotDownloaded.length > 1
-            ? getDefaultPlaySettings(item, settings!)
+            ? getDefaultPlaySettings(itemForDownload, settings!)
             : {
                 mediaSource: selectedOptions?.mediaSource,
                 audioIndex: selectedOptions?.audioIndex,
                 subtitleIndex: selectedOptions?.subtitleIndex,
               };
 
-        const downloadDetails = await getDownloadUrl({
+        // Awaited with Promise.all over a season: a throw would abort the batch.
+        const downloadDetails = await getDownloadStreamUrl({
           api,
-          item,
+          item: itemForDownload,
           userId: user.Id!,
-          mediaSource: mediaSource!,
+          mediaSourceId: mediaSource?.Id,
           audioStreamIndex: audioIndex ?? -1,
           subtitleStreamIndex: subtitleIndex ?? -1,
-          maxBitrate: selectedOptions?.bitrate || defaultBitrate,
-          deviceId: api.deviceInfo.id,
+          maxStreamingBitrate: (selectedOptions?.bitrate || defaultBitrate)
+            .value,
+          audioMode: settings?.audioTranscodeMode,
+        }).catch((error) => {
+          logAndCaptureError("Getting download stream URL failed", error, {
+            itemType: itemForDownload.Type,
+          });
+          return null;
         });
 
         return {
           url: downloadDetails?.url,
-          item,
+          item: itemForDownload,
           mediaSource: downloadDetails?.mediaSource,
         };
       });
@@ -236,11 +352,23 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           );
           continue;
         }
+        // Get the audio/subtitle indices that were used for this download
+        const downloadAudioIndex =
+          itemsNotDownloaded.length > 1
+            ? getDefaultPlaySettings(item, settings!).audioIndex
+            : selectedOptions?.audioIndex;
+        const downloadSubtitleIndex =
+          itemsNotDownloaded.length > 1
+            ? getDefaultPlaySettings(item, settings!).subtitleIndex
+            : selectedOptions?.subtitleIndex;
+
         await startBackgroundDownload(
           url,
           item,
           mediaSource,
           selectedOptions?.bitrate || defaultBitrate,
+          downloadAudioIndex,
+          downloadSubtitleIndex,
         );
       }
     },
@@ -297,20 +425,18 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       return progress === 0 ? (
         <Loader />
       ) : (
-        <View className='-rotate-45'>
-          <ProgressCircle
-            size={24}
-            fill={progress}
-            width={4}
-            tintColor='#9334E9'
-            backgroundColor='#bdc3c7'
-          />
-        </View>
+        <ProgressCircle
+          size={PROGRESS_RING_SIZE}
+          fill={progress}
+          width={PROGRESS_RING_WIDTH}
+          tintColor={Colors.primary}
+          backgroundColor='white'
+        />
       );
     }
 
     if (itemsQueued) {
-      return <Ionicons name='hourglass' size={24} color='white' />;
+      return <HeaderIcon name='queued' />;
     }
 
     if (allItemsDownloaded) {
@@ -370,7 +496,6 @@ export const DownloadItems: React.FC<DownloadProps> = ({
             <View className='flex flex-col space-y-2 w-full'>
               <View className='items-start'>
                 <BitrateSelector
-                  inverted
                   onChange={(val) =>
                     setSelectedOptions(
                       (prev) => prev && { ...prev, bitrate: val },
@@ -392,15 +517,21 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                 <View>
                   <View className='items-start'>
                     <MediaSourceSelector
-                      item={items[0]}
+                      item={optionsItem}
                       onChange={(val) =>
-                        setSelectedOptions(
-                          (prev) =>
-                            prev && {
-                              ...prev,
-                              mediaSource: val,
-                            },
-                        )
+                        setSelectedOptions((prev) => {
+                          if (!prev) return prev;
+                          return {
+                            ...prev,
+                            mediaSource: val,
+                            ...tracksOnVersion(
+                              optionsItem,
+                              val,
+                              settings,
+                              picks,
+                            ),
+                          };
+                        })
                       }
                       selected={selectedOptions?.mediaSource}
                     />
@@ -417,6 +548,13 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                                 audioIndex: val,
                               },
                           );
+                          const source = selectedOptions.mediaSource;
+                          if (source) {
+                            setPicks((prev) => ({
+                              ...prev,
+                              audio: { source, index: val },
+                            }));
+                          }
                         }}
                         selected={selectedOptions.audioIndex}
                       />
@@ -430,6 +568,13 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                                 subtitleIndex: val,
                               },
                           );
+                          const source = selectedOptions.mediaSource;
+                          if (source) {
+                            setPicks((prev) => ({
+                              ...prev,
+                              subtitle: { source, index: val },
+                            }));
+                          }
                         }}
                         selected={selectedOptions.subtitleIndex}
                       />
@@ -465,12 +610,8 @@ export const DownloadSingleItem: React.FC<{
       }
       subtitle={item.Name!}
       items={[item]}
-      MissingDownloadIconComponent={() => (
-        <Ionicons name='cloud-download-outline' size={24} color='white' />
-      )}
-      DownloadedIconComponent={() => (
-        <Ionicons name='cloud-download' size={26} color='#9333ea' />
-      )}
+      MissingDownloadIconComponent={SingleItemDownloadIcon}
+      DownloadedIconComponent={SingleItemDownloadedIcon}
     />
   );
 };

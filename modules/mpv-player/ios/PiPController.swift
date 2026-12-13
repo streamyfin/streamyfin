@@ -12,38 +12,66 @@ protocol PiPControllerDelegate: AnyObject {
     func pipController(_ controller: PiPController, skipByInterval interval: CMTime)
     func pipControllerIsPlaying(_ controller: PiPController) -> Bool
     func pipControllerDuration(_ controller: PiPController) -> Double
+    func pipControllerCurrentPosition(_ controller: PiPController) -> Double
 }
 
 final class PiPController: NSObject {
+    private static weak var automaticStartOwner: PiPController?
+
     private var pipController: AVPictureInPictureController?
     private weak var sampleBufferDisplayLayer: AVSampleBufferDisplayLayer?
     
     weak var delegate: PiPControllerDelegate?
     
-    var isPictureInPictureSupported: Bool {
-        return AVPictureInPictureController.isPictureInPictureSupported()
-    }
+    // Timebase for PiP progress tracking
+    private var timebase: CMTimebase?
     
     var isPictureInPictureActive: Bool {
         return pipController?.isPictureInPictureActive ?? false
     }
     
-    var isPictureInPicturePossible: Bool {
-        return pipController?.isPictureInPicturePossible ?? false
-    }
-    
-    init(sampleBufferDisplayLayer: AVSampleBufferDisplayLayer) {
+    init(
+        sampleBufferDisplayLayer: AVSampleBufferDisplayLayer,
+        delegate: PiPControllerDelegate
+    ) {
         self.sampleBufferDisplayLayer = sampleBufferDisplayLayer
+        self.delegate = delegate
         super.init()
+        setupTimebase()
         setupPictureInPicture()
     }
     
+    private func setupTimebase() {
+        // Create a timebase for tracking playback time
+        var newTimebase: CMTimebase?
+        let status = CMTimebaseCreateWithSourceClock(
+            allocator: kCFAllocatorDefault,
+            sourceClock: CMClockGetHostTimeClock(),
+            timebaseOut: &newTimebase
+        )
+        
+        if status == noErr, let tb = newTimebase {
+            timebase = tb
+            CMTimebaseSetTime(tb, time: .zero)
+            CMTimebaseSetRate(tb, rate: 0) // Start paused
+            
+            // Set the control timebase on the display layer
+            sampleBufferDisplayLayer?.controlTimebase = tb
+        }
+    }
+    
     private func setupPictureInPicture() {
-        guard isPictureInPictureSupported,
-              let displayLayer = sampleBufferDisplayLayer else {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            Logger.shared.log(
+                "PiP: setup skipped — AVPictureInPictureController.isPictureInPictureSupported() == false",
+                type: "Warn")
             return
         }
-        
+        guard let displayLayer = sampleBufferDisplayLayer else {
+            Logger.shared.log("PiP: setup skipped — no sample buffer display layer", type: "Warn")
+            return
+        }
+
         let contentSource = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: displayLayer,
             playbackDelegate: self
@@ -52,25 +80,68 @@ final class PiPController: NSObject {
         pipController = AVPictureInPictureController(contentSource: contentSource)
         pipController?.delegate = self
         pipController?.requiresLinearPlayback = false
+        Logger.shared.log(
+            "PiP: controller created (possible=\(pipController?.isPictureInPicturePossible ?? false))",
+            type: "Info")
+    }
+
+    /// Enable/disable auto-PiP ("swipe up while playing").
+    ///
+    /// AVKit permits one inline auto-start owner. Transfer that eligibility
+    /// explicitly so an outgoing player cannot block the visible one.
+    func setAutoStartEnabled(_ enabled: Bool) {
         #if !os(tvOS)
-        pipController?.canStartPictureInPictureAutomaticallyFromInline = true
+        guard let pipController else { return }
+        if enabled {
+            if Self.automaticStartOwner !== self {
+                Self.automaticStartOwner?.pipController?.canStartPictureInPictureAutomaticallyFromInline = false
+                Self.automaticStartOwner = self
+            }
+        } else if Self.automaticStartOwner === self {
+            Self.automaticStartOwner = nil
+        }
+        pipController.canStartPictureInPictureAutomaticallyFromInline = enabled
         #endif
     }
-    
+
     func startPictureInPicture() {
-        guard let pipController = pipController,
-              pipController.isPictureInPicturePossible else {
+        guard let pipController = pipController else {
+            Logger.shared.log("PiP: start refused — controller was never created", type: "Error")
             return
         }
-        
+        Logger.shared.log(
+            "PiP: start requested — supported=\(AVPictureInPictureController.isPictureInPictureSupported()) "
+                + "possible=\(pipController.isPictureInPicturePossible) "
+                + "active=\(pipController.isPictureInPictureActive) "
+                + "layerReady=\(sampleBufferDisplayLayer?.isReadyForMoreMediaData ?? false) "
+                + "hasTimebase=\(sampleBufferDisplayLayer?.controlTimebase != nil)",
+            type: "Info")
+        // The silent one: AVKit only lets PiP begin once it considers the
+        // source eligible, and there is no callback for "never became
+        // possible" — so log the refusal rather than returning into the void.
+        guard pipController.isPictureInPicturePossible else {
+            Logger.shared.log(
+                "PiP: start aborted — isPictureInPicturePossible == false", type: "Error")
+            return
+        }
+
         pipController.startPictureInPicture()
     }
-    
+    /// A live stream has nowhere to skip to: the window drops its skip
+    /// buttons. Its time range follows from the duration the delegate gives.
+    func setLive(_ live: Bool) {
+        pipController?.requiresLinearPlayback = live
+        updatePlaybackState()
+    }
+
     func stopPictureInPicture() {
         pipController?.stopPictureInPicture()
     }
     
-    func invalidate() {
+    func updatePlaybackState() {
+        // Only invalidate when PiP is active to avoid "no context menu visible" warnings
+        guard isPictureInPictureActive else { return }
+        
         if Thread.isMainThread {
             pipController?.invalidatePlaybackState()
         } else {
@@ -80,14 +151,34 @@ final class PiPController: NSObject {
         }
     }
     
-    func updatePlaybackState() {
-        if Thread.isMainThread {
-            pipController?.invalidatePlaybackState()
-        } else {
-            DispatchQueue.main.async { [weak self] in
-                self?.pipController?.invalidatePlaybackState()
-            }
+    func setCurrentTimeFromSeconds(_ seconds: Double) {
+        guard seconds >= 0 else { return }
+        if let tb = timebase {
+            CMTimebaseSetTime(
+                tb,
+                time: CMTime(seconds: seconds, preferredTimescale: 1000)
+            )
         }
+        if isPictureInPictureActive {
+            updatePlaybackState()
+        }
+    }
+    
+    /// Updates the playback rate on the timebase (1.0 = playing, 0.0 = paused)
+    func setPlaybackRate(_ rate: Float) {
+        if let tb = timebase {
+            CMTimebaseSetRate(tb, rate: Float64(rate))
+        }
+    }
+    
+    deinit {
+        if let tb = timebase {
+            CMTimebaseSetRate(tb, rate: 0)
+        }
+        sampleBufferDisplayLayer?.controlTimebase = nil
+        timebase = nil
+        pipController?.delegate = nil
+        pipController = nil
     }
 }
 
@@ -103,7 +194,7 @@ extension PiPController: AVPictureInPictureControllerDelegate {
     }
     
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        print("Failed to start PiP: \(error)")
+        Logger.shared.log("PiP: failed to start — \(error.localizedDescription)", type: "Error")
         delegate?.pipController(self, didStartPictureInPicture: false)
     }
     

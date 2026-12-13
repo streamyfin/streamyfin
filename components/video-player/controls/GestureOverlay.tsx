@@ -1,19 +1,22 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useRef, useState } from "react";
-import { Animated, Pressable } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Animated, Pressable, useWindowDimensions } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useSettings } from "@/utils/atoms/settings";
+import { CONTROLS_CONSTANTS } from "./constants";
 import { useGestureDetection } from "./hooks/useGestureDetection";
 import { useVolumeAndBrightness } from "./hooks/useVolumeAndBrightness";
 
 interface Props {
-  screenWidth: number;
-  screenHeight: number;
   showControls: boolean;
   onToggleControls: () => void;
   onSkipForward: () => void;
   onSkipBackward: () => void;
+  onHoldSpeedStart?: () => void;
+  onHoldSpeedEnd?: () => void;
+  isPlaying?: boolean;
+  videoTopOffset?: number;
 }
 
 interface FeedbackState {
@@ -21,18 +24,24 @@ interface FeedbackState {
   icon: string;
   text: string;
   side?: "left" | "right";
+  placement?: "center" | "top";
 }
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 export const GestureOverlay = ({
-  screenWidth,
-  screenHeight,
   showControls,
   onToggleControls,
   onSkipForward,
   onSkipBackward,
+  onHoldSpeedStart,
+  onHoldSpeedEnd,
+  isPlaying = true,
+  videoTopOffset = 0,
 }: Props) => {
   const { settings } = useSettings();
   const lightHaptic = useHaptic("light");
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
 
   const [feedback, setFeedback] = useState<FeedbackState>({
     visible: false,
@@ -40,7 +49,12 @@ export const GestureOverlay = ({
     text: "",
   });
   const [fadeAnim] = useState(new Animated.Value(0));
+  const [scrimOpacity] = useState(
+    new Animated.Value(CONTROLS_CONSTANTS.CONTROLS_SCRIM_OPACITY),
+  );
   const isDraggingRef = useRef(false);
+  const isHoldSpeedActiveRef = useRef(false);
+  const hideScheduledRef = useRef(false);
   const hideTimeoutRef = useRef<number | null>(null);
   const lastUpdateTime = useRef(0);
 
@@ -50,19 +64,13 @@ export const GestureOverlay = ({
       text: string,
       side?: "left" | "right",
       isDuringDrag = false,
+      placement: "center" | "top" = "center",
     ) => {
-      // Clear any existing timeout
-      if (hideTimeoutRef.current) {
-        clearTimeout(hideTimeoutRef.current);
-        hideTimeoutRef.current = null;
-      }
-
-      // Defer ALL state updates to avoid useInsertionEffect warning
       requestAnimationFrame(() => {
-        setFeedback({ visible: true, icon, text, side });
+        setFeedback({ visible: true, icon, text, side, placement });
 
         if (!isDuringDrag) {
-          // For discrete actions (like skip), show normal animation
+          hideScheduledRef.current = false;
           Animated.sequence([
             Animated.timing(fadeAnim, {
               toValue: 1,
@@ -80,16 +88,17 @@ export const GestureOverlay = ({
               setFeedback((prev) => ({ ...prev, visible: false }));
             });
           });
-        } else if (!isDraggingRef.current) {
-          // For drag start, just fade in and stay visible
+        } else if (!isDraggingRef.current && !hideScheduledRef.current) {
+          // Cancel any pending hide from a previous drag
+          if (hideTimeoutRef.current) {
+            clearTimeout(hideTimeoutRef.current);
+            hideTimeoutRef.current = null;
+          }
+          hideScheduledRef.current = false;
           isDraggingRef.current = true;
-          Animated.timing(fadeAnim, {
-            toValue: 1,
-            duration: 200,
-            useNativeDriver: true,
-          }).start();
+          fadeAnim.stopAnimation();
+          fadeAnim.setValue(1);
         }
-        // For drag updates, just update the state, don't restart animation
       });
     },
     [fadeAnim],
@@ -97,9 +106,9 @@ export const GestureOverlay = ({
 
   const hideDragFeedback = useCallback(() => {
     isDraggingRef.current = false;
-
-    // Delay hiding slightly to avoid flicker
+    hideScheduledRef.current = true;
     hideTimeoutRef.current = setTimeout(() => {
+      fadeAnim.stopAnimation();
       Animated.timing(fadeAnim, {
         toValue: 0,
         duration: 300,
@@ -107,6 +116,7 @@ export const GestureOverlay = ({
       }).start(() => {
         requestAnimationFrame(() => {
           setFeedback((prev) => ({ ...prev, visible: false }));
+          hideScheduledRef.current = false;
         });
       });
     }, 100) as unknown as number;
@@ -176,6 +186,57 @@ export const GestureOverlay = ({
     showFeedback,
   ]);
 
+  const handleHoldSpeedStart = useCallback(() => {
+    if (!settings.enableHoldToSpeed) return;
+    if (!isPlaying) return;
+    if (isHoldSpeedActiveRef.current) return;
+    isHoldSpeedActiveRef.current = true;
+    lightHaptic();
+    // Defer all actions to avoid useInsertionEffect warning
+    requestAnimationFrame(() => {
+      onHoldSpeedStart?.();
+      Animated.timing(scrimOpacity, {
+        toValue: CONTROLS_CONSTANTS.HOLD_SPEED_DIM_OPACITY,
+        duration: CONTROLS_CONSTANTS.HOLD_SPEED_DIM_DURATION,
+        useNativeDriver: true,
+      }).start();
+      showFeedback(
+        "play-forward",
+        `${settings.holdToSpeedRate}x`,
+        undefined,
+        true,
+        "top",
+      );
+    });
+  }, [
+    settings.enableHoldToSpeed,
+    settings.holdToSpeedRate,
+    isPlaying,
+    lightHaptic,
+    onHoldSpeedStart,
+    showFeedback,
+    scrimOpacity,
+  ]);
+
+  const handleHoldSpeedEnd = useCallback(() => {
+    if (!isHoldSpeedActiveRef.current) return;
+    isHoldSpeedActiveRef.current = false;
+    // Defer all actions to avoid useInsertionEffect warning
+    requestAnimationFrame(() => {
+      onHoldSpeedEnd?.();
+      Animated.timing(scrimOpacity, {
+        toValue: CONTROLS_CONSTANTS.CONTROLS_SCRIM_OPACITY,
+        duration: CONTROLS_CONSTANTS.HOLD_SPEED_DIM_DURATION,
+        useNativeDriver: true,
+      }).start();
+      hideDragFeedback();
+    });
+  }, [onHoldSpeedEnd, hideDragFeedback, scrimOpacity]);
+
+  // A hold must not survive the overlay being removed, since entering
+  // picture in picture unmounts the controls mid-gesture
+  useEffect(() => handleHoldSpeedEnd, [handleHoldSpeedEnd]);
+
   const handleVerticalDragStart = useCallback(
     (side: "left" | "right", startY: number) => {
       if (side === "left" && settings.enableLeftSideBrightnessSwipe) {
@@ -235,84 +296,108 @@ export const GestureOverlay = ({
     [endBrightnessDrag, endVolumeDrag, hideDragFeedback],
   );
 
-  const { handleTouchStart, handleTouchMove, handleTouchEnd } =
-    useGestureDetection({
-      onSwipeLeft: handleSkipBackward,
-      onSwipeRight: handleSkipForward,
-      onVerticalDragStart: handleVerticalDragStart,
-      onVerticalDragMove: handleVerticalDragMove,
-      onVerticalDragEnd: handleVerticalDragEnd,
-      onTap: onToggleControls,
-      screenWidth,
-      screenHeight,
-    });
+  // Wiring the long press only while enabled keeps a disabled setting from
+  // swallowing the tap, swipe and drag gestures
+  const holdSpeedEnabled = settings.enableHoldToSpeed;
 
-  // If controls are visible, act like the old tap overlay
-  if (showControls) {
-    return (
-      <Pressable
-        onPress={onToggleControls}
-        style={{
-          position: "absolute",
-          width: screenWidth,
-          height: screenHeight,
-          backgroundColor: "black",
-          left: 0,
-          right: 0,
-          top: 0,
-          bottom: 0,
-          opacity: 0.75,
-        }}
-      />
-    );
-  }
+  const {
+    handleTouchStart,
+    handleTouchMove,
+    handleTouchEnd,
+    handleTouchCancel,
+  } = useGestureDetection({
+    onSwipeLeft: handleSkipBackward,
+    onSwipeRight: handleSkipForward,
+    onVerticalDragStart: handleVerticalDragStart,
+    onVerticalDragMove: handleVerticalDragMove,
+    onVerticalDragEnd: handleVerticalDragEnd,
+    onTap: onToggleControls,
+    onLongPressStart: holdSpeedEnabled ? handleHoldSpeedStart : undefined,
+    onLongPressEnd: holdSpeedEnabled ? handleHoldSpeedEnd : undefined,
+    longPressDuration: CONTROLS_CONSTANTS.HOLD_SPEED_DELAY,
+    windowWidth,
+    windowHeight,
+  });
+
+  const isTopFeedback = feedback.placement === "top";
 
   return (
     <>
       {/* Gesture detection area */}
-      <Pressable
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        style={{
-          position: "absolute",
-          width: screenWidth,
-          height: screenHeight,
-          backgroundColor: "transparent",
-          left: 0,
-          right: 0,
-          top: 0,
-          bottom: 0,
-        }}
-      />
+      {showControls ? (
+        // Controls are visible, so this acts like the old tap overlay. Long
+        // press uses Pressable directly because the swipe and drag gestures
+        // are not active here
+        <AnimatedPressable
+          onPress={onToggleControls}
+          onLongPress={holdSpeedEnabled ? handleHoldSpeedStart : undefined}
+          onPressOut={holdSpeedEnabled ? handleHoldSpeedEnd : undefined}
+          delayLongPress={CONTROLS_CONSTANTS.HOLD_SPEED_DELAY}
+          style={{
+            position: "absolute",
+            width: windowWidth,
+            height: windowHeight,
+            backgroundColor: "black",
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            opacity: scrimOpacity,
+          }}
+        />
+      ) : (
+        <Pressable
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          // A cancelled touch (backgrounding, a system gesture) never
+          // delivers touchEnd, which would leave the hold engaged
+          onTouchCancel={handleTouchCancel}
+          style={{
+            position: "absolute",
+            width: windowWidth,
+            height: windowHeight,
+            backgroundColor: "transparent",
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+          }}
+        />
+      )}
 
       {/* Feedback overlay */}
       {feedback.visible && (
         <Animated.View
           style={{
             position: "absolute",
-            top: "50%",
-            left:
-              feedback.side === "left"
+            top: isTopFeedback ? videoTopOffset + 6 : "50%",
+            left: isTopFeedback
+              ? "50%"
+              : feedback.side === "left"
                 ? "20%"
                 : feedback.side === "right"
                   ? "80%"
                   : "50%",
-            transform: [
-              { translateY: -25 },
-              {
-                translateX:
-                  feedback.side === "right"
-                    ? -50
-                    : feedback.side === "left"
-                      ? 0
-                      : -50,
-              },
-            ],
-            backgroundColor: "rgba(0, 0, 0, 0.8)",
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-            borderRadius: 8,
+            transform: isTopFeedback
+              ? [{ translateX: "-50%" }]
+              : [
+                  { translateY: -25 },
+                  {
+                    translateX:
+                      feedback.side === "right"
+                        ? -50
+                        : feedback.side === "left"
+                          ? 0
+                          : -50,
+                  },
+                ],
+            backgroundColor: isTopFeedback
+              ? "rgba(0, 0, 0, 0.5)"
+              : "rgba(0, 0, 0, 0.8)",
+            paddingHorizontal: isTopFeedback ? 10 : 16,
+            paddingVertical: isTopFeedback ? 5 : 12,
+            borderRadius: isTopFeedback ? 6 : 8,
             flexDirection: "row",
             alignItems: "center",
             opacity: fadeAnim,
@@ -321,11 +406,17 @@ export const GestureOverlay = ({
         >
           <Ionicons
             name={feedback.icon as any}
-            size={24}
+            size={isTopFeedback ? 14 : 24}
             color='white'
-            style={{ marginRight: 8 }}
+            style={{ marginRight: isTopFeedback ? 5 : 8 }}
           />
-          <Text style={{ color: "white", fontSize: 16, fontWeight: "600" }}>
+          <Text
+            style={{
+              color: "white",
+              fontSize: isTopFeedback ? 13 : 16,
+              fontWeight: "600",
+            }}
+          >
             {feedback.text}
           </Text>
         </Animated.View>

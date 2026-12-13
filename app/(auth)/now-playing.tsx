@@ -1,94 +1,62 @@
-import { ExpoAvRoutePickerView } from "@douglowder/expo-av-route-picker-view";
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { Image } from "expo-image";
-import { useRouter } from "expo-router";
 import { useAtom } from "jotai";
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
-  Dimensions,
   Platform,
   ScrollView,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Slider } from "react-native-awesome-slider";
-import DraggableFlatList, {
-  type RenderItemParams,
-  ScaleDecorator,
-} from "react-native-draggable-flatlist";
-import { CastButton, CastState } from "react-native-google-cast";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextTicker from "react-native-text-ticker";
-import type { VolumeResult } from "react-native-volume-manager";
-import { Badge } from "@/components/Badge";
+import { OutputButton } from "@/components/cast/OutputButton";
+import {
+  DraggableQueueList,
+  type QueueRow,
+} from "@/components/common/DraggableQueueList";
 import { Text } from "@/components/common/Text";
+import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { AudioStats } from "@/components/music/AudioStats";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
+import { MacAirPlayButton } from "@/components/music/MacAirPlayButton";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
+import useRouter from "@/hooks/useAppRouter";
 import { useFavorite } from "@/hooks/useFavorite";
-import { useMusicCast } from "@/hooks/useMusicCast";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { useNowPlayingVolume } from "@/hooks/useNowPlayingVolume";
+import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
+import { isSystemVolumeAvailable } from "@/modules/system-volume";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   type RepeatMode,
   useMusicPlayer,
 } from "@/providers/MusicPlayerProvider";
-import { formatBitrate } from "@/utils/bitrate";
+import { squareArtworkSide } from "@/utils/artworkSize";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatDuration } from "@/utils/time";
-
-// Conditionally require VolumeManager (not available on TV)
-const VolumeManager = Platform.isTV
-  ? null
-  : require("react-native-volume-manager");
-
-const formatFileSize = (bytes?: number | null) => {
-  if (!bytes) return null;
-  const sizes = ["B", "KB", "MB", "GB"];
-  if (bytes === 0) return "0 B";
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${Math.round((bytes / 1024 ** i) * 100) / 100} ${sizes[i]}`;
-};
-
-const formatSampleRate = (sampleRate?: number | null) => {
-  if (!sampleRate) return null;
-  return `${(sampleRate / 1000).toFixed(1)} kHz`;
-};
-
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const ARTWORK_SIZE = SCREEN_WIDTH - 80;
 
 type ViewMode = "player" | "queue";
 
 export default function NowPlayingScreen() {
+  const { t } = useTranslation();
   const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [viewMode, setViewMode] = useState<ViewMode>("player");
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
   const [playlistPickerOpen, setPlaylistPickerOpen] = useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
-
-  const {
-    isConnected: isCastConnected,
-    castQueue,
-    castState,
-  } = useMusicCast({
-    api,
-    userId: user?.Id,
-  });
 
   const {
     currentTrack,
@@ -111,8 +79,8 @@ export default function NowPlayingScreen() {
     jumpToIndex,
     removeFromQueue,
     reorderQueue,
+    canEditQueue,
     stop,
-    pause,
   } = useMusicPlayer();
 
   const { isFavorite, toggleFavorite } = useFavorite(
@@ -131,29 +99,15 @@ export default function NowPlayingScreen() {
     sliderMax.value = duration > 0 ? duration : 1;
   }, [duration, sliderMax]);
 
-  // Auto-cast queue when Chromecast becomes connected and pause local playback
-  const prevCastState = useRef<CastState | null | undefined>(null);
-  useEffect(() => {
-    if (
-      castState === CastState.CONNECTED &&
-      prevCastState.current !== CastState.CONNECTED &&
-      queue.length > 0
-    ) {
-      // Just connected - pause local playback and cast the queue
-      pause();
-      castQueue({ queue, startIndex: queueIndex });
-    }
-    prevCastState.current = castState;
-  }, [castState, queue, queueIndex, castQueue, pause]);
-
+  const windowSize = useWindowDimensions();
   const imageUrl = useMemo(() => {
-    if (!api || !currentTrack) return null;
-    const albumId = currentTrack.AlbumId || currentTrack.ParentId;
-    if (albumId) {
-      return `${api.basePath}/Items/${albumId}/Images/Primary?maxHeight=600&maxWidth=600`;
-    }
-    return `${api.basePath}/Items/${currentTrack.Id}/Images/Primary?maxHeight=600&maxWidth=600`;
-  }, [api, currentTrack]);
+    // The same square PlayerView draws.
+    const side = squareArtworkSide(windowSize, { inset: 80 });
+    return getItemImageUrl(api, currentTrack, "album", {
+      width: side,
+      height: side,
+    });
+  }, [api, currentTrack, windowSize]);
 
   const progressText = useMemo(() => {
     const progressTicks = progress * 10000000;
@@ -218,7 +172,10 @@ export default function NowPlayingScreen() {
   };
 
   const canGoNext = queueIndex < queue.length - 1 || repeatMode === "all";
-  const canGoPrevious = queueIndex > 0 || progress > 3 || repeatMode === "all";
+  const canGoPrevious =
+    queueIndex > 0 ||
+    progress > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS ||
+    repeatMode === "all";
 
   if (!currentTrack) {
     return (
@@ -230,7 +187,9 @@ export default function NowPlayingScreen() {
             paddingBottom: Platform.OS === "android" ? insets.bottom : 0,
           }}
         >
-          <Text className='text-neutral-500'>No track playing</Text>
+          <Text className='text-neutral-500'>
+            {t("music.no_track_playing")}
+          </Text>
         </View>
       </BottomSheetModalProvider>
     );
@@ -267,7 +226,7 @@ export default function NowPlayingScreen() {
                     : "text-neutral-500"
                 }
               >
-                Now Playing
+                {t("music.now_playing")}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -310,6 +269,7 @@ export default function NowPlayingScreen() {
             onNext={next}
             onPrevious={previous}
             onCycleRepeat={cycleRepeatMode}
+            canShuffle={canEditQueue}
             onToggleShuffle={toggleShuffle}
             getRepeatIcon={getRepeatIcon}
             mediaSource={mediaSource}
@@ -317,7 +277,6 @@ export default function NowPlayingScreen() {
             isFavorite={isFavorite}
             onToggleFavorite={toggleFavorite}
             onOptionsPress={handleOptionsPress}
-            isCastConnected={isCastConnected}
           />
         ) : (
           <QueueView
@@ -325,6 +284,7 @@ export default function NowPlayingScreen() {
             queue={queue}
             queueIndex={queueIndex}
             onJumpToIndex={jumpToIndex}
+            editable={canEditQueue}
             onRemoveFromQueue={removeFromQueue}
             onReorderQueue={reorderQueue}
           />
@@ -372,6 +332,8 @@ interface PlayerViewProps {
   onNext: () => void;
   onPrevious: () => void;
   onCycleRepeat: () => void;
+  /** Off while a Cast receiver plays the queue: it cannot shuffle it. */
+  canShuffle: boolean;
   onToggleShuffle: () => void;
   getRepeatIcon: () => string;
   mediaSource: MediaSourceInfo | null;
@@ -379,7 +341,6 @@ interface PlayerViewProps {
   isFavorite: boolean | undefined;
   onToggleFavorite: () => void;
   onOptionsPress: () => void;
-  isCastConnected: boolean;
 }
 
 const PlayerView: React.FC<PlayerViewProps> = ({
@@ -401,6 +362,7 @@ const PlayerView: React.FC<PlayerViewProps> = ({
   onNext,
   onPrevious,
   onCycleRepeat,
+  canShuffle,
   onToggleShuffle,
   getRepeatIcon,
   mediaSource,
@@ -408,53 +370,27 @@ const PlayerView: React.FC<PlayerViewProps> = ({
   isFavorite,
   onToggleFavorite,
   onOptionsPress,
-  isCastConnected,
 }) => {
-  const audioStream = useMemo(() => {
-    return mediaSource?.MediaStreams?.find((stream) => stream.Type === "Audio");
-  }, [mediaSource]);
-
-  // Volume slider state
-  const volumeProgress = useSharedValue(0);
+  const windowSize = useWindowDimensions();
+  // The square follows the window's short side, see utils/artworkSize.ts.
+  const artworkSize = squareArtworkSide(windowSize, { inset: 80 });
+  // While a receiver is connected, the volume keys go to the system, which hands them to the Cast session.
+  const isCastConnected = useRemoteTarget().state === "connected";
+  // Volume slider state, covered by hooks/useNowPlayingVolume.test.ts
+  const { volume: volumeProgress, setVolume: handleVolumeChange } =
+    useNowPlayingVolume(isCastConnected);
   const volumeMin = useSharedValue(0);
   const volumeMax = useSharedValue(1);
   const isTv = Platform.isTV;
 
-  useEffect(() => {
-    if (isTv || !VolumeManager) return;
-    // Get initial volume
-    VolumeManager.getVolume().then(({ volume }: { volume: number }) => {
-      volumeProgress.value = volume;
-    });
-    // Listen to volume changes
-    const listener = VolumeManager.addVolumeListener((result: VolumeResult) => {
-      volumeProgress.value = result.volume;
-    });
-    return () => listener.remove();
-  }, [isTv, volumeProgress]);
-
-  const handleVolumeChange = useCallback((value: number) => {
-    if (VolumeManager) {
-      VolumeManager.setVolume(value);
-    }
-  }, []);
-
-  const fileSize = formatFileSize(mediaSource?.Size);
-  const codec = audioStream?.Codec?.toUpperCase();
-  const bitrate = formatBitrate(audioStream?.BitRate);
-  const sampleRate = formatSampleRate(audioStream?.SampleRate);
-  const playbackMethod = isTranscoding ? "Transcoding" : "Direct";
-
-  const hasAudioStats =
-    mediaSource && (fileSize || codec || bitrate || sampleRate);
   return (
     <ScrollView className='flex-1 px-6' showsVerticalScrollIndicator={false}>
       {/* Album artwork */}
       <View
         className='self-center mb-8 mt-4'
         style={{
-          width: ARTWORK_SIZE,
-          height: ARTWORK_SIZE,
+          width: artworkSize,
+          height: artworkSize,
           borderRadius: 12,
           overflow: "hidden",
           backgroundColor: "#1a1a1a",
@@ -466,7 +402,7 @@ const PlayerView: React.FC<PlayerViewProps> = ({
         }}
       >
         {imageUrl ? (
-          <Image
+          <ArtworkImage
             source={{ uri: imageUrl }}
             style={{ width: "100%", height: "100%" }}
             contentFit='cover'
@@ -534,28 +470,7 @@ const PlayerView: React.FC<PlayerViewProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Audio Stats */}
-        {hasAudioStats && (
-          <View className='flex-row flex-wrap gap-1.5 mt-3'>
-            {fileSize && <Badge variant='gray' text={fileSize} />}
-            {codec && <Badge variant='gray' text={codec} />}
-            <Badge
-              variant='gray'
-              text={playbackMethod}
-              iconLeft={
-                <Ionicons
-                  name={isTranscoding ? "swap-horizontal" : "play"}
-                  size={12}
-                  color='white'
-                />
-              }
-            />
-            {bitrate && bitrate !== "N/A" && (
-              <Badge variant='gray' text={bitrate} />
-            )}
-            {sampleRate && <Badge variant='gray' text={sampleRate} />}
-          </View>
-        )}
+        <AudioStats mediaSource={mediaSource} isTranscoding={isTranscoding} />
       </View>
 
       {/* Progress slider */}
@@ -584,7 +499,12 @@ const PlayerView: React.FC<PlayerViewProps> = ({
 
       {/* Main Controls with Shuffle & Repeat */}
       <View className='flex flex-row items-center justify-center mb-6'>
-        <TouchableOpacity onPress={onToggleShuffle} className='p-3'>
+        <TouchableOpacity
+          onPress={onToggleShuffle}
+          disabled={!canShuffle}
+          className='p-3'
+          style={{ opacity: canShuffle ? 1 : 0.3 }}
+        >
           <Ionicons
             name='shuffle'
             size={24}
@@ -642,7 +562,7 @@ const PlayerView: React.FC<PlayerViewProps> = ({
       </View>
 
       {/* Volume Slider */}
-      {!isTv && VolumeManager && (
+      {!isTv && isSystemVolumeAvailable() && (
         <View className='flex-row items-center mb-6'>
           <Ionicons name='volume-low' size={20} color='#666' />
           <View className='flex-1 mx-3'>
@@ -665,36 +585,11 @@ const PlayerView: React.FC<PlayerViewProps> = ({
         </View>
       )}
 
-      {/* AirPlay & Chromecast Buttons */}
+      {/* Where the music plays: this phone, a Cast receiver, or AirPlay on iOS, all in the output sheet; on the Mac, AirPlay alone. */}
       {!isTv && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 32,
-            marginBottom: 16,
-          }}
-        >
-          {/* AirPlay (iOS only) */}
-          {Platform.OS === "ios" && (
-            <View style={{ transform: [{ scale: 2.8 }] }}>
-              <ExpoAvRoutePickerView
-                style={{ width: 24, height: 24 }}
-                tintColor='#666666'
-                activeTintColor='#9334E9'
-              />
-            </View>
-          )}
-          {/* Chromecast */}
-          <CastButton
-            style={{
-              width: 24,
-              height: 24,
-              tintColor: isCastConnected ? "#9334E9" : "#666",
-              transform: [{ translateY: 1 }],
-            }}
-          />
+        <View style={{ alignItems: "center", marginBottom: 16 }}>
+          <OutputButton variant='inline' idleTint='#666' />
+          <MacAirPlayButton />
         </View>
       )}
     </ScrollView>
@@ -706,140 +601,62 @@ interface QueueViewProps {
   queue: BaseItemDto[];
   queueIndex: number;
   onJumpToIndex: (index: number) => void;
+  /** Off while a Cast receiver plays the queue: it cannot move or remove a track. */
+  editable: boolean;
   onRemoveFromQueue: (index: number) => void;
   onReorderQueue: (newQueue: BaseItemDto[]) => void;
 }
+
+// Layout points of DraggableQueueList's square row artwork (w-12).
+const QUEUE_ARTWORK_SIZE = 48;
 
 const QueueView: React.FC<QueueViewProps> = ({
   api,
   queue,
   queueIndex,
   onJumpToIndex,
+  editable,
   onRemoveFromQueue,
   onReorderQueue,
 }) => {
-  const renderQueueItem = useCallback(
-    ({ item, drag, isActive, getIndex }: RenderItemParams<BaseItemDto>) => {
-      const index = getIndex() ?? 0;
-      const isCurrentTrack = index === queueIndex;
-      const isPast = index < queueIndex;
-
-      const albumId = item.AlbumId || item.ParentId;
-      const imageUrl = api
-        ? albumId
-          ? `${api.basePath}/Items/${albumId}/Images/Primary?maxHeight=80&maxWidth=80`
-          : `${api.basePath}/Items/${item.Id}/Images/Primary?maxHeight=80&maxWidth=80`
-        : null;
-
-      return (
-        <ScaleDecorator>
-          <TouchableOpacity
-            onPress={() => onJumpToIndex(index)}
-            onLongPress={drag}
-            disabled={isActive}
-            className='flex-row items-center px-4 py-3'
-            style={{
-              opacity: isPast && !isActive ? 0.5 : 1,
-              backgroundColor: isActive
-                ? "#2a2a2a"
-                : isCurrentTrack
-                  ? "rgba(147, 52, 233, 0.3)"
-                  : "#121212",
-            }}
-          >
-            {/* Drag handle */}
-            <TouchableOpacity
-              onPressIn={drag}
-              disabled={isActive}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              className='pr-2'
-            >
-              <Ionicons
-                name='reorder-three'
-                size={20}
-                color={isActive ? "#9334E9" : "#666"}
-              />
-            </TouchableOpacity>
-
-            {/* Album art */}
-            <View className='w-12 h-12 rounded overflow-hidden bg-neutral-800 mr-3'>
-              {imageUrl ? (
-                <Image
-                  source={{ uri: imageUrl }}
-                  style={{ width: "100%", height: "100%" }}
-                  contentFit='cover'
-                  cachePolicy='memory-disk'
-                />
-              ) : (
-                <View className='flex-1 items-center justify-center'>
-                  <Ionicons name='musical-note' size={16} color='#666' />
-                </View>
-              )}
-            </View>
-
-            {/* Track info */}
-            <View className='flex-1 mr-2'>
-              <Text
-                numberOfLines={1}
-                className={`text-base ${isCurrentTrack ? "text-purple-400 font-semibold" : "text-white"}`}
-              >
-                {item.Name}
-              </Text>
-              <Text numberOfLines={1} className='text-neutral-500 text-sm'>
-                {item.Artists?.join(", ") || item.AlbumArtist}
-              </Text>
-            </View>
-
-            {/* Now playing indicator */}
-            {isCurrentTrack && (
-              <Ionicons name='musical-note' size={16} color='#9334E9' />
-            )}
-
-            {/* Remove button (not for current track) */}
-            {!isCurrentTrack && (
-              <TouchableOpacity
-                onPress={() => onRemoveFromQueue(index)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                className='p-2'
-              >
-                <Ionicons name='close' size={20} color='#666' />
-              </TouchableOpacity>
-            )}
-          </TouchableOpacity>
-        </ScaleDecorator>
-      );
-    },
-    [api, queueIndex, onJumpToIndex, onRemoveFromQueue],
+  const { t } = useTranslation();
+  const rows = useMemo<QueueRow[]>(
+    () =>
+      queue.map((item, index) => ({
+        key: `${item.Id}-${index}`,
+        title: item.Name ?? "",
+        subtitle: item.Artists?.join(", ") || item.AlbumArtist || undefined,
+        imageUrl: getItemImageUrl(api, item, "album", {
+          width: QUEUE_ARTWORK_SIZE,
+          height: QUEUE_ARTWORK_SIZE,
+        }),
+      })),
+    [api, queue],
   );
 
-  const handleDragEnd = useCallback(
-    ({ data }: { data: BaseItemDto[] }) => {
-      onReorderQueue(data);
+  const handleMove = useCallback(
+    (from: number, to: number) => {
+      const next = [...queue];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      onReorderQueue(next);
     },
-    [onReorderQueue],
+    [queue, onReorderQueue],
   );
-
-  const history = queue.slice(0, queueIndex);
 
   return (
-    <DraggableFlatList
-      data={queue}
-      keyExtractor={(item, index) => `${item.Id}-${index}`}
-      renderItem={renderQueueItem}
-      onDragEnd={handleDragEnd}
-      showsVerticalScrollIndicator={false}
-      ListHeaderComponent={
-        <View className='px-4 py-2'>
-          <Text className='text-neutral-400 text-xs uppercase tracking-wider'>
-            {history.length > 0 ? "Playing from queue" : "Up next"}
-          </Text>
-        </View>
+    <DraggableQueueList
+      rows={rows}
+      currentIndex={queueIndex}
+      icon='musical-note'
+      header={
+        queueIndex > 0 ? t("music.playing_from_queue") : t("music.up_next")
       }
-      ListEmptyComponent={
-        <View className='flex-1 items-center justify-center py-20'>
-          <Text className='text-neutral-500'>Queue is empty</Text>
-        </View>
-      }
+      emptyText={t("music.queue_empty")}
+      editable={editable}
+      onPressRow={onJumpToIndex}
+      onRemoveRow={onRemoveFromQueue}
+      onMoveRow={handleMove}
     />
   );
 };

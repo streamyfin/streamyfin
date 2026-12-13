@@ -1,7 +1,8 @@
 import { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
-import { getItemsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
+import { Platform } from "react-native";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
@@ -12,11 +13,17 @@ export const excludeFields = (fieldsToExclude: ItemFields[]) => {
   );
 };
 
+type ExtraQueryOptions = {
+  gcTime?: number;
+  staleTime?: number;
+};
+
 export const useItemQuery = (
   itemId: string | undefined,
   isOffline?: boolean,
   fields?: ItemFields[],
   excludeFields?: ItemFields[],
+  queryOptions?: ExtraQueryOptions,
 ) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
@@ -34,24 +41,30 @@ export const useItemQuery = (
     queryFn: async () => {
       if (!itemId) throw new Error("Item ID is required");
 
+      // null, never undefined: React Query treats a queryFn that resolves
+      // undefined as an error ("<key> data is undefined" thrown at the user).
       if (isOffline) {
-        return getDownloadedItemById(itemId)?.item;
+        return getDownloadedItemById(itemId)?.item ?? null;
       }
 
       if (!api || !user) return null;
 
-      const response = await getItemsApi(api).getItems({
+      const response = await getLibraryApi(api).getItems({
         ids: [itemId],
         userId: user.Id,
         ...(finalFields && { fields: finalFields }),
       });
 
-      return response.data.Items?.[0];
+      // Zero items (deleted on the server, access revoked) is a valid answer.
+      return response.data.Items?.[0] ?? null;
     },
     enabled: !!itemId,
+    staleTime: isOffline ? Infinity : 60 * 1000,
+    refetchInterval: !isOffline && Platform.isTV ? 60 * 1000 : undefined,
     refetchOnMount: true,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     networkMode: "always",
+    ...queryOptions,
   });
 };

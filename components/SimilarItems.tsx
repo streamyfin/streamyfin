@@ -1,74 +1,29 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
-import { useAtom } from "jotai";
-import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { View, type ViewProps } from "react-native";
-import MoviePoster from "@/components/posters/MoviePoster";
-import { POSTER_CAROUSEL_HEIGHT } from "@/constants/Values";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { HorizontalScroll } from "./common/HorizontalScroll";
-import { Text } from "./common/Text";
-import { TouchableItemRouter } from "./common/TouchableItemRouter";
-import { ItemCardText } from "./ItemCardText";
+import type { ViewProps } from "react-native";
+import { CardRow } from "@/components/cards/CardRow";
+import { useSimilarItems } from "@/hooks/useSimilarItems";
 
 interface SimilarItemsProps extends ViewProps {
-  itemId?: string | null;
+  item?: Pick<BaseItemDto, "Id" | "Type"> | null;
 }
 
 export const SimilarItems: React.FC<SimilarItemsProps> = ({
-  itemId,
+  item,
   ...props
 }) => {
-  const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
   const { t } = useTranslation();
-
-  const { data: similarItems, isLoading } = useQuery<BaseItemDto[]>({
-    queryKey: ["similarItems", itemId],
-    queryFn: async () => {
-      if (!api || !user?.Id || !itemId) return [];
-      const response = await getLibraryApi(api).getSimilarItems({
-        itemId,
-        userId: user.Id,
-        limit: 5,
-      });
-
-      return response.data.Items || [];
-    },
-    enabled: !!api && !!user?.Id,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-
-  const movies = useMemo(
-    () => similarItems?.filter((i) => i.Type === "Movie") || [],
-    [similarItems],
-  );
+  const { data: similarItems, isLoading } = useSimilarItems(item);
 
   return (
-    <View {...props}>
-      <Text className='px-4 text-lg font-bold mb-2'>
-        {t("item_card.similar_items")}
-      </Text>
-      <HorizontalScroll
-        data={movies}
-        loading={isLoading}
-        height={POSTER_CAROUSEL_HEIGHT}
-        noItemsText={t("item_card.no_similar_items_found")}
-        renderItem={(item: BaseItemDto, idx: number) => (
-          <TouchableItemRouter
-            key={idx}
-            item={item}
-            className='flex flex-col w-28'
-          >
-            <View>
-              <MoviePoster item={item} />
-              <ItemCardText item={item} />
-            </View>
-          </TouchableItemRouter>
-        )}
-      />
-    </View>
+    <CardRow
+      enableActionSheet
+      {...props}
+      title={t("item_card.similar_items")}
+      kind='portrait'
+      items={similarItems}
+      loading={isLoading}
+      emptyText={t("item_card.no_similar_items_found")}
+    />
   );
 };

@@ -1,12 +1,13 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { Image } from "expo-image";
-import { useRouter } from "expo-router";
 import { useAtom } from "jotai";
 import React, { useCallback, useMemo } from "react";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
+import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { POSTER_IMAGE_TRANSITION } from "@/constants/Values";
+import useRouter from "@/hooks/useAppRouter";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 interface Props {
   album: BaseItemDto;
@@ -19,7 +20,7 @@ export const MusicAlbumRowCard: React.FC<Props> = ({ album }) => {
   const router = useRouter();
 
   const imageUrl = useMemo(
-    () => getPrimaryImageUrl({ api, item: album }),
+    () => getItemImageUrl(api, album, "primary", { width: IMAGE_SIZE }),
     [api, album],
   );
 
@@ -45,7 +46,9 @@ export const MusicAlbumRowCard: React.FC<Props> = ({ album }) => {
         }}
       >
         {imageUrl ? (
-          <Image
+          <ArtworkImage
+            recyclingKey={album.Id}
+            transition={POSTER_IMAGE_TRANSITION}
             source={{ uri: imageUrl }}
             style={{ width: "100%", height: "100%" }}
             contentFit='cover'

@@ -1,18 +1,25 @@
 import type { BottomSheetModal } from "@gorhom/bottom-sheet";
-import type React from "react";
-import {
+import React, {
   createContext,
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
+import { BackHandler, Platform } from "react-native";
+
 interface ModalOptions {
   enableDynamicSizing?: boolean;
-  snapPoints?: (string | number)[];
   enablePanDownToClose?: boolean;
+  /**
+   * Off for content that has drags of its own (a reorderable list): the sheet
+   * then moves by its handle only, and scrolling stays with the content.
+   */
+  enableContentPanningGesture?: boolean;
   backgroundStyle?: object;
   handleIndicatorStyle?: object;
 }
@@ -73,13 +80,29 @@ export const GlobalModalProvider: React.FC<GlobalModalProviderProps> = ({
     });
   }, []);
 
-  const value = {
-    showModal,
-    hideModal,
-    isVisible,
-    modalState,
-    modalRef,
-  };
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+
+    const onBackPress = () => {
+      if (isVisible) {
+        hideModal();
+        return true;
+      }
+      return false;
+    };
+
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      onBackPress,
+    );
+
+    return () => subscription.remove();
+  }, [isVisible, hideModal]);
+
+  const value = useMemo(
+    () => ({ showModal, hideModal, isVisible, modalState, modalRef }),
+    [showModal, hideModal, isVisible, modalState],
+  );
 
   return (
     <GlobalModalContext.Provider value={value}>

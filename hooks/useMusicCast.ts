@@ -1,14 +1,30 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback } from "react";
-import CastContext, {
+import { useTranslation } from "react-i18next";
+import { Alert } from "react-native";
+import {
+  RECEIVER_LOAD_TIMEOUT_MS,
+  RECEIVER_MAX_QUEUE_ITEMS,
+} from "@/constants/Cast";
+import {
   CastState,
   PlayServicesState,
+  playServicesState,
+  showExpandedControls,
+  showPlayServicesErrorDialog,
+  useCastClient,
+  useCastDevice,
   useCastState,
-  useRemoteMediaClient,
-} from "react-native-google-cast";
-import { getAudioContentType } from "@/utils/jellyfin/audio/getAudioContentType";
-import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
+} from "@/modules/mpv-player/src/cast";
+import {
+  castToJellyfinReceiver,
+  currentReceiverName,
+  queueWindow,
+  receiverNameFor,
+} from "@/utils/cast/jellyfinReceiver";
+import { castNotStartedMessage } from "@/utils/cast/receiverLoadErrorMessage";
+import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 
 interface UseMusicCastOptions {
   api: Api | null;
@@ -18,38 +34,44 @@ interface UseMusicCastOptions {
 interface CastQueueOptions {
   queue: BaseItemDto[];
   startIndex: number;
+  /** Where the first track starts, in ticks: a paused queue goes on from there. */
+  startPositionTicks?: number;
+  /**
+   * True once the cast is out of date, the account switched say: checked
+   * after each wait, so a queue of the previous account is never sent.
+   */
+  isStale?: () => boolean;
+  /**
+   * Whether the receiver's controls open once it plays; true by default. A
+   * cast from the music player that drives the receiver already, or one with
+   * no press behind it, leaves them closed.
+   */
+  openExpandedControls?: boolean;
 }
 
 /**
  * Hook for casting music to Chromecast with full queue support
  */
 export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
-  const client = useRemoteMediaClient();
+  const { t } = useTranslation();
+  const client = useCastClient();
   const castState = useCastState();
+  const castDeviceName = receiverNameFor(useCastDevice());
 
   const isConnected = castState === CastState.CONNECTED;
 
   /**
-   * Get album art URL for a track
-   */
-  const getAlbumArtUrl = useCallback(
-    (track: BaseItemDto): string | undefined => {
-      if (!api) return undefined;
-      const albumId = track.AlbumId || track.ParentId;
-      if (albumId) {
-        return `${api.basePath}/Items/${albumId}/Images/Primary?maxHeight=600&maxWidth=600`;
-      }
-      return `${api.basePath}/Items/${track.Id}/Images/Primary?maxHeight=600&maxWidth=600`;
-    },
-    [api],
-  );
-
-  /**
-   * Cast a queue of tracks to Chromecast
-   * Uses native queue support for seamless track transitions
+   * Cast a queue of tracks to Chromecast. The receiver keeps the queue and
+   * moves through it on its own.
    */
   const castQueue = useCallback(
-    async ({ queue, startIndex }: CastQueueOptions): Promise<boolean> => {
+    async ({
+      queue,
+      startIndex,
+      startPositionTicks,
+      isStale,
+      openExpandedControls = true,
+    }: CastQueueOptions): Promise<boolean> => {
       if (!client || !api || !userId) {
         console.warn("Cannot cast: missing client, api, or userId");
         return false;
@@ -57,69 +79,63 @@ export const useMusicCast = ({ api, userId }: UseMusicCastOptions) => {
 
       try {
         // Check Play Services state (Android)
-        const state = await CastContext.getPlayServicesState();
+        const state = playServicesState();
         if (state && state !== PlayServicesState.SUCCESS) {
-          CastContext.showPlayServicesErrorDialog(state);
+          showPlayServicesErrorDialog(state);
           return false;
         }
 
-        // Build queue items - limit to 100 tracks due to Cast SDK message size limit
-        const queueToSend = queue.slice(0, 100);
-        const queueItems = await Promise.all(
-          queueToSend.map(async (track) => {
-            const streamResult = await getAudioStreamUrl(
-              api,
-              userId,
-              track.Id!,
-            );
-            if (!streamResult) {
-              throw new Error(
-                `Failed to get stream URL for track: ${track.Name}`,
-              );
-            }
-
-            const contentType = getAudioContentType(
-              streamResult.mediaSource?.Container,
-            );
-
-            return {
-              mediaInfo: {
-                contentUrl: streamResult.url,
-                contentType,
-                metadata: {
-                  type: "musicTrack" as const,
-                  title: track.Name || "Unknown Track",
-                  artist: track.AlbumArtist || track.Artists?.join(", ") || "",
-                  albumName: track.Album || "",
-                  images: getAlbumArtUrl(track)
-                    ? [{ url: getAlbumArtUrl(track)! }]
-                    : [],
-                },
-              },
-              autoplay: true,
-              preloadTime: 10, // Preload 10 seconds before track ends
-            };
-          }),
+        // The receiver reloads each track from the server itself, so the
+        // queue is sent as bare item ids; the item cap still guards the 64 KB
+        // Cast message limit.
+        const queueToSend = queueWindow(
+          queue,
+          startIndex,
+          RECEIVER_MAX_QUEUE_ITEMS,
         );
 
-        // Load media with queue
-        await client.loadMedia({
-          queueData: {
-            items: queueItems,
-            startIndex: Math.min(startIndex, queueItems.length - 1),
-          },
-        });
+        // Auto-cast fires on the render the session connects, before the
+        // device hook has resolved, so the name is read from the session.
+        const receiverName = (await currentReceiverName()) ?? castDeviceName;
+        if (isStale?.()) return false;
 
-        // Show expanded controls
-        CastContext.showExpandedControls();
+        const outcome = await castToJellyfinReceiver(
+          client,
+          { api, userId, receiverName },
+          startPositionTicks
+            ? { ...queueToSend, startPositionTicks }
+            : queueToSend,
+          RECEIVER_LOAD_TIMEOUT_MS,
+          isStale,
+        );
+        // The wait for the receiver's load outlives the screen that started
+        // it: neither the expanded controls nor an error alert may follow.
+        if (isStale?.()) return false;
 
+        const notStarted = castNotStartedMessage(t, outcome);
+        if (notStarted) {
+          writeErrorLog("Chromecast did not start the music queue", outcome);
+          Alert.alert(t("player.client_error"), notStarted);
+          return false;
+        }
+        if (outcome.status !== "loaded") return false;
+
+        if (openExpandedControls) showExpandedControls();
         return true;
       } catch (error) {
-        console.error("Failed to cast music queue:", error);
+        logAndCaptureError("Casting music queue failed", error);
+        // The caller starts a cast and moves on, so nothing else would tell
+        // the user the queue never reached the TV. A stale one left already.
+        if (!isStale?.()) {
+          Alert.alert(
+            t("player.client_error"),
+            t("player.chromecast_playback_failed"),
+          );
+        }
         return false;
       }
     },
-    [client, api, userId, getAlbumArtUrl],
+    [client, api, userId, castDeviceName, t],
   );
 
   /**

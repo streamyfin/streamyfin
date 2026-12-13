@@ -2,24 +2,16 @@ import type {
   BaseItemDto,
   PublicSystemInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { getItemsApi, getSystemApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi, getSystemApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
-import { ScrollView, View, type ViewProps } from "react-native";
+import type { ViewProps } from "react-native";
 
-import { SectionHeader } from "@/components/common/SectionHeader";
-import { Text } from "@/components/common/Text";
-import MoviePoster from "@/components/posters/MoviePoster";
+import { CardRow } from "@/components/cards/CardRow";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { createStreamystatsApi } from "@/utils/streamystats/api";
-import type { StreamystatsRecommendationsIdsResponse } from "@/utils/streamystats/types";
-import { TouchableItemRouter } from "../common/TouchableItemRouter";
-import { ItemCardText } from "../ItemCardText";
-import SeriesPoster from "../posters/SeriesPoster";
-
-const ITEM_WIDTH = 120; // w-28 (112px) + mr-2 (8px)
 
 interface Props extends ViewProps {
   title: string;
@@ -89,12 +81,7 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
         limit,
       );
 
-      const data = response as StreamystatsRecommendationsIdsResponse;
-
-      if (type === "Movie") {
-        return data.data.movies || [];
-      }
-      return data.data.series || [];
+      return type === "Movie" ? response.data.movies : response.data.series;
     },
     enabled:
       enabled &&
@@ -103,7 +90,6 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
     staleTime: 5 * 60 * 1000, // 5 minutes
-    refetchOnMount: false,
     refetchOnWindowFocus: false,
   });
 
@@ -124,7 +110,7 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
         return [];
       }
 
-      const response = await getItemsApi(api).getItems({
+      const response = await getLibraryApi(api).getItems({
         userId: user.Id,
         ids: recommendationIds,
         fields: ["PrimaryImageAspectRatio", "Genres"],
@@ -136,62 +122,23 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
     enabled:
       Boolean(recommendationIds?.length) && Boolean(api) && Boolean(user?.Id),
     staleTime: 5 * 60 * 1000,
-    refetchOnMount: false,
     refetchOnWindowFocus: false,
   });
 
   const isLoading = isLoadingRecommendations || isLoadingItems;
   const isError = isRecommendationsError || isItemsError;
 
-  const snapOffsets = useMemo(() => {
-    return items?.map((_, index) => index * ITEM_WIDTH) ?? [];
-  }, [items]);
-
   if (!streamyStatsEnabled) return null;
   if (isError) return null;
-  if (!isLoading && (!items || items.length === 0)) return null;
-
   return (
-    <View {...props}>
-      <SectionHeader title={title} />
-      {isLoading ? (
-        <View className='flex flex-row gap-2 px-4'>
-          {[1, 2, 3].map((i) => (
-            <View className='w-28' key={i}>
-              <View className='bg-neutral-900 aspect-[2/3] w-full rounded-md mb-1' />
-              <View className='rounded-md overflow-hidden mb-1 self-start'>
-                <Text
-                  className='text-neutral-900 bg-neutral-900 rounded-md'
-                  numberOfLines={1}
-                >
-                  Loading title...
-                </Text>
-              </View>
-            </View>
-          ))}
-        </View>
-      ) : (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          snapToOffsets={snapOffsets}
-          decelerationRate='fast'
-        >
-          <View className='px-4 flex flex-row'>
-            {items?.map((item) => (
-              <TouchableItemRouter
-                item={item}
-                key={item.Id}
-                className='mr-2 w-28'
-              >
-                {item.Type === "Movie" && <MoviePoster item={item} />}
-                {item.Type === "Series" && <SeriesPoster item={item} />}
-                <ItemCardText item={item} />
-              </TouchableItemRouter>
-            ))}
-          </View>
-        </ScrollView>
-      )}
-    </View>
+    <CardRow
+      enableActionSheet
+      {...props}
+      title={title}
+      kind='portrait'
+      items={items ?? []}
+      loading={isLoading}
+      hideIfEmpty
+    />
   );
 };

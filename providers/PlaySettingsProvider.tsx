@@ -4,11 +4,19 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { useAtomValue } from "jotai";
 import type React from "react";
-import { createContext, useCallback, useContext, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
+import { Platform } from "react-native";
 import type { Bitrate } from "@/components/BitrateSelector";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { getActivePlayerType, settingsAtom } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
-import { generateDeviceProfile } from "@/utils/profiles/native";
+import { logAndCaptureError } from "@/utils/log";
+import { generateDeviceProfile } from "../utils/profiles/native";
 import { apiAtom, userAtom } from "./JellyfinProvider";
 
 export type PlaybackType = {
@@ -77,7 +85,13 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       try {
-        const native = generateDeviceProfile();
+        // Match the device profile to the actually-active player so the
+        // server picks codecs/containers the player can decode.
+        const native = generateDeviceProfile({
+          platform: Platform.OS as "ios" | "android",
+          player: getActivePlayerType(settings),
+          audioMode: settings.audioTranscodeMode,
+        });
         const data = await getStreamUrl({
           api,
           deviceProfile: native,
@@ -90,9 +104,6 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
           userId: user.Id,
         });
 
-        console.log("getStreamUrl ~");
-        console.log(`${data?.url?.slice(0, 100)}...${data?.url?.slice(-50)}`);
-
         _setPlaySettings(newSettings);
         if (data?.url) setPlayUrl(data.url);
         if (data?.sessionId) setPlaySessionId(data.sessionId);
@@ -100,7 +111,13 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
 
         return data;
       } catch (error) {
-        console.warn("Error getting stream URL:", error);
+        // Callers treat null as "playback can't start" — without a report
+        // this is a Play button that silently does nothing.
+        logAndCaptureError("Getting stream URL failed", error, {
+          itemType: newSettings?.item?.Type,
+          player: getActivePlayerType(settings),
+          bitrate: newSettings?.bitrate?.value,
+        });
         return null;
       }
     },
@@ -127,18 +144,28 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
   //   postCaps();
   // }, [settings, api]);
 
+  const value = useMemo<PlaySettingsContextType>(
+    () => ({
+      playSettings,
+      setPlaySettings,
+      playUrl,
+      setPlayUrl,
+      setOfflineSettings,
+      playSessionId,
+      mediaSource,
+    }),
+    [
+      playSettings,
+      setPlaySettings,
+      playUrl,
+      setOfflineSettings,
+      playSessionId,
+      mediaSource,
+    ],
+  );
+
   return (
-    <PlaySettingsContext.Provider
-      value={{
-        playSettings,
-        setPlaySettings,
-        playUrl,
-        setPlayUrl,
-        setOfflineSettings,
-        playSessionId,
-        mediaSource,
-      }}
-    >
+    <PlaySettingsContext.Provider value={value}>
       {children}
     </PlaySettingsContext.Provider>
   );

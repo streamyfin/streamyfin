@@ -1,15 +1,20 @@
-import { useActionSheet } from "@expo/react-native-action-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { useRouter, useSegments } from "expo-router";
+import { useSegments } from "expo-router";
 import { type PropsWithChildren, useCallback } from "react";
-import { TouchableOpacity, type TouchableOpacityProps } from "react-native";
-import { useFavorite } from "@/hooks/useFavorite";
-import { useMarkAsPlayed } from "@/hooks/useMarkAsPlayed";
+import {
+  Platform,
+  TouchableOpacity,
+  type TouchableOpacityProps,
+} from "react-native";
+import useRouter from "@/hooks/useAppRouter";
+import { useItemActionSheet } from "@/hooks/useItemActionSheet";
 
 interface Props extends TouchableOpacityProps {
   item: BaseItemDto;
-  isOffline?: boolean;
 }
+
+const isAudiobookLibrary = (item: BaseItemDto) =>
+  !Platform.isTV && "CollectionType" in item && item.CollectionType === "books";
 
 export const itemRouter = (item: BaseItemDto, from: string) => {
   if ("CollectionType" in item && item.CollectionType === "livetv") {
@@ -20,12 +25,21 @@ export const itemRouter = (item: BaseItemDto, from: string) => {
     return `/(auth)/(tabs)/(libraries)/music/${item.Id}`;
   }
 
+  // Audiobooks have no TV player: TV keeps the generic library.
+  if (isAudiobookLibrary(item)) {
+    return `/(auth)/(tabs)/(libraries)/audiobooks/${item.Id}`;
+  }
+
   if (item.Type === "Series") {
     return `/(auth)/(tabs)/${from}/series/${item.Id}`;
   }
 
   if (item.Type === "Person") {
     return `/(auth)/(tabs)/${from}/persons/${item.Id}`;
+  }
+
+  if (item.Type === "Studio") {
+    return `/(auth)/(tabs)/${from}/studios/${item.Id}`;
   }
 
   if (item.Type === "BoxSet") {
@@ -61,6 +75,21 @@ export const getItemNavigation = (item: BaseItemDto, _from: string) => {
     };
   }
 
+  if (isAudiobookLibrary(item)) {
+    return {
+      pathname: "/audiobooks/[libraryId]" as const,
+      params: { libraryId: item.Id! },
+    };
+  }
+
+  // One file of a book, which may have more: the book page finds them.
+  if (item.Type === "AudioBook" && !Platform.isTV) {
+    return {
+      pathname: "/audiobooks/book/[bookId]" as const,
+      params: { bookId: item.Id! },
+    };
+  }
+
   if (item.Type === "Series") {
     return {
       pathname: "/series/[id]" as const,
@@ -68,10 +97,29 @@ export const getItemNavigation = (item: BaseItemDto, _from: string) => {
     };
   }
 
+  if (item.Type === "Season" && item.SeriesId) {
+    return {
+      pathname: "/series/[id]" as const,
+      params: {
+        id: item.SeriesId,
+        ...(item.IndexNumber != null && {
+          seasonIndex: item.IndexNumber.toString(),
+        }),
+      },
+    };
+  }
+
   if (item.Type === "Person") {
     return {
       pathname: "/persons/[personId]" as const,
       params: { personId: item.Id! },
+    };
+  }
+
+  if (item.Type === "Studio") {
+    return {
+      pathname: "/studios/[studioId]" as const,
+      params: { studioId: item.Id! },
     };
   }
 
@@ -119,6 +167,12 @@ export const getItemNavigation = (item: BaseItemDto, _from: string) => {
   }
 
   if (item.Type === "Playlist") {
+    if (Platform.isTV) {
+      return {
+        pathname: "/[libraryId]" as const,
+        params: { libraryId: item.Id! },
+      };
+    }
     return {
       pathname: "/music/playlist/[playlistId]" as const,
       params: { playlistId: item.Id! },
@@ -134,83 +188,37 @@ export const getItemNavigation = (item: BaseItemDto, _from: string) => {
 
 export const TouchableItemRouter: React.FC<PropsWithChildren<Props>> = ({
   item,
-  isOffline = false,
   children,
   ...props
 }) => {
-  const router = useRouter();
   const segments = useSegments();
-  const { showActionSheetWithOptions } = useActionSheet();
-  const markAsPlayedStatus = useMarkAsPlayed([item]);
-  const { isFavorite, toggleFavorite } = useFavorite(item);
+  const router = useRouter();
+  const showActionSheet = useItemActionSheet(item);
 
   const from = (segments as string[])[2] || "(home)";
 
   const handlePress = useCallback(() => {
-    // For offline mode, we still need to use query params
-    if (isOffline) {
-      const url = `${itemRouter(item, from)}&offline=true`;
-      router.push(url as any);
-      return;
-    }
-
     // Force music libraries to navigate via the explicit string route.
     // This avoids losing the dynamic [libraryId] param when going through a nested navigator.
-    if ("CollectionType" in item && item.CollectionType === "music") {
+    if (
+      ("CollectionType" in item && item.CollectionType === "music") ||
+      isAudiobookLibrary(item)
+    ) {
       router.push(itemRouter(item, from) as any);
       return;
     }
 
     const navigation = getItemNavigation(item, from);
     router.push(navigation as any);
-  }, [from, isOffline, item, router]);
-
-  const showActionSheet = useCallback(() => {
-    if (
-      !(
-        item.Type === "Movie" ||
-        item.Type === "Episode" ||
-        item.Type === "Series"
-      )
-    )
-      return;
-
-    const options: string[] = [
-      "Mark as Played",
-      "Mark as Not Played",
-      isFavorite ? "Unmark as Favorite" : "Mark as Favorite",
-      "Cancel",
-    ];
-    const cancelButtonIndex = options.length - 1;
-
-    showActionSheetWithOptions(
-      {
-        options,
-        cancelButtonIndex,
-      },
-      async (selectedIndex) => {
-        if (selectedIndex === 0) {
-          await markAsPlayedStatus(true);
-        } else if (selectedIndex === 1) {
-          await markAsPlayedStatus(false);
-        } else if (selectedIndex === 2) {
-          toggleFavorite();
-        }
-      },
-    );
-  }, [
-    showActionSheetWithOptions,
-    isFavorite,
-    markAsPlayedStatus,
-    toggleFavorite,
-  ]);
+  }, [from, item, router]);
 
   if (
     from === "(home)" ||
     from === "(search)" ||
     from === "(libraries)" ||
-    from === "(favorites)" ||
-    from === "(watchlists)"
+    from === "(more)" ||
+    from === "(tv-favorites)" ||
+    from === "(tv-watchlists)"
   )
     return (
       <TouchableOpacity
