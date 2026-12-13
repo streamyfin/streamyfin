@@ -36,9 +36,12 @@ export function useTVGridPaging(
     isFetchNextPageError,
   } = pagination;
   const innerViewRef = useRef<ViewInstance>(null);
-  const pendingEnd = useRef<number | undefined>(undefined);
+  const pendingEnd = useRef<
+    "refresh" | { itemCount: number; height: number } | undefined
+  >(undefined);
   const movedAwayAfterError = useRef(false);
   const scrollOffset = useRef(0);
+  const lastHeight = useRef(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [content, setContent] = useState<{
     resultKey: string;
@@ -53,10 +56,13 @@ export function useTVGridPaging(
 
   useLayoutEffect(() => {
     scrollOffset.current = 0;
+    lastHeight.current = 0;
   }, [resultKey]);
 
   const onContentSizeChange = useCallback(
     (_width: number, height: number) => {
+      // FlatList can call onEndReached before this state update renders.
+      lastHeight.current = height;
       setContent({ resultKey, itemCount, height });
     },
     [resultKey, itemCount],
@@ -75,12 +81,13 @@ export function useTVGridPaging(
   }, [enabled, hasNextPage, isFetchNextPageError, onContentSizeChange]);
 
   const loadMore = useCallback(() => {
-    if (enabled && hasNextPage && !isFetching) {
-      pendingEnd.current = undefined;
-      movedAwayAfterError.current = false;
-      fetchNextPage({ cancelRefetch: false });
-    }
-  }, [enabled, fetchNextPage, hasNextPage, isFetching]);
+    if (!enabled || !hasNextPage || isFetching) return;
+    const pending = pendingEnd.current;
+    if (pending !== "refresh" && pending?.itemCount === itemCount) return;
+    pendingEnd.current = { itemCount, height: lastHeight.current };
+    movedAwayAfterError.current = false;
+    fetchNextPage({ cancelRefetch: false });
+  }, [enabled, fetchNextPage, hasNextPage, isFetching, itemCount]);
 
   const onEndReached = useCallback(() => {
     if (!enabled || !hasNextPage || isFetchingNextPage) return;
@@ -91,7 +98,7 @@ export function useTVGridPaging(
       return;
     }
     if (isFetching) {
-      pendingEnd.current = itemCount;
+      pendingEnd.current = "refresh";
     } else {
       loadMore();
     }
@@ -101,7 +108,6 @@ export function useTVGridPaging(
     isFetching,
     isFetchingNextPage,
     isFetchNextPageError,
-    itemCount,
     loadMore,
   ]);
 
@@ -109,6 +115,7 @@ export function useTVGridPaging(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
       scrollOffset.current = contentOffset.y;
+      lastHeight.current = contentSize.height;
       if (
         contentSize.height - contentOffset.y - layoutMeasurement.height >
         layoutMeasurement.height
@@ -126,21 +133,27 @@ export function useTVGridPaging(
       return;
     }
     if (!enabled || !hasNextPage || isFetching) return;
-    const currentHeight =
-      content?.resultKey === resultKey &&
-      content.itemCount === itemCount &&
-      content.height > 0
-        ? content.height
-        : undefined;
-    const deferred =
-      pendingEnd.current === itemCount &&
-      (currentHeight === undefined ||
-        viewportHeight === 0 ||
-        currentHeight - scrollOffset.current <= viewportHeight * 2);
+    if (
+      content?.resultKey !== resultKey ||
+      content.itemCount !== itemCount ||
+      content.height <= 0 ||
+      viewportHeight <= 0
+    )
+      return;
+
+    const pending = pendingEnd.current;
+    if (pending !== "refresh" && pending?.itemCount === itemCount) return;
+    // VirtualizedList only signals once per content length while near the end.
+    const recheckEnd =
+      pending === "refresh" ||
+      (pending &&
+        itemCount > pending.itemCount &&
+        content.height === pending.height);
     pendingEnd.current = undefined;
     if (
-      deferred ||
-      (currentHeight !== undefined && currentHeight <= viewportHeight)
+      content.height <= viewportHeight ||
+      (recheckEnd &&
+        content.height - scrollOffset.current <= viewportHeight * 2)
     )
       loadMore();
   }, [

@@ -19,7 +19,7 @@ import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
-import { getTVContentTop } from "@/constants/TVSizes";
+import { getTVContentTop, TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -45,7 +45,6 @@ import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
 const TV_ITEM_GAP = 16;
-const TV_SCALE_PADDING = 20;
 
 const RowSeparator = () => <View style={{ height: 10 }} />;
 
@@ -131,7 +130,7 @@ export function TVCollectionContent({
     () =>
       packTVRows(
         flatData,
-        windowWidth - 2 * TV_SCALE_PADDING,
+        windowWidth - 2 * TVPadding.scale,
         () => posterWidth + TV_ITEM_GAP,
       ),
     [flatData, windowWidth, posterWidth],
@@ -433,7 +432,7 @@ export function TVCollectionContent({
           flexGrow: 1,
           paddingTop: getTVContentTop(insets.top),
           paddingBottom: insets.bottom + 60,
-          paddingHorizontal: TV_SCALE_PADDING,
+          paddingHorizontal: TVPadding.scale,
         }}
         {...pagingEvents}
       />
