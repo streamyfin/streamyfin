@@ -263,6 +263,8 @@ export const VideoProvider: React.FC<{
           offlineTranscoded: {
             burnedInIndex: downloadedItem.userData.subtitleStreamIndex,
           },
+          burnedInLabel: (subtitle) =>
+            t("player.menu.subtitle_burned_in", { subtitle }),
           formatLabel: (s) => s.DisplayTitle || "Unknown",
         }).map((row) => ({
           name: row.label,

@@ -89,9 +89,26 @@ export interface SubtitleMenuOptions {
   offlineTranscoded?: { burnedInIndex?: number };
   /** Override the default label format (DisplayTitle → Language → "Track N"). */
   formatLabel?: (stream: MediaStream) => string;
-  /** Suffix for the inert burned-in row on a transcoded download. */
-  burnedInSuffix?: string;
+  /** Localized label of the inert burned-in row, given the subtitle's own. */
+  burnedInLabel?: (subtitle: string) => string;
 }
+
+/**
+ * The image subtitle a transcoded download burned into its video, when the
+ * one picked at download time was one: it is in the pixels, so the menu shows
+ * it alone and picking it changes nothing.
+ */
+export const burnedInDownloadSubtitle = (
+  streams: MediaStream[] | null | undefined,
+  burnedInIndex: number | undefined,
+): (MediaStream & { Index: number }) | undefined => {
+  if (burnedInIndex === undefined) return undefined;
+  const burned = streams?.find(
+    (s): s is MediaStream & { Index: number } =>
+      s.Type === "Subtitle" && s.Index === burnedInIndex,
+  );
+  return burned && isImageBasedSubtitle(burned) ? burned : undefined;
+};
 
 export const buildSubtitleMenu = (
   streams: MediaStream[] | null | undefined,
@@ -104,7 +121,7 @@ export const buildSubtitleMenu = (
     localSubs,
     offlineTranscoded,
     formatLabel = defaultLabel,
-    burnedInSuffix = "(burned in)",
+    burnedInLabel = (subtitle: string) => `${subtitle} (burned in)`,
   } = options;
 
   // A stream with no Index cannot be selected or remembered. Dropping it is the
@@ -118,22 +135,21 @@ export const buildSubtitleMenu = (
   // An image subtitle burned into a transcoded download is in the pixels: it
   // cannot be turned off or swapped, so offering "Off" or any alternative would
   // advertise controls that cannot affect it.
-  if (offlineTranscoded?.burnedInIndex !== undefined) {
-    const burned = subtitleStreams.find(
-      (s) => s.Index === offlineTranscoded.burnedInIndex,
-    );
-    if (burned && isImageBasedSubtitle(burned)) {
-      return [
-        {
-          index: burned.Index,
-          label: `${formatLabel(burned)} ${burnedInSuffix}`.trim(),
-          selected: true,
-          kind: "burnedIn",
-          language: burned.Language ?? undefined,
-          requiresReload: false,
-        },
-      ];
-    }
+  const burned = burnedInDownloadSubtitle(
+    subtitleStreams,
+    offlineTranscoded?.burnedInIndex,
+  );
+  if (burned) {
+    return [
+      {
+        index: burned.Index,
+        label: burnedInLabel(formatLabel(burned)),
+        selected: true,
+        kind: "burnedIn",
+        language: burned.Language ?? undefined,
+        requiresReload: false,
+      },
+    ];
   }
 
   const current = subtitleStreams.find((s) => s.Index === selectedIndex);
