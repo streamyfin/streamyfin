@@ -299,9 +299,6 @@ jest.mock("@/utils/subtitles/subtitleStyle", () => ({
   buildSubtitleStyle: () => ({}),
 }));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
-jest.mock("@/components/common/Text", () => ({
-  Text: jest.requireActual("react-native").Text,
-}));
 jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
   AutoSubtitleNotice: () => null,
 }));

@@ -6,9 +6,6 @@ import { useItemQuery } from "@/hooks/useItemQuery";
 
 jest.mock("@/hooks/useItemQuery", () => ({ useItemQuery: jest.fn() }));
 jest.mock("@/components/ItemContent", () => ({ ItemContent: () => null }));
-jest.mock("@/components/common/Text", () => ({
-  Text: jest.requireActual("react-native").Text,
-}));
 jest.mock(
   "react-native-reanimated",
   () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,

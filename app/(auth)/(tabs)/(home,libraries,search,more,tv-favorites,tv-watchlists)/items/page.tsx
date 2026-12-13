@@ -80,7 +80,7 @@ const Page: React.FC = () => {
           <Animated.View
             pointerEvents={"none"}
             style={[StyleSheet.absoluteFill, animatedStyle]}
-            className='flex flex-col items-start z-50 bg-black'
+            className='items-start z-50 bg-black'
           >
             {Platform.isTV && ItemContentSkeletonTV ? (
               <ItemContentSkeletonTV />
