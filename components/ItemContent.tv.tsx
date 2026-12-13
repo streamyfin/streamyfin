@@ -65,6 +65,8 @@ import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useItemCollections } from "@/hooks/useItemCollections";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
+import { useSeerrIssueTarget } from "@/hooks/useSeerrIssueTarget";
+import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSubtitleModal } from "@/hooks/useTVSubtitleModal";
@@ -145,6 +147,8 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const { showItemActions } = useTVItemActionModal();
+    const { showIssueModal } = useTVIssueModal();
+    const { target: issueTarget } = useSeerrIssueTarget(item ?? undefined);
     const { t } = useTranslation();
     const queryClient = useQueryClient();
 
@@ -891,6 +895,35 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 <TVRefreshButton itemId={item.Id} />
                 {!isOffline && item.Type !== "Program" && (
                   <TVSyncPlayButton items={[item]} title={item.Name} />
+                )}
+                {issueTarget && (
+                  <TVButton
+                    variant='warning'
+                    onPress={() =>
+                      showIssueModal({
+                        title: issueTarget.title,
+                        mediaId: issueTarget.mediaId,
+                        seasonNumber: issueTarget.seasonNumber,
+                        episodeNumber: issueTarget.episodeNumber,
+                      })
+                    }
+                  >
+                    <Ionicons
+                      name='warning-outline'
+                      size={scaleSize(28)}
+                      color='#FFFFFF'
+                      style={{ marginRight: scaleSize(10) }}
+                    />
+                    <Text
+                      style={{
+                        fontSize: typography.callout,
+                        fontWeight: "bold",
+                        color: "#FFFFFF",
+                      }}
+                    >
+                      {t("seerr.report_issue_button")}
+                    </Text>
+                  </TVButton>
                 )}
               </View>
 

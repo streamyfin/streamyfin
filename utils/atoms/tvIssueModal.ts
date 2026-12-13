@@ -6,6 +6,9 @@ export type TVIssueModalState = {
   title: string;
   /** Seerr's media id for the title (its mediaInfo), not TMDB's. */
   mediaId: number;
+  /** The affected series context, when the sheet opened from Jellyfin. */
+  seasonNumber?: number;
+  episodeNumber?: number;
 } | null;
 
 export const tvIssueModalAtom = atom<TVIssueModalState>(null);
