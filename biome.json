@@ -102,6 +102,10 @@
       ],
       "plugins": [
         {
+          "path": "./biome-plugins/no-scrollview-pagination.grit",
+          "includes": ["**/*.{tsx,jsx,js}"]
+        },
+        {
           "path": "./biome-plugins/no-raw-safe-area-insets.grit",
           "includes": ["**", "!hooks/useSafeAreaInsets.ts"]
         }

@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react-native";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
+import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
@@ -119,48 +120,78 @@ const renderCollection = async (total: number, pageSize?: number) => {
   return api;
 };
 
-const renderTVCollection = async (total: number, pageSize?: number) => {
-  stubReactNative({ OS: "ios", isTV: true });
-  await renderCollection(total, pageSize);
-  await screen.findByText("Movie 4");
-  const scrollView = screen.root;
-  if (!scrollView) throw new Error("Expected the collection scroll view");
-  return scrollView;
+const collectionList = () => {
+  const lists = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView" && !node.props.horizontal,
+  );
+  expect(lists).toHaveLength(1);
+  return lists[0];
 };
+
+const renderTVCollection = async (total: number) => {
+  stubReactNative({ OS: "ios", isTV: true });
+  await renderCollection(total);
+  await screen.findByText("Movie 1");
+  return collectionList();
+};
+
+const measureList = async (contentHeight: number) => {
+  const list = collectionList();
+  await fireEvent(list, "layout", {
+    nativeEvent: {
+      layout: { x: 0, y: 0, width: mockWindowWidth, height: 800 },
+    },
+  });
+  await fireEvent(list, "contentSizeChange", mockWindowWidth, contentHeight);
+};
+
+test("virtualizes collection rows below a scrolling filter header", async () => {
+  const list = await renderTVCollection(36);
+  expect(list.props.data).toHaveLength(6);
+  expect(list.props.data[0].items).toHaveLength(7);
+  expect(list.props.keyExtractor(list.props.data[0], 0)).toBe("item-1");
+  expect(list.props.ListHeaderComponent).toBeTruthy();
+  expect(within(list).getByText("library.filters.genres")).toBeTruthy();
+  expect(list.props.removeClippedSubviews).toBe(false);
+  expect(list).toHaveStyle({ height: 900 });
+  expect(list.props.contentContainerStyle).toMatchObject({
+    paddingTop: scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(24),
+    paddingBottom: 120,
+    paddingHorizontal: 20,
+  });
+  expect(list.props.contentInsetAdjustmentBehavior).toBe("never");
+  expect(screen.queryByText("Movie 36")).toBeNull();
+  expect(screen.root?.props).toMatchObject({
+    trapFocusLeft: true,
+    trapFocusRight: true,
+  });
+  expect(screen.root?.props.trapFocusUp).toBeFalsy();
+  expect(screen.root?.props.trapFocusDown).toBeFalsy();
+});
 
 // Seven 200pt posters with 16pt right margins exactly fill 1552pt minus 40pt padding.
 test.each([37, 42, 43])(
   "keeps the TV collection poster mounted when appending to %i items",
   async (total) => {
     const scrollView = await renderTVCollection(total);
-    const gridContent = within(scrollView);
-    expect(gridContent.getByText("library.filters.genres")).toBeTruthy();
-    expect(gridContent.getByText("Movie 4")).toBeTruthy();
-    expect(scrollView.props.contentContainerStyle).toMatchObject({
-      paddingTop: scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(24),
-      paddingBottom: 120,
-      paddingHorizontal: 20,
-    });
-    expect(scrollView.props.contentInsetAdjustmentBehavior).toBe("never");
-    const movie = gridContent.getByText("Movie 36");
+    const genreFilter = screen.getByText("library.filters.genres");
+    await measureList(2400);
+    const movie = await screen.findByText("Movie 36");
     const row = movie.parent?.parent;
     expect(movie.parent).toHaveStyle({ marginRight: 16, marginBottom: 16 });
-    expect(row?.parent).toHaveStyle({ rowGap: 10 });
     expect(row?.props.autoFocus).toBe(false);
-    expect(row?.parent?.props).toMatchObject({
-      trapFocusLeft: true,
-      trapFocusRight: true,
-    });
+    expect(screen.queryByText("Movie 37")).toBeNull();
 
     await fireEvent.scroll(scrollView, {
       nativeEvent: {
-        layoutMeasurement: { height: 500 },
-        contentOffset: { y: 600 },
-        contentSize: { height: 1500 },
+        layoutMeasurement: { width: 1552, height: 800 },
+        contentOffset: { x: 0, y: 1200 },
+        contentSize: { width: 1552, height: 2400 },
       },
     });
 
     const lastRow = (await screen.findByText(`Movie ${total}`)).parent?.parent;
+    expect(screen.getByText("library.filters.genres")).toBe(genreFilter);
     expect(screen.getByText("Movie 36")).toBe(movie);
     expect(screen.getByText("Movie 36").parent?.parent).toBe(row);
     expect(screen.getByText("Movie 37").parent?.parent).toBe(row);
@@ -179,26 +210,54 @@ test("counts the trailing margin when wrapping the last Apple TV poster", async 
   expect(seventh?.props.autoFocus).toBe(true);
 });
 
-test("keeps Android TV posters in one wrapping grid", async () => {
+test("keeps Android TV row navigation native and traps horizontal exits", async () => {
   stubReactNative({ OS: "android", isTV: true });
   await renderCollection(8);
-  const grid = (await screen.findByText("Movie 1")).parent?.parent;
-  expect(screen.getByText("Movie 8").parent?.parent).toBe(grid);
-  expect(grid).toHaveStyle({ flexWrap: "wrap" });
-  expect(grid?.props).toMatchObject({
+  const first = (await screen.findByText("Movie 1")).parent?.parent;
+  const last = screen.getByText("Movie 8").parent?.parent;
+  expect(last).not.toBe(first);
+  expect(last?.props.autoFocus).toBeFalsy();
+  expect(collectionList().props.removeClippedSubviews).toBe(false);
+  expect(screen.root?.props).toMatchObject({
     trapFocusLeft: true,
     trapFocusRight: true,
   });
 });
 
-test("continues loading when the collection is too short to scroll", async () => {
-  const scrollView = await renderTVCollection(7, 4);
-  await fireEvent(scrollView, "layout", {
-    nativeEvent: { layout: { height: 800 } },
-  });
-  await fireEvent(scrollView, "contentSizeChange", 1552, 800);
-
+test("keeps paging when three pages fit the same unscrollable row", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const api = await renderCollection(7, 3);
+  await screen.findByText("Movie 3");
+  api.mock.resetHistory();
+  await measureList(800);
   expect(await screen.findByText("Movie 7")).toBeTruthy();
+  expect(
+    api.mock.history.get.map(({ url }) =>
+      new URL(url!).searchParams.get("startIndex"),
+    ),
+  ).toEqual(["3", "6"]);
+});
+
+test.each([
+  { hasNextPage: false, isFetching: false, isFetchNextPageError: false },
+  { hasNextPage: true, isFetching: true, isFetchNextPageError: false },
+  { hasNextPage: true, isFetching: false, isFetchNextPageError: true },
+])("guards both list end and underfill paging for %j", async (pagination) => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const fetchNextPage = jest.fn();
+  const { Wrapper } = createPerfWrapper();
+  await render(
+    <TVCollectionContent
+      collectionId='collection-1'
+      collection={{ Id: "collection-1", Type: "BoxSet" }}
+      flatData={[{ Id: "item-1", Name: "Movie 1" }]}
+      pagination={{ ...pagination, fetchNextPage }}
+      isLoading={false}
+    />,
+    { wrapper: Wrapper },
+  );
+  await measureList(800);
+  expect(fetchNextPage).not.toHaveBeenCalled();
 });
 
 test("keeps the phone list and skips TV filters and modal hooks on a phone", async () => {

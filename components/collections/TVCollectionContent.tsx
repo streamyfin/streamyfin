@@ -7,8 +7,8 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  FlatList,
   Platform,
-  ScrollView,
   TVFocusGuideView,
   useWindowDimensions,
   View,
@@ -42,6 +42,8 @@ import { resolveSortKey } from "@/utils/library/sortOption";
 const TV_ITEM_GAP = 16;
 const TV_SCALE_PADDING = 20;
 
+const RowSeparator = () => <View style={{ height: 10 }} />;
+
 type TVCollectionContentProps = {
   collectionId: string;
   collection: BaseItemDto | null | undefined;
@@ -65,7 +67,7 @@ export function TVCollectionContent({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { poster: posterWidth } = useScaledTVPosterSizes();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const { showOptions } = useTVOptionModal();
   const { showItemActions } = useTVItemActionModal();
@@ -121,27 +123,29 @@ export function TVCollectionContent({
     enabled: !!api && !!user?.Id && !!collectionId,
   });
 
+  const rows = useMemo(
+    () =>
+      packTVRows(
+        flatData,
+        windowWidth - 2 * TV_SCALE_PADDING,
+        () => posterWidth + TV_ITEM_GAP,
+      ),
+    [flatData, windowWidth, posterWidth],
+  );
+
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetching && !isFetchNextPageError) {
+      fetchNextPage({ cancelRefetch: false });
+    }
+  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+
   const [viewportHeight, setViewportHeight] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
   useEffect(() => {
-    // An underfilled collection cannot be scrolled to trigger the next page.
-    if (
-      contentHeight > 0 &&
-      contentHeight <= viewportHeight &&
-      hasNextPage &&
-      !isFetching &&
-      !isFetchNextPageError
-    ) {
-      fetchNextPage({ cancelRefetch: false });
-    }
-  }, [
-    contentHeight,
-    viewportHeight,
-    hasNextPage,
-    isFetching,
-    isFetchNextPageError,
-    fetchNextPage,
-  ]);
+    // FlatList sends onEndReached once per content height. Appending to
+    // a partial row can leave the list the same height and unable to scroll.
+    if (contentHeight > 0 && contentHeight <= viewportHeight) loadMore();
+  }, [contentHeight, viewportHeight, flatData.length, loadMore]);
 
   const renderTVItem = useCallback(
     (item: BaseItemDto) => {
@@ -324,129 +328,115 @@ export function TVCollectionContent({
   if (isLoading) return loader;
   if (!collection) return null;
 
-  const tvRows =
-    Platform.OS === "ios"
-      ? packTVRows(
-          flatData,
-          windowWidth - 2 * TV_SCALE_PADDING,
-          () => posterWidth + TV_ITEM_GAP,
-        )
-      : null;
+  const filters = (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "nowrap",
+        paddingBottom: 28,
+        gap: 12,
+      }}
+    >
+      {hasActiveFilters && (
+        <TVFilterButton
+          label=''
+          value={t("library.filters.reset")}
+          onPress={resetAllFilters}
+          hasActiveFilter
+        />
+      )}
+      <TVFilterButton
+        label={t("library.filters.genres")}
+        value={
+          selectedGenres.length > 0
+            ? `${selectedGenres.length} selected`
+            : t("library.filters.all")
+        }
+        onPress={handleShowGenreFilter}
+        hasTVPreferredFocus={!hasActiveFilters}
+        hasActiveFilter={selectedGenres.length > 0}
+      />
+      <TVFilterButton
+        label={t("library.filters.years")}
+        value={
+          selectedYears.length > 0
+            ? `${selectedYears.length} selected`
+            : t("library.filters.all")
+        }
+        onPress={handleShowYearFilter}
+        hasActiveFilter={selectedYears.length > 0}
+      />
+      <TVFilterButton
+        label={t("library.filters.tags")}
+        value={
+          selectedTags.length > 0
+            ? `${selectedTags.length} selected`
+            : t("library.filters.all")
+        }
+        onPress={handleShowTagFilter}
+        hasActiveFilter={selectedTags.length > 0}
+      />
+      <TVFilterButton
+        label={t("library.filters.sort_by")}
+        value={sortOptions.find((o) => o.key === activeSortBy)?.value || ""}
+        onPress={handleShowSortByFilter}
+      />
+      <TVFilterButton
+        label={t("library.filters.sort_order")}
+        value={
+          sortOrderOptions.find((o) => o.key === sortOrder[0])?.value || ""
+        }
+        onPress={handleShowSortOrderFilter}
+      />
+    </View>
+  );
 
   return (
-    <ScrollView
-      style={{ flex: 1 }}
-      contentInsetAdjustmentBehavior='never'
-      contentContainerStyle={{
-        flexGrow: 1,
-        paddingTop: getTVContentTop(insets.top),
-        paddingBottom: insets.bottom + 60,
-        paddingHorizontal: TV_SCALE_PADDING,
-      }}
-      onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
-      onContentSizeChange={(_width, height) => setContentHeight(height)}
-      onScroll={({ nativeEvent }) => {
-        const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-        const remaining =
-          contentSize.height - contentOffset.y - layoutMeasurement.height;
-        if (
-          remaining <= layoutMeasurement.height &&
-          hasNextPage &&
-          !isFetching
-        ) {
-          fetchNextPage({ cancelRefetch: false });
-        }
-      }}
-      scrollEventThrottle={400}
+    <TVFocusGuideView
+      trapFocusLeft
+      trapFocusRight
+      style={{ flex: 1, width: "100%" }}
     >
-      {/* Filter bar */}
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "nowrap",
-          paddingBottom: 28,
-          gap: 12,
-        }}
-      >
-        {hasActiveFilters && (
-          <TVFilterButton
-            label=''
-            value={t("library.filters.reset")}
-            onPress={resetAllFilters}
-            hasActiveFilter
-          />
+      <FlatList
+        data={rows}
+        keyExtractor={(row) => row.items[0].Id!}
+        renderItem={({ item: row }) => (
+          <TVFocusGuideView
+            autoFocus={
+              Platform.OS === "ios" && !hasNextPage && row.isShortFinalRow
+            }
+            style={{ width: "100%", flexDirection: "row", overflow: "visible" }}
+          >
+            {row.items.map(renderTVItem)}
+          </TVFocusGuideView>
         )}
-        <TVFilterButton
-          label={t("library.filters.genres")}
-          value={
-            selectedGenres.length > 0
-              ? `${selectedGenres.length} selected`
-              : t("library.filters.all")
-          }
-          onPress={handleShowGenreFilter}
-          hasTVPreferredFocus={!hasActiveFilters}
-          hasActiveFilter={selectedGenres.length > 0}
-        />
-        <TVFilterButton
-          label={t("library.filters.years")}
-          value={
-            selectedYears.length > 0
-              ? `${selectedYears.length} selected`
-              : t("library.filters.all")
-          }
-          onPress={handleShowYearFilter}
-          hasActiveFilter={selectedYears.length > 0}
-        />
-        <TVFilterButton
-          label={t("library.filters.tags")}
-          value={
-            selectedTags.length > 0
-              ? `${selectedTags.length} selected`
-              : t("library.filters.all")
-          }
-          onPress={handleShowTagFilter}
-          hasActiveFilter={selectedTags.length > 0}
-        />
-        <TVFilterButton
-          label={t("library.filters.sort_by")}
-          value={sortOptions.find((o) => o.key === activeSortBy)?.value || ""}
-          onPress={handleShowSortByFilter}
-        />
-        <TVFilterButton
-          label={t("library.filters.sort_order")}
-          value={
-            sortOrderOptions.find((o) => o.key === sortOrder[0])?.value || ""
-          }
-          onPress={handleShowSortOrderFilter}
-        />
-      </View>
-
-      {flatData.length === 0 ? (
-        <View className='flex-1 items-center justify-center'>
-          <Text className='font-bold text-xl text-neutral-500'>
-            {t("search.no_results")}
-          </Text>
-        </View>
-      ) : (
-        <TVFocusGuideView
-          autoFocus
-          trapFocusLeft
-          trapFocusRight
-          style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 10 }}
-        >
-          {tvRows
-            ? tvRows.map((row) => (
-                <TVFocusGuideView
-                  key={row.items[0].Id}
-                  autoFocus={!hasNextPage && row.isShortFinalRow}
-                  style={{ width: "100%", flexDirection: "row" }}
-                >
-                  {row.items.map(renderTVItem)}
-                </TVFocusGuideView>
-              ))
-            : flatData.map(renderTVItem)}
-        </TVFocusGuideView>
-      )}
-    </ScrollView>
+        ItemSeparatorComponent={RowSeparator}
+        ListHeaderComponent={filters}
+        ListEmptyComponent={
+          <View className='flex-1 items-center justify-center'>
+            <Text className='font-bold text-xl text-neutral-500'>
+              {t("search.no_results")}
+            </Text>
+          </View>
+        }
+        removeClippedSubviews={false}
+        initialNumToRender={3}
+        maxToRenderPerBatch={2}
+        windowSize={5}
+        // The TV list's unstyled focus wrapper gives a flexed list zero height.
+        style={{ height: windowHeight }}
+        contentInsetAdjustmentBehavior='never'
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingTop: getTVContentTop(insets.top),
+          paddingBottom: insets.bottom + 60,
+          paddingHorizontal: TV_SCALE_PADDING,
+        }}
+        onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
+        onContentSizeChange={(_width, height) => setContentHeight(height)}
+        onEndReached={loadMore}
+        onEndReachedThreshold={1}
+      />
+    </TVFocusGuideView>
   );
 }

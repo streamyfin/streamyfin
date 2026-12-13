@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -115,25 +115,140 @@ const stubServer = () => {
   });
 };
 
-/** Scrolls to the bottom of what is loaded, which asks for the next page. */
-let scrolledTo = 0;
-const scrollToEnd = async (grid: Parameters<typeof fireEvent.scroll>[0]) => {
-  // Further each time: the grid only looks for its end when the offset moves.
-  scrolledTo += 100_000;
-  await fireEvent.scroll(grid, {
-    nativeEvent: {
-      layoutMeasurement: { height: 1080, width: 1920 },
-      contentOffset: { y: scrolledTo, x: 0 },
-      contentSize: { height: scrolledTo, width: 1920 },
-    },
-  });
+// Jest has no native layout pass. These are the measurements the vertical
+// grid would have on a 1080p TV, close enough to drive the same windowing
+// decisions on both revisions.
+const VIEWPORT_HEIGHT = 1080;
+const ROW_HEIGHT = 360;
+const HEADER_HEIGHT = 160;
+const FOOTER_HEIGHT = 80;
+const SCROLL_STEP = ROW_HEIGHT * 2;
+
+type ScrollHost = Parameters<typeof fireEvent.scroll>[0] & {
+  props?: Record<string, unknown>;
 };
 
-/** How many item pages the grid has asked for. */
-const requestedPages = () =>
-  api.mock.history.get.filter((request) =>
-    new URL(request.url!).pathname.endsWith("/Items"),
-  ).length;
+const layoutEvent = (y: number, height: number) => ({
+  nativeEvent: {
+    layout: { x: 0, y, width: 1920, height },
+  },
+});
+
+/** Row cells have both handlers; the header and footer cells only have layout. */
+const mountedRowCells = () =>
+  screen.container.queryAll(
+    (node) =>
+      typeof node.props?.onLayout === "function" &&
+      typeof node.props?.onFocusCapture === "function",
+  );
+
+type TreeNode = {
+  props?: Record<string, unknown>;
+  children?: (TreeNode | string)[] | null;
+};
+
+const cardImageCount = (node: TreeNode | string): number => {
+  if (typeof node === "string") return 0;
+  const testID = node.props?.testID;
+  const self =
+    typeof testID === "string" && testID.includes("/Items/movie-") ? 1 : 0;
+  return (
+    self +
+    (node.children ?? []).reduce(
+      (count, child) => count + cardImageCount(child),
+      0,
+    )
+  );
+};
+
+/** Cards in the first mounted rows, used only to estimate the loaded rows. */
+const cardsPerRow = () => {
+  const counts = mountedRowCells().map((cell) =>
+    cardImageCount(cell as unknown as TreeNode),
+  );
+  return counts.length > 0 ? Math.max(1, ...counts) : 6;
+};
+
+/**
+ * Drives the native scroll host through real scroll events, and supplies the
+ * layout events Jest cannot produce so RN's own windowing decides which rows
+ * mount. On the baseline ScrollView the layout part is simply a no-op.
+ */
+const makeGridDriver = () => {
+  const rowIndexes = new WeakMap<object, number>();
+  let nextRowIndex = 0;
+  let offset = 0;
+  let timeStamp = 0;
+  let loadedItems = PAGE_SIZE;
+  let rowCount = PAGE_SIZE;
+
+  const syncLayout = async (grid: ScrollHost) => {
+    const perRow = cardsPerRow();
+    rowCount = Math.ceil(loadedItems / perRow);
+    const contentHeight = HEADER_HEIGHT + rowCount * ROW_HEIGHT + FOOTER_HEIGHT;
+    await act(async () => {
+      const onLayout = grid.props?.onLayout as
+        | ((event: unknown) => void)
+        | undefined;
+      const onContentSizeChange = grid.props?.onContentSizeChange as
+        | ((width: number, height: number) => void)
+        | undefined;
+      onLayout?.(layoutEvent(0, VIEWPORT_HEIGHT));
+      onContentSizeChange?.(1920, contentHeight);
+    });
+
+    await act(async () => {
+      for (const cell of mountedRowCells()) {
+        let rowIndex = rowIndexes.get(cell as unknown as object);
+        if (rowIndex == null) {
+          rowIndex = nextRowIndex;
+          nextRowIndex += 1;
+          rowIndexes.set(cell as unknown as object, rowIndex);
+        }
+        const onLayout = cell.props?.onLayout as
+          | ((event: unknown) => void)
+          | undefined;
+        onLayout?.(
+          layoutEvent(HEADER_HEIGHT + rowIndex * ROW_HEIGHT, ROW_HEIGHT),
+        );
+      }
+    });
+    return contentHeight;
+  };
+
+  return {
+    setLoadedItems(count: number) {
+      loadedItems = count;
+    },
+    async scrollForward(grid: ScrollHost) {
+      offset += SCROLL_STEP;
+      timeStamp += 16;
+      const contentHeight = await syncLayout(grid);
+      await fireEvent.scroll(grid, {
+        timeStamp,
+        nativeEvent: {
+          layoutMeasurement: { height: VIEWPORT_HEIGHT, width: 1920 },
+          contentOffset: { y: offset, x: 0 },
+          contentSize: { height: contentHeight, width: 1920 },
+          velocity: { x: 0, y: SCROLL_STEP / 16 },
+        },
+      });
+      await syncLayout(grid);
+    },
+  };
+};
+
+/** startIndex of each grid page request; tab counts ask for one item only. */
+const requestedGridStarts = () =>
+  api.mock.history.get
+    .map((request) => new URL(request.url!))
+    .filter(
+      (url) =>
+        url.pathname.endsWith("/Items") &&
+        url.searchParams.get("parentId") === mockLibraryId &&
+        url.searchParams.get("limit") === String(PAGE_SIZE),
+    )
+    .map((url) => Number(url.searchParams.get("startIndex") ?? 0));
 
 beforeEach(() => {
   // perfSetup fakes the timers; the pages here load on real ones, and the
@@ -150,7 +265,6 @@ describe("TV library grid", () => {
     await measureRenders(<Page />, {
       wrapper: Wrapper,
       beforeEach: () => {
-        scrolledTo = 0;
         resetPerfRunState();
       },
       scenario: async () => {
@@ -160,17 +274,32 @@ describe("TV library grid", () => {
         );
         if (!grid)
           throw new Error("Expected a scroll view for the TV library grid");
-        const before = requestedPages();
-        // A virtualized grid can ask for several pages on one scroll, a
-        // ScrollView asks for one: scroll until all ten are in either way.
-        await waitFor(
-          async () => {
-            await scrollToEnd(grid);
-            expect(requestedPages() - before).toBe(PAGES - 1);
-          },
-          { timeout: 10_000 },
+        const driver = makeGridDriver();
+
+        for (let page = 1; page < PAGES; page++) {
+          const start = page * PAGE_SIZE;
+          let attempts = 0;
+          while (!requestedGridStarts().includes(start) && attempts < 80) {
+            await driver.scrollForward(grid);
+            attempts++;
+          }
+          if (!requestedGridStarts().includes(start)) {
+            throw new Error(`The grid never asked for startIndex ${start}`);
+          }
+          await act(async () => {});
+          await act(async () => {});
+          driver.setLoadedItems((page + 1) * PAGE_SIZE);
+        }
+
+        expect(requestedGridStarts()).toEqual(
+          Array.from({ length: PAGES }, (_, page) => page * PAGE_SIZE),
         );
-        await screen.findByText(`Movie ${TOTAL - 1}`);
+        let attempts = 0;
+        while (!screen.queryByText(`Movie ${TOTAL - 1}`) && attempts < 100) {
+          await driver.scrollForward(grid);
+          attempts++;
+        }
+        expect(screen.queryByText(`Movie ${TOTAL - 1}`)).toBeTruthy();
         await act(async () => {});
       },
     });
