@@ -485,6 +485,7 @@ extension RemoteTargets {
     guard !installed else { return }
     installed = true
     hub.log = { Logger.shared.log($0, type: "RemoteTargets") }
+    hub.schedule = mainQueueSchedule
     hub.install(
       portFor(fake: fakeDevices, real: { GoogleCastTargetPort.make() }, schedule: mainQueueSchedule) {
         Logger.shared.log($0, type: "RemoteTargets")

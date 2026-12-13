@@ -3,7 +3,9 @@ import { join } from "node:path";
 import {
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
+  RECEIVER_NEXT_ITEM_WAIT_MS,
   RECEIVER_UNCAPPED_BITRATE,
+  SWITCH_CARRY_WAIT_MS,
 } from "./Cast";
 
 const ANDROID =
@@ -37,7 +39,7 @@ describe("native mirrors of constants/Cast.ts", () => {
     expect(
       declared(
         `${IOS}/CastEngineConstants.swift`,
-        /loadTimeoutMs: Double = ([\d_]+)/,
+        /loadTimeoutMs: Double = ([\d_.]+)/,
       ),
     ).toBe(RECEIVER_LOAD_TIMEOUT_MS);
   });
@@ -52,20 +54,22 @@ describe("native mirrors of constants/Cast.ts", () => {
     ]).toEqual([RECEIVER_MAX_QUEUE_ITEMS, RECEIVER_MAX_QUEUE_ITEMS]);
   });
 
-  // Native only, with no TypeScript twin: the two engines still have to end a
-  // queue and tick alike.
-  test("both engines wait as long for the next item and tick at the same pace", () => {
-    expect(
+  // The music player reads a receiver between two tracks as the engines do.
+  test("both engines wait RECEIVER_NEXT_ITEM_WAIT_MS for the next item", () => {
+    expect([
       declared(
         `${ANDROID}/engine/CastEngineConstants.kt`,
         /NEXT_ITEM_WAIT_MS: Long = ([\d_]+)L/,
       ),
-    ).toBe(
       declared(
         `${IOS}/CastEngineConstants.swift`,
-        /nextItemWaitMs: Double = ([\d_]+)/,
+        /nextItemWaitMs: Double = ([\d_.]+)/,
       ),
-    );
+    ]).toEqual([RECEIVER_NEXT_ITEM_WAIT_MS, RECEIVER_NEXT_ITEM_WAIT_MS]);
+  });
+
+  // Native only, with no TypeScript twin: the two engines still tick alike.
+  test("both engines tick at the same pace", () => {
     expect(
       declared(
         `${ANDROID}/engine/CastEngineConstants.kt`,
@@ -74,7 +78,32 @@ describe("native mirrors of constants/Cast.ts", () => {
     ).toBe(
       declared(
         `${IOS}/CastEngineConstants.swift`,
-        /progressIntervalMs: Double = ([\d_]+)/,
+        /progressIntervalMs: Double = ([\d_.]+)/,
+      ),
+    );
+  });
+
+  // The carried video waits past that bound, so it hears the failure and the way back that follows.
+  test("a carried video outwaits the bound of a connection", () => {
+    expect(SWITCH_CARRY_WAIT_MS).toBeGreaterThan(
+      declared(
+        `${ANDROID}/target/RemoteTargetConstants.kt`,
+        / CONNECT_TIMEOUT_MS = ([\d_]+)L/,
+      ),
+    );
+  });
+
+  // A connection with no answer is given up after the same wait on both.
+  test("both target hubs bound a connection alike", () => {
+    expect(
+      declared(
+        `${ANDROID}/target/RemoteTargetConstants.kt`,
+        / CONNECT_TIMEOUT_MS = ([\d_]+)L/,
+      ),
+    ).toBe(
+      declared(
+        `${IOS}/RemoteTargetConstants.swift`,
+        /connectTimeoutMs = ([\d_.]+)/,
       ),
     );
   });

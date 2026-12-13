@@ -5,7 +5,7 @@ import SwiftUI
 // The output sheet's drawing: it follows the controller's state and hands every tap back to it. The same
 // sheet as OutputSheet.kt.
 
-private let accent = Color(red: 147 / 255, green: 51 / 255, blue: 233 / 255)
+private let accent = castConnectedTint
 private let sheetColor = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
 private let rowColor = Color.white.opacity(0.05)
 private let selectedRowColor = Color.white.opacity(0.12)
@@ -69,13 +69,14 @@ private struct OutputListView: View {
       .font(.title3.weight(.bold))
       .padding(.bottom, 6)
       .accessibilityAddTraits(.isHeader)
-    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+    // Keyed: a press stays with its receiver when discovery sorts another one before it, and AirPlay's button lives on.
+    ForEach(rows, id: \.key) { row in
       switch row {
-      case let .thisDevice(kind, playing):
+      case let .thisDevice(kind, playing, continueHere):
         SheetRow(
           icon: kind == .tablet ? "ipad" : "iphone",
           title: strings.get(kind == .tablet ? "thisTablet" : "thisPhone"),
-          caption: playing.map { _ in strings.get("playing") },
+          caption: continueHere ? strings.get("continueHere") : playing.map { _ in strings.get("playing") },
           action: { controller.tap(row) }
         )
       case let .device(_, name, videoOut, status):
@@ -195,11 +196,18 @@ private struct ConnectedPanelView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       Button(strings.get("change")) { controller.change() }
-        .foregroundStyle(accent)
+        .foregroundStyle(panel.canChange ? accent : captionColor)
+        .disabled(!panel.canChange)
         .fixedSize()
     }
     if panel.showsVolume {
       VolumeRowView(panel: panel, strings: strings, controller: controller)
+    }
+    if panel.canHandOff {
+      SheetRow(
+        icon: panel.videoOut ? "tv" : "hifispeaker", title: strings.playOn(panel.target.name), caption: nil,
+        action: { controller.handOff() }
+      )
     }
     if panel.canStop {
       SheetRow(

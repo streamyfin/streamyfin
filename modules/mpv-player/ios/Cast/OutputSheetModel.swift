@@ -32,12 +32,16 @@ struct OutputSheetInput {
   var receiverTitle: String?
   /// Something plays on the receiver, with a title or without.
   var receiverPlaying = false
+  /// What the receiver plays can go on on this device: a Jellyfin item, neither live TV nor audio.
+  var receiverGoesOnHere = false
   /// "Change" asked for the list over a connected target.
   var showingList: Bool
   /// The level under the finger, or the one sent until the receiver echoes it.
   var draggedVolume: Double?
   /// The receiver tapped while another holds the session: the hub starts it once that session ends.
   var requestedId: String?
+  /// Opened from the player, whose video the receiver can take.
+  var handOff = false
 }
 
 enum FailureCause: Equatable {
@@ -55,10 +59,21 @@ enum SheetStatus: Equatable {
 }
 
 enum OutputRow: Equatable {
-  case thisDevice(kind: ThisDeviceKind, playing: String?)
+  /// `continueHere`: the receiver plays, outside the player, and a tap takes its video over on this device.
+  case thisDevice(kind: ThisDeviceKind, playing: String?, continueHere: Bool = false)
   case device(id: String, name: String, videoOut: Bool, status: DeviceStatus)
   case airPlay(activeRoute: String?)
   case status(SheetStatus)
+
+  /// What the row is, whatever its place: discovery reorders the list while a finger is on it.
+  var key: String {
+    switch self {
+    case .thisDevice: return "this-device"
+    case let .device(id, _, _, _): return "device:" + id
+    case .airPlay: return "airplay"
+    case let .status(status): return "status:" + String(describing: status)
+    }
+  }
 }
 
 struct ConnectedPanel: Equatable {
@@ -79,6 +94,11 @@ struct ConnectedPanel: Equatable {
   /// Otherwise it reads "Disconnect"; both close the receiver app, which the session that launched it
   /// does at its end whatever it asks.
   let canStop: Bool
+  /// Opened from the player, over a connected receiver: "Play on" hands the video off. Not while reconnecting.
+  let canHandOff: Bool
+  /// "Change" opens the list. Not while reconnecting: another receiver would end a session no receiver hears, and
+  /// its stop would be lost, as a Stop there was before the port held it (iPhone, Wi-Fi cut, 14/11).
+  let canChange: Bool
 }
 
 enum OutputSheetState: Equatable {
@@ -113,14 +133,15 @@ struct LastHeardStatus<T> {
 private let networkCodes: Set<Int> = [1, 2, 14, 17, 92, 105, 106, 107]
 private let receiverCodes: Set<Int> = [20, 21, 104]
 
-/// The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code.
-func failureCause(error: String?, code: Int?) -> FailureCause {
+/// The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code. A session
+/// `lost` once up reads as a lost connection whatever its code: an app quit on the receiver is not a start that failed.
+func failureCause(error: String?, code: Int?, lost: Bool = false) -> FailureCause {
   if error == GoogleCastTargetPort.receiverGone || error == FakeCastDevices.notOnTheBench { return .deviceGone }
   if error == GoogleCastTargetPort.startRefused || error == GoogleCastTargetPort.endRefused {
     return .receiverUnavailable
   }
   // An end the SDK took and never gave: it lost that receiver.
-  if error == GoogleCastTargetPort.endNeverCame { return .network }
+  if error == GoogleCastTargetPort.endNeverCame || lost { return .network }
   if let code, networkCodes.contains(code) { return .network }
   if let code, receiverCodes.contains(code) { return .receiverUnavailable }
   return .other(error ?? "")
@@ -137,11 +158,17 @@ func outputSheetState(_ input: OutputSheetInput) -> OutputSheetState {
         target: target, videoOut: input.devices.first(where: { $0.id == target.id })?.videoOut ?? true,
         volume: input.draggedVolume ?? snapshot.volume, muted: snapshot.muted, showsVolume: showsVolume,
         canSetVolume: showsVolume && !snapshot.reconnecting, canMute: showsVolume && !snapshot.reconnecting,
-        reconnecting: snapshot.reconnecting, receiverTitle: input.receiverTitle, canStop: input.receiverPlaying
+        reconnecting: snapshot.reconnecting, receiverTitle: input.receiverTitle, canStop: input.receiverPlaying,
+        canHandOff: input.handOff && snapshot.phase == .connected, canChange: !snapshot.reconnecting
       )
     )
   }
-  var rows: [OutputRow] = [.thisDevice(kind: input.thisDevice, playing: input.playingHere)]
+  // In the player the phone already has its video, and music playing here would be covered by it: there this row
+  // stops the receiver, as before.
+  let continueHere =
+    !input.handOff && input.playingHere == nil && snapshot.phase == .connected && input.receiverPlaying
+    && input.receiverGoesOnHere
+  var rows: [OutputRow] = [.thisDevice(kind: input.thisDevice, playing: input.playingHere, continueHere: continueHere)]
   switch input.playServices {
   case .missing:
     rows.append(.status(.playServicesMissing))
@@ -176,7 +203,7 @@ private func status(of device: TargetDevice, _ input: OutputSheetInput) -> Devic
   if onIt && snapshot.phase == .connecting { return .connecting }
   if device.id == input.requestedId { return .connecting }
   if let error = snapshot.error, snapshot.failedTarget?.id == device.id {
-    return .failed(failureCause(error: error, code: snapshot.errorCode))
+    return .failed(failureCause(error: error, code: snapshot.errorCode, lost: snapshot.lost))
   }
   return .idle
 }

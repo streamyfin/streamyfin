@@ -22,7 +22,9 @@ object RemoteTargets {
         if (installedFor === cast) return
         installedFor = cast
         hub.log = { Log.w(TAG, it) }
-        hub.install(portFor(fakeDevices, { GoogleCastTargetPort.of(context, cast) }, mainLooperSchedule()) { Log.w(TAG, it) })
+        val schedule = mainLooperSchedule()
+        hub.schedule = schedule
+        hub.install(portFor(fakeDevices, { GoogleCastTargetPort.of(context, cast) }, schedule) { Log.w(TAG, it) })
     }
 
     /** The fake receivers in a build that asked for them, said out loud, and the Cast SDK everywhere else. */

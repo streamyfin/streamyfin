@@ -262,8 +262,9 @@ const matches = (rule: string, file: string) => {
 const GLOB_SYNTAX = /[()[\]{}?!+@]/;
 
 // Free disk space, dependencies, prebuild and the APK build: about 28 minutes
-// in the first runs of the workflow.
-const MINUTES_BEFORE_THE_EMULATOR = 30;
+// in the first runs of the workflow, and the throwaway server for the sheet
+// flow, about 3 more.
+const MINUTES_BEFORE_THE_EMULATOR = 33;
 
 describe("e2e-tier1-android.yml", () => {
   const workflow = readWorkflow("e2e-tier1-android.yml");
@@ -309,14 +310,28 @@ describe("e2e-tier1-android.yml", () => {
       ).toEqual([]);
     });
 
-    test("covers the screen the smoke flow drives", () => {
-      // The smoke flow finds the server screen by its test ids: a change to
-      // that screen would otherwise skip the flow that depends on it.
-      const flow = readFileSync(
-        join(root, "e2e/suites/cast/flows/smoke-launch.yml"),
-        "utf8",
-      );
-      const ids = [...flow.matchAll(/id: "([^"]+)"/g)].map((match) => match[1]);
+    test("covers the screens the flows drive", () => {
+      // The flows find their screens by test ids: a change to one of those
+      // screens would otherwise skip the flows that depend on it. The flows
+      // are the ones the emulator steps run, whatever suite they belong to.
+      const flows = [
+        ...new Set(
+          [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
+            (match) => match[1],
+          ),
+        ),
+      ];
+      expect(flows).not.toEqual([]);
+      const ids = flows
+        .flatMap((flow) => [
+          ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
+        ])
+        .map((match) => match[1]);
+      // A non-empty list here names ids no screen has: a typo, or a test id
+      // the flow needs and the screen lost.
+      expect(
+        ids.filter((id) => screensDrivenBy([id], files).length === 0),
+      ).toEqual([]);
       const screens = screensDrivenBy(ids, files);
       expect(screens).not.toEqual([]);
       expect(
@@ -340,7 +355,7 @@ describe("e2e-tier1-android.yml", () => {
     test.each([
       [
         "the library",
-        "components/Chromecast.tsx",
+        "components/cast/OutputButton.tsx",
         'import { CastButton } from "react-native-google-cast";',
       ],
       [
@@ -355,8 +370,8 @@ describe("e2e-tier1-android.yml", () => {
       ],
       [
         "the module's cast API",
-        "components/Chromecast.tsx",
-        'import { CastButton } from "@/modules/mpv-player/src/cast";',
+        "components/cast/OutputButton.tsx",
+        'import { presentOutputPicker } from "@/modules/mpv-player/src/cast";',
       ],
       [
         "the module's cast API from inside the module",
@@ -398,11 +413,12 @@ describe("e2e-tier1-android.yml", () => {
         // it; maestro.py stops it and fails the attempt, and the runner then
         // shuts the emulator down before the retry boots one.
         expect(step).not.toMatch(/\bmaestro\s+test\b/);
-        const flowSeconds = Number(
-          step.match(/e2e\/bench\/maestro\.py .*--timeout[ =](\d+)/)?.[1],
-        );
+        const flowSeconds = [
+          ...step.matchAll(/e2e\/bench\/maestro\.py .*--timeout[ =](\d+)/g),
+        ].reduce((sum, match) => sum + Number(match[1]), 0);
+        expect(flowSeconds).toBeGreaterThan(0);
         // The step's own bound, which covers the boot and the install too,
-        // comes after it.
+        // comes after all of its flows.
         expect(flowSeconds).toBeLessThan(minutes(step) * 60);
       },
     );
@@ -791,5 +807,66 @@ describe("linting.yml", () => {
         (command) => !CI_ONLY.includes(command) && !localGate.includes(command),
       ),
     ).toEqual([]);
+  });
+});
+
+const workflowFiles = readdirSync(join(root, ".github/workflows")).filter(
+  (name) => /\.ya?ml$/.test(name),
+);
+
+describe("every workflow", () => {
+  // GitHub blocks pull_request_target by default on public repositories since
+  // 2026-12-02. A blocked run ends in startup_failure before any job starts,
+  // so the workflow looks wired and does nothing: the merge conflict labeler
+  // lost its pull request trigger that way.
+  test("starts on no event GitHub blocks by default", () => {
+    expect(
+      workflowFiles.filter((name) =>
+        /\bpull_request_target\b/.test(withoutComments(readWorkflow(name))),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("conflict.yml", () => {
+  /**
+   * Whether a push to a pull request into develop starts the workflow. A
+   * filter this cannot read counts as one that stops it.
+   */
+  const runsOnEveryPush = (workflow: string) => {
+    const trigger = workflow.match(
+      /^ {2}pull_request:\s*\n((?: {4}.*\n)*)/m,
+    )?.[1];
+    if (trigger === undefined) return false;
+    // The list under a key, inline or one item a line; undefined without it.
+    const listOf = (key: string) =>
+      trigger.match(new RegExp(`^ {4}${key}:(.*(?:\\n {4,}- .*)*)`, "m"))?.[1];
+    const [types, branches] = [listOf("types"), listOf("branches")];
+    return (
+      !/^ {4}(paths|paths-ignore|branches-ignore):/m.test(trigger) &&
+      // Without a list, the default types include synchronize.
+      (types === undefined || /\bsynchronize\b/.test(types)) &&
+      (branches === undefined || /\bdevelop\b/.test(branches))
+    );
+  };
+
+  // workflow_run names the workflow it follows by its display name, and a name
+  // no workflow answers to never fires: no error, no run. The label is only
+  // refreshed after a push if that workflow runs on every one of them.
+  test("follows a workflow that runs on every push to a pull request", () => {
+    const followed = (
+      withoutComments(readWorkflow("conflict.yml")).match(
+        /^ {2}workflow_run:\s*\n {4}workflows:\s*\[(.+)\]\s*$/m,
+      )?.[1] ?? ""
+    )
+      .split(",")
+      .map((name) => name.trim().replace(/^(["'])(.*)\1$/, "$2"))
+      .filter(Boolean);
+    const onEveryPush = workflowFiles
+      .map((file) => withoutComments(readWorkflow(file)))
+      .filter(runsOnEveryPush)
+      .map((text) => text.match(/^name:\s*(.+?)\s*$/m)?.[1]);
+    expect(followed).not.toEqual([]);
+    expect(followed.filter((name) => !onEveryPush.includes(name))).toEqual([]);
   });
 });

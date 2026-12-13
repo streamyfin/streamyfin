@@ -85,6 +85,16 @@ public class SystemVolumeModule: Module {
 
     OnStopObserving { self.stopObserving() }
 
+    // The system's output route picker, see RoutePickerView.swift.
+    View(RoutePickerView.self) {
+      Prop("tintColor") { (view: RoutePickerView, color: UIColor?) in
+        view.picker.tintColor = color
+      }
+      Prop("activeTintColor") { (view: RoutePickerView, color: UIColor?) in
+        view.picker.activeTintColor = color
+      }
+    }
+
     OnDestroy {
       self.stopObserving()
       #if os(iOS)

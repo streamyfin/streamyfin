@@ -25,6 +25,8 @@ class StreamConfigRecord : Record {
     @Field var videoWidth: Int? = null
     @Field var videoHeight: Int? = null
     @Field var contentFrameRate: Double? = null
+    /** A Live TV channel: no seek is offered and the chrome shows LIVE. */
+    @Field var isLive: Boolean = false
 
     fun toVideoLoadConfig(): VideoLoadConfig? {
         if (url.isBlank()) return null
@@ -40,7 +42,8 @@ class StreamConfigRecord : Record {
             cacheSeconds = cacheConfig?.cacheSeconds,
             demuxerMaxBytes = cacheConfig?.maxBytes,
             demuxerMaxBackBytes = cacheConfig?.maxBackBytes,
-            contentFrameRate = contentFrameRate
+            contentFrameRate = contentFrameRate,
+            isLive = isLive
         )
     }
 }
@@ -171,6 +174,9 @@ class UIOptionsRecord : Record {
     @Field var subtitleSearchLanguages: List<SubtitleSearchLanguageRecord> = emptyList()
     @Field var subtitleSearchDefaultLanguage: String = "eng"
     @Field var strings: Map<String, String> = emptyMap()
+    // The Cast button, and the texts of the output sheet it opens (JS: buildNativePlayerConfig).
+    @Field var allowCast: Boolean = false
+    @Field var outputPickerStrings: Map<String, String> = emptyMap()
 }
 
 class PlayerPresentConfigRecord : Record {
@@ -191,4 +197,47 @@ class PlayerPresentConfigRecord : Record {
     // mpv's video output driver: "gpu-next" (default) or "gpu". Not sent for
     // ExoPlayer or on iOS.
     @Field var voDriver: String? = null
+}
+
+/**
+ * What JS sends to present the remote player: what the TV plays, described for the chrome. No stream and
+ * no engine: the remote engine plays it on the TV (JS: RemotePlayerPresentConfig).
+ */
+/** The remote screen's colors, `#RRGGBB` (JS: RemotePlayerTint); RemoteColors reads them. */
+class RemoteTintRecord : Record {
+    @Field var top: String? = null
+    @Field var bottom: String? = null
+    @Field var accent: String? = null
+}
+
+class RemotePlayerConfigRecord : Record {
+    @Field var metadata: MetadataRecord? = null
+    /** The TV's name, under the transport. */
+    @Field var targetName: String? = null
+    @Field var chapters: List<ChapterRecord> = emptyList()
+    @Field var segments: List<MediaSegmentRecord> = emptyList()
+    @Field var trickplay: TrickplayRecord? = null
+    @Field var nextEpisode: NextEpisodeRecord? = null
+    @Field var episodeList: List<EpisodeListItemRecord> = emptyList()
+    @Field var tracks: TrackMenusRecord? = null
+    @Field var ui: UIOptionsRecord = UIOptionsRecord()
+    /** Null until JS knows the artwork's color: the screen starts on the neutral. */
+    @Field var tint: RemoteTintRecord? = null
+    /** Custom proxy auth headers for the images the screen loads itself, when the artwork has none of its own. */
+    @Field var imageHeaders: Map<String, String>? = null
+
+    /** The config the chrome's view model takes, with an empty stream it never loads. */
+    fun toPresentConfig(): PlayerPresentConfigRecord {
+        val remote = this
+        return PlayerPresentConfigRecord().apply {
+            metadata = remote.metadata
+            chapters = remote.chapters
+            segments = remote.segments
+            trickplay = remote.trickplay
+            nextEpisode = remote.nextEpisode
+            episodeList = remote.episodeList
+            tracks = remote.tracks
+            ui = remote.ui
+        }
+    }
 }

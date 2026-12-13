@@ -7,9 +7,13 @@ import i18next from "i18next";
 import type { NativePlayerStrings } from "@/modules/mpv-player";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
+import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
-import { buildNativePlayerConfig } from "./buildNativePlayerConfig";
+import {
+  buildNativePlayerConfig,
+  buildNativePlayerStrings,
+} from "./buildNativePlayerConfig";
 
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
@@ -38,6 +42,10 @@ jest.mock("@/utils/profiles/native", () => ({
 jest.mock("@/utils/subtitles/subtitleStyle", () => ({
   buildSubtitleStyle: () => ({}),
 }));
+let mockCastAvailable = true;
+jest.mock("@/modules/mpv-player/src/cast", () => ({
+  isCastAvailable: () => mockCastAvailable,
+}));
 
 const mockDetectBitrate = jest.fn(async (..._args: unknown[]) => 12_000_000);
 
@@ -57,6 +65,7 @@ const streamHeaders = async (stream: {
   url: string;
   requiredHttpHeaders?: Record<string, string>;
   remote?: boolean;
+  transcodingUrl?: string;
 }) => {
   jest.mocked(getStreamUrl).mockResolvedValue({
     url: stream.url,
@@ -65,6 +74,7 @@ const streamHeaders = async (stream: {
       Id: "source-1",
       MediaStreams: [],
       ...(stream.remote ? { IsRemote: true, Protocol: "Http" } : {}),
+      TranscodingUrl: stream.transcodingUrl,
     },
     requiredHttpHeaders: stream.requiredHttpHeaders,
   } as Awaited<ReturnType<typeof getStreamUrl>>);
@@ -125,13 +135,36 @@ describe("the native player's stream headers", () => {
     });
   });
 
-  test("keep a header the media source requires instead", async () => {
+  // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
+  // with it; sent to the server, it reads as a browser to a proxy in front.
+  test("leave out what the source requires when the server serves the stream", async () => {
     expect(
       await streamHeaders({
         url: `${SERVER}/Videos/1/stream.mkv`,
-        requiredHttpHeaders: { "Accept-Language": "ja" },
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
       }),
-    ).toMatchObject({ "Accept-Language": "ja" });
+    ).not.toHaveProperty("User-Agent");
+  });
+
+  test("carry what the source requires to a remote stream", async () => {
+    expect(
+      await streamHeaders({
+        url: "https://cdn.example/live.m3u8",
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
+        remote: true,
+      }),
+    ).toEqual({ "User-Agent": "Mozilla/5.0" });
+  });
+
+  test("leave out what a remote source requires when the server transcodes it", async () => {
+    expect(
+      await streamHeaders({
+        url: `${SERVER}/videos/1/master.m3u8`,
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
+        remote: true,
+        transcodingUrl: "/videos/1/master.m3u8",
+      }),
+    ).not.toHaveProperty("User-Agent");
   });
 
   test("say nothing about the language to a remote stream", async () => {
@@ -620,5 +653,93 @@ describe("external sidecar subtitles", () => {
 
     expect(built?.config.stream.externalSubtitles).toEqual([ABSOLUTE_URL]);
     expect(built?.seed.subtitleDelivery.remoteUrls).toEqual({});
+  });
+});
+
+// The player's Cast button hands the video off to a receiver: only online and with Cast; the player hides it in a
+// SyncPlay group.
+describe("the native player's Cast button", () => {
+  const castButton = async (options: { offline?: boolean } = {}) => {
+    jest.mocked(getStreamUrl).mockResolvedValue({
+      url: `${SERVER}/Videos/1/stream.mkv`,
+      sessionId: "session-1",
+      mediaSource: { Id: "source-1", MediaStreams: [] },
+    } as Awaited<ReturnType<typeof getStreamUrl>>);
+    const downloaded = {
+      item,
+      videoFilePath: "file:///downloads/movie.mkv",
+      mediaSource: { Id: "source-1", MediaStreams: [] },
+      userData: {},
+    };
+
+    const built = await buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: options.offline ?? false },
+      getDownloadedItemById: () => downloaded as never,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      qualityLabel: (bitrate: { key: string }) =>
+        bitrate.key === "Auto" ? "Auto" : bitrate.key,
+      item,
+      outputPickerStrings: { title: "Play on" } as never,
+    });
+    return built?.config.ui;
+  };
+
+  afterEach(() => {
+    mockCastAvailable = true;
+  });
+
+  test("is offered online, with the sheet's texts", async () => {
+    const ui = await castButton();
+
+    expect(ui?.allowCast).toBe(true);
+    expect(ui?.outputPickerStrings?.title).toBe("Play on");
+  });
+
+  test("is not offered offline", async () => {
+    expect((await castButton({ offline: true }))?.allowCast).toBe(false);
+  });
+
+  test("is not offered without the Cast module", async () => {
+    mockCastAvailable = false;
+
+    expect((await castButton())?.allowCast).toBe(false);
+  });
+});
+
+describe("the native player's playback position bar", () => {
+  test("has a name for TalkBack and VoiceOver", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    expect(buildNativePlayerStrings(english.t).playbackPosition).toBe(
+      "Playback position",
+    );
+  });
+});
+
+// The remote screen's play button shows a loading ring while the TV buffers, with no image to take a name
+// from: VoiceOver reads these instead.
+describe("the native player's play button", () => {
+  test("has a name for each action, whatever it shows", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    const strings = buildNativePlayerStrings(english.t);
+    expect([strings.play, strings.pause]).toEqual(["Play", "Pause"]);
   });
 });

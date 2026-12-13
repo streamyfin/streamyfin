@@ -173,6 +173,35 @@ class ReceiverChannelHubTest {
         assertEquals(listOf(ns to "x"), observed)
     }
 
+    // A load started on one session, sent once another is current, would play on a TV nobody picked
+    // for it: a send names the session it was meant for, and only that session takes it.
+    @Test
+    fun aSendNamedForAnotherSessionIsRefusedAndNothingGoesOut() {
+        val hub = ReceiverChannelHub()
+        val port = FakeChannelPort("session-2")
+        val observed = mutableListOf<Pair<String, String>>()
+        hub.sendObserver = { namespace, text -> observed += namespace to text }
+        hub.subscribe(ns, Recording())
+        hub.attach(port)
+        var error: String? = "not called"
+        hub.send(ns, "x", sessionId = "session-1") { error = it }
+        assertEquals(ReceiverChannelHub.OTHER_SESSION_ERROR, error)
+        assertEquals(emptyList<Pair<String, String>>(), port.sent)
+        assertEquals(emptyList<Pair<String, String>>(), observed)
+    }
+
+    @Test
+    fun aSendNamedForTheCurrentSessionGoesOut() {
+        val hub = ReceiverChannelHub()
+        val port = FakeChannelPort("session-2")
+        hub.subscribe(ns, Recording())
+        hub.attach(port)
+        var error: String? = "not called"
+        hub.send(ns, "x", sessionId = "session-2") { error = it }
+        assertNull(error)
+        assertEquals(listOf(ns to "x"), port.sent)
+    }
+
     // What the hub does with the session reaches its log, and never a message: the debug probe reads it.
     @Test
     fun logsWhatItDoesWithTheSessionButNeverAMessage() {

@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.cast
 
 import com.google.android.gms.cast.CastStatusCodes
+import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastReasonCodes
@@ -64,10 +65,31 @@ object CastMapping {
     fun playingTitle(playerState: Int, title: String?): String? = if (isPlaying(playerState)) title else null
 
     /**
+     * Whether this phone can go on with the receiver's media: a Jellyfin item (media another sender loaded has none),
+     * neither live TV, whose position means nothing here, nor audio, whose queue goes back with B4. The Jellyfin
+     * receiver gives its Audio items the music track metadata type, and every audio item, an audiobook among them
+     * (generic metadata), an audio/ content type.
+     */
+    fun goesOnHere(metadataType: Int?, contentType: String?, itemId: String?, liveStreamId: String?): Boolean =
+        itemId != null && liveStreamId == null && metadataType != MediaMetadata.MEDIA_TYPE_MUSIC_TRACK &&
+            contentType?.startsWith("audio/", ignoreCase = true) != true
+
+    /**
      * A subtitle change goes over the bus only when the media carries text tracks; without any, the
      * receiver has to reload the stream to burn the subtitles in.
      */
     fun hasTextTracks(trackTypes: List<Int>): Boolean = trackTypes.any { it == MediaTrack.TYPE_TEXT }
+
+    /**
+     * What a status request answers JS. Null says the receiver has no media, which only an answer on the client the
+     * session holds now can say. Unanswered (a timeout, a failure, a resume that handed the session a new client), the
+     * record held goes as not fresh, and with none held, only that.
+     */
+    fun requestedStatus(record: Map<String, Any?>?, answered: Boolean): Map<String, Any?>? = when {
+        record != null -> record + ("fresh" to answered)
+        answered -> null
+        else -> mapOf("fresh" to false)
+    }
 
     /**
      * Null only when casting was stopped from this phone, which also closes the receiver app;

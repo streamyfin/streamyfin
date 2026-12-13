@@ -1,5 +1,8 @@
 import ExpoModulesCore
 import UIKit
+#if os(iOS) && !targetEnvironment(macCatalyst)
+import GoogleCast
+#endif
 
 enum PlayerDismissReason: String {
 	case closeButton
@@ -17,8 +20,9 @@ internal final class NoPresenterException: Exception, @unchecked Sendable {
 /// One presentation lifecycle of the native player: owns the engine, the view
 /// controller and the view model, and funnels every dismissal path through a
 /// single teardown ordering (see dismiss(reason:completion:)).
-final class NativePlayerSession {
+final class NativePlayerSession: PresentedPlayer {
 	let engine: ChromeEngine
+	let acceptsJsTransport = true
 	/// The screen of a local engine; nil for one without, whose surface paths do not run.
 	private var rendering: RenderingEngine? { engine as? RenderingEngine }
 	let viewModel = PlayerViewModel()
@@ -42,6 +46,9 @@ final class NativePlayerSession {
 		self.presenterProvider = presenterProvider
 
 		viewModel.engine = engine
+		#if os(iOS)
+		viewModel.followSystemControls()
+		#endif
 		viewModel.emit = emit
 		viewModel.onDismissRequested = { [weak self] reason in
 			self?.dismiss(reason: reason)
@@ -59,6 +66,9 @@ final class NativePlayerSession {
 	// MARK: - Presentation
 
 	func present(config: PlayerPresentConfigRecord, promise: Promise) throws {
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		OutputPickerPresenter.shared.dismissForPlayer()
+		#endif
 		guard let presenter = resolvePresenter() else {
 			throw NoPresenterException()
 		}
@@ -66,6 +76,9 @@ final class NativePlayerSession {
 		try engine.start()
 
 		viewModel.apply(config: config)
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		if viewModel.capabilities.cast { followCast() }
+		#endif
 
 		let vc = NativePlayerViewController(
 			engine: engine,
@@ -90,6 +103,26 @@ final class NativePlayerSession {
 			promise: promise
 		)
 	}
+
+	#if os(iOS) && !targetEnvironment(macCatalyst)
+	// The Cast button's glyph follows the receiver, and its sheet hands the video off: the sheet closes, then the view
+	// model pauses here and asks JS to send the item. Remote opens the receiver's controls over the player, as the
+	// app's sheet does.
+	private func followCast() {
+		viewModel.followCast()
+		viewModel.onOutputSheetRequested = { [weak viewModel] anchor in
+			guard let viewModel else { return }
+			let presenter = OutputPickerPresenter.shared
+			presenter.strings = OutputPickerStrings(viewModel.outputPickerStrings)
+			presenter.present(
+				anchor: anchor, playingHere: viewModel.metadata?.title,
+				onHandOff: { [weak viewModel] in viewModel?.requestCastHandOff() }
+			) {
+				GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls()
+			}
+		}
+	}
+	#endif
 
 	/// The JS coordinator locks the window to landscape (expo-screen-orientation)
 	/// right before calling present, which starts rotating the whole app.
@@ -156,6 +189,10 @@ final class NativePlayerSession {
 	func load(config: PlayerPresentConfigRecord) {
 		viewModel.prepareForReload()
 		viewModel.apply(config: config)
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// A stream that brings the Cast button needs its sheet: a player presented with a downloaded file had none.
+		if viewModel.capabilities.cast && viewModel.onOutputSheetRequested == nil { followCast() }
+		#endif
 		startStream(config: config, force: true)
 	}
 
@@ -167,9 +204,11 @@ final class NativePlayerSession {
 		// Written on every swap, not only on a change: mpv's speed property
 		// persists on the handle across loadfile, so an in-place swap from a 2×
 		// stream to a 1× config must write 1.0 or the old speed carries over.
-		// An engine that cannot change speed is left alone; mpv always can.
+		// An engine that cannot change speed is left alone; mpv always can. A
+		// group and a channel play at 1× (apply() above set both flags); the
+		// saved speed stays the viewer's for everything else.
 		if viewModel.capabilities.speed {
-			let speed = config.syncPlay == nil ? config.ui.initialPlaybackSpeed : 1.0
+			let speed = viewModel.canChangeSpeed ? config.ui.initialPlaybackSpeed : 1.0
 			engine.setSpeed(speed: speed)
 			viewModel.speed = speed
 		}
@@ -219,15 +258,7 @@ final class NativePlayerSession {
 	}
 
 	private func resolvePresenter() -> UIViewController? {
-		if let fromContext = presenterProvider(), fromContext.presentedViewController == nil {
-			return fromContext
-		}
-		// Fallback: walk the key window's presented chain.
-		var top = SceneGeometry.keyWindow()?.rootViewController
-		while let presented = top?.presentedViewController, !presented.isBeingDismissed {
-			top = presented
-		}
-		return top
+		resolvePlayerPresenter(from: presenterProvider())
 	}
 
 	// MARK: - Teardown
@@ -246,6 +277,10 @@ final class NativePlayerSession {
 		isDismissing = true
 
 		viewModel.willTeardown()
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// The player's dismissal takes the sheet it opened down too, without telling the sheet.
+		OutputPickerPresenter.shared.releasePlayerSheet()
+		#endif
 		rendering?.setPictureInPictureAutoStartEnabled(false)
 		if rendering?.isPictureInPictureActive() == true {
 			rendering?.stopPictureInPicture()
@@ -302,6 +337,9 @@ final class NativePlayerSession {
 		guard !isDismissing else { return }
 		isDismissing = true
 		viewModel.willTeardown()
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		OutputPickerPresenter.shared.releasePlayerSheet()
+		#endif
 		let presenter = viewController?.presentingViewController
 		presenter?.dismiss(animated: false)
 		#if os(iOS)

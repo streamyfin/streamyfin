@@ -34,12 +34,16 @@ data class OutputSheetInput(
     val receiverTitle: String?,
     /** Something plays on the receiver, with a title or without. */
     val receiverPlaying: Boolean = false,
+    /** What the receiver plays can go on on this device: a Jellyfin item, neither live TV nor audio. */
+    val receiverGoesOnHere: Boolean = false,
     /** "Change" asked for the list over a connected target. */
     val showingList: Boolean,
     /** The level under the finger, or the one sent until the receiver echoes it. */
     val draggedVolume: Double?,
     /** The receiver tapped while another holds the session: the hub starts it once that session ends. */
     val requestedId: String? = null,
+    /** Opened from the player, whose video the receiver can take. */
+    val handOff: Boolean = false,
 )
 
 sealed interface FailureCause {
@@ -65,13 +69,25 @@ sealed interface DeviceStatus {
 enum class SheetStatus { SEARCHING, NO_DEVICES, PLAY_SERVICES_MISSING, PLAY_SERVICES_UPDATE }
 
 sealed interface OutputRow {
-    data class ThisDevice(val kind: ThisDeviceKind, val playing: String?) : OutputRow
+    /** What the row is, whatever its place: discovery reorders the list while a finger is on it. */
+    val key: String
 
-    data class Device(val id: String, val name: String, val videoOut: Boolean, val status: DeviceStatus) : OutputRow
+    /** [continueHere]: the receiver plays, outside the player, and a tap takes its video over on this device. */
+    data class ThisDevice(val kind: ThisDeviceKind, val playing: String?, val continueHere: Boolean = false) : OutputRow {
+        override val key get() = "this-device"
+    }
 
-    data class AirPlay(val activeRoute: String?) : OutputRow
+    data class Device(val id: String, val name: String, val videoOut: Boolean, val status: DeviceStatus) : OutputRow {
+        override val key get() = "device:$id"
+    }
 
-    data class Status(val status: SheetStatus) : OutputRow
+    data class AirPlay(val activeRoute: String?) : OutputRow {
+        override val key get() = "airplay"
+    }
+
+    data class Status(val status: SheetStatus) : OutputRow {
+        override val key get() = "status:${status.name}"
+    }
 }
 
 sealed interface OutputSheetState {
@@ -101,6 +117,13 @@ sealed interface OutputSheetState {
          * it does at its end whatever it asks.
          */
         val canStop: Boolean,
+        /** Opened from the player, over a connected receiver: "Play on" hands the video off. Not while reconnecting. */
+        val canHandOff: Boolean,
+        /**
+         * "Change" opens the list. Not while reconnecting: another receiver would end a session no receiver hears,
+         * and its stop would be lost (iPhone, Wi-Fi cut, 14/11).
+         */
+        val canChange: Boolean,
     ) : OutputSheetState
 }
 
@@ -137,12 +160,16 @@ class LastHeardStatus<T : Any> {
 private val NETWORK_CODES = setOf(7, 15, 2016, 2155)
 private val RECEIVER_CODES = setOf(2004, 2005)
 
-/** The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code. */
-fun failureCause(error: String?, code: Int?): FailureCause =
+/**
+ * The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code. A session
+ * [lost] once up reads as a lost connection whatever its code: 2055, which ends it when the receiver app quits, is
+ * not documented.
+ */
+fun failureCause(error: String?, code: Int?, lost: Boolean = false): FailureCause =
     when {
         error == GoogleCastTargetPort.RECEIVER_GONE || error == FakeCastDevices.NOT_ON_THE_BENCH -> FailureCause.DeviceGone
         error == GoogleCastTargetPort.RECEIVER_BUSY -> FailureCause.ReceiverUnavailable
-        code in NETWORK_CODES -> FailureCause.Network
+        lost || code in NETWORK_CODES -> FailureCause.Network
         code in RECEIVER_CODES -> FailureCause.ReceiverUnavailable
         else -> FailureCause.Other(error.orEmpty())
     }
@@ -166,9 +193,16 @@ fun outputSheetState(input: OutputSheetInput): OutputSheetState {
             reconnecting = snapshot.reconnecting,
             receiverTitle = input.receiverTitle,
             canStop = input.receiverPlaying,
+            canHandOff = input.handOff && snapshot.phase == TargetPhase.CONNECTED,
+            canChange = !snapshot.reconnecting,
         )
     }
-    val rows = mutableListOf<OutputRow>(OutputRow.ThisDevice(input.thisDevice, input.playingHere))
+    // In the player the phone already has its video, and music playing here would be covered by it: there this row
+    // stops the receiver, as before.
+    val continueHere =
+        !input.handOff && input.playingHere == null && snapshot.phase == TargetPhase.CONNECTED &&
+            input.receiverPlaying && input.receiverGoesOnHere
+    val rows = mutableListOf<OutputRow>(OutputRow.ThisDevice(input.thisDevice, input.playingHere, continueHere))
     when (input.playServices) {
         PlayServicesStatus.MISSING -> rows += OutputRow.Status(SheetStatus.PLAY_SERVICES_MISSING)
         PlayServicesStatus.UPDATE_REQUIRED -> rows += OutputRow.Status(SheetStatus.PLAY_SERVICES_UPDATE)
@@ -203,7 +237,7 @@ private fun statusOf(device: TargetDevice, input: OutputSheetInput): DeviceStatu
         onIt && snapshot.phase == TargetPhase.CONNECTING -> DeviceStatus.Connecting
         device.id == input.requestedId -> DeviceStatus.Connecting
         snapshot.error != null && snapshot.failedTarget?.id == device.id ->
-            DeviceStatus.Failed(failureCause(snapshot.error, snapshot.errorCode))
+            DeviceStatus.Failed(failureCause(snapshot.error, snapshot.errorCode, snapshot.lost))
         else -> DeviceStatus.Idle
     }
 }

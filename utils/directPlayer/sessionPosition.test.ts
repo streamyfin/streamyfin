@@ -80,13 +80,28 @@ describe("resolveStartTicks", () => {
     // An alternate cut starts at its own position (or 0), while the item's
     // resume point is the primary version's and can lie past a shorter cut.
     expect(resolveStartTicks("0", 900)).toBe(0);
-    expect(resolveStartTicks("1200", 900)).toBe(1200);
+    expect(resolveStartTicks(" 1200 ", 900)).toBe(1200);
   });
 
   test("falls back to the resume point when the param is missing or invalid", () => {
     expect(resolveStartTicks(undefined, 900)).toBe(900);
     expect(resolveStartTicks("", 900)).toBe(900);
+    expect(resolveStartTicks("  ", 900)).toBe(900);
     expect(resolveStartTicks("1200invalid", 900)).toBe(900);
     expect(resolveStartTicks("-5", null)).toBe(0);
   });
+
+  test("preserves valid numeric positions, including an explicit start at zero", () => {
+    expect(resolveStartTicks(0, 900, { Type: "Movie" })).toBe(0);
+    expect(resolveStartTicks(1200, 900, { Type: "Movie" })).toBe(1200);
+  });
+
+  test.each([undefined, -1, 1.5, Number.NaN])(
+    "uses the stored position when the native request carries %s",
+    (positionTicks) => {
+      expect(resolveStartTicks(positionTicks, 900, { Type: "Movie" })).toBe(
+        900,
+      );
+    },
+  );
 });

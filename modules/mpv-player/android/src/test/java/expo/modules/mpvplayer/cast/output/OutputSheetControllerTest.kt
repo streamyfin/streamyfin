@@ -22,7 +22,12 @@ class OutputSheetControllerTest {
 
     private fun sheet(hub: RemoteTargetHub, receiverTitle: String? = "Big Buck Bunny") =
         OutputSheetController(hub, scheduler.schedule).also {
-            it.environment = OutputSheetEnvironment(receiverTitle = receiverTitle, receiverPlaying = receiverTitle != null)
+            it.environment =
+                OutputSheetEnvironment(
+                    receiverTitle = receiverTitle,
+                    receiverPlaying = receiverTitle != null,
+                    receiverGoesOnHere = receiverTitle != null,
+                )
             it.onOutput = { output -> outputs += output }
             it.open()
         }
@@ -50,6 +55,50 @@ class OutputSheetControllerTest {
         assertTrue(shown is DeviceStatus.Failed)
         assertEquals(null, hub.snapshot.error)
         assertEquals(DeviceStatus.Idle, row(sheet(hub), bedroom).status)
+    }
+
+    // Opened from the player, the connection the sheet asks for hands the video off, once, instead of drawing the panel.
+    @Test
+    fun aConnectionMadeFromThePlayerHandsOff() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        sheet.environment = sheet.environment.copy(handOff = true)
+
+        sheet.tap(row(sheet, livingRoom))
+        port.emit("started", livingRoom)
+        port.events?.volumeChanged(0.5, false)
+
+        assertEquals(listOf(OutputSheetOutput.HAND_OFF), outputs)
+    }
+
+    // Opened from the player over a receiver already connected, the panel offers to play there.
+    @Test
+    fun aConnectedTargetOffersTheHandOffInThePanel() {
+        val port = port()
+        val hub = hubWith(port)
+        port.emit("started", livingRoom)
+        val sheet = sheet(hub)
+        sheet.environment = sheet.environment.copy(handOff = true)
+
+        val offered = panel(sheet).canHandOff
+        sheet.handOff()
+
+        assertTrue(offered)
+        assertEquals(listOf(OutputSheetOutput.HAND_OFF), outputs)
+    }
+
+    // Opened anywhere else, the same connection draws the panel and hands nothing off.
+    @Test
+    fun outsideThePlayerNothingHandsOff() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+
+        sheet.tap(row(sheet, livingRoom))
+        port.emit("started", livingRoom)
+
+        assertEquals("device-a", panel(sheet).target.id)
+        assertFalse(panel(sheet).canHandOff)
+        assertTrue(outputs.isEmpty())
     }
 
     @Test
@@ -106,6 +155,83 @@ class OutputSheetControllerTest {
 
         assertEquals(DeviceStatus.Connecting, row(sheet, livingRoom).status)
         assertEquals(listOf(livingRoom), port.connects)
+    }
+
+    // The receiver's row once its session ends on [code], after [before] (each an event of that receiver).
+    private fun statusAfter(vararg before: String, end: String = "ended", code: Int = 2055): DeviceStatus {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        before.forEach { port.emit(it, livingRoom) }
+        port.events?.sessionEvent(end, livingRoom, "Cast controller status code $code ($code)", code)
+        return row(sheet, livingRoom).status
+    }
+
+    // A receiver lost once its session was up reads as lost whatever the code: the receiver app quit on a Google TV
+    // Streamer ends it with 2055, which CastStatusCodes does not list, and the row read "The connection failed"
+    // (bench, 03/12). 2005 says the app did not start, which a session already up never is.
+    @Test
+    fun aReceiverLostOnceConnectedReadsAsLost() {
+        val lost = DeviceStatus.Failed(FailureCause.Network)
+
+        assertEquals("playing", lost, statusAfter("started"))
+        assertEquals("reconnecting", lost, statusAfter("started", "suspended"))
+        // The SDK can announce an end it takes on an error (the iOS one says so).
+        assertEquals("announced", lost, statusAfter("started", "ending"))
+        assertEquals("a receiver code", lost, statusAfter("started", code = 2005))
+    }
+
+    // Its queue over, a receiver closes its app on its own after a while: its row goes back to idle, with no line.
+    @Test
+    fun aReceiverThatPlayedNothingClosesWithoutALine() {
+        val port = port()
+        val hub = hubWith(port)
+        val sheet = sheet(hub)
+        port.emit("started", livingRoom)
+        hub.mediaChanged(playing = true)
+        hub.mediaChanged(playing = false)
+
+        port.events?.sessionEvent("ended", livingRoom, "Cast controller status code 2055 (2055)", 2055)
+
+        assertEquals(DeviceStatus.Idle, row(sheet, livingRoom).status)
+    }
+
+    @Test
+    fun aReceiverLostWhilePlayingStillReadsAsLost() {
+        val port = port()
+        val hub = hubWith(port)
+        val sheet = sheet(hub)
+        port.emit("started", livingRoom)
+        hub.mediaChanged(playing = true)
+
+        port.events?.sessionEvent("ended", livingRoom, "Cast controller status code 2055 (2055)", 2055)
+
+        assertEquals(DeviceStatus.Failed(FailureCause.Network), row(sheet, livingRoom).status)
+    }
+
+    @Test
+    fun aConnectionThatNeverTookStillReadsAsFailed() {
+        val failed = DeviceStatus.Failed(FailureCause.Other("Cast controller status code 2252 (2252)"))
+        assertEquals("start failed", failed, statusAfter("starting", end = "startFailed", code = 2252))
+        assertEquals("ended before it was up", failed, statusAfter("starting", code = 2252))
+        assertEquals("announced before it was up", failed, statusAfter("starting", "ending", code = 2252))
+
+        // Tried again after a loss.
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        port.emit("started", livingRoom)
+        port.events?.sessionEvent("ended", livingRoom, "Cast controller status code 2055 (2055)", 2055)
+        sheet.tap(row(sheet, livingRoom))
+        port.events?.sessionEvent("startFailed", livingRoom, "Cast controller status code 2252 (2252)", 2252)
+        assertEquals("tried again", failed, row(sheet, livingRoom).status)
+
+        // A Change whose receiver never answers, while the one it leaves was up.
+        val switching = port()
+        val list = sheet(hubWith(switching))
+        switching.emit("started", livingRoom)
+        list.change()
+        list.tap(row(list, bedroom))
+        switching.events?.sessionEvent("startFailed", bedroom, "Cast controller status code 2252 (2252)", 2252)
+        assertEquals("a Change", failed, row(list, bedroom).status)
     }
 
     @Test
@@ -370,8 +496,10 @@ class OutputSheetControllerTest {
         assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
     }
 
+    // While the receiver plays, outside the player, this phone takes its video over where it is: JS reads the
+    // receiver before it stops it, so the sheet stops nothing itself.
     @Test
-    fun thisDeviceChosenWhileCastingStopsTheTarget() {
+    fun thisDeviceWhileTheReceiverPlaysContinuesHere() {
         val port = port()
         val sheet = sheet(hubWith(port))
         port.emit("started", livingRoom)
@@ -379,6 +507,83 @@ class OutputSheetControllerTest {
 
         sheet.tap(rows(sheet).first())
 
+        assertEquals(emptyList<Boolean>(), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.PLAY_HERE), outputs)
+    }
+
+    @Test
+    fun thisDeviceWithNothingOnTheReceiverStopsIt() {
+        val port = port()
+        val sheet = sheet(hubWith(port), receiverTitle = null)
+        port.emit("started", livingRoom)
+        sheet.change()
+
+        sheet.tap(rows(sheet).first())
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
+    }
+
+    // Music, live TV and media another sender loaded stay on the receiver: this phone stops it, as before.
+    @Test
+    fun thisDeviceWithMusicOnTheReceiverStopsIt() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        sheet.environment = sheet.environment.copy(receiverGoesOnHere = false)
+        port.emit("started", livingRoom)
+        sheet.change()
+
+        sheet.tap(rows(sheet).first())
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
+    }
+
+    // In the player, the phone already has its video: this phone stops the receiver, as before.
+    @Test
+    fun inThePlayerThisDeviceStillStopsTheReceiver() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        sheet.environment = sheet.environment.copy(handOff = true)
+        port.emit("started", livingRoom)
+        sheet.change()
+
+        sheet.tap(rows(sheet).first())
+
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
+    }
+
+    // Tapping this device while connecting drops the awaited receiver so a closing hand-off does not follow it.
+    @Test
+    fun thisDeviceWhileConnectingClearsAwaitedReceiver() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        sheet.environment = sheet.environment.copy(handOff = true)
+        sheet.tap(row(sheet, bedroom))
+        val awaited = sheet.awaitedReceiver
+
+        sheet.tap(rows(sheet).first())
+
+        assertEquals(bedroom.id, awaited)
+        assertEquals(null, sheet.awaitedReceiver)
+        assertEquals(listOf(true), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
+    }
+
+    @Test
+    fun stopClearsAwaitedReceiver() {
+        val port = port()
+        val sheet = sheet(hubWith(port))
+        port.emit("started", livingRoom)
+        sheet.change()
+        sheet.tap(row(sheet, bedroom))
+        val awaited = sheet.awaitedReceiver
+
+        sheet.stop()
+
+        assertEquals(bedroom.id, awaited)
+        assertEquals(null, sheet.awaitedReceiver)
         assertEquals(listOf(true), port.disconnects)
         assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
     }

@@ -16,6 +16,10 @@ import type {
   NativePlayerTrackMenus,
   NativePlayerTrickplay,
 } from "@/modules/mpv-player";
+import {
+  isCastAvailable,
+  type OutputPickerStrings,
+} from "@/modules/mpv-player/src/cast";
 // The TV-safe wrapper, NOT expo-screen-orientation directly: the native
 // module is absent from TV binaries and a top-level value import crashes on
 // launch (the type-only import above is erased at build time).
@@ -36,11 +40,13 @@ import {
   getJellyfinHeadersForUrl,
   hasHeaders,
 } from "@/utils/customHeaders";
+import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -146,6 +152,7 @@ export const buildNativePlayerStrings = (
   quality: t("player.menu.quality"),
   subtitleSize: t("player.menu.subtitle_scale"),
   zoomToFill: t("player.zoom_to_fill"),
+  pictureInPicture: t("player.picture_in_picture"),
   subtitleSync: t("player.subtitle_sync"),
   audioSync: t("player.audio_sync"),
   volumeBoost: t("player.volume_boost"),
@@ -159,6 +166,16 @@ export const buildNativePlayerStrings = (
   searchFailed: t("player.search_failed"),
   noSubtitlesFound: t("player.no_subtitles_found"),
   nowPlaying: t("player.now_playing"),
+  // The Cast button reads as the header's: its name, then whether a receiver is connected.
+  castButton: t("accessibility.cast_button"),
+  castConnected: t("accessibility.cast_connected"),
+  castNotConnected: t("accessibility.cast_not_connected"),
+  castConnecting: t("cast.output.connecting"),
+  // The position bar's name for a screen reader; its value is the elapsed time.
+  playbackPosition: t("accessibility.playback_position"),
+  // The play button's name for a screen reader, read even while it shows a loading ring.
+  play: t("syncplay.play"),
+  pause: t("syncplay.pause"),
   unlock: t("player.unlock"),
   stillWatching: t("player.still_watching"),
   continueWatching: t("player.continue_watching"),
@@ -166,6 +183,7 @@ export const buildNativePlayerStrings = (
   // Native substitutes %TIME% (appends the time when a translation lacks
   // the placeholder, e.g. sv "slutar").
   endsAt: t("player.ends_at", { time: "%TIME%" }),
+  live: t("player.live"),
   // Exit confirmation (TV Menu press — mirror of useRemoteControl's alert).
   // Native substitutes %TITLE% with the current item's title.
   stop: t("common.stop"),
@@ -173,19 +191,6 @@ export const buildNativePlayerStrings = (
   stopPlayingTitle: t("player.stopPlayingTitle", { title: "%TITLE%" }),
   stopPlayingConfirm: t("player.stopPlayingConfirm"),
 });
-
-/**
- * The route/player validates the resume position as a whole non-negative
- * integer (deep-linkable params), falling back to the item's stored resume
- * position — mirror of direct-player.tsx startTicks.
- */
-const resolveStartTicks = (
-  raw: number | undefined,
-  item: BaseItemDto,
-): number => {
-  if (raw !== undefined && Number.isInteger(raw) && raw >= 0) return raw;
-  return item.UserData?.PlaybackPositionTicks ?? 0;
-};
 
 const mapOrientationLock = (
   lock: OrientationLockType | undefined,
@@ -442,6 +447,8 @@ export async function buildNativePlayerConfig(params: {
   qualityLabel: (bitrate: Bitrate) => string;
   /** Skip the item refetch when the caller already has it (episode switch). */
   item?: BaseItemDto;
+  /** The output sheet's texts, for the player's Cast button. */
+  outputPickerStrings?: Partial<OutputPickerStrings>;
   /**
    * The cap of a re-negotiation of the same item at the same quality (a
    * track change): the stream it replaces was asked at it, and measuring Auto
@@ -477,7 +484,11 @@ export async function buildNativePlayerConfig(params: {
   }
   if (!item?.Id) return null;
 
-  const startTicks = resolveStartTicks(req.playbackPositionTicks, item);
+  const startTicks = resolveStartTicks(
+    req.playbackPositionTicks,
+    item.UserData?.PlaybackPositionTicks,
+    item,
+  );
   // Callers that already resolved tracks (the item pages) pass them in; the
   // ones that can't — top shelf, WebSocket Play commands, any bare
   // playMedia({ itemId }) — would otherwise fall through to the server's
@@ -613,7 +624,13 @@ export async function buildNativePlayerConfig(params: {
       built,
       getJellyfinHeadersForUrl(stream.url, api?.basePath) ?? {},
     );
-    if (stream.requiredHttpHeaders) {
+    // What the source requires is for whoever fetches it: the server, unless
+    // the player streams the source's own Path (remote and not transcoded).
+    if (
+      isRemoteStream &&
+      !mediaSource.TranscodingUrl &&
+      stream.requiredHttpHeaders
+    ) {
       Object.assign(built, stream.requiredHttpHeaders);
     }
     // Last, so a custom or required header of the same name is kept as is.
@@ -624,6 +641,11 @@ export async function buildNativePlayerConfig(params: {
     );
     if (Object.keys(withLanguage).length > 0) headers = withLanguage;
   }
+
+  // The Cast button hands the video off to a receiver: online, where Cast and the output sheet exist (the module
+  // answers unavailable on a TV and a Mac). Not tied to SyncPlay: the player hides it while it plays for a group, and
+  // shows it once the group is left, which this config, built once, could not follow.
+  const castAllowed = !offline && isCastAvailable();
 
   const config: NativePlayerConfig = {
     stream: {
@@ -657,6 +679,9 @@ export async function buildNativePlayerConfig(params: {
         settings.matchRefreshRate === true
           ? (videoStream?.RealFrameRate ?? undefined)
           : undefined,
+      // The native chrome never sees the item: this is all it knows of a
+      // channel, which it would otherwise open as a film.
+      isLive: isLiveTvItem(item),
     },
     // Same source of truth as the device profile above: the engine the
     // chrome must decode with. Ignored by iOS's mpv-only chrome.
@@ -755,6 +780,8 @@ export async function buildNativePlayerConfig(params: {
         return ISO_639_2_T_TO_B[raw] ?? raw;
       })(),
       strings,
+      allowCast: castAllowed,
+      outputPickerStrings: castAllowed ? params.outputPickerStrings : undefined,
     },
   };
 

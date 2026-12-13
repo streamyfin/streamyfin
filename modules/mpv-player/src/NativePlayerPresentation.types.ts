@@ -6,6 +6,8 @@
  * anything down; native never sees ticks.
  */
 
+import type { OutputPickerStrings } from "./cast/Cast.types";
+
 export type NativePlayerPlayMethod =
   | "DirectPlay"
   | "DirectStream"
@@ -39,6 +41,13 @@ export type NativePlayerStreamConfig = {
    * 60Hz panel and judders. Ignored by iOS.
    */
   contentFrameRate?: number;
+  /**
+   * A Live TV channel: the stream has no start, no end and no resume point.
+   * The player offers no seek for it, from the screen, the remote, a headset,
+   * the lock screen or the picture in picture window, plays it at 1x, and
+   * shows LIVE where a film shows its bar and times.
+   */
+  isLive?: boolean;
 };
 
 export type NativePlayerMetadata = {
@@ -233,7 +242,9 @@ export type NativePlayerStrings = Partial<
     | "continueWatching"
     | "goBack"
     | "endsAt"
+    | "live"
     | "zoomToFill"
+    | "pictureInPicture"
     | "stop"
     | "stopPlayback"
     | "stopPlayingTitle"
@@ -243,7 +254,14 @@ export type NativePlayerStrings = Partial<
     | "searchSubtitles"
     | "searchFailed"
     | "noSubtitlesFound"
-    | "nowPlaying",
+    | "nowPlaying"
+    | "castButton"
+    | "castConnected"
+    | "castNotConnected"
+    | "play"
+    | "pause"
+    | "castConnecting"
+    | "playbackPosition",
     string
   >
 >;
@@ -282,6 +300,10 @@ export type NativePlayerUIOptions = {
   subtitleSearchLanguages?: { code: string; name: string }[];
   subtitleSearchDefaultLanguage?: string;
   strings?: NativePlayerStrings;
+  /** The Cast button, which hands the video off to a receiver from the output sheet. */
+  allowCast?: boolean;
+  /** The output sheet's texts, for the sheet the Cast button opens. */
+  outputPickerStrings?: Partial<OutputPickerStrings>;
 };
 
 /**
@@ -490,5 +512,16 @@ export type NativePlayerEvents = {
   onMuteStateChanged: (payload: {
     muted: boolean;
     positionSec: number;
+  }) => void;
+  /**
+   * The output sheet handed the video off to the connected receiver: the player paused at `positionSec`, and JS
+   * sends the item there, then closes the player, or says why and plays on if it was playing. `itemId`: the item
+   * the player played when its sheet handed it off. `wasPlaying`: whether it played before this pause.
+   */
+  onCastHandOffRequested: (payload: {
+    positionSec: number;
+    /** Left out when the player knows none, which Android sent as null before. */
+    itemId?: string | null;
+    wasPlaying?: boolean;
   }) => void;
 };

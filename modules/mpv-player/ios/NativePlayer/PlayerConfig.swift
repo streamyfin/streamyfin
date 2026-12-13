@@ -27,6 +27,8 @@ struct StreamConfigRecord: Record {
 	/// Source video dimensions (for zoom-to-fill subtitle compensation).
 	@Field var videoWidth: Int?
 	@Field var videoHeight: Int?
+	/// A Live TV channel: no seek is offered and the chrome shows LIVE.
+	@Field var isLive: Bool = false
 }
 
 struct MetadataRecord: Record {
@@ -182,6 +184,9 @@ struct UIOptionsRecord: Record {
 	/// stopPlayingTitle a %TITLE% placeholder). Native falls
 	/// back to English for missing keys.
 	@Field var strings: [String: String] = [:]
+	/// The Cast button, and the texts of the output sheet it opens (JS: buildNativePlayerConfig).
+	@Field var allowCast: Bool = false
+	@Field var outputPickerStrings: [String: String] = [:]
 }
 
 struct SyncPlayPlaylistItemRecord: Record {
@@ -240,12 +245,55 @@ struct PlayerPresentConfigRecord: Record {
 	@Field var engine: String?
 }
 
+/// The remote screen's colors, `#RRGGBB`, from the artwork (JS: RemotePlayerTint). Read by RemoteColors.of,
+/// which falls back to the neutral on anything missing or unreadable.
+struct RemoteTintRecord: Record {
+	@Field var top: String?
+	@Field var bottom: String?
+	@Field var accent: String?
+}
+
+/// What JS sends to present the remote player: what the TV plays, described for the chrome. No stream
+/// and no engine: the remote engine plays it on the TV (JS: RemotePlayerPresentConfig).
+struct RemotePlayerConfigRecord: Record {
+	@Field var metadata: MetadataRecord?
+	/// The TV's name, under the transport.
+	@Field var targetName: String?
+	@Field var chapters: [ChapterRecord] = []
+	@Field var segments: [MediaSegmentRecord] = []
+	@Field var trickplay: TrickplayRecord?
+	@Field var nextEpisode: NextEpisodeRecord?
+	@Field var episodeList: [EpisodeListItemRecord] = []
+	@Field var tracks: TrackMenusRecord?
+	@Field var ui: UIOptionsRecord = UIOptionsRecord()
+	/// Nil until JS has the artwork's color: the screen starts on the neutral.
+	@Field var tint: RemoteTintRecord?
+	/// Custom proxy auth headers for the server's images (artwork, episode list).
+	@Field var imageHeaders: [String: String]?
+
+	/// The config the chrome's view model takes, with an empty stream it never loads.
+	func toPresentConfig() -> PlayerPresentConfigRecord {
+		var config = PlayerPresentConfigRecord()
+		config.metadata = metadata
+		config.chapters = chapters
+		config.segments = segments
+		config.trickplay = trickplay
+		config.nextEpisode = nextEpisode
+		config.episodeList = episodeList
+		config.tracks = tracks
+		config.ui = ui
+		config.imageHeaders = imageHeaders
+		return config
+	}
+}
+
 extension StreamConfigRecord {
 	/// Convert to the engine's load config. Returns nil for an unparseable URL.
 	func toVideoLoadConfig() -> VideoLoadConfig? {
 		guard let videoURL = URL(string: url) else { return nil }
-		var config = VideoLoadConfig(
+		return VideoLoadConfig(
 			url: videoURL,
+			requestedURL: url,
 			headers: headers,
 			externalSubtitles: externalSubtitles,
 			startPosition: startPositionSec,
@@ -255,9 +303,8 @@ extension StreamConfigRecord {
 			cacheEnabled: cacheConfig?.enabled,
 			cacheSeconds: cacheConfig?.cacheSeconds,
 			demuxerMaxBytes: cacheConfig?.maxBytes,
-			demuxerMaxBackBytes: cacheConfig?.maxBackBytes
+			demuxerMaxBackBytes: cacheConfig?.maxBackBytes,
+			isLive: isLive
 		)
-		config.requestedURL = url
-		return config
 	}
 }
