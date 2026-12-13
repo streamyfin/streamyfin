@@ -361,6 +361,7 @@ export const buildTrackMenus = (options: {
       selectedIndex: options.subtitleIndex,
       offLabel: options.offLabel,
       isTranscoding,
+      offline: options.offline,
       // The same burned-in row as the JS player's menu.
       offlineTranscoded: offlineTranscoded
         ? {

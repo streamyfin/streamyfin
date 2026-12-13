@@ -83,6 +83,11 @@ export interface SubtitleMenuOptions {
   /** Client-side downloads, listed after the server tracks. */
   localSubs?: LocalSubtitleFile[];
   /**
+   * Playback of a download: only the subtitles it holds are listed, those in
+   * the file and the sidecar files saved next to it.
+   */
+  offline?: boolean;
+  /**
    * Offline transcoded download: the file carries a subset of streams, and any
    * image subtitle chosen at download time was burned into the video.
    */
@@ -92,6 +97,20 @@ export interface SubtitleMenuOptions {
   /** Localized label of the inert burned-in row, given the subtitle's own. */
   burnedInLabel?: (subtitle: string) => string;
 }
+
+/**
+ * Whether a download has this subtitle on the device. Not when the server
+ * would burn it in (`Encode`: a file the download did not take, or a track a
+ * transcode left out) or when its sidecar kept a server URL (a failed fetch).
+ * Streams of older records with no method are kept.
+ */
+const isHeldByDownload = (stream: MediaStream): boolean => {
+  if (stream.DeliveryMethod === "Encode") return false;
+  if (stream.DeliveryMethod === "External") {
+    return stream.DeliveryUrl?.startsWith("file://") === true;
+  }
+  return true;
+};
 
 /**
  * The image subtitle a transcoded download burned into its video, when the
@@ -119,6 +138,7 @@ export const buildSubtitleMenu = (
     offLabel,
     isTranscoding,
     localSubs,
+    offline,
     offlineTranscoded,
     formatLabel = defaultLabel,
     burnedInLabel = (subtitle: string) => `${subtitle} (burned in)`,
@@ -168,6 +188,7 @@ export const buildSubtitleMenu = (
     // Image subs are not present in a transcoded download — only the one that
     // was burned in was, and that is handled above.
     if (offlineTranscoded && isImageBasedSubtitle(stream)) continue;
+    if (offline && !isHeldByDownload(stream)) continue;
 
     rows.push({
       index: stream.Index,

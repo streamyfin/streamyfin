@@ -140,4 +140,42 @@ describe("buildTrackMenus", () => {
       },
     ]);
   });
+
+  test("lists only the subtitles a download holds", () => {
+    // The server's .sup was not downloaded with the original file: the row
+    // was listed, and picking it reopened the file with no subtitle.
+    const { subtitles } = buildTrackMenus({
+      mediaSource: {
+        MediaStreams: [
+          {
+            Type: "Subtitle",
+            Index: 2,
+            IsExternal: true,
+            IsTextSubtitleStream: false,
+            DisplayTitle: "English - PGSSUB - External",
+            DeliveryMethod: "Encode",
+          },
+          {
+            Type: "Subtitle",
+            Index: 6,
+            IsTextSubtitleStream: true,
+            DisplayTitle: "Chinese - SUBRIP",
+            DeliveryMethod: "Embed",
+          },
+        ],
+      } as MediaSourceInfo,
+      audioIndex: 1,
+      subtitleIndex: 6,
+      offline: true,
+      downloadedItem: {
+        userData: { isTranscoded: false, subtitleStreamIndex: 6 },
+      } as DownloadedItem,
+      offLabel: "None",
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => `${subtitle} (burned in)`,
+      qualityLabel: (bitrate: { key: string }) => bitrate.key,
+      bitrateValue: "max",
+    });
+    expect(subtitles.map((s) => s.label)).toEqual(["None", "Chinese - SUBRIP"]);
+  });
 });

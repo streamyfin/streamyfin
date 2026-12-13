@@ -260,6 +260,7 @@ export const VideoProvider: React.FC<{
           selectedIndex: currentSubtitleIndex,
           offLabel: "Disable",
           isTranscoding: false,
+          offline: true,
           offlineTranscoded: {
             burnedInIndex: downloadedItem.userData.subtitleStreamIndex,
           },
@@ -311,6 +312,7 @@ export const VideoProvider: React.FC<{
         selectedIndex: currentSubtitleIndex,
         offLabel: "Disable",
         isTranscoding,
+        offline,
         // TV is the only surface that can download a sidecar mid-playback.
         localSubs: Platform.isTV ? localSubFiles : undefined,
         formatLabel: (s) => s.DisplayTitle || "Unknown",
