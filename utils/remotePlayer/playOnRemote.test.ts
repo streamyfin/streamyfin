@@ -270,3 +270,17 @@ test("a remote player that does not open leaves the failure to the caller", asyn
   expect(mockPlayer.remoteFailures).toEqual([]);
   expect(store.get(remotePlayAtom)).toBeNull();
 });
+
+// The account changed while the remote player refused to open: the press is no longer this user's, nothing is said.
+test("a remote player that does not open once the play went stale says nothing", async () => {
+  mockPlayer.remoteRefusal = new Error("No remote engine");
+  let reads = 0;
+  // Fresh at the press, stale by the time the refusal comes back.
+  const goneStale = () => reads++ > 0;
+
+  const result = await playOnRemote(deps(), play, livingRoom, goneStale);
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockCast.loadCalls).toEqual([]);
+  expect(store.get(remotePlayAtom)).toBeNull();
+});

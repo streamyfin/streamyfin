@@ -52,6 +52,12 @@ struct RemoteScreenModel: Equatable {
 		before || phase == .playing || phase == .paused
 	}
 
+	/// The screen opens on the TV's state: a film playing or paused then counts as seen, so its end during the
+	/// presentation closes the screen. A stale end, or a load, at the open does not.
+	static func sawPlaybackAtOpen(_ snapshot: RemotePlaybackSnapshot) -> Bool {
+		sawPlayback(before: false, phase: snapshot.phase)
+	}
+
 	/// `hasNext`: the phone knows an episode after this one. `reduced`: the TV plays media our server does not
 	/// know, so there are no track menus. `canPlayHere` only counts with a `failure`. `sawPlayback`: see
 	/// `sawPlayback(before:phase:)`; an end the screen never saw play neither closes it nor offers the next episode.

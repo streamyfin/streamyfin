@@ -140,6 +140,8 @@ export const playOnRemote = async (
     // opened, the caller says it.
     logAndCaptureError("The remote player did not open", error);
     if (send === sends) deps.store.set(remotePlayAtom, null);
+    // The press went stale while the screen refused to open (another account, another press): nothing to say.
+    if (isStale()) return { status: "superseded" };
     return { status: "failed", message: deps.t("cast.output.failed") };
   }
   void followTint(config, send);

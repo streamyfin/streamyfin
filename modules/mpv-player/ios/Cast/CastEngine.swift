@@ -387,6 +387,12 @@ final class CastEngine: RemoteEngine {
     var next = server
     next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
     self.server = next
+    // A load on its way that the channel then refuses gives the queue back under this account, not the one before.
+    for (generation, state) in replaced {
+      var renewed = server
+      renewed.maxBitrate = server.maxBitrate ?? state.server.maxBitrate
+      replaced[generation] = QueueState(server: renewed, items: state.items, playingIndex: state.playingIndex, held: state.held)
+    }
   }
 
   /// Plays `request` on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the

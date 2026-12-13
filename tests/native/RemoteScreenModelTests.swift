@@ -91,6 +91,17 @@ enum RemoteScreenModelTests {
 		check(!withNext.nextUpVisible, "anEndTheScreenNeverSawPlayKeepsItOpen: next up")
 	}
 
+	// The screen opens on the TV's state: a film playing or paused then counts as seen, so its end during the
+	// presentation closes the screen. A stale end, or a load, at the open does not.
+	static func theScreenOpensHavingSeenWhatTheTvHolds() {
+		check(RemoteScreenModel.sawPlaybackAtOpen(tv(.playing)), "theScreenOpensHavingSeen: playing")
+		check(RemoteScreenModel.sawPlaybackAtOpen(tv(.paused)), "theScreenOpensHavingSeen: paused")
+		check(!RemoteScreenModel.sawPlaybackAtOpen(tv(.ended)), "theScreenOpensHavingSeen: ended")
+		check(!RemoteScreenModel.sawPlaybackAtOpen(tv(.loading)), "theScreenOpensHavingSeen: loading")
+		let ended = model(tv(.ended), sawPlayback: RemoteScreenModel.sawPlaybackAtOpen(tv(.playing)))
+		check(ended.closes == .playbackEnded, "theScreenOpensHavingSeen: an end during the presentation closes")
+	}
+
 	static func theScreenSeesPlaybackOnceTheTvHoldsTheItem() {
 		check(RemoteScreenModel.sawPlayback(before: false, phase: .playing), "theScreenSeesPlayback: playing")
 		check(RemoteScreenModel.sawPlayback(before: false, phase: .paused), "theScreenSeesPlayback: paused")
@@ -170,6 +181,7 @@ enum RemoteScreenModelTests {
 		betweenTwoItemsTheBarAndTrackMenusAreInactive()
 		theEndOfTheListOffersTheNextEpisode()
 		aFilmThatEndsClosesThePlayer()
+		theScreenOpensHavingSeenWhatTheTvHolds()
 		anEndTheScreenNeverSawPlayKeepsItOpen()
 		theScreenSeesPlaybackOnceTheTvHoldsTheItem()
 		aTvStoppedFromItsRemoteKeepsThePlayerAndOffersToResume()

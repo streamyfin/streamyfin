@@ -287,6 +287,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var chapters by mutableStateOf<List<ChapterRecord>>(emptyList())
     var segments by mutableStateOf<List<MediaSegmentRecord>>(emptyList())
     var activeSegment by mutableStateOf<MediaSegmentRecord?>(null)
+    /** False while the remote screen's track menus are inactive (RemoteScreenModel): a choice then changes nothing. */
+    var trackChoicesEnabled by mutableStateOf(true)
     /** Text of the "… skipped" notice while it is up, null the rest of the time. */
     var skippedSegmentNotice by mutableStateOf<String?>(null)
     /** One automatic skip per segment: re-entering it must not seek again. */
@@ -927,6 +929,20 @@ class PlayerViewModel : PlayerEngine.Delegate {
         scheduleAutoHide()
     }
 
+    /**
+     * The end of a drag on the bar, ended or cancelled. A bar the TV's state disabled mid-drag (it reconnects) takes
+     * the drag away: nothing is sought, and the bar goes back to where the playback is.
+     */
+    fun endScrubDrag(seeks: Boolean) {
+        if (seeks) {
+            finishScrubbing(scrubPosition)
+            return
+        }
+        if (!isScrubbing) return
+        displayPosition = authoritativePosition
+        cancelScrub()
+    }
+
     // MARK: - Scrubbing (TV Remote Armed Scrub)
     fun beginScrub() {
         if (isScrubbing) return
@@ -1106,6 +1122,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun selectSubtitle(item: TrackMenuItemRecord) {
+        if (!trackChoicesEnabled) return
         haptic()
         emit?.invoke("onTrackSelectionRequested", mapOf(
             "kind" to "subtitle",
@@ -1119,6 +1136,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun selectAudio(item: TrackMenuItemRecord) {
+        if (!trackChoicesEnabled) return
         haptic()
         emit?.invoke("onTrackSelectionRequested", mapOf(
             "kind" to "audio",

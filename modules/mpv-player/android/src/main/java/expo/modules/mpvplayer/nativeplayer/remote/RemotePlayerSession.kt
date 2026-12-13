@@ -138,6 +138,8 @@ class RemotePlayerSession(
         val clears = RemoteScreenModel.failureClears(state.snapshot.phase, snapshot.phase)
         state.sawPlayback = RemoteScreenModel.sawPlayback(state.sawPlayback, snapshot.phase)
         state.snapshot = snapshot
+        // A menu left open while the TV reconnects or changes items takes no choice.
+        viewModel.trackChoicesEnabled = state.model.trackMenusEnabled
         if (clears) clearFailure()
         val close = state.model.closes ?: return
         if (close == RemoteClose.PLAYBACK_ENDED) {

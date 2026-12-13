@@ -129,6 +129,18 @@ enum FakeRemoteEngineTests {
 		check(bench.engine.getCurrentPosition() == 1.5, "aSeekMovesThePositionAndAnswersItsRequest: seek by")
 	}
 
+	// The holder keeps the last pause it heard and gives it to a screen that attaches later: the end of the list
+	// says the pause before the end, or that screen would show Pause over a fake that stopped.
+	static func theEndOfTheListSaysThePauseBeforeTheEnd() {
+		let bench = Bench()
+		bench.started()
+		bench.tick(5)
+		check(
+			bench.delegate.pauses == [false, true] && bench.delegate.ended == 1 && bench.engine.isPaused(),
+			"theEndOfTheListSaysThePauseBeforeTheEnd: pauses \(bench.delegate.pauses), \(bench.delegate.ended) ends"
+		)
+	}
+
 	static func theItemAfterTheLastEndsPlayback() {
 		let bench = Bench()
 		bench.started()
@@ -345,6 +357,7 @@ enum FakeRemoteEngineTests {
 		aPauseStopsTheClock()
 		aSeekMovesThePositionAndAnswersItsRequest()
 		theItemAfterTheLastEndsPlayback()
+		theEndOfTheListSaysThePauseBeforeTheEnd()
 		skippingMovesToTheNextItem()
 		theFakeCannotChangeSpeed()
 		stoppingSendsNothingMore()

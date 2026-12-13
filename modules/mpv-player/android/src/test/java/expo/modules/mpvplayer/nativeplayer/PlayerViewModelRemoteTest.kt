@@ -89,6 +89,29 @@ class PlayerViewModelRemoteTest {
         assertEquals(emptyList<String>(), engine.seeks)
     }
 
+    // The TV's state disables the bar while a drag is held (it reconnects): the drag ends there, seeks nothing, and
+    // the bar goes back to where the TV is. A drag on a bar still enabled seeks as before.
+    @Test
+    fun aDragOnABarTheTvDisablesSeeksNothing() {
+        val engine = RemoteOnlyEngine()
+        val viewModel = remoteViewModel(engine)
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.onPositionChanged(12.0, 1200.0, 0.0)
+
+        viewModel.startScrubbing()
+        viewModel.updateScrub(90.0)
+        viewModel.endScrubDrag(seeks = false)
+
+        assertFalse(viewModel.isScrubbing)
+        assertEquals(12.0, viewModel.displayPosition, 0.0)
+        assertEquals(emptyList<String>(), engine.seeks)
+
+        viewModel.startScrubbing()
+        viewModel.updateScrub(40.0)
+        viewModel.endScrubDrag(seeks = true)
+        assertEquals(listOf("seekTo 40.0"), engine.seeks)
+    }
+
     // The item is unknown while the target loads: only a move from one known item to another drops the drag.
     @Test
     fun aDragOverAnUnknownItemStillSeeks() {
