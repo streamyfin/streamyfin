@@ -125,7 +125,7 @@ export const TVOptionSelector = <T,>({
             >
               {options.map((option, index) => (
                 <TVOptionCard
-                  key={index}
+                  key={`${String(option.value)}:${option.label}`}
                   ref={
                     index === initialSelectedIndex ? firstCardRef : undefined
                   }
