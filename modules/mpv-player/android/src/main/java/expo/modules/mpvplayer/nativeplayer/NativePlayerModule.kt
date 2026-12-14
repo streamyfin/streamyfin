@@ -13,6 +13,7 @@ import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.nativeplayer.remote.RemotePlayerSession
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
+import java.util.concurrent.atomic.AtomicReference
 
 class PlayerAlreadyPresentedException :
     CodedException("A native player is already presented; call load() to swap the stream instead")
@@ -53,8 +54,12 @@ internal fun presentRefusal(presented: Boolean, config: PlayerPresentConfigRecor
 
 class NativePlayerModule : Module() {
 
-    /** The player presented, local or remote: one at a time. */
-    private var presented: PresentedPlayer? = null
+    /**
+     * The player presented, local or remote: one at a time. presentPlayer runs on Expo's default queue and
+     * presentRemotePlayer on main, so a player takes the slot by compareAndSet, never by a check then a write.
+     */
+    private val slot = AtomicReference<PresentedPlayer?>()
+    private val presented: PresentedPlayer? get() = slot.get()
 
     /** The local player, for its own calls: load, mpv tracks, SyncPlay, technical info. */
     private val session: NativePlayerSession? get() = presented as? NativePlayerSession
@@ -82,12 +87,58 @@ class NativePlayerModule : Module() {
             emit = emit,
             onTornDown = {
                 // Only its own: a late teardown must not drop a newer player.
-                if (presented === newSession) presented = null
+                slot.compareAndSet(newSession, null)
             },
             presenterProvider = presenterProvider
         )
-        presented = newSession
+        // A remote player can have taken the slot since the check above.
+        if (!slot.compareAndSet(null, newSession)) {
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
         newSession.present(config, promise)
+    }
+
+    /**
+     * The remote player: the chrome over a remote engine, apart from the local player's entry. The engine is the
+     * holder's, kept with the Cast session: the screen borrows nothing, so a refused one has nothing to give back.
+     */
+    internal fun presentRemotePlayer(
+        config: RemotePlayerConfigRecord,
+        promise: Promise,
+        isTv: Boolean,
+        playback: RemotePlayback,
+        presenterProvider: () -> Activity?,
+        newSession: (onTornDown: () -> Unit) -> RemotePlayerSession
+    ) {
+        val alreadyPresented = presented != null
+        // The engine the holder keeps with the Cast session (the fake receivers' fake one in a tier 1 build);
+        // none without a session, or in a published build, where JS gives the holder no server.
+        val hasRemoteEngine = playback.engine != null
+        remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = hasRemoteEngine, isTv = isTv)?.let {
+            promise.reject(it)
+            return
+        }
+        val activity = presenterProvider()
+        if (activity == null) {
+            promise.reject("NO_PRESENTER", "Could not find an Activity to present the remote player from", null)
+            return
+        }
+        lateinit var remote: RemotePlayerSession
+        remote = newSession { slot.compareAndSet(remote, null) }
+        // The local player can have taken the slot since the check above.
+        if (!slot.compareAndSet(null, remote)) {
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
+        try {
+            remote.present(activity, config)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            remote.teardownImmediately()
+            slot.compareAndSet(remote, null)
+            promise.reject("PRESENT_FAILED", e.message, e)
+        }
     }
 
     override fun definition() = ModuleDefinition {
@@ -112,36 +163,20 @@ class NativePlayerModule : Module() {
             presentPlayer(config, promise, presenterProvider = { appContext.currentActivity }, emit = ::sendEvent)
         }
 
-        // The remote player: the chrome over a remote engine, apart from the local player's entry.
         AsyncFunction("presentRemotePlayer") { config: RemotePlayerConfigRecord, promise: Promise ->
             val context = appContext.reactContext
-            val isTv = context != null && DeviceKind.isTelevision(context)
-            val alreadyPresented = this@NativePlayerModule.presented != null
-            // The engine the holder keeps with the Cast session (the fake receivers' fake one in a tier 1 build);
-            // none without a session, or in a published build, where JS gives the holder no server.
-            val hasRemoteEngine = RemotePlayback.shared.engine != null
-            remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = hasRemoteEngine, isTv = isTv)?.let {
-                promise.reject(it)
-                return@AsyncFunction
-            }
-            val activity = appContext.currentActivity
-            if (activity == null) {
-                promise.reject("NO_PRESENTER", "Could not find an Activity to present the remote player from", null)
-                return@AsyncFunction
-            }
-            val remote = RemotePlayerSession(
+            presentRemotePlayer(
+                config,
+                promise,
+                isTv = context != null && DeviceKind.isTelevision(context),
                 playback = RemotePlayback.shared,
-                emit = { name, body -> sendEvent(name, body) },
-                onTornDown = { this@NativePlayerModule.presented = null },
-            )
-            this@NativePlayerModule.presented = remote
-            try {
-                remote.present(activity, config)
-                promise.resolve(null)
-            } catch (e: Exception) {
-                remote.teardownImmediately()
-                this@NativePlayerModule.presented = null
-                promise.reject("PRESENT_FAILED", e.message, e)
+                presenterProvider = { appContext.currentActivity },
+            ) { onTornDown ->
+                RemotePlayerSession(
+                    playback = RemotePlayback.shared,
+                    emit = { name, body -> sendEvent(name, body) },
+                    onTornDown = onTornDown,
+                )
             }
         }.runOnQueue(Queues.MAIN)
 
@@ -344,7 +379,7 @@ class NativePlayerModule : Module() {
 
         OnDestroy {
             this@NativePlayerModule.presented?.teardownImmediately()
-            this@NativePlayerModule.presented = null
+            slot.set(null)
             propsThread.quitSafely()
         }
     }

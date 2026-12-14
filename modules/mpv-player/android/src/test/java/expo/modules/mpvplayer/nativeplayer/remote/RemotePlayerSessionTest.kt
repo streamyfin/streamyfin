@@ -14,6 +14,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -27,6 +28,7 @@ import expo.modules.mpvplayer.cast.target.FakeCastDevices
 import expo.modules.mpvplayer.cast.target.RemoteTargetConstants
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.TargetPhase
+import expo.modules.mpvplayer.nativeplayer.MediaSegmentRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.NativePlayerSession
 import expo.modules.mpvplayer.nativeplayer.NextEpisodeRecord
@@ -250,6 +252,25 @@ class RemotePlayerSessionTest {
 
         assertFalse(hasScreen())
         assertEquals("closeButton", events.single { it.first == "onDismiss" }.second["reason"])
+    }
+
+    // JS's dismiss runs on Expo's default queue, Back on main: whoever closes first hands the engine back, the
+    // others only complete.
+    @Test
+    fun aRemoteSessionClosedFromSeveralSidesClosesOnce() {
+        val session = presented()
+        var completions = 0
+
+        Thread { session.dismiss("programmatic") { completions++ } }.apply { start(); join() }
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertFalse(session.teardownImmediately())
+        shadowOf(getMainLooper()).idle()
+
+        assertEquals(1, completions)
+        assertEquals(0, engine.stops)
+        assertSame(playback, engine.delegate)
+        assertEquals(1, tornDown)
+        assertEquals("programmatic", events.single { it.first == "onDismiss" }.second["reason"])
     }
 
     @Test
@@ -861,6 +882,78 @@ class RemotePlayerSessionTest {
     private fun texts(node: SemanticsNode): List<String> =
         node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
 
+    // The Skip band on the artwork is a control of its own: the TV's state that disables the bar takes it along, or
+    // TalkBack still runs it.
+    @Test
+    fun aReconnectingTvSaysTheSkipPillDisabledToTalkBack() {
+        playback.targetChanged(connected = true, suspended = true)
+        val session = realScreen()
+        val intro = MediaSegmentRecord().also {
+            it.type = "Intro"
+            it.startSec = 0.0
+            it.endSec = 30.0
+        }
+        session.viewModel.segments = listOf(intro)
+        session.viewModel.activeSegment = intro
+        shadowOf(getMainLooper()).idleFor(Duration.ofMillis(PlayerConstants.REMOTE_TINT_FADE_MS.toLong()))
+
+        val skip = semanticsNodes().single { it.text() == session.viewModel.skipLabel("Intro") }
+        assertTrue(skip.config.contains(SemanticsProperties.Disabled))
+    }
+
+    // The play button shows a ring while the TV loads, with no icon to take a name from: the button keeps its own.
+    @Test
+    fun thePlayButtonKeepsItsNameWhileTheTvLoads() {
+        realScreen()
+        playback.load(server, ReceiverPlayRequest(listOf(ReceiverItem("episode-2")))) {}
+        shadowOf(getMainLooper()).idleFor(Duration.ofMillis(PlayerConstants.REMOTE_TINT_FADE_MS.toLong()))
+
+        assertTrue(semanticsNodes().any { it.label() == "Play" && it.config.contains(SemanticsActions.OnClick) })
+    }
+
+    // A track menu left open when the TV starts reconnecting changes nothing: a choice made in it then is neither
+    // checked nor sent. Once the TV is back, choices go through again.
+    @Test
+    fun aTrackChoiceIsRefusedWhileTheTvReconnects() {
+        val session = presented { config ->
+            config.tracks = TrackMenusRecord().also { tracks ->
+                tracks.audio = listOf(track("English", 1, selected = true), track("French", 3, selected = false))
+            }
+        }
+        val french = session.viewModel.audioMenu.single { it.jellyfinIndex == 3 }
+
+        playback.targetChanged(connected = true, suspended = true)
+        shadowOf(getMainLooper()).idle()
+        session.viewModel.selectAudio(french)
+        assertTrue(session.viewModel.audioMenu.single { it.jellyfinIndex == 1 }.selected)
+        assertTrue(events.none { it.first == "onTrackSelectionRequested" })
+
+        playback.targetChanged(connected = true, suspended = false)
+        shadowOf(getMainLooper()).idle()
+        session.viewModel.selectAudio(french)
+        assertTrue(events.any { it.first == "onTrackSelectionRequested" })
+    }
+
+    // The screen as the app draws it, with two audio tracks and one subtitle.
+    private fun realScreen(): RemotePlayerSession {
+        val session = RemotePlayerSession(
+            hub = RemoteTargetHub(),
+            playback = playback,
+            emit = { name, body -> events += name to body },
+            onTornDown = { tornDown += 1 },
+        )
+        this.session = session
+        session.present(activity, RemotePlayerConfigRecord().also {
+            it.metadata = MetadataRecord().also { metadata -> metadata.title = "Bench episode" }
+            it.targetName = "Bench TV"
+            it.tracks = TrackMenusRecord().also { tracks ->
+                tracks.audio = listOf(track("English", 1, selected = true), track("French", 3, selected = false))
+                tracks.subtitles = listOf(track("English", 2, selected = false))
+            }
+        })
+        return session
+    }
+
     private fun track(label: String, index: Int, selected: Boolean) = TrackMenuItemRecord().also {
         it.label = label
         it.jellyfinIndex = index
@@ -875,4 +968,6 @@ class RemotePlayerSessionTest {
     }
 
     private fun SemanticsNode.label(): String? = config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+
+    private fun SemanticsNode.text(): String? = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
 }

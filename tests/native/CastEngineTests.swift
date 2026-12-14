@@ -2025,6 +2025,33 @@ enum CastEngineTests {
       )
     }
 
+    // The account changed while a PlayNow was on its way: the channel refusing it gives the receiver's queue
+    // back under the account now in use, not the one the load replaced.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: ["t-1", "t-2"].map { ReceiverItem(id: $0, type: "Audio") })) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "t-1", "playSessionId": "ps-1"])), position: 0)
+      bench.port.holdResults = true
+      bench.port.sendError = "receiver busy"
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "x-1")])) { _ in }
+      engine.useServer(ReceiverServer(
+        serverAddress: server.serverAddress, accessToken: "tok-new", userId: server.userId,
+        receiverName: server.receiverName, maxBitrate: server.maxBitrate
+      ))
+      bench.port.holdResults = false
+      bench.port.releaseResults()
+      bench.port.sendError = nil
+      engine.reloadCurrentItem()
+      let last = bench.sentMessages().last
+      let options = last?["options"] as? [String: Any]
+      let ids = (options?["items"] as? [[String: Any]])?.compactMap { $0["Id"] as? String }
+      check(
+        "aRefusedLoadKeepsTheServerSetWhileItWasOnItsWay",
+        ids == ["t-1", "t-2"] && last?["accessToken"] as? String == "tok-new"
+      )
+    }
+
     // The receiver does not say which copy of an item queued twice it plays: the engine follows the
     // copy it cast and where the queue went, where a reload used to go from the first copy.
     do {

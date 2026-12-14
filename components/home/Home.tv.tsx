@@ -3,29 +3,28 @@ import type {
   BaseItemDto,
   BaseItemKind,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   getLibraryApi,
   getShowApi,
   getSuggestionApi,
   getUserViewApi,
 } from "@jellyfin/sdk/lib/utils/api";
-import { type QueryFunction, useQuery } from "@tanstack/react-query";
+import { hashKey, type QueryFunction, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  ScrollView,
-  type ScrollViewInstance,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { StreamystatsPromotedWatchlists } from "@/components/home/StreamystatsPromotedWatchlists.tv";
 import { StreamystatsRecommendations } from "@/components/home/StreamystatsRecommendations.tv";
-import { TVHeroCarousel } from "@/components/home/TVHeroCarousel";
+import {
+  TVHeroCarousel,
+  TVHeroCarouselSkeleton,
+} from "@/components/home/TVHeroCarousel";
 import {
   TVHomeBackdrop,
   type TVHomeBackdropRef,
@@ -40,13 +39,14 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useTVTopInset } from "@/hooks/useTVTopInset";
 import { fetchUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 import {
   apiAtom,
   cacheVersionAtom,
   userAtom,
 } from "@/providers/JellyfinProvider";
-import { useSettings } from "@/utils/atoms/settings";
+import { type HomeSection, useSettings } from "@/utils/atoms/settings";
 import { fetchCustomHomeSection } from "@/utils/customHomeSection";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
@@ -56,8 +56,83 @@ const TOP_PADDING = scaleSize(100);
 // Generous gap between sections for Apple TV+ aesthetic
 const SECTION_GAP = scaleSize(24);
 
+type HeroQueryResult = {
+  items: BaseItemDto[];
+  hasResume: boolean;
+  hasNextUp: boolean;
+};
+
+const normalizeHeroData = (
+  data: HeroQueryResult | BaseItemDto[] | undefined,
+): HeroQueryResult | undefined => {
+  if (data === undefined) return undefined;
+  if (Array.isArray(data)) {
+    return { items: data, hasResume: true, hasNextUp: true };
+  }
+  return data;
+};
+
+type HeroSource = "resume" | "nextUp" | "both";
+
+/**
+ * Follows fetchCustomHomeSection's precedence (items → nextUp → latest →
+ * custom) so a section that resolves through an earlier source is never
+ * hidden as a hero duplicate.
+ */
+const heroDuplicateSource = (
+  section: HomeSection,
+): "resume" | "nextUp" | undefined => {
+  if (section.items) {
+    if (!section.items.filters?.includes(ItemFilter.IsResumable)) {
+      return undefined;
+    }
+    // Server plugin configs routinely omit includeItemTypes on their custom
+    // Continue Watching section, so an omitted list counts as covered by the
+    // hero while explicit non-Movie/Episode types (such as Video) stay visible.
+    const includeItemTypes = section.items.includeItemTypes;
+    if (
+      !includeItemTypes?.length ||
+      includeItemTypes.every((kind) => kind === "Movie" || kind === "Episode")
+    ) {
+      return "resume";
+    }
+    return undefined;
+  }
+  if (section.nextUp) {
+    return section.nextUp.enableRewatching || section.nextUp.enableResumable
+      ? undefined
+      : "nextUp";
+  }
+  if (section.latest) {
+    return undefined;
+  }
+  const endpoint = section.custom?.endpoint?.toLowerCase();
+  if (endpoint?.includes("/shows/nextup")) {
+    const query = section.custom?.query;
+    const queryEnables =
+      query?.enableRewatching === true ||
+      query?.enableRewatching === "true" ||
+      query?.enableResumable === true ||
+      query?.enableResumable === "true";
+    const paramStart = endpoint.indexOf("?");
+    const params =
+      paramStart === -1
+        ? null
+        : new URLSearchParams(endpoint.slice(paramStart + 1));
+    const urlEnables =
+      params?.get("enablerewatching") === "true" ||
+      params?.get("enableresumable") === "true";
+    return queryEnables || urlEnables ? undefined : "nextUp";
+  }
+  if (endpoint?.includes("/useritems/resume")) {
+    return "resume";
+  }
+  return undefined;
+};
+
 type InfiniteScrollingCollectionListSection = {
   type: "InfiniteScrollingCollectionList";
+  heroSource?: HeroSource;
   title?: string;
   queryKey: (string | undefined | null)[];
   queryFn: QueryFunction<BaseItemDto[], any, number>;
@@ -68,6 +143,16 @@ type InfiniteScrollingCollectionListSection = {
 };
 
 type Section = InfiniteScrollingCollectionListSection;
+
+type HomeListItem =
+  | { type: "hero"; key: "tv-hero" }
+  | {
+      type: "section";
+      key: string;
+      section: Section;
+      index: number;
+    }
+  | { type: "streamystats"; key: "tv-streamystats" };
 
 export const Home = () => {
   const typography = useScaledTVTypography();
@@ -84,8 +169,8 @@ export const Home = () => {
     useHomeInitialFocus(api?.accessToken) &&
     cacheVersion === firstCacheVersion.current;
   const insets = useSafeAreaInsets();
+  const topInset = useTVTopInset();
   const { settings } = useSettings();
-  const scrollRef = useRef<ScrollViewInstance>(null);
   const {
     isConnected,
     serverConnected,
@@ -123,32 +208,44 @@ export const Home = () => {
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
-  const { data: heroItems, isPending: heroPending } = useQuery({
+  const { data: heroData, isLoading: heroLoading } = useQuery({
     queryKey: ["home", "heroItems", user?.Id],
-    queryFn: async () => {
-      if (!api || !user?.Id) return [];
+    queryFn: async (): Promise<HeroQueryResult> => {
+      if (!api || !user?.Id) {
+        return { items: [], hasResume: true, hasNextUp: true };
+      }
 
       const [resumeResponse, nextUpResponse] = await Promise.all([
-        getLibraryApi(api).getResumeItems({
-          userId: user.Id,
-          enableImageTypes: ["Primary", "Backdrop", "Thumb"],
-          includeItemTypes: ["Movie", "Episode"],
-          fields: ["Overview"],
-          startIndex: 0,
-          limit: 10,
-        }),
-        getShowApi(api).getNextUp({
-          userId: user.Id,
-          startIndex: 0,
-          limit: 10,
-          fields: ["Overview"],
-          enableImageTypes: ["Primary", "Backdrop", "Thumb"],
-          enableResumable: false,
-        }),
+        getLibraryApi(api)
+          .getResumeItems({
+            userId: user.Id,
+            enableImageTypes: ["Primary", "Backdrop", "Thumb"],
+            includeItemTypes: ["Movie", "Episode"],
+            fields: ["Overview"],
+            startIndex: 0,
+            limit: 10,
+          })
+          .catch(() => null),
+        getShowApi(api)
+          .getNextUp({
+            userId: user.Id,
+            startIndex: 0,
+            limit: 10,
+            fields: ["Overview"],
+            enableImageTypes: ["Primary", "Backdrop", "Thumb"],
+            enableResumable: false,
+          })
+          .catch(() => null),
       ]);
 
-      const resumeItems = resumeResponse.data.Items || [];
-      const nextUpItems = nextUpResponse.data.Items || [];
+      const hasResume = resumeResponse !== null;
+      const hasNextUp = nextUpResponse !== null;
+      if (!hasResume && !hasNextUp) {
+        throw new Error("Failed to load hero items");
+      }
+
+      const resumeItems = resumeResponse?.data.Items || [];
+      const nextUpItems = nextUpResponse?.data.Items || [];
 
       // Combine, sort by recent activity, and dedupe
       const combined = [...resumeItems, ...nextUpItems];
@@ -166,25 +263,36 @@ export const Home = () => {
         deduped.push(item);
       }
 
-      return deduped.slice(0, 15);
+      const items = deduped.slice(0, 15);
+      if (deduped.length === 0 && (!hasResume || !hasNextUp)) {
+        throw new Error("Incomplete empty hero response");
+      }
+
+      return { items, hasResume, hasNextUp };
     },
+    select: normalizeHeroData,
     enabled: !!api && !!user?.Id,
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,
   });
+  const heroItems = heroData?.items;
 
   useEffect(() => {
+    if (!heroData) return;
+    // The launcher replaces its published row with this list, so partial
+    // results stay in-app only.
+    if (!heroData.hasResume || !heroData.hasNextUp) return;
     updateTVDiscovery({
       api,
       sections: [
         {
           title: t("home.continue_and_next_up"),
-          items: heroItems,
+          items: heroData.items,
         },
       ],
       useEpisodeImages: settings?.useEpisodeImagesForNextUp,
     });
-  }, [api, heroItems, t, settings?.useEpisodeImagesForNextUp]);
+  }, [api, heroData, t, settings?.useEpisodeImagesForNextUp]);
 
   const userViews = useMemo(
     () => data?.filter((l) => !settings?.hiddenLibraries?.includes(l.Id!)),
@@ -311,6 +419,7 @@ export const Home = () => {
               return deduplicated.slice(pageParam, pageParam + 10);
             },
             type: "InfiniteScrollingCollectionList",
+            heroSource: "both",
             orientation: "horizontal",
             pageSize: 10,
           },
@@ -330,6 +439,7 @@ export const Home = () => {
                 })
               ).data.Items || [],
             type: "InfiniteScrollingCollectionList",
+            heroSource: "resume",
             orientation: "horizontal",
             pageSize: 10,
           },
@@ -347,13 +457,14 @@ export const Home = () => {
                 })
               ).data.Items || [],
             type: "InfiniteScrollingCollectionList",
+            heroSource: "nextUp",
             orientation: "horizontal",
             pageSize: 10,
           },
         ];
 
     // After Continue watching and Next up: the hero stands in for those two,
-    // and the rows it replaces are dropped by position.
+    // and source-aware filtering drops only the rows its answers cover.
     const upcomingSections: Section[] = settings.showUpcomingOnHome
       ? [
           {
@@ -428,6 +539,7 @@ export const Home = () => {
             pageSize,
           }),
         type: "InfiniteScrollingCollectionList",
+        heroSource: heroDuplicateSource(section),
         orientation: section?.orientation || "vertical",
         pageSize,
       });
@@ -435,49 +547,219 @@ export const Home = () => {
     return ss;
   }, [api, user?.Id, settings?.home?.sections, t]);
 
-  const sections = settings?.home?.sections ? customSections : defaultSections;
+  const hasCustomSections = Boolean(settings?.home?.sections);
 
-  // Determine if hero should be shown (separate setting from backdrop)
-  // We need this early to calculate which sections will actually be rendered
-  const showHero = useMemo(() => {
-    return heroItems && heroItems.length > 0 && settings.showHeroCarousel;
-  }, [heroItems, settings.showHeroCarousel]);
+  const showHero = Boolean(
+    heroItems && heroItems.length > 0 && settings.showHeroCarousel,
+  );
+  const showHeroSkeleton = Boolean(
+    !showHero && settings.showHeroCarousel && heroLoading,
+  );
+  const heroSlotActive = showHero || showHeroSkeleton;
 
   // One piece of content takes the initial focus: the hero when it has items,
   // the first row otherwise. It is settled once the hero has answered, so the
   // rows do not take it first and lose it to a hero that turns up later (its
-  // refetch), which asked for it again even with the user on the tab bar.
-  const initialFocusOwner = useRef<"hero" | "rows" | null>(null);
+  // refetch), which asked for it again even with the user on the tab bar. If
+  // the user focused a row card while the hero was still loading, neither the
+  // hero nor the first row may steal focus afterward.
+  const userFocusedDuringHeroWaitRef = useRef(false);
+  const initialFocusOwner = useRef<"hero" | "rows" | "none" | null>(null);
+  const canSettleInitialFocus =
+    Boolean(isConnected) &&
+    serverConnected === true &&
+    !e1 &&
+    !l1 &&
+    Boolean(api && user?.Id);
   if (
     initialFocusOwner.current === null &&
-    (!settings.showHeroCarousel || !heroPending)
+    canSettleInitialFocus &&
+    (!settings.showHeroCarousel || !heroLoading)
   ) {
-    initialFocusOwner.current = showHero ? "hero" : "rows";
+    if (userFocusedDuringHeroWaitRef.current) {
+      initialFocusOwner.current = "none";
+    } else {
+      initialFocusOwner.current = showHero ? "hero" : "rows";
+    }
   }
   const heroTakesInitialFocus =
     takesInitialFocus && initialFocusOwner.current === "hero";
   const rowsTakeInitialFocus =
     takesInitialFocus && initialFocusOwner.current === "rows";
 
-  // Get sections that will actually be rendered (accounting for hero slicing)
-  // When hero is shown, skip the first sections since hero already displays that content
-  // - If mergeNextUpAndContinueWatching: skip 1 section (combined Continue & Next Up)
-  // - Otherwise: skip 2 sections (separate Continue Watching + Next Up)
+  // During hero load every duplicate row waits. Once populated, a row is
+  // omitted only when the hero covers the source that row uses.
+  const sections = hasCustomSections ? customSections : defaultSections;
   const renderedSections = useMemo(() => {
-    if (!showHero) return sections;
-    const sectionsToSkip = settings.mergeNextUpAndContinueWatching ? 1 : 2;
-    return sections.slice(sectionsToSkip);
-  }, [sections, showHero, settings.mergeNextUpAndContinueWatching]);
+    const isSourceCovered = (source: HeroSource): boolean => {
+      if (!heroSlotActive) return false;
+      if (showHeroSkeleton) return true;
+      if (!heroData) return false;
+      if (source === "resume") return heroData.hasResume;
+      if (source === "nextUp") return heroData.hasNextUp;
+      return heroData.hasResume && heroData.hasNextUp;
+    };
+    return sections.filter(
+      (s) => !s.heroSource || !isSourceCovered(s.heroSource),
+    );
+  }, [sections, heroSlotActive, showHeroSkeleton, heroData]);
 
   // The backdrop holds the focused item, so a focus move re-renders it and
-  // nothing else here. With the hero shown or the backdrop off, the rows get
-  // no focus handler at all and a focus move does no backdrop work.
-  const isBackdropVisible = Boolean(!showHero && settings.showHomeBackdrop);
+  // nothing else here. With the hero slot active or the backdrop off, steady-
+  // state row focus gets no handler and does no backdrop work. While waiting
+  // for initial hero load, a temporary handler records user navigation so a
+  // late hero does not steal focus.
+  const isBackdropVisible = Boolean(
+    !heroSlotActive && settings.showHomeBackdrop,
+  );
   const backdropRef = useRef<TVHomeBackdropRef>(null);
   const handleItemFocus = useCallback((item: BaseItemDto) => {
     backdropRef.current?.handleItemFocus(item);
   }, []);
-  const onItemFocus = isBackdropVisible ? handleItemFocus : undefined;
+  const handlePendingRowFocus = useCallback(() => {
+    userFocusedDuringHeroWaitRef.current = true;
+  }, []);
+  let onItemFocus: ((item: BaseItemDto) => void) | undefined;
+  if (isBackdropVisible) {
+    onItemFocus = handleItemFocus;
+  } else if (
+    initialFocusOwner.current === null &&
+    takesInitialFocus &&
+    showHeroSkeleton
+  ) {
+    onItemFocus = handlePendingRowFocus;
+  }
+
+  // Render Streamystats sections after Recently Added sections. For default
+  // sections, place them before Suggested Movies when present; for custom
+  // sections, place them at the end.
+  const hasSuggestedMovies =
+    !settings?.streamyStatsMovieRecommendations && !settings?.home?.sections;
+  const hasStreamystatsContent = Boolean(
+    settings.streamyStatsMovieRecommendations ||
+      settings.streamyStatsSeriesRecommendations ||
+      settings.streamyStatsPromotedWatchlists,
+  );
+
+  const listItems = useMemo<HomeListItem[]>(() => {
+    const items: HomeListItem[] = [];
+    if (heroSlotActive) {
+      items.push({ type: "hero", key: "tv-hero" });
+    }
+    const sectionItems: HomeListItem[] = renderedSections.map(
+      (section, index) => ({
+        type: "section",
+        key: hashKey(section.queryKey),
+        section,
+        index,
+      }),
+    );
+    if (hasStreamystatsContent) {
+      const streamystatsItem: HomeListItem = {
+        type: "streamystats",
+        key: "tv-streamystats",
+      };
+      if (hasSuggestedMovies) {
+        const insertAt = Math.max(0, sectionItems.length - 1);
+        sectionItems.splice(insertAt, 0, streamystatsItem);
+      } else {
+        sectionItems.push(streamystatsItem);
+      }
+    }
+    items.push(...sectionItems);
+    return items;
+  }, [
+    heroSlotActive,
+    renderedSections,
+    hasSuggestedMovies,
+    hasStreamystatsContent,
+  ]);
+
+  const keyExtractor = useCallback((item: HomeListItem) => item.key, []);
+
+  const renderListItem = useCallback(
+    ({ item }: { item: HomeListItem }) => {
+      if (item.type === "hero") {
+        return (
+          <View style={{ marginBottom: SECTION_GAP }}>
+            {showHero && heroItems ? (
+              <TVHeroCarousel
+                items={heroItems}
+                onItemLongPress={showItemActions}
+                takesInitialFocus={heroTakesInitialFocus}
+              />
+            ) : showHeroSkeleton ? (
+              <TVHeroCarouselSkeleton />
+            ) : null}
+          </View>
+        );
+      }
+
+      if (item.type === "streamystats") {
+        return (
+          <View style={{ gap: SECTION_GAP, marginBottom: SECTION_GAP }}>
+            {settings.streamyStatsMovieRecommendations && (
+              <StreamystatsRecommendations
+                title={t(
+                  "home.settings.plugins.streamystats.recommended_movies",
+                )}
+                type='Movie'
+                onItemFocus={onItemFocus}
+              />
+            )}
+            {settings.streamyStatsSeriesRecommendations && (
+              <StreamystatsRecommendations
+                title={t(
+                  "home.settings.plugins.streamystats.recommended_series",
+                )}
+                type='Series'
+                onItemFocus={onItemFocus}
+              />
+            )}
+            {settings.streamyStatsPromotedWatchlists && (
+              <StreamystatsPromotedWatchlists onItemFocus={onItemFocus} />
+            )}
+          </View>
+        );
+      }
+
+      // First section only gets preferred focus when hero slot is inactive
+      const isFirstSection =
+        rowsTakeInitialFocus && item.index === 0 && !heroSlotActive;
+
+      return (
+        <View style={{ marginBottom: SECTION_GAP }}>
+          <InfiniteScrollingCollectionList
+            title={item.section.title}
+            queryKey={item.section.queryKey}
+            queryFn={item.section.queryFn}
+            orientation={item.section.orientation}
+            displayShowName={true}
+            hideIfEmpty
+            pageSize={item.section.pageSize}
+            isFirstSection={isFirstSection}
+            onItemFocus={onItemFocus}
+            parentId={item.section.parentId}
+            collectionType={item.section.collectionType}
+          />
+        </View>
+      );
+    },
+    [
+      showHero,
+      heroItems,
+      showHeroSkeleton,
+      showItemActions,
+      heroTakesInitialFocus,
+      rowsTakeInitialFocus,
+      heroSlotActive,
+      onItemFocus,
+      settings.streamyStatsMovieRecommendations,
+      settings.streamyStatsSeriesRecommendations,
+      settings.streamyStatsPromotedWatchlists,
+      t,
+    ],
+  );
 
   if (!isConnected || serverConnected !== true) {
     let title = "";
@@ -590,99 +872,21 @@ export const Home = () => {
       {/* Dynamic backdrop with crossfade - only shown when hero is disabled */}
       {isBackdropVisible && <TVHomeBackdrop ref={backdropRef} />}
 
-      <ScrollView
-        ref={scrollRef}
+      <FlatList
+        data={listItems}
+        keyExtractor={keyExtractor}
+        renderItem={renderListItem}
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
+        removeClippedSubviews={false}
+        initialNumToRender={heroSlotActive ? 3 : 4}
+        maxToRenderPerBatch={2}
+        windowSize={3}
         contentContainerStyle={{
-          paddingTop: showHero ? 0 : insets.top + TOP_PADDING,
+          paddingTop: heroSlotActive ? 0 : topInset + TOP_PADDING,
           paddingBottom: insets.bottom + 60,
         }}
-      >
-        {/* Hero Carousel - Apple TV+ style featured content */}
-        {showHero && heroItems && (
-          <TVHeroCarousel
-            items={heroItems}
-            onItemLongPress={showItemActions}
-            takesInitialFocus={heroTakesInitialFocus}
-          />
-        )}
-
-        <View
-          style={{
-            gap: SECTION_GAP,
-            paddingTop: showHero ? SECTION_GAP : 0,
-          }}
-        >
-          {/* Skip first section (Continue Watching) when hero is shown since hero displays that content */}
-          {renderedSections.map((section, index) => {
-            // Render Streamystats sections after Recently Added sections
-            // For default sections: place after Recently Added, before Suggested Movies (if present)
-            // For custom sections: place at the very end
-            const hasSuggestedMovies =
-              !settings?.streamyStatsMovieRecommendations &&
-              !settings?.home?.sections;
-            const displayedSectionsLength = renderedSections.length;
-            const streamystatsIndex =
-              displayedSectionsLength - 1 - (hasSuggestedMovies ? 1 : 0);
-            const hasStreamystatsContent =
-              settings.streamyStatsMovieRecommendations ||
-              settings.streamyStatsSeriesRecommendations ||
-              settings.streamyStatsPromotedWatchlists;
-            const streamystatsSections =
-              index === streamystatsIndex && hasStreamystatsContent ? (
-                <View key='streamystats-sections' style={{ gap: SECTION_GAP }}>
-                  {settings.streamyStatsMovieRecommendations && (
-                    <StreamystatsRecommendations
-                      title={t(
-                        "home.settings.plugins.streamystats.recommended_movies",
-                      )}
-                      type='Movie'
-                      onItemFocus={onItemFocus}
-                    />
-                  )}
-                  {settings.streamyStatsSeriesRecommendations && (
-                    <StreamystatsRecommendations
-                      title={t(
-                        "home.settings.plugins.streamystats.recommended_series",
-                      )}
-                      type='Series'
-                      onItemFocus={onItemFocus}
-                    />
-                  )}
-                  {settings.streamyStatsPromotedWatchlists && (
-                    <StreamystatsPromotedWatchlists onItemFocus={onItemFocus} />
-                  )}
-                </View>
-              ) : null;
-
-            if (section.type === "InfiniteScrollingCollectionList") {
-              // First section only gets preferred focus if hero is not shown
-              const isFirstSection =
-                rowsTakeInitialFocus && index === 0 && !showHero;
-              return (
-                <View key={index} style={{ gap: SECTION_GAP }}>
-                  <InfiniteScrollingCollectionList
-                    title={section.title}
-                    queryKey={section.queryKey}
-                    queryFn={section.queryFn}
-                    orientation={section.orientation}
-                    displayShowName={true}
-                    hideIfEmpty
-                    pageSize={section.pageSize}
-                    isFirstSection={isFirstSection}
-                    onItemFocus={onItemFocus}
-                    parentId={section.parentId}
-                    collectionType={section.collectionType}
-                  />
-                  {streamystatsSections}
-                </View>
-              );
-            }
-            return null;
-          })}
-        </View>
-      </ScrollView>
+      />
     </View>
   );
 };

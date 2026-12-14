@@ -11,6 +11,8 @@ import expo.modules.mpvplayer.cast.engine.CastEngine
 import expo.modules.mpvplayer.cast.engine.create
 import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
+import expo.modules.mpvplayer.cast.receiver.ReceiverServer
+import expo.modules.mpvplayer.nativeplayer.engine.RemoteEngine
 import expo.modules.mpvplayer.nativeplayer.remote.FakeRemoteEngine
 
 /** Gives the shared hub its port, once per Cast context: every module instance and the debug probe come through here. */
@@ -35,6 +37,18 @@ object RemoteTargets {
         wirePlayback(context, hub)
     }
 
+    /**
+     * The SDK engine's factory over the application's context: the holder keeps it for the life of the process, and
+     * the React context it is wired from is replaced by a reload of the JS.
+     */
+    internal fun castEngineFactory(
+        context: Context,
+        create: (Context, ReceiverServer) -> RemoteEngine? = { app, server -> CastEngine.create(app, server) },
+    ): (ReceiverServer) -> RemoteEngine? {
+        val app = context.applicationContext
+        return { server -> create(app, server) }
+    }
+
     // The holder of the remote engine follows the hub's session, once per process: the SDK's engine, or the
     // fake one for the fake receivers. It makes none until JS gives it a server.
     @MainThread
@@ -46,7 +60,7 @@ object RemoteTargets {
         playback.useFactory(
             RemotePlayback.factoryFor(
                 fake = fakeDevices,
-                real = { server -> CastEngine.create(context, server) },
+                real = castEngineFactory(context),
                 fakeEngine = {
                     FakeRemoteEngine(mainLooperSchedule(), { block -> if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) })
                 },
