@@ -53,12 +53,14 @@ const resolve = (
   index: number | undefined,
   player: PlayerSubtitleTrack[],
   getExpectedExternalUrl = urlBuilder("http://srv"),
+  isTranscoding = true,
 ) =>
   resolveSubtitleTrack({
     subtitleStreams: streams,
     jellyfinSubtitleIndex: index,
     playerTracks: player,
     getExpectedExternalUrl,
+    isTranscoding,
   });
 
 // --- tests -----------------------------------------------------------------
@@ -287,7 +289,7 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
     });
   });
 
-  test("burned-in streams do not shift the embedded ordinal", () => {
+  test("while transcoding, burned-in streams do not shift the embedded ordinal", () => {
     // Player only demuxes the two untagged text subs; the burned PGS is pixels.
     const streams = [burned, emb(3), emb(4)];
     const playerTracks = [track({ id: 1 }), track({ id: 2 })];
@@ -296,6 +298,74 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
       trackId: 1,
     });
     expect(resolve([burned, emb(3)], 3, [track({ id: 1 })])).toEqual({
+      kind: "select",
+      trackId: 1,
+    });
+  });
+  // Direct play hands the player the whole file: it demuxes the PGS the
+  // profile marks Encode like any other track, so the PGS keeps its place.
+  test("in direct play, a burned-in stream still in the file keeps its ordinal", () => {
+    const forcedPgs = emb(2, {
+      DeliveryMethod: Encode,
+      IsTextSubtitleStream: false,
+      Codec: "pgssub",
+      Language: "eng",
+    });
+    const streams = [
+      forcedPgs,
+      emb(3, { Language: "eng" }),
+      emb(4, { Language: "fre" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "eng" }),
+      track({ id: 2, language: "eng" }),
+      track({ id: 3, language: "fre" }),
+    ];
+    const directPlay = (
+      s: MediaStream[],
+      i: number,
+      t: PlayerSubtitleTrack[],
+    ) => resolve(s, i, t, urlBuilder("http://srv"), false);
+    expect(directPlay(streams, 3, playerTracks)).toEqual({
+      kind: "select",
+      trackId: 2,
+    });
+    const untagged = [burned, emb(3), emb(4)];
+    const untaggedTracks = [
+      track({ id: 1 }),
+      track({ id: 2 }),
+      track({ id: 3 }),
+    ];
+    expect(directPlay(untagged, 3, untaggedTracks)).toEqual({
+      kind: "select",
+      trackId: 2,
+    });
+    expect(directPlay(untagged, 4, untaggedTracks)).toEqual({
+      kind: "select",
+      trackId: 3,
+    });
+  });
+  // A burned-in sidecar (.sup next to the video) is not in the file either.
+  test("in direct play, a burned-in external sidecar does not shift the ordinal", () => {
+    const supSidecar = sub({
+      Index: 2,
+      IsExternal: true,
+      DeliveryMethod: Encode,
+      IsTextSubtitleStream: false,
+      Language: "eng",
+    });
+    const streams = [
+      supSidecar,
+      emb(3, { Language: "eng" }),
+      emb(4, { Language: "eng" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "eng" }),
+      track({ id: 2, language: "eng" }),
+    ];
+    expect(
+      resolve(streams, 3, playerTracks, urlBuilder("http://srv"), false),
+    ).toEqual({
       kind: "select",
       trackId: 1,
     });
@@ -319,6 +389,37 @@ describe("resolveSubtitleTrack — Hls-delivered sidecar goes through the embedd
   });
 });
 
+describe("applyMpvSubtitleSelection — direct play", () => {
+  test("selects the text track behind a burned-in PGS the player demuxed", async () => {
+    let selected: number | undefined;
+    await applyMpvSubtitleSelection(
+      {
+        getSubtitleTracks: async () => [
+          { id: 1, lang: "eng" },
+          { id: 2, lang: "eng" },
+        ],
+        setSubtitleTrack: (id: number) => {
+          selected = id;
+        },
+        disableSubtitles: () => {},
+      },
+      {
+        subtitleStreams: [
+          emb(2, {
+            DeliveryMethod: Encode,
+            IsTextSubtitleStream: false,
+            Language: "eng",
+          }),
+          emb(3, { Language: "eng" }),
+        ],
+        jellyfinSubtitleIndex: 3,
+        isTranscoding: false,
+      },
+    );
+    expect(selected).toBe(2);
+  });
+});
+
 describe("applyMpvSubtitleSelection — short-circuits", () => {
   test("disable (-1) never reads the player track list", async () => {
     let enumerated = false;
@@ -334,7 +435,7 @@ describe("applyMpvSubtitleSelection — short-circuits", () => {
           disabled = true;
         },
       },
-      { subtitleStreams: [], jellyfinSubtitleIndex: -1 },
+      { subtitleStreams: [], jellyfinSubtitleIndex: -1, isTranscoding: false },
     );
     expect(r).toEqual({ kind: "disable" });
     expect(disabled).toBe(true);
@@ -357,6 +458,7 @@ describe("applyMpvSubtitleSelection — short-circuits", () => {
           emb(2, { DeliveryMethod: Encode, IsTextSubtitleStream: false }),
         ],
         jellyfinSubtitleIndex: 2,
+        isTranscoding: false,
       },
     );
     expect(r).toEqual({ kind: "burnedIn" });

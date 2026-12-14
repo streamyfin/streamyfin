@@ -561,9 +561,15 @@ export const resolveSubtitleTrack = (params: {
   playerTracks: PlayerSubtitleTrack[];
   /** Build the exact URL/path an external Jellyfin sub was loaded into the player with. */
   getExpectedExternalUrl?: (sub: MediaStream) => string | undefined;
+  /** The player gets an HLS transcode (`TranscodingUrl`), not the file itself. */
+  isTranscoding: boolean;
 }): SubtitleSelection => {
-  const { jellyfinSubtitleIndex, playerTracks, getExpectedExternalUrl } =
-    params;
+  const {
+    jellyfinSubtitleIndex,
+    playerTracks,
+    getExpectedExternalUrl,
+    isTranscoding,
+  } = params;
   const subtitleStreams = params.subtitleStreams ?? [];
 
   if (jellyfinSubtitleIndex === undefined || jellyfinSubtitleIndex === -1) {
@@ -603,11 +609,15 @@ export const resolveSubtitleTrack = (params: {
     return { kind: "notFound" };
   }
 
-  // Embedded / in-container subtitle. Burned-in (Encode) streams are excluded:
-  // they are baked into the video and never appear in the player's track list,
-  // so counting them would shift every ordinal below.
+  // Embedded / in-container subtitle. While transcoding, burned-in (Encode)
+  // streams are excluded: they are baked into the video and never appear in the
+  // player's track list, so counting them would shift every ordinal below. In
+  // direct play the player demuxes the whole file, those streams included, but
+  // never a burned-in sidecar (.sup next to the video): it is not in the file.
   const embeddedStreams = subtitleStreams.filter(
-    (s) => !isExternalSubtitle(s) && !isBurnedInSubtitle(s),
+    (s) =>
+      !isExternalSubtitle(s) &&
+      !(isBurnedInSubtitle(s) && (isTranscoding || s.IsExternal === true)),
   );
   const playerEmbedded = playerTracks.filter((t) => t.external !== true);
 
@@ -686,6 +696,8 @@ export const applyMpvSubtitleSelection = async (
     jellyfinSubtitleIndex: number;
     /** Build the exact URL/path an external sub was loaded into the player with. */
     getExpectedExternalUrl?: (sub: MediaStream) => string | undefined;
+    /** The player gets an HLS transcode (`TranscodingUrl`), not the file itself. */
+    isTranscoding: boolean;
   },
 ): Promise<SubtitleSelection> => {
   if (!player) return { kind: "notFound" };
@@ -720,6 +732,7 @@ export const applyMpvSubtitleSelection = async (
         codec: t.codec,
       })),
       getExpectedExternalUrl: params.getExpectedExternalUrl,
+      isTranscoding: params.isTranscoding,
     });
 
     if (selection.kind === "select") {
