@@ -1,0 +1,37 @@
+name: Set up ccache
+description: >-
+  Install ccache, restore its cache, and turn it on for the CocoaPods targets
+  (ios/Podfile reads USE_CCACHE). The cache is per job, so one platform's
+  entries never evict another's.
+
+inputs:
+  key:
+    description: Cache key prefix, one per job (for example `tvos`).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+      run: brew install ccache
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/Library/Caches/ccache
+        # Keyed on the lockfile so a dependency bump saves a fresh entry, while
+        # restore-keys still starts from the newest one: ccache hashes each
+        # file, so a stale entry costs misses, never a wrong object.
+        key: ccache-${{ inputs.key }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          ccache-${{ inputs.key }}-${{ runner.arch }}-
+
+    - shell: bash
+      run: |
+        {
+          echo "USE_CCACHE=1"
+          echo "CCACHE_DIR=$HOME/Library/Caches/ccache"
+          echo "CCACHE_MAXSIZE=1500M"
+        } >> "$GITHUB_ENV"
+        ccache --zero-stats

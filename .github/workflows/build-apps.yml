@@ -634,6 +634,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ios-phone
+
       - name: 🛠️ Generate project files
         run: bun run prebuild
 
@@ -643,6 +648,10 @@ jobs:
         # `ci` profile (extends production, autoIncrement off): keeps CI builds out of
         # the production version tier and stops them inflating the store build counter.
         run: eas build -p ios --local --non-interactive --profile ci
+
+      - name: 📊 ccache stats
+        if: always()
+        run: ccache --show-stats
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -768,6 +777,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ios-phone-unsigned
+
       - name: 🛠️ Generate project files
         run: bun run prebuild
 
@@ -775,6 +789,10 @@ jobs:
         env:
           EXPO_TV: 0
         run: bun run ios:unsigned-build
+
+      - name: 📊 ccache stats
+        if: always()
+        run: ccache --show-stats
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -900,6 +918,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: tvos
+
       - name: 🛠️ Generate project files
         run: bun run prebuild:tv
 
@@ -909,6 +932,10 @@ jobs:
         # tvOS builds every pod from source, and the archive alone can pass the
         # script's default 30 minutes on a slow runner.
         run: bun run ios:unsigned-build:tv --timeout 2700
+
+      - name: 📊 ccache stats
+        if: always()
+        run: ccache --show-stats
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
