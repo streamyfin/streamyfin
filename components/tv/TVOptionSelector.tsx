@@ -117,39 +117,37 @@ export const TVOptionSelector = <T,>({
             style={styles.content}
           >
             <Text style={styles.title}>{title}</Text>
-            {isReady && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.scrollView}
-                contentContainerStyle={styles.scrollContent}
-              >
-                {options.map((option, index) => (
-                  <TVOptionCard
-                    key={index}
-                    ref={
-                      index === initialSelectedIndex ? firstCardRef : undefined
-                    }
-                    label={option.label}
-                    sublabel={option.sublabel}
-                    selected={option.selected}
-                    hasTVPreferredFocus={index === initialSelectedIndex}
-                    onPress={() => {
-                      onSelect(option.value);
-                      onClose();
-                    }}
-                    width={cardWidth}
-                    height={cardHeight}
-                  />
-                ))}
-              </ScrollView>
-            )}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.scrollView}
+              contentContainerStyle={styles.scrollContent}
+            >
+              {options.map((option, index) => (
+                <TVOptionCard
+                  key={index}
+                  ref={
+                    index === initialSelectedIndex ? firstCardRef : undefined
+                  }
+                  label={option.label}
+                  sublabel={option.sublabel}
+                  selected={option.selected}
+                  hasTVPreferredFocus={
+                    isReady && index === initialSelectedIndex
+                  }
+                  onPress={() => {
+                    onSelect(option.value);
+                    onClose();
+                  }}
+                  width={cardWidth}
+                  height={cardHeight}
+                />
+              ))}
+            </ScrollView>
 
-            {isReady && (
-              <View style={styles.cancelButtonContainer}>
-                <TVCancelButton onPress={onClose} label={cancelLabel} />
-              </View>
-            )}
+            <View style={styles.cancelButtonContainer}>
+              <TVCancelButton onPress={onClose} label={cancelLabel} />
+            </View>
           </TVFocusGuideView>
         </BlurView>
       </Animated.View>

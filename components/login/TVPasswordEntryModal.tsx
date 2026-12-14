@@ -265,44 +265,40 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
             </View>
 
             {/* Password Input */}
-            {isReady && (
-              <View style={styles.inputContainer}>
+            <View style={styles.inputContainer}>
+              <Text
+                style={[styles.inputLabel, { fontSize: typography.callout }]}
+              >
+                {t("login.password_placeholder")}
+              </Text>
+              <TVPasswordInput
+                value={password}
+                onChangeText={(text) => {
+                  setPassword(text);
+                  setError(null);
+                }}
+                placeholder={t("login.password_placeholder")}
+                onSubmitEditing={handleSubmit}
+                hasTVPreferredFocus={isReady}
+              />
+              {error && (
                 <Text
-                  style={[styles.inputLabel, { fontSize: typography.callout }]}
+                  style={[styles.errorText, { fontSize: typography.callout }]}
                 >
-                  {t("login.password_placeholder")}
+                  {error}
                 </Text>
-                <TVPasswordInput
-                  value={password}
-                  onChangeText={(text) => {
-                    setPassword(text);
-                    setError(null);
-                  }}
-                  placeholder={t("login.password_placeholder")}
-                  onSubmitEditing={handleSubmit}
-                  hasTVPreferredFocus
-                />
-                {error && (
-                  <Text
-                    style={[styles.errorText, { fontSize: typography.callout }]}
-                  >
-                    {error}
-                  </Text>
-                )}
-              </View>
-            )}
+              )}
+            </View>
 
             {/* Submit Button */}
-            {isReady && (
-              <View style={styles.buttonContainer}>
-                <TVSubmitButton
-                  onPress={handleSubmit}
-                  label={t("login.login_button")}
-                  loading={isLoading}
-                  disabled={!password}
-                />
-              </View>
-            )}
+            <View style={styles.buttonContainer}>
+              <TVSubmitButton
+                onPress={handleSubmit}
+                label={t("login.login_button")}
+                loading={isLoading}
+                disabled={!password}
+              />
+            </View>
           </TVFocusGuideView>
         </BlurView>
       </Animated.View>

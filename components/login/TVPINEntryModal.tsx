@@ -323,83 +323,81 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
             </Animated.View>
 
             {/* Number Pad */}
-            {isReady && (
-              <View style={styles.numberPad}>
-                {/* Row 1: 1-3 */}
-                <View style={styles.numberRow}>
-                  <NumberPadButton
-                    value='1'
-                    onPress={() => handleNumberPress("1")}
-                    hasTVPreferredFocus
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='2'
-                    onPress={() => handleNumberPress("2")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='3'
-                    onPress={() => handleNumberPress("3")}
-                    disabled={isVerifying}
-                  />
-                </View>
-                {/* Row 2: 4-6 */}
-                <View style={styles.numberRow}>
-                  <NumberPadButton
-                    value='4'
-                    onPress={() => handleNumberPress("4")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='5'
-                    onPress={() => handleNumberPress("5")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='6'
-                    onPress={() => handleNumberPress("6")}
-                    disabled={isVerifying}
-                  />
-                </View>
-                {/* Row 3: 7-9 */}
-                <View style={styles.numberRow}>
-                  <NumberPadButton
-                    value='7'
-                    onPress={() => handleNumberPress("7")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='8'
-                    onPress={() => handleNumberPress("8")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='9'
-                    onPress={() => handleNumberPress("9")}
-                    disabled={isVerifying}
-                  />
-                </View>
-                {/* Row 4: empty, 0, backspace */}
-                <View style={styles.numberRow}>
-                  <View style={styles.numberButtonPlaceholder} />
-                  <NumberPadButton
-                    value='0'
-                    onPress={() => handleNumberPress("0")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value=''
-                    onPress={handleBackspace}
-                    isBackspace
-                    disabled={isVerifying || pinCode.length === 0}
-                  />
-                </View>
+            <View style={styles.numberPad}>
+              {/* Row 1: 1-3 */}
+              <View style={styles.numberRow}>
+                <NumberPadButton
+                  value='1'
+                  onPress={() => handleNumberPress("1")}
+                  hasTVPreferredFocus={isReady}
+                  disabled={isVerifying}
+                />
+                <NumberPadButton
+                  value='2'
+                  onPress={() => handleNumberPress("2")}
+                  disabled={isVerifying}
+                />
+                <NumberPadButton
+                  value='3'
+                  onPress={() => handleNumberPress("3")}
+                  disabled={isVerifying}
+                />
               </View>
-            )}
+              {/* Row 2: 4-6 */}
+              <View style={styles.numberRow}>
+                <NumberPadButton
+                  value='4'
+                  onPress={() => handleNumberPress("4")}
+                  disabled={isVerifying}
+                />
+                <NumberPadButton
+                  value='5'
+                  onPress={() => handleNumberPress("5")}
+                  disabled={isVerifying}
+                />
+                <NumberPadButton
+                  value='6'
+                  onPress={() => handleNumberPress("6")}
+                  disabled={isVerifying}
+                />
+              </View>
+              {/* Row 3: 7-9 */}
+              <View style={styles.numberRow}>
+                <NumberPadButton
+                  value='7'
+                  onPress={() => handleNumberPress("7")}
+                  disabled={isVerifying}
+                />
+                <NumberPadButton
+                  value='8'
+                  onPress={() => handleNumberPress("8")}
+                  disabled={isVerifying}
+                />
+                <NumberPadButton
+                  value='9'
+                  onPress={() => handleNumberPress("9")}
+                  disabled={isVerifying}
+                />
+              </View>
+              {/* Row 4: empty, 0, backspace */}
+              <View style={styles.numberRow}>
+                <View style={styles.numberButtonPlaceholder} />
+                <NumberPadButton
+                  value='0'
+                  onPress={() => handleNumberPress("0")}
+                  disabled={isVerifying}
+                />
+                <NumberPadButton
+                  value=''
+                  onPress={handleBackspace}
+                  isBackspace
+                  disabled={isVerifying || pinCode.length === 0}
+                />
+              </View>
+            </View>
 
             {/* Forgot PIN */}
-            {isReady && onForgotPIN && (
+            {onForgotPIN && (
               <View style={styles.forgotContainer}>
                 <ForgotPINLink
                   onPress={handleForgotPIN}

@@ -322,30 +322,28 @@ export const TVSaveAccountModal: React.FC<TVSaveAccountModalProps> = ({
                 >
                   {t("save_account.security_option")}
                 </Text>
-                {isReady && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.scrollView}
-                    contentContainerStyle={styles.scrollContent}
-                  >
-                    {SECURITY_OPTIONS.filter(
-                      (option) => allowPassword || option.type !== "password",
-                    ).map((option, index) => (
-                      <TVOptionCard
-                        key={option.type}
-                        ref={index === 0 ? setFirstCardRef : undefined}
-                        label={t(option.titleKey)}
-                        sublabel={t(option.descriptionKey)}
-                        selected={selectedType === option.type}
-                        hasTVPreferredFocus={index === 0}
-                        onPress={() => handleOptionSelect(option.type)}
-                        width={220}
-                        height={100}
-                      />
-                    ))}
-                  </ScrollView>
-                )}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.scrollView}
+                  contentContainerStyle={styles.scrollContent}
+                >
+                  {SECURITY_OPTIONS.filter(
+                    (option) => allowPassword || option.type !== "password",
+                  ).map((option, index) => (
+                    <TVOptionCard
+                      key={option.type}
+                      ref={index === 0 ? setFirstCardRef : undefined}
+                      label={t(option.titleKey)}
+                      sublabel={t(option.descriptionKey)}
+                      selected={selectedType === option.type}
+                      hasTVPreferredFocus={isReady && index === 0}
+                      onPress={() => handleOptionSelect(option.type)}
+                      width={220}
+                      height={100}
+                    />
+                  ))}
+                </ScrollView>
               </>
             ) : (
               // PIN entry step
