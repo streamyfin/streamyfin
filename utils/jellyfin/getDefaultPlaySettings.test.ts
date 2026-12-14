@@ -271,6 +271,167 @@ describe("subtitle mode", () => {
     expect(result.subtitleIndex).toBe(1);
   });
 
+  // A release often flags its forced track as the default one. A forced track
+  // only covers foreign-language lines, so picking it for full subtitles shows
+  // nothing during the dialogue.
+  describe("a default-flagged forced track beside a full one", () => {
+    const flagged = [
+      audio(0, "eng"),
+      sub(3, "fra", { IsDefault: true, IsForced: true }),
+      sub(4, "fra"),
+      sub(5, "fra"),
+    ];
+
+    // Jellyfin's own Always rule (MediaStreamSelector) skips forced tracks;
+    // Smart only shows subtitles when the audio is another language.
+    test.each(["Always", "Smart"])("%s picks the full track", (mode) => {
+      const result = getDefaultPlaySettings(
+        episode(source(flagged, { audio: 0, subtitle: 4 })),
+        settingsWith({
+          subtitleMode: mode as never,
+          defaultSubtitleLanguage: lang("fra"),
+        }),
+      );
+      expect(result.subtitleIndex).toBe(4);
+    });
+
+    // Default follows the file's flags, like the server's Default rule.
+    test.each(["Default", "OnlyForced"])(
+      "%s keeps the default-flagged forced track",
+      (mode) => {
+        const result = getDefaultPlaySettings(
+          episode(source(flagged, { audio: 0, subtitle: 3 })),
+          settingsWith({
+            subtitleMode: mode as never,
+            defaultSubtitleLanguage: lang("fra"),
+          }),
+        );
+        expect(result.subtitleIndex).toBe(3);
+      },
+    );
+
+    test("the series memory picks the full track the user picked", () => {
+      rememberSeriesTrack("series-1", { subtitleLang: "fra" });
+      const result = getDefaultPlaySettings(
+        episode(source(flagged, { audio: 0, subtitle: 3 })),
+        settingsWith({ subtitleMode: "Default" as never }),
+      );
+      expect(result.subtitleIndex).toBe(4);
+    });
+
+    test("the series memory picks the forced track the user picked", () => {
+      rememberSeriesTrack("series-1", {
+        subtitleLang: "fra",
+        subtitleForced: true,
+      });
+      const result = getDefaultPlaySettings(
+        episode(
+          source(
+            [audio(0, "eng"), sub(2, "fra"), sub(3, "fra", { IsForced: true })],
+            { audio: 0, subtitle: 2 },
+          ),
+        ),
+        settingsWith({ subtitleMode: "Always" as never }),
+      );
+      expect(result.subtitleIndex).toBe(3);
+    });
+
+    // No foreign line to cover: the subtitle mode decides, here Always.
+    test("a forced memory without a forced track falls back to the mode", () => {
+      rememberSeriesTrack("series-1", {
+        subtitleLang: "fra",
+        subtitleForced: true,
+      });
+      const result = getDefaultPlaySettings(
+        episode(
+          source([audio(0, "eng"), sub(2, "eng"), sub(3, "fra")], { audio: 0 }),
+        ),
+        settingsWith({
+          subtitleMode: "Always" as never,
+          defaultSubtitleLanguage: lang("eng"),
+        }),
+      );
+      expect(result.subtitleIndex).toBe(2);
+    });
+
+    test("a default-flagged forced audio track is still the audio pick", () => {
+      const result = getDefaultPlaySettings(
+        episode(
+          source(
+            [
+              audio(0, "fra"),
+              audio(1, "fra", { IsDefault: true, IsForced: true }),
+            ],
+            { audio: 1 },
+          ),
+        ),
+        settingsWith({ defaultAudioLanguage: lang("fra") }),
+      );
+      expect(result.audioIndex).toBe(1);
+    });
+
+    test("a full track flagged default still wins over the first one", () => {
+      const result = getDefaultPlaySettings(
+        episode(
+          source(
+            [
+              audio(0, "eng"),
+              sub(3, "fra", { IsForced: true }),
+              sub(4, "fra"),
+              sub(5, "fra", { IsDefault: true }),
+            ],
+            { audio: 0 },
+          ),
+        ),
+        settingsWith({
+          subtitleMode: "Always" as never,
+          defaultSubtitleLanguage: lang("fra"),
+        }),
+      );
+      expect(result.subtitleIndex).toBe(5);
+    });
+
+    // The closest tag ranks within the full tracks: a bare "fra" forced track
+    // must not shut out a full "fr-FR" one.
+    test("a full regional track beats a forced track with the closer tag", () => {
+      const result = getDefaultPlaySettings(
+        episode(
+          source(
+            [
+              audio(0, "eng"),
+              sub(3, "fra", { IsDefault: true, IsForced: true }),
+              sub(4, "fr-FR"),
+            ],
+            { audio: 0, subtitle: 3 },
+          ),
+        ),
+        settingsWith({
+          subtitleMode: "Always" as never,
+          defaultSubtitleLanguage: lang("fra"),
+        }),
+      );
+      expect(result.subtitleIndex).toBe(4);
+    });
+
+    test("the forced track is still taken when it is the only match", () => {
+      const result = getDefaultPlaySettings(
+        episode(
+          source(
+            [audio(0, "eng"), sub(2, "eng"), sub(3, "fra", { IsForced: true })],
+            {
+              audio: 0,
+            },
+          ),
+        ),
+        settingsWith({
+          subtitleMode: "Always" as never,
+          defaultSubtitleLanguage: lang("fra"),
+        }),
+      );
+      expect(result.subtitleIndex).toBe(3);
+    });
+  });
+
   test("Smart disables subtitles when audio already matches the preference", () => {
     const result = getDefaultPlaySettings(
       episode(source(streams, { audio: 3 })),

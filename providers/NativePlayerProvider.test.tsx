@@ -195,6 +195,8 @@ const mockSeed = {
   subtitleIndex: -1,
   /** Other subtitle streams the mocked media source carries. */
   extraSubtitleIndices: [] as number[],
+  /** Subtitle streams flagged forced. */
+  forcedSubtitleIndices: [] as number[],
   /** `file://` DeliveryUrls the mocked streams carry (sidecars on disk). */
   subtitleDeliveryUrls: {} as Record<number, string>,
 };
@@ -261,6 +263,9 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
                 Type: "Subtitle",
                 Index,
                 DeliveryMethod: "External",
+                ...(mockSeed.forcedSubtitleIndices.includes(Index) && {
+                  IsForced: true,
+                }),
                 ...(mockSeed.subtitleDeliveryUrls[Index]
                   ? { DeliveryUrl: mockSeed.subtitleDeliveryUrls[Index] }
                   : {}),
@@ -461,8 +466,10 @@ jest.mock("@/utils/segments", () => {
     getSegmentsForItem: () => none,
   };
 });
+const mockRememberSeriesTrackFromRow = jest.fn();
 jest.mock("@/utils/seriesTrackMemory", () => ({
-  rememberSeriesTrack: () => undefined,
+  rememberSeriesTrackFromRow: (...args: unknown[]) =>
+    mockRememberSeriesTrackFromRow(...args),
 }));
 jest.mock("@/utils/stillWatching", () => ({
   decideStillWatchingOnce: () => false,
@@ -647,6 +654,7 @@ beforeEach(() => {
   mockNegotiation.tunerSourceId = undefined;
   mockSeed.subtitleIndex = -1;
   mockSeed.extraSubtitleIndices = [];
+  mockSeed.forcedSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
   mockDeliveryPlan.remoteUrls = {};
   fakeFiles.clear();
@@ -1099,6 +1107,38 @@ describe("an episode change under Auto", () => {
 
     expect(mockNegotiation.params[1].linkInUse).toBe(true);
   });
+});
+
+describe("a subtitle pick in the player", () => {
+  // A forced and a full track often share a language: the series memory needs
+  // the flag to pick the same kind in the next episode.
+  test.each([
+    [3, { kind: "server", language: undefined, forced: true }],
+    [4, { kind: "server", language: undefined, forced: false }],
+    [-1, { kind: "off" }],
+  ])(
+    "remembers pick %s for the series with its forced flag",
+    async (jellyfinIndex, row) => {
+      mockSeed.subtitleIndex = 3;
+      mockSeed.extraSubtitleIndices = [4];
+      mockSeed.forcedSubtitleIndices = [3];
+      await mount();
+      await open("item-1");
+      mockRememberSeriesTrackFromRow.mockClear();
+
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "subtitle",
+          jellyfinIndex,
+          positionSec: 30,
+        }),
+      );
+
+      expect(mockRememberSeriesTrackFromRow).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "subtitle", row }),
+      );
+    },
+  );
 });
 
 describe("a track change that needs another stream", () => {
