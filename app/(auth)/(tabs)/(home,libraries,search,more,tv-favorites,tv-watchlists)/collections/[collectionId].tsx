@@ -40,6 +40,7 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
+import { sortTexts } from "@/utils/collation";
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { resolveSortKey } from "@/utils/library/sortOption";
@@ -60,7 +61,7 @@ const page: React.FC = () => {
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
 
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
@@ -264,7 +265,7 @@ const page: React.FC = () => {
                     userId: user?.Id,
                     parentId: collectionId,
                   });
-                  return response.data.Genres || [];
+                  return sortTexts(response.data.Genres, i18n.language);
                 }}
                 set={setSelectedGenres}
                 values={selectedGenres}
@@ -312,7 +313,7 @@ const page: React.FC = () => {
                     userId: user?.Id,
                     parentId: collectionId,
                   });
-                  return response.data.Tags || [];
+                  return sortTexts(response.data.Tags, i18n.language);
                 }}
                 set={setSelectedTags}
                 values={selectedTags}

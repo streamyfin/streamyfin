@@ -63,6 +63,7 @@ import {
   tvLibrarySheetAtom,
 } from "@/utils/atoms/tvLibrarySheet";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
+import { sortTexts } from "@/utils/collation";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
@@ -168,7 +169,7 @@ export function TVLibraryContent({
   const navigation = useNavigation();
   const typography = useScaledTVTypography();
   const posterSizes = useScaledTVPosterSizes();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const { openSheet } = useTVLibrarySheet();
 
@@ -198,7 +199,7 @@ export function TVLibraryContent({
         userId: user?.Id,
         parentId: libraryId,
       });
-      return response.data.Genres || [];
+      return sortTexts(response.data.Genres, i18n.language);
     },
     enabled: !!api && !!user?.Id && !!libraryId,
   });
@@ -224,7 +225,7 @@ export function TVLibraryContent({
         userId: user?.Id,
         parentId: libraryId,
       });
-      return response.data.Tags || [];
+      return sortTexts(response.data.Tags, i18n.language);
     },
     enabled: !!api && !!user?.Id && !!libraryId,
   });

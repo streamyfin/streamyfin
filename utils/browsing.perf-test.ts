@@ -73,18 +73,18 @@ const film: BaseItemDto = {
 };
 
 test("sorting a large library search by date and name", async () => {
-  expect(sortLibraryResults(searchItems, "DateCreated", "desc")?.[0]?.Id).toBe(
-    "item-11",
-  );
-  expect(sortLibraryResults(searchItems, "Name", "asc")?.[0]?.Id).toBe(
+  expect(
+    sortLibraryResults(searchItems, "DateCreated", "desc", "en")?.[0]?.Id,
+  ).toBe("item-11");
+  expect(sortLibraryResults(searchItems, "Name", "asc", "en")?.[0]?.Id).toBe(
     "item-0",
   );
 
   await measureFunction(
     () => {
       for (let i = 0; i < 5; i++) {
-        sortLibraryResults(searchItems, "DateCreated", "desc");
-        sortLibraryResults(searchItems, "Name", "asc");
+        sortLibraryResults(searchItems, "DateCreated", "desc", "en");
+        sortLibraryResults(searchItems, "Name", "asc", "en");
       }
     },
     { beforeEach: () => globalThis.gc?.() },

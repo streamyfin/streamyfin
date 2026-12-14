@@ -84,6 +84,7 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
+import { sortTexts } from "@/utils/collation";
 import { alphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
 import {
@@ -177,7 +178,7 @@ const LibraryPage = () => {
   // (primary path is the LibraryChanged WebSocket event).
   useRefreshLibraryOnFocus();
 
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
 
   // The "See All" params describe how to open the screen, not a state to hold:
@@ -696,7 +697,7 @@ const LibraryPage = () => {
                     userId: user?.Id,
                     parentId: libraryId,
                   });
-                  return response.data.Genres || [];
+                  return sortTexts(response.data.Genres, i18n.language);
                 }}
                 set={setGenres}
                 values={selectedGenres}
@@ -744,7 +745,7 @@ const LibraryPage = () => {
                     userId: user?.Id,
                     parentId: libraryId,
                   });
-                  return response.data.Tags || [];
+                  return sortTexts(response.data.Tags, i18n.language);
                 }}
                 set={setTags}
                 values={selectedTags}

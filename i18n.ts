@@ -1,8 +1,17 @@
 import { getLocales } from "expo-localization";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
+import { textCollator } from "./utils/collation";
 import { readStoredAppLanguage } from "./utils/storedSettings";
 
+// The stored language rather than the device's, which the layout effect
+// would only correct after the first requests had gone out in it.
+const launchLanguage =
+  readStoredAppLanguage() ?? (getLocales()[0].languageCode || "en");
+
+const languageOrder = textCollator(launchLanguage);
+
+// In the order of the language the app opened in.
 const _APP_LANGUAGES = [
   { label: "Catalan", value: "ca" },
   { label: "Čeština", value: "cs" },
@@ -38,7 +47,7 @@ const _APP_LANGUAGES = [
   { label: "简体中文", value: "zh-CN" },
   { label: "繁體中文", value: "zh-TW" },
   { label: "Tiếng Việt", value: "vi" },
-].sort((a, b) => a.label.localeCompare(b.label));
+].sort((a, b) => languageOrder.compare(a.label, b.label));
 
 export const APP_LANGUAGES = _APP_LANGUAGES;
 
@@ -109,9 +118,7 @@ i18n
   .init({
     initAsync: false,
 
-    // The stored language rather than the device's, which the layout effect
-    // would only correct after the first requests had gone out in it.
-    lng: readStoredAppLanguage() ?? (getLocales()[0].languageCode || "en"),
+    lng: launchLanguage,
     fallbackLng: "en",
     interpolation: {
       escapeValue: false,

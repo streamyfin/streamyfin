@@ -42,6 +42,7 @@ import {
   yearFilterAtom,
 } from "@/utils/atoms/filters";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
+import { sortTexts } from "@/utils/collation";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
 const TV_ITEM_GAP = 16;
@@ -67,7 +68,7 @@ export function TVCollectionContent({
   isLoading,
   loader = null,
 }: TVCollectionContentProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const typography = useScaledTVTypography();
   const insets = useSafeAreaInsets();
   const { poster: posterWidth } = useScaledTVPosterSizes();
@@ -95,7 +96,7 @@ export function TVCollectionContent({
         userId: user?.Id,
         parentId: collectionId,
       });
-      return response.data.Genres || [];
+      return sortTexts(response.data.Genres, i18n.language);
     },
     enabled: !!api && !!user?.Id && !!collectionId,
   });
@@ -121,7 +122,7 @@ export function TVCollectionContent({
         userId: user?.Id,
         parentId: collectionId,
       });
-      return response.data.Tags || [];
+      return sortTexts(response.data.Tags, i18n.language);
     },
     enabled: !!api && !!user?.Id && !!collectionId,
   });

@@ -31,7 +31,7 @@ describe("sortLibraryResults", () => {
 
   // Relevance is the order the server answered with.
   test("keeps the server's order for relevance", () => {
-    expect(names(sortLibraryResults(items, "Relevance", "asc"))).toEqual([
+    expect(names(sortLibraryResults(items, "Relevance", "asc", "en"))).toEqual([
       "Big Buck Bunny",
       "sintel",
       "Elephants Dream",
@@ -39,45 +39,67 @@ describe("sortLibraryResults", () => {
   });
 
   test("sorts by name, whatever the case", () => {
-    expect(names(sortLibraryResults(items, "Name", "asc"))).toEqual([
+    expect(names(sortLibraryResults(items, "Name", "asc", "en"))).toEqual([
       "Big Buck Bunny",
       "Elephants Dream",
       "sintel",
     ]);
-    expect(names(sortLibraryResults(items, "Name", "desc"))).toEqual([
+    expect(names(sortLibraryResults(items, "Name", "desc", "en"))).toEqual([
       "sintel",
       "Elephants Dream",
       "Big Buck Bunny",
+    ]);
+  });
+
+  test("sorts names in the app's language", () => {
+    const titles = [
+      item("白蛇"),
+      item("Avatar"),
+      item("阿凡达"),
+      item("霸王别姬"),
+    ];
+    expect(names(sortLibraryResults(titles, "Name", "asc", "zh-CN"))).toEqual([
+      "阿凡达",
+      "霸王别姬",
+      "白蛇",
+      "Avatar",
+    ]);
+  });
+
+  // The server's SortName for a song starts with its disc and track numbers,
+  // an episode's with its season and episode numbers.
+  test("sorts a song by its name, not by its track number", () => {
+    const songs = [
+      item("Zebra", { SortName: "0001 - 0001 - Zebra" }),
+      item("Apple", { SortName: "0001 - 0002 - Apple" }),
+    ];
+    expect(names(sortLibraryResults(songs, "Name", "asc", "en"))).toEqual([
+      "Apple",
+      "Zebra",
     ]);
   });
 
   test("sorts by year", () => {
-    expect(names(sortLibraryResults(items, "ProductionYear", "desc"))).toEqual([
-      "sintel",
-      "Big Buck Bunny",
-      "Elephants Dream",
-    ]);
+    expect(
+      names(sortLibraryResults(items, "ProductionYear", "desc", "en")),
+    ).toEqual(["sintel", "Big Buck Bunny", "Elephants Dream"]);
   });
 
   test("sorts by date added", () => {
-    expect(names(sortLibraryResults(items, "DateCreated", "desc"))).toEqual([
-      "Big Buck Bunny",
-      "sintel",
-      "Elephants Dream",
-    ]);
+    expect(
+      names(sortLibraryResults(items, "DateCreated", "desc", "en")),
+    ).toEqual(["Big Buck Bunny", "sintel", "Elephants Dream"]);
   });
 
   // A title without a rating says nothing about where it ranks: it goes
   // after the rated ones in either order.
   test("puts what has no value last, in both orders", () => {
-    expect(names(sortLibraryResults(items, "CommunityRating", "asc"))).toEqual([
-      "Big Buck Bunny",
-      "sintel",
-      "Elephants Dream",
-    ]);
-    expect(names(sortLibraryResults(items, "CommunityRating", "desc"))).toEqual(
-      ["sintel", "Big Buck Bunny", "Elephants Dream"],
-    );
+    expect(
+      names(sortLibraryResults(items, "CommunityRating", "asc", "en")),
+    ).toEqual(["Big Buck Bunny", "sintel", "Elephants Dream"]);
+    expect(
+      names(sortLibraryResults(items, "CommunityRating", "desc", "en")),
+    ).toEqual(["sintel", "Big Buck Bunny", "Elephants Dream"]);
   });
 
   // What ties on the sort keeps the relevance order the server answered
@@ -88,21 +110,17 @@ describe("sortLibraryResults", () => {
       item("alpha", { DateCreated: "2026-10-06T10:00:00Z" }),
       item("omega"),
     ];
-    expect(names(sortLibraryResults(tied, "DateCreated", "desc"))).toEqual([
-      "zeta",
-      "alpha",
-      "omega",
-    ]);
-    expect(names(sortLibraryResults(tied, "ProductionYear", "asc"))).toEqual([
-      "zeta",
-      "alpha",
-      "omega",
-    ]);
+    expect(
+      names(sortLibraryResults(tied, "DateCreated", "desc", "en")),
+    ).toEqual(["zeta", "alpha", "omega"]);
+    expect(
+      names(sortLibraryResults(tied, "ProductionYear", "asc", "en")),
+    ).toEqual(["zeta", "alpha", "omega"]);
   });
 
   test("leaves the results it was given alone", () => {
     const before = names(items);
-    sortLibraryResults(items, "Name", "desc");
+    sortLibraryResults(items, "Name", "desc", "en");
     expect(names(items)).toEqual(before);
   });
 });
