@@ -447,8 +447,10 @@ describe("buildReport", () => {
   });
 
   it("uses the empty-scope message when no scenario was compared", () => {
-    const report = buildReport(output({}));
+    const report = buildReport(output({}), { headSha: "abcdef1234567" });
     expect(report).toContain("✅ No regressions");
+    expect(report).toContain("`abcdef1`");
+    expect(report).not.toContain("unknown");
     expect(report).toContain("No scenario covers the files this PR changed.");
     expect(report).not.toContain("0 scenarios compared");
   });

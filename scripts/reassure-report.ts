@@ -596,13 +596,14 @@ export const buildReport = (
   ].some(isHighVariance);
   const totalCompared = output.significant.length + output.meaningless.length;
   const quiet = Math.max(0, totalCompared - real.length - notable.length);
-  const summaryLine =
-    totalCompared === 0 && output.added.length + output.removed.length === 0
-      ? "No scenario covers the files this PR changed."
-      : `${plural(totalCompared, "scenario")} compared · ${plural(
-          quiet,
-          "scenario",
-        )} within noise.`;
+  const nothingCompared =
+    totalCompared === 0 && output.added.length + output.removed.length === 0;
+  const summaryLine = nothingCompared
+    ? "No scenario covers the files this PR changed."
+    : `${plural(totalCompared, "scenario")} compared · ${plural(
+        quiet,
+        "scenario",
+      )} within noise.`;
   const targetCommit =
     headSha === undefined ? output.metadata?.current : { commitHash: headSha };
   const mergeSuffix =
@@ -611,7 +612,11 @@ export const buildReport = (
     output.metadata.current.commitHash !== headSha
       ? ` (merge ${sha(output.metadata.current)})`
       : "";
-  const comparison = `${sha(output.metadata?.baseline)} → ${sha(targetCommit)}${mergeSuffix}`;
+  const comparison = `${
+    nothingCompared && !output.metadata?.baseline
+      ? ""
+      : `${sha(output.metadata?.baseline)} → `
+  }${sha(targetCommit)}${mergeSuffix}`;
 
   const notableRows = notable.slice(0, MAX_NOTABLE_ROWS).map(durationRow);
   const renderNotable = (rowCap: number) => {
