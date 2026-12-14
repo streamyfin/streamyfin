@@ -386,6 +386,7 @@ export function RemotePlayerController() {
       }),
       addRemotePlayerListener("onDismiss", () => {
         technicalInfo.close();
+        subtitleSearch.close();
         store.set(remotePlayAtom, null);
         store.set(remoteForeignAtom, null);
       }),
@@ -402,6 +403,7 @@ export function RemotePlayerController() {
     ];
     return () => {
       technicalInfo.close();
+      subtitleSearch.close();
       for (const subscription of subscriptions) subscription?.remove();
     };
   }, [routed, store]);

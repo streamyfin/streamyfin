@@ -710,6 +710,38 @@ class CastEngineTest {
         assertEquals(listOf(8_000_000L, 2_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
     }
 
+    // A quality pick waiting for the stream goes under the account's server named since, at its own cap: the
+    // queue kept the server of the pick, and the reload sent the old token (review, 14/12).
+    @Test
+    fun aQualityPickWaitingForTheStreamGoesUnderTheServerNamedSince() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 8_000_000))
+        media.report(snapshot(playerState = "idle", idleReason = "interrupted"), 0)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        engine.useServer(SERVER.copy(accessToken = "tok-new", maxBitrate = 2_000_000))
+        media.report(snapshot(playerState = "loading", customData = ours("playSessionId" to "ps-2")), 0)
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2")), 42_500)
+        val last = JSONObject(port.sent.last().second)
+        assertEquals(listOf(8_000_000L, 4_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
+        assertEquals("tok-new", last.getString("accessToken"))
+    }
+
+    // A quality pick waiting for the stream to start, then the TV stops with nothing loaded: the pick is answered
+    // and nothing plays again, where it waited for a status that never came (review, 14/12).
+    @Test
+    fun aQualityPickWaitingWhenTheTvStopsIsAnsweredAndPlaysNothing() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 8_000_000))
+        media.report(snapshot(playerState = "idle", idleReason = "interrupted"), 0)
+        media.report(snapshot(playerState = "loading", customData = ours("playSessionId" to "ps-2")), 0)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += it }
+        media.report(snapshot(playerState = "idle", customData = null, hasMedia = false))
+        scheduler.advance(0)
+        assertEquals(listOf(8_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
+        assertTrue(results.single() is CastLoadResult.NotSent)
+    }
+
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
     @Test
     fun aQualityPickedWhileALoadIsOnItsWayGoesOnceItSettles() {

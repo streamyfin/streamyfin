@@ -114,7 +114,9 @@ fun TechnicalInfoOverlay(
                     text = viewModel.strings.get("technicalInfo", "Technical Info"),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 13.sp else 15.sp
+                    fontSize = if (compact) 13.sp else 15.sp,
+                    // Measured after the close button: on a small card the title wraps, the button keeps its size.
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 IconButton(
                     onClick = onDismiss,

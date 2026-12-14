@@ -438,6 +438,12 @@ final class CastEngine: RemoteEngine {
       renewed.maxBitrate = server.maxBitrate ?? state.server.maxBitrate
       replaced[generation] = QueueState(server: renewed, items: state.items, playingIndex: state.playingIndex, held: state.held)
     }
+    // A quality pick waiting for the stream goes under this account too, at the cap it was picked for.
+    if let queued = queuedReload {
+      var renewed = server
+      renewed.maxBitrate = queued.server.maxBitrate
+      queuedReload = QueuedReload(server: renewed, completion: queued.completion)
+    }
   }
 
   /// Plays `request` on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the
@@ -1054,6 +1060,9 @@ final class CastEngine: RemoteEngine {
         delegate?.engine(self, didFailWithError: Self.playbackError)
       }
       notifyState()
+      // Nothing loaded: a pick waiting for the stream is answered now (nothing sent), no status would. One
+      // waiting for a reload on its way keeps waiting.
+      sendQueuedReload()
       return
     }
     let data = status.customData.map(ReceiverProtocol.parseCustomData)
