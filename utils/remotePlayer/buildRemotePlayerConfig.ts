@@ -75,6 +75,8 @@ export const buildRemotePlayerConfig = (params: {
           downloadedItem: null,
           offLabel: strings.off ?? "None",
           originalLabel: t("common.original_audio"),
+          burnedInLabel: (subtitle) =>
+            t("player.menu.subtitle_burned_in", { subtitle }),
           qualityLabel: (bitrate) => bitrateLabel(t, bitrate),
           bitrateValue: params.bitrateValue ?? AUTO_BITRATE_VALUE,
         })
