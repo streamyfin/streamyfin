@@ -57,6 +57,13 @@ struct RemoteScreenModel: Equatable {
 		before || phase == .playing || phase == .paused
 	}
 
+	/// The screen opens on the TV's state: its own item (`itemId`) playing or paused then counts as seen, so its end
+	/// during the presentation closes the screen. A stale end, a load, or another item still playing (the screen
+	/// opens before its item is sent) does not.
+	static func sawPlaybackAtOpen(_ snapshot: RemotePlaybackSnapshot, itemId: String?) -> Bool {
+		itemId != nil && itemId == snapshot.itemId && sawPlayback(before: false, phase: snapshot.phase)
+	}
+
 	/// `sawPlayback` for a new config of `itemId` while the TV is at `snapshot`: the item it holds already when JS
 	/// followed it onto the next of its list, since no phase change comes before that item's end; another item
 	/// waits for its playback. A `reduced` config carries no item id and is built from what the TV holds now.

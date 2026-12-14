@@ -281,7 +281,8 @@ class FakeRemoteEngine(
         if (next >= items.size) {
             index = items.size
             position = 0.0
-            paused = true
+            // Said, not set: the holder keeps the last pause it heard for a screen that attaches later.
+            setPaused(true)
             stopTicking()
             if (!suspended) delegate?.onPlaybackEnded()
             notifyState()

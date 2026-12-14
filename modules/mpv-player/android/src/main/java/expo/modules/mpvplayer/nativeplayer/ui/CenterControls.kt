@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -170,7 +172,9 @@ private fun CenterControlsContent(
                 .background(if (style.disc) Color.White else Color.Black.copy(alpha = 0.6f))
                 .clickable(enabled = enabled) {
                     viewModel.togglePlayPause()
-                },
+                }
+                // The button's own name: the ring shown while the TV loads has no icon to take it from.
+                .semantics { contentDescription = viewModel.playPauseLabel },
             contentAlignment = Alignment.Center
         ) {
             if (showsSpinner) {
@@ -182,7 +186,7 @@ private fun CenterControlsContent(
             } else {
                 Icon(
                     imageVector = if (viewModel.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (viewModel.isPlaying) "Pause" else "Play",
+                    contentDescription = null,
                     tint = playInk,
                     modifier = Modifier.size(42.dp)
                 )

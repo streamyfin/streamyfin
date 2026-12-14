@@ -65,16 +65,51 @@ class PlayerViewModelRemoteTest {
         viewModel.startScrubbing()
         viewModel.updateScrub(90.0)
         engine.currentItemId = "episode-2"
+        viewModel.onPositionChanged(3.0, 1200.0, 0.0)
         viewModel.finishScrubbing(90.0)
         assertFalse(viewModel.isScrubbing)
+        // The bar goes back to where the target is, not the position dragged on the last item.
+        assertEquals(3.0, viewModel.displayPosition, 0.0)
 
         viewModel.beginScrub()
         viewModel.nudgeScrub(5.0)
         engine.currentItemId = "episode-3"
+        viewModel.onPositionChanged(4.0, 1200.0, 0.0)
         viewModel.commitScrub()
+        assertEquals(4.0, viewModel.displayPosition, 0.0)
+
+        viewModel.beginScrub()
+        viewModel.nudgeScrub(5.0)
+        engine.currentItemId = "episode-4"
+        viewModel.onPositionChanged(5.0, 1200.0, 0.0)
+        viewModel.commitScrubAndPlay()
+        assertEquals(5.0, viewModel.displayPosition, 0.0)
 
         assertFalse(viewModel.isScrubbing)
         assertEquals(emptyList<String>(), engine.seeks)
+    }
+
+    // The TV's state disables the bar while a drag is held (it reconnects): the drag ends there, seeks nothing, and
+    // the bar goes back to where the TV is. A drag on a bar still enabled seeks as before.
+    @Test
+    fun aDragOnABarTheTvDisablesSeeksNothing() {
+        val engine = RemoteOnlyEngine()
+        val viewModel = remoteViewModel(engine)
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.onPositionChanged(12.0, 1200.0, 0.0)
+
+        viewModel.startScrubbing()
+        viewModel.updateScrub(90.0)
+        viewModel.endScrubDrag(seeks = false)
+
+        assertFalse(viewModel.isScrubbing)
+        assertEquals(12.0, viewModel.displayPosition, 0.0)
+        assertEquals(emptyList<String>(), engine.seeks)
+
+        viewModel.startScrubbing()
+        viewModel.updateScrub(40.0)
+        viewModel.endScrubDrag(seeks = true)
+        assertEquals(listOf("seekTo 40.0"), engine.seeks)
     }
 
     // The item is unknown while the target loads: only a move from one known item to another drops the drag.

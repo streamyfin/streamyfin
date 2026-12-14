@@ -57,6 +57,8 @@ export const pollingTrackPlayerModule = {
     return progress;
   },
   usePlaybackState: () => ({ state: "none" }),
+  // What the library derives from the state above: a player holding nothing.
+  useIsPlaying: () => ({ playing: false, bufferingDuringPlay: false }),
   useActiveTrack: () => undefined,
   default: {
     ...trackPlayerModule.default,

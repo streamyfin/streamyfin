@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,6 +186,8 @@ private fun ScrubberBar(
     enabled: Boolean,
 ) {
     var previewThumbnail by remember { mutableStateOf<Bitmap?>(null) }
+    // Read when the drag ends: the gesture's pointerInput keeps the value it started with.
+    val dragSeeks by rememberUpdatedState(enabled)
     val currentTileIndex = if (viewModel.isScrubbing) viewModel.trickplay?.tileIndex(position) else null
 
     LaunchedEffect(viewModel.isScrubbing, currentTileIndex) {
@@ -321,12 +324,9 @@ private fun ScrubberBar(
                                 viewModel.updateScrub(fraction * duration)
                             }
                         },
-                        onDragEnd = {
-                            viewModel.finishScrubbing(viewModel.scrubPosition)
-                        },
-                        onDragCancel = {
-                            viewModel.finishScrubbing(viewModel.scrubPosition)
-                        }
+                        onDragEnd = { viewModel.endScrubDrag(seeks = dragSeeks) },
+                        // The inert bar takes the gesture away as it disables: that cancel seeks nothing.
+                        onDragCancel = { viewModel.endScrubDrag(seeks = dragSeeks) }
                     )
                 }
         ) {

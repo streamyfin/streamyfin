@@ -68,9 +68,10 @@ const fileSource = {
   MediaStreams: [{ Type: "Video", Index: 0, Width: 1920, Height: 1080 }],
 };
 
-const build = (
+const build = async (
   item: Record<string, unknown>,
   playbackInfo: { itemId: string; source: Record<string, unknown> },
+  playbackPositionTicks?: number,
 ) => {
   const api = makeApi();
   api.mock
@@ -83,50 +84,77 @@ const build = (
       PlaySessionId: "session-1",
       MediaSources: [playbackInfo.source],
     });
-  return buildNativePlayerConfig({
+  const result = await buildNativePlayerConfig({
     api,
     userId: "user-1",
     settings: defaultValues,
-    req: { itemId: String(item.Id), offline: false },
+    req: { itemId: String(item.Id), offline: false, playbackPositionTicks },
     getDownloadedItemById: () => undefined,
     strings,
     originalLabel: "Original",
     qualityLabel: (bitrate: { key: string }) => bitrate.key,
   });
+  return { result, request: api.mock.history.post[0] };
 };
 
 // The native chrome never sees the item, only this flag. Without it a channel
 // opened as a film: a bar over the few seconds read so far, an end time, and
 // seeks offered on screen, to a headset and on the lock screen.
 describe("a Live TV stream is marked live", () => {
-  test("a channel", async () => {
-    const result = await build(
-      { Id: "channel-1", Type: "TvChannel", Name: "A Channel" },
+  test("a channel starts at zero even when the request carries a position", async () => {
+    const { result, request } = await build(
+      {
+        Id: "channel-1",
+        Type: "TvChannel",
+        Name: "A Channel",
+        UserData: { PlaybackPositionTicks: 20_000_000 },
+      },
       { itemId: "channel-1", source: liveSource },
+      30_000_000,
     );
-    expect(result?.config.stream.isLive).toBe(true);
+    expect(JSON.parse(request.data).StartTimeTicks).toBe(0);
+    expect(result?.config.stream).toMatchObject({
+      isLive: true,
+      startPositionSec: 0,
+    });
+    expect(result?.seed.startTicks).toBe(0);
   });
 
   // A program negotiates and plays the channel it airs on.
-  test("a program", async () => {
-    const result = await build(
+  test("a program starts at zero even when it has a stored position", async () => {
+    const { result } = await build(
       {
         Id: "program-1",
         Type: "Program",
         Name: "A Program",
         ChannelId: "channel-1",
+        UserData: { PlaybackPositionTicks: 20_000_000 },
       },
       { itemId: "channel-1", source: liveSource },
     );
-    expect(result?.config.stream.isLive).toBe(true);
+    expect(result?.config.stream).toMatchObject({
+      isLive: true,
+      startPositionSec: 0,
+    });
+    expect(result?.seed.startTicks).toBe(0);
   });
 
-  test("a movie is not", async () => {
-    const result = await build(
-      { Id: "movie-1", Type: "Movie", Name: "A Movie" },
+  test("a movie resumes at its stored position", async () => {
+    const { result, request } = await build(
+      {
+        Id: "movie-1",
+        Type: "Movie",
+        Name: "A Movie",
+        UserData: { PlaybackPositionTicks: 20_000_000 },
+      },
       { itemId: "movie-1", source: fileSource },
     );
-    expect(result?.config.stream.isLive).toBe(false);
+    expect(JSON.parse(request.data).StartTimeTicks).toBe(20_000_000);
+    expect(result?.config.stream).toMatchObject({
+      isLive: false,
+      startPositionSec: 2,
+    });
+    expect(result?.seed.startTicks).toBe(20_000_000);
   });
 });
 

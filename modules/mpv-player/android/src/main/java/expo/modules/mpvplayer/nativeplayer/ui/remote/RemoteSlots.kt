@@ -136,7 +136,8 @@ internal fun RemoteBar(viewModel: PlayerViewModel, enabled: Boolean, modifier: M
     Column(modifier.fillMaxWidth()) {
         viewModel.activeSegment?.takeIf { it.skipMode != "auto" }?.let { segment ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                SkipSegmentButton(viewModel = viewModel, segment = segment)
+                // A control of its own: the bar the TV's state disables takes it along, for TalkBack too.
+                SkipSegmentButton(viewModel = viewModel, segment = segment, enabled = enabled)
             }
         }
         PlayerBottomBar(viewModel = viewModel, enabled = enabled)
@@ -288,7 +289,7 @@ private fun RemoteTrackButtons(viewModel: PlayerViewModel, model: RemoteScreenMo
     }
     if (!model.showsTrackMenus) return
     if (viewModel.audioMenu.isNotEmpty()) {
-        AudioMenu(viewModel) { open ->
+        AudioMenu(viewModel, enabled = tracksEnabled) { open ->
             Box(Modifier.inert(!tracksEnabled)) {
                 ActiveIconButton(Icons.Default.GraphicEq, viewModel.strings.get("audio", "Audio"), active = false, enabled = tracksEnabled, onClick = open)
             }
@@ -296,7 +297,7 @@ private fun RemoteTrackButtons(viewModel: PlayerViewModel, model: RemoteScreenMo
     }
     if (viewModel.subtitleMenu.isNotEmpty()) {
         val on = RemoteActive.subtitlesOn(viewModel.subtitleMenu.firstOrNull { it.selected }?.jellyfinIndex)
-        SubtitleMenu(viewModel) { open ->
+        SubtitleMenu(viewModel, enabled = tracksEnabled) { open ->
             Box(Modifier.inert(!tracksEnabled)) {
                 ActiveIconButton(Icons.Default.ClosedCaption, viewModel.strings.get("subtitles", "Subtitles"), active = on, enabled = tracksEnabled, onClick = open)
             }

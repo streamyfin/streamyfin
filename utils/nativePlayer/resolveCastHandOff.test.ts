@@ -9,6 +9,10 @@ import {
 } from "./resolveCastHandOff";
 
 const item = { Id: "item-1", Name: "Film", Type: "Movie" } as never;
+const loaded = {
+  status: "loaded",
+  session: { id: "session-1", device: null },
+} as const;
 const session: HandOffSession = {
   item,
   mediaSourceId: "source-1",
@@ -146,7 +150,7 @@ test("a subtitle on this device gives none on the receiver", () => {
 });
 
 test("a loaded hand-off closes the player", () => {
-  expect(nextStepAfterSend({ status: "loaded" })).toEqual({ kind: "dismiss" });
+  expect(nextStepAfterSend(loaded)).toEqual({ kind: "dismiss" });
 });
 
 // The receiver refused the item: the player stays, says why and plays on.
@@ -179,7 +183,7 @@ test("a hand-off of a paused player that does not go through leaves it paused", 
 // The player went on with another episode, or played here again, while the receiver loaded: the receiver stops
 // the item the player left, and the player is left alone.
 test("a receiver that loads after the player moved on is stopped there", () => {
-  expect(nextStepAfterSend({ status: "loaded" }, { movedOn: true })).toEqual({
+  expect(nextStepAfterSend(loaded, { movedOn: true })).toEqual({
     kind: "stopReceiver",
   });
   expect(
@@ -201,7 +205,7 @@ test("a superseded hand-off only resumes", () => {
 test("a hand-off a newer one replaced leaves the player alone", () => {
   for (const result of [
     { status: "superseded" },
-    { status: "loaded" },
+    loaded,
     { status: "failed", message: "The connection failed" },
   ] as const) {
     expect(nextStepAfterSend(result, { latest: false })).toEqual({
@@ -213,9 +217,9 @@ test("a hand-off a newer one replaced leaves the player alone", () => {
 // A group joined while the receiver loaded owns the player now: it neither closes nor plays on its own, and the
 // receiver stops the item it loaded, which nobody watches there.
 test("a hand-off a SyncPlay join overtook leaves the player to the group", () => {
-  expect(nextStepAfterSend({ status: "loaded" }, { inSyncPlay: true })).toEqual(
-    { kind: "stopReceiver" },
-  );
+  expect(nextStepAfterSend(loaded, { inSyncPlay: true })).toEqual({
+    kind: "stopReceiver",
+  });
   for (const result of [
     { status: "superseded" },
     { status: "notStarted", message: "It did not start" },
