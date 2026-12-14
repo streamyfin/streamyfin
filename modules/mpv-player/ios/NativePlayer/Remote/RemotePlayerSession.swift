@@ -112,7 +112,9 @@ final class RemotePlayerSession: PresentedPlayer {
 		// holder started the engine with the session and stays its delegate.
 		_ = playback.attachScreen(viewModel)
 		let opening = playback.snapshot
-		screen.sawPlayback = RemoteScreenModel.sawPlaybackAtOpen(opening, itemId: config.metadata?.itemId)
+		screen.sawPlayback = RemoteScreenModel.sawPlaybackAtOpen(
+			opening, itemId: config.metadata?.itemId, reduced: config.reduced
+		)
 		screen.snapshot = opening
 
 		let vc = RemotePlayerViewController(viewModel: viewModel, screen: screen)

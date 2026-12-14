@@ -78,8 +78,11 @@ class VolumeIndicatorModelTest {
         model.update(0.35, muted = false)
         model.update(null, muted = false)
         assertNull(shown)
+        // The hide cancels the old timer: nothing more comes at its deadline.
+        val showsAfterHide = shows
         clock.advance(delay)
         assertNull(shown)
+        assertEquals(showsAfterHide, shows)
     }
 
     @Test
