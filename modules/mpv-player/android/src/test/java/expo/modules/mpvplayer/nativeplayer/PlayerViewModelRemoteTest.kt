@@ -89,6 +89,29 @@ class PlayerViewModelRemoteTest {
         assertEquals(emptyList<String>(), engine.seeks)
     }
 
+    // The TV's state disables the bar while a drag is held (it reconnects): the drag ends there, seeks nothing, and
+    // the bar goes back to where the TV is. A drag on a bar still enabled seeks as before.
+    @Test
+    fun aDragOnABarTheTvDisablesSeeksNothing() {
+        val engine = RemoteOnlyEngine()
+        val viewModel = remoteViewModel(engine)
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.onPositionChanged(12.0, 1200.0, 0.0)
+
+        viewModel.startScrubbing()
+        viewModel.updateScrub(90.0)
+        viewModel.endScrubDrag(seeks = false)
+
+        assertFalse(viewModel.isScrubbing)
+        assertEquals(12.0, viewModel.displayPosition, 0.0)
+        assertEquals(emptyList<String>(), engine.seeks)
+
+        viewModel.startScrubbing()
+        viewModel.updateScrub(40.0)
+        viewModel.endScrubDrag(seeks = true)
+        assertEquals(listOf("seekTo 40.0"), engine.seeks)
+    }
+
     // The item is unknown while the target loads: only a move from one known item to another drops the drag.
     @Test
     fun aDragOverAnUnknownItemStillSeeks() {
@@ -148,10 +171,10 @@ class PlayerViewModelRemoteTest {
         assertTrue("no next-episode request: $emitted", "onNextEpisodeRequested" !in emitted)
     }
 
-    // The remote screen draws no "still watching" card: asking there would leave it paused with nothing to
-    // answer. The TV's list ended, so the screen ends as it does with no next episode.
+    // The remote screen draws no "still watching" card and runs no countdown: what follows the end is the screen
+    // model's to decide (RemoteScreenModel), from the state of the TV, so the view model reports and closes nothing.
     @Test
-    fun aRemoteEndAtTheEpisodeCapEndsInsteadOfAsking() {
+    fun aRemoteEndLeavesWhatFollowsToTheScreenModel() {
         val viewModel = remoteViewModel(RemoteOnlyEngine())
         val emitted = mutableListOf<String>()
         val dismissals = mutableListOf<String>()
@@ -167,7 +190,7 @@ class PlayerViewModelRemoteTest {
         viewModel.onPlaybackEnded()
 
         assertFalse(viewModel.showStillWatching)
-        assertTrue("no end reported: $emitted", "onPlaybackEnded" in emitted)
-        assertEquals(listOf("playbackEnded"), dismissals)
+        assertTrue("no end reported: $emitted", "onPlaybackEnded" !in emitted)
+        assertTrue("no dismissal: $dismissals", dismissals.isEmpty())
     }
 }
