@@ -1,3 +1,4 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -7,10 +8,12 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import type { ViewProps } from "react-native";
 import { TV_CHANNEL_GRID_PAGE_SIZE } from "@/constants/TVSizes";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { TVChannelsGrid } from "./TVChannelsGrid";
 
 jest.mock("@/providers/JellyfinProvider", () =>
@@ -19,13 +22,11 @@ jest.mock("@/providers/JellyfinProvider", () =>
     .makeJellyfinAtomsModule(null, { Id: "user-1" }),
 );
 jest.mock("@/hooks/usePlayMedia", () => ({ usePlayMedia: jest.fn() }));
-jest.mock("@/components/tv/hooks/useTVFocusAnimation", () => ({
-  useTVFocusAnimation: () => ({
-    focused: false,
-    handleFocus: jest.fn(),
-    handleBlur: jest.fn(),
-    animatedStyle: {},
-  }),
+jest.mock("@/providers/InactivityProvider", () => ({
+  useInactivity: () => ({ resetInactivityTimer: () => {} }),
+}));
+jest.mock("@/utils/requestTVFocus", () => ({
+  requestTVFocus: jest.fn(),
 }));
 
 const renderChannelsGrid = async (
@@ -179,3 +180,64 @@ test("keeps a cached page visible and playable when a background refresh fails",
     { item: expect.objectContaining({ Id: "channel-1" }) },
   );
 });
+
+test.each([
+  {
+    result: "populated",
+    items: [
+      { Id: "channel-25", Name: "First retried channel", Type: "TvChannel" },
+      { Id: "channel-26", Name: "Second retried channel", Type: "TvChannel" },
+    ] satisfies BaseItemDto[],
+    destinationLabel: "First retried channel",
+  },
+  { result: "empty", items: [], destinationLabel: "live_tv.no_channels" },
+])(
+  "hands Retry focus to the $result page after recovery",
+  async ({ items, destinationLabel }) => {
+    const api = makeApi();
+    const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+    channels.replyOnce(200, firstPage);
+    channels.replyOnce(503);
+    const response = {
+      Items: items,
+      TotalRecordCount: firstPage.TotalRecordCount,
+    };
+    let finishRetry!: (value: [number, typeof response]) => void;
+    channels.reply(
+      () =>
+        new Promise((resolve) => {
+          finishRetry = resolve;
+        }),
+    );
+    await renderChannelsGrid(api);
+    await screen.findByText("Cached channel");
+    await fireEvent.press(screen.getByText("live_tv.next"));
+    const retry = await screen.findByRole("button", { name: "home.retry" });
+    await fireEvent(retry, "focus");
+    await fireEvent.press(retry);
+    await screen.findByRole("progressbar", { busy: true });
+    expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+    expect(requestTVFocus).not.toHaveBeenCalled();
+
+    await act(async () => finishRetry([200, response]));
+    const label = await screen.findByText(destinationLabel);
+    await waitFor(() => expect(requestTVFocus).toHaveBeenCalledTimes(1));
+    const target = jest.mocked(requestTVFocus).mock.calls[0][0] as unknown as {
+      props: ViewProps;
+    };
+    let focusableParent = label.parent;
+    while (focusableParent && !focusableParent.props.focusable) {
+      focusableParent = focusableParent.parent;
+    }
+    expect(focusableParent).not.toBeNull();
+    expect(target.props.focusable).toBe(true);
+    expect(target.props.children === focusableParent?.props.children).toBe(
+      true,
+    );
+    expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+
+    await fireEvent(retry, "blur");
+    expect(screen.queryByRole("button", { name: "home.retry" })).toBeNull();
+    expect(label).toBeOnTheScreen();
+  },
+);
