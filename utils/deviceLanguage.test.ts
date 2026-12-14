@@ -8,6 +8,7 @@ const locale = (
   languageTag: string,
   languageScriptCode: string | null,
   languageRegionCode: string | null,
+  // This models Android's "iw" for Hebrew. deviceAppLanguage ignores it by design.
   languageCode = languageTag.split("-")[0],
 ) => ({ languageTag, languageCode, languageScriptCode, languageRegionCode });
 
