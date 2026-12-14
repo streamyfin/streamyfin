@@ -50,11 +50,14 @@ function withCurrentDocumentPaths(
 }
 
 /**
- * Labels the embedded subtitles of an original-file download stored before the app described the
- * original file it chose: the server had labelled its embedded image subtitles burned in
- * ("Encode") for a transcode that never ran, and the offline player never selected one. A
- * subtitle the server keeps next to the source (IsExternal) is not in the file, and a record that
- * never said whether it was transcoded is left as it is. Mutates and returns the item.
+ * Labels the subtitles inside an original-file download as embedded, as `asOriginalFile` labels
+ * a new one. A download stored before the app described the original file it chose kept the
+ * labels of the stream the server planned: image subtitles burned in ("Encode"), never selected
+ * offline, and text ones as files ("External"). The player finds a container track by counting
+ * the streams labelled Embed, so every subtitle in the file has to be one. A text file fetched
+ * then stays on disk and is deleted with the download. A subtitle the server keeps next to the
+ * source (IsExternal) is not in the file, and a record that never said whether it was transcoded
+ * is left as it is. Mutates and returns the item.
  */
 function withSubtitlesOfTheOriginal(item: DownloadedItem): DownloadedItem {
   if (item.userData?.isTranscoded !== false) return item;
@@ -63,9 +66,10 @@ function withSubtitlesOfTheOriginal(item: DownloadedItem): DownloadedItem {
     if (
       stream?.Type === "Subtitle" &&
       stream.IsExternal !== true &&
-      stream.DeliveryMethod === "Encode"
+      stream.DeliveryMethod !== "Embed"
     ) {
       stream.DeliveryMethod = "Embed";
+      stream.DeliveryUrl = undefined;
     }
   }
   return item;
@@ -218,8 +222,10 @@ export function getDownloadedItemById(id: string): DownloadedItem | undefined {
 export function addDownloadedItem(item: DownloadedItem): void {
   const db = getDownloadsDatabase();
   const baseItem = item.item;
-  // A download that finishes after an update still carries the paths it was started with.
+  // A download that finishes after an update still carries the paths and the labels it was
+  // started with.
   withCurrentDocumentPaths(item, Paths.document.uri);
+  withSubtitlesOfTheOriginal(item);
 
   if (baseItem.Type === "Movie" && baseItem.Id) {
     db.movies[baseItem.Id] = item;
