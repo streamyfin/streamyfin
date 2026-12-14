@@ -24,6 +24,7 @@ import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
 import { useServerVersion } from "@/hooks/useServerVersion";
+import { useTextSort } from "@/hooks/useTextSort";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   audioLanguageFilterAtom,
@@ -40,7 +41,6 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
-import { sortTexts } from "@/utils/collation";
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { resolveSortKey } from "@/utils/library/sortOption";
@@ -61,7 +61,8 @@ const page: React.FC = () => {
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
 
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const sortNames = useTextSort();
 
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
@@ -265,8 +266,9 @@ const page: React.FC = () => {
                     userId: user?.Id,
                     parentId: collectionId,
                   });
-                  return sortTexts(response.data.Genres, i18n.language);
+                  return response.data.Genres || [];
                 }}
+                select={sortNames}
                 set={setSelectedGenres}
                 values={selectedGenres}
                 title={t("library.filters.genres")}
@@ -313,8 +315,9 @@ const page: React.FC = () => {
                     userId: user?.Id,
                     parentId: collectionId,
                   });
-                  return sortTexts(response.data.Tags, i18n.language);
+                  return response.data.Tags || [];
                 }}
+                select={sortNames}
                 set={setSelectedTags}
                 values={selectedTags}
                 title={t("library.filters.tags")}
@@ -365,6 +368,7 @@ const page: React.FC = () => {
       collectionId,
       api,
       user?.Id,
+      sortNames,
       selectedGenres,
       setSelectedGenres,
       selectedYears,

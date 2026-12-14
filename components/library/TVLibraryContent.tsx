@@ -42,6 +42,7 @@ import type { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import type { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useTextSort } from "@/hooks/useTextSort";
 import {
   type TVGridPagination,
   useTVGridPaging,
@@ -63,7 +64,6 @@ import {
   tvLibrarySheetAtom,
 } from "@/utils/atoms/tvLibrarySheet";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
-import { sortTexts } from "@/utils/collation";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
@@ -169,7 +169,7 @@ export function TVLibraryContent({
   const navigation = useNavigation();
   const typography = useScaledTVTypography();
   const posterSizes = useScaledTVPosterSizes();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const router = useRouter();
   const { openSheet } = useTVLibrarySheet();
 
@@ -191,6 +191,7 @@ export function TVLibraryContent({
   const { showItemActions } = useTVItemActionModal();
 
   // TV Filter queries
+  const sortNames = useTextSort();
   const { data: tvGenreOptions } = useQuery({
     queryKey: ["filters", "Genres", "tvGenreFilter", libraryId],
     queryFn: async () => {
@@ -199,8 +200,9 @@ export function TVLibraryContent({
         userId: user?.Id,
         parentId: libraryId,
       });
-      return sortTexts(response.data.Genres, i18n.language);
+      return response.data.Genres || [];
     },
+    select: sortNames,
     enabled: !!api && !!user?.Id && !!libraryId,
   });
 
@@ -225,8 +227,9 @@ export function TVLibraryContent({
         userId: user?.Id,
         parentId: libraryId,
       });
-      return sortTexts(response.data.Tags, i18n.language);
+      return response.data.Tags || [];
     },
+    select: sortNames,
     enabled: !!api && !!user?.Id && !!libraryId,
   });
 

@@ -23,9 +23,11 @@ const renderChip = async (chip: ReactElement) => {
       queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
     },
   });
-  await render(
-    <QueryClientProvider client={client}>{chip}</QueryClientProvider>,
+  const wrap = (element: ReactElement) => (
+    <QueryClientProvider client={client}>{element}</QueryClientProvider>
   );
+  const view = await render(wrap(chip));
+  return { rerender: (next: ReactElement) => view.rerender(wrap(next)) };
 };
 
 // What the sheet would list once the chip is pressed.
@@ -73,5 +75,24 @@ test("still loads its options when it is given a query", async () => {
   await renderChip(<FilterButton {...chipProps} queryFn={queryFn} />);
   await waitFor(() => expect(offeredOnPress()).toEqual(["Drama"]));
 
+  expect(queryFn).toHaveBeenCalledTimes(1);
+});
+
+test("lists what it loaded through select, again from the cache when select changes", async () => {
+  const queryFn = jest.fn().mockResolvedValue(["Zorro", "Drama"]);
+  const ascending = (names: string[]) => [...names].sort();
+  const descending = (names: string[]) => [...names].sort().reverse();
+
+  const chip = await renderChip(
+    <FilterButton {...chipProps} queryFn={queryFn} select={ascending} />,
+  );
+  await waitFor(() => expect(offeredOnPress()).toEqual(["Drama", "Zorro"]));
+  // A new select, as a language change gives: the same cached names, in the
+  // new order.
+  await chip.rerender(
+    <FilterButton {...chipProps} queryFn={queryFn} select={descending} />,
+  );
+
+  expect(offeredOnPress()).toEqual(["Zorro", "Drama"]);
   expect(queryFn).toHaveBeenCalledTimes(1);
 });

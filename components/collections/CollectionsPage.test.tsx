@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react-native";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
@@ -12,12 +13,25 @@ import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { SPEC_LANGUAGE } from "@/test-utils/i18next";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { scaleSize } from "@/utils/scaleSize";
 
+// The app's language, which a spec can switch.
+let mockLanguage = SPEC_LANGUAGE;
+jest.mock("react-i18next", () => {
+  const actual = jest.requireActual("react-i18next");
+  return {
+    ...actual,
+    useTranslation: () => ({
+      ...actual.useTranslation(),
+      i18n: { language: mockLanguage },
+    }),
+  };
+});
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
   useLocalSearchParams: () => ({ collectionId: "collection-1" }),
@@ -83,6 +97,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockWindowWidth = 1552;
+  mockLanguage = SPEC_LANGUAGE;
 });
 
 const renderCollection = async (total: number, pageSize?: number) => {
@@ -297,4 +312,59 @@ test("keeps the phone list and skips TV filters and modal hooks on a phone", asy
   expect(
     api.mock.history.get.some(({ url }) => url?.includes("/Items/Filters")),
   ).toBe(false);
+});
+
+test("sorts the cached TV genres again in a new app language", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const api = makeApi();
+  api.mock
+    .onGet(/\/Items\/Filters/)
+    .reply(200, { Genres: ["Zorro", "Äventyr", "Drama"] });
+  const { Wrapper } = createPerfWrapper((store) => {
+    store.set(apiAtom, api);
+    store.set(userAtom, { Id: "viewer" });
+  });
+  // A new element each time: React skips one it has already rendered.
+  const content = () => (
+    <TVCollectionContent
+      collectionId='collection-1'
+      collection={{ Id: "collection-1", Type: "BoxSet" }}
+      flatData={[{ Id: "item-1", Name: "Movie 1" }]}
+      resultKey='collection-1'
+      pagination={{
+        hasNextPage: false,
+        isFetching: false,
+        isFetchNextPageError: false,
+        isFetchingNextPage: false,
+        fetchNextPage: jest.fn(),
+      }}
+      isLoading={false}
+    />
+  );
+  const view = await render(content(), { wrapper: Wrapper });
+  // What the genre sheet lists once its button is pressed, after "All".
+  const offeredGenres = () => {
+    fireEvent.press(screen.getByText("library.filters.genres"));
+    const { showOptions } = jest.mocked(useTVOptionModal).mock.results.at(-1)!
+      .value as ReturnType<typeof useTVOptionModal>;
+    return jest
+      .mocked(showOptions)
+      .mock.lastCall?.[0].options.slice(1)
+      .map(({ label }) => label);
+  };
+  const filterRequests = () =>
+    api.mock.history.get.filter(({ url }) => url?.includes("/Items/Filters"))
+      .length;
+
+  await waitFor(() =>
+    expect(offeredGenres()).toEqual(["Äventyr", "Drama", "Zorro"]),
+  );
+  const requests = filterRequests();
+  // Offline, a language change refetches nothing: the cached names are sorted
+  // again where they are shown.
+  mockLanguage = "sv-SE";
+  await view.rerender(content());
+
+  expect(offeredGenres()).toEqual(["Drama", "Zorro", "Äventyr"]);
+  expect(filterRequests()).toBe(requests);
 });

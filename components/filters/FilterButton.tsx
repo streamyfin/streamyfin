@@ -18,13 +18,20 @@ interface FilterButtonProps<T> extends ViewProps {
 
 // One or the other: a chip given neither would render and never open.
 type FilterSource<T> =
-  | { queryFn: (params: any) => Promise<any>; options?: undefined }
+  | {
+      queryFn: (params: any) => Promise<any>;
+      // What the sheet lists, derived from the cached result: it follows a
+      // change (the app's language) without a refetch.
+      select?: (data: T[]) => T[];
+      options?: undefined;
+    }
   // Options the caller already holds. The query is skipped.
-  | { options: T[]; queryFn?: undefined };
+  | { options: T[]; queryFn?: undefined; select?: undefined };
 
 export const FilterButton = <T,>({
   id,
   queryFn,
+  select,
   options,
   queryKey,
   set,
@@ -42,6 +49,7 @@ export const FilterButton = <T,>({
     // Not undefined: React Query logs a missing queryFn on every render, even
     // for a disabled query. The token also disables it.
     queryFn: queryFn ?? skipToken,
+    select,
     staleTime: 0,
     enabled: !!id && !!queryFn && !!queryKey,
   });
