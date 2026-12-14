@@ -20,10 +20,11 @@ runs:
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/Library/Caches/ccache
-        # Keyed on the lockfile so a dependency bump saves a fresh entry, while
-        # restore-keys still starts from the newest one: ccache hashes each
+        # The sha makes every run save its own entry: an exact key hit is never
+        # saved again, so a lockfile key would freeze the cache after its first
+        # run. restore-keys starts from the newest one, and ccache hashes each
         # file, so a stale entry costs misses, never a wrong object.
-        key: ccache-${{ inputs.key }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        key: ccache-${{ inputs.key }}-${{ runner.arch }}-${{ github.sha }}
         restore-keys: |
           ccache-${{ inputs.key }}-${{ runner.arch }}-
 
@@ -33,5 +34,9 @@ runs:
           echo "USE_CCACHE=1"
           echo "CCACHE_DIR=$HOME/Library/Caches/ccache"
           echo "CCACHE_MAXSIZE=1500M"
+          echo "CCACHE_LOGFILE=$RUNNER_TEMP/ccache.log"
+          # React Native's ccache-clang.sh runs $CCACHE_BINARY, which the Pods
+          # only set as an Xcode build setting that compile tasks may not see.
+          echo "CCACHE_BINARY=$(command -v ccache)"
         } >> "$GITHUB_ENV"
         ccache --zero-stats

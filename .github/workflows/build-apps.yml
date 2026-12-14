@@ -651,7 +651,10 @@ jobs:
 
       - name: 📊 ccache stats
         if: always()
-        run: ccache --show-stats
+        run: |
+          ccache --show-stats
+          wc -l "$CCACHE_LOGFILE" || true
+          head -n 20 "$CCACHE_LOGFILE" || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -792,7 +795,10 @@ jobs:
 
       - name: 📊 ccache stats
         if: always()
-        run: ccache --show-stats
+        run: |
+          ccache --show-stats
+          wc -l "$CCACHE_LOGFILE" || true
+          head -n 20 "$CCACHE_LOGFILE" || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -935,7 +941,10 @@ jobs:
 
       - name: 📊 ccache stats
         if: always()
-        run: ccache --show-stats
+        run: |
+          ccache --show-stats
+          wc -l "$CCACHE_LOGFILE" || true
+          head -n 20 "$CCACHE_LOGFILE" || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
