@@ -204,8 +204,8 @@ spec measures a package's real implementation.
   whole module file (`test-utils/*Module.ts`), and mocked in `test-utils/unitSetup.ts` when
   it is a factory exported next to the handles specs import: `expo-secure-store`,
   `sonner-native`, `i18next`, `@sentry/react-native`, `@expo/react-native-action-sheet`,
-  `expo-blur`, `react-native-qrcode-svg`, `expo-notifications`, `@expo/ui/swift-ui` and
-  `@expo/ui/jetpack-compose`.
+  `expo-blur`, `react-native-qrcode-svg`, `expo-notifications`, `expo-splash-screen`,
+  `@expo/ui/swift-ui` and `@expo/ui/jetpack-compose`.
 - **`@expo/ui/swift-ui`** is `test-utils/swiftUi.tsx`. Each `Menu` keeps the modifiers it
   was given, which `renderedMenuModifiers(screen)` reads back, and
   `@expo/ui/swift-ui/modifiers` stays real. `swiftUi.test.ts` fails when the app takes a

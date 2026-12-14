@@ -133,7 +133,7 @@ class RemotePlayerSession(
         unfollowPlayback = playback.addListener(::follow)
         follow(playback.snapshot)
         // The first state may have closed the screen, whose detach has run: nothing to follow then.
-        if (closed) return
+        if (closed.get()) return
         followVolume(model)
     }
 
@@ -214,7 +214,7 @@ class RemotePlayerSession(
 
     // Continue on the next episode's card: JS sends what comes after the list the TV got.
     private fun continueNextUp() {
-        if (closed) return
+        if (closed.get()) return
         emit("onNextEpisodeRequested", markRemote(mapOf(
             "reason" to "nextUp",
             "positionSec" to viewModel.authoritativePosition,
