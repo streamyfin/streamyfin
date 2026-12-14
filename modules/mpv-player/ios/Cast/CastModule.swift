@@ -159,10 +159,12 @@ public class CastModule: Module {
       RemotePlayback.shared.setServer(record?.server)
     }.runOnQueue(.main)
 
-    // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts.
-    AsyncFunction("loadOnReceiver") { (server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, promise: Promise) in
+    // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts. The session
+    // JS checked can have changed before this main-queue run: the engine then sends nothing.
+    AsyncFunction("loadOnReceiver") {
+      (server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, sessionId: String?, promise: Promise) in
       self.ensureListening()
-      RemotePlayback.shared.load(server: server.server, request: request.request) { result in
+      RemotePlayback.shared.load(server: server.server, request: request.request, sessionId: sessionId) { result in
         promise.resolve(RemotePlayback.resultForJs(result))
       }
     }.runOnQueue(.main)
@@ -290,7 +292,7 @@ public class CastModule: Module {
         case ReceiverChannelHub.noSessionError:
           promise.reject("ERR_CAST_NO_SESSION", error)
         case ReceiverChannelHub.otherSessionError:
-          promise.reject("ERR_CAST_OTHER_SESSION", error)
+          promise.reject(ReceiverChannelHub.otherSessionCode, error)
         default:
           promise.reject("ERR_CAST_SEND", error)
         }

@@ -579,6 +579,23 @@ class CastEngineTest {
         assertEquals(emptyList<Pair<String, String>>(), port.sent)
     }
 
+    // Review 34: a session that replaced the one JS checked got its play. The load names the session it is meant for,
+    // and the engine sends nothing once it is bound to another one.
+    @Test
+    fun aLoadMeantForAnotherSessionIsNotSent() {
+        val results = mutableListOf<CastLoadResult>()
+        engine().load(SERVER, request, sessionId = "session-2") { results += it }
+        assertEquals(listOf(CastLoadResult.NotSent(ReceiverChannelHub.OTHER_SESSION_ERROR)), results)
+        assertEquals(emptyList<Pair<String, String>>(), port.sent)
+        assertEquals(0, scheduler.pending)
+    }
+
+    @Test
+    fun aLoadMeantForItsOwnSessionIsSent() {
+        engine().load(SERVER, request, sessionId = "session-1") {}
+        assertEquals(listOf(ReceiverProtocol.playNow(SERVER, request).toString()), port.sent.map { it.second })
+    }
+
     @Test
     fun aLoadTheChannelCannotSendIsNotSentAndLeavesNoTimer() {
         port.sendError = "receiver busy"

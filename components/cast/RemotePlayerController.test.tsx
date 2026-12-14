@@ -333,6 +333,29 @@ test("an error after the load in a SyncPlay group shows the failure without Play
   ]);
 });
 
+// Review 29: JS's failure for an engine error came back after the TV played again and stayed on. It goes back with the
+// mark the error came with, which native drops once the TV loaded or played since.
+test("an error's failure goes back with the mark the error came with", async () => {
+  store.set(remotePlayAtom, { play, loaded: true });
+  await render(<RemotePlayerController />);
+
+  await act(async () => {
+    emitNativePlayerEvent(mockPlayer, "onError", {
+      error: "The receiver stopped on a playback error",
+      failureMark: 3,
+      remote: true,
+    });
+  });
+
+  expect(mockPlayer.remoteFailures).toEqual([
+    {
+      message: "player.chromecast_playback_failed",
+      canPlayHere: true,
+      mark: 3,
+    },
+  ]);
+});
+
 test("closing the player sends nothing to the TV", async () => {
   store.set(remotePlayAtom, { play, loaded: true });
   store.set(remoteForeignAtom, { itemId: null, title: "Clip", imageUrl: null });

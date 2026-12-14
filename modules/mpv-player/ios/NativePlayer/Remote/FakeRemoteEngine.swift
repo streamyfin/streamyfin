@@ -115,7 +115,11 @@ final class FakeRemoteEngine: RemoteEngine {
 		completion(.settled(.loaded))
 	}
 
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+	// The fake TV has no Cast session to be another one's.
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		guard !stopped else { return completion(.notSent(Self.stoppedError)) }
 		// The load before this one, still on its way, is replaced; the TV starts over on this one.
 		cancelLoad?()

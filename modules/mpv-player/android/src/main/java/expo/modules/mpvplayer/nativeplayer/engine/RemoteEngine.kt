@@ -55,8 +55,16 @@ interface RemoteEngine : ChromeEngine {
      */
     fun useServer(server: ReceiverServer)
 
-    /** Plays [request] on the TV under [server], which the commands that follow carry; a newer load supersedes it. */
-    fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit)
+    /**
+     * Plays [request] on the TV under [server], which the commands that follow carry; a newer load supersedes it.
+     * [sessionId]: the Cast session the caller checked, nothing sent once the engine is another one's; null for its own.
+     */
+    fun load(
+        server: ReceiverServer,
+        request: ReceiverPlayRequest,
+        sessionId: String? = null,
+        onResult: (CastLoadResult) -> Unit,
+    )
 
     /**
      * The item again where it is, under [server]: how a quality change applies its new cap. With

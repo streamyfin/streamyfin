@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.cast.playback
 
+import expo.modules.mpvplayer.cast.ReceiverChannelHub
 import expo.modules.mpvplayer.cast.engine.CastEngineConstants
 import expo.modules.mpvplayer.cast.engine.CastLoadResult
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
@@ -54,10 +55,14 @@ private class RecordingRemoteEngine(val inner: FakeRemoteEngine) : RemoteEngine 
 
     override fun useServer(server: ReceiverServer) { calls += "useServer"; servers += server; inner.useServer(server) }
 
-    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) {
+    /** The Cast session each load was meant for. */
+    val sessionIds = mutableListOf<String?>()
+
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?, onResult: (CastLoadResult) -> Unit) {
         calls += "load"
         servers += server
-        inner.load(server, request, onResult)
+        sessionIds += sessionId
+        inner.load(server, request, sessionId, onResult)
     }
 
     /** The subtitle index each reload carried, null for the one the TV plays. */
@@ -284,6 +289,23 @@ class RemotePlaybackTest {
         val real = RecordingRemoteEngine(FakeRemoteEngine(clock.schedule, { it() }))
         assertSame(fake, RemotePlayback.factoryFor(fake = true, real = { real }, fakeEngine = { fake })(SERVER))
         assertSame(real, RemotePlayback.factoryFor(fake = false, real = { real }, fakeEngine = { fake })(SERVER))
+    }
+
+    // Review 34: the session JS checked goes down to the engine, which sends nothing for another one.
+    @Test
+    fun aLoadHandsTheEngineTheSessionItIsMeantFor() {
+        connected()
+        playback.load(CAPPED, REQUEST, sessionId = "session-1") {}
+        assertEquals(listOf<String?>("session-1"), made.single().sessionIds)
+    }
+
+    // JS reads that refusal by the code its own sends get for it (CAST_OTHER_SESSION_ERROR_CODE).
+    @Test
+    fun aLoadRefusedForAnotherSessionReachesJsWithTheOtherSessionCode() {
+        assertEquals(
+            mapOf("outcome" to "notSent", "error" to "ERR_CAST_OTHER_SESSION"),
+            RemotePlayback.resultForJs(CastLoadResult.NotSent(ReceiverChannelHub.OTHER_SESSION_ERROR)),
+        )
     }
 
     // JS loads through the holder, on the engine of the session: the answer is the engine's.

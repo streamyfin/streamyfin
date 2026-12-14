@@ -13,9 +13,12 @@ final class RemotePlayback: PlayerEngineDelegate {
   static let shared = RemotePlayback()
   static let noEngineError = "No remote engine: no Cast session, or no server from JS"
 
-  /// A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code.
+  /// A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code, and a load meant for
+  /// another session the code JS's own sends get for it.
   static func resultForJs(_ result: CastLoadResult) -> [String: Any] {
     switch result {
+    case .notSent(ReceiverChannelHub.otherSessionError):
+      return ["outcome": "notSent", "error": ReceiverChannelHub.otherSessionCode]
     case .notSent(let error): return ["outcome": "notSent", "error": error]
     case .settled(.loaded): return ["outcome": "loaded"]
     case .settled(.superseded): return ["outcome": "superseded"]
@@ -82,10 +85,14 @@ final class RemotePlayback: PlayerEngineDelegate {
     reconcile()
   }
 
-  /// Plays `request` on the TV through the session's engine, under `server`; never sent without one.
-  func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+  /// Plays `request` on the TV through the session's engine, under `server`; never sent without one, nor once the
+  /// engine is another session's than `sessionId`.
+  func load(
+    server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String? = nil,
+    completion: @escaping (CastLoadResult) -> Void
+  ) {
     guard let engine else { return completion(.notSent(Self.noEngineError)) }
-    engine.load(server: server, request: request, completion: completion)
+    engine.load(server: server, request: request, sessionId: sessionId, completion: completion)
   }
 
   /// The TV's item again where it is, under `server`, with `subtitleStreamIndex` and, with it, `audioStreamIndex` when

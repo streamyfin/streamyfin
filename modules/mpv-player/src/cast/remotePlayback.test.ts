@@ -128,20 +128,21 @@ test("nothing happens without the module", async () => {
   expect(mockCast.listeners.onRemotePlaybackChanged).toHaveLength(0);
 });
 
-test("loadOnReceiver answers the native outcome", async () => {
+// Review 34: native refuses a load meant for a session that is no longer current, so the session goes with it.
+test("loadOnReceiver answers the native outcome, the session named", async () => {
   const capped = { ...server, maxBitrate: 8_000_000 };
   mockCast.loadAnswer = { outcome: "failed", error: "playback_failed" };
-  await expect(loadOnReceiver(capped, request)).resolves.toEqual({
+  await expect(loadOnReceiver(capped, request, "session-1")).resolves.toEqual({
     outcome: "failed",
     error: "playback_failed",
   });
   mockCast.loadAnswer = { outcome: "loaded" };
-  await expect(loadOnReceiver(capped, request)).resolves.toEqual({
+  await expect(loadOnReceiver(capped, request, "session-2")).resolves.toEqual({
     outcome: "loaded",
   });
   expect(mockCast.loadCalls).toEqual([
-    { server: capped, request },
-    { server: capped, request },
+    { server: capped, request, sessionId: "session-1" },
+    { server: capped, request, sessionId: "session-2" },
   ]);
 });
 
@@ -178,7 +179,7 @@ test("skipOnReceiver hands native the direction", async () => {
 
 test("it answers notSent without the module", async () => {
   mockMissing = true;
-  const result = await loadOnReceiver(server, request);
+  const result = await loadOnReceiver(server, request, "session-1");
   expect(result.outcome).toBe("notSent");
   expect(result.error).toEqual(expect.any(String));
   await expect(reloadOnReceiver(server)).resolves.toEqual(

@@ -1026,6 +1026,25 @@ enum CastEngineTests {
       check("aLoadWithoutSessionIsNotSent", results() == ["notSent No connected Cast session"] && bench.port.sent.isEmpty)
     }
 
+    // Review 34: a session that replaced the one JS checked got its play. The load names the session it is meant
+    // for, and the engine sends nothing once it is bound to another one.
+    do {
+      let bench = Bench()
+      var results: [String] = []
+      bench.engine().load(server: server, request: request, sessionId: "session-2") { results.append(describe($0)) }
+      check(
+        "aLoadMeantForAnotherSessionIsNotSent",
+        results == ["notSent \(ReceiverChannelHub.otherSessionError)"] && bench.port.sent.isEmpty
+          && bench.clock.pending == 0
+      )
+    }
+
+    do {
+      let bench = Bench()
+      bench.engine().load(server: server, request: request, sessionId: "session-1") { _ in }
+      check("aLoadMeantForItsOwnSessionIsSent", bench.port.sent.count == 1)
+    }
+
     do {
       let bench = Bench()
       bench.port.sendError = "receiver busy"

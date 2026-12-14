@@ -88,8 +88,12 @@ export interface CastDoubleState {
   remoteServerCalls: (ReceiverServerRecord | null)[];
   /** What `loadOnReceiver` answers. */
   loadAnswer: RemoteLoadResult;
-  /** Loads handed to `loadOnReceiver`, in order. */
-  loadCalls: { server: ReceiverServerRecord; request: ReceiverPlayRequest }[];
+  /** Loads handed to `loadOnReceiver`, in order, with the Cast session each was meant for. */
+  loadCalls: {
+    server: ReceiverServerRecord;
+    request: ReceiverPlayRequest;
+    sessionId: string | null;
+  }[];
   /** What `reloadOnReceiver` answers. */
   reloadAnswer: RemoteLoadResult;
   /** Servers handed to `reloadOnReceiver`, in order. */
@@ -345,8 +349,12 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     state().remoteServerCalls.push(server);
   }),
   loadOnReceiver: jest.fn(
-    async (server: ReceiverServerRecord, request: ReceiverPlayRequest) => {
-      state().loadCalls.push({ server, request });
+    async (
+      server: ReceiverServerRecord,
+      request: ReceiverPlayRequest,
+      sessionId: string | null,
+    ) => {
+      state().loadCalls.push({ server, request, sessionId });
       return { ...state().loadAnswer };
     },
   ),

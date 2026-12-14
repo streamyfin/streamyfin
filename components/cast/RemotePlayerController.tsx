@@ -586,9 +586,11 @@ export function RemotePlayerController() {
           logAndCaptureError("Play here from the remote player failed", error);
         });
       }),
-      addRemotePlayerListener("onError", ({ error }) => {
+      addRemotePlayerListener("onError", ({ error, failureMark }) => {
         void showRemotePlayerFailure({
           message: remoteErrorMessage(latest.current.t, error),
+          // Native drops it once the TV loaded or played again since the error.
+          mark: failureMark,
           // Play here needs the play the screen shows, which a screen opened elsewhere has none of, and a SyncPlay
           // member's phone plays what the group plays.
           canPlayHere:

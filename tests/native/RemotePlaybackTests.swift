@@ -85,10 +85,16 @@ final class RecordingRemoteEngine: RemoteEngine {
 		servers.append(server)
 		inner.useServer(server)
 	}
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+	/// The Cast session each load was meant for.
+	private(set) var sessionIds: [String?] = []
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		calls.append("load")
 		servers.append(server)
-		inner.load(server: server, request: request, completion: completion)
+		sessionIds.append(sessionId)
+		inner.load(server: server, request: request, sessionId: sessionId, completion: completion)
 	}
 	/// The subtitle index each reload carried, nil for the one the TV plays.
 	private(set) var reloadSubtitles: [Int?] = []
@@ -422,6 +428,14 @@ enum RemotePlaybackTests {
 			)
 		}
 
+		// Review 34: the session JS checked goes down to the engine, which sends nothing for another one.
+		do {
+			let bench = Bench()
+			_ = bench.connected()
+			bench.playback.load(server: capped, request: episodes, sessionId: "session-1") { _ in }
+			check("aLoadHandsTheEngineTheSessionItIsMeantFor", bench.made[0].sessionIds == ["session-1"])
+		}
+
 		// JS loads through the holder, on the engine of the session: the answer is the engine's.
 		do {
 			let bench = Bench()
@@ -536,6 +550,12 @@ enum RemotePlaybackTests {
 					&& js(result(.settled(.failed(.playbackInfoFailed, .unparsed("x")))))
 						== "error=playback_info_failed outcome=failed"
 					&& js(result(.notSent("receiver busy"))) == "error=receiver busy outcome=notSent"
+			)
+			// A load meant for another session: the code JS's own sends get for it (CAST_OTHER_SESSION_ERROR_CODE).
+			check(
+				"aLoadRefusedForAnotherSessionReachesJsWithTheOtherSessionCode",
+				js(result(.notSent(ReceiverChannelHub.otherSessionError)))
+					== "error=ERR_CAST_OTHER_SESSION outcome=notSent"
 			)
 		}
 

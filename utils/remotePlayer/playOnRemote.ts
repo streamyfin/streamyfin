@@ -15,12 +15,13 @@ import {
   type RemoteTarget,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
-import type {
-  CastSessionInfo,
-  ReceiverPlayItem,
-  ReceiverPlayRequest,
-  RemoteLoadResult,
-  RemotePlaybackState,
+import {
+  CAST_OTHER_SESSION_ERROR_CODE,
+  type CastSessionInfo,
+  type ReceiverPlayItem,
+  type ReceiverPlayRequest,
+  type RemoteLoadResult,
+  type RemotePlaybackState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import { dismissNativePlayer } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import {
@@ -93,6 +94,27 @@ export interface RemotePlayDeps {
 let sends = 0;
 /** The tint the newest send faded in, carried by the config that later takes the screen in place. */
 let shownTint: { send: number; tint: RemotePlayerTint } | null = null;
+
+/** The send taking the screen now: the next waits for it, or both would hear none is up and present twice. */
+let screenTaking: Promise<unknown> = Promise.resolve();
+
+/**
+ * Shows `config` for `send`: in place when the screen is up, opened otherwise. False when a newer send or a close
+ * came before it could present, which leaves the screen to that one. A native refusal rejects.
+ */
+const takeScreen = (
+  config: RemotePlayerPresentConfig,
+  send: number,
+): Promise<boolean> => {
+  const take = screenTaking.then(async () => {
+    if (await updateRemotePlayer(config)) return true;
+    if (send !== sends) return false;
+    await presentRemotePlayer(config);
+    return true;
+  });
+  screenTaking = take.catch(() => {});
+  return take;
+};
 
 /** Where the sends are: one made or a close since a mark moves it, and what was read before lands nowhere. */
 export const remoteSendMark = (): number => sends;
@@ -357,7 +379,7 @@ export const playOnRemote = async (
   try {
     // An episode's list and what comes after it follow once the series is read.
     config = configFor(deps, play, receiver, [], null);
-    if (!(await updateRemotePlayer(config))) await presentRemotePlayer(config);
+    if (!(await takeScreen(config, send))) return { status: "superseded" };
   } catch (error) {
     // Refused natively (no remote engine for the session, a player already up), or no config to show: nothing
     // opened, the caller says it.
@@ -483,7 +505,14 @@ export const playOnRemote = async (
         maxBitrate: bitrate,
       },
       request,
+      session.id,
     );
+    // Another session took the TV between the check above and the native load: nothing went, as if seen here.
+    if (
+      result.outcome === "notSent" &&
+      result.error === CAST_OTHER_SESSION_ERROR_CODE
+    )
+      return giveUp();
     const message = notStartedMessage(deps, result);
     if (message) {
       writeErrorLog("The TV did not start the remote play", result);

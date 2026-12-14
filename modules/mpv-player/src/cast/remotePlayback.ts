@@ -49,14 +49,16 @@ const NO_MODULE_LOAD: RemoteLoadResult = Object.freeze({
 /**
  * Loads on the TV through the remote engine of the Cast session, under this server;
  * resolves when the load settles: loaded, replaced by a later one, timed out, failed,
- * or not sent at all.
+ * or not sent at all. `sessionId` is the session the caller checked: native sends nothing
+ * once another is current, not sent with `CAST_OTHER_SESSION_ERROR_CODE`.
  */
 export const loadOnReceiver = async (
   server: ReceiverServerRecord,
   request: ReceiverPlayRequest,
+  sessionId: string,
 ): Promise<RemoteLoadResult> => {
   if (!CastNative) return { ...NO_MODULE_LOAD };
-  return CastNative.loadOnReceiver(server, request);
+  return CastNative.loadOnReceiver(server, request, sessionId);
 };
 
 /**

@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.cast.playback
 
+import expo.modules.mpvplayer.cast.ReceiverChannelHub
 import expo.modules.mpvplayer.cast.engine.CastLoadResult
 import expo.modules.mpvplayer.cast.receiver.ReceiverLoadOutcome
 import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
@@ -69,10 +70,18 @@ class RemotePlayback(
         reconcile()
     }
 
-    /** Plays [request] on the TV through the session's engine, under [server]; never sent without one. */
-    fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) {
+    /**
+     * Plays [request] on the TV through the session's engine, under [server]; never sent without one, nor once the
+     * engine is another session's than [sessionId].
+     */
+    fun load(
+        server: ReceiverServer,
+        request: ReceiverPlayRequest,
+        sessionId: String? = null,
+        onResult: (CastLoadResult) -> Unit,
+    ) {
         val engine = engine ?: return onResult(CastLoadResult.NotSent(NO_ENGINE_ERROR))
-        engine.load(server, request, onResult)
+        engine.load(server, request, sessionId, onResult)
     }
 
     /**
@@ -251,9 +260,19 @@ class RemotePlayback(
 
         const val NO_ENGINE_ERROR = "No remote engine: no Cast session, or no server from JS"
 
-        /** A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code. */
+        /**
+         * A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code, and a load
+         * meant for another session the code JS's own sends get for it.
+         */
         fun resultForJs(result: CastLoadResult): Map<String, Any> = when (result) {
-            is CastLoadResult.NotSent -> mapOf("outcome" to "notSent", "error" to result.error)
+            is CastLoadResult.NotSent -> mapOf(
+                "outcome" to "notSent",
+                "error" to if (result.error == ReceiverChannelHub.OTHER_SESSION_ERROR) {
+                    ReceiverChannelHub.OTHER_SESSION_CODE
+                } else {
+                    result.error
+                },
+            )
             is CastLoadResult.Settled -> when (val outcome = result.outcome) {
                 ReceiverLoadOutcome.Loaded -> mapOf("outcome" to "loaded")
                 ReceiverLoadOutcome.Superseded -> mapOf("outcome" to "superseded")

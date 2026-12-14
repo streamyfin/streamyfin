@@ -697,9 +697,36 @@ class RemotePlayerSessionTest {
         assertEquals("Could not play there", session.screenState!!.model.failure)
     }
 
-    private fun failure(message: String, canPlayHere: Boolean = true) = RemotePlayerFailureRecord().also {
+    private fun failure(message: String, canPlayHere: Boolean = true, mark: Int? = null) = RemotePlayerFailureRecord().also {
         it.message = message
         it.canPlayHere = canPlayHere
+        it.mark = mark
+    }
+
+    // The mark the engine's error went to JS with, which JS's failure for it brings back.
+    private fun errorMark(): Int? = events.last { it.first == "onError" }.second["failureMark"] as Int?
+
+    // Review 29: JS's failure for an engine error came back after the TV played again, and stayed on for good.
+    @Test
+    fun aFailureJsSaysOfAnErrorTheTvGotOverStaysAway() {
+        val session = presented()
+        playback.onError("Could not play there")
+        val mark = errorMark()
+        engine.play()
+
+        session.showFailure(failure("The TV could not play this", mark = mark))
+
+        assertNull(session.screenState!!.model.failure)
+    }
+
+    @Test
+    fun aFailureJsSaysOfAnErrorStillOnShows() {
+        val session = presented()
+        playback.onError("Could not play there")
+
+        session.showFailure(failure("The TV could not play this", mark = errorMark()))
+
+        assertEquals("The TV could not play this", session.screenState!!.model.failure)
     }
 
     private val server = ReceiverServer("https://jellyfin.example.test", "tok-123", "user-1", "Bench TV")

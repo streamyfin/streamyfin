@@ -47,10 +47,14 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   getRemotePlayback(): RemotePlaybackState;
   /** The account's server for the remote engine; null drops the engine, sending nothing to the TV. */
   setRemoteServer(server: ReceiverServerRecord | null): Promise<void>;
-  /** Loads on the TV through the session's engine; resolves when the load settles. */
+  /**
+   * Loads on the TV through the session's engine; resolves when the load settles. `sessionId`: the session meant,
+   * not sent once another is current; null for the current one.
+   */
   loadOnReceiver(
     server: ReceiverServerRecord,
     request: ReceiverPlayRequest,
+    sessionId: string | null,
   ): Promise<RemoteLoadResult>;
   /**
    * Reloads what the TV plays under this server, from where it is; resolves once it settles, as a load. The audio

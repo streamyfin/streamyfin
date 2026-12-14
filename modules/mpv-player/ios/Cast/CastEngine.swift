@@ -485,10 +485,19 @@ final class CastEngine: RemoteEngine {
 
   /// Plays `request` on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the
   /// receiver reports, the first event winning, or never sent. A newer load supersedes this one.
-  func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+  func load(
+    server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+    completion: @escaping (CastLoadResult) -> Void
+  ) {
     onMain()
     guard session?.isConnected == true else {
       completion(.notSent(Self.noSessionError))
+      return
+    }
+    // The caller checked another session, which this one replaced: its play is not this TV's.
+    if let sessionId, sessionId != boundSessionId {
+      log("load refused: meant for session=\(sessionId), bound to session=\(boundSessionId ?? "?")")
+      completion(.notSent(ReceiverChannelHub.otherSessionError))
       return
     }
     // A Cast message holds 64 KB: the PlayNow carries the window that starts the play, the items after it go

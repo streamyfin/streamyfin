@@ -79,8 +79,14 @@ class RemotePlayerSession(
     var screenState: RemoteScreenState? = null
         private set
 
+    private val failureMarks = RemoteFailureMarks()
+
     init {
-        viewModel.emit = { name, body -> emit(name, markRemote(body)) }
+        viewModel.emit = { name, body ->
+            // JS's failure for this error carries the mark back: a late one stays away.
+            val marked = if (name == "onError") body + ("failureMark" to failureMarks.current) else body
+            emit(name, markRemote(marked))
+        }
         viewModel.onDismissRequested = { reason -> dismiss(reason) }
     }
 
@@ -213,7 +219,10 @@ class RemotePlayerSession(
     /** What JS says of a send that failed, shown with Play here when it offers it; null takes it away. */
     fun showFailure(failure: RemotePlayerFailureRecord?) = onMain {
         val state = screenState ?: return@onMain
-        if (failure == null) clearFailure() else state.failure = RemoteFailure(failure.message, failure.canPlayHere)
+        when {
+            failure == null -> clearFailure()
+            failureMarks.accepts(failure.mark) -> state.failure = RemoteFailure(failure.message, failure.canPlayHere)
+        }
     }
 
     // Play here: JS plays on the phone from the TV's position, and closes this screen first.
@@ -231,8 +240,9 @@ class RemotePlayerSession(
         )))
     }
 
-    // Both failures go: the one JS said, and the engine's own error.
+    // Both failures go: the one JS said, and the engine's own error. JS's word of an error from before is late now.
     private fun clearFailure() {
+        failureMarks.cleared()
         screenState?.failure = null
         viewModel.errorMessage = null
     }

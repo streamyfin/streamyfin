@@ -445,9 +445,15 @@ class CastEngine(
      * Plays [request] on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the
      * receiver reports, the first event winning, or never sent. A newer load supersedes this one.
      */
-    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) = runOnMain {
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?, onResult: (CastLoadResult) -> Unit) = runOnMain {
         if (session?.isConnected != true) {
             onResult(CastLoadResult.NotSent(NO_SESSION_ERROR))
+            return@runOnMain
+        }
+        // The caller checked another session, which this one replaced: its play is not this TV's.
+        if (sessionId != null && sessionId != boundSessionId) {
+            log("load refused: meant for session=$sessionId, bound to session=$boundSessionId")
+            onResult(CastLoadResult.NotSent(ReceiverChannelHub.OTHER_SESSION_ERROR))
             return@runOnMain
         }
         // A Cast message holds 64 KB: the PlayNow carries the window that starts the play, the items after it go

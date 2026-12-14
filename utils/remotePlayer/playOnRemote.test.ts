@@ -7,7 +7,10 @@ import {
   RECEIVER_LOAD_TIMEOUT_MS,
 } from "@/constants/Cast";
 import type { CastDevice, RemoteTarget } from "@/modules/mpv-player/src/cast";
-import type { RemoteLoadResult } from "@/modules/mpv-player/src/cast/Cast.types";
+import {
+  CAST_OTHER_SESSION_ERROR_CODE,
+  type RemoteLoadResult,
+} from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import {
   type CastDoubleState,
@@ -474,6 +477,64 @@ test("a send overtaken by a newer send leaves the screen to it", async () => {
   expect(store.get(remotePlayAtom)?.play.item.Id).toBe("s1e1");
 });
 
+// Review 33: two plays pressed before the screen was up both heard "none up" from native, the second present was
+// refused and its catch dropped the play: the TV got nothing, the screen showed the first play. The screen is taken
+// one send at a time, and a send a newer one overtook before it presents leaves the screen to it.
+test("two plays pressed before the screen is up open it once, for the newer", async () => {
+  const { NativePlayerNativeModule } = jest.requireMock(
+    "@/modules/mpv-player/src/NativePlayerModule",
+  );
+  const update = jest.mocked(NativePlayerNativeModule.updateRemotePlayer);
+  const present = jest.mocked(NativePlayerNativeModule.presentRemotePlayer);
+  const doubles = [
+    update.getMockImplementation(),
+    present.getMockImplementation(),
+  ] as const;
+  // Native answers each update as it finds the screen when called; the answers reach JS once both presses asked.
+  let answer: () => void = () => {};
+  const asked = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  update.mockImplementation(async (config: unknown) => {
+    const up = mockPlayer.remotePresented.length > 0;
+    mockPlayer.remoteUpdates.push(config);
+    await asked;
+    return up;
+  });
+  // One player at a time: a present over the open screen is refused.
+  present.mockImplementation(async (config: unknown) => {
+    if (mockPlayer.remotePresented.length > 0)
+      throw new Error("A player is already presented");
+    mockPlayer.remotePresented.push(config);
+  });
+  const newer = { ...play, item: { ...episode, Id: "episode-2" } };
+  try {
+    const first = playOnRemote(deps(), play, livingRoom, fresh);
+    await flush();
+    const second = playOnRemote(deps(), newer, livingRoom, fresh);
+    await flush();
+    answer();
+
+    await expect(second).resolves.toEqual({ status: "loaded" });
+    await expect(first).resolves.toEqual({ status: "superseded" });
+  } finally {
+    update.mockImplementation(doubles[0]);
+    present.mockImplementation(doubles[1]);
+  }
+  expect(mockPlayer.remotePresented).toEqual([
+    expect.objectContaining({
+      metadata: expect.objectContaining({ itemId: "episode-2" }),
+    }),
+  ]);
+  expect(store.get(remotePlayAtom)).toMatchObject({
+    play: { item: { Id: "episode-2" } },
+    loaded: true,
+  });
+  expect(mockCast.loadCalls.map(({ request }) => request.items[0]?.id)).toEqual(
+    ["episode-2"],
+  );
+});
+
 // A switch to another TV records no play choice: only the session read at the press may get the send.
 test("a TV switched while Auto measures gets nothing", async () => {
   const { resolveMaxStreamingBitrate } = jest.requireMock(
@@ -522,6 +583,31 @@ test.each([
 
   expect(result).toEqual({ status: "superseded" });
   expect(mockCast.loadCalls).toEqual([]);
+});
+
+// Review 34: a session that replaced the one checked between that check and the native load got the play. The load
+// names the session it was checked against, and native refuses it for another one.
+test("the load names the Cast session the send was checked against", async () => {
+  await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(mockCast.loadCalls.map(({ sessionId }) => sessionId)).toEqual([
+    "session-1",
+  ]);
+});
+
+// The refusal reads as the JS check would have: the screen shows an item the new session's TV never got, so it goes.
+test("a load native refused for another session closes the screen and says nothing", async () => {
+  mockCast.loadAnswer = {
+    outcome: "notSent",
+    error: CAST_OTHER_SESSION_ERROR_CODE,
+  };
+
+  const result = await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.remoteFailures).toEqual([]);
+  expect(mockPlayer.dismissals).toBe(1);
+  expect(store.get(remotePlayAtom)).toBeNull();
 });
 
 test("a send while the player is up updates it in place", async () => {
