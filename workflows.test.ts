@@ -476,14 +476,70 @@ const runOf = (text: string, name: string, key: "run" | "script" = "run") => {
 // on an artifact the PR's own run made and could fill with anything, links
 // included. unzip writes every entry it is given, so each job lists the zip
 // first, stops on anything but the files it reads, and unpacks only those.
-describe.each([
-  [
-    "plugin-parity-comment.yml",
-    "📂 Unpack the report",
-    ["pr-number", "report.json"],
-  ],
-  ["perf-comment.yml", "📂 Unpack results", ["output.json", "pr-number"]],
-])("%s", (name, step, files) => {
+type UnpackShape = {
+  entries: string[];
+  files: string[];
+  skip?: string;
+};
+
+const permutations = (items: string[]): string[][] =>
+  items.length === 1
+    ? [items]
+    : items.flatMap((item, index) =>
+        permutations(items.filter((_, i) => i !== index)).map((rest) => [
+          item,
+          ...rest,
+        ]),
+      );
+
+const unpackCases: {
+  name: string;
+  step: string;
+  shapes: UnpackShape[];
+  invalid: [string, string[]][];
+}[] = [
+  {
+    name: "plugin-parity-comment.yml",
+    step: "📂 Unpack the report",
+    shapes: [
+      {
+        entries: ["pr-number", "report.json"],
+        files: ["pr-number", "report.json"],
+      },
+    ],
+    invalid: [
+      ["an extra entry", ["pr-number", "report.json", "node_modules/.bin/bun"]],
+      ["one of them missing", ["pr-number"]],
+      ["one of them twice", ["pr-number", "report.json", "pr-number"]],
+    ],
+  },
+  {
+    name: "perf-comment.yml",
+    step: "📂 Unpack results",
+    shapes: [
+      {
+        entries: ["control.json", "output.json", "pr-number"],
+        files: ["control.json", "output.json", "pr-number"],
+        skip: "false",
+      },
+      { entries: ["pr-number"], files: ["pr-number"], skip: "true" },
+    ],
+    invalid: [
+      [
+        "an extra entry",
+        ["control.json", "output.json", "pr-number", "node_modules/.bin/bun"],
+      ],
+      ["the legacy shape", ["output.json", "pr-number"]],
+      ["pr-number missing", ["control.json", "output.json"]],
+      [
+        "one file twice",
+        ["control.json", "output.json", "pr-number", "control.json"],
+      ],
+    ],
+  },
+];
+
+describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
   const script = runOf(readWorkflow(name), step);
 
   // The step as GitHub runs it, with unzip standing in: -Z1 lists the entries
@@ -504,39 +560,45 @@ describe.each([
           ...process.env,
           PATH: `${join(dir, "bin")}:${process.env.PATH}`,
           RUNNER_TEMP: dir,
+          GITHUB_OUTPUT: join(dir, "github-output"),
           ENTRIES: entries.join(" "),
           LOG: join(dir, "log"),
         },
       });
       const log = join(dir, "log");
+      const output = join(dir, "github-output");
       return {
         code: result.status,
         asked: existsSync(log) ? readFileSync(log, "utf8").trim() : "",
+        output: existsSync(output) ? readFileSync(output, "utf8") : "",
       };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
 
-  test("unpacks the two files it reads, flat, in whatever order the zip has them", () => {
-    const { code, asked } = unpack([...files].reverse());
+  test.each(shapes)(
+    "unpacks an accepted artifact shape, flat",
+    ({ entries, files, skip }) => {
+      const orders = entries.length === 1 ? [entries] : permutations(entries);
+      for (const order of orders) {
+        const { code, asked, output } = unpack(order);
 
-    expect(code).toBe(0);
-    expect(asked.split(/\s+/)).toEqual([
-      "-o",
-      "-j",
-      expect.stringMatching(/\.zip$/),
-      ...files,
-      "-d",
-      expect.any(String),
-    ]);
-  });
+        expect(code).toBe(0);
+        expect(asked.split(/\s+/)).toEqual([
+          "-o",
+          "-j",
+          expect.stringMatching(/\.zip$/),
+          ...files,
+          "-d",
+          expect.any(String),
+        ]);
+        expect(output).toBe(skip === undefined ? "" : `skip=${skip}\n`);
+      }
+    },
+  );
 
-  test.each([
-    ["an extra entry", [...files, "node_modules/.bin/bun"]],
-    ["one of them missing", files.slice(0, 1)],
-    ["one of them twice", [...files, files[0]]],
-  ])(
+  test.each(invalid)(
     "stops on an artifact with %s, before unpacking anything",
     (_, entries) => {
       const { code, asked } = unpack(entries);
@@ -550,15 +612,53 @@ describe.each([
 describe("perf.yml", () => {
   const workflow = withoutComments(readWorkflow("perf.yml"));
 
-  test("triggers on native modules, i18n initialization, and dependency patches", () => {
-    const paths = listUnder(readWorkflow("perf.yml"), "paths");
-    expect(paths).toEqual(
-      expect.arrayContaining([
-        "modules/**",
-        "i18n*",
-        "jest.perf.config.js",
-        "patches/**/*.patch",
-      ]),
+  test("gates measurement on performance-relevant changes or the perf label", () => {
+    const gate = runOf(
+      readWorkflow("perf.yml"),
+      "🚦 Check whether performance measurement is needed",
+    );
+    const list = gate.match(/pathspecs=\(\n([\s\S]*?)\n\s*\)/)?.[1];
+    expect(list).toBeDefined();
+    const pathspecs = (list ?? "")
+      .split("\n")
+      .map((line) => line.trim().replace(/^'(.*)'$/, "$1"))
+      .map((pathspec) => pathspec.replace(/^:\(glob\)/, ""));
+    expect(pathspecs).toEqual([
+      "app/**",
+      "components/**",
+      "hooks/**",
+      "providers/**",
+      "services/**",
+      "utils/**",
+      "constants/**",
+      "modules/**",
+      "i18n*",
+      "test-utils/**",
+      "**/*.perf-test.*",
+      "jest.config.js",
+      "jest.perf.config.js",
+      "babel.config.js",
+      "tsconfig*.json",
+      "scripts/reassure-*.ts",
+      "package.json",
+      "bun.lock",
+      "patches/**/*.patch",
+      ".github/workflows/perf*.yml",
+    ]);
+    expect(workflow).toContain(
+      "types: [opened, synchronize, reopened, labeled]",
+    );
+    expect(workflow).toContain(
+      "contains(github.event.pull_request.labels.*.name, 'perf')",
+    );
+  });
+
+  test("does not let another label cancel or start a perf measurement", () => {
+    expect(workflow).toContain(
+      "if: github.event.action != 'labeled' || github.event.label.name == 'perf'",
+    );
+    expect(workflow).toContain(
+      "github.event.action == 'labeled' && github.event.label.name != 'perf' && format('-{0}', github.run_id)",
     );
   });
 
@@ -569,8 +669,9 @@ describe("perf.yml", () => {
     expect(workflow).toContain("bun run perf:stability");
   });
 
-  test("uploads raw output.json and pr-number instead of pre-rendered markdown", () => {
+  test("uploads raw output.json, control.json and pr-number instead of pre-rendered markdown", () => {
     expect(workflow).toContain(".reassure/output.json");
+    expect(workflow).toContain(".reassure/control.json");
     expect(workflow).toContain(".reassure/pr-number");
     expect(workflow).not.toContain(".reassure/comment.md");
     expect(workflow).not.toContain("scripts/reassure-report.ts");
@@ -608,6 +709,20 @@ describe("perf-comment.yml contract", () => {
     expect(workflow).toContain("sparse-checkout: scripts/reassure-report.ts");
     expect(workflow).toContain("sparse-checkout-cone-mode: false");
     expect(workflow).toContain("persist-credentials: false");
+  });
+
+  test("skips checkout, rendering and commenting for a measurement-free artifact", () => {
+    const condition =
+      "if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'";
+    for (const name of [
+      "🛒 Checkout default branch",
+      "🍞 Setup Bun",
+      "✍️ Render the comment",
+      "🏷️ Adopt legacy performance comment",
+      "💬 Comment on the PR",
+    ]) {
+      expect(workflow).toContain(`- name: ${name}\n        ${condition}`);
+    }
   });
 
   test("renders success and failure comments with the head SHA and workflow run URL", () => {
@@ -650,6 +765,7 @@ describe("perf-comment.yml contract", () => {
       const notice = jest.fn();
       await runInNewContext(`(async () => {\n${script}\n})()`, {
         github: { rest: { pulls: { list, get } } },
+        process: { env: {} },
         context: {
           repo: { owner: "streamyfin", repo: "streamyfin" },
           payload: {
