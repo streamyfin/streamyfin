@@ -11,7 +11,7 @@ import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
 import { redactCredentials } from "@/utils/redactCredentials";
 import { markExpectedError } from "../../errors";
 import { generateDownloadProfile } from "../../profiles/download";
-import type { AudioTranscodeModeType } from "../../profiles/native";
+import type { AudioTranscodeModeType, PlayerType } from "../../profiles/native";
 import { isPlayableItem } from "./isPlayableItem";
 
 interface StreamResult {
@@ -117,21 +117,19 @@ const getPlaybackUrl = (
  * The source as its original file holds it. When the server planned a transcode it cannot offer
  * (an account that may not transcode), the answer has neither direct play nor a TranscodingUrl:
  * the app plays or downloads the original file, yet every subtitle is labelled for that planned
- * transcode, files to fetch or burned in. Playing the original file is direct play, so a player
- * that reads subtitles from the container (its profile has an Embed entry) gets them the way
- * direct play would: every subtitle inside the file is Embed, and the files kept next to the
- * source keep their labels. Any other answer is returned as the server gave it.
+ * transcode, files to fetch or burned in. Playing the original file is direct play, so mpv, which
+ * reads every subtitle format from the container, gets them the way direct play would: every
+ * subtitle inside the file is Embed, and the files kept next to the source keep their labels.
+ * ExoPlayer keeps the server's labels: which formats it reads from the container is its own
+ * profile's to say. Any other answer is returned as the server gave it.
  */
 const asOriginalFile = (
   mediaSource: MediaSourceInfo,
-  profile: DeviceProfile,
+  player: PlayerType,
 ): MediaSourceInfo => {
   const playsOriginalFileOfPlannedTranscode =
     !mediaSource.TranscodingUrl && mediaSource.SupportsDirectPlay === false;
-  const readsSubtitlesFromContainer = profile.SubtitleProfiles?.some(
-    (subtitleProfile) => subtitleProfile.Method === "Embed",
-  );
-  if (!playsOriginalFileOfPlannedTranscode || !readsSubtitlesFromContainer) {
+  if (!playsOriginalFileOfPlannedTranscode || player !== "mpv") {
     return mediaSource;
   }
   return {
@@ -152,13 +150,14 @@ const getDownloadUrl = (
   api: Api,
   mediaSource: MediaSourceInfo,
   sessionId: string | null | undefined,
-  profile: DeviceProfile,
 ): StreamResult => {
   if (!mediaSource.TranscodingUrl) {
     return {
       url: getLibraryApi(api).getDownloadUrl({ itemId: mediaSource.Id! }),
       sessionId: sessionId || null,
-      mediaSource: asOriginalFile(mediaSource, profile),
+      // Downloads play in mpv: their profile is mpv's, and TVs, where
+      // ExoPlayer runs, have no downloads.
+      mediaSource: asOriginalFile(mediaSource, "mpv"),
     };
   }
 
@@ -178,6 +177,7 @@ export const getStreamUrl = async ({
   maxStreamingBitrate,
   playSessionId,
   deviceProfile,
+  player,
   audioStreamIndex = 0,
   subtitleStreamIndex = undefined,
   mediaSourceId,
@@ -191,6 +191,8 @@ export const getStreamUrl = async ({
   maxStreamingBitrate?: number;
   playSessionId?: string | null;
   deviceProfile: DeviceProfile;
+  /** The engine the profile was made for, as `getActivePlayerType` gives it. */
+  player: PlayerType;
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
   height?: number;
@@ -260,7 +262,7 @@ export const getStreamUrl = async ({
         ),
       );
     }
-    mediaSource = asOriginalFile(mediaSource, deviceProfile);
+    mediaSource = asOriginalFile(mediaSource, player);
     const url = getPlaybackUrl(api, item.ChannelId!, mediaSource, {
       subtitleStreamIndex,
       audioStreamIndex,
@@ -324,7 +326,7 @@ export const getStreamUrl = async ({
       ),
     );
   }
-  mediaSource = asOriginalFile(mediaSource, deviceProfile);
+  mediaSource = asOriginalFile(mediaSource, player);
 
   const url = getPlaybackUrl(api, item.Id!, mediaSource, {
     subtitleStreamIndex,
@@ -403,5 +405,5 @@ export const getDownloadStreamUrl = async ({
     return null;
   }
 
-  return getDownloadUrl(api, mediaSource, sessionId, deviceProfile);
+  return getDownloadUrl(api, mediaSource, sessionId);
 };

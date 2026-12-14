@@ -8,6 +8,7 @@ jest.mock(
 
 import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { isExpectedError } from "@/utils/errors";
+import type { PlayerType } from "../../profiles/native";
 import { getSubtitleProfiles } from "../../profiles/subtitles";
 import { getDownloadStreamUrl, getStreamUrl } from "./getStreamUrl";
 
@@ -27,6 +28,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const url = new URL(result!.url!);
@@ -52,6 +54,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const logged = log.mock.calls.flat().join(" ");
@@ -82,6 +85,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const logged = log.mock.calls.flat().join(" ");
@@ -107,6 +111,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const url = new URL(result!.url!);
@@ -133,6 +138,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const url = new URL(result!.url!);
@@ -172,6 +178,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
       mediaSourceId,
     });
 
@@ -199,6 +206,7 @@ describe("getStreamUrl", () => {
         userId: "user-1",
         startTimeTicks: 0,
         deviceProfile: {},
+        player: "mpv",
       }).catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(Error);
@@ -257,7 +265,8 @@ describe("getStreamUrl", () => {
 
     const subtitlesPlayed = async (
       supportsDirectPlay: boolean,
-      target: "mpv" | "exoplayer",
+      player: PlayerType,
+      subtitleProfiles = getSubtitleProfiles({ target: player }),
     ) => {
       const api = makeApi();
       api.mock
@@ -270,7 +279,8 @@ describe("getStreamUrl", () => {
         startTimeTicks: 0,
         mediaSourceId: "media-1",
         subtitleStreamIndex: 3,
-        deviceProfile: { SubtitleProfiles: getSubtitleProfiles({ target }) },
+        deviceProfile: { SubtitleProfiles: subtitleProfiles },
+        player,
       });
       return result!.mediaSource?.MediaStreams?.filter(
         (s) => s.Type === "Subtitle",
@@ -293,8 +303,16 @@ describe("getStreamUrl", () => {
       ]);
     });
 
-    test("keeps the server's labels for a player that reads no subtitle from the container", async () => {
+    test("keeps the server's labels for ExoPlayer, whatever its profile reads from the container", async () => {
       expect(await subtitlesPlayed(false, "exoplayer")).toEqual(asLabelled);
+      // A profile that reads text subtitles from Matroska still leaves its
+      // labels to the server.
+      expect(
+        await subtitlesPlayed(false, "exoplayer", [
+          { Format: "subrip", Method: "Embed", Container: "mkv" },
+          ...getSubtitleProfiles({ target: "exoplayer" }),
+        ]),
+      ).toEqual(asLabelled);
     });
 
     test("keeps the server's labels of a direct play answer", async () => {

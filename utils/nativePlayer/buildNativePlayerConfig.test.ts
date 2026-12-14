@@ -616,6 +616,14 @@ describe("external sidecar subtitles", () => {
     getActivePlayerType.mockReturnValue("mpv");
   });
 
+  test("negotiates for the engine it plays with", async () => {
+    await buildWithSidecar();
+
+    expect(jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0].player).toBe(
+      "exoplayer",
+    );
+  });
+
   test("does not wait for sidecar downloads — the build starts none", async () => {
     // Never settles: with the old inline prefetch this awaited the download
     // (and started it); the build must return with the sidecar stripped.

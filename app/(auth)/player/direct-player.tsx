@@ -693,6 +693,7 @@ export default function DirectPlayerPage() {
               player: getActivePlayerType(settings),
               audioMode: settings.audioTranscodeMode,
             }),
+            player: getActivePlayerType(settings),
           });
           if (!current || isPlaybackStoppedRef.current) {
             // The server opened it for a page that is gone, or for playback a
