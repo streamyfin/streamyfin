@@ -1,11 +1,20 @@
+import { LanguageResolver } from "@phensley/locale";
+
 /**
- * Hermes looks a collator's language up in the platform's list and, without
- * an exact entry, cuts the tag short. iOS lists Traditional Chinese only as
- * zh-Hant-TW, so zh-TW became zh and sorted by pinyin, Simplified Chinese's
- * order, instead of by strokes. Android finds zh-TW itself; the full tag
- * suits both.
+ * The tags to ask a collator for, most specific first: `language` with its
+ * likely script and region (CLDR's likely subtags), as given, then alone.
+ *
+ * Hermes takes a collator's language only from the platform's own list of
+ * locales: Android keeps an exact entry and otherwise uses the device's
+ * language, iOS cuts the tag short until it finds one. Both lists name some
+ * languages only with their script (Chinese as zh-Hans-CN and zh-Hant-TW), so
+ * zh-CN came out in an English phone's order and zh-TW in pinyin. Hermes has
+ * no `Intl.Locale` to add the script.
  */
-const COLLATION_LOCALES: Record<string, string> = { "zh-TW": "zh-Hant-TW" };
+export const collationLocales = (language: string): string[] => {
+  const likely = LanguageResolver.resolve(language);
+  return [...new Set([likely.compact(), language, likely.language()])];
+};
 
 const collators = new Map<string | undefined, Intl.Collator>();
 
@@ -22,7 +31,7 @@ export const textCollator = (language: string | undefined): Intl.Collator => {
   let collator = collators.get(language);
   if (!collator) {
     collator = new Intl.Collator(
-      language ? (COLLATION_LOCALES[language] ?? language) : undefined,
+      language ? collationLocales(language) : undefined,
       { numeric: true },
     );
     collators.set(language, collator);

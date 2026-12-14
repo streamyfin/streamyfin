@@ -1,4 +1,4 @@
-import { sortTexts, textCollator } from "@/utils/collation";
+import { collationLocales, sortTexts, textCollator } from "@/utils/collation";
 
 const GENRES = ["爱情", "动画", "剧情", "冒险", "喜剧", "战争", "Anime"];
 
@@ -61,12 +61,31 @@ describe("sortTexts", () => {
   });
 });
 
+describe("collationLocales", () => {
+  // Hermes takes only a tag the platform lists: Android an exact entry, else
+  // the device's language; iOS the tag cut short. Both list Chinese only with
+  // its script. Node finds every form itself, so the order tests above pass
+  // whatever is asked for.
+  test("asks for the likely script and region, then the tag, then the language", () => {
+    expect(collationLocales("zh-TW")).toEqual(["zh-Hant-TW", "zh-TW", "zh"]);
+    expect(collationLocales("zh-CN")).toEqual(["zh-Hans-CN", "zh-CN", "zh"]);
+    expect(collationLocales("pt-BR")).toEqual(["pt-Latn-BR", "pt-BR", "pt"]);
+    expect(collationLocales("sv")).toEqual(["sv-Latn-SE", "sv"]);
+  });
+
+  test("adds the subtags Intl.Locale's maximize adds", () => {
+    for (const tag of ["ar", "he", "ja", "ko", "ru", "zh-HK", "sr-ME"]) {
+      expect(collationLocales(tag)[0]).toBe(
+        new Intl.Locale(tag).maximize().toString(),
+      );
+    }
+  });
+});
+
 describe("textCollator", () => {
-  // Hermes on iOS cut zh-TW to zh, Simplified Chinese's pinyin order: iOS
-  // lists Traditional Chinese only as zh-Hant-TW. Node resolves zh-TW itself,
-  // so the stroke order test above would pass without the full tag.
-  test("asks for Traditional Chinese by its full tag", () => {
+  test("asks for Chinese by its full tags", () => {
     expect(textCollator("zh-TW").resolvedOptions().locale).toBe("zh-Hant-TW");
+    expect(textCollator("zh-CN").resolvedOptions().locale).toBe("zh-Hans-CN");
   });
 
   test("builds one collator per language", () => {
