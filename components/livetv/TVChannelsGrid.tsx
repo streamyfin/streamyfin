@@ -187,7 +187,14 @@ export const TVChannelsGrid: React.FC = () => {
         {showRetry && (
           <View
             pointerEvents='box-none'
-            style={[StyleSheet.absoluteFill, styles.retryContainer]}
+            style={[
+              StyleSheet.absoluteFill,
+              styles.retryContainer,
+              {
+                paddingLeft: insets.left + HORIZONTAL_PADDING,
+                paddingRight: insets.right + HORIZONTAL_PADDING,
+              },
+            ]}
           >
             <TVButton
               variant='secondary'
@@ -204,7 +211,6 @@ export const TVChannelsGrid: React.FC = () => {
                 accessible
                 accessibilityRole='progressbar'
                 accessibilityState={{ busy: true }}
-                style={styles.retrySpinner}
                 color='#FFFFFF'
               />
             )}
@@ -241,12 +247,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   retryContainer: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  retrySpinner: {
-    position: "absolute",
-    top: "60%",
+    gap: 12,
   },
   emptyText: {
     color: "rgba(255, 255, 255, 0.6)",
