@@ -1164,6 +1164,32 @@ describe("tracks and quality from the remote player", () => {
     expect(getSeriesTrackMemory("series-9")?.subtitleLang).toBe("off");
   });
 
+  test("a track choice is remembered for the series it was made on, not the item that replaced it meanwhile", async () => {
+    const { CastNative } = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    );
+    (CastNative.setRemoteSubtitleTrack as jest.Mock).mockImplementationOnce(
+      async (index: number) => {
+        mockCast.trackCalls.push({ kind: "subtitle", index });
+        store.set(remotePlayAtom, {
+          play: {
+            item: { ...item, Id: "other-1", SeriesId: "series-other" },
+            positionTicks: 0,
+            audioIndex: 1,
+            subtitleIndex: 3,
+          },
+          loaded: true,
+        });
+      },
+    );
+    await render(<RemotePlayerController />);
+    await choose("subtitle", -1);
+    await waitFor(() => expect(mockCast.trackCalls).toHaveLength(1));
+
+    expect(getSeriesTrackMemory("series-9")?.subtitleLang).toBe("off");
+    expect(getSeriesTrackMemory("series-other")).toBeUndefined();
+  });
+
   test("a quality change reloads the item under the new cap", async () => {
     await render(<RemotePlayerController />);
     await act(async () => {
@@ -1836,6 +1862,26 @@ describe("subtitle search from the remote player", () => {
   });
 
   // The sheet shows the download in progress from the tap: an outcome always answers it.
+  test("a download still polling when the remote player closes leaves the next player's sheet alone", async () => {
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, withFrench);
+    await render(<RemotePlayerController />);
+    await download();
+    const before = mockPlayer.subtitleSearchUpdates.length;
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onDismiss", {
+        positionSec: 30,
+        durationSec: 120,
+        reason: "closeButton",
+        remote: true,
+      });
+    });
+    await poll(1);
+
+    expect(mockPlayer.subtitleSearchUpdates).toHaveLength(before);
+    expect(mockCast.reloadCalls).toEqual([]);
+  });
+
   test("a download whose item the TV left says so and reloads nothing", async () => {
     api.mock.onPost(DOWNLOAD).reply(204);
     api.mock.onGet(ITEM).reply(200, withFrench);

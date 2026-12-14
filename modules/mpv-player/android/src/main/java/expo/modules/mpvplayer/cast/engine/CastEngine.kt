@@ -411,6 +411,8 @@ class CastEngine(
             val renewed = server.copy(maxBitrate = server.maxBitrate ?: state.server.maxBitrate)
             entry.setValue(QueueState(renewed, state.items, state.playingIndex, state.held))
         }
+        // A quality pick waiting for the stream goes under this account too, at the cap it was picked for.
+        queuedReload?.let { queued -> queuedReload = QueuedReload(server.copy(maxBitrate = queued.server.maxBitrate), queued.onResult) }
     }
 
     /**
@@ -989,6 +991,9 @@ class CastEngine(
             clearMedia(status?.playerState ?: IDLE)
             idleReason = status?.idleReason
             notifyState()
+            // Nothing loaded: a pick waiting for the stream is answered now (nothing sent), no status would. One
+            // waiting for a reload on its way keeps waiting.
+            sendQueuedReload()
             return
         }
         val data = status.customData?.let(ReceiverProtocol::parseCustomData)

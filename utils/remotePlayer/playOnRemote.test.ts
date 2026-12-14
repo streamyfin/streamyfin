@@ -968,10 +968,16 @@ test("an item shown from the TV does not wait for its segments", async () => {
   expect((mockPlayer.remoteUpdates.at(-1) as Shown).segments).toEqual([INTRO]);
 });
 
-// A segment the user set to none is never shown, as in the local player.
+// A segment the user set to none is never shown, as in the local player. The outro the user keeps says the
+// segments did arrive: an update that never came would pass on the intro alone.
 test("the segments follow the user's skip modes", async () => {
-  anIntro();
-  store.set(settingsAtom, { skipIntro: "none" } as never);
+  api.mock.onGet(SEGMENTS).reply(200, {
+    Items: [
+      { Type: "Intro", StartTicks: 50_000_000, EndTicks: 650_000_000 },
+      { Type: "Outro", StartTicks: 50_000_000_000, EndTicks: 52_000_000_000 },
+    ],
+  });
+  store.set(settingsAtom, { skipIntro: "none", skipOutro: "ask" } as never);
   const film: BaseItemDto = { Id: "film-1", Name: "Film", Type: "Movie" };
 
   await showRemoteItem(deps(), film, livingRoom, {
@@ -980,6 +986,9 @@ test("the segments follow the user's skip modes", async () => {
     phase: "playing",
     itemId: "film-1",
   });
+  for (let i = 0; i < 3; i++) await flush();
 
-  expect((mockPlayer.remotePresented[0] as Shown).segments).toEqual([]);
+  expect((mockPlayer.remoteUpdates.at(-1) as Shown).segments).toEqual([
+    { type: "Outro", startSec: 5000, endSec: 5200, skipMode: "ask" },
+  ]);
 });

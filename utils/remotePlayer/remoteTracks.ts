@@ -92,10 +92,12 @@ export const chooseRemoteTrack = async (
   kind: "audio" | "subtitle",
   index: number,
 ): Promise<void> => {
+  // Read before the command: another item can replace the held play while it runs.
+  const play = deps.store.get(remotePlayAtom)?.play;
+  const settings = deps.store.get(effectiveSettingsAtom);
   if (kind === "audio") await setRemoteAudioTrack(index);
   else await setRemoteSubtitleTrack(index);
 
-  const play = deps.store.get(remotePlayAtom)?.play;
   if (!play) return;
   const stream = mediaSourceOf(play)?.MediaStreams?.find(
     (s) => s.Index === index,
@@ -107,7 +109,7 @@ export const chooseRemoteTrack = async (
       kind === "subtitle" && index === SUBTITLES_OFF
         ? { kind: "off" }
         : { kind: "server", language: stream?.Language ?? undefined },
-    settings: deps.store.get(effectiveSettingsAtom),
+    settings,
   });
 };
 

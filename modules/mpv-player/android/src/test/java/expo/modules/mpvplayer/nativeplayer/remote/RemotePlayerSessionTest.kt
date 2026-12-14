@@ -55,6 +55,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 // The remote screen is the chrome over a remote engine and nothing else: no surface, no change to the window
 // (the bars stay, the phone sleeps, it turns with the phone), and closing it hands the engine back to the holder
@@ -824,6 +825,23 @@ class RemotePlayerSessionTest {
         assertTrue("no panel on the screen", panelShown())
         val labels = semanticsNodes().mapNotNull { it.label() }
         assertEquals(emptyList<String>(), labels.filter { it == "Close" })
+    }
+
+    // A small phone held sideways leaves the card little room for its header: a long title gives way, and the close
+    // button keeps its size (review, 14/12).
+    @Test
+    @Config(qualifiers = "w400dp-h360dp-land")
+    fun thePanelsCloseButtonKeepsItsSizeBesideALongTitle() {
+        presentedWithPanel {
+            it.ui = UIOptionsRecord().also { ui -> ui.strings = mapOf("technicalInfo" to "Informations techniques de la lecture en cours") }
+        }
+
+        // The screen's chevron says Close too: the panel's button is the one on the title's line.
+        val title = semanticsNodes().first { "Informations techniques de la lecture en cours" in texts(it) }.boundsInWindow
+        val close = semanticsNodes().filter { it.label() == "Close" }
+            .minBy { kotlin.math.abs(it.boundsInWindow.center.y - title.center.y) }
+        val dp = activity.resources.displayMetrics.density
+        assertEquals(24f * dp, close.boundsInWindow.width, 1f)
     }
 
     // The panel takes the touches on it: a double tap on its text seeks nothing, where one on the artwork above it

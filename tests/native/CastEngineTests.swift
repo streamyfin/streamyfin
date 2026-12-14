@@ -1381,6 +1381,46 @@ enum CastEngineTests {
       )
     }
 
+    // A quality pick waiting for the stream goes under the account's server named since, at its own cap.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      engine.reloadCurrentItem(server: cappedAt(8_000_000))
+      bench.media.report(snapshot(playerState: "idle", idleReason: "interrupted"), position: 0)
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      engine.useServer(
+        ReceiverServer(
+          serverAddress: server.serverAddress, accessToken: "tok-new", userId: server.userId,
+          receiverName: server.receiverName, maxBitrate: 2_000_000
+        )
+      )
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["playSessionId": "ps-2"])), position: 0)
+      bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2"]), streamPosition: 42.5), position: 42.5)
+      check(
+        "aQualityPickWaitingForTheStreamGoesUnderTheServerNamedSince",
+        caps(bench) == [8_000_000, 4_000_000]
+          && bench.sentMessages().last?["accessToken"] as? String == "tok-new"
+      )
+    }
+
+    // A quality pick waiting for the stream to start, then the TV stops with nothing loaded: the pick is answered
+    // and nothing plays again.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: cappedAt(8_000_000))
+      bench.media.report(snapshot(playerState: "idle", idleReason: "interrupted"), position: 0)
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["playSessionId": "ps-2"])), position: 0)
+      engine.reloadCurrentItem(server: cappedAt(4_000_000)) { results.append(describe($0)) }
+      bench.media.report(snapshot(playerState: "idle", customData: nil, hasMedia: false))
+      bench.clock.advance(0)
+      check(
+        "aQualityPickWaitingWhenTheTvStopsIsAnsweredAndPlaysNothing",
+        caps(bench) == [8_000_000] && results.count == 1 && results.first?.hasPrefix("notSent") == true
+      )
+    }
+
     // Another send carries the cap of its own envelope, and nothing loaded takes the pick.
     do {
       let bench = Bench()
