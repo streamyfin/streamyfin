@@ -72,7 +72,7 @@ const relatedScenarios = (files: string[]) => {
     [
       "--config",
       "jest.perf.config.js",
-      "--testMatch=**/*.(perf|perf-test).[jt]s?(x)",
+      "--testMatch=**/*.perf-test.[jt]s?(x)",
       "--listTests",
       "--findRelatedTests",
       ...files,
@@ -95,6 +95,10 @@ export const measureScope = (baseRef: string) => {
   const changed = changedFiles(baseRef);
   if (changed.some(isGlobalInput)) return "all" as const;
   const onHead = filesOnHead();
+  const deleted = changed.filter((file) => !onHead.has(file));
+  if (deleted.some((file) => !/\.perf-test\.[jt]sx?$/.test(file))) {
+    return "all" as const;
+  }
   return relatedScenarios(changed.filter((file) => onHead.has(file)));
 };
 

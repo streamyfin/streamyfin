@@ -453,6 +453,18 @@ describe("buildReport", () => {
     expect(report).not.toContain("0 scenarios compared");
   });
 
+  it("keeps the empty-scope message out of a report with added scenarios", () => {
+    const report = buildReport(
+      output({
+        added: [
+          { name: "Brand new", current: { meanDuration: 5, meanCount: 1 } },
+        ],
+      }),
+    );
+    expect(report).toContain("Added scenarios");
+    expect(report).not.toContain("No scenario covers");
+  });
+
   it("caps the comment below GitHub's limit and says rows were omitted", () => {
     const many = Array.from({ length: MAX_ENTRIES_PER_SECTION }, (_, index) =>
       entry(`Scenario ${index}`, 100, 130, { countDiff: 1 }),

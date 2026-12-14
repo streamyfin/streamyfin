@@ -597,7 +597,7 @@ export const buildReport = (
   const totalCompared = output.significant.length + output.meaningless.length;
   const quiet = Math.max(0, totalCompared - real.length - notable.length);
   const summaryLine =
-    totalCompared === 0
+    totalCompared === 0 && output.added.length + output.removed.length === 0
       ? "No scenario covers the files this PR changed."
       : `${plural(totalCompared, "scenario")} compared · ${plural(
           quiet,
