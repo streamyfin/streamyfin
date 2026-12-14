@@ -15,6 +15,7 @@ describe("isGlobalInput", () => {
     "jest.config.js",
     "jest.perf.config.js",
     "babel.config.js",
+    "i18n.ts",
     "test-utils/perfSetup.ts",
     "scripts/reassure-report.ts",
     ".github/workflows/perf.yml",

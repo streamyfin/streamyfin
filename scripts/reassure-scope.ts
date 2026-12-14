@@ -15,6 +15,7 @@ const GLOBAL_INPUTS = [
   "jest.config.js",
   "jest.perf.config.js",
   "babel.config.js",
+  "i18n.ts",
 ] as const;
 
 /** Whether a changed file can affect every scenario, so scope cannot narrow the run. */
