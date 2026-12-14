@@ -11,6 +11,7 @@ import { join } from "node:path";
 import {
   buildFailureReport,
   buildReport,
+  CONTROL_MARGIN,
   type ComparedEntry,
   HIGH_VARIANCE_CV,
   MAX_COMMENT_LENGTH,
@@ -390,6 +391,68 @@ describe("buildReport", () => {
     );
   });
 
+  it("drops a duration change smaller than the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("LibraryPage", 100, 120)],
+        }),
+      },
+    );
+    expect(report).toContain("✅ No regressions");
+    expect(report).not.toContain("| ` LibraryPage ` |");
+    expect(report).toContain("1 scenario compared · 1 scenario within noise.");
+  });
+
+  it("keeps a duration change at the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("LibraryPage", 100, 100 + 30 / CONTROL_MARGIN)],
+        }),
+      },
+    );
+    expect(report).toContain("🔴 1 regression");
+    expect(report).toContain(
+      "| ` LibraryPage ` | 100.0 | 130.0 | +30.0 | +30% |",
+    );
+  });
+
+  it("keeps a duration change the control did not measure", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("Unrelated", 100, 120)],
+        }),
+      },
+    );
+    expect(report).toContain("🔴 1 regression");
+    expect(report).toContain("LibraryPage");
+  });
+
+  it("drops a notable change smaller than the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("Small", 100, 105)] }),
+      {
+        control: output({
+          significant: [entry("Small", 100, 103)],
+        }),
+      },
+    );
+    expect(report).not.toContain("Other notable changes");
+    expect(report).toContain("1 scenario compared · 1 scenario within noise.");
+  });
+
+  it("uses the empty-scope message when no scenario was compared", () => {
+    const report = buildReport(output({}));
+    expect(report).toContain("✅ No regressions");
+    expect(report).toContain("No scenario covers the files this PR changed.");
+    expect(report).not.toContain("0 scenarios compared");
+  });
+
   it("caps the comment below GitHub's limit and says rows were omitted", () => {
     const many = Array.from({ length: MAX_ENTRIES_PER_SECTION }, (_, index) =>
       entry(`Scenario ${index}`, 100, 130, { countDiff: 1 }),
@@ -658,5 +721,61 @@ describe("CLI", () => {
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("https://github.com/");
+  });
+
+  it("renders with a control file", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-"));
+    const input = writeInput(directory);
+    const control = join(directory, "control.json");
+    writeFileSync(
+      control,
+      JSON.stringify(output({ significant: [entry("LibraryPage", 100, 120)] })),
+    );
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--control", control],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    expect(readFileSync(markdown, "utf8")).toContain("✅ No regressions");
+  });
+
+  it("rejects a repeated control argument", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-repeat-"));
+    const input = writeInput(directory);
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [
+        script,
+        input,
+        markdown,
+        "--control",
+        "one.json",
+        "--control",
+        "two.json",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Usage:");
+    expect(existsSync(markdown)).toBe(false);
+  });
+
+  it("rejects malformed control JSON instead of writing a comment", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-bad-"));
+    const input = writeInput(directory);
+    const control = join(directory, "control.json");
+    writeFileSync(control, JSON.stringify({ significant: {} }));
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--control", control],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("significant is not a list");
+    expect(existsSync(markdown)).toBe(false);
   });
 });
