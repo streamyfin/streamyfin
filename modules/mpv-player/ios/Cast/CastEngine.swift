@@ -473,6 +473,14 @@ final class CastEngine: RemoteEngine {
       renewed.maxBitrate = server.maxBitrate ?? state.server.maxBitrate
       replaced[generation] = QueueState(server: renewed, items: state.items, playingIndex: state.playingIndex, held: state.held)
     }
+    // A quality pick waiting for the stream goes under this account too, at the cap it was picked for.
+    if let queued = queuedReload {
+      var renewed = server
+      renewed.maxBitrate = queued.server.maxBitrate
+      queuedReload = QueuedReload(
+        server: renewed, completion: queued.completion, namesCap: queued.namesCap, subtitle: queued.subtitle
+      )
+    }
   }
 
   /// Plays `request` on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the
@@ -1203,7 +1211,10 @@ final class CastEngine: RemoteEngine {
       if keepsStopped(port.status) {
         // A stop held already stays said; one held while it waits goes on waiting.
         let sure = port.status?.idleReason == Reason.cancelled || (keptStopped && stopConfirm == nil)
-        return holdStopped(sure: sure)
+        holdStopped(sure: sure)
+        // Held as stopped, nothing loaded all the same: a pick waiting for the stream is answered too.
+        sendQueuedReload()
+        return
       }
       if hasMedia { log("media dropped on \(port.status.map { "\($0.playerState) \($0.idleReason)" } ?? "no status")") }
       clearMedia(port.status?.playerState ?? State.idle)
@@ -1214,6 +1225,9 @@ final class CastEngine: RemoteEngine {
         delegate?.engine(self, didFailWithError: Self.playbackError)
       }
       notifyState()
+      // Nothing loaded: a pick waiting for the stream is answered now (nothing sent), no status would. One
+      // waiting for a reload on its way keeps waiting.
+      sendQueuedReload()
       return
     }
     // Media back: a stop held while our item buffered was a stream starting again.

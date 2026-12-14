@@ -597,6 +597,7 @@ export function RemotePlayerController() {
       }),
       addRemotePlayerListener("onDismiss", () => {
         technicalInfo.close();
+        subtitleSearch.close();
         const held = store.get(remotePlayAtom);
         closed = held
           ? {
@@ -656,6 +657,7 @@ export function RemotePlayerController() {
     const unsubscribeForeign = store.sub(remoteForeignAtom, readAgainLater);
     return () => {
       technicalInfo.close();
+      subtitleSearch.close();
       unsubscribeForeign();
       clearTimeout(reread);
       stopWaiting();

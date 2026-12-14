@@ -87,10 +87,18 @@ const sameStreamIndex = (
 export const remoteSubtitleSearch = (deps: SearchDeps) => {
   let searches = 0;
   let shown: { itemId: string; results: SubtitleSearchResult[] } | null = null;
+  // Bumped when the remote player closes: an answer for a closed screen would land on a later player's sheet.
+  let life = 0;
+  const say = async (
+    at: number,
+    state: Parameters<typeof updateNativePlayerSubtitleSearch>[0],
+  ) => {
+    if (at === life) await updateNativePlayerSubtitleSearch(state);
+  };
 
   // A failure over the list still shown, as the local player says it.
-  const failed = (message: string) =>
-    updateNativePlayerSubtitleSearch({
+  const failed = (at: number, message: string) =>
+    say(at, {
       status: "results",
       results: mapSearchResults(shown?.results ?? []),
       errorMessage: message,
@@ -98,10 +106,11 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
 
   const search = async (language: string) => {
     const asked = ++searches;
+    const at = life;
     const api = deps.store.get(apiAtom);
     const itemId = deps.store.get(remotePlayAtom)?.play.item.Id;
     if (!api || !itemId) {
-      await updateNativePlayerSubtitleSearch({ status: "idle", results: [] });
+      await say(at, { status: "idle", results: [] });
       return;
     }
     try {
@@ -111,7 +120,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       });
       if (asked !== searches) return;
       shown = { itemId, results: (data ?? []).map(jellyfinToResult) };
-      await updateNativePlayerSubtitleSearch({
+      await say(at, {
         status: "results",
         results: mapSearchResults(shown.results),
       });
@@ -119,7 +128,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       if (asked !== searches) return;
       // The stored policy can be older than the server's.
       const refused = isAxiosError(error) && error.response?.status === 403;
-      await updateNativePlayerSubtitleSearch({
+      await say(at, {
         status: "error",
         results: [],
         // No lookup of the phone's here: the server is the only source.
@@ -168,11 +177,12 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
   };
 
   const download = async (resultId: string) => {
+    const at = life;
     const result = shown?.results.find((r) => r.id === resultId);
     const held = deps.store.get(remotePlayAtom);
     const api = deps.store.get(apiAtom);
     if (!result || !shown || !api || held?.play.item.Id !== shown.itemId) {
-      await updateNativePlayerSubtitleSearch({ status: "idle", results: [] });
+      await say(at, { status: "idle", results: [] });
       return;
     }
     const { itemId } = shown;
@@ -186,7 +196,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
         "The server could not download the subtitle",
         describeErrorForLog(error),
       );
-      await failed(deps.t()("player.search_failed"));
+      await failed(at, deps.t()("player.search_failed"));
       return;
     }
     const found = await waitForNewSubtitle(
@@ -197,7 +207,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
     );
     if (!found) {
       // Downloaded, but not listed yet: reloading into the old selection would not be a success.
-      await failed(deps.t()("player.subtitle_apply_failed"));
+      await failed(at, deps.t()("player.subtitle_apply_failed"));
       return;
     }
     // The TV moved on, or the screen closed, while the server saved the file. The sheet shows the download in
@@ -213,7 +223,7 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       !userId ||
       !remote
     ) {
-      await failed(deps.t()("player.subtitle_apply_failed"));
+      await failed(at, deps.t()("player.subtitle_apply_failed"));
       return;
     }
     // The saved file went first, so the audio the TV plays has a new index too: the reload names it, or the TV would
@@ -251,16 +261,21 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
       // Nothing of ours loaded (stopped from the TV), a PlayNow refused or replaced: the TV did not play it.
       if (reloaded.outcome !== "loaded") {
         writeErrorLog("The TV did not play the downloaded subtitle", reloaded);
-        await failed(deps.t()("player.subtitle_apply_failed"));
+        await failed(at, deps.t()("player.subtitle_apply_failed"));
         return;
       }
     } catch (error) {
       writeErrorLog("The TV could not play the downloaded subtitle", error);
-      await failed(deps.t()("player.subtitle_apply_failed"));
+      await failed(at, deps.t()("player.subtitle_apply_failed"));
       return;
     }
-    await updateNativePlayerSubtitleSearch({ status: "applied", results: [] });
+    await say(at, { status: "applied", results: [] });
   };
 
-  return { search, download };
+  const close = () => {
+    life += 1;
+    shown = null;
+  };
+
+  return { search, download, close };
 };
