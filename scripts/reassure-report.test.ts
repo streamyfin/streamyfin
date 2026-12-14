@@ -366,12 +366,22 @@ describe("buildReport", () => {
 
   it("appends a validated run URL at the bottom", () => {
     const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
-    const report = buildReport(output({}), { runUrl });
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      { runUrl },
+    );
     expect(
       report
         .trimEnd()
         .endsWith(`[Full report in the job summary](<${runUrl}>)`),
     ).toBe(true);
+  });
+
+  it("leaves the job summary link out of an empty-scope report", () => {
+    const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
+    const report = buildReport(output({}), { runUrl });
+    expect(report).toContain("No scenario covers the files this PR changed.");
+    expect(report).not.toContain("Full report in the job summary");
   });
 
   it.each([

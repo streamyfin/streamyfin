@@ -651,7 +651,10 @@ export const buildReport = (
       : []),
     summaryLine,
     "",
-    ...(runUrl ? [`[Full report in the job summary](<${runUrl}>)`, ""] : []),
+    // An empty scope writes no comparison, so the job summary has no report.
+    ...(runUrl && !nothingCompared
+      ? [`[Full report in the job summary](<${runUrl}>)`, ""]
+      : []),
   ];
   const lengthOf = (parts: string[]) =>
     parts.reduce((length, part) => length + part.length, 0) + parts.length - 1;

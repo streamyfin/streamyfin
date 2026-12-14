@@ -22,7 +22,8 @@
  * Usage: bun scripts/reassure-baseline.ts [baseRef]
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { readScope } from "./reassure-scope";
 
 const DEPENDENCY_INPUTS = [
@@ -144,6 +145,12 @@ export const hasTrackedChanges = (cwd?: string) =>
     encoding: "utf8",
   }).trim() !== "";
 
+/** Broadens `.reassure/scope.txt` to every scenario, as the fallback measurement does. */
+export const writeFullScope = (cwd = process.cwd()) => {
+  mkdirSync(join(cwd, ".reassure"), { recursive: true });
+  writeFileSync(join(cwd, ".reassure", "scope.txt"), "all\n");
+};
+
 const resolveBaseRef = (explicit?: string) => {
   const remotes = git("remote").split("\n");
   const name =
@@ -254,6 +261,9 @@ const measureBase = (baseRef: string) => {
       );
       restoreBase();
       measuredScope = undefined;
+      // The PR run reads scope.txt, so it has to widen too, or the base's
+      // other scenarios are compared as removed.
+      writeFullScope();
       if (!run("bun", perfArgs("perf:baseline", measuredScope))) {
         throw new Error(`No baseline was measured on ${baseRef}`);
       }

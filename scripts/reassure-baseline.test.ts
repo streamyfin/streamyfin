@@ -17,6 +17,7 @@ import {
   hasDependencyChanges,
   hasTrackedChanges,
   isScenarioFile,
+  writeFullScope,
 } from "./reassure-baseline";
 
 // Throwaway commits: never call the developer's signer (a global
@@ -247,6 +248,35 @@ describe("hasTrackedChanges", () => {
   });
 });
 
+describe("writeFullScope", () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "reassure-full-scope-"));
+  });
+
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  it("widens an existing scope to every scenario", () => {
+    mkdirSync(join(directory, ".reassure"));
+    writeFileSync(
+      join(directory, ".reassure", "scope.txt"),
+      "home.perf-test.ts\n",
+    );
+    writeFullScope(directory);
+    expect(
+      readFileSync(join(directory, ".reassure", "scope.txt"), "utf8"),
+    ).toBe("all\n");
+  });
+
+  it("creates the .reassure directory when there is none", () => {
+    writeFullScope(directory);
+    expect(
+      readFileSync(join(directory, ".reassure", "scope.txt"), "utf8"),
+    ).toBe("all\n");
+  });
+});
+
 describe("measuring the base", () => {
   const realBun = execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
   let repo: string;
@@ -372,6 +402,10 @@ process.exit(failed ? 1 : 0);
     expect(
       readFileSync(join(repo, ".reassure/baseline.perf"), "utf8"),
     ).toContain("home.perf-test.ts");
+    // The PR run reads scope.txt, so it widens with the base measurement.
+    expect(readFileSync(join(repo, ".reassure/scope.txt"), "utf8")).toBe(
+      "all\n",
+    );
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
     expect(git("status", "--porcelain", "--untracked-files=no")).toBe("");
   });
