@@ -26,12 +26,13 @@ const VARIANT_CATALOGUES: Record<string, string> = {
  * not the device's region setting (`regionCode` on iOS).
  */
 export const deviceAppLanguage = (
-  locale:
-    | Pick<Locale, "languageTag" | "languageScriptCode" | "languageRegionCode">
-    | undefined = getLocales()[0],
+  locale: Pick<
+    Locale,
+    "languageTag" | "languageScriptCode" | "languageRegionCode"
+  > = getLocales()[0],
 ): string => {
-  const language = locale?.languageTag.split("-")[0]?.toLowerCase();
-  if (!locale || !language) return "en";
+  const language = locale.languageTag.split("-")[0]?.toLowerCase();
+  if (!language) return "en";
   const { languageScriptCode: script, languageRegionCode: region } = locale;
   return (
     (script && VARIANT_CATALOGUES[`${language}-${script}`]) ||

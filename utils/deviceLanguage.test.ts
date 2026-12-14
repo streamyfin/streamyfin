@@ -1,4 +1,7 @@
+import { getLocales, type Locale } from "expo-localization";
 import { deviceAppLanguage } from "@/utils/deviceLanguage";
+
+jest.mock("expo-localization", () => ({ getLocales: jest.fn() }));
 
 // What expo-localization reports for a device's first language.
 const locale = (
@@ -41,9 +44,19 @@ describe("deviceAppLanguage", () => {
     expect(deviceAppLanguage(locale("he-IL", null, "IL", "iw"))).toBe("he");
   });
 
-  test("gives the bare language otherwise, English without a locale", () => {
+  test("gives the bare language otherwise", () => {
     expect(deviceAppLanguage(locale("en-US", null, "US"))).toBe("en");
     expect(deviceAppLanguage(locale("nb-NO", null, "NO"))).toBe("nb");
-    expect(deviceAppLanguage(undefined)).toBe("en");
+  });
+
+  test("reads the device's first language when given none", () => {
+    jest
+      .mocked(getLocales)
+      .mockReturnValueOnce([locale("zh-Hant-TW", "Hant", "TW") as Locale]);
+    expect(deviceAppLanguage()).toBe("zh-TW");
+  });
+
+  test("shows English for a locale without a language", () => {
+    expect(deviceAppLanguage(locale("", null, null))).toBe("en");
   });
 });
