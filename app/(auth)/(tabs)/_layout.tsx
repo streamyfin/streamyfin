@@ -10,6 +10,7 @@ import type { TVNavBarTab } from "@/components/tv/TVNavBar";
 import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
+import { NativeTabContentContext } from "@/hooks/useSafeAreaInsets";
 import {
   isAtTabRoot,
   isTabRoute,
@@ -240,7 +241,13 @@ export default function TabLayout() {
   return (
     <TabsIndexGate>
       <TVHomeBackHandler />
-      {isAndroidTV ? <TVTabLayout /> : <NativeTabsLayout />}
+      {isAndroidTV ? (
+        <TVTabLayout />
+      ) : (
+        <NativeTabContentContext.Provider value>
+          <NativeTabsLayout />
+        </NativeTabContentContext.Provider>
+      )}
     </TabsIndexGate>
   );
 }

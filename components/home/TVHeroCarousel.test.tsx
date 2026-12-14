@@ -14,9 +14,10 @@ import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
-  TVOS_TAB_BAR_TOP_INSET,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import * as scaleSizeModule from "@/utils/scaleSize";
 
@@ -58,7 +59,9 @@ const WITHOUT_IMAGE: BaseItemDto = {
 };
 
 const Wrapper = ({ children }: { children: ReactNode }) => (
-  <JotaiProvider>{children}</JotaiProvider>
+  <JotaiProvider>
+    <UnderNativeTabs>{children}</UnderNativeTabs>
+  </JotaiProvider>
 );
 
 const heroBackdrops = () => screen.queryAllByTestId(/\/Images\/Backdrop/);
@@ -196,7 +199,7 @@ describe("TVHeroCarousel", () => {
       Dimensions.get("window").height * result.current.padding.heroHeight +
       scaleSizeModule.scaleSize(TVOS_TAB_BAR_TOP_INSET) +
       scaleSizeModule.scaleSize(145);
-    await render(<TVHeroCarouselSkeleton />);
+    await render(<TVHeroCarouselSkeleton />, { wrapper: UnderNativeTabs });
 
     const skeleton = screen.getByTestId("tv-hero-carousel-skeleton");
     expect(skeleton).toHaveStyle({ height: heroBoxHeight, width: "100%" });

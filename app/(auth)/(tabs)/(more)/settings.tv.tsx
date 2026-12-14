@@ -15,7 +15,6 @@ import {
   View,
   type ViewInstance,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { bitrateOptions } from "@/components/BitrateSelector";
 import { Text } from "@/components/common/Text";
 import { TVPasswordEntryModal } from "@/components/login/TVPasswordEntryModal";
@@ -46,6 +45,7 @@ import {
 } from "@/constants/StillWatching";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
 import { APP_LANGUAGES } from "@/i18n";

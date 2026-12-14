@@ -96,6 +96,23 @@
     },
     {
       "includes": [
+        "**/*.{ts,tsx,js,jsx,cts,mts,cjs,mjs}",
+        "!**/*.test.{ts,tsx,js,jsx,cts,mts,cjs,mjs}",
+        "!**/*.perf-test.tsx"
+      ],
+      "plugins": [
+        {
+          "path": "./biome-plugins/no-scrollview-pagination.grit",
+          "includes": ["**/*.{tsx,jsx,js}"]
+        },
+        {
+          "path": "./biome-plugins/no-raw-safe-area-insets.grit",
+          "includes": ["**", "!hooks/useSafeAreaInsets.ts"]
+        }
+      ]
+    },
+    {
+      "includes": [
         "**/*.test.ts",
         "**/*.test.tsx",
         "**/*.perf-test.tsx",

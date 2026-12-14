@@ -1,7 +1,7 @@
 import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SeerrSettings } from "@/components/settings/Seerr";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 export default function SeerrPluginPage() {
   useDismissKeyboardOnLeave();
