@@ -2,9 +2,15 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { TVButton } from "@/components/tv/TVButton";
@@ -12,6 +18,7 @@ import { TV_CHANNEL_GRID_PAGE_SIZE } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { TVChannelCard } from "./TVChannelCard";
 import { TVGuidePageNavigation } from "./TVGuidePageNavigation";
 
@@ -29,6 +36,9 @@ export const TVChannelsGrid: React.FC = () => {
     page: 1,
     lastKnownTotalPages: 0,
   });
+  const [retryStarted, setRetryStarted] = useState(false);
+  const [retryFocused, setRetryFocused] = useState(false);
+  const retryDestination = useRef<ViewInstance>(null);
   const startIndex = (page - 1) * TV_CHANNEL_GRID_PAGE_SIZE;
 
   const {
@@ -37,6 +47,7 @@ export const TVChannelsGrid: React.FC = () => {
     isPlaceholderData,
     isLoadingError,
     isRefetchError,
+    fetchStatus,
     refetch,
   } = useQuery({
     queryKey: ["livetv", "channels-grid", api?.basePath, user?.Id, page],
@@ -62,6 +73,11 @@ export const TVChannelsGrid: React.FC = () => {
   });
 
   const channels = data?.Items ?? [];
+  const retrySucceeded =
+    retryStarted && data !== undefined && !isPlaceholderData;
+  const showRetry =
+    isLoadingError || (retryStarted && (!retrySucceeded || retryFocused));
+  const retryInProgress = showRetry && fetchStatus !== "idle";
   const totalPages = data
     ? Math.ceil(
         (data.TotalRecordCount ?? channels.length) / TV_CHANNEL_GRID_PAGE_SIZE,
@@ -70,9 +86,29 @@ export const TVChannelsGrid: React.FC = () => {
 
   const changePage = (nextPage: number) => {
     if (!isPlaceholderData) {
+      setRetryStarted(false);
+      setRetryFocused(false);
       setPagination({ page: nextPage, lastKnownTotalPages: totalPages });
     }
   };
+
+  const retryPage = () => {
+    if (fetchStatus !== "idle" || retrySucceeded) return;
+    setRetryStarted(true);
+    void refetch({ cancelRefetch: false });
+  };
+
+  useEffect(() => {
+    if (!retrySucceeded || !retryFocused) return;
+    const frame = requestAnimationFrame(() =>
+      requestTVFocus(retryDestination.current),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [retrySucceeded, retryFocused]);
+
+  const setRetryDestination = useCallback((view: ViewInstance | null) => {
+    retryDestination.current = view;
+  }, []);
 
   const handleChannelPress = useCallback(
     (channel: BaseItemDto) => {
@@ -105,48 +141,76 @@ export const TVChannelsGrid: React.FC = () => {
           {t("live_tv.channels_refresh_failed")}
         </Text>
       )}
-      {isLoadingError ? (
-        <View style={styles.emptyContainer}>
-          <TVButton variant='secondary' onPress={() => void refetch()}>
-            <Text style={{ fontSize: typography.body }}>{t("home.retry")}</Text>
-          </TVButton>
-        </View>
-      ) : isLoading || isPlaceholderData ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size='large' color='#FFFFFF' />
-        </View>
-      ) : channels.length === 0 ? (
-        <View style={styles.emptyContainer}>
-          <Text style={[styles.emptyText, { fontSize: typography.body }]}>
-            {t("live_tv.no_channels")}
-          </Text>
-        </View>
-      ) : (
-        <ScrollView
-          key={page}
-          style={styles.container}
-          contentContainerStyle={[
-            styles.contentContainer,
-            {
-              paddingLeft: insets.left + HORIZONTAL_PADDING,
-              paddingRight: insets.right + HORIZONTAL_PADDING,
-              paddingBottom: insets.bottom + 60,
-            },
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.grid}>
-            {channels.map((channel, index) => (
-              <TVChannelCard
-                key={channel.Id ?? index}
-                channel={channel}
-                api={api}
-                onPress={() => handleChannelPress(channel)}
-              />
-            ))}
+      <View style={styles.container}>
+        {showRetry && !retrySucceeded ? null : isLoading ||
+          isPlaceholderData ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size='large' color='#FFFFFF' />
           </View>
-        </ScrollView>
-      )}
+        ) : channels.length === 0 ? (
+          <View
+            ref={setRetryDestination}
+            focusable={retrySucceeded}
+            style={styles.emptyContainer}
+          >
+            <Text style={[styles.emptyText, { fontSize: typography.body }]}>
+              {t("live_tv.no_channels")}
+            </Text>
+          </View>
+        ) : (
+          <ScrollView
+            key={page}
+            style={styles.container}
+            contentContainerStyle={[
+              styles.contentContainer,
+              {
+                paddingLeft: insets.left + HORIZONTAL_PADDING,
+                paddingRight: insets.right + HORIZONTAL_PADDING,
+                paddingBottom: insets.bottom + 60,
+              },
+            ]}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.grid}>
+              {channels.map((channel, index) => (
+                <TVChannelCard
+                  key={channel.Id ?? index}
+                  channel={channel}
+                  api={api}
+                  refSetter={index === 0 ? setRetryDestination : undefined}
+                  onPress={() => handleChannelPress(channel)}
+                />
+              ))}
+            </View>
+          </ScrollView>
+        )}
+        {showRetry && (
+          <View
+            pointerEvents='box-none'
+            style={[StyleSheet.absoluteFill, styles.retryContainer]}
+          >
+            <TVButton
+              variant='secondary'
+              onPress={retryPage}
+              onFocus={() => setRetryFocused(true)}
+              onBlur={() => setRetryFocused(false)}
+            >
+              <Text style={{ fontSize: typography.body }}>
+                {t("home.retry")}
+              </Text>
+            </TVButton>
+            {retryInProgress && (
+              <ActivityIndicator
+                accessible
+                accessibilityRole='progressbar'
+                accessibilityState={{ busy: true }}
+                style={styles.retrySpinner}
+                color='#FFFFFF'
+              />
+            )}
+          </View>
+        )}
+      </View>
     </View>
   );
 };
@@ -175,6 +239,14 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+  },
+  retryContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  retrySpinner: {
+    position: "absolute",
+    top: "60%",
   },
   emptyText: {
     color: "rgba(255, 255, 255, 0.6)",

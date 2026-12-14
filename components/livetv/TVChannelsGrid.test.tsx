@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { TV_CHANNEL_GRID_PAGE_SIZE } from "@/constants/TVSizes";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
@@ -110,11 +116,17 @@ const firstPage = {
 test("keeps paging controls available when a new page fails to load", async () => {
   const api = makeApi();
   const requests: number[] = [];
+  let finishRetry!: (response: [number]) => void;
   api.mock.onGet(/\/LiveTv\/Channels\?/).reply(({ url }) => {
     const start = Number(
       new URL(url!, api.basePath).searchParams.get("startIndex"),
     );
     requests.push(start);
+    if (requests.length === 3) {
+      return new Promise<[number]>((resolve) => {
+        finishRetry = resolve;
+      });
+    }
     return start === 0 ? [200, firstPage] : [503];
   });
   await renderChannelsGrid(api);
@@ -125,8 +137,17 @@ test("keeps paging controls available when a new page fails to load", async () =
   expect(screen.queryByText("Cached channel")).toBeNull();
   expect(screen.getByText("live_tv.next")).toBeOnTheScreen();
 
-  await fireEvent.press(screen.getByText("home.retry"));
-  await screen.findByText("home.retry");
+  const retry = screen.getByRole("button", { name: "home.retry" });
+  await fireEvent.press(retry);
+  expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+  await screen.findByRole("progressbar", { busy: true });
+  await fireEvent.press(retry);
+  expect(requests).toHaveLength(3);
+  await act(async () => finishRetry([503]));
+  await waitFor(() =>
+    expect(screen.queryByRole("progressbar", { busy: true })).toBeNull(),
+  );
+  expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
   await fireEvent.press(screen.getByText("live_tv.previous"));
 
   await screen.findByText("Cached channel");
