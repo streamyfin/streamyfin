@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,16 +82,19 @@ fun SpeedMenu(
 @Composable
 fun AudioMenu(
     viewModel: PlayerViewModel,
+    /** False while the remote screen's track menus are inactive: an open menu closes. */
+    enabled: Boolean = true,
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
     Box {
         button {
             expanded = true
             viewModel.menuInteractionStarted()
         }
         DropdownMenu(
-            expanded = expanded,
+            expanded = expanded && enabled,
             onDismissRequest = {
                 expanded = false
                 viewModel.scheduleAutoHide()
@@ -225,16 +229,19 @@ fun AudioMenu(
 @Composable
 fun SubtitleMenu(
     viewModel: PlayerViewModel,
+    /** False while the remote screen's track menus are inactive: an open menu closes. */
+    enabled: Boolean = true,
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
     Box {
         button {
             expanded = true
             viewModel.menuInteractionStarted()
         }
         DropdownMenu(
-            expanded = expanded,
+            expanded = expanded && enabled,
             onDismissRequest = {
                 expanded = false
                 viewModel.scheduleAutoHide()

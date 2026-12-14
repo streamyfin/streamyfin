@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -68,15 +70,17 @@ import kotlin.math.roundToInt
 @Composable
 fun PlayerBottomBar(
     viewModel: PlayerViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // The remote screen rests the bar while the TV has nothing to seek in: TalkBack says it disabled and adjusts nothing.
+    enabled: Boolean = true,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BottomBarContent(viewModel, modifier)
+        BottomBarContent(viewModel, modifier, enabled)
     }
 }
 
 @Composable
-private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier) {
+private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean) {
     // A live stream has no timeline: the badge stands where a film has its
     // bar and its times.
     if (viewModel.isLive) {
@@ -126,7 +130,8 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier) {
             progress = progress,
             cacheProgress = cacheProgress,
             position = position,
-            duration = duration
+            duration = duration,
+            enabled = enabled,
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -177,9 +182,12 @@ private fun ScrubberBar(
     progress: Double,
     cacheProgress: Double,
     position: Double,
-    duration: Double
+    duration: Double,
+    enabled: Boolean,
 ) {
     var previewThumbnail by remember { mutableStateOf<Bitmap?>(null) }
+    // Read when the drag ends: the gesture's pointerInput keeps the value it started with.
+    val dragSeeks by rememberUpdatedState(enabled)
     val currentTileIndex = if (viewModel.isScrubbing) viewModel.trickplay?.tileIndex(position) else null
 
     LaunchedEffect(viewModel.isScrubbing, currentTileIndex) {
@@ -200,7 +208,7 @@ private fun ScrubberBar(
                 contentDescription = viewModel.playbackPositionLabel
                 stateDescription = formatTimeSec(position)
                 progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue, 0f..lengthSec)
-                setProgress { viewModel.adjustPosition(toward = it) }
+                if (enabled) setProgress { viewModel.adjustPosition(toward = it) } else disabled()
             },
         contentAlignment = Alignment.CenterStart
     ) {
@@ -316,12 +324,9 @@ private fun ScrubberBar(
                                 viewModel.updateScrub(fraction * duration)
                             }
                         },
-                        onDragEnd = {
-                            viewModel.finishScrubbing(viewModel.scrubPosition)
-                        },
-                        onDragCancel = {
-                            viewModel.finishScrubbing(viewModel.scrubPosition)
-                        }
+                        onDragEnd = { viewModel.endScrubDrag(seeks = dragSeeks) },
+                        // The inert bar takes the gesture away as it disables: that cancel seeks nothing.
+                        onDragCancel = { viewModel.endScrubDrag(seeks = dragSeeks) }
                     )
                 }
         ) {

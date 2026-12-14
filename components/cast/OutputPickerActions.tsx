@@ -1,3 +1,4 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useStore } from "jotai";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +23,7 @@ import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
 import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { isNotFound } from "@/utils/pluginReads";
 
 type Store = ReturnType<typeof useStore>;
@@ -47,6 +49,29 @@ const within = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
     );
     promise.then(resolve, reject).finally(() => clearTimeout(timer));
   });
+
+/**
+ * Stops the receiver, then plays its video here from `from`, unless the tap went stale while the stop took its
+ * moment (a later choice, another account, a group joined). Continue here's last step, and the remote player's Play
+ * here. Resolves with whether the video plays here, and with nothing when the tap went stale.
+ */
+export const stopAndPlayHere = async (
+  { store, playMedia }: { store: Pick<Store, "get">; playMedia: PlayMedia },
+  from: Omit<PlayRequest, "offline">,
+  item: BaseItemDto,
+  goneStale: () => boolean,
+): Promise<boolean | undefined> => {
+  await disconnectRemoteTarget({ stopPlayback: true });
+  if (goneStale()) return undefined;
+  return playMedia(
+    {
+      ...from,
+      bitrateValue: store.get(effectiveSettingsAtom).defaultBitrate?.value,
+      offline: false,
+    },
+    { item, itemIsComplete: true },
+  );
+};
 
 /**
  * This device chosen while the receiver plays (Continue here). The receiver forgets its item once stopped, so it is
@@ -134,19 +159,14 @@ const continueReceiverHere = async (
   const from = latest === "failed" ? request : playRequestFromReceiver(latest);
   if (!from) return stopReceiver();
   if (from.itemId !== request.itemId) return staysThere();
-  await stopReceiver();
-  // The stop takes a moment: a later choice, another account or a group joined by then gets nothing played here.
-  if (tapGoneStale() || inGroup()) return;
-  const plays = await playMedia(
-    {
-      ...from,
-      bitrateValue: store.get(effectiveSettingsAtom).defaultBitrate?.value,
-      offline: false,
-    },
-    { item, itemIsComplete: true },
+  const plays = await stopAndPlayHere(
+    { store, playMedia },
+    from,
+    item,
+    () => tapGoneStale() || inGroup(),
   );
   // Nothing plays here after all (a native player still presented): the receiver is stopped, so the user is told.
-  if (!plays) stoppedThere();
+  if (plays === false) stoppedThere();
 };
 
 /**
