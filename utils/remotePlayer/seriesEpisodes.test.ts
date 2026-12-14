@@ -26,4 +26,25 @@ describe("seriesEpisodes", () => {
     expect(query.get("userId")).toBe("user-1");
     expect(query.get("isMissing")).toBe("false");
   });
+
+  // A proxy's sign-in page in a 200 is not a series without episodes: the call fails, so its caller logs it.
+  test("seriesEpisodes rejects an answer that is not a query result", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Shows\/series-1\/Episodes/)
+      .reply(200, "<html>Sign in</html>");
+
+    await expect(seriesEpisodes(api, "user-1", "series-1")).rejects.toThrow(
+      "Response has no Items list",
+    );
+  });
+
+  test("seriesEpisodes keeps a series the server holds no episode file for", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Shows\/series-1\/Episodes/).reply(200, { Items: [] });
+
+    await expect(seriesEpisodes(api, "user-1", "series-1")).resolves.toEqual(
+      [],
+    );
+  });
 });

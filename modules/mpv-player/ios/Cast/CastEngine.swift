@@ -129,6 +129,22 @@ final class CastEngine: RemoteEngine {
   // the load or after it failed (the bench, 09/12: a send that timed out showed 5:00, the end of the item before).
   private var sentAwaitsStatus = false
 
+  // A NextTrack or PreviousTrack the receiver runs: it stops the item it plays before it loads the one asked for, an idle
+  // cancelled status a stop from the TV's remote gives too. Until another item or play session reports, or the load's
+  // time runs out, the skip counts as a load, or the remote player closes on Next (review of #2646).
+  private final class PendingSkip {
+    let fromItemId: String?
+    let fromPlaySession: String?
+    var cancelTimer: () -> Void = {}
+
+    init(fromItemId: String?, fromPlaySession: String?) {
+      self.fromItemId = fromItemId
+      self.fromPlaySession = fromPlaySession
+    }
+  }
+
+  private var pendingSkip: PendingSkip?
+
   // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one started.
   // Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the menu marked
   // it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has settled and the
@@ -364,6 +380,7 @@ final class CastEngine: RemoteEngine {
     stopTicking()
     reload?.cancelTimer()
     reload = nil
+    endSkip()
     subtitleOnceLoaded = nil
     dropQueuedReload()
     reclaimPending = false
@@ -450,6 +467,12 @@ final class CastEngine: RemoteEngine {
     var next = server
     next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
     self.server = next
+    // A load on its way that the channel then refuses gives the queue back under this account, not the one before.
+    for (generation, state) in replaced {
+      var renewed = server
+      renewed.maxBitrate = server.maxBitrate ?? state.server.maxBitrate
+      replaced[generation] = QueueState(server: renewed, items: state.items, playingIndex: state.playingIndex, held: state.held)
+    }
   }
 
   /// Plays `request` on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the
@@ -493,6 +516,7 @@ final class CastEngine: RemoteEngine {
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     reload?.cancelTimer()
     reload = nil
+    endSkip()
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
     endWait(false)
@@ -983,7 +1007,7 @@ final class CastEngine: RemoteEngine {
 
   func skipToNext() {
     onMain()
-    if loadedItem() != nil { send("NextTrack", [:], failed: reportFailure) }
+    if let data = loadedItem() { skip("NextTrack", from: data) }
   }
 
   // The receiver never goes back to the start of the item it plays: past the chrome's threshold, the
@@ -994,8 +1018,32 @@ final class CastEngine: RemoteEngine {
     if position > PlayerConstants.chapterRestartThreshold, data.canSeek != false {
       seek(0)
     } else {
-      send("PreviousTrack", [:], failed: reportFailure)
+      skip("PreviousTrack", from: data)
     }
+  }
+
+  private func skip(_ command: String, from data: ReceiverCustomData) {
+    endSkip()
+    let skip = PendingSkip(fromItemId: data.itemId, fromPlaySession: data.playSessionId)
+    pendingSkip = skip
+    skip.cancelTimer = deliver(CastEngineConstants.loadTimeoutMs) { [weak self] in
+      guard let self, self.pendingSkip === skip else { return }
+      self.pendingSkip = nil
+      self.notifyState()
+    }
+    send(command, [:]) { [weak self] error in
+      guard let self else { return }
+      if self.pendingSkip === skip {
+        self.endSkip()
+        self.notifyState()
+      }
+      self.reportFailure(error)
+    }
+  }
+
+  private func endSkip() {
+    pendingSkip?.cancelTimer()
+    pendingSkip = nil
   }
 
   // A Cast message holds 64 KB: the items go a window at a time, once the windows asked before them went.
@@ -1121,7 +1169,7 @@ final class CastEngine: RemoteEngine {
   var phase: RemotePhase {
     ReceiverProtocol.phase(
       hasMedia: hasMedia || keptStopped, playerState: playerState, idleReason: idleReason ?? Reason.none,
-      loadPending: pendingLoad != nil || reload != nil, waitingForNext: cancelEndWait != nil, hasQueue: !queue.isEmpty
+      loadPending: pendingLoad != nil || reload != nil || pendingSkip != nil, waitingForNext: cancelEndWait != nil, hasQueue: !queue.isEmpty
     )
   }
 
@@ -1171,6 +1219,8 @@ final class CastEngine: RemoteEngine {
     // Media back: a stop held while our item buffered was a stream starting again.
     cancelStopConfirm()
     let data = status.customData.map(ReceiverProtocol.parseCustomData)
+    // The skip's load reported: what follows is the TV's own.
+    if let skip = pendingSkip, data?.itemId != skip.fromItemId || data?.playSessionId != skip.fromPlaySession { endSkip() }
     // The receiver moved to another item (a skip, the queue going on, another sender): a reload of the
     // old one never settles on its statuses, and held the position for thirty seconds.
     if let pending = reload, let itemId = data?.itemId, itemId != pending.itemId {

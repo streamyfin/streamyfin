@@ -1280,6 +1280,40 @@ enum CastEngineTests {
       )
     }
 
+    // The receiver stops the item it plays before it loads the one a NextTrack or a PreviousTrack asks for, as for a
+    // reload: the skip publishes no stop before another item's status is the engine's, or the remote player closes on
+    // Next (review of #2646).
+    for (name, skip) in [("Next", { (engine: CastEngine) in engine.skipToNext() }), ("Previous", { $0.skipToPrevious() })] {
+      for oldStream in [
+        snapshot(playerState: "idle", idleReason: "cancelled"),
+        snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false),
+      ] {
+        let bench = Bench()
+        let engine = bench.playing(2)
+        var stops: [Bool] = []
+        engine.onStateChanged = { stops.append(engine.stopRequested) }
+        skip(engine)
+        bench.media.report(oldStream, position: 0)
+        bench.media.report(
+          snapshot(playerState: "loading", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0
+        )
+        check("a\(name)EndedByACancelledStreamPublishesNoStop (media \(oldStream.hasMedia))", !stops.isEmpty && !stops.contains(true))
+      }
+    }
+
+    // A skip the receiver never ran, or the channel could not send, holds nothing: a stop from the TV's remote then
+    // is a stop.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(2)
+      engine.skipToNext()
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      bench.port.sendError = "receiver busy"
+      engine.skipToPrevious()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      check("aStopAfterASkipThatNeverLoadedIsAStop", engine.stopRequested)
+    }
+
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
     do {
       let bench = Bench()
@@ -2121,6 +2155,33 @@ enum CastEngineTests {
       check(
         "aLoadThatIsNotSentKeepsTheQueueAndTheServerTheReceiverHas",
         ids == ["t-1", "t-2", "t-3"] && (options?["startIndex"] as? NSNumber)?.intValue == 1 && last?["accessToken"] as? String == "tok-123"
+      )
+    }
+
+    // The account changed while a PlayNow was on its way: the channel refusing it gives the receiver's queue
+    // back under the account now in use, not the one the load replaced.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: ["t-1", "t-2"].map { ReceiverItem(id: $0, type: "Audio") })) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "t-1", "playSessionId": "ps-1"])), position: 0)
+      bench.port.holdResults = true
+      bench.port.sendError = "receiver busy"
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "x-1")])) { _ in }
+      engine.useServer(ReceiverServer(
+        serverAddress: server.serverAddress, accessToken: "tok-new", userId: server.userId,
+        receiverName: server.receiverName, maxBitrate: server.maxBitrate
+      ))
+      bench.port.holdResults = false
+      bench.port.releaseResults()
+      bench.port.sendError = nil
+      engine.reloadCurrentItem()
+      let last = bench.sentMessages().last
+      let options = last?["options"] as? [String: Any]
+      let ids = (options?["items"] as? [[String: Any]])?.compactMap { $0["Id"] as? String }
+      check(
+        "aRefusedLoadKeepsTheServerSetWhileItWasOnItsWay",
+        ids == ["t-1", "t-2"] && last?["accessToken"] as? String == "tok-new"
       )
     }
 

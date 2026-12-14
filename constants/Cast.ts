@@ -28,6 +28,13 @@ export const RECEIVER_FALLBACK_NAME = "Chromecast";
 export const RECEIVER_FALLBACK_ID_LENGTH = 8;
 
 /**
+ * The error the Cast engine reports when the receiver stops on a playback error, word for word as CastEngine.kt
+ * (PLAYBACK_ERROR) and CastEngine.swift (playbackError) send it. Its other errors leave the TV playing.
+ */
+export const RECEIVER_PLAYBACK_ERROR =
+  "The receiver stopped on a playback error";
+
+/**
  * Bitrate cap, in bit/s, sent when the user picked none ("Max", or music): the
  * ceiling the receiver puts on its own bandwidth measurement, which it skips
  * once it has a cap. The receiver keeps the last cap it was given for as long

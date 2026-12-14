@@ -134,6 +134,15 @@ class CastEngine(
     // the load or after it failed (the bench, 09/12: a send that timed out showed 5:00, the end of the item before).
     private var sentAwaitsStatus = false
 
+    // A NextTrack or PreviousTrack the receiver runs: it stops the item it plays before it loads the one asked for, an
+    // idle cancelled status a stop from the TV's remote gives too. Until another item or play session reports, or the
+    // load's time runs out, the skip counts as a load, or the remote player closes on Next (review of #2646).
+    private class PendingSkip(val fromItemId: String?, val fromPlaySession: String?) {
+        var cancelTimer: () -> Unit = {}
+    }
+
+    private var pendingSkip: PendingSkip? = null
+
     // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one
     // started. Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the
     // menu marked it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has
@@ -336,6 +345,7 @@ class CastEngine(
         sessions.setListener(null)
         reload?.cancelTimer?.invoke()
         reload = null
+        endSkip()
         subtitleOnceLoaded = null
         dropQueuedReload()
         cancelEndWait()
@@ -418,6 +428,12 @@ class CastEngine(
 
     override fun useServer(server: ReceiverServer) = runOnMain {
         this.server = server.copy(maxBitrate = server.maxBitrate ?: this.server.maxBitrate)
+        // A load on its way that the channel then refuses gives the queue back under this account, not the one before.
+        for (entry in replaced.entries) {
+            val state = entry.value
+            val renewed = server.copy(maxBitrate = server.maxBitrate ?: state.server.maxBitrate)
+            entry.setValue(QueueState(renewed, state.items, state.playingIndex, state.held))
+        }
     }
 
     /**
@@ -458,6 +474,7 @@ class CastEngine(
         delegate?.onPositionChanged(position, itemDuration, 0.0)
         reload?.cancelTimer?.invoke()
         reload = null
+        endSkip()
         // Another send carries the cap of its own envelope.
         dropQueuedReload()
         // A seek of the old item: the new item's first status does not answer it.
@@ -899,7 +916,7 @@ class CastEngine(
             hasMedia = hasMedia,
             playerState = playerState,
             idleReason = idleReason ?: NO_IDLE_REASON,
-            loadPending = pendingLoad != null || reload != null,
+            loadPending = pendingLoad != null || reload != null || pendingSkip != null,
             waitingForNext = endWait != null,
             hasQueue = queue.isNotEmpty(),
         )
@@ -921,7 +938,7 @@ class CastEngine(
     // the bus carries these.
 
     override fun skipToNext() = runOnMain {
-        if (loadedItem() != null) send("NextTrack", JSONObject()) { delegate?.onError(it) }
+        loadedItem()?.let { skip("NextTrack", it) }
     }
 
     // The receiver never goes back to the start of the item it plays: past the chrome's threshold,
@@ -931,8 +948,32 @@ class CastEngine(
         if (position > PlayerConstants.CHAPTER_RESTART_THRESHOLD_SEC && data.canSeek != false) {
             seek(0.0, null)
         } else {
-            send("PreviousTrack", JSONObject()) { delegate?.onError(it) }
+            skip("PreviousTrack", data)
         }
+    }
+
+    private fun skip(command: String, from: ReceiverCustomData) {
+        endSkip()
+        val skip = PendingSkip(from.itemId, from.playSessionId)
+        pendingSkip = skip
+        skip.cancelTimer = schedule(CastEngineConstants.LOAD_TIMEOUT_MS) {
+            if (pendingSkip === skip) {
+                pendingSkip = null
+                notifyState()
+            }
+        }
+        send(command, JSONObject()) { error ->
+            if (pendingSkip === skip) {
+                endSkip()
+                notifyState()
+            }
+            delegate?.onError(error)
+        }
+    }
+
+    private fun endSkip() {
+        pendingSkip?.cancelTimer?.invoke()
+        pendingSkip = null
     }
 
     // A Cast message holds 64 KB: the items go a window at a time, once the windows asked before them went.
@@ -1051,6 +1092,10 @@ class CastEngine(
             return
         }
         val data = status.customData?.let(ReceiverProtocol::parseCustomData)
+        // The skip's load reported: what follows is the TV's own.
+        pendingSkip?.let { skip ->
+            if (data?.itemId != skip.fromItemId || data?.playSessionId != skip.fromPlaySession) endSkip()
+        }
         // The receiver moved to another item (a skip, the queue going on, another sender): a reload of
         // the old one never settles on its statuses, and held the position for thirty seconds.
         reload?.let { pending ->

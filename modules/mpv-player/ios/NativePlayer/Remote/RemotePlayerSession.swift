@@ -124,8 +124,11 @@ final class RemotePlayerSession: PresentedPlayer {
 		// After apply(), which starts the view model at the config's position: the screen opens on the TV's. The
 		// holder started the engine with the session and stays its delegate.
 		_ = playback.attachScreen(viewModel)
-		screen.sawPlayback = false
-		screen.snapshot = playback.snapshot
+		let opening = playback.snapshot
+		screen.sawPlayback = RemoteScreenModel.sawPlaybackAtOpen(
+			opening, itemId: config.metadata?.itemId, reduced: config.reduced
+		)
+		screen.snapshot = opening
 
 		let vc = RemotePlayerViewController(viewModel: viewModel, screen: screen)
 		vc.modalPresentationStyle = .fullScreen

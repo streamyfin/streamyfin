@@ -129,6 +129,18 @@ enum FakeRemoteEngineTests {
 		check(bench.engine.getCurrentPosition() == 1.5, "aSeekMovesThePositionAndAnswersItsRequest: seek by")
 	}
 
+	// The holder keeps the last pause it heard and gives it to a screen that attaches later: the end of the list
+	// says the pause before the end, or that screen would show Pause over a fake that stopped.
+	static func theEndOfTheListSaysThePauseBeforeTheEnd() {
+		let bench = Bench()
+		bench.started()
+		bench.tick(5)
+		check(
+			bench.delegate.pauses == [false, true] && bench.delegate.ended == 1 && bench.engine.isPaused(),
+			"theEndOfTheListSaysThePauseBeforeTheEnd: pauses \(bench.delegate.pauses), \(bench.delegate.ended) ends"
+		)
+	}
+
 	static func theItemAfterTheLastEndsPlayback() {
 		let bench = Bench()
 		bench.started()
@@ -173,6 +185,36 @@ enum FakeRemoteEngineTests {
 		check(
 			bench.delegate.positions.count == heard && bench.delegate.pauses == [false] && bench.clock.pending == 0,
 			"stoppingSendsNothingMore"
+		)
+	}
+
+	// The thumb's position belongs to the item the drag started on (PlayerViewModel.endScrub).
+	static func aDragHeldWhileTheTargetChangesItemsSeeksNothing() {
+		let bench = Bench()
+		bench.started()
+		bench.tick(2)
+		let origin = ScrubOrigin(itemId: bench.engine.currentItemId)
+		check(
+			origin.release(2, currentItemId: bench.engine.currentItemId, targetPosition: bench.engine.getCurrentPosition())
+				== .seek(2),
+			"aDragHeldWhileTheTargetChangesItemsSeeksNothing: same item"
+		)
+		bench.tick(1)
+		let release = origin.release(2, currentItemId: bench.engine.currentItemId, targetPosition: bench.engine.getCurrentPosition())
+		// No seek, and the bar goes back to where the target is.
+		check(
+			bench.engine.currentItemId == "b" && release == .show(bench.engine.getCurrentPosition()),
+			"aDragHeldWhileTheTargetChangesItemsSeeksNothing: on \(bench.engine.currentItemId ?? "nil") at \(bench.engine.getCurrentPosition()), \(release)"
+		)
+	}
+
+	// Only a move from one known item to another drops the drag: a local engine has none, a loading target none yet.
+	static func aDragOverAnUnknownItemStillSeeks() {
+		check(
+			ScrubOrigin(itemId: nil).release(30, currentItemId: "a", targetPosition: 7) == .seek(30)
+				&& ScrubOrigin(itemId: "a").release(40, currentItemId: nil, targetPosition: 7) == .seek(40)
+				&& ScrubOrigin(itemId: nil).release(50, currentItemId: nil, targetPosition: 7) == .seek(50),
+			"aDragOverAnUnknownItemStillSeeks"
 		)
 	}
 
@@ -327,9 +369,12 @@ enum FakeRemoteEngineTests {
 		aPauseStopsTheClock()
 		aSeekMovesThePositionAndAnswersItsRequest()
 		theItemAfterTheLastEndsPlayback()
+		theEndOfTheListSaysThePauseBeforeTheEnd()
 		skippingMovesToTheNextItem()
 		theFakeCannotChangeSpeed()
 		stoppingSendsNothingMore()
+		aDragHeldWhileTheTargetChangesItemsSeeksNothing()
+		aDragOverAnUnknownItemStillSeeks()
 		theFakeEnginePlaysWhatItIsAskedToLoad()
 		theFakeEngineFailsOnDemand()
 		theFakeEngineSupersedesALoadWithTheNextOne()

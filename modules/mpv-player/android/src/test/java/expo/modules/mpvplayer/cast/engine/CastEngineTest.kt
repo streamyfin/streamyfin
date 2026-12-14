@@ -753,6 +753,44 @@ class CastEngineTest {
     fun aReloadSettledAfterACancelledStreamWithoutMediaPublishesNoStop() =
         assertNoStopAcrossAReloadEndedBy(snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false))
 
+    // The receiver stops the item it plays before it loads the one a NextTrack or a PreviousTrack asks for, as for a
+    // reload: the skip publishes no stop before another item's status is the engine's, or the remote player closes on
+    // Next (review of #2646).
+    private fun assertNoStopAcrossASkipEndedBy(skip: (CastEngine) -> Unit, oldStream: CastMediaSnapshot) {
+        val engine = playing(2_000)
+        val stops = mutableListOf<Boolean>()
+        engine.onStateChanged = { stops += engine.stopRequested }
+        skip(engine)
+        media.report(oldStream, 0)
+        media.report(snapshot(playerState = "loading", customData = ours("itemId" to "item-2", "playSessionId" to "ps-2")), 0)
+        assertTrue(stops.isNotEmpty())
+        assertEquals(listOf<Boolean>(), stops.filter { it })
+    }
+
+    @Test
+    fun aNextEndedByACancelledStreamPublishesNoStop() =
+        assertNoStopAcrossASkipEndedBy(CastEngine::skipToNext, snapshot(playerState = "idle", idleReason = "cancelled"))
+
+    @Test
+    fun aPreviousEndedByACancelledStreamWithoutMediaPublishesNoStop() =
+        assertNoStopAcrossASkipEndedBy(
+            CastEngine::skipToPrevious,
+            snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false),
+        )
+
+    // A skip the receiver never ran, or the channel could not send, holds nothing: a stop from the TV's remote then
+    // is a stop.
+    @Test
+    fun aStopAfterASkipThatNeverLoadedIsAStop() {
+        val engine = playing(2_000)
+        engine.skipToNext()
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        port.sendError = "No Cast session to send on"
+        engine.skipToPrevious()
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        assertTrue(engine.stopRequested)
+    }
+
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
     @Test
     fun aQualityPickedWhileALoadIsOnItsWayGoesOnceItSettles() {
@@ -1429,6 +1467,28 @@ class CastEngineTest {
         assertEquals(listOf("t-1", "t-2", "t-3"), (0 until items.length()).map { items.getJSONObject(it).getString("Id") })
         assertEquals(1, last.getJSONObject("options").getInt("startIndex"))
         assertEquals("tok-123", last.getString("accessToken"))
+    }
+
+    // The account changed while a PlayNow was on its way: the channel refusing it gives the receiver's queue
+    // back under the account now in use, not the one the load replaced.
+    @Test
+    fun aRefusedLoadKeepsTheServerSetWhileItWasOnItsWay() {
+        val engine = engine()
+        val album = ReceiverPlayRequest(items = listOf("t-1", "t-2").map { ReceiverItem(id = it, type = "Audio") })
+        engine.load(SERVER, album) {}
+        media.report(snapshot(customData = ours("itemId" to "t-1", "playSessionId" to "ps-1")), 0)
+        port.holdResults = true
+        port.sendError = "receiver busy"
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "x-1")))) {}
+        engine.useServer(SERVER.copy(accessToken = "tok-new"))
+        port.holdResults = false
+        port.releaseResults()
+        port.sendError = null
+        engine.reloadCurrentItem()
+        val last = JSONObject(port.sent.last().second)
+        val items = last.getJSONObject("options").getJSONArray("items")
+        assertEquals(listOf("t-1", "t-2"), (0 until items.length()).map { items.getJSONObject(it).getString("Id") })
+        assertEquals("tok-new", last.getString("accessToken"))
     }
 
     // The receiver does not say which copy of an item queued twice it plays: the engine follows the

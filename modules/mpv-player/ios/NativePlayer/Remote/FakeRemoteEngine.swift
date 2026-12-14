@@ -308,7 +308,8 @@ final class FakeRemoteEngine: RemoteEngine {
 		guard next < items.count else {
 			index = items.count
 			position = 0
-			paused = true
+			// Said, not set: the holder keeps the last pause it heard for a screen that attaches later.
+			setPaused(true)
 			stopTicking()
 			if !suspended { delegate?.engineDidReachEnd(self) }
 			notifyState()

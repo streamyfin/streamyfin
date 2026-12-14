@@ -34,6 +34,14 @@
       "entitlements": {
         "com.apple.developer.networking.wifi-info": true
       },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F.1"]
+          }
+        ]
+      },
       "bundleIdentifier": "com.fredrikburmester.streamyfin",
       "icon": "./assets/images/icon-ios-liquid-glass.icon",
       "appleTeamId": "MWD5K362T8"
@@ -58,6 +66,7 @@
       [
         "@react-native-tvos/config-tv",
         {
+          "androidTVBanner": "./assets/images/tv-banner.png",
           "appleTVImages": {
             "icon": "./assets/images/icon-tvos.png",
             "iconSmall": "./assets/images/icon-tvos-small.png",
