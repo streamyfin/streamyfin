@@ -180,6 +180,40 @@ test("another receiver gets the server again under its name", async () => {
   });
 });
 
+// A name with no Latin letter falls back to "Chromecast" and the end of the TV's id, as the load names it: a message
+// named otherwise renames the receiver's device on the server, which the stop report then misses.
+test.each([
+  ["the server native holds", async () => {}, () => mockCast.remoteServerCalls],
+  [
+    "a quality change",
+    () =>
+      act(async () => {
+        emitNativePlayerEvent(mockPlayer, "onQualitySelected", {
+          bitrateValue: 4_000_000,
+          positionSec: 30,
+          remote: true,
+        });
+      }),
+    () => mockCast.reloadCalls,
+  ],
+])(
+  "a TV whose name is not Latin keeps its id in %s",
+  async (_name, change, sent) => {
+    mockCast.remoteTarget = {
+      ...connected,
+      target: { ...livingRoom, name: "Гостиная" },
+    };
+    await render(<RemotePlayerController />);
+    await change();
+
+    await waitFor(() =>
+      expect(sent().at(-1)).toMatchObject({
+        receiverName: "Chromecast 0b9c8d7e",
+      }),
+    );
+  },
+);
+
 // A suspended session (the app in the background on iOS) has no session in JS, while the hub keeps its target
 // reconnecting: the server must not change, or native drops the engine the open screen holds.
 test("a suspended session keeps the server it had", async () => {
@@ -501,6 +535,27 @@ describe("the TV failing once the remote player closed", () => {
     await tvFails();
 
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  // The engine reports every failure while the TV is on the item: a queue window, a reload or a seek the receiver
+  // refused leaves it playing. Only its stop on a playback error is the failure develop said (review of #2646).
+  test.each([
+    ["a queue window refused", "Invalid request"],
+    ["a reload that timed out", "timed_out"],
+    ["a seek out of range", "The position is out of the receiver's range"],
+  ])("it says nothing of %s", async (_name, error) => {
+    await closedOn();
+    await act(async () => {
+      emitCastEvent(mockCast, "onRemotePlaybackFailed", {
+        error,
+        state: { ...failedThere, phase: "playing" },
+      });
+    });
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    // The play is still the closed screen's: a stop on a playback error later is said.
+    await tvFails();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
   });
 
   test("it says nothing of a failure on another item", async () => {

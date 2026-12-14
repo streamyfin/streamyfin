@@ -735,6 +735,44 @@ class CastEngineTest {
     fun aReloadSettledAfterACancelledStreamWithoutMediaPublishesNoStop() =
         assertNoStopAcrossAReloadEndedBy(snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false))
 
+    // The receiver stops the item it plays before it loads the one a NextTrack or a PreviousTrack asks for, as for a
+    // reload: the skip publishes no stop before another item's status is the engine's, or the remote player closes on
+    // Next (review of #2646).
+    private fun assertNoStopAcrossASkipEndedBy(skip: (CastEngine) -> Unit, oldStream: CastMediaSnapshot) {
+        val engine = playing(2_000)
+        val stops = mutableListOf<Boolean>()
+        engine.onStateChanged = { stops += engine.stopRequested }
+        skip(engine)
+        media.report(oldStream, 0)
+        media.report(snapshot(playerState = "loading", customData = ours("itemId" to "item-2", "playSessionId" to "ps-2")), 0)
+        assertTrue(stops.isNotEmpty())
+        assertEquals(listOf<Boolean>(), stops.filter { it })
+    }
+
+    @Test
+    fun aNextEndedByACancelledStreamPublishesNoStop() =
+        assertNoStopAcrossASkipEndedBy(CastEngine::skipToNext, snapshot(playerState = "idle", idleReason = "cancelled"))
+
+    @Test
+    fun aPreviousEndedByACancelledStreamWithoutMediaPublishesNoStop() =
+        assertNoStopAcrossASkipEndedBy(
+            CastEngine::skipToPrevious,
+            snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false),
+        )
+
+    // A skip the receiver never ran, or the channel could not send, holds nothing: a stop from the TV's remote then
+    // is a stop.
+    @Test
+    fun aStopAfterASkipThatNeverLoadedIsAStop() {
+        val engine = playing(2_000)
+        engine.skipToNext()
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        port.sendError = "No Cast session to send on"
+        engine.skipToPrevious()
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        assertTrue(engine.stopRequested)
+    }
+
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
     @Test
     fun aQualityPickedWhileALoadIsOnItsWayGoesOnceItSettles() {

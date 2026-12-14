@@ -125,6 +125,22 @@ final class CastEngine: RemoteEngine {
 
   private var pendingLoad: PendingLoad?
 
+  // A NextTrack or PreviousTrack the receiver runs: it stops the item it plays before it loads the one asked for, an idle
+  // cancelled status a stop from the TV's remote gives too. Until another item or play session reports, or the load's
+  // time runs out, the skip counts as a load, or the remote player closes on Next (review of #2646).
+  private final class PendingSkip {
+    let fromItemId: String?
+    let fromPlaySession: String?
+    var cancelTimer: () -> Void = {}
+
+    init(fromItemId: String?, fromPlaySession: String?) {
+      self.fromItemId = fromItemId
+      self.fromPlaySession = fromPlaySession
+    }
+  }
+
+  private var pendingSkip: PendingSkip?
+
   // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one started.
   // Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the menu marked
   // it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has settled and the
@@ -344,6 +360,7 @@ final class CastEngine: RemoteEngine {
     stopTicking()
     reload?.cancelTimer()
     reload = nil
+    endSkip()
     subtitleOnceLoaded = nil
     dropQueuedReload()
     reclaimPending = false
@@ -472,6 +489,7 @@ final class CastEngine: RemoteEngine {
     playingIndex = receiverRequest.startIndex ?? 0
     reload?.cancelTimer()
     reload = nil
+    endSkip()
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
     endWait(false)
@@ -897,7 +915,7 @@ final class CastEngine: RemoteEngine {
 
   func skipToNext() {
     onMain()
-    if loadedItem() != nil { send("NextTrack", [:], failed: reportFailure) }
+    if let data = loadedItem() { skip("NextTrack", from: data) }
   }
 
   // The receiver never goes back to the start of the item it plays: past the chrome's threshold, the
@@ -908,8 +926,32 @@ final class CastEngine: RemoteEngine {
     if position > PlayerConstants.chapterRestartThreshold, data.canSeek != false {
       seek(0)
     } else {
-      send("PreviousTrack", [:], failed: reportFailure)
+      skip("PreviousTrack", from: data)
     }
+  }
+
+  private func skip(_ command: String, from data: ReceiverCustomData) {
+    endSkip()
+    let skip = PendingSkip(fromItemId: data.itemId, fromPlaySession: data.playSessionId)
+    pendingSkip = skip
+    skip.cancelTimer = deliver(CastEngineConstants.loadTimeoutMs) { [weak self] in
+      guard let self, self.pendingSkip === skip else { return }
+      self.pendingSkip = nil
+      self.notifyState()
+    }
+    send(command, [:]) { [weak self] error in
+      guard let self else { return }
+      if self.pendingSkip === skip {
+        self.endSkip()
+        self.notifyState()
+      }
+      self.reportFailure(error)
+    }
+  }
+
+  private func endSkip() {
+    pendingSkip?.cancelTimer()
+    pendingSkip = nil
   }
 
   // A Cast message holds 64 KB: the items go a window at a time, once the windows asked before them went.
@@ -1022,7 +1064,7 @@ final class CastEngine: RemoteEngine {
   var phase: RemotePhase {
     ReceiverProtocol.phase(
       hasMedia: hasMedia || keptStopped, playerState: playerState, idleReason: idleReason ?? Reason.none,
-      loadPending: pendingLoad != nil || reload != nil, waitingForNext: cancelEndWait != nil, hasQueue: !queue.isEmpty
+      loadPending: pendingLoad != nil || reload != nil || pendingSkip != nil, waitingForNext: cancelEndWait != nil, hasQueue: !queue.isEmpty
     )
   }
 
@@ -1066,6 +1108,8 @@ final class CastEngine: RemoteEngine {
       return
     }
     let data = status.customData.map(ReceiverProtocol.parseCustomData)
+    // The skip's load reported: what follows is the TV's own.
+    if let skip = pendingSkip, data?.itemId != skip.fromItemId || data?.playSessionId != skip.fromPlaySession { endSkip() }
     // The receiver moved to another item (a skip, the queue going on, another sender): a reload of the
     // old one never settles on its statuses, and held the position for thirty seconds.
     if let pending = reload, let itemId = data?.itemId, itemId != pending.itemId {

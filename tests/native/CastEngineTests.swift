@@ -1259,6 +1259,40 @@ enum CastEngineTests {
       )
     }
 
+    // The receiver stops the item it plays before it loads the one a NextTrack or a PreviousTrack asks for, as for a
+    // reload: the skip publishes no stop before another item's status is the engine's, or the remote player closes on
+    // Next (review of #2646).
+    for (name, skip) in [("Next", { (engine: CastEngine) in engine.skipToNext() }), ("Previous", { $0.skipToPrevious() })] {
+      for oldStream in [
+        snapshot(playerState: "idle", idleReason: "cancelled"),
+        snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false),
+      ] {
+        let bench = Bench()
+        let engine = bench.playing(2)
+        var stops: [Bool] = []
+        engine.onStateChanged = { stops.append(engine.stopRequested) }
+        skip(engine)
+        bench.media.report(oldStream, position: 0)
+        bench.media.report(
+          snapshot(playerState: "loading", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0
+        )
+        check("a\(name)EndedByACancelledStreamPublishesNoStop (media \(oldStream.hasMedia))", !stops.isEmpty && !stops.contains(true))
+      }
+    }
+
+    // A skip the receiver never ran, or the channel could not send, holds nothing: a stop from the TV's remote then
+    // is a stop.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(2)
+      engine.skipToNext()
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      bench.port.sendError = "receiver busy"
+      engine.skipToPrevious()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      check("aStopAfterASkipThatNeverLoadedIsAStop", engine.stopRequested)
+    }
+
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
     do {
       let bench = Bench()
