@@ -1328,6 +1328,28 @@ class CastEngineTest {
         assertEquals("tok-123", last.getString("accessToken"))
     }
 
+    // The account changed while a PlayNow was on its way: the channel refusing it gives the receiver's queue
+    // back under the account now in use, not the one the load replaced.
+    @Test
+    fun aRefusedLoadKeepsTheServerSetWhileItWasOnItsWay() {
+        val engine = engine()
+        val album = ReceiverPlayRequest(items = listOf("t-1", "t-2").map { ReceiverItem(id = it, type = "Audio") })
+        engine.load(SERVER, album) {}
+        media.report(snapshot(customData = ours("itemId" to "t-1", "playSessionId" to "ps-1")), 0)
+        port.holdResults = true
+        port.sendError = "receiver busy"
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "x-1")))) {}
+        engine.useServer(SERVER.copy(accessToken = "tok-new"))
+        port.holdResults = false
+        port.releaseResults()
+        port.sendError = null
+        engine.reloadCurrentItem()
+        val last = JSONObject(port.sent.last().second)
+        val items = last.getJSONObject("options").getJSONArray("items")
+        assertEquals(listOf("t-1", "t-2"), (0 until items.length()).map { items.getJSONObject(it).getString("Id") })
+        assertEquals("tok-new", last.getString("accessToken"))
+    }
+
     // The receiver does not say which copy of an item queued twice it plays: the engine follows the
     // copy it cast and where the queue went, where a reload used to go from the first copy.
     @Test

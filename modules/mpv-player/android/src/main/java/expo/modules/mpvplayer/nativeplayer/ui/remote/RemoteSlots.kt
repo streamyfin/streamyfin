@@ -379,7 +379,7 @@ private fun RemoteTrackButtons(viewModel: PlayerViewModel, model: RemoteScreenMo
         }
     }
     if (shown.audio) {
-        AudioMenu(viewModel) { open ->
+        AudioMenu(viewModel, enabled = tracksEnabled) { open ->
             Box(Modifier.inert(!tracksEnabled)) {
                 ActiveIconButton(Icons.Default.GraphicEq, viewModel.strings.get("audio", "Audio"), active = false, enabled = tracksEnabled, onClick = open)
             }
@@ -387,7 +387,7 @@ private fun RemoteTrackButtons(viewModel: PlayerViewModel, model: RemoteScreenMo
     }
     if (shown.subtitles) {
         val on = RemoteActive.subtitlesOn(viewModel.subtitleMenu.firstOrNull { it.selected }?.jellyfinIndex)
-        SubtitleMenu(viewModel) { open ->
+        SubtitleMenu(viewModel, enabled = tracksEnabled) { open ->
             Box(Modifier.inert(!tracksEnabled)) {
                 ActiveIconButton(Icons.Default.ClosedCaption, viewModel.strings.get("subtitles", "Subtitles"), active = on, enabled = tracksEnabled, onClick = open)
             }

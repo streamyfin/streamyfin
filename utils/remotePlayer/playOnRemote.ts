@@ -236,6 +236,14 @@ export const receiverBitrateFor = async (
 };
 
 /**
+ * How a remote play went. The remote player follows the TV's session itself, so a load that started carries no
+ * session back, unlike the Cast send's.
+ */
+export type RemotePlayResult =
+  | Exclude<SendResult, { status: "loaded" }>
+  | { status: "loaded" };
+
+/**
  * Plays on the TV through the remote player: the screen opens at once on the neutral (or takes the new play in place
  * when it is up), then the Cast session's engine loads on the receiver under the account's envelope, at the remote
  * quality's cap. The receiver reports the playback to the server itself: nothing is reported from here. A load the TV
@@ -246,7 +254,7 @@ export const playOnRemote = async (
   play: ReceiverPlay,
   remote: RemoteTarget,
   isStale: () => boolean,
-): Promise<SendResult> => {
+): Promise<RemotePlayResult> => {
   if (isStale()) return { status: "superseded" };
   const send = ++sends;
   // The screen opens for this session's TV: a switch to another one by the time the load leaves sends nothing.
@@ -268,6 +276,8 @@ export const playOnRemote = async (
     // opened, the caller says it.
     logAndCaptureError("The remote player did not open", error);
     if (send === sends) deps.store.set(remotePlayAtom, null);
+    // The press went stale while the screen refused to open (another account, another press): nothing to say.
+    if (isStale()) return { status: "superseded" };
     return { status: "failed", message: deps.t("cast.output.failed") };
   }
   void followTint(config, send);
@@ -299,7 +309,7 @@ export const playOnRemote = async (
   // Read while Auto measures: the screen is up already, the list comes to it in place.
   const listing = episodeListing(deps, play, settings);
 
-  const failed = async (message: string): Promise<SendResult> => {
+  const failed = async (message: string): Promise<RemotePlayResult> => {
     if (send === sends) {
       failureShown = true;
       await showRemotePlayerFailure({ message, canPlayHere: true });

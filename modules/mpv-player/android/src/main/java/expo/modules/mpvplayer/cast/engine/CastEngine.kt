@@ -396,6 +396,12 @@ class CastEngine(
 
     override fun useServer(server: ReceiverServer) = runOnMain {
         this.server = server.copy(maxBitrate = server.maxBitrate ?: this.server.maxBitrate)
+        // A load on its way that the channel then refuses gives the queue back under this account, not the one before.
+        for (entry in replaced.entries) {
+            val state = entry.value
+            val renewed = server.copy(maxBitrate = server.maxBitrate ?: state.server.maxBitrate)
+            entry.setValue(QueueState(renewed, state.items, state.playingIndex, state.held))
+        }
     }
 
     /**

@@ -118,6 +118,8 @@ const mockStreamHold: {
   held: boolean;
   release?: () => void;
   liveStreamId?: string;
+  requiredHttpHeaders?: Record<string, string>;
+  remote?: boolean;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
@@ -280,9 +282,11 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
         MediaStreams: mockMediaStreams,
         TranscodingUrl: mockTranscodingUrl,
         LiveStreamId: mockStreamHold.liveStreamId,
+        ...(mockStreamHold.remote ? { IsRemote: true, Protocol: "Http" } : {}),
       },
       sessionId: `session-${item.Id}`,
       url: `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
 }));
@@ -469,6 +473,8 @@ describe("direct player stop report", () => {
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
     mockStreamHold.liveStreamId = undefined;
+    mockStreamHold.requiredHttpHeaders = undefined;
+    mockStreamHold.remote = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockRouter.setParams.mockClear();
@@ -730,19 +736,38 @@ describe("direct player stop report", () => {
     expect(mockPlayer.seekTo).toHaveBeenCalledWith(RESUME_TICKS / 10_000_000);
   });
 
-  // A channel opens at its live edge. A position in its route (a link made by
-  // hand, a remote Play that carried one) moved it off that edge.
-  test("leaves a TV channel at its live edge whatever position the route carries", async () => {
-    api.mock.onGet(/\/Items\/item-1/).reply(200, {
-      Id: "item-1",
-      Type: "TvChannel",
-      UserData: {},
-    });
-    await openPlayer();
-    await announceTracks();
+  test.each(["TvChannel", "Program"])(
+    "opens %s at the live edge and reports the position reached during playback",
+    async (type) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: type,
+        UserData: { PlaybackPositionTicks: NEXT_RESUME_TICKS },
+      });
+      const streamModule = jest.requireMock<
+        typeof import("@/utils/jellyfin/media/getStreamUrl")
+      >("@/utils/jellyfin/media/getStreamUrl");
+      const getStreamUrl = jest.spyOn(streamModule, "getStreamUrl");
+      try {
+        await openPlayer();
+        await announceTracks();
 
-    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
-  });
+        expect(
+          getStreamUrl.mock.calls.map(([request]) => request.startTimeTicks),
+        ).toEqual([0]);
+      } finally {
+        getStreamUrl.mockRestore();
+      }
+      expect(mockPlayerProps?.source?.startPosition).toBe(0);
+      expect(JSON.parse(startReports()[0].data).PositionTicks).toBe(0);
+      expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+
+      await tick(12);
+      await leavePlayer();
+
+      expect(stopReports()[0].PositionTicks).toBe(120_000_000);
+    },
+  );
 
   // Other devices offer a seek bar on a session the server says can seek,
   // and a seek sent to a channel goes nowhere.
@@ -1296,6 +1321,24 @@ describe("direct player stop report", () => {
     });
   });
 
+  // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
+  // with it; sent to the server, it reads as a browser to a proxy in front.
+  test("keeps the headers the tuner requires off a stream the server serves", async () => {
+    mockStreamHold.requiredHttpHeaders = { "User-Agent": "Mozilla/5.0" };
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
+  });
+
+  test("keeps the headers a remote source requires off its transcode", async () => {
+    mockStreamHold.requiredHttpHeaders = { "User-Agent": "Mozilla/5.0" };
+    mockStreamHold.remote = true;
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
+  });
+
   test("reports 0 for an item that starts at the beginning", async () => {
     mockParams.playbackPosition = "0";
     try {
@@ -1783,6 +1826,8 @@ describe("a player left while its stream is negotiated", () => {
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockStreamHold.liveStreamId = undefined;
+    mockStreamHold.requiredHttpHeaders = undefined;
+    mockStreamHold.remote = undefined;
     jest.restoreAllMocks();
   });
 

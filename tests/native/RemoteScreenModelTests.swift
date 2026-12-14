@@ -91,6 +91,26 @@ enum RemoteScreenModelTests {
 		check(!withNext.nextUpVisible, "anEndTheScreenNeverSawPlayKeepsItOpen: next up")
 	}
 
+	// The screen opens on the TV's state: its own item playing or paused then counts as seen, so its end during the
+	// presentation closes the screen. A stale end, or a load, at the open does not.
+	static func theScreenOpensHavingSeenWhatTheTvHolds() {
+		let item = "episode-1"
+		check(RemoteScreenModel.sawPlaybackAtOpen(tv(.playing), itemId: item), "theScreenOpensHavingSeen: playing")
+		check(RemoteScreenModel.sawPlaybackAtOpen(tv(.paused), itemId: item), "theScreenOpensHavingSeen: paused")
+		check(!RemoteScreenModel.sawPlaybackAtOpen(tv(.ended), itemId: item), "theScreenOpensHavingSeen: ended")
+		check(!RemoteScreenModel.sawPlaybackAtOpen(tv(.loading), itemId: item), "theScreenOpensHavingSeen: loading")
+		let ended = model(tv(.ended), sawPlayback: RemoteScreenModel.sawPlaybackAtOpen(tv(.playing), itemId: item))
+		check(ended.closes == .playbackEnded, "theScreenOpensHavingSeen: an end during the presentation closes")
+	}
+
+	// A screen opened for film B while the TV still plays film A: A is not this screen's, its end keeps B's open.
+	static func theScreenOpenedForAnotherItemHasNotSeenIt() {
+		let seen = RemoteScreenModel.sawPlaybackAtOpen(tv(.playing), itemId: "film-b")
+		check(!seen, "theScreenOpenedForAnotherItem: playing")
+		check(!RemoteScreenModel.sawPlaybackAtOpen(tv(.playing), itemId: nil), "theScreenOpenedForAnotherItem: no item")
+		check(model(tv(.ended), sawPlayback: seen).closes == nil, "theScreenOpenedForAnotherItem: A's end keeps it open")
+	}
+
 	static func theScreenSeesPlaybackOnceTheTvHoldsTheItem() {
 		check(RemoteScreenModel.sawPlayback(before: false, phase: .playing), "theScreenSeesPlayback: playing")
 		check(RemoteScreenModel.sawPlayback(before: false, phase: .paused), "theScreenSeesPlayback: paused")
@@ -125,6 +145,22 @@ enum RemoteScreenModelTests {
 		check(RemoteScreenModel.sawPlaybackOnUpdate(itemId: nil, snapshot: tv(.paused), reduced: true), "reduced: paused")
 		check(!RemoteScreenModel.sawPlaybackOnUpdate(itemId: nil, snapshot: ended, reduced: true), "reduced: ended")
 		check(!RemoteScreenModel.sawPlaybackOnUpdate(itemId: nil, snapshot: loading, reduced: true), "reduced: loading")
+	}
+
+	// A reduced screen opens on media the TV already plays, with no item id: that playback counts, so its end closes
+	// the screen. The holder publishes no snapshot for the position, so no later playing state would arm it.
+	static func aReducedScreenOpensHavingSeenWhatTheTvPlays() {
+		var foreign = tv(.playing)
+		foreign.itemId = nil
+		foreign.foreign = true
+		var ended = foreign
+		ended.phase = .ended
+		let seen = RemoteScreenModel.sawPlaybackAtOpen(foreign, itemId: nil, reduced: true)
+		check(seen, "reducedAtOpen: playing")
+		check(RemoteScreenModel.sawPlaybackAtOpen(tv(.paused), itemId: nil, reduced: true), "reducedAtOpen: paused")
+		check(!RemoteScreenModel.sawPlaybackAtOpen(ended, itemId: nil, reduced: true), "reducedAtOpen: ended")
+		check(!RemoteScreenModel.sawPlaybackAtOpen(tv(.playing), itemId: nil), "reducedAtOpen: a full config needs its item")
+		check(model(ended, sawPlayback: seen).closes == .playbackEnded, "reducedAtOpen: the end closes the screen")
 	}
 
 	static func aTvStoppedFromItsRemoteKeepsThePlayerAndOffersToResume() {
@@ -227,10 +263,13 @@ enum RemoteScreenModelTests {
 		betweenTwoItemsTheBarAndTrackMenusAreInactive()
 		theEndOfTheListOffersTheNextEpisode()
 		aFilmThatEndsClosesThePlayer()
+		theScreenOpensHavingSeenWhatTheTvHolds()
+		theScreenOpenedForAnotherItemHasNotSeenIt()
 		anEndTheScreenNeverSawPlayKeepsItOpen()
 		theScreenSeesPlaybackOnceTheTvHoldsTheItem()
 		aNewConfigForTheItemTheTvPlaysHasSeenItPlay()
 		aReducedConfigHasSeenWhatTheTvPlays()
+		aReducedScreenOpensHavingSeenWhatTheTvPlays()
 		aTvStoppedFromItsRemoteKeepsThePlayerAndOffersToResume()
 		aFinishedConnectionClosesThePlayer()
 		aFailureShowsItsMessage()

@@ -96,6 +96,18 @@ class FakeRemoteEngineTest {
         assertEquals(0, clock.pending)
     }
 
+    // The holder keeps the last pause it heard and gives it to a screen that attaches later: the end of the list
+    // says the pause before the end, or that screen would show Pause over a fake that stopped.
+    @Test
+    fun theEndOfTheListSaysThePauseBeforeTheEnd() {
+        started()
+        tick(5)
+
+        assertEquals(listOf(false, true), delegate.pauses)
+        assertEquals(1, delegate.ended)
+        assertTrue(engine.isPausedState)
+    }
+
     @Test
     fun skippingMovesToTheNextItem() {
         started()

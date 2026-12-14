@@ -476,6 +476,7 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
         player != null &&
             currentUrl == config.url &&
             currentLoop == config.loop &&
+            currentIsLive == config.isLive &&
             suppliedExternalSubtitles == (config.externalSubtitles ?: emptyList<String>())
 
     private fun releasePlayer() {

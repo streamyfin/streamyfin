@@ -138,6 +138,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
             else -> strings.get("castNotConnected", "Not connected")
         }
 
+    /** The play button's name for TalkBack, in the app's language, the spinner shown or not. */
+    val playPauseLabel: String
+        get() = if (isPlaying) strings.get("pause", "Pause") else strings.get("play", "Play")
+
     /** The position bar's name for TalkBack; its state is the elapsed time. */
     val playbackPositionLabel: String
         get() = strings.get("playbackPosition", "Playback position")
@@ -291,6 +295,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var chapters by mutableStateOf<List<ChapterRecord>>(emptyList())
     var segments by mutableStateOf<List<MediaSegmentRecord>>(emptyList())
     var activeSegment by mutableStateOf<MediaSegmentRecord?>(null)
+    /** False while the remote screen's track menus are inactive (RemoteScreenModel): a choice then changes nothing. */
+    var trackChoicesEnabled by mutableStateOf(true)
     /** Text of the "… skipped" notice while it is up, null the rest of the time. */
     var skippedSegmentNotice by mutableStateOf<String?>(null)
     /** One automatic skip per segment: re-entering it must not seek again. */
@@ -899,6 +905,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         return scrubItemId == null || now == null || now == scrubItemId
     }
 
+    /** Seeks to the position dragged to or, once the target left the item, puts the bar back on its position. */
+    private fun releaseScrub(target: Double) {
+        if (scrubbedSameItem()) seekTo(target) else displayPosition = authoritativePosition
+    }
+
     fun startScrubbing() {
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
@@ -919,11 +930,25 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun finishScrubbing(targetPosition: Double) {
         val clamped = max(0.0, targetPosition)
         isScrubbing = false
-        if (scrubbedSameItem()) seekTo(clamped)
+        releaseScrub(clamped)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
         scheduleAutoHide()
+    }
+
+    /**
+     * The end of a drag on the bar, ended or cancelled. A bar the TV's state disabled mid-drag (it reconnects) takes
+     * the drag away: nothing is sought, and the bar goes back to where the playback is.
+     */
+    fun endScrubDrag(seeks: Boolean) {
+        if (seeks) {
+            finishScrubbing(scrubPosition)
+            return
+        }
+        if (!isScrubbing) return
+        displayPosition = authoritativePosition
+        cancelScrub()
     }
 
     // MARK: - Scrubbing (TV Remote Armed Scrub)
@@ -947,7 +972,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        if (scrubbedSameItem()) seekTo(target)
+        releaseScrub(target)
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
@@ -958,7 +983,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!isScrubbing) return
         val target = scrubPosition
         isScrubbing = false
-        if (scrubbedSameItem()) seekTo(target)
+        releaseScrub(target)
         play()
         scheduleAutoHide()
     }
@@ -1118,6 +1143,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun selectSubtitle(item: TrackMenuItemRecord) {
+        if (!trackChoicesEnabled) return
         haptic()
         emit?.invoke("onTrackSelectionRequested", mapOf(
             "kind" to "subtitle",
@@ -1131,6 +1157,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun selectAudio(item: TrackMenuItemRecord) {
+        if (!trackChoicesEnabled) return
         haptic()
         emit?.invoke("onTrackSelectionRequested", mapOf(
             "kind" to "audio",
@@ -1577,8 +1604,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
         emit?.invoke("onProgress", mapOf(
             "position" to position,
-            "duration" to duration,
-            "progress" to if (duration > 0) (position / duration) else 0.0,
+            "duration" to length,
+            "progress" to if (length > 0) (position / length) else 0.0,
             "cacheSeconds" to cacheSeconds,
             "didSeek" to didSeek
         ))

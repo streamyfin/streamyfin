@@ -47,11 +47,12 @@ import expo.modules.mpvplayer.nativeplayer.NextEpisodeRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 
 @Composable
-fun SkipSegmentButton(viewModel: PlayerViewModel, segment: MediaSegmentRecord) {
+fun SkipSegmentButton(viewModel: PlayerViewModel, segment: MediaSegmentRecord, enabled: Boolean = true) {
     val label = viewModel.skipLabel(segment.type)
 
     Button(
         onClick = { viewModel.skipActiveSegment() },
+        enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             containerColor = PlayerPillBackground,
             contentColor = Color.White

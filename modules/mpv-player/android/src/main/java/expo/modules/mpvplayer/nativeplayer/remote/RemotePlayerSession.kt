@@ -38,6 +38,7 @@ import expo.modules.mpvplayer.nativeplayer.RemotePlayerFailureRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The native chrome over a remote engine, with no surface: a remote control for what the TV plays. It leaves
@@ -66,7 +67,8 @@ class RemotePlayerSession(
     private var backCallback: OnBackPressedCallback? = null
     private var lifecycleObserver: LifecycleEventObserver? = null
     private val accessibility = AccessibilityIsolation()
-    private var closed = false
+    /** Claimed once, by compareAndSet: JS's dismiss runs on Expo's default queue, Back and the lifecycle on main. */
+    private val closed = AtomicBoolean(false)
     private var unfollowPlayback: (() -> Unit)? = null
     private var unfollowVolume: (() -> Unit)? = null
     private var volumeIndicator: VolumeIndicatorModel? = null
@@ -131,7 +133,7 @@ class RemotePlayerSession(
         unfollowPlayback = playback.addListener(::follow)
         follow(playback.snapshot)
         // The first state may have closed the screen, whose detach has run: nothing to follow then.
-        if (closed) return
+        if (closed.get()) return
         followVolume(model)
     }
 
@@ -162,10 +164,12 @@ class RemotePlayerSession(
     // player does.
     private fun follow(snapshot: RemotePlaybackSnapshot) {
         val state = screenState ?: return
-        if (closed) return
+        if (closed.get()) return
         val clears = RemoteScreenModel.failureClears(state.snapshot.phase, snapshot.phase)
         state.sawPlayback = RemoteScreenModel.sawPlayback(state.sawPlayback, snapshot.phase)
         state.snapshot = snapshot
+        // A menu left open while the TV reconnects or changes items takes no choice.
+        viewModel.trackChoicesEnabled = state.model.trackMenusEnabled
         if (clears) clearFailure()
         val close = state.model.closes ?: return
         if (close == RemoteClose.PLAYBACK_ENDED) {
@@ -184,7 +188,7 @@ class RemotePlayerSession(
      */
     fun update(config: RemotePlayerConfigRecord): Boolean {
         val state = screenState ?: return false
-        if (closed) return false
+        if (closed.get()) return false
         viewModel.apply(config.toPresentConfig())
         state.replace(config.targetName, config.imageHeaders, config.tint, config.reduced)
         // Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
@@ -204,13 +208,13 @@ class RemotePlayerSession(
 
     // Play here: JS plays on the phone from the TV's position, and closes this screen first.
     private fun playHere() {
-        if (closed) return
+        if (closed.get()) return
         emit("onPlayHereRequested", markRemote(mapOf("positionSec" to viewModel.authoritativePosition)))
     }
 
     // Continue on the next episode's card: JS sends what comes after the list the TV got.
     private fun continueNextUp() {
-        if (closed) return
+        if (closed.get()) return
         emit("onNextEpisodeRequested", markRemote(mapOf(
             "reason" to "nextUp",
             "positionSec" to viewModel.authoritativePosition,
@@ -224,11 +228,10 @@ class RemotePlayerSession(
     }
 
     override fun dismiss(reason: String, completion: (() -> Unit)?) {
-        if (closed) {
+        if (!closed.compareAndSet(false, true)) {
             completion?.invoke()
             return
         }
-        closed = true
         onMain {
             viewModel.willTeardown()
             emit("onDismiss", markRemote(mapOf(
@@ -242,8 +245,7 @@ class RemotePlayerSession(
     }
 
     override fun teardownImmediately(): Boolean {
-        if (closed) return false
-        closed = true
+        if (!closed.compareAndSet(false, true)) return false
         onMain {
             viewModel.willTeardown()
             detach()
