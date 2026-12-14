@@ -1,5 +1,6 @@
 import type { Api } from "@jellyfin/sdk";
 import type {
+  DeviceProfile,
   MediaSourceInfo,
   PlaybackInfoDto,
 } from "@jellyfin/sdk/lib/generated-client/models";
@@ -21,12 +22,13 @@ export const getAudioStreamUrl = async (
   api: Api,
   userId: string,
   itemId: string,
+  profile: DeviceProfile = trackPlayerProfile,
 ): Promise<AudioStreamResult | null> => {
   try {
     // Preserve the legacy flag omitted from both SDK request and DTO types.
     const playbackInfoDto: PlaybackInfoDto & { isPlayback: boolean } = {
       UserId: userId,
-      DeviceProfile: trackPlayerProfile,
+      DeviceProfile: profile,
       StartTimeTicks: 0,
       isPlayback: true,
       AutoOpenLiveStream: true,

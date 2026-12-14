@@ -11,45 +11,19 @@ struct VideoLoadConfig {
 	var headers: [String: String]?
 	var externalSubtitles: [String]?
 	var startPosition: Double?
-	var autoplay: Bool
+	var autoplay = true
 	/// MPV subtitle track ID to select on start (1-based, -1 to disable, nil to use default)
 	var initialSubtitleId: Int?
 	/// MPV audio track ID to select on start (1-based, nil to use default)
 	var initialAudioId: Int?
-	var loop: Bool
+	var loop = false
 	/// Cache/buffer settings
 	var cacheEnabled: String?  // "auto", "yes", or "no"
 	var cacheSeconds: Int?     // Seconds of video to buffer
 	var demuxerMaxBytes: Int?  // Max cache size in MB
 	var demuxerMaxBackBytes: Int?  // Max backward cache size in MB
-
-	init(
-		url: URL,
-		headers: [String: String]? = nil,
-		externalSubtitles: [String]? = nil,
-		startPosition: Double? = nil,
-		autoplay: Bool = true,
-		initialSubtitleId: Int? = nil,
-		initialAudioId: Int? = nil,
-		loop: Bool = false,
-		cacheEnabled: String? = nil,
-		cacheSeconds: Int? = nil,
-		demuxerMaxBytes: Int? = nil,
-		demuxerMaxBackBytes: Int? = nil
-	) {
-		self.url = url
-		self.headers = headers
-		self.externalSubtitles = externalSubtitles
-		self.startPosition = startPosition
-		self.autoplay = autoplay
-		self.initialSubtitleId = initialSubtitleId
-		self.initialAudioId = initialAudioId
-		self.loop = loop
-		self.cacheEnabled = cacheEnabled
-		self.cacheSeconds = cacheSeconds
-		self.demuxerMaxBytes = demuxerMaxBytes
-		self.demuxerMaxBackBytes = demuxerMaxBackBytes
-	}
+	/// A Live TV channel: the stream starts where it is, no seek to its start.
+	var isLive = false
 }
 
 /// HDR mode detected from video properties
@@ -219,6 +193,33 @@ extension QueueEngine {
 typealias ChromeEngine = TransportEngine & QueueEngine
 /// A local engine: all three faces.
 typealias PlayerEngine = ChromeEngine & RenderingEngine
+
+/// Where the TV is in what it plays, as the remote screen shows it. `between`: an item just finished and
+/// the TV fetches the next one of its list. `stopped`: stopped before the end, the session holds, and play
+/// resumes where it was. `ended`: the list is over. The raw values are the shared vectors' and the JS's.
+enum RemotePhase: String {
+	case none, loading, playing, paused, between, stopped, ended
+}
+
+/// A chrome engine that plays on a TV: the state the remote screen and the JS read besides the position.
+protocol RemoteEngine: TransportEngine, QueueEngine {
+	var phase: RemotePhase { get }
+	/// True from a suspension of the session to its resume: what the engine holds may be stale.
+	var reconnecting: Bool { get }
+	/// The list the engine cast, and where in it the TV plays, -1 when nowhere in it.
+	var queueItemIds: [String] { get }
+	var playingIndex: Int { get }
+	/// Called on the main thread when anything but the position changed: phase, item, list, index, a track,
+	/// `reconnecting`.
+	var onStateChanged: (() -> Void)? { get set }
+	/// The account's server for the commands that follow, sending nothing now. It names no cap (Auto is measured
+	/// at a send): the cap stays the one the last load or reload named.
+	func useServer(_ server: ReceiverServer)
+	/// Plays `request` on the TV under `server`, which the commands that follow carry; a newer load supersedes it.
+	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void)
+	/// The item again where it is, under `server`: how a quality change applies its new cap.
+	func reloadCurrentItem(server: ReceiverServer)
+}
 
 /// Whether the chrome offers picture in picture: only an engine with a screen that can float.
 func pictureInPictureSupported(by engine: ChromeEngine?) -> Bool {

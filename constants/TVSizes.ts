@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { Platform } from "react-native";
 import { TVTypographyScale, useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -87,6 +89,18 @@ export const TVPadding = {
   heroHeight: 0.6,
 } as const;
 
+export function getTVContentTop(
+  topInset: number,
+  androidPadding = 100,
+): number {
+  if (!Platform.isTV) return topInset;
+
+  return (
+    topInset +
+    (Platform.OS === "ios" ? scaleSize(TVPadding.vertical) : androidPadding)
+  );
+}
+
 /**
  * Animation and interaction values.
  */
@@ -154,28 +168,31 @@ export const useScaledTVSizes = (): ScaledTVSizes => {
     sizeScaleMultipliers[settings.tvTypographyScale] ??
     sizeScaleMultipliers[TVTypographyScale.Default];
 
-  return {
-    posters: {
-      poster: Math.round(scaleSize(TVPosterSizes.poster) * scale),
-      landscape: Math.round(scaleSize(TVPosterSizes.landscape) * scale),
-      episode: Math.round(scaleSize(TVPosterSizes.episode) * scale),
-    },
-    gaps: {
-      item: Math.round(scaleSize(TVGaps.item) * scale),
-      section: Math.round(scaleSize(TVGaps.section) * scale),
-      small: Math.round(scaleSize(TVGaps.small) * scale),
-      large: Math.round(scaleSize(TVGaps.large) * scale),
-    },
-    padding: {
-      // Static: matches the native tvOS search bar inset, which is a fixed
-      // point value and does not change with the typography scale setting.
-      horizontal: TVPadding.horizontal,
-      scale: Math.round(scaleSize(TVPadding.scale) * scale),
-      vertical: Math.round(scaleSize(TVPadding.vertical) * scale),
-      heroHeight: TVPadding.heroHeight * scale,
-    },
-    animation: TVAnimation,
-  };
+  return useMemo(
+    () => ({
+      posters: {
+        poster: Math.round(scaleSize(TVPosterSizes.poster) * scale),
+        landscape: Math.round(scaleSize(TVPosterSizes.landscape) * scale),
+        episode: Math.round(scaleSize(TVPosterSizes.episode) * scale),
+      },
+      gaps: {
+        item: Math.round(scaleSize(TVGaps.item) * scale),
+        section: Math.round(scaleSize(TVGaps.section) * scale),
+        small: Math.round(scaleSize(TVGaps.small) * scale),
+        large: Math.round(scaleSize(TVGaps.large) * scale),
+      },
+      padding: {
+        // Static: matches the native tvOS search bar inset, which is a fixed
+        // point value and does not change with the typography scale setting.
+        horizontal: TVPadding.horizontal,
+        scale: Math.round(scaleSize(TVPadding.scale) * scale),
+        vertical: Math.round(scaleSize(TVPadding.vertical) * scale),
+        heroHeight: TVPadding.heroHeight * scale,
+      },
+      animation: TVAnimation,
+    }),
+    [scale],
+  );
 };
 
 /**

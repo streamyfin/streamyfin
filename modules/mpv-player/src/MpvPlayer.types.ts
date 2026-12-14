@@ -59,6 +59,12 @@ export type VideoSource = {
   headers?: Record<string, string>;
   externalSubtitles?: string[];
   startPosition?: number;
+  /**
+   * A Live TV channel: the player opens it where it airs instead of seeking
+   * to its first timestamp, which a live stream cannot do. On iOS the lock
+   * screen and the picture in picture window show it as live, with no seek.
+   */
+  isLive?: boolean;
   autoplay?: boolean;
   /** Whether to loop the video indefinitely */
   loop?: boolean;
@@ -96,6 +102,14 @@ export type MpvPlayerViewProps = {
    * user's music, and went into picture in picture when they left the app.
    */
   backgroundPlayback?: boolean;
+  /**
+   * Android: a view that only shows a clip (the subtitle preview). One mpv
+   * renderer runs at a time; a preview gives it up when a player wants it,
+   * the native one or the JS player's film, and restarts the clip once the
+   * player is done. Off by default:
+   * the player screen's film never stops for another player.
+   */
+  preview?: boolean;
   /**
    * Android: how far fast forward and rewind go from the media session and the
    * notification (a headset, a car, the lock screen). The user's skip settings.

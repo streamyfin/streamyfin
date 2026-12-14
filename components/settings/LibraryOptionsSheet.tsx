@@ -14,8 +14,8 @@ import {
   View,
   type ViewProps,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 interface LibraryOptions {
   display: "row" | "list";
