@@ -116,19 +116,68 @@ describe("iOS return to the app", () => {
     "@objc private func handleWillEnterForeground()",
     "\n\t}",
   );
+  const activeHandler = methodSection(
+    "@objc private func handleDidBecomeActive()",
+    "\n\t}",
+  );
+  const bringBack = methodSection(
+    "private func bringPlayerBackFromPictureInPicture()",
+    "\n\t}",
+  );
+  const didStop = methodSection("didStopPictureInPicture: Bool) {", "\n\t}");
 
   test("brings the player back out of its window", () => {
     expect(engineSource).toMatch(
       /selector: #selector\(handleWillEnterForeground\),\s*name: UIApplication\.willEnterForegroundNotification/,
     );
-    expect(foregroundHandler).toContain("isPictureInPictureActive()");
-    expect(foregroundHandler).toContain("stopPictureInPicture()");
+    expect(activeHandler).toContain("bringPlayerBackFromPictureInPicture()");
+    expect(bringBack).toContain("stopPictureInPicture()");
+  });
+
+  // On an iPhone, a stop asked for on willEnterForeground never reached AVKit:
+  // no "will stop", the window stayed over the app. The app is still in the
+  // background there, so the stop waits for it to be active.
+  test("stops it once the app is active, not on the way back", () => {
+    expect(foregroundHandler).not.toContain("stopPictureInPicture()");
+    expect(foregroundHandler).toContain("isReturningFromBackground = true");
+    expect(activeHandler).toMatch(
+      /isReturningFromBackground[\s\S]*bringPlayerBackFromPictureInPicture\(\)/,
+    );
+  });
+
+  // Control Center or an alert makes the app inactive without leaving it:
+  // an in-app PiP must survive them.
+  test("only after a return from the background", () => {
+    expect(activeHandler).toMatch(
+      /isReturningFromBackground = false[\s\S]*else if returning[\s\S]*bringPlayerBackFromPictureInPicture\(\)/,
+    );
   });
 
   // Coming back is a restore, not a close: a SyncPlay member stays in its group.
   test("stops it as a restore", () => {
-    expect(foregroundHandler).toMatch(
+    expect(bringBack).toMatch(
       /pictureInPictureStopIsRestore = true[\s\S]*stopPictureInPicture\(\)/,
+    );
+  });
+
+  // A stop AVKit never started leaves the restore mark up. Leaving the app
+  // again drops it, or a later close of the window would read as a restore
+  // and keep a SyncPlay member in its group.
+  test("drops a restore AVKit never started once the app leaves", () => {
+    const resignHandler = methodSection(
+      "@objc private func handleWillResignActive()",
+      "\n\t}",
+    );
+    expect(resignHandler).toMatch(
+      /if !isPictureInPictureStopping \{\s*pictureInPictureStopIsRestore = false/,
+    );
+  });
+
+  // handleDidBecomeActive leaves the subtitles alone while the window is up,
+  // so a restore that ends after it must put them back itself.
+  test("puts the subtitles back when the window closes into the app", () => {
+    expect(didStop).toMatch(
+      /if pictureInPictureStopIsRestore \{\s*renderer\?\.restoreSubtitlesAfterForeground\(\)[\s\S]*pictureInPictureStopIsRestore = false/,
     );
   });
 });

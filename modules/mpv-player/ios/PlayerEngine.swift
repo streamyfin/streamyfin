@@ -60,6 +60,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private var isPictureInPictureHostVisible = false
 	private var hasRenderedFirstFrame = false
 	private var pictureInPictureAutoStartEnabled = false
+	/// From willEnterForeground to the next didBecomeActive.
+	private var isReturningFromBackground = false
 	#endif
 
 	override init() {
@@ -112,13 +114,21 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	@objc private func handleDidBecomeActive() {
 		guard !isShutDown else { return }
 		renderer?.retryVideoToolboxAfterWake(.foreground)
+		let returning = isReturningFromBackground
+		isReturningFromBackground = false
 		if !isPictureInPictureActive() {
 			renderer?.restoreSubtitlesAfterForeground()
+		} else if returning {
+			bringPlayerBackFromPictureInPicture()
 		}
 	}
 
 	@objc private func handleWillResignActive() {
 		renderer?.cancelVideoToolboxWakeRetry(.foreground)
+		// A restore AVKit never started would make a later close read as one.
+		if !isPictureInPictureStopping {
+			pictureInPictureStopIsRestore = false
+		}
 	}
 
 	@objc private func handleProtectedDataDidBecomeAvailable() {
@@ -132,12 +142,22 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		renderer?.retryVideoToolboxAfterWake(.pictureInPicture)
 	}
 
+	/// Only a return from the background brings the player back: Control
+	/// Center or an alert must not end an in-app PiP. The stop itself waits
+	/// for didBecomeActive: asked for here, while the app is still in the
+	/// background, it never reached AVKit on an iPhone.
+	@objc private func handleWillEnterForeground() {
+		isReturningFromBackground = true
+	}
+
 	/// Back in the app, the player comes back out of its window: AVKit never
 	/// stops a sample-buffer PiP on its own, and the player sat behind its
-	/// "playing in picture in picture" placeholder. Only on a return from the
-	/// background: Control Center or an alert must not end an in-app PiP.
-	@objc private func handleWillEnterForeground() {
-		guard !isShutDown, isPictureInPictureActive(), !isPictureInPictureStopping else { return }
+	/// "playing in picture in picture" placeholder.
+	private func bringPlayerBackFromPictureInPicture() {
+		Logger.shared.log(
+			"PiP: back in the app, stopping it (already stopping=\(isPictureInPictureStopping))",
+			type: "Info")
+		guard !isPictureInPictureStopping else { return }
 		// A restore, not a close: a SyncPlay member stays in its group.
 		pictureInPictureStopIsRestore = true
 		stopPictureInPicture()
@@ -901,6 +921,12 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		// Notify the host that PiP has fully stopped so the controls overlay
 		// can be re-mounted when the user returns to full screen.
 		delegate?.engine(self, didChangePictureInPicture: false)
+		#if os(iOS)
+		// handleDidBecomeActive left them alone while the window was up.
+		if pictureInPictureStopIsRestore {
+			renderer?.restoreSubtitlesAfterForeground()
+		}
+		#endif
 		pictureInPictureStopIsRestore = false
 		isPictureInPictureStopping = false
 	}
