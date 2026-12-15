@@ -99,6 +99,7 @@ import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
+import { onAudioClaim } from "@/services/audioOwner";
 import {
   type AdaptiveAction,
   AdaptiveAuto,
@@ -1827,6 +1828,13 @@ const NativePlayerProviderInner: React.FC<{
       void syncRef.current.stopWatching().catch(() => {});
     await dismissNativePlayer();
   }, []);
+
+  // Music or a book started from a page while the film plays in its window:
+  // the new sound takes over, as a book does from music.
+  useEffect(
+    () => onAudioClaim(() => void closePictureInPicture()),
+    [closePictureInPicture],
+  );
 
   /**
    * Same-item stream re-negotiation (tracks/bitrate), resuming in place.

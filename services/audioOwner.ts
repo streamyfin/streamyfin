@@ -19,6 +19,7 @@ let bookOptionsOnPlayer = false;
 
 const emitter = new EventEmitter<{
   change: (next: AudioOwner, previous: AudioOwner | null) => void;
+  claim: (next: AudioOwner) => void;
 }>();
 
 export const getAudioOwner = (): AudioOwner | null => owner;
@@ -41,7 +42,20 @@ export const claimAudioOwner = (next: AudioOwner): AudioOwner | null => {
   owner = next;
   if (next === "audiobook") bookOptionsOnPlayer = true;
   if (previous !== next) emitter.emit("change", next, previous);
+  emitter.emit("claim", next);
   return previous;
+};
+
+/**
+ * Hears every claim, by a new owner or by the same one again: music or a book
+ * is about to play. A film playing beside it, out of sight in its picture in
+ * picture window, lets go then.
+ */
+export const onAudioClaim = (listener: (next: AudioOwner) => void) => {
+  emitter.on("claim", listener);
+  return () => {
+    emitter.off("claim", listener);
+  };
 };
 
 /** Gives the player up, when what owned it stopped. */

@@ -6,6 +6,7 @@ import type {
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { act, render, waitFor } from "@testing-library/react-native";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
+import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
 import {
   type CastDoubleState,
   castDoubleTarget,
@@ -2609,6 +2610,29 @@ describe("a player whose screen closed for picture in picture", () => {
     }
 
     expect(mockSyncPlay.stopWatching).toHaveBeenCalledTimes(1);
+  });
+
+  // Music or a book would play over the film: the new sound takes over, as a book does from music.
+  test("closes for music or a book that starts, its player's owner or not", async () => {
+    await mount();
+    try {
+      await openInWindow();
+      await act(async () => {
+        claimAudioOwner("music");
+      });
+      await settle();
+      expect(mockNative.session).toBeNull();
+
+      // Music again: the owner does not change.
+      await openInWindow();
+      await act(async () => {
+        claimAudioOwner("music");
+      });
+      await settle();
+      expect(mockNative.session).toBeNull();
+    } finally {
+      releaseAudioOwner("music");
+    }
   });
 
   test("keeps a player on screen open when something asks for its window", async () => {
