@@ -477,10 +477,9 @@ test("a send overtaken by a newer send leaves the screen to it", async () => {
   expect(store.get(remotePlayAtom)?.play.item.Id).toBe("s1e1");
 });
 
-// Review 33: two plays pressed before the screen was up both heard "none up" from native, the second present was
-// refused and its catch dropped the play: the TV got nothing, the screen showed the first play. The screen is taken
-// one send at a time, and a send a newer one overtook before it presents leaves the screen to it.
-test("two plays pressed before the screen is up open it once, for the newer", async () => {
+// Native answers each update as it finds the screen when called, the answers reaching JS once `answer` runs, and
+// refuses a present over the open screen: one player at a time. `restore` puts the doubles back.
+const holdScreenAnswers = () => {
   const { NativePlayerNativeModule } = jest.requireMock(
     "@/modules/mpv-player/src/NativePlayerModule",
   );
@@ -490,7 +489,6 @@ test("two plays pressed before the screen is up open it once, for the newer", as
     update.getMockImplementation(),
     present.getMockImplementation(),
   ] as const;
-  // Native answers each update as it finds the screen when called; the answers reach JS once both presses asked.
   let answer: () => void = () => {};
   const asked = new Promise<void>((resolve) => {
     answer = resolve;
@@ -501,25 +499,37 @@ test("two plays pressed before the screen is up open it once, for the newer", as
     await asked;
     return up;
   });
-  // One player at a time: a present over the open screen is refused.
   present.mockImplementation(async (config: unknown) => {
     if (mockPlayer.remotePresented.length > 0)
       throw new Error("A player is already presented");
     mockPlayer.remotePresented.push(config);
   });
+  return {
+    answer: () => answer(),
+    restore: () => {
+      update.mockImplementation(doubles[0]);
+      present.mockImplementation(doubles[1]);
+    },
+  };
+};
+
+// Review 33: two plays pressed before the screen was up both heard "none up" from native, the second present was
+// refused and its catch dropped the play: the TV got nothing, the screen showed the first play. The screen is taken
+// one send at a time, and a send a newer one overtook before it presents leaves the screen to it.
+test("two plays pressed before the screen is up open it once, for the newer", async () => {
+  const screen = holdScreenAnswers();
   const newer = { ...play, item: { ...episode, Id: "episode-2" } };
   try {
     const first = playOnRemote(deps(), play, livingRoom, fresh);
     await flush();
     const second = playOnRemote(deps(), newer, livingRoom, fresh);
     await flush();
-    answer();
+    screen.answer();
 
     await expect(second).resolves.toEqual({ status: "loaded" });
     await expect(first).resolves.toEqual({ status: "superseded" });
   } finally {
-    update.mockImplementation(doubles[0]);
-    present.mockImplementation(doubles[1]);
+    screen.restore();
   }
   expect(mockPlayer.remotePresented).toEqual([
     expect.objectContaining({
@@ -889,6 +899,65 @@ test("foreign media opens the reduced player and drops the play shown", async ()
   });
   expect(store.get(remotePlayAtom)).toBeNull();
   expect(store.get(remoteForeignAtom)).toEqual(foreignFilm);
+});
+
+// Review 33's race where the screen opens on what the TV plays: the item, or foreign media, opening it while a newer
+// send takes it presented a second time, refused. Each takes the screen in turn, and the older leaves it to the newer.
+const tvPlays = (itemId: string) => ({
+  ...mockCast.remotePlayback,
+  connected: true,
+  phase: "playing" as const,
+  itemId,
+});
+
+test("a play pressed while the TV's item opens the screen opens it once, for the play", async () => {
+  const screen = holdScreenAnswers();
+  const film: BaseItemDto = { Id: "film-1", Name: "Film", Type: "Movie" };
+  try {
+    const shown = showRemoteItem(deps(), film, livingRoom, tvPlays("film-1"));
+    await flush();
+    const sent = playOnRemote(deps(), play, livingRoom, fresh);
+    await flush();
+    screen.answer();
+
+    await expect(sent).resolves.toEqual({ status: "loaded" });
+    await expect(shown).resolves.toBeUndefined();
+  } finally {
+    screen.restore();
+  }
+  expect(mockPlayer.remotePresented).toEqual([
+    expect.objectContaining({
+      metadata: expect.objectContaining({ itemId: "episode-1" }),
+    }),
+  ]);
+  expect(store.get(remotePlayAtom)).toMatchObject({
+    play: { item: { Id: "episode-1" } },
+    loaded: true,
+  });
+});
+
+test("the TV's item shown while foreign media opens the screen opens it once, for the item", async () => {
+  const screen = holdScreenAnswers();
+  const film: BaseItemDto = { Id: "film-1", Name: "Film", Type: "Movie" };
+  try {
+    const foreign = showForeignOnRemote(deps(), foreignFilm, livingRoom);
+    await flush();
+    const shown = showRemoteItem(deps(), film, livingRoom, tvPlays("film-1"));
+    await flush();
+    screen.answer();
+
+    await expect(shown).resolves.toBeUndefined();
+    await expect(foreign).resolves.toBeUndefined();
+  } finally {
+    screen.restore();
+  }
+  expect(mockPlayer.remotePresented).toEqual([
+    expect.objectContaining({
+      metadata: expect.objectContaining({ itemId: "film-1" }),
+    }),
+  ]);
+  expect(store.get(remoteForeignAtom)).toBeNull();
+  expect(store.get(remotePlayAtom)?.play.item.Id).toBe("film-1");
 });
 
 test("the item the TV plays comes with its intro to skip", async () => {

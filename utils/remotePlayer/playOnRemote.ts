@@ -99,15 +99,17 @@ let shownTint: { send: number; tint: RemotePlayerTint } | null = null;
 let screenTaking: Promise<unknown> = Promise.resolve();
 
 /**
- * Shows `config` for `send`: in place when the screen is up, opened otherwise. False when a newer send or a close
- * came before it could present, which leaves the screen to that one. A native refusal rejects.
+ * Shows `config` for `send`: in place when the screen is up (as `inPlace`, which may keep what the screen shows),
+ * opened otherwise. False when a newer send or a close came before it could present, which leaves the screen to that
+ * one. A native refusal rejects.
  */
 const takeScreen = (
   config: RemotePlayerPresentConfig,
   send: number,
+  inPlace: RemotePlayerPresentConfig = config,
 ): Promise<boolean> => {
   const take = screenTaking.then(async () => {
-    if (await updateRemotePlayer(config)) return true;
+    if (await updateRemotePlayer(inPlace)) return true;
     if (send !== sends) return false;
     await presentRemotePlayer(config);
     return true;
@@ -633,9 +635,8 @@ export const showRemoteItem = async (
     remoteEpisodeList(deps.api, episodes, itemId),
     remoteNextUp(deps.api, nextUp ?? undefined),
   );
-  if (!(await updateRemotePlayer({ ...config, tint: shown ?? config.tint }))) {
-    await presentRemotePlayer(config);
-  }
+  const inPlace = { ...config, tint: shown ?? config.tint };
+  if (!(await takeScreen(config, send, inPlace))) return;
   // Set once the screen took it: a refusal leaves what the store said.
   if (send !== sends) return;
   deps.store.set(remoteForeignAtom, null);
@@ -671,7 +672,7 @@ export const showForeignOnRemote = async (
     settings: deps.store.get(effectiveSettingsAtom),
     t: deps.t,
   });
-  if (!(await updateRemotePlayer(config))) await presentRemotePlayer(config);
+  if (!(await takeScreen(config, send))) return;
   if (send !== sends) return;
   deps.store.set(remotePlayAtom, null);
   deps.store.set(remoteForeignAtom, media);
