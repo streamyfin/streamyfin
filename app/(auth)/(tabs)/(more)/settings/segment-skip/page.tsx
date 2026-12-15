@@ -3,11 +3,11 @@ import { TFunction } from "i18next";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { ListGroup } from "@/components/list/ListGroup";
 import { ListItem } from "@/components/list/ListItem";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { SegmentSkipMode, useSettings } from "@/utils/atoms/settings";
 
 type SkipSettingKey =
