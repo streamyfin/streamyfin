@@ -505,6 +505,9 @@ final class AudioEngine: AudioPlayerPort {
 		if playing != wasPlaying {
 			pausedAt = playing ? nil : ProcessInfo.processInfo.systemUptime
 			wasPlaying = playing
+		} else if !playing, pausedAt == nil, core.trackId != nil {
+			// Loaded paused: paused from then on, so a play long after is asked of the app like any other.
+			pausedAt = ProcessInfo.processInfo.systemUptime
 		}
 		if playing { startClock() } else { stopClock() }
 

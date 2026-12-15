@@ -520,6 +520,9 @@ class AudioEngine internal constructor(
         if (playing != wasPlaying) {
             pausedAt = if (playing) null else SystemClock.elapsedRealtime()
             wasPlaying = playing
+        } else if (!playing && pausedAt == null && core.trackId != null) {
+            // Loaded paused: paused from then on, so a play long after is asked of the app like any other.
+            pausedAt = SystemClock.elapsedRealtime()
         }
         if (playing) startClock() else stopClock()
 

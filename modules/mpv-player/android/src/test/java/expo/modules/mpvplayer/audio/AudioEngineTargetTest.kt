@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /**
  * The audio engine as the lock screen, the notification, a headset and the audio focus see it
@@ -49,10 +50,10 @@ class AudioEngineTargetTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun engine(kind: String) =
+    private fun engine(kind: String, askPlayAfterPausedMs: Long? = null) =
         AudioEngine(app, { events += it }, Looper.getMainLooper(), player).also {
             engines += it
-            it.setRemoteControls(kind, 15.0, 30.0, null)
+            it.setRemoteControls(kind, 15.0, 30.0, askPlayAfterPausedMs)
         }
 
     private fun track(id: String) = AudioTrack(id = id, url = "https://server.test/$id", title = id.uppercase())
@@ -164,6 +165,23 @@ class AudioEngineTargetTest {
         assertEquals("b", snapshot["nextTrackId"])
         assertEquals(1.5, snapshot["rate"])
         assertEquals(60_000.0, snapshot["sleepTimerRemainingMs"])
+    }
+
+    // A book put back paused when the app starts: a headset play long after asks the app to rewind first.
+    @Test
+    fun aTrackLoadedPausedCountsAsPausedFromItsLoad() {
+        val engine = engine("book", askPlayAfterPausedMs = 60_000L)
+        engine.perform { it.load(track("a"), 0.0, false, 1.0) }
+        idle()
+        engine.core.onFileStarted("a")
+        engine.core.onFileLoaded("a", 90.0)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(2))
+
+        engine.play()
+        idle()
+
+        assertEquals(listOf("play"), events.filterIsInstance<AudioEvent.RemoteRequest>().map { it.request })
+        assertFalse(player.calls.contains("paused false"))
     }
 
     @Test
