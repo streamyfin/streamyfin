@@ -906,8 +906,8 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
             pass
         else:
             if args.action == "identify":
-                # A playing receiver answers with a playbackstop and plays on: the summary tells it
-                # apart, from the status read after the send.
+                # A playing receiver answers with its state and plays on, a playbackstart from the
+                # Streamyfin receiver: the summary tells it apart, from the status read after the send.
                 identified_at = len(controller.bus)
             send({"identify": "Identify", "pause": "Pause", "unpause": "Unpause", "stop": "Stop"}[args.action])
         if args.action == "stop":
