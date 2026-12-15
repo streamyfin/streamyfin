@@ -139,6 +139,13 @@ class CastEngine(
 
     private var pendingSkip: PendingSkip? = null
 
+    // A stop no send of ours explains: another sender's Next or Play stops the item the receiver plays before it loads
+    // the next one, as a stop from the TV's remote does, and the remote player closed between the two (bench, 14/12).
+    // Each stop waits once for another item before it is heard: [stopHold] cancels that wait, [stopWaitStarted] says
+    // the stop shown started it, so a stop read before its first state went out is not one yet.
+    private var stopHold: (() -> Unit)? = null
+    private var stopWaitStarted = false
+
     // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one
     // started. Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the
     // menu marked it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has
@@ -231,6 +238,7 @@ class CastEngine(
         val title: String?,
         val imageUrl: String?,
         val playMethod: String?,
+        val stopRequested: Boolean,
     )
 
     private val busListener = object : ReceiverBusListener {
@@ -324,6 +332,7 @@ class CastEngine(
         reload?.cancelTimer?.invoke()
         reload = null
         endSkip()
+        endStopHold()
         subtitleOnceLoaded = null
         dropQueuedReload()
         cancelEndWait()
@@ -837,7 +846,9 @@ class CastEngine(
         )
 
     override val stopRequested: Boolean
-        get() = (phase == RemotePhase.STOPPED || phase == RemotePhase.NONE) && idleReason == CANCELLED
+        get() = receiverStopped() && stopWaitStarted && stopHold == null
+
+    private fun receiverStopped() = (phase == RemotePhase.STOPPED || phase == RemotePhase.NONE) && idleReason == CANCELLED
 
     override val afterFailedLoad: Boolean
         get() = failedLoadLeft
@@ -1336,13 +1347,34 @@ class CastEngine(
     }
 
     private fun notifyState() {
+        holdStop()
         val state = HeardState(
             phase, suspended, ours?.itemId, queueItemIds, playingIndex, currentAudio, currentSubtitle, foreign, title, imageUrl,
-            ours?.playMethod,
+            ours?.playMethod, stopRequested,
         )
         if (state == heardState) return
         heardState = state
         onStateChanged?.invoke()
+    }
+
+    // Before the state goes out: the first state that shows a stop starts its wait, one that shows none ends it.
+    private fun holdStop() {
+        if (!receiverStopped()) {
+            endStopHold()
+            return
+        }
+        if (stopWaitStarted) return
+        stopWaitStarted = true
+        stopHold = schedule(CastEngineConstants.STOP_HOLD_MS) {
+            stopHold = null
+            notifyState()
+        }
+    }
+
+    private fun endStopHold() {
+        stopHold?.invoke()
+        stopHold = null
+        stopWaitStarted = false
     }
 
     private fun updateTracks() {

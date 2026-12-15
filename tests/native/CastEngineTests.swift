@@ -1290,7 +1290,46 @@ enum CastEngineTests {
       bench.port.sendError = "receiver busy"
       engine.skipToPrevious()
       bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      bench.clock.advance(CastEngineConstants.stopHoldMs)
       check("aStopAfterASkipThatNeverLoadedIsAStop", engine.stopRequested)
+    }
+
+    // Another sender's Next stops the item the receiver plays before it loads the next one, and no send of ours
+    // explains that stop: it waits a moment for another item, or the remote player closes between two items (bench,
+    // 14/12: the next item loaded 1.6 s after the stop).
+    for oldStream in [
+      snapshot(playerState: "idle", idleReason: "cancelled"),
+      snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false),
+    ] {
+      let bench = Bench()
+      let engine = bench.playing(2)
+      var stops: [Bool] = []
+      engine.onStateChanged = { stops.append(engine.stopRequested) }
+      bench.media.report(oldStream, position: 0)
+      bench.clock.advance(CastEngineConstants.stopHoldMs - 1)
+      bench.media.report(
+        snapshot(playerState: "loading", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0
+      )
+      bench.clock.advance(CastEngineConstants.stopHoldMs)
+      check(
+        "anotherSendersNextEndedByACancelledStreamPublishesNoStop (media \(oldStream.hasMedia))",
+        !stops.isEmpty && !stops.contains(true) && engine.phase == .loading
+      )
+    }
+
+    // No other item within the wait: a stop from the TV's remote, heard once the wait is over.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(2)
+      var changes = 0
+      engine.onStateChanged = { changes += 1 }
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      let stopped = engine.phase == .stopped
+      bench.clock.advance(CastEngineConstants.stopHoldMs - 1)
+      let held = !engine.stopRequested
+      let before = changes
+      bench.clock.advance(1)
+      check("aStopNoOtherItemFollowsIsAStopOnceTheWaitIsOver", stopped && held && engine.stopRequested && changes == before + 1)
     }
 
     // The item a send puts on the TV plays under the cap the menu marks once it has loaded.
@@ -2959,6 +2998,7 @@ enum CastEngineTests {
       ok = ok && engine.mediaTitle == "Elephants Dream" && engine.mediaImageUrl == nil && changes() == before + 1
       // Gone from the TV: nothing is left of it.
       bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false))
+      bench.clock.advance(CastEngineConstants.stopHoldMs)
       check(
         "aForeignMediaPublishesItsTitleAndImage",
         ok && !engine.foreign && engine.mediaTitle == nil && engine.phase == .none && engine.stopRequested
@@ -3049,13 +3089,14 @@ enum CastEngineTests {
       let engine = bench.playing(42.5)
       let changes = countStateChanges(engine)
       bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", streamPosition: 0), position: 0)
-      let stopped = engine.phase == .stopped && engine.stopRequested && changes() == 1
+      bench.clock.advance(CastEngineConstants.stopHoldMs)
+      let stopped = engine.phase == .stopped && engine.stopRequested && changes() == 2
       engine.play()
       let options = bench.sentMessages().first?["options"] as? [String: Any] ?? [:]
       check(
         "aStopFromTheReceiverIsStoppedAndPlayResumesWhereItWas",
         stopped && (options["startPositionTicks"] as? NSNumber)?.int64Value == 425_000_000 && engine.phase == .loading
-          && changes() == 2
+          && changes() == 3
       )
     }
 
@@ -3068,6 +3109,7 @@ enum CastEngineTests {
       bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false), position: 0)
       let stopped = engine.phase == .stopped
       bench.media.reportNoStatus()
+      bench.clock.advance(CastEngineConstants.stopHoldMs)
       let still = engine.phase == .stopped && engine.stopRequested
       engine.play()
       let sent = bench.sentMessages()
@@ -3088,6 +3130,7 @@ enum CastEngineTests {
       let engine = bench.playing()
       bench.media.report(snapshot(playerState: "buffering", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])), position: 0)
       if let drop { bench.media.report(drop, position: 0) } else { bench.media.reportNoStatus() }
+      bench.clock.advance(CastEngineConstants.stopHoldMs)
       let stopped = engine.phase == .stopped && engine.stopRequested && engine.currentItemId == "item-2"
       engine.play()
       let options = bench.sentMessages().first?["options"] as? [String: Any] ?? [:]
