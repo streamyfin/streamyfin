@@ -113,6 +113,7 @@ const listeners: { [K in EventName]: Set<Listener<K>> } = {
   onMediaStatusChanged: new Set(),
   onReceiverMessage: new Set(),
   onRemoteTargetChanged: new Set(),
+  onRemotePlaybackChanged: new Set(),
   onOutputPickerAction: new Set(),
 };
 const nativeSubscriptions: Partial<Record<EventName, CastSubscription>> = {};
@@ -153,6 +154,9 @@ const subscribe = <K extends EventName>(
     },
   };
 };
+
+/** The shared subscription, for the module's other files (remotePlayback.ts). */
+export { subscribe as subscribeToCast };
 
 export const onCastStateChanged = (
   listener: (state: CastStateValue) => void,
@@ -253,8 +257,10 @@ export const castClientFor = (session: CastSessionInfo): CastClient => {
     sessionId: session.id,
     getMediaStatus: () =>
       own()?.getMediaStatus(session.id) ?? Promise.resolve(null),
+    // Another session by then: the one asked can no longer answer, which is not the receiver saying it has no media.
     requestMediaStatus: (timeoutMs) =>
-      own()?.requestMediaStatus(session.id, timeoutMs) ?? Promise.resolve(null),
+      own()?.requestMediaStatus(session.id, timeoutMs) ??
+      Promise.resolve({ fresh: false }),
     onMediaStatusUpdated: (listener) =>
       onCastMediaStatusChanged((status) => {
         if (own()) listener(status);

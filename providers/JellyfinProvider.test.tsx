@@ -2,13 +2,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react-native";
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 import MockAdapter from "axios-mock-adapter";
+import * as expoRouter from "expo-router";
 import * as SecureStore from "expo-secure-store";
+import * as SplashScreen from "expo-splash-screen";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { SIGN_OUT_SESSION_END_TIMEOUT_MS } from "@/constants/Jellyfin";
 import { PUSH_DEVICE_PATH } from "@/constants/Notifications";
+import { router } from "@/test-utils/expoRouter";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { tvLaunchReadyAtom } from "@/utils/atoms/launch";
 import * as endSession from "@/utils/jellyfin/endSession";
 import { sessionEndsSettled } from "@/utils/jellyfin/endSession";
 import * as legacyServerAddress from "@/utils/jellyfin/legacyServerAddress";
@@ -25,10 +30,9 @@ import {
 } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
 import {
-  apiAtom,
   JellyfinProvider,
+  redirectForAuth,
   useJellyfin,
-  userAtom,
 } from "./JellyfinProvider";
 
 // The provider's own decisions stay real; what it reads settings and Seerr
@@ -118,12 +122,13 @@ const renderProvider = async () => {
       </QueryClientProvider>
     </JotaiProvider>
   );
-  await render(<Probe />, { wrapper: Wrapper });
+  const rendered = await render(<Probe />, { wrapper: Wrapper });
   const provider = () => {
     if (!handle.current) throw new Error("provider not mounted");
     return handle.current;
   };
   return {
+    rerender: () => rendered.rerender(<Probe />),
     logout: () => provider().logout(),
     loginWithSavedCredential: (serverUrl: string, userId: string) =>
       provider().loginWithSavedCredential(serverUrl, userId),
@@ -197,6 +202,9 @@ const saveAccount = (
 beforeEach(() => {
   clearMmkv();
   clearSecureStore();
+  store.set(apiAtom, null);
+  store.set(userAtom, null);
+  store.set(tvLaunchReadyAtom, false);
   server = new MockAdapter(axios);
   // The launch check of the restored session.
   server.onGet(`${SERVER}/Users/Me`).reply(200, USER);
@@ -1216,6 +1224,12 @@ describe("JellyfinProvider saved account removal", () => {
 });
 
 describe("JellyfinProvider launch", () => {
+  const mockSegments = (segments: string[]) => {
+    jest
+      .spyOn(expoRouter, "useSegments")
+      .mockReturnValue(segments as ReturnType<typeof expoRouter.useSegments>);
+  };
+
   const launchChecked = async () => {
     await waitFor(() =>
       expect(
@@ -1267,5 +1281,139 @@ describe("JellyfinProvider launch", () => {
         primaryImageTag: "new-picture",
       }),
     ]);
+  });
+
+  describe("redirectForAuth", () => {
+    it.each([
+      [
+        "signed out inside auth tabs -> login",
+        null,
+        ["(auth)", "(tabs)"],
+        "/login",
+      ],
+      ["signed out already on login -> stay", null, ["login"], null],
+      [
+        "signed out on a TV login modal -> stay",
+        null,
+        ["tv-account-select-modal"],
+        null,
+      ],
+      ["signed in on login -> home", USER, ["login"], "/(auth)/(tabs)/(home)/"],
+      ["signed in on TopShelf launch route -> stay", USER, ["topshelf"], null],
+      [
+        "signed in already inside auth tabs -> stay",
+        USER,
+        ["(auth)", "(tabs)", "(home)"],
+        null,
+      ],
+    ] as const)("%s", (_case, user, segments, expected) => {
+      expect(redirectForAuth(user, segments)).toBe(expected);
+    });
+  });
+
+  // Previously JellyfinProvider hid the splash in the same effect flush that
+  // triggered router.replace("/login"), flashing the TV tab bar over an empty
+  // Home before Login mounted.
+  it("keeps the splash screen up while redirecting a signed-out launch to login", async () => {
+    const hideSplash = jest.mocked(SplashScreen.hideAsync);
+    mockSegments(["(auth)", "(tabs)"]);
+
+    const { rerender } = await renderProvider();
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith("/login", undefined),
+    );
+    expect(hideSplash).not.toHaveBeenCalled();
+    expect(store.get(tvLaunchReadyAtom)).toBe(false);
+
+    mockSegments(["login"]);
+    await act(async () => {
+      rerender();
+    });
+
+    await waitFor(() => expect(hideSplash).toHaveBeenCalledTimes(1));
+    expect(store.get(tvLaunchReadyAtom)).toBe(true);
+  });
+
+  it("releases the launch screen when a signed-out launch starts directly on login", async () => {
+    const hideSplash = jest.mocked(SplashScreen.hideAsync);
+    mockSegments(["login"]);
+
+    await renderProvider();
+
+    await waitFor(() => expect(hideSplash).toHaveBeenCalledTimes(1));
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(store.get(tvLaunchReadyAtom)).toBe(true);
+  });
+
+  it("hides the splash screen once on a signed-in launch without redirecting", async () => {
+    signedInAtLaunch();
+    const hideSplash = jest.mocked(SplashScreen.hideAsync);
+    mockSegments(["(auth)", "(tabs)", "(home)"]);
+
+    const { rerender } = await renderProvider();
+
+    await waitFor(() => expect(hideSplash).toHaveBeenCalledTimes(1));
+    expect(router.replace).not.toHaveBeenCalled();
+
+    mockSegments(["(auth)", "(tabs)", "(search)"]);
+    await act(async () => {
+      rerender();
+    });
+
+    expect(hideSplash).toHaveBeenCalledTimes(1);
+    await launchChecked();
+  });
+
+  it("keeps the splash screen up while the signed-in tabs index redirects to Home", async () => {
+    signedInAtLaunch();
+    const hideSplash = jest.mocked(SplashScreen.hideAsync);
+    mockSegments(["(auth)", "(tabs)"]);
+    const { rerender } = await renderProvider();
+
+    await launchChecked();
+    expect(hideSplash).not.toHaveBeenCalled();
+    expect(store.get(tvLaunchReadyAtom)).toBe(false);
+
+    mockSegments(["(auth)", "(tabs)", "(home)"]);
+    await act(() => rerender());
+
+    expect(hideSplash).toHaveBeenCalledTimes(1);
+    expect(store.get(tvLaunchReadyAtom)).toBe(true);
+  });
+
+  it("waits for initial route segments before hiding the splash screen", async () => {
+    const hideSplash = jest.mocked(SplashScreen.hideAsync);
+    mockSegments([]);
+
+    const { rerender } = await renderProvider();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(hideSplash).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+
+    mockSegments(["login"]);
+    await act(async () => {
+      rerender();
+    });
+
+    await waitFor(() => expect(hideSplash).toHaveBeenCalledTimes(1));
+  });
+
+  // If synchronous Jellyfin SDK creation throws, initializeJellyfin used to
+  // return before its finally block so loaded stayed false and hideAsync never ran.
+  it("still releases the splash screen when Jellyfin SDK initialization fails", async () => {
+    const hideSplash = jest.mocked(SplashScreen.hideAsync);
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest
+      .spyOn(jest.requireMock("@/utils/device"), "getOrSetDeviceId")
+      .mockImplementation(() => {
+        throw new Error("device id unavailable");
+      });
+    mockSegments(["login"]);
+
+    await renderProvider();
+
+    await waitFor(() => expect(hideSplash).toHaveBeenCalledTimes(1));
   });
 });

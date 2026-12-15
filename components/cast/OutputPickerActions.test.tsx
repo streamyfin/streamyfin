@@ -274,6 +274,8 @@ describe("a receiver that changed during the lookup", () => {
   test("to no status while reconnecting plays on there", async () => {
     mockGetUserItemData.mockImplementation(async () => {
       mockCast.mediaStatus = null;
+      // Asked again, a receiver the session is reconnecting to does not answer.
+      mockCast.statusRequestAnswered = false;
       mockCast.remoteTarget = {
         ...castDoubleTarget("connecting"),
         reconnecting: true,
@@ -493,6 +495,86 @@ test("a receiver that did not answer plays on", async () => {
     "cast.output.continue_here",
     "cast.output.continue_here_failed",
   );
+});
+
+// Unanswered with no report held, as after a resume that handed the session a new client: nothing says the media
+// ended, so it plays on. Read as "no media", the connected receiver was stopped with nothing played here.
+test("a receiver that did not answer and holds no status plays on", async () => {
+  mockCast.mediaStatus = null;
+  mockCast.statusRequestAnswered = false;
+  mockCast.remoteTarget = castDoubleTarget("connected");
+
+  await continueHereFromTheSheet();
+
+  expect(mockCast.disconnectCalls).toEqual([]);
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+  expect(Alert.alert).toHaveBeenCalledWith(
+    "cast.output.continue_here",
+    "cast.output.continue_here_failed",
+  );
+});
+
+// A resume during the lookup hands the session a new client that holds no status yet: the receiver is asked again
+// before that is read as its media gone.
+describe("a resume during the lookup that leaves no status held", () => {
+  beforeEach(() => {
+    mockCast.freshMediaStatus = receiverPlaying({
+      itemId: "item-1",
+      canClientSeek: true,
+    });
+    mockCast.remoteTarget = castDoubleTarget("connected");
+  });
+
+  const resumedDuringLookup = (asked: {
+    answered: boolean;
+    status: CastMediaStatus | null;
+  }) =>
+    mockGetUserItemData.mockImplementation(async () => {
+      mockCast.mediaStatus = null;
+      mockCast.statusRequestAnswered = asked.answered;
+      mockCast.freshMediaStatus = asked.status;
+      return episode;
+    });
+
+  test("goes on from where the receiver says it is", async () => {
+    resumedDuringLookup({
+      answered: true,
+      status: {
+        ...receiverPlaying({ itemId: "item-1", canClientSeek: true }),
+        streamPosition: 300,
+      },
+    });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ playbackPositionTicks: 3_000_000_000 }),
+      expect.anything(),
+    );
+  });
+
+  test("plays on there when the receiver does not answer", async () => {
+    resumedDuringLookup({ answered: false, status: null });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  test("only stops a receiver that answers with no media", async () => {
+    resumedDuringLookup({ answered: true, status: null });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
 });
 
 // A Play pressed while the receiver is asked is the last choice: the receiver keeps what that Play sent.

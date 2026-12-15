@@ -1,6 +1,6 @@
 import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KefinTweaksSettings } from "@/components/settings/KefinTweaks";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 export default function KefinTweaksPage() {
   const insets = useSafeAreaInsets();

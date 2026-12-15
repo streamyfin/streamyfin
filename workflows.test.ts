@@ -312,12 +312,19 @@ describe("e2e-tier1-android.yml", () => {
 
     test("covers the screens the flows drive", () => {
       // The flows find their screens by test ids: a change to one of those
-      // screens would otherwise skip the flows that depend on it.
-      const flows = join(root, "e2e/suites/cast/flows");
-      const ids = readdirSync(flows)
-        .filter((name) => name.endsWith(".yml"))
-        .flatMap((name) => [
-          ...readFileSync(join(flows, name), "utf8").matchAll(/id: "([^"]+)"/g),
+      // screens would otherwise skip the flows that depend on it. The flows
+      // are the ones the emulator steps run, whatever suite they belong to.
+      const flows = [
+        ...new Set(
+          [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
+            (match) => match[1],
+          ),
+        ),
+      ];
+      expect(flows).not.toEqual([]);
+      const ids = flows
+        .flatMap((flow) => [
+          ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
         ])
         .map((match) => match[1]);
       // A non-empty list here names ids no screen has: a typo, or a test id
@@ -800,5 +807,66 @@ describe("linting.yml", () => {
         (command) => !CI_ONLY.includes(command) && !localGate.includes(command),
       ),
     ).toEqual([]);
+  });
+});
+
+const workflowFiles = readdirSync(join(root, ".github/workflows")).filter(
+  (name) => /\.ya?ml$/.test(name),
+);
+
+describe("every workflow", () => {
+  // GitHub blocks pull_request_target by default on public repositories since
+  // 2026-12-02. A blocked run ends in startup_failure before any job starts,
+  // so the workflow looks wired and does nothing: the merge conflict labeler
+  // lost its pull request trigger that way.
+  test("starts on no event GitHub blocks by default", () => {
+    expect(
+      workflowFiles.filter((name) =>
+        /\bpull_request_target\b/.test(withoutComments(readWorkflow(name))),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("conflict.yml", () => {
+  /**
+   * Whether a push to a pull request into develop starts the workflow. A
+   * filter this cannot read counts as one that stops it.
+   */
+  const runsOnEveryPush = (workflow: string) => {
+    const trigger = workflow.match(
+      /^ {2}pull_request:\s*\n((?: {4}.*\n)*)/m,
+    )?.[1];
+    if (trigger === undefined) return false;
+    // The list under a key, inline or one item a line; undefined without it.
+    const listOf = (key: string) =>
+      trigger.match(new RegExp(`^ {4}${key}:(.*(?:\\n {4,}- .*)*)`, "m"))?.[1];
+    const [types, branches] = [listOf("types"), listOf("branches")];
+    return (
+      !/^ {4}(paths|paths-ignore|branches-ignore):/m.test(trigger) &&
+      // Without a list, the default types include synchronize.
+      (types === undefined || /\bsynchronize\b/.test(types)) &&
+      (branches === undefined || /\bdevelop\b/.test(branches))
+    );
+  };
+
+  // workflow_run names the workflow it follows by its display name, and a name
+  // no workflow answers to never fires: no error, no run. The label is only
+  // refreshed after a push if that workflow runs on every one of them.
+  test("follows a workflow that runs on every push to a pull request", () => {
+    const followed = (
+      withoutComments(readWorkflow("conflict.yml")).match(
+        /^ {2}workflow_run:\s*\n {4}workflows:\s*\[(.+)\]\s*$/m,
+      )?.[1] ?? ""
+    )
+      .split(",")
+      .map((name) => name.trim().replace(/^(["'])(.*)\1$/, "$2"))
+      .filter(Boolean);
+    const onEveryPush = workflowFiles
+      .map((file) => withoutComments(readWorkflow(file)))
+      .filter(runsOnEveryPush)
+      .map((text) => text.match(/^name:\s*(.+?)\s*$/m)?.[1]);
+    expect(followed).not.toEqual([]);
+    expect(followed.filter((name) => !onEveryPush.includes(name))).toEqual([]);
   });
 });
