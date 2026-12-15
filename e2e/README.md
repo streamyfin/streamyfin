@@ -91,6 +91,8 @@ after the advance, `pause` (5 s), `play` (8 s), `seek-30` (12 s), `seek-end-5s` 
 end, `play-after-end` (2 s, from the start), then `stop` once `playSeconds` have played (6 s
 unless given), and `done`. The whole run plays at `rate` (1 unless given), which the first
 load of a fresh engine sets: at 1.5, the positions move 1.5 s per second from the first line.
+Give a track 2 of a minute or more: the script seeks it to 30 s twelve seconds after the advance,
+and a shorter track ends before its steps run, logging `done` with seeks left unplayed.
 
 The URLs are the server's static streams, `<server>/Audio/<item id>/stream?static=true`, and the
 header carries a token of a bench account (`X-Emby-Token: <token>`). Sign that account out after
@@ -107,11 +109,12 @@ adb shell monkey -p com.fredrikburmester.streamyfin -c android.intent.category.L
 
 ```sh
 adb logcat -c
-adb shell am broadcast -n com.fredrikburmester.streamyfin/expo.modules.mpvplayer.audio.AudioEngineProbeReceiver -a expo.modules.mpvplayer.AUDIO_ENGINE_PROBE --es url1 "'<url 1>'" --es url2 "'<url 2>'" --es header "'X-Emby-Token: <token>'" [--es playSeconds 600] [--es rate 1.5] [--es mpvLog on]
+adb shell am broadcast -n com.fredrikburmester.streamyfin/expo.modules.mpvplayer.audio.AudioEngineProbeReceiver -a expo.modules.mpvplayer.AUDIO_ENGINE_PROBE --es url1 "'<url 1>'" --es url2 "'<url 2>'" --es header "'X-Emby-Token: <token>'"
 adb logcat -v time -s AudioEngineProbe:I AudioEngine:I
 ```
 
-The broadcast needs the `DUMP` permission, which `adb shell` has. By default the probe leaves
+Each option goes at the end of the broadcast: `--es playSeconds 600`, `--es rate 1.5`,
+`--es mpvLog on`. The broadcast needs the `DUMP` permission, which `adb shell` has. By default the probe leaves
 mpv's log as the app has it (none reaches logcat) and logs `aoReinit=unknown`; that is the run to
 read logcat for headers, and `adb logcat -d | grep -c http-header-fields` must give 0.
 `mpvLog on` raises mpv's log to info to see an audio output reopen (`aoReinit=yes|no`); libmpv
@@ -122,9 +125,10 @@ during a run logs `already running`, and a run that stalls keeps the probe until
 
 **iOS.** Pass the URLs and the header as launch arguments, on a simulator with
 `xcrun simctl launch --console-pty --terminate-running-process <simulator> com.fredrikburmester.streamyfin
--AudioEngineProbe YES -AudioEngineProbeUrl1 <url 1> -AudioEngineProbeUrl2 <url 2>
--AudioEngineProbeHeader "X-Emby-Token: <token>" [-AudioEngineProbePlaySeconds 600] [-AudioEngineProbeRate 1.5]`, and read the
-`[AudioEngineProbe]` lines on the console. The module, and the probe with it, starts with the
+-AudioEngineProbe YES -AudioEngineProbeUrl1 '<url 1>' -AudioEngineProbeUrl2 '<url 2>'
+-AudioEngineProbeHeader 'X-Emby-Token: <token>'`, and read the `[AudioEngineProbe]` lines on the
+console. The URLs stay in quotes: a `?` or a `&` in them is the shell's otherwise. Each option goes
+at the end: `-AudioEngineProbePlaySeconds 600`, `-AudioEngineProbeRate 1.5`. The module, and the probe with it, starts with the
 app's JavaScript, so a debug build needs Metro running: without it the development client
 stays on its server list and nothing is logged. tvOS builds have no probe: the engine is not
 exposed there.

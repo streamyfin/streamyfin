@@ -86,7 +86,11 @@ final class AudioEngineProbe {
 
 	private func start() {
 		engine = AudioEngine { [weak self] event in DispatchQueue.main.async { self?.onEvent(event) } }
-		engine.debugPositions = { [weak self] position in DispatchQueue.main.async { self?.onPosition(position) } }
+		engine.debugPositions = { [weak self] position in
+			// Read when mpv gives the position: a wait for the main thread would count as a gap.
+			let at = ProcessInfo.processInfo.systemUptime
+			DispatchQueue.main.async { self?.onPosition(position, at: at) }
+		}
 		engine.debugLog = { [weak self] module, text in
 			// mpv says so when it opens an audio output: between two tracks, a reopen is a gap.
 			guard text.hasPrefix("AO: [") else { return }
@@ -152,8 +156,7 @@ final class AudioEngineProbe {
 		}
 	}
 
-	private func onPosition(_ position: Double) {
-		let now = ProcessInfo.processInfo.systemUptime
+	private func onPosition(_ position: Double, at now: TimeInterval) {
 		if let from = advancedFrom, isTrack2(), position > 0 {
 			advancedFrom = nil
 			// Wall time between the last position of track 1 and the first of track 2, less the audio both
