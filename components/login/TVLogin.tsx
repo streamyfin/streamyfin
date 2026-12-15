@@ -8,6 +8,7 @@ import { Alert, View } from "react-native";
 import { useMMKVString } from "react-native-mmkv";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
+import { QUICK_CONNECT_REQUEST_TIMEOUT_MS } from "@/constants/QuickConnect";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVMenuKeyInterception } from "@/hooks/useTVBackPress";
 import { apiAtom, useJellyfin, userAtom } from "@/providers/JellyfinProvider";
@@ -509,7 +510,7 @@ export const TVLogin: React.FC = () => {
         return;
       }
       void getSystemApi(api)
-        .getPublicSystemInfo()
+        .getPublicSystemInfo({ timeout: QUICK_CONNECT_REQUEST_TIMEOUT_MS })
         .then(
           ({ data }) => data.Id ?? undefined,
           () => undefined,

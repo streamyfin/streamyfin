@@ -4,7 +4,10 @@ import { getDefaultStore } from "jotai";
 import { Alert, Pressable, StyleSheet, Text } from "react-native";
 import { toast } from "sonner-native";
 import { TVLogin } from "@/components/login/TVLogin";
-import { QUICK_CONNECT_CODE_LIFETIME_MS } from "@/constants/QuickConnect";
+import {
+  QUICK_CONNECT_CODE_LIFETIME_MS,
+  QUICK_CONNECT_REQUEST_TIMEOUT_MS,
+} from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { pressTVBack } from "@/test-utils/tvBackPress";
@@ -12,9 +15,13 @@ import { pressTVBack } from "@/test-utils/tvBackPress";
 const mockInitiateQuickConnect = jest.fn(async () => "123456");
 const mockStopQuickConnectPolling = jest.fn();
 const mockSaveCurrentAccount = jest.fn(async (_options: unknown) => {});
-const mockPublicInfo = jest.fn(async () => ({ data: { Id: "server-1" } }));
+const mockPublicInfo = jest.fn(async (_options?: unknown) => ({
+  data: { Id: "server-1" },
+}));
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
-  getSystemApi: () => ({ getPublicSystemInfo: () => mockPublicInfo() }),
+  getSystemApi: () => ({
+    getPublicSystemInfo: (options?: unknown) => mockPublicInfo(options),
+  }),
 }));
 // Stable, like the provider's own callbacks: TVLogin's cleanup effect keys on
 // stopQuickConnectPolling.
@@ -161,6 +168,15 @@ describe("TVLogin", () => {
         "http://jellyfin.local:8096/web/#/quickconnect?code=123456&serverId=server-1",
       ),
     ).toBeTruthy();
+  });
+
+  test("bounds the server id lookup", async () => {
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(mockPublicInfo).toHaveBeenCalledWith({
+      timeout: QUICK_CONNECT_REQUEST_TIMEOUT_MS,
+    });
   });
 
   // The code goes up as soon as the server hands it out; the QR code encodes
