@@ -3,9 +3,9 @@ import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 export default function LiveTvChannelsPage() {

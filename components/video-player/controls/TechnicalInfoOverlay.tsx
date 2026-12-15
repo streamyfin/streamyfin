@@ -18,9 +18,9 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useControlsSafeAreaInsets } from "@/hooks/useControlsSafeAreaInsets";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTranscodingProgress } from "@/hooks/useTranscodingProgress";
 import type { TechnicalInfo } from "@/modules/mpv-player";
 import { getStreamFrameRate } from "@/utils/jellyfin/media/getStreamFrameRate";
