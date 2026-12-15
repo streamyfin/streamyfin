@@ -26,7 +26,7 @@ class SpokenFocusTest {
         var interruptionPauses = 0
         var resumes = 0
         val ducks = mutableListOf<Int?>()
-        override val isPlaying = true
+        override var isPlaying = true
         override val isBuffering = false
         override val positionSeconds = 0.0
         override val durationSeconds = 0.0
@@ -98,6 +98,42 @@ class SpokenFocusTest {
         controller.release()
     }
 
+    // The pause for a prompt reaches the player after a state it published while still playing: that
+    // state must not ask for the focus again, which would take it back from the prompt. The request is
+    // refused here, so a request made shows as a second pause.
+    @Test
+    fun aStatePublishedBeforeTheInterruptionPauseLeavesTheFocusToThePrompt() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_SPEECH)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        idle()
+        controller.updatePlaybackState()
+
+        assertEquals(1, target.interruptionPauses)
+        controller.release()
+    }
+
+    // Once the player reported the pause, a play (the user's, during a call) asks for the focus again,
+    // and the call keeping it pauses the player.
+    @Test
+    fun aPlayAfterTheInterruptionPauseAsksForTheFocusAgain() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_SPEECH)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        idle()
+        target.isPlaying = false
+        controller.updatePlaybackState()
+
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        target.isPlaying = true
+        controller.updatePlaybackState()
+
+        assertEquals(2, target.interruptionPauses)
+        controller.release()
+    }
+
     // The content type changed after the first request (music, then a book): asking again describes the book.
     @Test
     fun aFocusAskedAgainDescribesTheContentPlayingNow() {
@@ -105,8 +141,12 @@ class SpokenFocusTest {
         val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
         lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         idle()
+        // The loss's pause reaches the player, then a book plays.
+        target.isPlaying = false
+        controller.updatePlaybackState()
 
         target.focusContentType = AudioAttributes.CONTENT_TYPE_SPEECH
+        target.isPlaying = true
         controller.updatePlaybackState()
 
         assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, lastRequest().audioFocusRequest.audioAttributes.contentType)
