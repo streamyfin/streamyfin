@@ -193,15 +193,17 @@ export default function SettingsTV() {
         );
       }
     } else if (account.securityType === "pin") {
-      // Show PIN modal
+      // Show PIN modal. The user-switch route is still closing when this
+      // runs; an overlay that opens before the route has left drops its
+      // focus grab into the dying route, so wait it out.
       setSelectedServer(currentServer);
       setSelectedAccount(account);
-      setPinModalVisible(true);
+      setTimeout(() => setPinModalVisible(true), 300);
     } else if (account.securityType === "password") {
-      // Show password modal
+      // Show password modal, held back for the same closing route.
       setSelectedServer(currentServer);
       setSelectedAccount(account);
-      setPasswordModalVisible(true);
+      setTimeout(() => setPasswordModalVisible(true), 300);
     }
   };
 

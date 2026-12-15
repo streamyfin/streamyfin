@@ -196,7 +196,8 @@ describe("TV settings tab", () => {
     await act(async () => {
       await onAccountSelect(mockServers[0].accounts[1]);
     });
-    expect(mockPinPrompt?.visible).toBe(true);
+    // The prompt waits for the user-switch route to close before opening.
+    await waitFor(() => expect(mockPinPrompt?.visible).toBe(true));
     expect(mockRequestTVFocus).not.toHaveBeenCalled();
 
     await act(async () => {
