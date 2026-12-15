@@ -450,6 +450,7 @@ const styles = StyleSheet.create({
     marginTop: scaleSize(20),
     paddingHorizontal: scaleSize(48),
     flexDirection: "row",
+    justifyContent: "center",
     gap: scaleSize(16),
     alignItems: "center",
   },
