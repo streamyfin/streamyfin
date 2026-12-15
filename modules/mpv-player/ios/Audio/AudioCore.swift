@@ -305,8 +305,10 @@ final class AudioCore {
 		guard trackId == track?.id, !fileGone, started else { return }
 		loaded = true
 		if durationSeconds > 0 { self.durationSeconds = durationSeconds }
-		if let target = pendingSeek {
+		if var target = pendingSeek {
 			pendingSeek = nil
+			if self.durationSeconds > 0 { target = min(target, self.durationSeconds) }
+			positionSeconds = target
 			seeking = true
 			port.seek(seconds: target)
 		}

@@ -305,8 +305,10 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         if (trackId != track?.id || fileGone || !started) return
         loaded = true
         if (durationSeconds > 0) this.durationSeconds = durationSeconds
-        pendingSeek?.let { target ->
+        pendingSeek?.let { asked ->
             pendingSeek = null
+            val target = if (this.durationSeconds > 0) minOf(asked, this.durationSeconds) else asked
+            positionSeconds = target
             seeking = true
             port.seek(target)
         }

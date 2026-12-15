@@ -13,6 +13,9 @@
       "id": "c",
       "durationSeconds": 60,
       "volume": 0.5
+    },
+    {
+      "id": "d"
     }
   ],
   "cases": [
@@ -2673,6 +2676,62 @@
           "trackId": "b",
           "nextTrackId": "c",
           "state": "playing"
+        }
+      }
+    },
+    {
+      "name": "a seek asked while loading is held within the duration the file reports",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "d"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "d"
+          },
+          {
+            "call": "seekTo",
+            "seconds": 120
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "d",
+            "duration": 90
+          },
+          {
+            "signal": "seekDone"
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "d",
+            "position": 0,
+            "duration": 0
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "d",
+            "position": 90,
+            "duration": 90
+          },
+          {
+            "type": "seeked",
+            "trackId": "d",
+            "position": 90
+          }
+        ],
+        "port": ["load d 0 playing", "seek 90"],
+        "final": {
+          "position": 90
         }
       }
     }
