@@ -1164,6 +1164,48 @@ describe("JellyfinProvider saved account removal", () => {
     ).toBe("gateway-secret");
   });
 
+  // A keychain that will not hand a proxy header over, as one that can no
+  // longer decrypt it: the end goes without it, the gesture still goes through.
+  const withUnreadableGatewayHeader = () => {
+    updateServerCustomHeaders(SERVER, [
+      {
+        key: "CF-Access-Client-Secret",
+        value: "gateway-secret",
+        enabled: true,
+      },
+    ]);
+    const read = SecureStore.getItem;
+    jest.spyOn(SecureStore, "getItem").mockImplementation((key, options) => {
+      if (key.startsWith("header_value_")) {
+        throw new Error("User interaction is not allowed");
+      }
+      return read(key, options);
+    });
+  };
+
+  it("still removes a server whose proxy header the keychain will not read", async () => {
+    await saveAccount();
+    withUnreadableGatewayHeader();
+    const provider = await renderProvider();
+
+    await act(() => provider.removeSavedServer(SERVER));
+
+    expect(getPreviousServers()).toEqual([]);
+  });
+
+  it("still signs out of a server whose proxy header the keychain will not read", async () => {
+    signedInAtLaunch();
+    addServerToList(SERVER);
+    withUnreadableGatewayHeader();
+    const provider = await renderProvider();
+    await waitFor(() => expect(store.get(apiAtom)?.accessToken).toBe(TOKEN));
+
+    await signOut(provider.logout);
+
+    expect(storage.getString("token")).toBeUndefined();
+    expect(store.get(apiAtom)?.accessToken).toBeUndefined();
+  });
+
   it("lets a saved account wait for the end of one removed while its token was checked", async () => {
     await saveAccount();
     await saveOtherAccount();

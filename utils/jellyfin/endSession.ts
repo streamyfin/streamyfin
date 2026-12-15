@@ -134,6 +134,21 @@ export async function endSessionOnServer({
 }
 
 /**
+ * The server's proxy headers as they are now, or none when the keychain will
+ * not hand one over: whatever files the end must still go through, and the
+ * end then reads them as it goes out, inside its own catch.
+ */
+export function proxyHeadersNow(
+  serverUrl: string,
+): Record<string, string> | undefined {
+  try {
+    return getJellyfinHeaders(serverUrl);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Ends the session once `after` settles, without holding up the sign-out.
  */
 export function endSessionOnServerAfter(
@@ -143,7 +158,7 @@ export function endSessionOnServerAfter(
   const addresses = addressesOf(session.serverUrl);
   // Read as it is filed: the server can be removed before the end goes, its
   // proxy headers with it, and a gateway in front of it refuses the end then.
-  const headers = session.headers ?? getJellyfinHeaders(session.serverUrl);
+  const headers = session.headers ?? proxyHeadersNow(session.serverUrl);
   const end = () => endSessionOnServer({ ...session, headers });
   const settled = Promise.all([
     ...addresses.map((address) => ending.get(address)),

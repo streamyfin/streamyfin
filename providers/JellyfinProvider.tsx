@@ -35,7 +35,6 @@ import { releaseLaunchScreen } from "@/utils/atoms/launch";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
 import {
   getIntegrationHeaders,
-  getJellyfinHeaders,
   makeIntegrationHeadersReadableWhileLocked,
   normalizeHttpBaseUrl,
 } from "@/utils/customHeaders";
@@ -44,6 +43,7 @@ import { markExpectedError } from "@/utils/errors";
 import { createApiWithCustomHeaders } from "@/utils/jellyfin/createApi";
 import {
   endSessionOnServerAfter,
+  proxyHeadersNow,
   sessionEndsSettled,
 } from "@/utils/jellyfin/endSession";
 import {
@@ -1087,7 +1087,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       const credentials = await getServerAccounts(serverUrl).catch(() => []);
       // Read now: they go with the server, and a gateway in front of it
       // refuses the end without them.
-      const headers = getJellyfinHeaders(serverUrl);
+      const headers = proxyHeadersNow(serverUrl);
       const removed = removeServerFromList(serverUrl);
       for (const credential of credentials) {
         endRemovedSessionAfter(removed, serverUrl, credential, headers);
