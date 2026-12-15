@@ -334,14 +334,21 @@ final class MPVLayerRenderer {
     private func refreshVideoToolboxRecovery(_ handle: OpaquePointer) {
         guard !isStopping, !isLoadPending else { return }
         let active = getStringProperty(handle: handle, name: "hwdec-current")
+        // mpv keeps its pause state across a load and sends no event for it, and a
+        // decoder change can arrive before the pause notification. Read it with the
+        // sample: paused time must not start the settling clock, and a pending wake
+        // must not retry while playback is paused.
+        let now = ProcessInfo.processInfo.systemUptime
+        var paused: Int32 = 0
+        let pauseKnown = getProperty(handle: handle, name: "pause", format: MPV_FORMAT_FLAG, value: &paused) >= 0
+        if pauseKnown {
+            videoToolboxRecovery.playbackPauseChanged(paused != 0, at: now)
+        }
         videoToolboxRecovery.observe(active: active)
         if let active {
             var budget = decoderResetBudget
-            // mpv keeps its pause state across a load and sends no event for it, so
-            // read it with the sample: paused time must not start the settling clock.
-            var paused: Int32 = 0
-            if getProperty(handle: handle, name: "pause", format: MPV_FORMAT_FLAG, value: &paused) >= 0 {
-                budget.playbackPauseChanged(paused != 0, at: ProcessInfo.processInfo.systemUptime)
+            if pauseKnown {
+                budget.playbackPauseChanged(paused != 0, at: now)
             }
             budget.observeDecoder(
                 hardware: VideoToolboxRecovery.isVideoToolbox(active),
