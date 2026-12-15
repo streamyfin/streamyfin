@@ -163,6 +163,32 @@ describe("TVLogin", () => {
     ).toBeTruthy();
   });
 
+  // The code goes up as soon as the server hands it out; the QR code encodes
+  // the server id, so it spins until that answer is in.
+  test("shows the code first and the QR code once the server id is in", async () => {
+    let resolveInfo: (value: { data: { Id: string } }) => void = () => {};
+    mockPublicInfo.mockImplementation(
+      async () =>
+        await new Promise((resolve) => {
+          resolveInfo = resolve;
+        }),
+    );
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(screen.getByText("123456")).toBeTruthy();
+    expect(screen.queryByText(/web\/#\/quickconnect/)).toBeNull();
+
+    await act(async () => {
+      resolveInfo({ data: { Id: "server-1" } });
+    });
+    expect(
+      screen.getByText(
+        "http://jellyfin.local:8096/web/#/quickconnect?code=123456&serverId=server-1",
+      ),
+    ).toBeTruthy();
+  });
+
   test("still shows the code when the server id cannot be read", async () => {
     mockPublicInfo.mockImplementation(async () => {
       throw new Error("offline");
