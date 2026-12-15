@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react-native";
+import { Keyboard } from "react-native";
 import type { TestInstance } from "test-renderer";
 import { TVSaveAccountModal } from "./TVSaveAccountModal";
 
@@ -59,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllTimers();
   jest.useRealTimers();
+  jest.restoreAllMocks();
 });
 
 test("renders the security cards before the focus timer fires", async () => {
@@ -76,4 +78,12 @@ test("renders the security cards before the focus timer fires", async () => {
   expect(preferredFocusOf(screen.getByText("save_account.no_protection"))).toBe(
     true,
   );
+});
+
+test("dismisses the software keyboard when the remote-driven sheet opens", async () => {
+  const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+
+  await renderSheet();
+
+  expect(dismiss).toHaveBeenCalled();
 });

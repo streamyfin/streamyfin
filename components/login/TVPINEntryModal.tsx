@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { TVPinPad } from "@/components/inputs/TVPinPad";
 import { tvSheetBacking } from "@/components/tv/tvSheetBacking";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
@@ -27,71 +27,6 @@ interface TVPINEntryModalProps {
   userId: string;
   username: string;
 }
-
-// Number pad button
-const NumberPadButton: React.FC<{
-  value: string;
-  onPress: () => void;
-  hasTVPreferredFocus?: boolean;
-  isBackspace?: boolean;
-  disabled?: boolean;
-}> = ({ value, onPress, hasTVPreferredFocus, isBackspace, disabled }) => {
-  const typography = useScaledTVTypography();
-  const [focused, setFocused] = useState(false);
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const animateTo = (v: number) =>
-    Animated.timing(scale, {
-      toValue: v,
-      duration: 100,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    }).start();
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onFocus={() => {
-        setFocused(true);
-        animateTo(1.1);
-      }}
-      onBlur={() => {
-        setFocused(false);
-        animateTo(1);
-      }}
-      hasTVPreferredFocus={hasTVPreferredFocus}
-      disabled={disabled}
-      focusable={!disabled}
-    >
-      <Animated.View
-        style={[
-          styles.numberButton,
-          {
-            transform: [{ scale }],
-            backgroundColor: focused ? "#fff" : "rgba(255,255,255,0.1)",
-          },
-        ]}
-      >
-        {isBackspace ? (
-          <Ionicons
-            name='backspace-outline'
-            size={28}
-            color={focused ? "#000" : "#fff"}
-          />
-        ) : (
-          <Text
-            style={[
-              styles.numberText,
-              { fontSize: typography.body, color: focused ? "#000" : "#fff" },
-            ]}
-          >
-            {value}
-          </Text>
-        )}
-      </Animated.View>
-    </Pressable>
-  );
-};
 
 // PIN dot indicator
 const PinDot: React.FC<{ filled: boolean; error: boolean }> = ({
@@ -326,77 +261,14 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
             </Animated.View>
 
             {/* Number Pad */}
-            <View style={styles.numberPad}>
-              {/* Row 1: 1-3 */}
-              <View style={styles.numberRow}>
-                <NumberPadButton
-                  value='1'
-                  onPress={() => handleNumberPress("1")}
-                  hasTVPreferredFocus={isReady}
-                  disabled={isVerifying}
-                />
-                <NumberPadButton
-                  value='2'
-                  onPress={() => handleNumberPress("2")}
-                  disabled={isVerifying}
-                />
-                <NumberPadButton
-                  value='3'
-                  onPress={() => handleNumberPress("3")}
-                  disabled={isVerifying}
-                />
-              </View>
-              {/* Row 2: 4-6 */}
-              <View style={styles.numberRow}>
-                <NumberPadButton
-                  value='4'
-                  onPress={() => handleNumberPress("4")}
-                  disabled={isVerifying}
-                />
-                <NumberPadButton
-                  value='5'
-                  onPress={() => handleNumberPress("5")}
-                  disabled={isVerifying}
-                />
-                <NumberPadButton
-                  value='6'
-                  onPress={() => handleNumberPress("6")}
-                  disabled={isVerifying}
-                />
-              </View>
-              {/* Row 3: 7-9 */}
-              <View style={styles.numberRow}>
-                <NumberPadButton
-                  value='7'
-                  onPress={() => handleNumberPress("7")}
-                  disabled={isVerifying}
-                />
-                <NumberPadButton
-                  value='8'
-                  onPress={() => handleNumberPress("8")}
-                  disabled={isVerifying}
-                />
-                <NumberPadButton
-                  value='9'
-                  onPress={() => handleNumberPress("9")}
-                  disabled={isVerifying}
-                />
-              </View>
-              {/* Row 4: empty, 0, backspace */}
-              <View style={styles.numberRow}>
-                <View style={styles.numberButtonPlaceholder} />
-                <NumberPadButton
-                  value='0'
-                  onPress={() => handleNumberPress("0")}
-                  disabled={isVerifying}
-                />
-                <NumberPadButton
-                  value=''
-                  onPress={handleBackspace}
-                  isBackspace
-                  disabled={isVerifying || pinCode.length === 0}
-                />
-              </View>
+            <View style={styles.padContainer}>
+              <TVPinPad
+                onDigitPress={(digit) => void handleNumberPress(digit)}
+                onBackspace={handleBackspace}
+                hasTVPreferredFocus={isReady}
+                disabled={isVerifying}
+                backspaceDisabled={pinCode.length === 0}
+              />
             </View>
 
             {/* Forgot PIN */}
@@ -471,27 +343,8 @@ const styles = StyleSheet.create({
     borderColor: "#ef4444",
     backgroundColor: "#ef4444",
   },
-  numberPad: {
-    gap: scaleSize(12),
+  padContainer: {
     marginBottom: scaleSize(24),
-  },
-  numberRow: {
-    flexDirection: "row",
-    gap: scaleSize(12),
-  },
-  numberButton: {
-    width: scaleSize(72),
-    height: scaleSize(72),
-    borderRadius: scaleSize(36),
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  numberButtonPlaceholder: {
-    width: scaleSize(72),
-    height: scaleSize(72),
-  },
-  numberText: {
-    fontWeight: "600",
   },
   forgotContainer: {
     marginTop: 8,
