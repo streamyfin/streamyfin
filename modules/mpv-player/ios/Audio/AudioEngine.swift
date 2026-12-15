@@ -164,7 +164,9 @@ final class AudioEngine: AudioPlayerPort {
 
 	func load(track: AudioTrack, startSeconds: Double, paused: Bool) {
 		tracks = [track.id: track]
-		nowPlayingOverride = nil
+		// Only another track clears what the app set: the same one opened again (after a stop, an end or an error)
+		// keeps its chapter title.
+		if nowPlayingOverride?.trackId != track.id { nowPlayingOverride = nil }
 		// Every open shows the track again: a stop cleared the lock screen, the same id or not.
 		metadataPending = true
 		guard let handle = mpv ?? startMpv() else {
