@@ -805,7 +805,49 @@ class CastEngineTest {
         port.sendError = "No Cast session to send on"
         engine.skipToPrevious()
         media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        scheduler.advance(CastEngineConstants.STOP_HOLD_MS)
         assertTrue(engine.stopRequested)
+    }
+
+    // Another sender's Next stops the item the receiver plays before it loads the next one, and no send of ours
+    // explains that stop: it waits a moment for another item, or the remote player closes between two items (bench,
+    // 14/12: the next item loaded 1.6 s after the stop).
+    private fun assertNoStopAcrossAnotherSendersNextEndedBy(oldStream: CastMediaSnapshot) {
+        val engine = playing(2_000)
+        val stops = mutableListOf<Boolean>()
+        engine.onStateChanged = { stops += engine.stopRequested }
+        media.report(oldStream, 0)
+        scheduler.advance(CastEngineConstants.STOP_HOLD_MS - 1)
+        media.report(snapshot(playerState = "loading", customData = ours("itemId" to "item-2", "playSessionId" to "ps-2")), 0)
+        scheduler.advance(CastEngineConstants.STOP_HOLD_MS)
+        assertTrue(stops.isNotEmpty())
+        assertEquals(listOf<Boolean>(), stops.filter { it })
+        assertEquals(RemotePhase.LOADING, engine.phase)
+    }
+
+    @Test
+    fun anotherSendersNextEndedByACancelledStreamPublishesNoStop() =
+        assertNoStopAcrossAnotherSendersNextEndedBy(snapshot(playerState = "idle", idleReason = "cancelled"))
+
+    @Test
+    fun anotherSendersNextEndedByACancelledStreamWithoutMediaPublishesNoStop() =
+        assertNoStopAcrossAnotherSendersNextEndedBy(
+            snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false),
+        )
+
+    // No other item within the wait: a stop from the TV's remote, heard once the wait is over.
+    @Test
+    fun aStopNoOtherItemFollowsIsAStopOnceTheWaitIsOver() {
+        val engine = playing(2_000)
+        val changes = engine.countStateChanges()
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        assertEquals(RemotePhase.STOPPED, engine.phase)
+        scheduler.advance(CastEngineConstants.STOP_HOLD_MS - 1)
+        assertFalse(engine.stopRequested)
+        val before = changes()
+        scheduler.advance(1)
+        assertTrue(engine.stopRequested)
+        assertEquals(before + 1, changes())
     }
 
     // A quality pick waiting for the stream goes under the account's server named since, at its own cap: the
@@ -2440,6 +2482,7 @@ class CastEngineTest {
         assertFalse(engine.foreign)
         assertNull(engine.mediaTitle)
         assertEquals(RemotePhase.NONE, engine.phase)
+        scheduler.advance(CastEngineConstants.STOP_HOLD_MS)
         assertTrue("a stop that leaves nothing is a stop", engine.stopRequested)
     }
 
@@ -2538,14 +2581,15 @@ class CastEngineTest {
         val engine = playing(42_500)
         val changes = engine.countStateChanges()
         media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        scheduler.advance(CastEngineConstants.STOP_HOLD_MS)
         assertEquals(RemotePhase.STOPPED, engine.phase)
         assertTrue(engine.stopRequested)
-        assertEquals(1, changes())
+        assertEquals(2, changes())
         engine.play()
         val options = JSONObject(port.sent.single().second).getJSONObject("options")
         assertEquals(425_000_000L, options.getLong("startPositionTicks"))
         assertEquals(RemotePhase.LOADING, engine.phase)
-        assertEquals(2, changes())
+        assertEquals(3, changes())
     }
 
     // Two statuses without media in a row (review M13): only the second says a stop was asked, and nothing else the
@@ -2558,6 +2602,7 @@ class CastEngineTest {
         val changes = engine.countStateChanges()
 
         media.report(snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false))
+        scheduler.advance(CastEngineConstants.STOP_HOLD_MS)
 
         assertTrue(engine.stopRequested)
         assertEquals(1, changes())

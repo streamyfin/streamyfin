@@ -145,6 +145,13 @@ final class CastEngine: RemoteEngine {
 
   private var pendingSkip: PendingSkip?
 
+  // A stop no send of ours explains: another sender's Next or Play stops the item the receiver plays before it loads the
+  // next one, as a stop from the TV's remote does, and the remote player closed between the two (bench, 14/12). Each
+  // stop waits once for another item before it is heard: `stopHold` cancels that wait, `stopWaitStarted` says the
+  // stop shown started it, so a stop read before its first state went out is not one yet.
+  private var stopHold: (() -> Void)?
+  private var stopWaitStarted = false
+
   // A quality asked for while a load or a reload is on its way, or before the receiver plays the stream one started.
   // Between the two streams of a reload the receiver plays nothing, so a pick then was refused while the menu marked
   // it (bench, 18/11, 2 times out of 2): the last one asked for goes once the one on its way has settled and the
@@ -381,6 +388,7 @@ final class CastEngine: RemoteEngine {
     reload?.cancelTimer()
     reload = nil
     endSkip()
+    endStopHold()
     subtitleOnceLoaded = nil
     dropQueuedReload()
     reclaimPending = false
@@ -1190,7 +1198,9 @@ final class CastEngine: RemoteEngine {
     )
   }
 
-  var stopRequested: Bool { (phase == .stopped || phase == .none) && idleReason == Reason.cancelled }
+  var stopRequested: Bool { receiverStopped && stopWaitStarted && stopHold == nil }
+
+  private var receiverStopped: Bool { (phase == .stopped || phase == .none) && idleReason == Reason.cancelled }
 
   var afterFailedLoad: Bool { failedLoadLeft }
 
@@ -1456,6 +1466,8 @@ final class CastEngine: RemoteEngine {
         guard let self, self.stopConfirm != nil, self.keptStopped else { return }
         self.stopConfirm = nil
         self.idleReason = Reason.cancelled
+        // That wait for media back was the stop's wait for another item: it is heard now, not once more later.
+        self.stopWaitStarted = true
         self.setLoading(self.awaitingReceiver())
         self.publishState()
         self.notifyState()
@@ -1687,6 +1699,7 @@ final class CastEngine: RemoteEngine {
   }
 
   private func notifyState() {
+    holdStop()
     let state = HeardState(
       phase: phase, reconnecting: suspended, itemId: ours?.itemId, queue: queueItemIds, playingIndex: playingIndex,
       audio: ours == nil ? -1 : chosenAudio ?? ours?.audioStreamIndex ?? -1,
@@ -1696,6 +1709,27 @@ final class CastEngine: RemoteEngine {
     guard state != heardState else { return }
     heardState = state
     onStateChanged?()
+  }
+
+  // Before the state goes out: the first state that shows a stop starts its wait, one that shows none ends it.
+  private func holdStop() {
+    guard receiverStopped else {
+      endStopHold()
+      return
+    }
+    guard !stopWaitStarted else { return }
+    stopWaitStarted = true
+    stopHold = deliver(CastEngineConstants.stopHoldMs) { [weak self] in
+      guard let self else { return }
+      self.stopHold = nil
+      self.notifyState()
+    }
+  }
+
+  private func endStopHold() {
+    stopHold?()
+    stopHold = nil
+    stopWaitStarted = false
   }
 
   private func publishState() {

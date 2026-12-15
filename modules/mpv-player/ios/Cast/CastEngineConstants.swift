@@ -9,6 +9,9 @@ enum CastEngineConstants {
   static let progressIntervalMs: Double = 1_000
   /// The receiver runs GET /Items and PlaybackInfo before the next item buffers; silence past this is an end.
   static let nextItemWaitMs: Double = 15_000
+  /// A stop no send of ours explains waits this long for another item before it counts as one: another sender's Next
+  /// or Play stops the item the receiver plays before it loads the next (1.6 s on the bench, 14/12). Twin: STOP_HOLD_MS.
+  static let stopHoldMs: Double = 5_000
   /// Same value as RECEIVER_MAX_QUEUE_ITEMS: a Cast message is capped at 64 KB, so PlayLast pages a long queue.
   static let maxQueueItems = 100
   /// iOS only: a status without media while our item buffers is a stop from the TV (the bench, 25/11) or a stream the
