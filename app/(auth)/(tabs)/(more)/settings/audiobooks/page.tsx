@@ -3,7 +3,6 @@ import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
@@ -17,6 +16,7 @@ import {
 } from "@/constants/Audiobooks";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useHaptic } from "@/hooks/useHaptic";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { userAtom } from "@/utils/atoms/api";
 import { type Settings, useSettings } from "@/utils/atoms/settings";
 import { deleteBookDownload } from "@/utils/audiobooks/downloads";
