@@ -50,9 +50,11 @@ struct AudioTls {
 		return outcome
 	}
 
-	/// Whether `next` can play from the CA file set now: not https, or the same server.
+	/// Whether `next` can play from the CA file set now: not https, or the same server. An address Foundation
+	/// cannot read waits for its own load, as mpv may read it as another server.
 	func canQueueBehind(next url: String) -> Bool {
-		guard let target = URL(string: url), let server = MpvTlsOptions.serverKey(for: target) else { return true }
+		guard let target = URL(string: url) else { return false }
+		guard let server = MpvTlsOptions.serverKey(for: target) else { return true }
 		return server == caServer
 	}
 

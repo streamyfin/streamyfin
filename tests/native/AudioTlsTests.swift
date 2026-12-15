@@ -36,6 +36,7 @@ enum AudioTlsTests {
         expect(tls.canQueueBehind(next: "https://a.example/Audio/2/universal"), true, "same server: gapless")
         expect(tls.canQueueBehind(next: "https://b.example/Audio/2/universal"), false, "another server waits")
         expect(tls.canQueueBehind(next: "file:///var/cache/2.flac"), true, "a local file needs no CA")
+        expect(tls.canQueueBehind(next: ""), false, "an address Foundation cannot read waits for its own load")
 
         expect(tls.shouldRetry(url: "https://a.example/Audio/1/universal"), true, "a cached CA file that failed is retried")
         expect(tls.shouldRetry(url: "https://a.example/Audio/1/universal"), false, "once")
@@ -58,6 +59,6 @@ enum AudioTlsTests {
                                   isCurrent: { false }, record, warn: warn)
         expect(stopped, .stopped, "a load replaced while the server was checked is dropped")
 
-        print("PASS: audio TLS (13 checks)")
+        print("PASS: audio TLS (14 checks)")
     }
 }
