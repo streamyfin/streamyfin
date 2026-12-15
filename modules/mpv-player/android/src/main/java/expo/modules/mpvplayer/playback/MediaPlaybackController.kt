@@ -86,6 +86,9 @@ class MediaPlaybackController(
     private var hasAudioFocus = false
     // Lost for a while (a call): its return resumes what the loss paused.
     private var focusLostTransiently = false
+    // A loss paused the target and the pause is on its way: until the target reports it, a state saying it
+    // plays was published before, and asking for the focus then would take it back from whoever has it.
+    private var interruptionPausePending = false
     private var isDucked = false
     private var noisyReceiverRegistered = false
 
@@ -239,7 +242,7 @@ class MediaPlaybackController(
         if (playing) {
             // Never play over whoever holds the focus (a call): refused,
             // the player pauses and this runs again with playing false.
-            if (!hasAudioFocus && !requestAudioFocus()) {
+            if (!hasAudioFocus && !interruptionPausePending && !requestAudioFocus()) {
                 Log.i(TAG, "Audio focus refused — pausing")
                 target.pauseForRefusedFocus()
                 return
@@ -252,6 +255,7 @@ class MediaPlaybackController(
             // retried on the next play the user makes in front of it.
             PlaybackService.ensureStarted(context, this)
         } else {
+            interruptionPausePending = false
             releaseLocks()
         }
         retryArtworkIfDue()
@@ -494,6 +498,7 @@ class MediaPlaybackController(
                 Log.i(TAG, "Audio focus lost — pausing")
                 hasAudioFocus = false
                 focusLostTransiently = false
+                interruptionPausePending = true
                 target.pauseForInterruption()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
@@ -502,14 +507,26 @@ class MediaPlaybackController(
                 Log.i(TAG, "Audio focus lost transiently — pausing")
                 hasAudioFocus = false
                 focusLostTransiently = true
+                interruptionPausePending = true
                 target.pauseForInterruption()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                isDucked = true
-                target.duck(30)
+                if (audioFocusRequest?.willPauseWhenDucked() == true) {
+                    // Spoken content, which Android does not duck: a voice under a prompt is lost, so it
+                    // pauses as for a call and the focus coming back resumes it.
+                    Log.i(TAG, "Audio focus lost to a prompt — pausing spoken content")
+                    hasAudioFocus = false
+                    focusLostTransiently = true
+                    interruptionPausePending = true
+                    target.pauseForInterruption()
+                } else {
+                    isDucked = true
+                    target.duck(30)
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
+                interruptionPausePending = false
                 if (isDucked) {
                     isDucked = false
                     target.duck(null)
@@ -524,24 +541,37 @@ class MediaPlaybackController(
 
     /** True when the focus is granted. */
     private fun requestAudioFocus(): Boolean {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(target.focusContentType)
-            .build()
-        val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(attributes)
-            .setAcceptsDelayedFocusGain(false)
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener(focusListener, mainHandler)
-            .build()
-            .also { audioFocusRequest = it }
+        val contentType = target.focusContentType
+        // Built again when the content changed: music, then a book on the same session.
+        val request = audioFocusRequest?.takeIf { it.audioAttributes.contentType == contentType }
+            ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(contentType)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(false)
+                // Android ducks music and films itself; spoken content it tells the listener about instead.
+                .setWillPauseWhenDucked(contentType == AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setOnAudioFocusChangeListener(focusListener, mainHandler)
+                .build()
+                .also { audioFocusRequest = it }
         hasAudioFocus = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         return hasAudioFocus
+    }
+
+    /** The target's content changed: a focus it holds is asked for again, describing what plays now. */
+    fun refreshAudioFocus() {
+        if (released || !hasAudioFocus) return
+        if (audioFocusRequest?.audioAttributes?.contentType == target.focusContentType) return
+        requestAudioFocus()
     }
 
     private fun abandonAudioFocus() {
         audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         hasAudioFocus = false
+        interruptionPausePending = false
     }
 
     private fun registerNoisyReceiver() {

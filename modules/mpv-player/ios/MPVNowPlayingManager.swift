@@ -24,6 +24,9 @@ class MPVNowPlayingManager {
     private var isLive = false
     /// The lock screen shows skips in place of previous and next: music turns them off.
     private var showsSkips = true
+    /// The next and previous targets added here. Only those are taken off and turned off at cleanup:
+    /// the command center is shared, and the music player keeps its own across a video.
+    private var trackCommandTargets: [(command: MPRemoteCommand, target: Any)] = []
     
     private var artworkTask: URLSessionDataTask?
     
@@ -107,11 +110,11 @@ class MPVNowPlayingManager {
 
         if let nextTrack {
             cc.nextTrackCommand.isEnabled = true
-            cc.nextTrackCommand.addTarget { _ in nextTrack(); return .success }
+            trackCommandTargets.append((cc.nextTrackCommand, cc.nextTrackCommand.addTarget { _ in nextTrack(); return .success }))
         }
         if let previousTrack {
             cc.previousTrackCommand.isEnabled = true
-            cc.previousTrackCommand.addTarget { _ in previousTrack(); return .success }
+            trackCommandTargets.append((cc.previousTrackCommand, cc.previousTrackCommand.addTarget { _ in previousTrack(); return .success }))
         }
         applySeekCommandsEnabled()
         
@@ -128,10 +131,11 @@ class MPVNowPlayingManager {
         cc.skipForwardCommand.removeTarget(nil)
         cc.skipBackwardCommand.removeTarget(nil)
         cc.changePlaybackPositionCommand.removeTarget(nil)
-        cc.nextTrackCommand.removeTarget(nil)
-        cc.previousTrackCommand.removeTarget(nil)
-        cc.nextTrackCommand.isEnabled = false
-        cc.previousTrackCommand.isEnabled = false
+        for (command, target) in trackCommandTargets {
+            command.removeTarget(target)
+            command.isEnabled = false
+        }
+        trackCommandTargets = []
         
         DispatchQueue.main.async {
             UIApplication.shared.endReceivingRemoteControlEvents()

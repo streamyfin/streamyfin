@@ -88,6 +88,8 @@ final class AudioEngine: AudioPlayerPort {
 		queue.async { [weak self] in
 			guard let self, !self.released else { return }
 			work(self.core)
+			// A command can change what JS reads (the next track, the rate, the timer) with no event to say so.
+			self.scheduleSync()
 		}
 	}
 
@@ -162,7 +164,11 @@ final class AudioEngine: AudioPlayerPort {
 
 	func load(track: AudioTrack, startSeconds: Double, paused: Bool) {
 		tracks = [track.id: track]
-		nowPlayingOverride = nil
+		// Only another track clears what the app set: the same one opened again (after a stop, an end or an error)
+		// keeps its chapter title.
+		if nowPlayingOverride?.trackId != track.id { nowPlayingOverride = nil }
+		// Every open shows the track again: a stop cleared the lock screen, the same id or not.
+		metadataPending = true
 		guard let handle = mpv ?? startMpv() else {
 			queue.async { [weak self] in
 				self?.core.onFileStarted(trackId: track.id)
@@ -462,7 +468,9 @@ final class AudioEngine: AudioPlayerPort {
 	private func onEof() {
 		let deferred = deferredNext
 		core.onEndFile(eof: true)
-		guard let deferred, core.nextTrackId == deferred.id, let handle = mpv else { return }
+		// The queued next track is now the one opening: a setNext from here on queues the one after it.
+		if core.advancingTrackId != nil { nextEntryId = nil }
+		guard let deferred, core.advancingTrackId == deferred.id, let handle = mpv else { return }
 		deferredNext = nil
 		awaitingDeferred = true
 		open(handle, deferred, startSeconds: 0, paused: nil)
@@ -501,6 +509,9 @@ final class AudioEngine: AudioPlayerPort {
 		if playing != wasPlaying {
 			pausedAt = playing ? nil : ProcessInfo.processInfo.systemUptime
 			wasPlaying = playing
+		} else if !playing, pausedAt == nil, core.trackId != nil {
+			// Loaded paused: paused from then on, so a play long after is asked of the app like any other.
+			pausedAt = ProcessInfo.processInfo.systemUptime
 		}
 		if playing { startClock() } else { stopClock() }
 

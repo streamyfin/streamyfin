@@ -168,7 +168,12 @@ class AudioEngine internal constructor(
 
     /** Runs [work] on the engine thread, where the core lives. */
     fun perform(work: (AudioCore) -> Unit) {
-        handler.post { if (!released) work(core) }
+        handler.post {
+            if (released) return@post
+            work(core)
+            // A command can change what JS reads (the next track, the rate, the timer) with no event to say so.
+            scheduleSync()
+        }
     }
 
     /** What the engine last published; null before the first load. */
@@ -195,6 +200,8 @@ class AudioEngine internal constructor(
         this.kind = kind
         skipBack = skipBackSeconds
         skipForward = skipForwardSeconds
+        // Music then a book on the same session: a focus held as music is asked for again as speech.
+        mainHandler.post { controller?.refreshAudioFocus() }
         handler.post {
             core.setAskPlayAfterPausedMs(askPlayAfterPausedMs)
             sync()
@@ -232,7 +239,9 @@ class AudioEngine internal constructor(
     private fun portLoad(track: AudioTrack, startSeconds: Double, paused: Boolean) {
         tracks.clear()
         tracks[track.id] = track
-        nowPlayingOverride = null
+        // Only another track clears what the app set: the same one opened again (after a stop, an end or an
+        // error) keeps its chapter title.
+        if (nowPlayingOverride?.first != track.id) nowPlayingOverride = null
         if (player != null) {
             player.load(track, startSeconds, paused)
         } else if (!loadInMpv(track, startSeconds, paused)) {
@@ -475,7 +484,9 @@ class AudioEngine internal constructor(
     private fun onEof() {
         val deferred = deferredNext
         core.onEndFile(true)
-        if (deferred == null || core.nextTrackId != deferred.id) return
+        // The queued next track is now the one opening: a setNext from here on queues the one after it.
+        if (core.advancingTrackId != null) nextEntryId = null
+        if (deferred == null || core.advancingTrackId != deferred.id) return
         val lib = mpv ?: return
         deferredNext = null
         awaitingDeferred = true
@@ -497,11 +508,15 @@ class AudioEngine internal constructor(
 
     private fun onCoreEvent(event: AudioEvent) {
         emit(event)
-        handler.removeCallbacks(syncRunnable)
-        handler.post(syncRunnable)
+        scheduleSync()
     }
 
     private val syncRunnable = Runnable { sync() }
+
+    private fun scheduleSync() {
+        handler.removeCallbacks(syncRunnable)
+        handler.post(syncRunnable)
+    }
 
     private fun sync(metadata: Boolean = false) {
         if (released) return
@@ -509,6 +524,9 @@ class AudioEngine internal constructor(
         if (playing != wasPlaying) {
             pausedAt = if (playing) null else SystemClock.elapsedRealtime()
             wasPlaying = playing
+        } else if (!playing && pausedAt == null && core.trackId != null) {
+            // Loaded paused: paused from then on, so a play long after is asked of the app like any other.
+            pausedAt = SystemClock.elapsedRealtime()
         }
         if (playing) startClock() else stopClock()
 

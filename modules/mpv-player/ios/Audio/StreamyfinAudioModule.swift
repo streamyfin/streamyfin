@@ -1,5 +1,11 @@
 import ExpoModulesCore
 
+internal final class InvalidMillisecondsException: GenericException<Double>, @unchecked Sendable {
+	override var reason: String {
+		"\(param) is not a number of milliseconds"
+	}
+}
+
 /// The audio engine as JS sees it (`StreamyfinAudio`, modules/mpv-player/src/audio). The engine is made at the
 /// first call and released with the module; on tvOS the module answers unavailable and makes nothing. Not
 /// `AudioModule`: expo-audio exports a class of that name, and the generated module provider sees both.
@@ -78,7 +84,9 @@ public class StreamyfinAudioModule: Module {
 		AsyncFunction("setStopAt") { (seconds: Double?) in self.perform { $0.setStopAt(seconds) } }
 
 		AsyncFunction("setSleepTimer") { (durationMs: Double?, fadeMs: Double) in
-			self.perform { $0.setSleepTimer(durationMs: durationMs.map { Int64($0) }, fadeMs: Int64(fadeMs)) }
+			let duration = try durationMs.map(Self.milliseconds)
+			let fade = try Self.milliseconds(fadeMs)
+			self.perform { $0.setSleepTimer(durationMs: duration, fadeMs: fade) }
 		}
 
 		AsyncFunction("setRemoteControls") { (controls: [String: Any]) in
@@ -108,6 +116,12 @@ public class StreamyfinAudioModule: Module {
 			defer { self.engineLock.unlock() }
 			return self.engine?.snapshot()
 		}
+	}
+
+	/// Int64(_:) traps on a number it cannot hold (NaN, infinite, beyond Int64): refused here, not on the engine queue.
+	private static func milliseconds(_ value: Double) throws -> Int64 {
+		guard let ms = Int64(exactly: value.rounded(.towardZero)) else { throw InvalidMillisecondsException(value) }
+		return ms
 	}
 
 	private static func track(_ raw: [String: Any]) -> AudioTrack {
