@@ -2527,6 +2527,154 @@
           "playWhenReady": false
         }
       }
+    },
+    {
+      "name": "the next track cleared while the track hands over to it still takes over",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "call": "setNext",
+            "track": null
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "signal": "position",
+            "seconds": 1.5
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89.9,
+            "to": "b"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "b"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "b",
+            "duration": 120
+          }
+        ],
+        "port": ["load a 0 playing", "next b", "next -"],
+        "final": {
+          "trackId": "b",
+          "nextTrackId": null,
+          "state": "playing",
+          "position": 1.5
+        }
+      }
+    },
+    {
+      "name": "a next track set while the track hands over comes after the one opening",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "call": "setNext",
+            "track": "c"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          }
+        ]
+      },
+      "expected": {
+        "only": ["advanced"],
+        "events": [
+          {
+            "type": "advanced",
+            "from": "a",
+            "to": "b"
+          }
+        ],
+        "port": ["load a 0 playing", "next b", "next c"],
+        "final": {
+          "trackId": "b",
+          "nextTrackId": "c",
+          "state": "playing"
+        }
+      }
     }
   ]
 }

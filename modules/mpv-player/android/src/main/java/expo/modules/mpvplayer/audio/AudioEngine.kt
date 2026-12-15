@@ -475,7 +475,9 @@ class AudioEngine internal constructor(
     private fun onEof() {
         val deferred = deferredNext
         core.onEndFile(true)
-        if (deferred == null || core.nextTrackId != deferred.id) return
+        // The queued next track is now the one opening: a setNext from here on queues the one after it.
+        if (core.advancingTrackId != null) nextEntryId = null
+        if (deferred == null || core.advancingTrackId != deferred.id) return
         val lib = mpv ?: return
         deferredNext = null
         awaitingDeferred = true

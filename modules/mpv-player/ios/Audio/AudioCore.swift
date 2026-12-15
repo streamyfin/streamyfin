@@ -83,8 +83,10 @@ final class AudioCore {
 	private var ended = false
 	private var failed = false
 
-	// The end of a track with a next one armed: the advance happens when the next file starts.
-	private var advancing = false
+	// The end of a track with a next one armed: that one is taken off the next slot and the advance happens
+	// when its file starts. A next track set meanwhile comes after it.
+	private var advancingTo: AudioTrack?
+	private var advancing: Bool { advancingTo != nil }
 
 	// A seek in flight until the player says it is done, and one asked before the file loaded.
 	private var seeking = false
@@ -118,6 +120,8 @@ final class AudioCore {
 	var trackId: String? { track?.id }
 	var nextTrackId: String? { next?.id }
 	var sleepTimerRemainingMs: Int64? { sleepRemainingMs }
+	/// The track the player is opening after the end of the last one, until it starts.
+	var advancingTrackId: String? { advancingTo?.id }
 
 	var state: AudioState {
 		if track == nil || stopped { return .idle }
@@ -342,8 +346,9 @@ final class AudioCore {
 			if let message { fail(message) }
 			return
 		}
-		if next != nil {
-			advancing = true
+		if let next {
+			advancingTo = next
+			self.next = nil
 			return
 		}
 		ended = true
@@ -400,7 +405,7 @@ final class AudioCore {
 		started = false
 		loaded = false
 		buffering = false
-		advancing = false
+		advancingTo = nil
 		seeking = false
 		pendingSeek = nil
 		resumeFrom = nil
@@ -408,11 +413,10 @@ final class AudioCore {
 	}
 
 	private func advance() {
-		guard let from = track, let to = next else { return }
+		guard let from = track, let to = advancingTo else { return }
 		let fromPosition = positionSeconds
-		advancing = false
+		advancingTo = nil
 		track = to
-		next = nil
 		started = false
 		loaded = false
 		buffering = false

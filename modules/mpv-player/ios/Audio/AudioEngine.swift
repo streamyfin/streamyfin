@@ -462,7 +462,9 @@ final class AudioEngine: AudioPlayerPort {
 	private func onEof() {
 		let deferred = deferredNext
 		core.onEndFile(eof: true)
-		guard let deferred, core.nextTrackId == deferred.id, let handle = mpv else { return }
+		// The queued next track is now the one opening: a setNext from here on queues the one after it.
+		if core.advancingTrackId != nil { nextEntryId = nil }
+		guard let deferred, core.advancingTrackId == deferred.id, let handle = mpv else { return }
 		deferredNext = nil
 		awaitingDeferred = true
 		open(handle, deferred, startSeconds: 0, paused: nil)
