@@ -312,8 +312,7 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func open(_ handle: OpaquePointer, _ track: AudioTrack, startSeconds: Double, paused: Bool?) {
-		updateHeaders(handle, track.headers)
-		if let paused { setProperty(handle, "pause", paused ? "yes" : "no") }
+		// Before the headers: they are global, and the file playing until this load must not carry them.
 		// Can wait on a TLS handshake with the server, on this queue, as the video player waits on its own.
 		let outcome = tls.prepare(
 			url: track.url,
@@ -324,7 +323,8 @@ final class AudioEngine: AudioPlayerPort {
 		guard outcome == .proceed else {
 			openedLoad = nil
 			guard outcome == .refused else { return }
-			// As a file mpv could not open: the core moves on or stops, as for any failed track.
+			// The file this load was to replace stops too: what plays is the refused track's, as for any failed track.
+			command(handle, ["stop"])
 			Logger.shared.log("Audio: track refused, its server is not trusted", type: "Error")
 			queue.async { [weak self] in
 				self?.awaitingDeferred = false
@@ -333,6 +333,8 @@ final class AudioEngine: AudioPlayerPort {
 			}
 			return
 		}
+		updateHeaders(handle, track.headers)
+		if let paused { setProperty(handle, "pause", paused ? "yes" : "no") }
 		issueLoad(handle, track, startSeconds: startSeconds)
 	}
 
