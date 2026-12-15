@@ -200,6 +200,8 @@ class AudioEngine internal constructor(
         this.kind = kind
         skipBack = skipBackSeconds
         skipForward = skipForwardSeconds
+        // Music then a book on the same session: a focus held as music is asked for again as speech.
+        mainHandler.post { controller?.refreshAudioFocus() }
         handler.post {
             core.setAskPlayAfterPausedMs(askPlayAfterPausedMs)
             sync()

@@ -1,6 +1,8 @@
 package expo.modules.mpvplayer.audio
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Looper
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,6 +60,8 @@ class AudioEngineTargetTest {
 
     private fun track(id: String) = AudioTrack(id = id, url = "https://server.test/$id", title = id.uppercase())
 
+    private fun lastFocusRequest() =
+        shadowOf(app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).lastAudioFocusRequest.audioFocusRequest
 
     /** A track playing, as the player would report it. */
     private fun playing(engine: AudioEngine) = engine.also {
@@ -182,6 +186,20 @@ class AudioEngineTargetTest {
 
         assertEquals(listOf("play"), events.filterIsInstance<AudioEvent.RemoteRequest>().map { it.request })
         assertFalse(player.calls.contains("paused false"))
+    }
+
+    // Music, then a book on the same session: the focus it holds is asked for again as speech, which
+    // Android leaves to the app to pause rather than ducking it under a navigation prompt.
+    @Test
+    fun aBookAfterMusicAsksForTheHeldFocusAgainAsSpeech() {
+        val engine = playing(engine("music"))
+        assertEquals(AudioAttributes.CONTENT_TYPE_MUSIC, lastFocusRequest().audioAttributes.contentType)
+
+        engine.setRemoteControls("book", 15.0, 30.0, null)
+        idle()
+
+        assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, lastFocusRequest().audioAttributes.contentType)
+        assertTrue(lastFocusRequest().willPauseWhenDucked())
     }
 
     @Test

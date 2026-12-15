@@ -1,0 +1,116 @@
+package expo.modules.mpvplayer.playback
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Looper
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * Android ducks music and films by itself when a prompt takes the focus for a moment. Spoken content
+ * (a book) it leaves to the app, as a voice under directions is lost: the controller pauses it and the
+ * focus coming back resumes it.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SpokenFocusTest {
+    private class Target(override var focusContentType: Int) : MediaPlaybackTarget {
+        var interruptionPauses = 0
+        var resumes = 0
+        val ducks = mutableListOf<Int?>()
+        override val isPlaying = true
+        override val isBuffering = false
+        override val positionSeconds = 0.0
+        override val durationSeconds = 0.0
+        override val playbackSpeed = 1.0
+        override val nowPlaying: NowPlayingInfo? = null
+        override val isNetworkSource = false
+        override fun play() {}
+        override fun pause() {}
+        override fun pauseForInterruption() {
+            interruptionPauses++
+        }
+        override fun resumeAfterInterruption() {
+            resumes++
+        }
+        override fun duck(percent: Int?) {
+            ducks += percent
+        }
+        override fun seekTo(seconds: Double) {}
+        override fun seekBy(seconds: Double) {}
+    }
+
+    private val app = RuntimeEnvironment.getApplication()
+    private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun lastRequest() = shadowOf(audio).lastAudioFocusRequest
+
+    @Test
+    fun spokenContentAsksToBeToldInsteadOfDucked() {
+        val book = MediaPlaybackController(app, Target(AudioAttributes.CONTENT_TYPE_SPEECH), "Test").also { it.start() }
+        assertTrue(lastRequest().audioFocusRequest.willPauseWhenDucked())
+        book.release()
+
+        val music = MediaPlaybackController(app, Target(AudioAttributes.CONTENT_TYPE_MUSIC), "Test").also { it.start() }
+        assertFalse(lastRequest().audioFocusRequest.willPauseWhenDucked())
+        music.release()
+    }
+
+    @Test
+    fun aDuckableLossPausesSpokenContentAndTheFocusBackResumesIt() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_SPEECH)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        val listener = lastRequest().listener
+
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        idle()
+
+        assertEquals(1, target.interruptionPauses)
+        assertEquals(1, target.resumes)
+        assertEquals(emptyList<Int?>(), target.ducks)
+        controller.release()
+    }
+
+    @Test
+    fun aDuckableLossStillDucksAFilm() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_MOVIE)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        val listener = lastRequest().listener
+
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        idle()
+
+        assertEquals(listOf(30, null), target.ducks)
+        assertEquals(0, target.interruptionPauses)
+        assertEquals(0, target.resumes)
+        controller.release()
+    }
+
+    // The content type changed after the first request (music, then a book): asking again describes the book.
+    @Test
+    fun aFocusAskedAgainDescribesTheContentPlayingNow() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_MUSIC)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        idle()
+
+        target.focusContentType = AudioAttributes.CONTENT_TYPE_SPEECH
+        controller.updatePlaybackState()
+
+        assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, lastRequest().audioFocusRequest.audioAttributes.contentType)
+        assertTrue(lastRequest().audioFocusRequest.willPauseWhenDucked())
+        controller.release()
+    }
+}
