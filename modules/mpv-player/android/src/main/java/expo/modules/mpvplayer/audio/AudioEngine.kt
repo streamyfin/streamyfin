@@ -507,6 +507,8 @@ class AudioEngine internal constructor(
     // MARK: - Events, the clock and what the session reads
 
     private fun onCoreEvent(event: AudioEvent) {
+        // What the app set ends with its track: once another one plays, opening the first again shows its own title.
+        if (event is AudioEvent.Advanced && nowPlayingOverride?.first != event.toTrackId) nowPlayingOverride = null
         emit(event)
         scheduleSync()
     }

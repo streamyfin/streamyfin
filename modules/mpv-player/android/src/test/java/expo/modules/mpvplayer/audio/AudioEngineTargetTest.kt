@@ -205,6 +205,24 @@ class AudioEngineTargetTest {
         assertEquals("Chapter 12", engine.nowPlaying?.title)
     }
 
+    // The title the app set ends with its track: once the next one played without a gap, opening the
+    // first again shows its own title, not a chapter from the last time it played.
+    @Test
+    fun aTrackOpenedAgainAfterAnotherPlayedShowsItsOwnTitle() {
+        val engine = playing(engine("book"))
+        engine.setNowPlaying("Chapter 12", null, null, null, null)
+        engine.perform { it.setNext(track("b")) }
+        idle()
+        engine.core.onEndFile(eof = true)
+        engine.core.onFileStarted("b")
+        idle()
+
+        engine.perform { it.load(track("a"), 0.0, true, 1.0) }
+        idle()
+
+        assertEquals("A", engine.nowPlaying?.title)
+    }
+
     // Music, then a book on the same session: the focus it holds is asked for again as speech, which
     // Android leaves to the app to pause rather than ducking it under a navigation prompt.
     @Test

@@ -492,6 +492,8 @@ final class AudioEngine: AudioPlayerPort {
 	// MARK: - Events, the clock and the lock screen
 
 	private func onCoreEvent(_ event: AudioEvent) {
+		// What the app set ends with its track: once another one plays, opening the first again shows its own title.
+		if case let .advanced(_, _, toTrackId) = event, nowPlayingOverride?.trackId != toTrackId { nowPlayingOverride = nil }
 		emit(event)
 		scheduleSync()
 	}
