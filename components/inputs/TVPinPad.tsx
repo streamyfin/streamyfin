@@ -46,11 +46,8 @@ const PinPadButton: React.FC<{
         animateTo(1);
       }}
       hasTVPreferredFocus={hasTVPreferredFocus}
-      disabled={disabled}
-      focusable={!disabled}
       accessibilityRole='button'
       accessibilityLabel={isBackspace ? t("common.delete") : undefined}
-      accessibilityState={{ disabled: !!disabled }}
     >
       <Animated.View
         style={[
@@ -58,6 +55,7 @@ const PinPadButton: React.FC<{
           {
             transform: [{ scale }],
             backgroundColor: focused ? "#fff" : "rgba(255,255,255,0.1)",
+            opacity: disabled ? 0.4 : 1,
           },
         ]}
       >
@@ -97,7 +95,7 @@ export const TVPinPad: React.FC<TVPinPadProps> = ({
       key={digit}
       value={digit}
       onPress={() => onDigitPress(digit)}
-      hasTVPreferredFocus={preferredFocus && !disabled}
+      hasTVPreferredFocus={preferredFocus}
       disabled={disabled}
     />
   );

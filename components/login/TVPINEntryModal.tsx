@@ -188,12 +188,18 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
         } else {
           setError(true);
           shake();
-          setTimeout(() => setPinCode(""), 300);
+          setTimeout(() => {
+            setPinCode("");
+            setError(false);
+          }, 300);
         }
       } catch {
         setError(true);
         shake();
-        setTimeout(() => setPinCode(""), 300);
+        setTimeout(() => {
+          setPinCode("");
+          setError(false);
+        }, 300);
       } finally {
         setIsVerifying(false);
       }
