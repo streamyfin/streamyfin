@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Platform } from "react-native";
 import { TVTypographyScale, useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -53,14 +54,6 @@ export const TV_BACKDROP_CROSSFADE_MS = 500;
 export const TV_TOP_TAB_BAR_CLEARANCE = 70;
 
 /**
- * Minimum top safe-area inset on tvOS with native tabs. Before
- * UITabBarController finishes layout, `useSafeAreaInsets().top` reports only
- * the 60pt overscan inset instead of 157pt. Flooring to this value prevents a
- * +97pt vertical layout jump and a second hero backdrop request.
- */
-export const TVOS_TAB_BAR_TOP_INSET = 157;
-
-/**
  * Base gap/spacing values in pixels.
  */
 export const TVGaps = {
@@ -93,6 +86,18 @@ export const TVPadding = {
   /** Hero section height as percentage of screen height (0.0 - 1.0) */
   heroHeight: 0.6,
 } as const;
+
+export function getTVContentTop(
+  topInset: number,
+  androidPadding = 100,
+): number {
+  if (!Platform.isTV) return topInset;
+
+  return (
+    topInset +
+    (Platform.OS === "ios" ? scaleSize(TVPadding.vertical) : androidPadding)
+  );
+}
 
 /**
  * Animation and interaction values.
