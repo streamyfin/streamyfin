@@ -46,6 +46,8 @@ final class AudioEngine: AudioPlayerPort {
 	private var tls = AudioTls()
 	// What the last replacing loadfile opened: a TLS failure on it is retried once.
 	private var openedLoad: (entryId: Int64, track: AudioTrack, startSeconds: Double)?
+	// Counts the opens, so a refusal reported late knows whether its track is still the one opening.
+	private var opens = 0
 
 	private var seekTarget: Double?
 	private var seekTimeout: DispatchWorkItem?
@@ -318,6 +320,8 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func open(_ handle: OpaquePointer, _ track: AudioTrack, startSeconds: Double, paused: Bool?) {
+		opens += 1
+		let thisOpen = opens
 		// Before the headers: they are global, and the file playing until this load must not carry them.
 		// Can wait on a TLS handshake with the server, on this queue, as the video player waits on its own.
 		let outcome = tls.prepare(
@@ -333,9 +337,12 @@ final class AudioEngine: AudioPlayerPort {
 			command(handle, ["stop"])
 			Logger.shared.log("Audio: track refused, its server is not trusted", type: "Error")
 			queue.async { [weak self] in
-				self?.awaitingDeferred = false
-				self?.core.onFileStarted(trackId: track.id)
-				self?.core.onEndFile(eof: false, message: Self.serverNotTrusted)
+				// A load queued during the check opened since, and the start of its file may already be read:
+				// the core takes an end without a track for the current one, so the refusal would fail it.
+				guard let self, self.opens == thisOpen else { return }
+				self.awaitingDeferred = false
+				self.core.onFileStarted(trackId: track.id)
+				self.core.onEndFile(eof: false, message: Self.serverNotTrusted)
 			}
 			return
 		}
