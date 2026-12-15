@@ -223,6 +223,19 @@ class AudioEngineTargetTest {
         assertEquals("A", engine.nowPlaying?.title)
     }
 
+    // The session is still on screen while a release destroys mpv: a Play pressed then finds no engine,
+    // instead of opening mpv again after the release and keeping it from the next video.
+    @Test
+    fun aPlayAfterTheReleaseOpensNothing() {
+        val engine = playing(engine("music"))
+
+        engine.release()
+        engine.play()
+        idle()
+
+        assertEquals(listOf("load a", "stop"), player.calls.filter { it.startsWith("load") || it == "stop" })
+    }
+
     // Music, then a book on the same session: the focus it holds is asked for again as speech, which
     // Android leaves to the app to pause rather than ducking it under a navigation prompt.
     @Test

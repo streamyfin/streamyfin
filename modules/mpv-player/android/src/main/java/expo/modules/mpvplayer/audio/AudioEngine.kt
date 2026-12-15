@@ -26,8 +26,8 @@ import kotlin.math.abs
  * out even when JS is busy (rule 4 of the core).
  *
  * mpv is taken through [MpvOwnership] at the first load and given back at a stop, or at once to a video that
- * asks for it (the video stops the music). The handle itself is kept for the engine's life: a libmpv handle is
- * never freed (see [MPVLib]), so one per stop would leak.
+ * asks for it (the video stops the music). The handle itself is kept for the engine's life, so a stop costs no new
+ * one, and destroyed when the engine is released: until then the native side holds it (see [MPVLib]).
  */
 class AudioEngine internal constructor(
     context: Context,
@@ -223,13 +223,18 @@ class AudioEngine internal constructor(
             released = true
             stopClock()
             handler.removeCallbacks(seekTimeout)
-            mpv?.let { lib ->
-                lib.removeObserver(this)
-                runCatching { lib.command(arrayOf("stop")) }
-            }
+            val lib = mpv
             mpv = null
+            lib?.let {
+                it.removeObserver(this)
+                runCatching { it.command(arrayOf("stop")) }
+            }
             releaseOwnership()
+            // The session goes before the destroy, which waits for mpv's threads: no lock screen command meanwhile.
             mainHandler.post { releaseController() }
+            // Not destroyed, the handle keeps its mpv core and threads until the process ends. After the ownership
+            // is given back, as for a video: a destroy that hangs costs this handle, never the next player.
+            lib?.let { runCatching { it.destroy() }.onFailure { e -> Log.w(TAG, "mpv destroy failed: ${e.message}") } }
             thread?.quitSafely()
         }
     }
@@ -372,8 +377,26 @@ class AudioEngine internal constructor(
         if (ownershipToken === token) releaseOwnership()
     }
 
-    private fun startMpv(): MPVLib? = try {
-        val lib = MPVLib.create(context)
+    private fun startMpv(): MPVLib? {
+        val lib = try {
+            MPVLib.create(context)
+        } catch (e: Exception) {
+            Log.e(TAG, "mpv did not start for audio: ${e.message}")
+            return null
+        }
+        return try {
+            configureMpv(lib)
+            mpv = lib
+            lib
+        } catch (e: Exception) {
+            Log.e(TAG, "mpv did not start for audio: ${e.message}")
+            // Created but not started: destroyed, or it keeps its native core until the process ends.
+            runCatching { lib.destroy() }
+            null
+        }
+    }
+
+    private fun configureMpv(lib: MPVLib) {
         // No picture: no video track, no output, no cover art shown as video.
         lib.setOptionString("vid", "no")
         lib.setOptionString("vo", "null")
@@ -399,11 +422,6 @@ class AudioEngine internal constructor(
         lib.observeProperty("paused-for-cache", MPVLayerRenderer.MPV_FORMAT_FLAG)
         mpvVersion = lib.getPropertyString("mpv-version")
         Log.i(TAG, "mpv started for audio ($mpvVersion)")
-        mpv = lib
-        lib
-    } catch (e: Exception) {
-        Log.e(TAG, "mpv did not start for audio: ${e.message}")
-        null
     }
 
     /** Same encoding as the video player: a comma separated string list, cleared first. */
@@ -613,43 +631,49 @@ class AudioEngine internal constructor(
         get() = if (kind == "book") AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC
 
     override fun play() {
-        handler.post {
+        sessionCommand {
             val pausedFor = pausedAt?.let { SystemClock.elapsedRealtime() - it } ?: 0L
             core.remote(RemoteCommand.PLAY, pausedForMs = pausedFor)
         }
     }
 
     override fun pause() {
-        handler.post { core.remote(RemoteCommand.PAUSE) }
+        sessionCommand { core.remote(RemoteCommand.PAUSE) }
     }
 
     override fun seekTo(seconds: Double) {
-        handler.post { core.remote(RemoteCommand.SEEK, seconds) }
+        sessionCommand { core.remote(RemoteCommand.SEEK, seconds) }
     }
 
     override fun seekBy(seconds: Double) {
-        handler.post {
+        sessionCommand {
             if (seconds >= 0) core.remote(RemoteCommand.SKIP_FORWARD, seconds) else core.remote(RemoteCommand.SKIP_BACK, -seconds)
         }
     }
 
     override fun skipToNext() {
-        handler.post { core.remote(RemoteCommand.NEXT) }
+        sessionCommand { core.remote(RemoteCommand.NEXT) }
     }
 
     override fun skipToPrevious() {
-        handler.post { core.remote(RemoteCommand.PREVIOUS) }
+        sessionCommand { core.remote(RemoteCommand.PREVIOUS) }
     }
 
     override fun stop() {
-        handler.post { core.stop(AudioCause.REMOTE) }
+        sessionCommand { core.stop(AudioCause.REMOTE) }
     }
 
     override fun pauseForInterruption() {
-        handler.post { core.interruption(began = true) }
+        sessionCommand { core.interruption(began = true) }
     }
 
     override fun resumeAfterInterruption() {
-        handler.post { core.interruption(began = false, shouldResume = true) }
+        sessionCommand { core.interruption(began = false, shouldResume = true) }
+    }
+
+    // A command the session hands over after the release finds no engine: it would open mpv again and keep it from
+    // the next video.
+    private fun sessionCommand(work: () -> Unit) {
+        handler.post { if (!released) work() }
     }
 }
