@@ -583,10 +583,21 @@ def receiver_controller_class(app_id: str = RECEIVER_APP_ID):
 
 def connect(target, timeout: float = 10.0):
     import pychromecast
+    from pychromecast.dial import get_device_info
 
-    cast = pychromecast.get_chromecast_from_host((target.host, CAST_PORT, None, None, None), timeout=timeout)
+    # pychromecast takes a device's id from its mDNS record only: reached by its address, the cast
+    # would have none to send as the app does (receiver_id_of). None when the device does not say.
+    device = get_device_info(target.host, timeout=timeout)
+    cast = pychromecast.get_chromecast_from_host((target.host, CAST_PORT, device.uuid if device else None, None, None), timeout=timeout)
     cast.wait(timeout=timeout)
     return cast
+
+
+def receiver_id_of(cast) -> str | None:
+    """The Cast device's own id as the Cast SDK hands it to the app, 32 lowercase hexadecimal digits,
+    which the app sends as receiverId and the receiver takes as its DeviceId. None when unknown."""
+    uuid = getattr(cast, "uuid", None)
+    return uuid.hex if uuid else None
 
 
 class LaunchRefused(Exception):
@@ -859,7 +870,7 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
         def send(command: str, options: dict | None = None) -> None:
             nonlocal handed, session_cap
             handed = session
-            message = build_message(command, server.url, session.token, session.user_id, options or {}, receiver_name, max_bitrate)
+            message = build_message(command, server.url, session.token, session.user_id, options or {}, receiver_name, max_bitrate, receiver_id_of(cast))
             controller.send(message)
             if cap_known:
                 session_cap = message["maxBitrate"]

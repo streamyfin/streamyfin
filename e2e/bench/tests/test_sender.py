@@ -4,6 +4,7 @@ import fnmatch
 import json
 import os
 import stat
+import sys
 import tempfile
 import time
 import types
@@ -27,7 +28,7 @@ from bench.sender import (
     wait_for_playing,
     watch,
 )
-from bench.tests.fakes import OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeClock, FakeReceiver, FakeServer, FakeStatus, bench_run, playing
+from bench.tests.fakes import DEVICE_UUID, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeClock, FakeReceiver, FakeServer, FakeStatus, bench_run, playing
 
 VECTORS = Path(__file__).resolve().parents[2] / "fixtures" / "receiver-protocol"
 V01 = {"Id": "item-v01", "Name": "H.264 8 bits 1080p", "Type": "Movie", "MediaType": "Video"}
@@ -377,6 +378,25 @@ class AppIdTests(unittest.TestCase):
                 sender.parse_app_id(bad)
 
 
+class ConnectTests(unittest.TestCase):
+    def connect(self, device):
+        hosts = []
+        cast = mock.Mock()
+        pychromecast = types.SimpleNamespace(get_chromecast_from_host=lambda host, timeout=None: hosts.append(host) or cast)
+        dial = types.SimpleNamespace(get_device_info=lambda host, timeout=30: device)
+        with mock.patch.dict(sys.modules, {"pychromecast": pychromecast, "pychromecast.dial": dial}):
+            self.assertIs(sender.connect(types.SimpleNamespace(host="living-room.example.test")), cast)
+        return hosts[0]
+
+    def test_a_cast_reached_by_its_address_learns_the_devices_own_id(self):
+        # pychromecast takes a device's id from its mDNS record only: reached by address, the cast had
+        # none, so the bench could not send it as the app does.
+        self.assertEqual(self.connect(types.SimpleNamespace(uuid=DEVICE_UUID))[2], DEVICE_UUID)
+
+    def test_a_device_that_does_not_say_its_id_is_still_reached(self):
+        self.assertIsNone(self.connect(None)[2])
+
+
 class LaunchTests(unittest.TestCase):
     def test_fresh_launch_restarts_a_running_receiver(self):
         # The receiver keeps the device name of the first message it got: a measure on a receiver
@@ -682,6 +702,24 @@ class LateIdentifyAnswer(FakeReceiver):
 
 
 class SenderMainTests(unittest.TestCase):
+    def test_every_message_names_the_cast_device_as_the_app_does(self):
+        # The app sends the Cast device's own id, which the receiver takes as its DeviceId. Without it
+        # the receiver made one from the name, and the same TV showed up as two devices on the server.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            sender_main("stop")
+        self.assertEqual([message["command"] for message in receiver.received], ["PlayNow", "Stop"])
+        self.assertEqual([message.get("receiverId") for message in receiver.received], [DEVICE_UUID.hex] * 2)
+
+    def test_a_device_without_an_id_sends_none(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(uuid=None)
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+        self.assertNotIn("receiverId", receiver.received[-1])
+
     def test_an_interrupted_play_keeps_the_token_the_receiver_plays_with(self):
         server = FakeServer(items={"V01": V01})
         receiver = FakeReceiver()

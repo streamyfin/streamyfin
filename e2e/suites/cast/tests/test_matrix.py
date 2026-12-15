@@ -10,7 +10,7 @@ from bench.config import CAST_KINDS
 from bench.jellyfin import JellyfinHttpError
 from bench.sender import BusMessage, MediaSample, SenderTimeout
 from bench.sessions import SessionView
-from bench.tests.fakes import NO_WAIT_TIME, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeReceiver, FakeServer, FakeStatus, bench_run
+from bench.tests.fakes import DEVICE_UUID, NO_WAIT_TIME, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeReceiver, FakeServer, FakeStatus, bench_run
 from suites.cast import matrix
 from suites.cast.matrix import CastDriver, Row, evaluate, load_cases, run, to_markdown
 
@@ -296,6 +296,17 @@ class CastDriverStopTests(unittest.TestCase):
             driver.stop()
         self.assertTrue(driver.idle)
         self.assertEqual(receiver.received[-1]["command"], "Stop")
+
+    def test_the_driver_names_the_cast_device_as_the_app_does(self):
+        # The app sends the Cast device's own id, which the receiver takes as its DeviceId: without it, a
+        # matrix run read a DeviceId the app never produces.
+        receiver = FakeReceiver()
+        driver = self.driver(receiver)
+        with mock.patch("bench.sender.time", NO_WAIT_TIME):
+            driver.play({"Id": ITEM, "Name": "V01", "Type": "Movie", "MediaType": "Video"}, case())
+            driver.stop()
+        self.assertEqual([message["command"] for message in receiver.received], ["PlayNow", "Stop"])
+        self.assertEqual([message.get("receiverId") for message in receiver.received], [DEVICE_UUID.hex] * 2)
 
     def test_a_stop_the_receiver_ignores_is_a_failure(self):
         receiver = FakeReceiver(status=FakeStatus("PLAYING", 10.0, {}))
