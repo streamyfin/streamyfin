@@ -78,6 +78,8 @@ export interface CastDoubleState {
   connectRequests: string[];
   /** The `stopPlayback` of each `disconnect` call, in order. */
   disconnectCalls: boolean[];
+  /** Device ids handed to `reportReceiverStopped`, in order. */
+  receiverStopReports: string[];
   /** Levels handed to `setTargetVolume`, in order. */
   volumeCalls: number[];
   /** Flags handed to `setTargetMuted`, in order. */
@@ -149,6 +151,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
   connectAnswer: true,
   connectRequests: [],
   disconnectCalls: [],
+  receiverStopReports: [],
   volumeCalls: [],
   muteCalls: [],
   remotePlayback: NO_REMOTE_PLAYBACK,
@@ -176,6 +179,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
     onRemotePlaybackFailed: [],
     onOutputPickerAction: [],
     onRemotePlayerRequested: [],
+    onReceiverStopping: [],
   },
 });
 
@@ -336,6 +340,9 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
   }),
   disconnect: jest.fn(async (stopPlayback: boolean) => {
     state().disconnectCalls.push(stopPlayback);
+  }),
+  reportReceiverStopped: jest.fn(async (deviceId: string) => {
+    state().receiverStopReports.push(deviceId);
   }),
   setTargetVolume: jest.fn(async (level: number) => {
     state().volumeCalls.push(level);

@@ -7,8 +7,10 @@ import {
   RECEIVER_LIVENESS_WINDOW_MS,
   RECEIVER_SESSION_WINDOW_SECONDS,
   RECEIVER_STOP_GRACE_MS,
+  RECEIVER_STOP_POLL_MS,
   RECEIVER_STOP_RECHECK_LATEST_MS,
   RECEIVER_STOP_RECHECK_MS,
+  RECEIVER_STOP_WATCH_MS,
 } from "@/constants/Cast";
 import { getJellyfinHeaders } from "@/utils/customHeaders";
 import { writeErrorLog } from "@/utils/log";
@@ -19,13 +21,18 @@ import { msToTicks } from "@/utils/time";
  * there until the server's idle check gives up, 5 to 10 minutes later, and the
  * dashboard card freezes on it. Ending the Cast session from the phone closes
  * the receiver app outright. Streamyfin's receiver reports its stop as the app
- * closes on the Chromecast, but not on the Google TV Streamer (bench, 15/12:
- * 20 stops out of 20 on each TV); Jellyfin's receiver only reports it once an
- * item finishes. A TV that lost its power or its network says nothing either.
+ * closes on the Chromecast, but not on the Google TV Streamer, whose runtime
+ * drops the receiver's page at once (bench, 15/12: 20 stops out of 20 on each
+ * TV); Jellyfin's receiver only reports it once an item finishes. So the output
+ * sheet's Stop stops the media first, a stop Streamyfin's receiver reports on
+ * both TVs, and closes the app once the server has it or the Cast port's wait
+ * is over. The SDK's own controls, the notification among them, and a switch
+ * still close the app outright, and a TV that lost its power or its network
+ * says nothing at all.
  *
  * So once a session has ended, the phone reports the stop on the receiver's
  * behalf if the server still has it playing, after leaving a closed receiver
- * the time to report it first.
+ * the time to report it first, unless the Stop already did.
  */
 
 /** Which stop of a check went through: see `onStop`. */
@@ -44,6 +51,12 @@ export interface EndedReceiverSession {
    * playing.
    */
   receiverClosed: boolean;
+  /**
+   * The output sheet's Stop stopped the receiver's media first and left the
+   * receiver the Cast port's wait (6 s) to report that stop before it closed
+   * the app: a closed receiver then gets no grace on top.
+   */
+  stopWaited?: boolean;
   /**
    * A closed receiver can still have a progress report on its way, which the
    * server takes after the stop and plays the session on from, so the server
@@ -108,6 +121,35 @@ export const findPlayingReceiverSession = async ({
 };
 
 /**
+ * Reads the server while the output sheet's Stop waits on the receiver: true
+ * once the receiver's session, seen playing `itemId`, plays it no more, its own
+ * stop taken. False when cancelled or past RECEIVER_STOP_WATCH_MS, and when no
+ * such session was ever seen: an empty answer from the start tells no stop.
+ */
+export const watchReceiverStop = async (
+  watched: Pick<
+    EndedReceiverSession,
+    "api" | "userId" | "deviceName" | "itemId" | "signal"
+  >,
+): Promise<boolean> => {
+  const until = Date.now() + RECEIVER_STOP_WATCH_MS;
+  let seenPlaying = false;
+  try {
+    while (!watched.signal?.aborted && Date.now() < until) {
+      const playing = await findPlayingReceiverSession(watched);
+      if (playing) seenPlaying = true;
+      else if (seenPlaying) return true;
+      await sleep(RECEIVER_STOP_POLL_MS, watched.signal);
+    }
+  } catch (error) {
+    // A cancelled read rejects on its own; cancelling is not a failure.
+    if (watched.signal?.aborted) return false;
+    throw error;
+  }
+  return false;
+};
+
+/**
  * Resolves the receiver session to stop, or undefined when it reported the
  * stop itself or is still alive.
  */
@@ -119,10 +161,12 @@ const findOrphanedReceiverSession = async (
   // Android this wait sits frozen while the app is in the background (a stop
   // from the notification, an app left right after): the look then comes once
   // the app is back, and a TV whose receiver says nothing keeps its session
-  // playing on the server until then.
+  // playing on the server until then. A Stop that waited gave it that time.
   if (ended.receiverClosed) {
-    await sleep(RECEIVER_CLOSED_STOP_GRACE_MS, ended.signal);
-    if (ended.signal?.aborted) return undefined;
+    if (!ended.stopWaited) {
+      await sleep(RECEIVER_CLOSED_STOP_GRACE_MS, ended.signal);
+      if (ended.signal?.aborted) return undefined;
+    }
     return findPlayingReceiverSession(ended);
   }
 

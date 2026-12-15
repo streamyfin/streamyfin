@@ -9,9 +9,11 @@ import {
   disconnectRemoteTarget,
   isCastAvailable,
   onCastSessionEvent,
+  onReceiverStopping,
   onRemoteTargetChanged,
   presentOutputPicker,
   remoteTarget,
+  reportReceiverStopped,
   setRemoteTargetMuted,
   setRemoteTargetVolume,
 } from "./cast";
@@ -45,6 +47,8 @@ test("no remote target can exist when the native module is missing", async () =>
   await expect(connectToCastDevice("device-a")).resolves.toBe(false);
   await expect(disconnectRemoteTarget()).resolves.toBeUndefined();
   expect(onRemoteTargetChanged(() => {}).remove).toBeInstanceOf(Function);
+  await expect(reportReceiverStopped("device-a")).resolves.toBeUndefined();
+  expect(onReceiverStopping(() => {}).remove).toBeInstanceOf(Function);
 });
 
 test("setRemoteTargetVolume and setRemoteTargetMuted both do nothing without the module", async () => {

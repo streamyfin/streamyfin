@@ -1,7 +1,14 @@
-import { RECEIVER_CLOSED_STOP_GRACE_MS } from "@/constants/Cast";
+import {
+  RECEIVER_CLOSED_STOP_GRACE_MS,
+  RECEIVER_STOP_POLL_MS,
+  RECEIVER_STOP_WATCH_MS,
+} from "@/constants/Cast";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { makeApi } from "@/test-utils/jellyfinApi";
-import { reportOrphanedReceiverStop } from "./reportOrphanedReceiverStop";
+import {
+  reportOrphanedReceiverStop,
+  watchReceiverStop,
+} from "./reportOrphanedReceiverStop";
 
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
@@ -222,6 +229,30 @@ describe("reportOrphanedReceiverStop", () => {
       expect(fetchMock).toHaveBeenCalledTimes(stops);
     },
   );
+
+  // The output sheet's Stop stopped the media first and left the receiver the
+  // Cast port's wait to report it before it closed the app: no grace on top,
+  // and no timer before the stop, which Android holds while the app is in the
+  // background.
+  test("looks at once at a receiver its Stop already waited on", async () => {
+    const setTimeoutSpy = jest.spyOn(globalThis, "setTimeout");
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+    const atStop: { timers: number; reads: number }[] = [];
+    fetchMock.mockImplementation(async () => {
+      atStop.push({
+        timers: setTimeoutSpy.mock.calls.filter(
+          ([, delay]) => typeof delay === "number" && delay > 0,
+        ).length,
+        reads: api.mock.history.get.length,
+      });
+      return new Response(null, { status: 204 });
+    });
+
+    await reportOrphanedReceiverStop(ended(api, { stopWaited: true }));
+
+    expect(atStop[0]).toEqual({ timers: 0, reads: 1 });
+  });
 
   // The latest second look is counted from the stop: the grace before the
   // first look does not eat into it.
@@ -623,5 +654,68 @@ describe("reportOrphanedReceiverStop", () => {
     api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
 
     await expect(reportOrphanedReceiverStop(ended(api))).rejects.toThrow("401");
+  });
+});
+
+// The output sheet's Stop stopped the receiver's media and keeps its app open until the server has the receiver's
+// stop: closing it at the idle status dropped that stop on the Google TV Streamer (15/12).
+describe("watchReceiverStop", () => {
+  const watched = (api: ReturnType<typeof makeApi>, signal?: AbortSignal) => ({
+    api,
+    userId: "user-1",
+    deviceName: "Living Room TV",
+    itemId: "item-festen",
+    signal,
+  });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  test("tells the stop once the session it saw playing plays the item no more", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Sessions/)
+      .replyOnce(200, [receiverSession()])
+      .onGet(/\/Sessions/)
+      .replyOnce(200, [receiverSession()])
+      .onGet(/\/Sessions/)
+      .reply(200, [receiverSession({ NowPlayingItem: null })]);
+
+    const watch = watchReceiverStop(watched(api));
+    await jest.advanceTimersByTimeAsync(2 * RECEIVER_STOP_POLL_MS);
+
+    await expect(watch).resolves.toBe(true);
+    expect(api.mock.history.get).toHaveLength(3);
+  });
+
+  // An empty answer from the start may be a session the server lists under another name: the native wait closes
+  // the app then, and the phone's own look follows.
+  test("tells no stop it did not see begin", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [phoneSession]);
+
+    const watch = watchReceiverStop(watched(api));
+    await jest.advanceTimersByTimeAsync(RECEIVER_STOP_WATCH_MS);
+
+    await expect(watch).resolves.toBe(false);
+    const reads = api.mock.history.get.length;
+    await jest.advanceTimersByTimeAsync(RECEIVER_STOP_WATCH_MS);
+    expect(api.mock.history.get).toHaveLength(reads);
+  });
+
+  test("stops reading once cancelled", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+    const controller = new AbortController();
+
+    const watch = watchReceiverStop(watched(api, controller.signal));
+    await jest.advanceTimersByTimeAsync(0);
+    controller.abort();
+
+    await expect(watch).resolves.toBe(false);
+    const reads = api.mock.history.get.length;
+    await jest.advanceTimersByTimeAsync(RECEIVER_STOP_WATCH_MS);
+    expect(api.mock.history.get).toHaveLength(reads);
   });
 });
