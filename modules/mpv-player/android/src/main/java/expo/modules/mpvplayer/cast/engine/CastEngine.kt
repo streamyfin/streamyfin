@@ -350,8 +350,7 @@ class CastEngine(
         bus?.remove()
         bus = null
         sessions.setListener(null)
-        reload?.cancelTimer?.invoke()
-        reload = null
+        dropReload()
         endSkip()
         endStopHold()
         subtitleOnceLoaded = null
@@ -491,8 +490,7 @@ class CastEngine(
         itemDuration = 0.0
         sentAwaitsStatus = true
         delegate?.onPositionChanged(position, itemDuration, 0.0)
-        reload?.cancelTimer?.invoke()
-        reload = null
+        dropReload()
         endSkip()
         // Another send carries the cap of its own envelope.
         dropQueuedReload()
@@ -672,6 +670,15 @@ class CastEngine(
             queued.onResult(result)
             subtitle.onResult(result)
         }
+    }
+
+    // A load or a detach drops the reload on its way: it settles as superseded, its undo left alone, as what replaces
+    // it owns the tracks now. Its caller waits on it, a subtitle download before it says applied or failed.
+    private fun dropReload() {
+        val dropped = reload ?: return
+        dropped.cancelTimer()
+        reload = null
+        dropped.onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
     }
 
     private fun dropQueuedReload() {

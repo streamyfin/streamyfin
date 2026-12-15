@@ -308,8 +308,7 @@ final class CastEngine: RemoteEngine {
   func destroy() {
     onMain()
     if let load = pendingLoad, let outcome = load.tracker.supersede() { settleLoad(load, outcome) }
-    reload?.cancelTimer()
-    reload = nil
+    dropReload()
     dropQueuedReload()
     setLoading(isBuffering())
     // What ended is forgotten with the item: its end would come fifteen seconds later.
@@ -385,8 +384,7 @@ final class CastEngine: RemoteEngine {
     sessions.listener = nil
     sessionEar = nil
     stopTicking()
-    reload?.cancelTimer()
-    reload = nil
+    dropReload()
     endSkip()
     endStopHold()
     subtitleOnceLoaded = nil
@@ -539,8 +537,7 @@ final class CastEngine: RemoteEngine {
     sentAwaitsStatus = true
     publishState()
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
-    reload?.cancelTimer()
-    reload = nil
+    dropReload()
     endSkip()
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
@@ -744,6 +741,15 @@ final class CastEngine: RemoteEngine {
       queued.completion(result)
       subtitle.completion(result)
     }
+  }
+
+  // A load, a detach or a destroy drops the reload on its way: it settles as superseded, its undo left alone, as what
+  // replaces it owns the tracks now. Its caller waits on it, a subtitle download before it says applied or failed.
+  private func dropReload() {
+    guard let dropped = reload else { return }
+    dropped.cancelTimer()
+    reload = nil
+    dropped.completion(.settled(.superseded))
   }
 
   private func dropQueuedReload() {

@@ -747,6 +747,28 @@ class CastEngineTest {
         assertEquals(listOf(8_000_000L, 2_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
     }
 
+    // A subtitle download waits on its reload before it says applied or failed: a load or a detach that drops the
+    // reload settles it, or that wait never ends (lot 4 review on #2641).
+    @Test
+    fun aLoadSettlesTheReloadItReplacesAsSuperseded() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += it }
+        val load = engine.loadRecorded()
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2")))
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded)), load)
+    }
+
+    @Test
+    fun aDetachSettlesTheReloadOnItsWayAsSuperseded() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += it }
+        engine.stop()
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+    }
+
     // The Jellyfin receiver ends the old stream of a reload as cancelled, not interrupted (bench, 09/12): the reload's
     // settle publishes no stop before the new stream's status is the engine's, or the remote player, which closes on a
     // stop, closes on a quality change.

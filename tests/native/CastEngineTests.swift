@@ -1279,6 +1279,37 @@ enum CastEngineTests {
       check("onlyTheLastQualityPickedWhileAReloadIsOnItsWayGoes", superseded && caps(bench) == [8_000_000, 2_000_000])
     }
 
+    // A subtitle download waits on its reload before it says applied or failed: a load, a detach or a destroy that
+    // drops the reload settles it, or that wait never ends (lot 4 review on #2641).
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: cappedAt(4_000_000)) { results.append(describe($0)) }
+      let load = engine.loadRecorded()
+      let superseded = results == ["settled superseded"]
+      bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2"])))
+      check("aLoadSettlesTheReloadItReplacesAsSuperseded", superseded && load() == ["settled loaded"])
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: cappedAt(4_000_000)) { results.append(describe($0)) }
+      engine.shutdown()
+      check("aDetachSettlesTheReloadOnItsWayAsSuperseded", results == ["settled superseded"])
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: cappedAt(4_000_000)) { results.append(describe($0)) }
+      engine.destroy()
+      check("aDestroySettlesTheReloadOnItsWayAsSuperseded", results == ["settled superseded"])
+    }
+
     // The Jellyfin receiver ends the old stream of a reload as cancelled, not interrupted (bench, 09/12), and iOS's SDK
     // can drop its media: the reload's settle publishes no stop before the new stream's status is the engine's, or the
     // remote player, which closes on a stop, closes on a quality change.
