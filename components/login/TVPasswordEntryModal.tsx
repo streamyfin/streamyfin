@@ -17,6 +17,7 @@ import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv";
 import { tvSheetBacking } from "@/components/tv/tvSheetBacking";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -164,6 +165,7 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   username,
 }) => {
   const typography = useScaledTVTypography();
+  const keyboardHeight = useAndroidKeyboardHeight();
   const { t } = useTranslation();
   const [isReady, setIsReady] = useState(false);
   const [password, setPassword] = useState("");
@@ -238,70 +240,77 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
 
   return (
     <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
-      <Animated.View
-        style={[
-          styles.sheetContainer,
-          { transform: [{ translateY: sheetTranslateY }] },
-        ]}
+      <View
+        style={[styles.keyboardAvoidingView, { paddingBottom: keyboardHeight }]}
+        testID='tv-password-keyboard-avoidance'
       >
-        <BlurView intensity={80} tint='dark' style={styles.blurContainer}>
-          <TVFocusGuideView
-            autoFocus
-            trapFocusUp
-            trapFocusDown
-            trapFocusLeft
-            trapFocusRight
-            testID='tv-password-panel'
-            style={[styles.content, tvSheetBacking()]}
-          >
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={[styles.title, { fontSize: typography.body }]}>
-                {t("password.enter_password")}
-              </Text>
-              <Text style={[styles.subtitle, { fontSize: typography.callout }]}>
-                {t("password.enter_password_for", { username })}
-              </Text>
-            </View>
-
-            {/* Password Input */}
-            <View style={styles.inputContainer}>
-              <Text
-                style={[styles.inputLabel, { fontSize: typography.callout }]}
-              >
-                {t("login.password_placeholder")}
-              </Text>
-              <TVPasswordInput
-                value={password}
-                onChangeText={(text) => {
-                  setPassword(text);
-                  setError(null);
-                }}
-                placeholder={t("login.password_placeholder")}
-                onSubmitEditing={handleSubmit}
-                hasTVPreferredFocus={isReady}
-              />
-              {error && (
-                <Text
-                  style={[styles.errorText, { fontSize: typography.callout }]}
-                >
-                  {error}
+        <Animated.View
+          style={[
+            styles.sheetContainer,
+            { transform: [{ translateY: sheetTranslateY }] },
+          ]}
+        >
+          <BlurView intensity={80} tint='dark' style={styles.blurContainer}>
+            <TVFocusGuideView
+              autoFocus
+              trapFocusUp
+              trapFocusDown
+              trapFocusLeft
+              trapFocusRight
+              testID='tv-password-panel'
+              style={[styles.content, tvSheetBacking()]}
+            >
+              {/* Header */}
+              <View style={styles.header}>
+                <Text style={[styles.title, { fontSize: typography.body }]}>
+                  {t("password.enter_password")}
                 </Text>
-              )}
-            </View>
+                <Text
+                  style={[styles.subtitle, { fontSize: typography.callout }]}
+                >
+                  {t("password.enter_password_for", { username })}
+                </Text>
+              </View>
 
-            {/* Submit Button */}
-            <View style={styles.buttonContainer}>
-              <TVSubmitButton
-                onPress={handleSubmit}
-                label={t("login.login_button")}
-                loading={isLoading}
-                disabled={!password}
-              />
-            </View>
-          </TVFocusGuideView>
-        </BlurView>
-      </Animated.View>
+              {/* Password Input */}
+              <View style={styles.inputContainer}>
+                <Text
+                  style={[styles.inputLabel, { fontSize: typography.callout }]}
+                >
+                  {t("login.password_placeholder")}
+                </Text>
+                <TVPasswordInput
+                  value={password}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    setError(null);
+                  }}
+                  placeholder={t("login.password_placeholder")}
+                  onSubmitEditing={handleSubmit}
+                  hasTVPreferredFocus={isReady}
+                />
+                {error && (
+                  <Text
+                    style={[styles.errorText, { fontSize: typography.callout }]}
+                  >
+                    {error}
+                  </Text>
+                )}
+              </View>
+
+              {/* Submit Button */}
+              <View style={styles.buttonContainer}>
+                <TVSubmitButton
+                  onPress={handleSubmit}
+                  label={t("login.login_button")}
+                  loading={isLoading}
+                  disabled={!password}
+                />
+              </View>
+            </TVFocusGuideView>
+          </BlurView>
+        </Animated.View>
+      </View>
     </Animated.View>
   );
 };
@@ -316,6 +325,10 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-end",
     zIndex: 1000,
+  },
+  keyboardAvoidingView: {
+    flex: 1,
+    justifyContent: "flex-end",
   },
   sheetContainer: {
     width: "100%",

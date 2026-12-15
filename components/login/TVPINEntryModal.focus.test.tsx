@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react-native";
+import { Keyboard } from "react-native";
 import type { TestInstance } from "test-renderer";
 import { TVPINEntryModal } from "./TVPINEntryModal";
 
@@ -45,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllTimers();
   jest.useRealTimers();
+  jest.restoreAllMocks();
 });
 
 test("renders the keypad before the focus timer fires", async () => {
@@ -58,6 +60,14 @@ test("renders the keypad before the focus timer fires", async () => {
   await advance(100);
 
   expect(preferredFocusOf(screen.getByText("1"))).toBe(true);
+});
+
+test("dismisses the software keyboard when the remote-driven pad opens", async () => {
+  const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+
+  await renderSheet();
+
+  expect(dismiss).toHaveBeenCalledTimes(1);
 });
 
 test("renders the Forgot PIN link alongside the keypad when given a callback", async () => {

@@ -6,6 +6,7 @@ import {
   Alert,
   Animated,
   Easing,
+  Keyboard,
   Pressable,
   StyleSheet,
   TVFocusGuideView,
@@ -179,6 +180,8 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
 
   useEffect(() => {
     if (visible) {
+      // The pad is remote-driven; an IME left open by the sign-in form only covers it.
+      Keyboard.dismiss();
       setPinCode("");
       setError(false);
       setIsVerifying(false);
