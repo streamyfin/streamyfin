@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   Alert,
   Animated,
+  BackHandler,
   Easing,
   Keyboard,
   Pressable,
@@ -225,6 +226,20 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
       },
     ]);
   };
+
+  // The sheet is an overlay, not a route, so the remote's back button
+  // would pop the page below unless it is intercepted here.
+  useEffect(() => {
+    if (!visible) return;
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        onClose();
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [visible, onClose]);
 
   if (!visible) return null;
 

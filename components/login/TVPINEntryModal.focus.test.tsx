@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Keyboard, StyleSheet } from "react-native";
+import { BackHandler, Keyboard, StyleSheet } from "react-native";
 import type { TestInstance } from "test-renderer";
 import { TVPINEntryModal } from "./TVPINEntryModal";
 
@@ -161,4 +161,28 @@ test("clears the red error dots when the wrong PIN resets", async () => {
   await advance(300);
 
   expect(redDotCount()).toBe(0);
+});
+
+test("back press closes the sheet instead of popping the page", async () => {
+  const onClose = jest.fn();
+  const addListener = jest.spyOn(BackHandler, "addEventListener");
+  render(
+    <TVPINEntryModal
+      visible
+      onClose={onClose}
+      onSuccess={() => {}}
+      serverUrl='https://server'
+      userId='user'
+      username='someone'
+    />,
+  );
+  await act(async () => {});
+
+  const handler = addListener.mock.calls.find(
+    ([event]) => event === "hardwareBackPress",
+  )?.[1] as (() => boolean) | undefined;
+  expect(handler).toBeTruthy();
+
+  expect(handler?.()).toBe(true);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

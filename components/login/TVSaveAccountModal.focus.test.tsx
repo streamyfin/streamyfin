@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Keyboard } from "react-native";
+import { BackHandler, Keyboard } from "react-native";
 import type { TestInstance } from "test-renderer";
 import { TVSaveAccountModal } from "./TVSaveAccountModal";
 
@@ -132,4 +132,28 @@ test("names Back and Save as buttons and keeps Save's disabled state exposed", a
     screen.getByRole("button", { name: "save_account.save_button" }).props
       .accessibilityState.disabled,
   ).toBe(false);
+});
+
+const backHandler = () => {
+  const calls = jest.mocked(BackHandler.addEventListener).mock.calls;
+  return calls.find(([event]) => event === "hardwareBackPress")?.[1] as
+    | (() => boolean)
+    | undefined;
+};
+
+test("back press on the security step closes the sheet", async () => {
+  const onClose = jest.fn();
+  jest.spyOn(BackHandler, "addEventListener");
+  render(
+    <TVSaveAccountModal
+      visible
+      onClose={onClose}
+      onSave={() => {}}
+      username='someone'
+    />,
+  );
+  await advance(100);
+
+  expect(backHandler()?.()).toBe(true);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

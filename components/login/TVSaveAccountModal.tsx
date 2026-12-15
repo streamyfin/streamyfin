@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Animated,
+  BackHandler,
   Easing,
   Keyboard,
   Platform,
@@ -281,6 +282,25 @@ export const TVSaveAccountModal: React.FC<TVSaveAccountModalProps> = ({
     setPinError(null);
     onClose();
   };
+
+  // The sheet is an overlay, not a route, so the remote's back button
+  // would pop the page below unless it is intercepted here. Back steps
+  // out of PIN entry before closing.
+  useEffect(() => {
+    if (!visible) return;
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        if (step === "pin") {
+          setStep("select");
+        } else {
+          onClose();
+        }
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [visible, step, onClose]);
 
   if (!visible) return null;
 
