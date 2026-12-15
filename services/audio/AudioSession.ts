@@ -3,6 +3,8 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import i18next from "i18next";
+import { Alert } from "react-native";
 import {
   AUDIO_REPORT_INTERVAL_SECONDS,
   AUDIO_RESTART_NEAR_END_SECONDS,
@@ -45,6 +47,7 @@ import {
   secondsToTicksExact,
   ticksToSecondsExact,
 } from "@/utils/audiobooks/books";
+import { castNotStartedMessage } from "@/utils/cast/receiverLoadErrorMessage";
 import { retainInBackground as retainSocketInBackground } from "@/utils/jellyfin/socketLifecycle";
 import { storage } from "@/utils/mmkv";
 import {
@@ -54,6 +57,7 @@ import {
 import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { onVideoSessionOpened } from "@/utils/videoSession";
+import { createCastOutput } from "./castOutput";
 import type {
   AudioOutput,
   NowPlayingInfo,
@@ -168,7 +172,12 @@ export interface AudioSession {
   ): Promise<void>;
   setRemoteControls(controls: AudioRemoteControls): Promise<void>;
   setNowPlaying(info: NowPlayingInfo): Promise<void>;
-  setOutput(output: AudioOutput): Promise<void>;
+  /**
+   * Moves the queue to another output: one that plays goes on there at the
+   * position, a paused one waits there for a play. `play` starts it whatever
+   * it did before (a queue carried to the next TV).
+   */
+  setOutput(output: AudioOutput, options?: { play?: boolean }): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -256,6 +265,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let lastReportedPaused = false;
   let progressTicks = 0;
   let armedNextKey: string | null = null;
+  /** Every upcoming key the output was handed, for an output that holds the queue itself. */
+  let armedUpcoming = "";
   const failedKeys = new Set<string>();
   // A book whose next part failed to open stops at the end of this one.
   let stopAfterCurrent = false;
@@ -455,9 +466,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   /** What the output gets after the current entry: nothing when it must stop at its end. */
   const upcomingList = (): SessionEntry[] => {
     if (sleep.mode === "endOfTrack" || stopAfterCurrent) return [];
-    return upcomingEntries(queue, AUDIO_UPCOMING_LIMIT + failedKeys.size)
+    const limit = output.upcomingLimit ?? AUDIO_UPCOMING_LIMIT;
+    return upcomingEntries(queue, limit + failedKeys.size)
       .filter((entry) => !failedKeys.has(entry.key))
-      .slice(0, AUDIO_UPCOMING_LIMIT);
+      .slice(0, limit);
   };
 
   /** The next playable index after the current one, round the queue with repeat all. */
@@ -473,13 +485,26 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     return null;
   };
 
-  /** Hands the output a new next entry, only when the first upcoming one changed. */
+  const keysOf = (entries: SessionEntry[]) =>
+    entries.map((entry) => entry.key).join("\n");
+
+  /**
+   * Hands the output what comes next when the first upcoming entry changed;
+   * an output that holds the queue itself hears of any change among them.
+   */
   const rearm = () => {
     if (!started) return;
     const upcoming = upcomingList();
     const first = upcoming[0]?.key ?? null;
-    if (first === armedNextKey) return;
+    const all = keysOf(upcoming);
+    if (
+      first === armedNextKey &&
+      (output.upcomingLimit === undefined || all === armedUpcoming)
+    ) {
+      return;
+    }
     armedNextKey = first;
+    armedUpcoming = all;
     output.setUpcoming(upcoming).catch(ignore);
   };
 
@@ -501,10 +526,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     updateLease();
     const upcoming = upcomingList();
     armedNextKey = upcoming[0]?.key ?? null;
+    armedUpcoming = keysOf(upcoming);
     notify();
     notifyPosition();
     try {
       await output.start({
+        kind: kind ?? undefined,
+        previous: queue.entries.slice(0, queue.index),
         current: entry,
         upcoming,
         startSeconds,
@@ -793,8 +821,18 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         break;
       case "lost":
         if (!started) break;
+        // The TV may have moved on (between two tracks): the queue goes on from where it was.
+        if (event.key !== null && event.key !== currentKey()) {
+          queue = advanceTo(queue, event.key);
+          durationSeconds = ticksToSecondsExact(
+            currentEntry(queue)?.item.RunTimeTicks,
+          );
+          persistQueue();
+        }
         started = false;
         armedNextKey = null;
+        awaitingCurrentKey = null;
+        loadingKey = null;
         liveEntry = null;
         playWhenReady = false;
         updateLease();
@@ -802,6 +840,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         playbackState = "idle";
         writeStored();
         notify();
+        notifyPosition();
         break;
       case "remoteRequest":
         break;
@@ -853,7 +892,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   // One mpv at a time, and no music under a video (#1727).
   onVideoSessionOpened(() => {
-    if (started) void halt();
+    // A TV plays on its own: the phone's video does not stop it.
+    if (started && !output.reportsItself) void halt();
   });
 
   // ------------------------------------------------------------ the session
@@ -1053,6 +1093,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (started) reportProgress(position);
     },
     setShuffled(shuffled) {
+      // An output that holds the queue in its own order (the TV) keeps it.
+      if (!output.features().queueEdit) return;
       edit(setQueueShuffled(queue, shuffled));
       if (started) reportProgress(position);
     },
@@ -1111,24 +1153,38 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     setRemoteControls: (controls) => output.setRemoteControls(controls),
     setNowPlaying: (info) => output.setNowPlaying(info),
 
-    async setOutput(next) {
+    async setOutput(next, options) {
       if (next === output) return;
-      const wasStarted = started;
+      const wasStarted = started || options?.play === true;
       const from = position;
-      const play = playWhenReady;
+      const play = options?.play ?? playWhenReady;
       // A TV that reports itself takes the server session over.
       if (next.reportsItself) reportStop(position);
       unsubscribeOutput();
       const previous = output;
       output = next;
       unsubscribeOutput = next.subscribe(onOutputEvent);
+      // A timer the new output cannot keep would show and never fire.
+      if (!next.features().sleepTimer && sleep.mode !== "off") {
+        sleep = { mode: "off", remainingMs: null };
+      }
       started = false;
       startGeneration += 1;
       armedNextKey = null;
       awaitingCurrentKey = null;
       notify();
       await previous.stop().catch(ignore);
-      if (wasStarted) await startCurrent(from, play);
+      // A paused queue waits on the new output for a play: a TV would start what it loads.
+      if (wasStarted && play) await startCurrent(from, true);
+      else if (wasStarted) {
+        playWhenReady = false;
+        updateLease();
+        loadingKey = null;
+        if (playbackState !== "ended") playbackState = "paused";
+        position = from;
+        writeStored();
+        notify();
+      }
     },
 
     async stop() {
@@ -1178,6 +1234,18 @@ const appOutput = createPhoneOutput({
     });
   },
 });
+
+const appCastOutput = createCastOutput({
+  session: () =>
+    appAccount ? { api: appAccount.api, userId: appAccount.userId } : null,
+  onNotStarted: (outcome) => {
+    const message = castNotStartedMessage(i18next.t, outcome);
+    if (message) Alert.alert(i18next.t("player.client_error"), message);
+  },
+});
+
+/** The app's outputs: the phone, and the TV a Cast session holds. */
+export const audioOutputs = { phone: appOutput, cast: appCastOutput };
 
 appSession = createAudioSession({
   output: appOutput,

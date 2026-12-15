@@ -53,6 +53,8 @@ jobs:
               - 'hooks/useMusicCast.ts'
               - 'hooks/useMusicCastRemote.ts'
               - 'providers/MusicPlayerProvider.tsx'
+              - 'services/audio/castOutput.ts'
+              - 'services/audio/outputSwitch.ts'
               - 'providers/NativePlayerProvider.tsx'
               - 'utils/nativePlayer/buildNativePlayerConfig.ts'
               - 'utils/remotePlayer/boundedEpisodeQueue.ts'
