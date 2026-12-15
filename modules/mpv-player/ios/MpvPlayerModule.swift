@@ -100,7 +100,10 @@ public class MpvPlayerModule: Module {
           cacheEnabled: cacheConfig?["enabled"] as? String,
           cacheSeconds: self.parseInteger(cacheConfig?["cacheSeconds"]),
           demuxerMaxBytes: self.parseInteger(cacheConfig?["maxBytes"]),
-          demuxerMaxBackBytes: self.parseInteger(cacheConfig?["maxBackBytes"])
+          demuxerMaxBackBytes: self.parseInteger(cacheConfig?["maxBackBytes"]),
+          // A channel opens where it airs, with no seek and no duration offered
+          // on the lock screen or in picture in picture, as in the native player.
+          isLive: (source["isLive"] as? Bool) ?? false
         )
 
         view.setPendingLoad(config)

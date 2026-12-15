@@ -167,9 +167,14 @@ describe("HomeHeroCarousel Performance", () => {
       beforeEach: resetPerfRunState,
       scenario: async () => {
         // All four sources resolved, deduped and apportioned to ten slides.
-        // The view mounts only once the first entry lands.
+        // The view mounts immediately with a loading skeleton until entries land.
         for (let i = 0; i < 10; i++) {
-          if (screen.queryByTestId("hero-carousel")) break;
+          if (
+            screen.queryByTestId("hero-carousel") &&
+            heroItems().length === 10
+          ) {
+            break;
+          }
           await act(async () => {
             await jest.advanceTimersByTimeAsync(100);
           });

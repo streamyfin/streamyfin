@@ -48,6 +48,7 @@ declare module "react-native-track-player" {
     Buffering = "buffering",
     Loading = "loading",
     Error = "error",
+    Ended = "ended",
   }
 
   export enum Event {
@@ -111,10 +112,13 @@ declare module "react-native-track-player" {
   export function skipToPrevious(): Promise<void>;
   export function play(): Promise<void>;
   export function pause(): Promise<void>;
+  export function getPlayWhenReady(): Promise<boolean>;
+  export function retry(): Promise<void>;
   export function stop(): Promise<void>;
   export function reset(): Promise<void>;
   export function seekTo(position: number): Promise<void>;
   export function getProgress(): Promise<Progress>;
+  export function getPlaybackState(): Promise<PlaybackState>;
   export function getQueue(): Promise<Track[]>;
   export function getActiveTrack(): Promise<Track | undefined>;
   export function getActiveTrackIndex(): Promise<number | undefined>;
@@ -128,6 +132,11 @@ declare module "react-native-track-player" {
 
   export function useProgress(interval?: number): Progress;
   export function usePlaybackState(): PlaybackState;
+  /** Playing as a listener would say: wanting to play, not ended, failed or empty. Undefined until known. */
+  export function useIsPlaying(): {
+    playing: boolean | undefined;
+    bufferingDuringPlay: boolean | undefined;
+  };
   export function useActiveTrack(): Track | undefined;
 
   const TrackPlayer: {
@@ -140,10 +149,13 @@ declare module "react-native-track-player" {
     skipToPrevious: typeof skipToPrevious;
     play: typeof play;
     pause: typeof pause;
+    getPlayWhenReady: typeof getPlayWhenReady;
+    retry: typeof retry;
     stop: typeof stop;
     reset: typeof reset;
     seekTo: typeof seekTo;
     getProgress: typeof getProgress;
+    getPlaybackState: typeof getPlaybackState;
     getQueue: typeof getQueue;
     getActiveTrack: typeof getActiveTrack;
     getActiveTrackIndex: typeof getActiveTrackIndex;

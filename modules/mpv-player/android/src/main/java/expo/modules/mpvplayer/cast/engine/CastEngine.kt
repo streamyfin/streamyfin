@@ -14,8 +14,9 @@ import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
 import expo.modules.mpvplayer.cast.receiver.ReceiverProtocol
 import expo.modules.mpvplayer.cast.receiver.ReceiverServer
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
-import expo.modules.mpvplayer.nativeplayer.engine.ChromeEngine
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
+import expo.modules.mpvplayer.nativeplayer.engine.RemoteEngine
+import expo.modules.mpvplayer.nativeplayer.engine.RemotePhase
 import expo.modules.mpvplayer.nativeplayer.engine.TransportEngine
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
 import org.json.JSONObject
@@ -39,9 +40,10 @@ class CastEngine(
     private val schedule: (Long, () -> Unit) -> (() -> Unit),
     private val runOnMain: (() -> Unit) -> Unit,
     private val log: (String) -> Unit = {},
-) : ChromeEngine {
+) : RemoteEngine {
     override var delegate: TransportEngine.Delegate? = null
     var bindingListener: CastBindingListener? = null
+    override var onStateChanged: (() -> Unit)? = null
 
     // Kept for the interface: it only matters to a local surface coming back.
     override var playbackResumeIntent: Boolean = false
@@ -55,6 +57,8 @@ class CastEngine(
     // for media another sender loaded, which carries no customData.
     @Volatile private var ours: ReceiverCustomData? = null
     @Volatile private var hasMedia = false
+    @Volatile private var title: String? = null
+    @Volatile private var imageUrl: String? = null
     @Volatile private var playerState = UNKNOWN
     @Volatile private var position = 0.0
     @Volatile private var itemDuration = 0.0
@@ -111,7 +115,8 @@ class CastEngine(
     private var queue: List<ReceiverItem> = emptyList()
 
     // Where in [queue] the receiver plays: it names the item, not which copy of one queued twice.
-    private var playingIndex = -1
+    override var playingIndex = -1
+        private set
 
     // Bumped by each load: Play Services hands a send's result over later, and a result that comes
     // back after a newer load no longer describes the receiver's queue.
@@ -177,6 +182,22 @@ class CastEngine(
     // A failed PlaybackInfo comes as a connection error, then a NoCompatibleStream playbackerror that
     // belongs to the same failure.
     private var noCompatibleStreamFollows = false
+
+    // What the state listener last heard: it hears again only when something but the position changed.
+    private var heardState: HeardState? = null
+
+    private data class HeardState(
+        val phase: RemotePhase,
+        val reconnecting: Boolean,
+        val itemId: String?,
+        val queue: List<String>,
+        val playingIndex: Int,
+        val audio: Int,
+        val subtitle: Int,
+        val foreign: Boolean,
+        val title: String?,
+        val imageUrl: String?,
+    )
 
     private val busListener = object : ReceiverBusListener {
         override fun onMessage(raw: String) = onBusMessage(ReceiverProtocol.parseMessage(raw))
@@ -281,6 +302,7 @@ class CastEngine(
         if (session != null) log("detached from session $boundSessionId")
         session = null
         boundSessionId = null
+        heardState = null
     }
 
     // A CastSession answers null once the SDK has ended it, and iOS reports a session that failed to
@@ -296,6 +318,7 @@ class CastEngine(
         suspended = true
         setLoading(true)
         log("session $boundSessionId suspended")
+        notifyState()
     }
 
     // A resume rebuilt the Cast client: the media channel is a new one, and nothing of the old counts.
@@ -313,6 +336,7 @@ class CastEngine(
         if (identity == null) identity = resumed.wasLaunched
         attachMedia(resumed.media)
         log("session ${resumed.sessionId} resumed")
+        notifyState()
     }
 
     private fun loseBinding(error: String?) {
@@ -342,17 +366,30 @@ class CastEngine(
         delegate?.onError(URL_LOAD_ERROR)
     }
 
+    override fun useServer(server: ReceiverServer) = runOnMain {
+        this.server = server.copy(maxBitrate = server.maxBitrate ?: this.server.maxBitrate)
+        // A load on its way that the channel then refuses gives the queue back under this account, not the one before.
+        for (entry in replaced.entries) {
+            val state = entry.value
+            val renewed = server.copy(maxBitrate = server.maxBitrate ?: state.server.maxBitrate)
+            entry.setValue(QueueState(renewed, state.items, state.playingIndex, state.held))
+        }
+    }
+
     /**
      * Plays [request] on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the
      * receiver reports, the first event winning, or never sent. A newer load supersedes this one.
      */
-    fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) = runOnMain {
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) = runOnMain {
         if (session?.isConnected != true) {
             onResult(CastLoadResult.NotSent(NO_SESSION_ERROR))
             return@runOnMain
         }
+        // A Cast message holds 64 KB: the PlayNow carries the window that starts the play, the items after it go
+        // by PlayLast once the receiver took it, as a later [enqueue] would.
+        val (first, later) = firstWindow(request)
         val message = try {
-            ReceiverProtocol.playNow(server, request)
+            ReceiverProtocol.playNow(server, first)
         } catch (refused: ReceiverContainerRefused) {
             onResult(CastLoadResult.NotSent(refused.message ?: CONTAINER_ERROR))
             return@runOnMain
@@ -360,11 +397,12 @@ class CastEngine(
         val generation = ++queueGeneration
         replaced[generation] = QueueState(this.server, queue, playingIndex, heldGeneration)
         heldGeneration = generation
-        loads[generation] = ++enqueueCount
+        val hold = ++enqueueCount
+        loads[generation] = hold
         // The enqueues a replay on its way carries end with it: the receiver may take that replay, which holds them.
         replays.maxOrNull()?.let { replay -> enqueues.keys.removeAll { it < replay } }
         replays.clear()
-        val receiverRequest = ReceiverProtocol.toReceiverRequest(request)
+        val receiverRequest = ReceiverProtocol.toReceiverRequest(first)
         this.server = server
         queue = receiverRequest.items
         playingIndex = receiverRequest.startIndex ?: 0
@@ -375,7 +413,15 @@ class CastEngine(
         cancelEndWait()
         noCompatibleStreamFollows = false
         // The media on the TV now, read at the send: a status of its play session is never this load.
-        val load = PendingLoad(ReceiverLoadTracker(request, ours?.playSessionId), onResult)
+        val settled: (CastLoadResult) -> Unit = if (later.isEmpty()) onResult else { result ->
+            if (result == CastLoadResult.Settled(ReceiverLoadOutcome.Loaded) && generation == queueGeneration) {
+                // The rest of the list goes under the load's own id: ahead of the enqueues asked since.
+                enqueues[hold] = Enqueue(generation, boundSessionId, later.chunked(CastEngineConstants.MAX_QUEUE_ITEMS), waiting = true)
+                resumeEnqueues()
+            }
+            onResult(result)
+        }
+        val load = PendingLoad(ReceiverLoadTracker(first, ours?.playSessionId), settled)
         val previous = pendingLoad
         // The new load is pending before the old one settles, so loading never blinks off between them.
         pendingLoad = load
@@ -392,6 +438,7 @@ class CastEngine(
             refused(generation)
             return@runOnMain
         }
+        notifyState()
         log("send PlayNow")
         hub.send(ReceiverProtocol.NAMESPACE, message.toString()) { error ->
             if (error == null) {
@@ -409,6 +456,7 @@ class CastEngine(
             load.cancelTimer()
             pendingLoad = null
             setLoading(isBuffering())
+            notifyState()
             onResult(CastLoadResult.NotSent(error))
         }
     }
@@ -430,11 +478,21 @@ class CastEngine(
         resumeEnqueues()
     }
 
+    /** The part of [request] one PlayNow carries, the window holding its start, and the ids that come after it. */
+    private fun firstWindow(request: ReceiverPlayRequest): Pair<ReceiverPlayRequest, List<String>> {
+        if (request.items.size <= CastEngineConstants.MAX_QUEUE_ITEMS) return request to emptyList()
+        val selected = (request.startIndex ?: 0).coerceIn(0, request.items.size - 1)
+        val window = ReceiverProtocol.queueWindow(request.items, selected, CastEngineConstants.MAX_QUEUE_ITEMS)
+        val end = selected - window.startIndex + window.items.size
+        val first = request.copy(items = window.items, startIndex = window.startIndex.takeIf { it > 0 })
+        return first to request.items.drop(end).mapNotNull { it.id }
+    }
+
     // The item again where it is, with the tracks it plays.
     override fun reloadCurrentItem() = runOnMain { reloadCurrent() }
 
     /** The item again where it is, under [server]: how a quality change applies the envelope's new cap. */
-    fun reloadCurrentItem(server: ReceiverServer) = runOnMain {
+    override fun reloadCurrentItem(server: ReceiverServer) = runOnMain {
         this.server = server
         reloadCurrent()
     }
@@ -475,11 +533,11 @@ class CastEngine(
 
     private fun seek(seconds: Double, requestId: Long?) {
         // A load on its way replaces the item: a seek would reach the old one.
-        if (pendingLoad != null) return
-        val port = media ?: return
+        if (pendingLoad != null) return refuseSeek(requestId)
+        val port = media ?: return refuseSeek(requestId)
         val data = ours
         // Nothing loaded, stopped, or live: a Seek by reload would restart a stopped item.
-        if (!hasMedia || playerState == IDLE || data?.canSeek == false) return
+        if (!hasMedia || playerState == IDLE || data?.canSeek == false) return refuseSeek(requestId)
         val target = if (itemDuration > 0) seconds.coerceIn(0.0, itemDuration) else seconds.coerceAtLeast(0.0)
         if (data == null || data.canClientSeek != false) {
             log("seek $target path=media")
@@ -501,6 +559,14 @@ class CastEngine(
         log("seek $target path=bus")
         startReload(target, requestId, data) { send("Seek", JSONObject().put("position", target), it) }
     }
+
+    // The chrome waits for a tracked seek: one that goes nowhere answers where the engine is.
+    private fun refuseSeek(requestId: Long?) {
+        requestId?.let { delegate?.onSeekCompleted(it, position, itemDuration, 0.0) }
+    }
+
+    // The receiver plays at 1x: it takes no playback rate.
+    override val canChangeSpeed = false
 
     override fun setSpeed(speed: Double) = Unit
 
@@ -552,9 +618,11 @@ class CastEngine(
             playAgain(data, currentAudio.takeIf { it >= 0 }, index, undo)
             return
         }
+        notifyState()
         send("SetSubtitleStreamIndex", JSONObject().put("index", index)) { error ->
             undo()
             updateTracks()
+            notifyState()
             delegate?.onError(error)
         }
     }
@@ -640,6 +708,31 @@ class CastEngine(
     override val currentItemId: String?
         get() = ours?.itemId
 
+    override val foreign: Boolean
+        get() = hasMedia && ours?.itemId == null
+    override val mediaTitle: String?
+        get() = title
+    override val mediaImageUrl: String?
+        get() = imageUrl
+
+    // Read on the main thread, where the callbacks that change these run.
+    override val phase: RemotePhase
+        get() = ReceiverProtocol.phase(
+            hasMedia = hasMedia,
+            playerState = playerState,
+            idleReason = idleReason ?: NO_IDLE_REASON,
+            loadPending = pendingLoad != null || reload != null,
+            waitingForNext = endWait != null,
+            hasQueue = queue.isNotEmpty(),
+        )
+
+    override val reconnecting: Boolean
+        get() = suspended
+
+    // One entry per queued item, so [playingIndex] addresses it: an item without an id stays as "".
+    override val queueItemIds: List<String>
+        get() = queue.map { it.id.orEmpty() }
+
     // The queue lives on the receiver, which the sender does not see; it announces no QUEUE_NEXT, so
     // the bus carries these.
 
@@ -710,6 +803,7 @@ class CastEngine(
                     entry.taken = window
                 } else {
                     queue = queue + window.map { ReceiverItem(id = it) }
+                    notifyState()
                     sendWindow(id)
                 }
             },
@@ -756,6 +850,7 @@ class CastEngine(
             if (finished && !(playerState == IDLE && idleReason == FINISHED)) armEndWait()
             clearMedia(status?.playerState ?: IDLE)
             idleReason = status?.idleReason
+            notifyState()
             return
         }
         val data = status.customData?.let(ReceiverProtocol::parseCustomData)
@@ -788,6 +883,8 @@ class CastEngine(
         }
         ours = data
         hasMedia = true
+        title = status.title
+        imageUrl = status.imageUrl
         itemDuration = durationOf(data, status.streamDurationMs)
         updateTracks()
         if (!holdsPosition(status.playerState)) {
@@ -809,6 +906,7 @@ class CastEngine(
         seekToComplete = null
         completed?.let { delegate?.onSeekCompleted(it, position, itemDuration, 0.0) }
         loaded?.let { (load, outcome) -> settleLoad(load, outcome) }
+        notifyState()
     }
 
     // The position stays on its target through a reload, and where it was on an idle status: the SDK
@@ -827,6 +925,7 @@ class CastEngine(
             if (state.has("AudioStreamIndex")) chosenAudio = intOrNull(state.opt("AudioStreamIndex"))
             if (state.has("SubtitleStreamIndex")) chosenSubtitle = intOrNull(state.opt("SubtitleStreamIndex"))
             updateTracks()
+            notifyState()
         }
         val error = ReceiverProtocol.loadErrorOf(message) ?: return
         pendingLoad?.let { load ->
@@ -855,6 +954,8 @@ class CastEngine(
     private fun clearMedia(state: String) {
         hasMedia = false
         ours = null
+        title = null
+        imageUrl = null
         playerState = state
         playSessionId = null
         chosenAudio = null
@@ -900,13 +1001,17 @@ class CastEngine(
 
     private fun isBuffering() = playerState == BUFFERING || playerState == LOADING || awaitingReceiver()
 
+    // After the last item of the queue this engine cast the receiver fetches nothing: the end comes on
+    // the next turn, once this status is the engine's, not a spinner fifteen seconds later.
     private fun armEndWait() {
         cancelEndWait()
         finishedPlaySession = playSessionId
-        log("idle finished, waiting for the next item")
-        endWait = schedule(CastEngineConstants.NEXT_ITEM_WAIT_MS) {
+        val lastOfOurQueue = castQueueEndsHere()
+        log(if (lastOfOurQueue) "idle finished, end of the queue" else "idle finished, waiting for the next item")
+        endWait = schedule(if (lastOfOurQueue) 0L else CastEngineConstants.NEXT_ITEM_WAIT_MS) {
             endWait = null
             delegate?.onPlaybackEnded()
+            notifyState()
         }
     }
 
@@ -920,6 +1025,7 @@ class CastEngine(
         load.cancelTimer()
         if (pendingLoad === load) pendingLoad = null
         setLoading(isBuffering())
+        notifyState()
         load.onResult(CastLoadResult.Settled(outcome))
     }
 
@@ -955,6 +1061,7 @@ class CastEngine(
         reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId)
         position = target
         setLoading(true)
+        notifyState()
         delegate?.onPositionChanged(position, itemDuration, 0.0)
         send { error ->
             // Never sent: nothing will reload, so the position goes back to what the receiver reports.
@@ -963,6 +1070,7 @@ class CastEngine(
                 reload = null
                 pending.undo()
                 updateTracks()
+                notifyState()
                 delegate?.onError(error)
                 recomputePosition()
             }
@@ -984,6 +1092,7 @@ class CastEngine(
             ReceiverLoadOutcome.Loaded, ReceiverLoadOutcome.Superseded -> Unit
         }
         if (recompute) recomputePosition()
+        notifyState()
     }
 
     // Outside a status: back to the formula of the last one, with the media channel's own estimate.
@@ -1031,6 +1140,10 @@ class CastEngine(
     // receiver fetches while the end waits. Play then would race it with the finished item.
     private fun nextItemComing() = endWait != null && playingIndex in 0 until queue.size - 1
 
+    // The receiver unfolds a lone typed episode into its series: that queue goes on past its one item.
+    private fun castQueueEndsHere() =
+        playingIndex >= 0 && playingIndex == queue.lastIndex && !(queue.size == 1 && queue[0].type == "Episode")
+
     // The receiver names the item it plays, not which copy of one queued twice: the copy where the
     // engine is in the queue, else the one after it (the queue went on), else the one before (it went
     // back), else the first. After an end the queue went on: the one after it comes first.
@@ -1038,6 +1151,13 @@ class CastEngine(
         if (itemId == null) return
         val near = if (wentOn) listOf(playingIndex + 1, playingIndex, playingIndex - 1) else listOf(playingIndex, playingIndex + 1, playingIndex - 1)
         playingIndex = near.firstOrNull { queue.getOrNull(it)?.id == itemId } ?: queue.indexOfFirst { it.id == itemId }
+    }
+
+    private fun notifyState() {
+        val state = HeardState(phase, suspended, ours?.itemId, queueItemIds, playingIndex, currentAudio, currentSubtitle, foreign, title, imageUrl)
+        if (state == heardState) return
+        heardState = state
+        onStateChanged?.invoke()
     }
 
     private fun updateTracks() {
@@ -1087,5 +1207,6 @@ class CastEngine(
         private const val ERROR = "error"
         private const val INTERRUPTED = "interrupted"
         private const val FINISHED = "finished"
+        private const val NO_IDLE_REASON = "none"
     }
 }
