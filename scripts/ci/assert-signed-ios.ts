@@ -1,3 +1,20 @@
+/**
+ * Checks the IPA that repack-signed-ios.ts signs with zsign-wasm before
+ * build-ios-phone uploads it in .github/workflows/build-apps.yml.
+ *
+ * zsign can exit zero with entitlements but an empty CMS slot if signing
+ * fails. This can happen when Apple rotates to a WWDR intermediate missing
+ * from zsign's embedded certificates. Without this check CI would upload an
+ * invalid signature. The Linux runner has no codesign, so we read each
+ * Mach-O code signature superblob directly and require a nonempty CMS slot.
+ *
+ * The app and download activity extension must each embed their own EAS
+ * provisioning profile byte for byte, sign application-identifier as the
+ * profile's team ID plus the bundle ID, and use the remote EAS build number
+ * for CFBundleVersion. The app must have only the downloads app group and
+ * no keychain-access-groups. A change to the app's keychain group hides
+ * stored credentials and silently logs users out. That must never ship.
+ */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
