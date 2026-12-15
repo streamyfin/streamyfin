@@ -276,6 +276,9 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
 
     fun stop(cause: AudioCause = AudioCause.APP) {
         if (track == null || stopped) return
+        // A fade cut short would leave the volume down for the next open: given back while the player is ours.
+        sleepRemainingMs = null
+        sendVolume()
         port.stop()
         stopped = true
         playWhenReady = false
@@ -283,7 +286,6 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         next = null
         clearFile()
         stopAt = null
-        sleepRemainingMs = null
         publishState(cause)
     }
 

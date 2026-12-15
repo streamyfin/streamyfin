@@ -276,6 +276,9 @@ final class AudioCore {
 
 	func stop(cause: AudioCause = .app) {
 		guard track != nil, !stopped else { return }
+		// A fade cut short would leave the volume down for the next open: given back while the player is ours.
+		sleepRemainingMs = nil
+		sendVolume()
 		port.stop()
 		stopped = true
 		playWhenReady = false
@@ -283,7 +286,6 @@ final class AudioCore {
 		next = nil
 		clearFile()
 		stopAt = nil
-		sleepRemainingMs = nil
 		publishState(cause)
 	}
 
