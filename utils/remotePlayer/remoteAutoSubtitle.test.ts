@@ -77,6 +77,16 @@ describe("evaluateRemoteAutoSubtitle", () => {
     ).toEqual({ kind: "revert" });
   });
 
+  // The track was asked for but the TV has not reported it yet: it lands after the sound came back, so it goes now.
+  test("the sound back before the TV reports the applied track still undoes it", () => {
+    const { action } = evaluateRemoteAutoSubtitle(mutedOn("a").next, {
+      muted: false,
+      play: play("a"),
+      settings,
+    });
+    expect(action).toEqual({ kind: "revert" });
+  });
+
   // Once the TV showed the track, an off it reports is the user turning it off: hands off for the item, as the local
   // players are, so a mute after the sound came back applies nothing.
   test("subtitles the user turned off once the TV showed them stay off for the item", () => {

@@ -81,6 +81,19 @@ export const evaluateRemoteAutoSubtitle = (
   ) {
     return { next: base, action: { kind: "none" } };
   }
+  // The sound came back before the TV reported the track asked for at the mute: it would land after, so it goes now.
+  if (
+    !muted &&
+    base.wasMuted &&
+    base.state.appliedIndex !== null &&
+    subtitleIndex === SUBTITLES_OFF &&
+    !reported
+  ) {
+    return {
+      next: { ...INITIAL_REMOTE_AUTO_SUBTITLE, itemId },
+      action: { kind: "revert" },
+    };
+  }
 
   const streams = mediaSourceOf(play)?.MediaStreams ?? [];
   const subtitleStreams = streams.filter((s) => s.Type === "Subtitle");
