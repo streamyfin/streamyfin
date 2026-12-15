@@ -55,6 +55,9 @@ class AudioEngineTargetTest {
             it.setRemoteControls(kind, 15.0, 30.0, null)
         }
 
+    private fun track(id: String) = AudioTrack(id = id, url = "https://server.test/$id", title = id.uppercase())
+
+
     /** A track playing, as the player would report it. */
     private fun playing(engine: AudioEngine) = engine.also {
         it.core.load(AudioTrack(id = "a", url = "https://server.test/a", title = "A"), 0.0, true, 1.0)
@@ -141,6 +144,26 @@ class AudioEngineTargetTest {
         idle()
         assertEquals(AudioState.PLAYING, lastState().state)
         assertEquals(AudioCause.INTERRUPTION, lastState().cause)
+    }
+
+    // Paused, the clock stopped and no event to say so: what JS reads still follows the command.
+    @Test
+    fun aCommandThatEmitsNothingStillReachesTheSnapshot() {
+        val engine = engine("music")
+        engine.perform { it.load(track("a"), 0.0, false, 1.0) }
+        idle()
+
+        engine.perform {
+            it.setNext(track("b"))
+            it.setRate(1.5)
+            it.setSleepTimer(60_000L, 0L)
+        }
+        idle()
+
+        val snapshot = engine.snapshot()!!
+        assertEquals("b", snapshot["nextTrackId"])
+        assertEquals(1.5, snapshot["rate"])
+        assertEquals(60_000.0, snapshot["sleepTimerRemainingMs"])
     }
 
     @Test

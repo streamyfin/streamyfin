@@ -88,6 +88,8 @@ final class AudioEngine: AudioPlayerPort {
 		queue.async { [weak self] in
 			guard let self, !self.released else { return }
 			work(self.core)
+			// A command can change what JS reads (the next track, the rate, the timer) with no event to say so.
+			self.scheduleSync()
 		}
 	}
 

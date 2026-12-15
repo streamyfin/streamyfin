@@ -168,7 +168,12 @@ class AudioEngine internal constructor(
 
     /** Runs [work] on the engine thread, where the core lives. */
     fun perform(work: (AudioCore) -> Unit) {
-        handler.post { if (!released) work(core) }
+        handler.post {
+            if (released) return@post
+            work(core)
+            // A command can change what JS reads (the next track, the rate, the timer) with no event to say so.
+            scheduleSync()
+        }
     }
 
     /** What the engine last published; null before the first load. */
@@ -499,11 +504,15 @@ class AudioEngine internal constructor(
 
     private fun onCoreEvent(event: AudioEvent) {
         emit(event)
-        handler.removeCallbacks(syncRunnable)
-        handler.post(syncRunnable)
+        scheduleSync()
     }
 
     private val syncRunnable = Runnable { sync() }
+
+    private fun scheduleSync() {
+        handler.removeCallbacks(syncRunnable)
+        handler.post(syncRunnable)
+    }
 
     private fun sync(metadata: Boolean = false) {
         if (released) return
