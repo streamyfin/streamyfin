@@ -553,13 +553,15 @@ class ReceiverTokensTests(unittest.TestCase):
                 self.assertEqual(path.parent, sender.TOKENS_PATH.parent)
                 self.assertTrue(fnmatch.fnmatch(path.name, "*.local.*"), path.name)
 
-    def test_a_record_without_an_app_belongs_to_the_official_receiver(self):
+    def test_a_record_without_an_app_belongs_to_jellyfins_receiver(self):
+        # Kept before the bench recorded apps, when it drove Jellyfin's receiver only: read as the
+        # Streamyfin stable one since the default moved, it passed for a token of the app driven now.
         from bench.jellyfin import AuthSession
 
         with tempfile.TemporaryDirectory() as root:
             tokens = sender.ReceiverTokens(Path(root) / "tokens.json")
             tokens.path.write_text(json.dumps({"held": {"beta13": {"test": {"Living room": {"token": "t", "userId": "u"}}}}}))
-            self.assertEqual(tokens.held_app("beta13", "test", "Living room"), RECEIVER_APP_ID)
+            self.assertEqual(tokens.held_app("beta13", "test", "Living room"), sender.JELLYFIN_RECEIVER_APP_ID)
             self.assertIsNone(tokens.held_app("beta13", "test", "Den"))
             tokens.put("beta13", "test", "Den", AuthSession(token="t2", user_id="u"), app_id=OTHER_APP_ID)
             self.assertEqual(tokens.held_app("beta13", "test", "Den"), OTHER_APP_ID)
@@ -567,6 +569,17 @@ class ReceiverTokensTests(unittest.TestCase):
 
 def sender_main(*args: str) -> int:
     return sender.main(["--server", "beta13", "--target", "Living room", *args])
+
+
+def keep_tokens_without_apps(root: Path) -> None:
+    """Rewrites the token store as the bench kept it before it recorded an app with each token."""
+    path = root / "receiver-tokens.local.json"
+    data = json.loads(path.read_text())
+    for profiles in data["held"].values():
+        for targets in profiles.values():
+            for entry in targets.values():
+                del entry["appId"]
+    path.write_text(json.dumps(data))
 
 
 class ReadHookServer(FakeServer):
@@ -1110,6 +1123,28 @@ class SenderMainTests(unittest.TestCase):
         # The default receiver still plays with it.
         self.assertEqual(server.live, ["tok1"])
         self.assertEqual(receiver.app_id, RECEIVER_APP_ID)
+
+    def test_a_token_kept_before_apps_were_recorded_stays_with_jellyfins_receiver(self):
+        # Such a token was handed to Jellyfin's receiver: a command to the stable receiver revoked it
+        # while Jellyfin's played with it.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(app_id=sender.JELLYFIN_RECEIVER_APP_ID)
+        with bench_run(server, receiver) as run:
+            sender_main("--app-id", sender.JELLYFIN_RECEIVER_APP_ID, "play-now", "--item", "V01", "--watch", "0")
+            keep_tokens_without_apps(run.root)
+            self.assertEqual(sender_main("status"), 0)
+        self.assertEqual(server.live, ["tok1"])
+
+    def test_a_token_kept_before_apps_were_recorded_is_not_the_stable_receivers(self):
+        # Read as the stable receiver's, such a token was kept while the stable receiver ran, and sent
+        # again with its next command.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver) as run:
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            keep_tokens_without_apps(run.root)
+            self.assertEqual(sender_main("status"), 0)
+        self.assertNotIn("tok1", server.live)
 
     def test_launching_another_app_revokes_the_token_of_the_one_it_closes(self):
         server = FakeServer(items={"V01": V01})

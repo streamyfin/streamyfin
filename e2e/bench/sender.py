@@ -31,6 +31,9 @@ except ImportError:  # Windows has no flock: there the token store goes unlocked
     fcntl = None
 
 RECEIVER_APP_ID = "49156D1F"
+# Jellyfin's receiver, the one the bench drove before it recorded an app with each token (14/11): a
+# token kept without one was handed to it.
+JELLYFIN_RECEIVER_APP_ID = "F007D354"
 # What the Cast console hands out for an application: eight hexadecimal digits.
 APP_ID_PATTERN = re.compile(r"[0-9A-Fa-f]{8}")
 RECEIVER_NAMESPACE = "urn:x-cast:com.connectsdk"
@@ -357,8 +360,9 @@ class ReceiverTokens:
     cap the session was started with. An uncapped session is kept with UNCAPPED_BITRATE, and an
     entry without a cap is one whose cap is unknown.
 
-    Each token also records the receiver app it was handed to, the official one for an entry
-    without: a device runs one app at a time, and only the app holding the token plays with it.
+    Each token also records the receiver app it was handed to, Jellyfin's for an entry without,
+    kept before apps were recorded: a device runs one app at a time, and only the app holding the
+    token plays with it.
 
     The same file keeps the orphans, tokens no receiver holds whose sign-out failed: still valid,
     so kept until one goes through. Both live in one file, so a change to the two is one write: in
@@ -440,7 +444,7 @@ class ReceiverTokens:
 
     def held_app(self, server: str, profile: str, target: str) -> str | None:
         entry = self._read()["held"].get(server, {}).get(profile, {}).get(target)
-        return entry.get("appId", RECEIVER_APP_ID) if entry else None
+        return entry.get("appId", JELLYFIN_RECEIVER_APP_ID) if entry else None
 
     def put(self, server: str, profile: str, target: str, session, max_bitrate: int | None = None, *, app_id: str = RECEIVER_APP_ID) -> None:
         with self._locked():
