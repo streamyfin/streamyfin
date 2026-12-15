@@ -379,7 +379,7 @@
       }
     },
     {
-      "name": "the timer survives an advance",
+      "name": "the timer survives an advance, and the next track's load is not played time",
       "input": {
         "steps": [
           {
@@ -427,10 +427,6 @@
           {
             "signal": "tick",
             "ms": 1000
-          },
-          {
-            "signal": "tick",
-            "ms": 1000
           }
         ]
       },
@@ -441,17 +437,13 @@
             "type": "advanced",
             "from": "a",
             "to": "b"
-          },
-          {
-            "type": "sleepTimer",
-            "reason": "elapsed",
-            "position": 0
           }
         ],
-        "port": ["load a 0 playing", "next b", "paused true"],
+        "port": ["load a 0 playing", "next b"],
         "final": {
           "trackId": "b",
-          "sleepTimerRemainingMs": null
+          "state": "playing",
+          "sleepTimerRemainingMs": 1000
         }
       }
     },
@@ -559,6 +551,56 @@
         "port": ["load a 0 playing", "volume 0.75", "volume 0.5", "volume 1"],
         "final": {
           "sleepTimerRemainingMs": null
+        }
+      }
+    },
+    {
+      "name": "a stop in the middle of a fade gives the volume back before the player stops",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": 2000,
+            "fadeMs": 2000
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "call": "stop"
+          },
+          {
+            "call": "play"
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": [
+          "load a 0 playing",
+          "volume 0.5",
+          "volume 1",
+          "stop",
+          "load a 0 playing"
+        ],
+        "final": {
+          "sleepTimerRemainingMs": null,
+          "state": "loading"
         }
       }
     }

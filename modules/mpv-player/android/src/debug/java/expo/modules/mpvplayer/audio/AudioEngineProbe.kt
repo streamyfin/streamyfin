@@ -57,7 +57,11 @@ internal class AudioEngineProbe(
     }
 
     fun start() {
-        engine.debugPositions = { position -> main.post { onPosition(position) } }
+        engine.debugPositions = { position ->
+            // Read when mpv gives the position: a wait for the main thread would count as a gap.
+            val at = SystemClock.elapsedRealtime()
+            main.post { onPosition(position, at) }
+        }
         if (mpvLog) engine.debugLog = { module, text ->
             // mpv says so when it opens an audio output: between two tracks, a reopen is a gap.
             if (text.startsWith("AO: [")) {
@@ -116,8 +120,7 @@ internal class AudioEngineProbe(
         }
     }
 
-    private fun onPosition(position: Double) {
-        val now = SystemClock.elapsedRealtime()
+    private fun onPosition(position: Double, now: Long) {
         val from = advancedFrom
         if (from != null && engineTrackIsTrack2() && position > 0) {
             advancedFrom = null
