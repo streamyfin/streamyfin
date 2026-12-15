@@ -226,7 +226,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
     }
 
     fun setSleepTimer(durationMs: Long?, fadeMs: Long) {
-        sleepRemainingMs = durationMs
+        // Below zero it is already over, and a count from Long.MIN_VALUE would wrap to a timer that never ends.
+        sleepRemainingMs = durationMs?.coerceAtLeast(0L)
         sleepFadeMs = maxOf(0L, fadeMs)
         // A cancelled timer leaves no fade behind.
         sendVolume()

@@ -603,6 +603,49 @@
           "state": "loading"
         }
       }
+    },
+    {
+      "name": "a timer below zero is already over: the next tick pauses and says elapsed",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": -9223372036854775808
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [
+          {
+            "type": "sleepTimer",
+            "reason": "elapsed",
+            "position": 0
+          }
+        ],
+        "port": ["load a 0 playing", "paused true"],
+        "final": {
+          "sleepTimerRemainingMs": null,
+          "playWhenReady": false
+        }
+      }
     }
   ]
 }
