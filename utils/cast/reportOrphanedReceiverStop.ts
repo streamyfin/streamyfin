@@ -3,6 +3,7 @@ import type { SessionInfoDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import {
   JELLYFIN_RECEIVER_CLIENT,
+  RECEIVER_CLOSED_STOP_GRACE_MS,
   RECEIVER_LIVENESS_WINDOW_MS,
   RECEIVER_SESSION_WINDOW_SECONDS,
   RECEIVER_STOP_GRACE_MS,
@@ -14,16 +15,17 @@ import { writeErrorLog } from "@/utils/log";
 import { msToTicks } from "@/utils/time";
 
 /**
- * The Jellyfin receiver only reports /Sessions/Playing/Stopped from its
- * MEDIA_FINISHED handler. Ending the Cast session from the phone (the native
- * "Stop casting" button, the notification) closes the receiver app outright,
- * so that report never goes out: the server keeps the item "playing" until its
- * idle check gives up 5 to 10 minutes later, and the dashboard card freezes on
- * it. jellyfin-web avoids this by sending Stop and waiting a second before
- * closing the app, which the native controls give us no hook for.
+ * A receiver whose stop never reaches the server leaves its item "playing"
+ * there until the server's idle check gives up, 5 to 10 minutes later, and the
+ * dashboard card freezes on it. Ending the Cast session from the phone closes
+ * the receiver app outright. Streamyfin's receiver reports its stop as the app
+ * closes on the Chromecast, but not on the Google TV Streamer (bench, 15/12:
+ * 20 stops out of 20 on each TV); Jellyfin's receiver only reports it once an
+ * item finishes. A TV that lost its power or its network says nothing either.
  *
  * So once a session has ended, the phone reports the stop on the receiver's
- * behalf if the server still has it playing.
+ * behalf if the server still has it playing, after leaving a closed receiver
+ * the time to report it first.
  */
 
 /** Which stop of a check went through: see `onStop`. */
@@ -34,11 +36,12 @@ export interface EndedReceiverSession {
   userId: string;
   deviceName: string;
   /**
-   * True when the receiver app is known to be closed, so its stop goes out
-   * without a wait: the session ended with no error, which the Cast module
-   * reports only when casting was stopped, or a switch to another TV ended it,
-   * which stops the TV left though that end comes with an error. False on a
-   * connection loss, where the TV may still be playing.
+   * True when the receiver app is known to be closed, so a session still
+   * playing once its grace is over is one it did not stop: the session ended
+   * with no error, which the Cast module reports only when casting was stopped,
+   * or a switch to another TV ended it, which stops the TV left though that end
+   * comes with an error. False on a connection loss, where the TV may still be
+   * playing.
    */
   receiverClosed: boolean;
   /**
@@ -111,11 +114,17 @@ export const findPlayingReceiverSession = async ({
 const findOrphanedReceiverSession = async (
   ended: EndedReceiverSession,
 ): Promise<SessionInfoDto | undefined> => {
-  // No timers on this path: React Native on Android does not fire them while
-  // the app is in the background, and stopping a cast hands the screen back to
-  // an app the user usually leaves straight away. A wait here sat frozen until
-  // the app was reopened, and the dashboard with it.
-  if (ended.receiverClosed) return findPlayingReceiverSession(ended);
+  // The receiver reports its own stop as its app closes, a few seconds on:
+  // looking at once found it still playing and stopped it a second time. On
+  // Android this wait sits frozen while the app is in the background (a stop
+  // from the notification, an app left right after): the look then comes once
+  // the app is back, and a TV whose receiver says nothing keeps its session
+  // playing on the server until then.
+  if (ended.receiverClosed) {
+    await sleep(RECEIVER_CLOSED_STOP_GRACE_MS, ended.signal);
+    if (ended.signal?.aborted) return undefined;
+    return findPlayingReceiverSession(ended);
+  }
 
   await sleep(RECEIVER_STOP_GRACE_MS, ended.signal);
   if (ended.signal?.aborted) return undefined;
@@ -202,11 +211,10 @@ export const reportOrphanedReceiverStop = async (
 const reportStop = async (ended: EndedReceiverSession): Promise<boolean> => {
   if (!ended.api.accessToken) return false;
 
+  const orphan = await findOrphanedReceiverSession(ended);
+  // From the stop, past a closed receiver's grace.
   const since = Date.now();
-  const reported = await stopSession(
-    ended,
-    await findOrphanedReceiverSession(ended),
-  );
+  const reported = await stopSession(ended, orphan);
   if (reported) ended.onStop?.("first");
   // A receiver that may still play is only stopped once it went quiet: no report of it is left on its way.
   if (!ended.receiverClosed) return reported;

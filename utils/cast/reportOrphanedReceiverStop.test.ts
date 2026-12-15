@@ -1,3 +1,4 @@
+import { RECEIVER_CLOSED_STOP_GRACE_MS } from "@/constants/Cast";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { reportOrphanedReceiverStop } from "./reportOrphanedReceiverStop";
@@ -6,12 +7,13 @@ jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
 );
 
-// The real waits are 3 s and 15 s, and 5 s before the second check of a closed
-// receiver; what is compared between the reads matters here, not how long they
-// wait. Kept above zero so a wait sneaking in before the first stop of a
-// stopped cast still shows as a delayed timer.
+// The real waits are 3 s and 15 s, 5 s before the first look at a closed
+// receiver and 5 s before its second; what is compared between the reads
+// matters here, not how long they wait. Kept above zero so they still show as
+// delayed timers.
 jest.mock("@/constants/Cast", () => ({
   ...jest.requireActual("@/constants/Cast"),
+  RECEIVER_CLOSED_STOP_GRACE_MS: 5,
   RECEIVER_STOP_GRACE_MS: 5,
   RECEIVER_LIVENESS_WINDOW_MS: 5,
   RECEIVER_STOP_RECHECK_MS: 5,
@@ -49,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -190,27 +193,61 @@ describe("reportOrphanedReceiverStop", () => {
     expect(sentRequest().body.PositionTicks).toBe(0);
   });
 
-  test("sends the stop of a stopped cast before any timer", async () => {
-    // Android does not fire delayed timers while the app is in the background,
-    // and stopping a cast is usually followed by leaving the app: a delayed
-    // timer before the stop froze it until the app was reopened.
-    const setTimeoutSpy = jest.spyOn(globalThis, "setTimeout");
-    const api = makeApi();
-    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
-    const atStop: { timers: number; reads: number }[] = [];
-    fetchMock.mockImplementation(async () => {
-      atStop.push({
-        timers: setTimeoutSpy.mock.calls.filter(
-          ([, delay]) => typeof delay === "number" && delay > 0,
-        ).length,
-        reads: api.mock.history.get.length,
-      });
-      return new Response(null, { status: 204 });
-    });
+  // On the Chromecast the receiver reports its own stop as its app closes, up to
+  // 3 s after the phone's look; the phone, looking at once, found it still
+  // playing and stopped it too: two stops for one, the second at an older
+  // position (bench, 15/12). On the Google TV Streamer the receiver says
+  // nothing, so a session left playing is still stopped.
+  test.each([
+    ["left playing", [receiverSession()], 1],
+    ["stopped by the receiver", [phoneSession], 0],
+  ])(
+    "leaves a closed receiver the time to report its own stop: %s",
+    async (_, sessions, stops) => {
+      jest.useFakeTimers();
+      const api = makeApi();
+      api.mock
+        .onGet(/\/Sessions/)
+        .replyOnce(200, sessions)
+        .onGet(/\/Sessions/)
+        .reply(200, [phoneSession]);
 
-    await reportOrphanedReceiverStop(ended(api));
+      const report = reportOrphanedReceiverStop(ended(api));
+      await jest.advanceTimersByTimeAsync(RECEIVER_CLOSED_STOP_GRACE_MS - 1);
+      expect(api.mock.history.get).toHaveLength(0);
 
-    expect(atStop[0]).toEqual({ timers: 0, reads: 1 });
+      await jest.runAllTimersAsync();
+      expect(await report).toBe(stops > 0);
+      expect(api.mock.history.get.length).toBeGreaterThan(0);
+      expect(fetchMock).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  // The latest second look is counted from the stop: the grace before the
+  // first look does not eat into it.
+  test("counts the latest second look at a closed receiver from the stop", async () => {
+    jest.useFakeTimers();
+    const constants = jest.requireMock("@/constants/Cast");
+    const grace = constants.RECEIVER_CLOSED_STOP_GRACE_MS;
+    constants.RECEIVER_CLOSED_STOP_GRACE_MS =
+      constants.RECEIVER_STOP_RECHECK_LATEST_MS;
+    try {
+      const api = makeApi();
+      api.mock
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .replyOnce(200, [receiverSession()])
+        .onGet(/\/Sessions/)
+        .reply(200, [phoneSession]);
+
+      const report = reportOrphanedReceiverStop(ended(api));
+      await jest.runAllTimersAsync();
+      expect(await report).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      constants.RECEIVER_CLOSED_STOP_GRACE_MS = grace;
+    }
   });
 
   test("looks for the receiver over the window the dashboard lists", async () => {

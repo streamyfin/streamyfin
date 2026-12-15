@@ -145,6 +145,15 @@ export const RECEIVER_SESSION_WINDOW_SECONDS = 960;
 export const RECEIVER_STOP_GRACE_MS = 3_000;
 
 /**
+ * Once the phone closed the receiver app (a stop from the phone, a Change),
+ * how long to leave the receiver to report its own stop before looking at the
+ * server: on the Chromecast that report came up to 3 s after the phone's look
+ * (bench, 15/12), and a look before it stopped the session a second time, at
+ * an older position.
+ */
+export const RECEIVER_CLOSED_STOP_GRACE_MS = 5_000;
+
+/**
  * Once the receiver app is closed (a stop from the phone, a Change), when to
  * look at the server once more for that TV: a progress report it sent as it
  * closed can reach the server after the stop and play its session on. The TV

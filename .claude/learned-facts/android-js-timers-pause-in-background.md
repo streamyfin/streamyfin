@@ -23,6 +23,14 @@ So work triggered by a native event that may arrive while the app is paused
 user leaves) must not await a delayed timer.
 The cast stop report did, and sat frozen until the app was reopened.
 
+One exception is taken knowingly (15/12/2026): the stop report of a closed
+receiver waits `RECEIVER_CLOSED_STOP_GRACE_MS` before it looks, because
+Streamyfin's receiver on the Chromecast reports its own stop a few seconds
+after the app closes it, and a look before that stopped the session twice. On
+the Google TV Streamer that receiver reports nothing, so a stop from the
+notification, or a cast stopped just before the user leaves, reaches the server
+once the app is back.
+
 ## Symptom pattern
 
 Something works when tested with the app on screen and "gets stuck" when the
