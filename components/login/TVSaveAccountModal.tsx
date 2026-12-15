@@ -6,6 +6,7 @@ import {
   Animated,
   Easing,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -78,6 +79,12 @@ const TVSaveButton: React.FC<{
       onFocus={handleFocus}
       onBlur={handleBlur}
       hasTVPreferredFocus={hasTVPreferredFocus}
+      accessibilityRole='button'
+      accessibilityLabel={label}
+      // Android wires accessibilityState.disabled to View.setEnabled, which
+      // unfocuses the button and kills the preferred-focus flip, so only
+      // tvOS gets the metadata.
+      accessibilityState={Platform.OS === "ios" ? { disabled } : undefined}
     >
       <Animated.View
         style={[
@@ -133,6 +140,8 @@ const TVBackButton: React.FC<{
       onFocus={handleFocus}
       onBlur={handleBlur}
       hasTVPreferredFocus={hasTVPreferredFocus}
+      accessibilityRole='button'
+      accessibilityLabel={label}
     >
       <Animated.View
         style={[

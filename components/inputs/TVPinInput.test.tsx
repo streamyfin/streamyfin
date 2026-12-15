@@ -1,6 +1,27 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import i18next from "i18next";
+import { initReactI18next } from "react-i18next";
 import { StyleSheet } from "react-native";
 import { TVPinInput } from "./TVPinInput";
+
+jest.mock("react-i18next", () =>
+  jest.requireActual("@/test-utils/realI18next"),
+);
+
+// Real interpolation for the digit-count assertions; missing keys still answer
+// with their key, so the identity-based cases below are unaffected.
+beforeAll(() =>
+  i18next.use(initReactI18next).init({
+    lng: "en",
+    resources: {
+      en: {
+        translation: {
+          pin: { digits_entered: "{{count}} of {{total}} digits entered" },
+        },
+      },
+    },
+  }),
+);
 
 const mockTypography = { body: 0, callout: 0 };
 // The real scale reads the settings atom, which loads the whole settings UI.
@@ -57,4 +78,11 @@ test("does not enter past the PIN length", async () => {
   await fireEvent.press(screen.getByRole("button", { name: "5" }));
 
   expect(onChangeText).not.toHaveBeenCalled();
+});
+
+test("exposes the entered digit count, not the digits, to screen readers", async () => {
+  await render(<TVPinInput value='12' onChangeText={() => {}} />);
+
+  expect(screen.getByLabelText("2 of 4 digits entered")).toBeTruthy();
+  expect(screen.queryByLabelText(/^(1|12)$/)).toBeNull();
 });

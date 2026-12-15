@@ -109,3 +109,27 @@ test("moves preferred focus to Save when the fourth PIN digit lands", async () =
     true,
   );
 });
+
+// The Pressables no longer carry `disabled` (the tvOS focus engine ignores a
+// view that leaves it in the same commit as a focus request), so the state
+// reaches assistive technology as pure metadata instead.
+test("names Back and Save as buttons and keeps Save's disabled state exposed", async () => {
+  await renderSheet();
+  await advance(100);
+  await fireEvent.press(screen.getByText("save_account.pin_code"));
+
+  expect(screen.getByRole("button", { name: "common.back" })).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "save_account.save_button" }).props
+      .accessibilityState.disabled,
+  ).toBe(true);
+
+  for (let i = 0; i < 4; i++) {
+    await fireEvent.press(screen.getByRole("button", { name: "1" }));
+  }
+
+  expect(
+    screen.getByRole("button", { name: "save_account.save_button" }).props
+      .accessibilityState.disabled,
+  ).toBe(false);
+});

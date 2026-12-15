@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVPinPad } from "@/components/inputs/TVPinPad";
@@ -27,6 +28,7 @@ export const TVPinInput: React.FC<TVPinInputProps> = ({
   disabled = false,
 }) => {
   const typography = useScaledTVTypography();
+  const { t } = useTranslation();
 
   const appendDigit = (digit: string) => {
     if (value.length >= length) return;
@@ -41,7 +43,15 @@ export const TVPinInput: React.FC<TVPinInputProps> = ({
         </Text>
       )}
 
-      <View style={styles.pinDotsContainer}>
+      <View
+        style={styles.pinDotsContainer}
+        accessible
+        accessibilityLabel={t("pin.digits_entered", {
+          count: value.length,
+          total: length,
+        })}
+        accessibilityLiveRegion='polite'
+      >
         {Array.from({ length }, (_, index) => (
           <PinDot key={index} filled={value.length > index} />
         ))}
