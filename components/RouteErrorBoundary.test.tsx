@@ -1,7 +1,10 @@
 import { Slot, Stack } from "expo-router";
 import { fireEvent, renderRouter, screen } from "expo-router/testing-library";
+import * as SplashScreen from "expo-splash-screen";
 import { useState } from "react";
 import { Text } from "react-native";
+import { tvLaunchReadyAtom } from "@/utils/atoms/launch";
+import { store } from "@/utils/store";
 
 const mockCaptureException = jest.fn();
 jest.mock("@sentry/react-native", () => ({
@@ -100,4 +103,18 @@ test("renders the crashed screen again on retry and leaves the rest as it was", 
   expect(await screen.findByText("Library")).toBeTruthy();
   expect(screen.queryByText("common.something_went_wrong")).toBeNull();
   expect(screen.getByText("Tab bar 1")).toBeTruthy();
+});
+
+// A render crash during startup unmounts JellyfinProvider before it can call
+// SplashScreen.hideAsync(), leaving expo-splash-screen's pre-draw gate closed
+// forever (a frozen launcher on API 34+ Android TV).
+test("releases the splash screen when a crash mounts the error boundary", async () => {
+  store.set(tvLaunchReadyAtom, false);
+  const hideSplash = jest.mocked(SplashScreen.hideAsync);
+  hideSplash.mockRejectedValueOnce(new Error("already hidden"));
+
+  await renderTabs();
+
+  expect(hideSplash).toHaveBeenCalledTimes(1);
+  expect(store.get(tvLaunchReadyAtom)).toBe(true);
 });

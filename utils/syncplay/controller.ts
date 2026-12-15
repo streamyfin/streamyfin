@@ -1255,8 +1255,14 @@ export class SyncPlayController {
     if (!request || !state?.isReady || state.isBuffering) return;
     this.flushCommand();
     if (this.nativeScheduled?.Command === "Seek") return;
+    // Jellyfin can accept an off-target Ready over HTTP and still send another
+    // Seek, so let the readiness timeout withdraw members that cannot reach the
+    // target. A channel has no runtime: Jellyfin clamps its Ready to 0, which
+    // answers a target of 0 from any position.
     if (
       this.expectedSeek !== null &&
+      (state.canSeek !== false ||
+        this.expectedSeek > SYNCPLAY_READY_TOLERANCE_TICKS) &&
       Math.abs(request.PositionTicks - this.expectedSeek) >
         SYNCPLAY_READY_TOLERANCE_TICKS
     )
@@ -1345,6 +1351,7 @@ export class SyncPlayController {
     const command = this.command;
     if (
       !state ||
+      state.canSeek === false ||
       !command ||
       command.Command !== "Unpause" ||
       command === this.staleDriftCommand ||

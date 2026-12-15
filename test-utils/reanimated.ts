@@ -126,6 +126,7 @@ const Animated = {
 export const reanimatedModule = {
   default: Animated,
   ...Animated,
+  FadeOut: {},
   // A worklet asking for a function to run on the JS thread: here it is
   // already there.
   runOnJS:

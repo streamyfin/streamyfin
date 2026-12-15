@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import { Dimensions } from "react-native";
 import { measureRenders } from "reassure";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { resetPerfRunState } from "@/test-utils/perfRun";
@@ -56,6 +57,8 @@ jest.mock("@/hooks/useMarkAsPlayed", () => ({
 const PAGE_SIZE = 36;
 const PAGES = 10;
 const TOTAL = PAGE_SIZE * PAGES;
+const TV_WINDOW = { width: 1920, height: 1080, scale: 1, fontScale: 1 };
+Dimensions.set({ window: TV_WINDOW, screen: TV_WINDOW });
 
 const movie = (index: number): BaseItemDto => ({
   Id: `movie-${index}`,
@@ -77,7 +80,7 @@ beforeAll(() => {
   ) as ReturnType<typeof makeApi>;
 });
 
-const stubServer = () => {
+const stubServer = (pageSize: number) => {
   api.mock.reset();
   api.mock.onGet().reply((config) => {
     const url = new URL(config.url!);
@@ -93,7 +96,8 @@ const stubServer = () => {
       query.get("parentId") === mockLibraryId
     ) {
       const start = Number(query.get("startIndex") ?? 0);
-      const end = Math.min(start + PAGE_SIZE, TOTAL);
+      const limit = query.get("limit") === "1" ? 1 : pageSize;
+      const end = Math.min(start + limit, TOTAL);
       return [
         200,
         {
@@ -115,65 +119,155 @@ const stubServer = () => {
   });
 };
 
-/** Scrolls to the bottom of what is loaded, which asks for the next page. */
-let scrolledTo = 0;
-const scrollToEnd = async (grid: Parameters<typeof fireEvent.scroll>[0]) => {
-  // Further each time: the grid only looks for its end when the offset moves.
-  scrolledTo += 100_000;
-  await fireEvent.scroll(grid, {
-    nativeEvent: {
-      layoutMeasurement: { height: 1080, width: 1920 },
-      contentOffset: { y: scrolledTo, x: 0 },
-      contentSize: { height: scrolledTo, width: 1920 },
-    },
-  });
-};
+// Jest has no layout pass. Eight default 189pt posters and their gaps fit
+// between the library's horizontal insets on a 1080p TV.
+const COLUMNS = 8;
+const ROW_HEIGHT = 360;
+const HEADER_HEIGHT = 160;
+const FOOTER_HEIGHT = 80;
+const SCROLL_STEP = ROW_HEIGHT * 2;
+// Match the ScrollView throttle and let RN run its windowing batches.
+const STEP_MS = 400;
+const MOVIE_TITLE = /^Movie \d+$/;
 
-/** How many item pages the grid has asked for. */
-const requestedPages = () =>
-  api.mock.history.get.filter((request) =>
-    new URL(request.url!).pathname.endsWith("/Items"),
-  ).length;
-
-beforeEach(() => {
-  // perfSetup fakes the timers; the pages here load on real ones, and the
-  // scenario waits for them.
-  jest.clearAllTimers();
-  jest.useRealTimers();
-  stubServer();
+const layoutEvent = (y: number, height: number) => ({
+  nativeEvent: {
+    layout: { x: 0, y, width: TV_WINDOW.width, height },
+  },
 });
 
+const makeGridDriver = () => {
+  const [grid] = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView",
+  );
+  if (!grid) throw new Error("Expected the TV library scroll view");
+
+  const frames = new WeakMap<typeof grid, number>();
+  let contentHeight = 0;
+  let peakPosters = 0;
+  let timeStamp = 0;
+
+  const layoutRows = async () => {
+    const cells = grid.queryAll(
+      (node) =>
+        typeof node.props.onLayout === "function" &&
+        typeof node.props.onFocusCapture === "function",
+    );
+    let mounted = 0;
+    await act(() => {
+      for (const cell of cells) {
+        const titles = within(cell).getAllByText(MOVIE_TITLE);
+        mounted += titles.length;
+        // The initial rows stay mounted even when the visible window skips ahead.
+        const first = Number(
+          String(titles[0].children[0]).slice("Movie ".length),
+        );
+        const y = HEADER_HEIGHT + (first / COLUMNS) * ROW_HEIGHT;
+        if (frames.get(cell) === y) continue;
+        if (first === 0) expect(titles).toHaveLength(COLUMNS);
+        frames.set(cell, y);
+        cell.props.onLayout(layoutEvent(y, ROW_HEIGHT));
+      }
+    });
+    peakPosters = Math.max(
+      peakPosters,
+      mounted || within(grid).getAllByText(MOVIE_TITLE).length,
+    );
+  };
+
+  return {
+    async layout(count: number) {
+      const height =
+        HEADER_HEIGHT + Math.ceil(count / COLUMNS) * ROW_HEIGHT + FOOTER_HEIGHT;
+      await act(() => {
+        if (!contentHeight)
+          grid.props.onLayout?.(layoutEvent(0, TV_WINDOW.height));
+        if (height !== contentHeight)
+          grid.props.onContentSizeChange?.(TV_WINDOW.width, height);
+      });
+      contentHeight = height;
+      await layoutRows();
+      return contentHeight - TV_WINDOW.height;
+    },
+    async scrollTo(offset: number) {
+      timeStamp += STEP_MS;
+      await fireEvent.scroll(grid, {
+        timeStamp,
+        nativeEvent: {
+          layoutMeasurement: TV_WINDOW,
+          contentOffset: { y: offset, x: 0 },
+          contentSize: { height: contentHeight, width: TV_WINDOW.width },
+        },
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(STEP_MS);
+      });
+      await layoutRows();
+    },
+    get peakPosters() {
+      return peakPosters;
+    },
+  };
+};
+
+/** startIndex of each grid page request; tab counts ask for one item only. */
+const requestedGridStarts = () =>
+  api.mock.history.get
+    .map((request) => new URL(request.url!))
+    .filter(
+      (url) =>
+        url.pathname.endsWith("/Items") &&
+        url.searchParams.get("parentId") === mockLibraryId &&
+        url.searchParams.get("limit") === String(PAGE_SIZE),
+    )
+    .map((url) => Number(url.searchParams.get("startIndex") ?? 0));
+
 describe("TV library grid", () => {
-  test("loads ten pages", async () => {
+  test("loads ten pages with one jump to the end of each page", async () => {
+    stubServer(PAGE_SIZE);
     const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<Page />, {
       wrapper: Wrapper,
-      beforeEach: () => {
-        scrolledTo = 0;
-        resetPerfRunState();
-      },
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         await screen.findByText("Movie 0");
-        const [grid] = screen.container.queryAll(
-          (node) => node.type === "RCTScrollView",
+        const driver = makeGridDriver();
+        for (let page = 1; page <= PAGES; page++) {
+          const count = page * PAGE_SIZE;
+          const end = await driver.layout(count);
+          // RN only checks for the end when the last cell is in its window.
+          await screen.findByText(`Movie ${count - 1}`);
+          await driver.scrollTo(end);
+          if (count < TOTAL) await screen.findByText(`Movie ${count}`);
+        }
+        expect(requestedGridStarts()).toEqual(
+          Array.from({ length: PAGES }, (_, page) => page * PAGE_SIZE),
         );
-        if (!grid)
-          throw new Error("Expected a scroll view for the TV library grid");
-        const before = requestedPages();
-        // A virtualized grid can ask for several pages on one scroll, a
-        // ScrollView asks for one: scroll until all ten are in either way.
-        await waitFor(
-          async () => {
-            await scrollToEnd(grid);
-            expect(requestedPages() - before).toBe(PAGES - 1);
-          },
-          { timeout: 10_000 },
-        );
-        await screen.findByText(`Movie ${TOTAL - 1}`);
-        await act(async () => {});
+        expect(screen.getByText(`Movie ${TOTAL - 1}`)).toBeTruthy();
       },
     });
-    // Allow time for ten pages across all warmup and measured runs.
+  }, 120_000);
+
+  test("mounts and scrolls through 360 posters from one response", async () => {
+    stubServer(TOTAL);
+    const { Wrapper } = createPerfWrapper();
+    let peak = 0;
+    await measureRenders(<Page />, {
+      wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
+      scenario: async () => {
+        await screen.findByText("Movie 0");
+        const driver = makeGridDriver();
+        const end = await driver.layout(TOTAL);
+        for (let offset = 0; offset < end; offset += SCROLL_STEP) {
+          await driver.scrollTo(Math.min(offset + SCROLL_STEP, end));
+        }
+        expect(requestedGridStarts()).toEqual([0]);
+        expect(screen.getByText(`Movie ${TOTAL - 1}`)).toBeTruthy();
+        peak = Math.max(peak, driver.peakPosters);
+      },
+    });
+    console.info("Peak mounted TV posters at scroll checkpoints", peak);
   }, 120_000);
 });

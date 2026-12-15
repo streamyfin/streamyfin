@@ -17,7 +17,6 @@ import {
 } from "react-native";
 import { Slider } from "react-native-awesome-slider";
 import { useSharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextTicker from "react-native-text-ticker";
 import { AudiobookSleepMenu } from "@/components/audiobooks/AudiobookPlayerMenus";
 import { OutputButton } from "@/components/cast/OutputButton";
@@ -36,6 +35,7 @@ import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
 import useRouter from "@/hooks/useAppRouter";
 import { useFavorite } from "@/hooks/useFavorite";
 import { useNowPlayingVolume } from "@/hooks/useNowPlayingVolume";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
 import { isSystemVolumeAvailable } from "@/modules/system-volume";
 import { apiAtom } from "@/providers/JellyfinProvider";

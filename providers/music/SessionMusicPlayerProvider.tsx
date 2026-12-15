@@ -296,7 +296,7 @@ export const SessionMusicPlayerProvider: React.FC<{
       setProgress: noop,
       setDuration: noop,
       setIsPlaying: noop,
-      reportProgress: noop,
+      reportProgress: () => false,
       onTrackEnd: noop,
       syncFromTrackPlayer: noop,
       triggerLookahead: musicContent.triggerLookahead,
