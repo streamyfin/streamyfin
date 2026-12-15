@@ -17,7 +17,7 @@ services:
       JELLYFIN_PublishedServerUrl: "http://${SYNCPLAY_HOST:-127.0.0.1}:${SYNCPLAY_PORT:-18096}"
     restart: "no"
   seerr:
-    image: ghcr.io/seerr-team/seerr:v3.5.0@sha256:27602401178d54f1964442287b9f23f67a3fa2252645ee8065839ea1c3f69e45
+    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
     container_name: ${SYNCPLAY_SEERR_CONTAINER:-streamyfin-syncplay-e2e-seerr}
     ports:
       - "${SYNCPLAY_BIND:-127.0.0.1}:${SYNCPLAY_SEERR_PORT:-15055}:5055"

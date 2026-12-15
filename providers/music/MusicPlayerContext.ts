@@ -77,7 +77,8 @@ export interface MusicPlayerContextType extends MusicPlayerState {
   setProgress: (progress: number) => void;
   setDuration: (duration: number) => void;
   setIsPlaying: (isPlaying: boolean) => void;
-  reportProgress: () => void;
+  /** Offers a heartbeat; says whether it went out. */
+  reportProgress: () => boolean;
   onTrackEnd: () => void;
   syncFromTrackPlayer: () => void;
 

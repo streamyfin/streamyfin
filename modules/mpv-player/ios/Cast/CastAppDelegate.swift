@@ -18,6 +18,10 @@ enum CastContextBootstrap {
     // local network, from launch. The hub starts discovery when the output sheet opens.
     options.startDiscoveryAfterFirstTapOnCastButton = true
     options.suspendSessionsWhenBackgrounded = true
+    // During a Cast session the volume buttons set the TV's level while the app is in front (Android does it with
+    // no option, in the background too); the SDK shows nothing, the remote screen's indicator does. Its side
+    // effect, accepted: Control Center's slider stays still and sets the TV too, without following its level.
+    options.physicalVolumeButtonsWillControlDeviceVolume = true
     GCKCastContext.setSharedInstanceWith(options)
     GCKCastContext.sharedInstance().useDefaultExpandedMediaControls = CastMapping.useDefaultExpandedMediaControls
   }
@@ -32,6 +36,9 @@ public class CastAppDelegate: ExpoAppDelegateSubscriber {
     #if DEBUG
     // The device proof of the Cast engine, armed by `-CastEngineProbe YES` at launch.
     if UserDefaults.standard.bool(forKey: CastEngineProbeScript.launchArgument) { CastEngineProbe.arm() }
+    // The device proof of the remote screen, armed by `-RemotePlayerProbe YES`: each
+    // `expo.modules.mpvplayer.REMOTE_PLAYER_PROBE` Darwin notification then opens it over a fake TV.
+    if UserDefaults.standard.bool(forKey: RemotePlayerProbe.launchArgument) { RemotePlayerProbe.arm() }
     // The device proof of the remote target, armed by `-CastTargetProbe <part of a receiver's name>`
     // (`-CastTargetProbeKeep YES` leaves the session up, `-CastTargetProbeHold <ms>` holds it longer,
     // `-CastTargetProbeBack YES` asks the receiver a switch leaves again before its session ends,
