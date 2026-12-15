@@ -31,6 +31,9 @@ except ImportError:  # Windows has no flock: there the token store goes unlocked
     fcntl = None
 
 RECEIVER_APP_ID = "49156D1F"
+# Jellyfin's receiver, the one the bench drove before it recorded an app with each token (14/11): a
+# token kept without one was handed to it.
+JELLYFIN_RECEIVER_APP_ID = "F007D354"
 # What the Cast console hands out for an application: eight hexadecimal digits.
 APP_ID_PATTERN = re.compile(r"[0-9A-Fa-f]{8}")
 RECEIVER_NAMESPACE = "urn:x-cast:com.connectsdk"
@@ -357,8 +360,9 @@ class ReceiverTokens:
     cap the session was started with. An uncapped session is kept with UNCAPPED_BITRATE, and an
     entry without a cap is one whose cap is unknown.
 
-    Each token also records the receiver app it was handed to, the official one for an entry
-    without: a device runs one app at a time, and only the app holding the token plays with it.
+    Each token also records the receiver app it was handed to, Jellyfin's for an entry without,
+    kept before apps were recorded: a device runs one app at a time, and only the app holding the
+    token plays with it.
 
     The same file keeps the orphans, tokens no receiver holds whose sign-out failed: still valid,
     so kept until one goes through. Both live in one file, so a change to the two is one write: in
@@ -440,7 +444,7 @@ class ReceiverTokens:
 
     def held_app(self, server: str, profile: str, target: str) -> str | None:
         entry = self._read()["held"].get(server, {}).get(profile, {}).get(target)
-        return entry.get("appId", RECEIVER_APP_ID) if entry else None
+        return entry.get("appId", JELLYFIN_RECEIVER_APP_ID) if entry else None
 
     def put(self, server: str, profile: str, target: str, session, max_bitrate: int | None = None, *, app_id: str = RECEIVER_APP_ID) -> None:
         with self._locked():
@@ -579,10 +583,21 @@ def receiver_controller_class(app_id: str = RECEIVER_APP_ID):
 
 def connect(target, timeout: float = 10.0):
     import pychromecast
+    from pychromecast.dial import get_device_info
 
-    cast = pychromecast.get_chromecast_from_host((target.host, CAST_PORT, None, None, None), timeout=timeout)
+    # pychromecast takes a device's id from its mDNS record only: reached by its address, the cast
+    # would have none to send as the app does (receiver_id_of). None when the device does not say.
+    device = get_device_info(target.host, timeout=timeout)
+    cast = pychromecast.get_chromecast_from_host((target.host, CAST_PORT, device.uuid if device else None, None, None), timeout=timeout)
     cast.wait(timeout=timeout)
     return cast
+
+
+def receiver_id_of(cast) -> str | None:
+    """The Cast device's own id as the Cast SDK hands it to the app, 32 lowercase hexadecimal digits,
+    which the app sends as receiverId and the receiver takes as its DeviceId. None when unknown."""
+    uuid = getattr(cast, "uuid", None)
+    return uuid.hex if uuid else None
 
 
 class LaunchRefused(Exception):
@@ -855,7 +870,7 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
         def send(command: str, options: dict | None = None) -> None:
             nonlocal handed, session_cap
             handed = session
-            message = build_message(command, server.url, session.token, session.user_id, options or {}, receiver_name, max_bitrate)
+            message = build_message(command, server.url, session.token, session.user_id, options or {}, receiver_name, max_bitrate, receiver_id_of(cast))
             controller.send(message)
             if cap_known:
                 session_cap = message["maxBitrate"]
@@ -891,8 +906,8 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
             pass
         else:
             if args.action == "identify":
-                # A playing receiver answers with a playbackstop and plays on: the summary tells it
-                # apart, from the status read after the send.
+                # A playing receiver answers with its state and plays on, a playbackstart from the
+                # Streamyfin receiver: the summary tells it apart, from the status read after the send.
                 identified_at = len(controller.bus)
             send({"identify": "Identify", "pause": "Pause", "unpause": "Unpause", "stop": "Stop"}[args.action])
         if args.action == "stop":

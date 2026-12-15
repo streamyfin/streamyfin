@@ -130,13 +130,15 @@ const castOptions = () => {
   return (phone as [string, WithCastOptions])[1];
 };
 
-// No id is named here: the publication PR changes values, not tests.
+// No id is named here: a new receiver changes values, not tests.
 test("registers the Cast plugin with the two Streamyfin receivers on phone builds only", () => {
   const options = castOptions();
   expect(options.stableAppId).toMatch(/^[0-9A-F]{8}$/);
   expect(options.betaAppId).toMatch(/^[0-9A-F]{8}$/);
   expect(options.betaAppId).not.toBe(options.stableAppId);
-  expect(["stable", "beta"]).toContain(options.defaultChannel);
+  // develop can go to the stores at any time: only a user's own choice, or an
+  // administrator's, leads to the beta receiver.
+  expect(options.defaultChannel).toBe("stable");
   expect(resolvedPlugins(false).flat()).not.toContain(
     "react-native-google-cast",
   );

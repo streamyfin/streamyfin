@@ -4,6 +4,7 @@ import fnmatch
 import json
 import os
 import stat
+import sys
 import tempfile
 import time
 import types
@@ -27,7 +28,7 @@ from bench.sender import (
     wait_for_playing,
     watch,
 )
-from bench.tests.fakes import OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeClock, FakeReceiver, FakeServer, FakeStatus, bench_run, playing
+from bench.tests.fakes import DEVICE_UUID, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeClock, FakeReceiver, FakeServer, FakeStatus, bench_run, playing
 
 VECTORS = Path(__file__).resolve().parents[2] / "fixtures" / "receiver-protocol"
 V01 = {"Id": "item-v01", "Name": "H.264 8 bits 1080p", "Type": "Movie", "MediaType": "Video"}
@@ -377,6 +378,25 @@ class AppIdTests(unittest.TestCase):
                 sender.parse_app_id(bad)
 
 
+class ConnectTests(unittest.TestCase):
+    def connect(self, device):
+        hosts = []
+        cast = mock.Mock()
+        pychromecast = types.SimpleNamespace(get_chromecast_from_host=lambda host, timeout=None: hosts.append(host) or cast)
+        dial = types.SimpleNamespace(get_device_info=lambda host, timeout=30: device)
+        with mock.patch.dict(sys.modules, {"pychromecast": pychromecast, "pychromecast.dial": dial}):
+            self.assertIs(sender.connect(types.SimpleNamespace(host="living-room.example.test")), cast)
+        return hosts[0]
+
+    def test_a_cast_reached_by_its_address_learns_the_devices_own_id(self):
+        # pychromecast takes a device's id from its mDNS record only: reached by address, the cast had
+        # none, so the bench could not send it as the app does.
+        self.assertEqual(self.connect(types.SimpleNamespace(uuid=DEVICE_UUID))[2], DEVICE_UUID)
+
+    def test_a_device_that_does_not_say_its_id_is_still_reached(self):
+        self.assertIsNone(self.connect(None)[2])
+
+
 class LaunchTests(unittest.TestCase):
     def test_fresh_launch_restarts_a_running_receiver(self):
         # The receiver keeps the device name of the first message it got: a measure on a receiver
@@ -553,13 +573,15 @@ class ReceiverTokensTests(unittest.TestCase):
                 self.assertEqual(path.parent, sender.TOKENS_PATH.parent)
                 self.assertTrue(fnmatch.fnmatch(path.name, "*.local.*"), path.name)
 
-    def test_a_record_without_an_app_belongs_to_the_official_receiver(self):
+    def test_a_record_without_an_app_belongs_to_jellyfins_receiver(self):
+        # Kept before the bench recorded apps, when it drove Jellyfin's receiver only: read as the
+        # Streamyfin stable one since the default moved, it passed for a token of the app driven now.
         from bench.jellyfin import AuthSession
 
         with tempfile.TemporaryDirectory() as root:
             tokens = sender.ReceiverTokens(Path(root) / "tokens.json")
             tokens.path.write_text(json.dumps({"held": {"beta13": {"test": {"Living room": {"token": "t", "userId": "u"}}}}}))
-            self.assertEqual(tokens.held_app("beta13", "test", "Living room"), RECEIVER_APP_ID)
+            self.assertEqual(tokens.held_app("beta13", "test", "Living room"), sender.JELLYFIN_RECEIVER_APP_ID)
             self.assertIsNone(tokens.held_app("beta13", "test", "Den"))
             tokens.put("beta13", "test", "Den", AuthSession(token="t2", user_id="u"), app_id=OTHER_APP_ID)
             self.assertEqual(tokens.held_app("beta13", "test", "Den"), OTHER_APP_ID)
@@ -567,6 +589,17 @@ class ReceiverTokensTests(unittest.TestCase):
 
 def sender_main(*args: str) -> int:
     return sender.main(["--server", "beta13", "--target", "Living room", *args])
+
+
+def keep_tokens_without_apps(root: Path) -> None:
+    """Rewrites the token store as the bench kept it before it recorded an app with each token."""
+    path = root / "receiver-tokens.local.json"
+    data = json.loads(path.read_text())
+    for profiles in data["held"].values():
+        for targets in profiles.values():
+            for entry in targets.values():
+                del entry["appId"]
+    path.write_text(json.dumps(data))
 
 
 class ReadHookServer(FakeServer):
@@ -669,6 +702,24 @@ class LateIdentifyAnswer(FakeReceiver):
 
 
 class SenderMainTests(unittest.TestCase):
+    def test_every_message_names_the_cast_device_as_the_app_does(self):
+        # The app sends the Cast device's own id, which the receiver takes as its DeviceId. Without it
+        # the receiver made one from the name, and the same TV showed up as two devices on the server.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            sender_main("stop")
+        self.assertEqual([message["command"] for message in receiver.received], ["PlayNow", "Stop"])
+        self.assertEqual([message.get("receiverId") for message in receiver.received], [DEVICE_UUID.hex] * 2)
+
+    def test_a_device_without_an_id_sends_none(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(uuid=None)
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+        self.assertNotIn("receiverId", receiver.received[-1])
+
     def test_an_interrupted_play_keeps_the_token_the_receiver_plays_with(self):
         server = FakeServer(items={"V01": V01})
         receiver = FakeReceiver()
@@ -1110,6 +1161,28 @@ class SenderMainTests(unittest.TestCase):
         # The default receiver still plays with it.
         self.assertEqual(server.live, ["tok1"])
         self.assertEqual(receiver.app_id, RECEIVER_APP_ID)
+
+    def test_a_token_kept_before_apps_were_recorded_stays_with_jellyfins_receiver(self):
+        # Such a token was handed to Jellyfin's receiver: a command to the stable receiver revoked it
+        # while Jellyfin's played with it.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(app_id=sender.JELLYFIN_RECEIVER_APP_ID)
+        with bench_run(server, receiver) as run:
+            sender_main("--app-id", sender.JELLYFIN_RECEIVER_APP_ID, "play-now", "--item", "V01", "--watch", "0")
+            keep_tokens_without_apps(run.root)
+            self.assertEqual(sender_main("status"), 0)
+        self.assertEqual(server.live, ["tok1"])
+
+    def test_a_token_kept_before_apps_were_recorded_is_not_the_stable_receivers(self):
+        # Read as the stable receiver's, such a token was kept while the stable receiver ran, and sent
+        # again with its next command.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver) as run:
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            keep_tokens_without_apps(run.root)
+            self.assertEqual(sender_main("status"), 0)
+        self.assertNotIn("tok1", server.live)
 
     def test_launching_another_app_revokes_the_token_of_the_one_it_closes(self):
         server = FakeServer(items={"V01": V01})

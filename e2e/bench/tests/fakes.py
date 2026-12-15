@@ -14,11 +14,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+from uuid import UUID
 
 from bench.jellyfin import AuthSession, JellyfinHttpError
 from bench.sender import RECEIVER_APP_ID, BusMessage
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
+# The Cast device's own id, as pychromecast holds it.
+DEVICE_UUID = UUID("0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9")
 OTHER_APP_ID = "233637DE"
 
 # The tools wait between status requests; the doubles answer at once.
@@ -95,8 +98,9 @@ class FakeReceiver:
     new play session, buffering first, keeps the token of the last message, and answers Identify
     with a playbackstop of its play session while it plays or pauses."""
 
-    def __init__(self, app_id: str | None = RECEIVER_APP_ID, status: FakeStatus | None = None, clock: FakeClock | None = None):
+    def __init__(self, app_id: str | None = RECEIVER_APP_ID, status: FakeStatus | None = None, clock: FakeClock | None = None, uuid: UUID | None = DEVICE_UUID):
         self.app_id = app_id
+        self.uuid = uuid
         self.status = status or FakeStatus()
         self.media_controller = self
         self.clock = clock

@@ -200,6 +200,7 @@ class CastDriver:
         self.cast = cast
         self.controller = controller
         self.receiver_name = receiver_name
+        self.receiver_id = sender.receiver_id_of(cast)
         self.server_url = server_url
         self.watch_seconds = watch_seconds
         self.bus_start = 0
@@ -235,7 +236,9 @@ class CastDriver:
         load = Load(item_id=item["Id"], previous_session=before.play_session_id, bus_start=self.bus_start)
         options = self.sender.play_now_options([item])
         self.handed, self.idle = True, False
-        self.controller.send(self.sender.build_message("PlayNow", self.server_url, self.session.token, self.session.user_id, options, self.receiver_name))
+        self.controller.send(
+            self.sender.build_message("PlayNow", self.server_url, self.session.token, self.session.user_id, options, self.receiver_name, receiver_id=self.receiver_id)
+        )
         samples = [before, self.sender.wait_for_playing(self.cast, load, self.controller.bus)]
         samples.extend(self.sender.watch(self.cast, self.watch_seconds))
         return samples
@@ -257,7 +260,9 @@ class CastDriver:
 
     def stop(self) -> None:
         """Raises SenderTimeout when the receiver does not answer idle in time: a failed stop."""
-        self.controller.send(self.sender.build_message("Stop", self.server_url, self.session.token, self.session.user_id, {}, self.receiver_name))
+        self.controller.send(
+            self.sender.build_message("Stop", self.server_url, self.session.token, self.session.user_id, {}, self.receiver_name, receiver_id=self.receiver_id)
+        )
         self.sender.wait_for(self.cast, self.sender.confirmed_idle, self.sender.STOP_TIMEOUT_SECONDS, "the receiver to stop")
         self.idle = True
 
@@ -276,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         "--app-id",
         type=sender.parse_app_id,
         default=sender.RECEIVER_APP_ID,
-        help=f"Cast receiver app to measure, eight hexadecimal digits; {sender.RECEIVER_APP_ID}, the official one, by default",
+        help=f"Cast receiver app to measure, eight hexadecimal digits; {sender.RECEIVER_APP_ID}, the Streamyfin stable receiver, by default",
     )
     args = parser.parse_args(argv)
 

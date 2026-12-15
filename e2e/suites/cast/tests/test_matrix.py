@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import unittest
 from pathlib import Path
@@ -8,7 +10,7 @@ from bench.config import CAST_KINDS
 from bench.jellyfin import JellyfinHttpError
 from bench.sender import BusMessage, MediaSample, SenderTimeout
 from bench.sessions import SessionView
-from bench.tests.fakes import NO_WAIT_TIME, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeReceiver, FakeServer, FakeStatus, bench_run
+from bench.tests.fakes import DEVICE_UUID, NO_WAIT_TIME, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeReceiver, FakeServer, FakeStatus, bench_run
 from suites.cast import matrix
 from suites.cast.matrix import CastDriver, Row, evaluate, load_cases, run, to_markdown
 
@@ -295,6 +297,17 @@ class CastDriverStopTests(unittest.TestCase):
         self.assertTrue(driver.idle)
         self.assertEqual(receiver.received[-1]["command"], "Stop")
 
+    def test_the_driver_names_the_cast_device_as_the_app_does(self):
+        # The app sends the Cast device's own id, which the receiver takes as its DeviceId: without it, a
+        # matrix run read a DeviceId the app never produces.
+        receiver = FakeReceiver()
+        driver = self.driver(receiver)
+        with mock.patch("bench.sender.time", NO_WAIT_TIME):
+            driver.play({"Id": ITEM, "Name": "V01", "Type": "Movie", "MediaType": "Video"}, case())
+            driver.stop()
+        self.assertEqual([message["command"] for message in receiver.received], ["PlayNow", "Stop"])
+        self.assertEqual([message.get("receiverId") for message in receiver.received], [DEVICE_UUID.hex] * 2)
+
     def test_a_stop_the_receiver_ignores_is_a_failure(self):
         receiver = FakeReceiver(status=FakeStatus("PLAYING", 10.0, {}))
         receiver.ignores = {"Stop"}
@@ -547,6 +560,15 @@ class MatrixMainTests(unittest.TestCase):
         self.assertEqual(server.live, ["tok1"])
         self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["token"], "tok1")
         self.assertIn("SenderTimeout: timed out waiting for the receiver to stop", errors)
+
+    def test_the_app_id_help_names_the_streamyfin_stable_receiver(self):
+        # The default moved from Jellyfin's receiver to Streamyfin's stable one; the help still called it the official one.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            matrix.main(["--help"])
+        text = " ".join(out.getvalue().split())
+        self.assertIn("the Streamyfin stable receiver, by default", text)
+        self.assertNotIn("official", text)
 
     def test_the_matrix_drives_the_app_it_is_given(self):
         server = FakeServer()
