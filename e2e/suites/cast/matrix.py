@@ -276,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         "--app-id",
         type=sender.parse_app_id,
         default=sender.RECEIVER_APP_ID,
-        help=f"Cast receiver app to measure, eight hexadecimal digits; {sender.RECEIVER_APP_ID}, the official one, by default",
+        help=f"Cast receiver app to measure, eight hexadecimal digits; {sender.RECEIVER_APP_ID}, the Streamyfin stable receiver, by default",
     )
     args = parser.parse_args(argv)
 

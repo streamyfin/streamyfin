@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import unittest
 from pathlib import Path
@@ -547,6 +549,15 @@ class MatrixMainTests(unittest.TestCase):
         self.assertEqual(server.live, ["tok1"])
         self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["token"], "tok1")
         self.assertIn("SenderTimeout: timed out waiting for the receiver to stop", errors)
+
+    def test_the_app_id_help_names_the_streamyfin_stable_receiver(self):
+        # The default moved from Jellyfin's receiver to Streamyfin's stable one; the help still called it the official one.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            matrix.main(["--help"])
+        text = " ".join(out.getvalue().split())
+        self.assertIn("the Streamyfin stable receiver, by default", text)
+        self.assertNotIn("official", text)
 
     def test_the_matrix_drives_the_app_it_is_given(self):
         server = FakeServer()
