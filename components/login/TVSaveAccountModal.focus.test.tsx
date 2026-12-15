@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Keyboard } from "react-native";
 import type { TestInstance } from "test-renderer";
 import { TVSaveAccountModal } from "./TVSaveAccountModal";
@@ -86,4 +86,26 @@ test("dismisses the software keyboard when the remote-driven sheet opens", async
   await renderSheet();
 
   expect(dismiss).toHaveBeenCalled();
+});
+
+// tvOS ignores a focus request for a view that leaves `disabled` in the same
+// commit, so Save is always focusable and the complete PIN alone flips its
+// preferred focus.
+test("moves preferred focus to Save when the fourth PIN digit lands", async () => {
+  await renderSheet();
+  await advance(100);
+
+  await fireEvent.press(screen.getByText("save_account.pin_code"));
+
+  for (let i = 0; i < 3; i++) {
+    await fireEvent.press(screen.getByRole("button", { name: "1" }));
+  }
+  expect(preferredFocusOf(screen.getByText("save_account.save_button"))).toBe(
+    false,
+  );
+
+  await fireEvent.press(screen.getByRole("button", { name: "1" }));
+  expect(preferredFocusOf(screen.getByText("save_account.save_button"))).toBe(
+    true,
+  );
 });

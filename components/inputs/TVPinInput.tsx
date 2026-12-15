@@ -50,7 +50,7 @@ export const TVPinInput: React.FC<TVPinInputProps> = ({
       <TVPinPad
         onDigitPress={appendDigit}
         onBackspace={() => onChangeText(value.slice(0, -1))}
-        hasTVPreferredFocus={hasTVPreferredFocus}
+        hasTVPreferredFocus={hasTVPreferredFocus && value.length === 0}
         disabled={disabled}
         backspaceDisabled={value.length === 0}
       />

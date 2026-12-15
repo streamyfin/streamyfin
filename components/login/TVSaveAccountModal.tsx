@@ -77,9 +77,7 @@ const TVSaveButton: React.FC<{
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      disabled={disabled}
-      focusable={!disabled}
-      hasTVPreferredFocus={hasTVPreferredFocus && !disabled}
+      hasTVPreferredFocus={hasTVPreferredFocus}
     >
       <Animated.View
         style={[
@@ -379,6 +377,7 @@ export const TVSaveAccountModal: React.FC<TVSaveAccountModalProps> = ({
                       label={t("common.back")}
                     />
                     <TVSaveButton
+                      hasTVPreferredFocus={pinCode.length === 4}
                       onPress={handlePinSave}
                       label={t("save_account.save_button")}
                       disabled={pinCode.length !== 4}
