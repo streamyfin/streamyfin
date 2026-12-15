@@ -1,21 +1,25 @@
 /**
- * Downloads the App Store signing files for a repacked IPA from EAS, the way
+ * Downloads the App Store signing files for a CI IPA from EAS, the way
  * `eas build --local` does, so no copy of them lives in GitHub secrets.
  *
- * EAS renews a stored provisioning profile when `eas build` signs with it, so
- * a copy kept anywhere else goes stale: the files are fetched per run, and an
- * expired profile fails the job, which hands the IPA to the full build.
+ * CI fetches existing credentials and fails if they expire. Renew both phone
+ * profiles and the distribution certificate before 2027-04-12 via the EAS
+ * build in release.yml or a manual `eas credentials -p ios` run.
  *
  * This uses the GraphQL queries of eas-cli itself
  * (`credentials/ios/api/graphql/queries/` in the `eas-cli` package). They are
  * not a documented API: when EAS changes them, this script fails, and the
  * signed job fails with it instead of shipping an unsigned IPA.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import plist from "simple-plist";
 
 const GRAPHQL_URL = "https://api.expo.dev/graphql";
 const DISTRIBUTION = "APP_STORE";
+const RENEW_CREDENTIALS =
+  "Renew it with the EAS build in release.yml or run `eas credentials -p ios`.";
 
 const APP_IDENTIFIER_QUERY = `
   query AppleAppIdentifier($accountName: String!, $bundleIdentifier: String!) {
@@ -45,6 +49,39 @@ const BUILD_CREDENTIALS_QUERY = `
     }
   }
 `;
+
+// The read-only query behind `eas build:version:get`. CI uses the remote build
+// number for the phone bundle identifier without incrementing it.
+const BUILD_VERSION_QUERY = `
+  query LatestAppVersion($appId: String!, $applicationIdentifier: String!) {
+    app {
+      byId(appId: $appId) {
+        latestAppVersionByPlatformAndApplicationIdentifier(
+          platform: IOS
+          applicationIdentifier: $applicationIdentifier
+        ) { buildVersion }
+      }
+    }
+  }
+`;
+
+export const readSigningProfiles = (dir: string) =>
+  JSON.parse(readFileSync(path.join(dir, "profiles.json"), "utf8")) as Record<
+    string,
+    string
+  >;
+
+export const readProvisioningProfile = (profilePath: string) =>
+  plist.parse<{
+    Entitlements: Record<string, unknown>;
+    TeamIdentifier: string[];
+  }>(
+    execFileSync(
+      "openssl",
+      ["cms", "-verify", "-noverify", "-inform", "DER", "-in", profilePath],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    ),
+  );
 
 interface BuildCredentialsResponse {
   app: {
@@ -100,7 +137,7 @@ export const parseBuildCredentials = (
 /**
  * Fails on a provisioning profile that has expired, or whose date cannot be
  * read. zsign checks only the key and the team, so it would sign an IPA that
- * installs nowhere and the job would pass; only `eas build` renews a profile.
+ * installs nowhere and the job would pass. Signing in CI only reads the profile.
  */
 export const assertProfileValid = (
   bundleIdentifier: string,
@@ -118,7 +155,7 @@ export const assertProfileValid = (
   }
   if (expires <= now) {
     throw new Error(
-      `The ${DISTRIBUTION} profile for ${bundleIdentifier} expired on ${expires.toISOString()}; a full build renews it.`,
+      `The ${DISTRIBUTION} profile for ${bundleIdentifier} expired on ${expires.toISOString()}. ${RENEW_CREDENTIALS}`,
     );
   }
 };
@@ -141,7 +178,7 @@ export const assertCertificateValid = (
   }
   if (expires <= now) {
     throw new Error(
-      `The distribution certificate of ${bundleIdentifier} expired on ${expires.toISOString()}; a full build signs with a valid one.`,
+      `The distribution certificate of ${bundleIdentifier} expired on ${expires.toISOString()}. ${RENEW_CREDENTIALS}`,
     );
   }
 };
@@ -186,19 +223,24 @@ const query = async <T>(
 };
 
 /**
- * Usage: `bun scripts/ci/fetch-ios-credentials.ts <dir> <bundle id> ...`
+ * Usage: `bun scripts/ci/fetch-ios-credentials.ts <dir> [--build-number] <bundle id> ...`
  *
  * Writes `identity.p12`, its password as `password`, one profile per bundle
  * identifier, and `profiles.json` (bundle identifier to profile path) to
  * `<dir>`, readable by the runner's user only. Reads `EXPO_TOKEN`, and the
- * account and project from `app.json`.
+ * account and project from `app.json`. `--build-number` also writes the app's
+ * remote iOS version to `build-number`.
  *
  * The password must never reach the log or `$GITHUB_OUTPUT`: masking it means
  * printing it as a workflow command, and a newline in it would inject outputs.
  */
 const main = async () => {
-  const [dir, ...bundleIdentifiers] = process.argv.slice(2);
+  const [dir, ...args] = process.argv.slice(2);
+  const fetchBuildNumber = args[0] === "--build-number";
+  const bundleIdentifiers = fetchBuildNumber ? args.slice(1) : args;
   const token = process.env.EXPO_TOKEN ?? "";
+  if (!token)
+    throw new Error("Fetching iOS signing credentials needs EXPO_TOKEN.");
   const { expo } = JSON.parse(readFileSync("app.json", "utf8"));
   const projectFullName = `@${expo.owner}/${expo.slug}`;
 
@@ -249,6 +291,28 @@ const main = async () => {
     profiles[target.bundleIdentifier] = file;
   }
   writeFileSync(path.join(dir, "profiles.json"), JSON.stringify(profiles));
+
+  if (fetchBuildNumber) {
+    const data = await query<{
+      app: {
+        byId: {
+          latestAppVersionByPlatformAndApplicationIdentifier: {
+            buildVersion: string;
+          } | null;
+        };
+      };
+    }>(token, BUILD_VERSION_QUERY, {
+      appId: expo.extra.eas.projectId,
+      applicationIdentifier: expo.ios.bundleIdentifier,
+    });
+    const version =
+      data.app.byId.latestAppVersionByPlatformAndApplicationIdentifier
+        ?.buildVersion;
+    if (!version || !/^\d+(?:\.\d+){0,2}$/.test(version)) {
+      throw new Error("EAS returned no valid remote iOS build number.");
+    }
+    writeFileSync(path.join(dir, "build-number"), version);
+  }
   console.log(
     `Fetched ${DISTRIBUTION} credentials for ${bundleIdentifiers.join(", ")}`,
   );
