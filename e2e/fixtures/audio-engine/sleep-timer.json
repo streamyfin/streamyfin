@@ -379,7 +379,7 @@
       }
     },
     {
-      "name": "the timer survives an advance",
+      "name": "the timer survives an advance, and the next track's load is not played time",
       "input": {
         "steps": [
           {
@@ -427,10 +427,6 @@
           {
             "signal": "tick",
             "ms": 1000
-          },
-          {
-            "signal": "tick",
-            "ms": 1000
           }
         ]
       },
@@ -441,17 +437,13 @@
             "type": "advanced",
             "from": "a",
             "to": "b"
-          },
-          {
-            "type": "sleepTimer",
-            "reason": "elapsed",
-            "position": 0
           }
         ],
-        "port": ["load a 0 playing", "next b", "paused true"],
+        "port": ["load a 0 playing", "next b"],
         "final": {
           "trackId": "b",
-          "sleepTimerRemainingMs": null
+          "state": "playing",
+          "sleepTimerRemainingMs": 1000
         }
       }
     },
