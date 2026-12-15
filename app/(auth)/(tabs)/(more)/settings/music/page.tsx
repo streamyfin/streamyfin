@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
@@ -16,6 +15,7 @@ import {
 } from "@/constants/Music";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   clearCache,
   clearPermanentDownloads,

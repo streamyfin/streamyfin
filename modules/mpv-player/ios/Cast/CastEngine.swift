@@ -13,7 +13,7 @@ enum CastEngineError: Error {
 ///
 /// Track ids are Jellyfin MediaStream indexes, not the bridge-facing ids TransportEngine names: the
 /// receiver picks its streams by index, and the chrome already emits that index (spec §3.3).
-final class CastEngine: ChromeEngine {
+final class CastEngine: RemoteEngine {
   /// Runs a block after a delay in milliseconds and returns what cancels it: the progress tick, the
   /// reload deadline. The main queue in the app, a manual clock in the checks.
   typealias Delivery = (Double, @escaping () -> Void) -> (() -> Void)
@@ -27,6 +27,7 @@ final class CastEngine: ChromeEngine {
 
   weak var delegate: PlayerEngineDelegate?
   weak var bindingListener: CastBindingListener?
+  var onStateChanged: (() -> Void)?
   private(set) var intendedPlayState = false
 
   /// Whether the receiver's Jellyfin identity is this sender's: it keeps the one of the first message
@@ -51,10 +52,12 @@ final class CastEngine: ChromeEngine {
   private var busEar: BusEar?
   private var sessionEar: SessionEar?
 
-  // What the last status said. `ours` is nil without media, and for media another sender loaded,
-  // which carries no customData.
+  // What the last status said. `ours` is nil without media (but through a stop, see keptStopped), and
+  // for media another sender loaded, which carries no customData.
   private var ours: ReceiverCustomData?
   private var hasMedia = false
+  private var title: String?
+  private var imageUrl: String?
   private var playerState = State.unknown
   private var idleReason: String?
   private var position = 0.0
@@ -103,7 +106,7 @@ final class CastEngine: ChromeEngine {
   private var queue: [ReceiverItem] = []
 
   // Where in `queue` the receiver plays: it names the item, not which copy of one queued twice.
-  private var playingIndex = -1
+  private(set) var playingIndex = -1
 
   // Bumped by each load: a send result that comes back after a newer load (Android's Play Services
   // hands it over later) no longer describes the receiver's queue.
@@ -185,6 +188,22 @@ final class CastEngine: ChromeEngine {
   private let lock = NSLock()
   private var published = Published()
 
+  // What the state listener last heard: it hears again only when something but the position changed.
+  private struct HeardState: Equatable {
+    let phase: RemotePhase
+    let reconnecting: Bool
+    let itemId: String?
+    let queue: [String]
+    let playingIndex: Int
+    let audio: Int
+    let subtitle: Int
+    let foreign: Bool
+    let title: String?
+    let imageUrl: String?
+  }
+
+  private var heardState: HeardState?
+
   init(
     server: ReceiverServer, sessions: CastSessionSource, hub: ReceiverChannelHub,
     deliver: @escaping Delivery, log: @escaping (String) -> Void = { _ in }
@@ -224,6 +243,8 @@ final class CastEngine: ChromeEngine {
     stopTicking()
     ours = nil
     hasMedia = false
+    title = nil
+    imageUrl = nil
     playSessionId = nil
     chosenAudio = nil
     chosenSubtitle = nil
@@ -231,6 +252,7 @@ final class CastEngine: ChromeEngine {
     itemDuration = 0
     readyToSeekFor = nil
     publishState()
+    notifyState()
   }
 
   private func bind(_ session: CastSessionPort) -> Bool {
@@ -296,6 +318,7 @@ final class CastEngine: ChromeEngine {
     if session != nil { log("detached from session \(boundSessionId ?? "?")") }
     session = nil
     boundSessionId = nil
+    heardState = nil
   }
 
   // The SDK reports every session: only the bound one's suspend or end concerns the engine. Android's
@@ -314,6 +337,7 @@ final class CastEngine: ChromeEngine {
     stopTicking()
     setLoading(true)
     log("session \(boundSessionId ?? "?") suspended")
+    notifyState()
   }
 
   // A resume hands a new session object under the same id, with a new media client.
@@ -329,6 +353,7 @@ final class CastEngine: ChromeEngine {
     attachMedia(resumed.media)
     publishState()
     log("session \(resumed.sessionId ?? "?") resumed")
+    notifyState()
   }
 
   fileprivate func endBinding(sessionId: String?, error: String?) {
@@ -364,6 +389,19 @@ final class CastEngine: ChromeEngine {
     delegate?.engine(self, didFailWithError: Self.urlLoadError)
   }
 
+  func useServer(_ server: ReceiverServer) {
+    onMain()
+    var next = server
+    next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
+    self.server = next
+    // A load on its way that the channel then refuses gives the queue back under this account, not the one before.
+    for (generation, state) in replaced {
+      var renewed = server
+      renewed.maxBitrate = server.maxBitrate ?? state.server.maxBitrate
+      replaced[generation] = QueueState(server: renewed, items: state.items, playingIndex: state.playingIndex, held: state.held)
+    }
+  }
+
   /// Plays `request` on the receiver, the way JS does (spec §5.2): one PlayNow, settled by what the
   /// receiver reports, the first event winning, or never sent. A newer load supersedes this one.
   func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
@@ -372,9 +410,12 @@ final class CastEngine: ChromeEngine {
       completion(.notSent(Self.noSessionError))
       return
     }
+    // A Cast message holds 64 KB: the PlayNow carries the window that starts the play, the items after it go
+    // by PlayLast once the receiver took it, as a later `enqueue` would.
+    let (first, later) = Self.firstWindow(request)
     let message: [String: Any]
     do {
-      message = try ReceiverProtocol.playNow(server: server, request: request)
+      message = try ReceiverProtocol.playNow(server: server, request: first)
     } catch {
       completion(.notSent(String(describing: error)))
       return
@@ -384,11 +425,12 @@ final class CastEngine: ChromeEngine {
     replaced[generation] = QueueState(server: self.server, items: queue, playingIndex: playingIndex, held: heldGeneration)
     heldGeneration = generation
     enqueueCount += 1
-    loads[generation] = enqueueCount
+    let hold = enqueueCount
+    loads[generation] = hold
     // The enqueues a replay on its way carries end with it: the receiver may take that replay, which holds them.
     if let replay = replays.max() { enqueues = enqueues.filter { $0.key > replay } }
     replays = []
-    let receiverRequest = ReceiverProtocol.toReceiverRequest(request)
+    let receiverRequest = ReceiverProtocol.toReceiverRequest(first)
     self.server = server
     queue = receiverRequest.items
     playingIndex = receiverRequest.startIndex ?? 0
@@ -397,7 +439,15 @@ final class CastEngine: ChromeEngine {
     endWait(false)
     noCompatibleStreamFollows = false
     // The media on the TV now, read at the send: a status of its play session is never this load.
-    let load = PendingLoad(tracker: ReceiverLoadTracker(request: request, previousPlaySessionId: ours?.playSessionId), completion: completion)
+    let settled: (CastLoadResult) -> Void = later.isEmpty ? completion : { [weak self] result in
+      if case .settled(.loaded) = result, let self, generation == self.queueGeneration {
+        // The rest of the list goes under the load's own id: ahead of the enqueues asked since.
+        self.enqueues[hold] = Enqueue(generation: generation, binding: self.boundSessionId, windows: Self.windows(of: later), waiting: true)
+        self.resumeEnqueues()
+      }
+      completion(result)
+    }
+    let load = PendingLoad(tracker: ReceiverLoadTracker(request: first, previousPlaySessionId: ours?.playSessionId), completion: settled)
     let previous = pendingLoad
     // The new load is pending before the old one settles, so loading never blinks off between them.
     pendingLoad = load
@@ -415,6 +465,7 @@ final class CastEngine: ChromeEngine {
       refused(generation)
       return
     }
+    notifyState()
     sendMessage(
       "PlayNow", message,
       sent: { [weak self] in
@@ -433,6 +484,7 @@ final class CastEngine: ChromeEngine {
       load.cancelTimer()
       self.pendingLoad = nil
       self.setLoading(self.isBuffering())
+      self.notifyState()
       load.completion(.notSent(error))
     }
   }
@@ -452,6 +504,18 @@ final class CastEngine: ChromeEngine {
       for id in enqueues.keys { enqueues[id]?.generation = queueGeneration }
     }
     resumeEnqueues()
+  }
+
+  /// The part of `request` one PlayNow carries, the window holding its start, and the ids that come after it.
+  private static func firstWindow(_ request: ReceiverPlayRequest) -> (ReceiverPlayRequest, [String]) {
+    guard request.items.count > CastEngineConstants.maxQueueItems else { return (request, []) }
+    let selected = max(0, min(request.startIndex ?? 0, request.items.count - 1))
+    let window = ReceiverProtocol.queueWindow(request.items, selectedIndex: selected, maxItems: CastEngineConstants.maxQueueItems)
+    let end = selected - window.startIndex + window.items.count
+    var first = request
+    first.items = window.items
+    first.startIndex = window.startIndex > 0 ? window.startIndex : nil
+    return (first, request.items.dropFirst(end).compactMap(\.id))
   }
 
   /// The item again where it is, with the tracks it plays.
@@ -478,6 +542,7 @@ final class CastEngine: ChromeEngine {
     load.cancelTimer()
     if pendingLoad === load { pendingLoad = nil }
     setLoading(isBuffering())
+    notifyState()
     load.completion(.settled(outcome))
   }
 
@@ -631,10 +696,12 @@ final class CastEngine: ChromeEngine {
       playAgain(data, audio: audio >= 0 ? audio : nil, subtitle: index, undo: undo)
       return
     }
+    notifyState()
     send("SetSubtitleStreamIndex", ["index": index]) { [weak self] error in
       guard let self else { return }
       undo()
       self.publishState()
+      self.notifyState()
       self.delegate?.engine(self, didFailWithError: error)
     }
   }
@@ -774,6 +841,7 @@ final class CastEngine: ChromeEngine {
         }
         self.enqueues[id] = entry
         self.queue += window.map { ReceiverItem(id: $0) }
+        self.notifyState()
         self.sendWindow(id)
       },
       failed: { [weak self] error in
@@ -825,6 +893,27 @@ final class CastEngine: ChromeEngine {
 
   var currentItemId: String? { read { $0.itemId } }
 
+  // Read on the main thread, as phase is.
+  var foreign: Bool { hasMedia && ours?.itemId == nil }
+  var mediaTitle: String? { title }
+  var mediaImageUrl: String? { imageUrl }
+
+  // The receiver plays at 1x: it takes no playback rate.
+  var canChangeSpeed: Bool { false }
+
+  // Read on the main thread, where the callbacks that change these run.
+  var phase: RemotePhase {
+    ReceiverProtocol.phase(
+      hasMedia: hasMedia || keptStopped, playerState: playerState, idleReason: idleReason ?? Reason.none,
+      loadPending: pendingLoad != nil || reload != nil, waitingForNext: cancelEndWait != nil, hasQueue: !queue.isEmpty
+    )
+  }
+
+  var reconnecting: Bool { suspended }
+
+  // One entry per queued item, so `playingIndex` addresses it: an item without an id stays as "".
+  var queueItemIds: [String] { queue.map { $0.id ?? "" } }
+
   var targetVolume: Double? { read { $0.volume } }
 
   func setTargetVolume(_ level: Double) {
@@ -837,10 +926,21 @@ final class CastEngine: ChromeEngine {
   fileprivate func onStatus(from port: CastMediaPort) {
     guard port === media else { return }
     guard let status = port.status, status.hasMedia else {
+      // The SDK forgets the status a moment after it reported a finished item (the bench, 17/11, within the
+      // second): the end, or the wait for the next item, stays, and the next episode card with it.
+      if port.status == nil, playerState == State.idle, idleReason == Reason.finished { return }
       let finished = port.status?.playerState == State.idle && port.status?.idleReason == Reason.finished
       if finished, !(playerState == State.idle && idleReason == Reason.finished) { endWait(true) }
+      let wasError = playerState == State.idle && idleReason == Reason.error
+      if keepsStopped(port.status) { return holdStopped() }
       clearMedia(port.status?.playerState ?? State.idle)
       idleReason = port.status?.idleReason
+      // The SDK drops the media from the status the receiver stops on: its error is said all the same.
+      if port.status?.playerState == State.idle, idleReason == Reason.error, !wasError {
+        log("stopped on an error without media")
+        delegate?.engine(self, didFailWithError: Self.playbackError)
+      }
+      notifyState()
       return
     }
     let data = status.customData.map(ReceiverProtocol.parseCustomData)
@@ -879,6 +979,8 @@ final class CastEngine: ChromeEngine {
     }
     ours = data
     hasMedia = true
+    title = status.title
+    imageUrl = status.imageUrl
     itemDuration = Self.duration(of: data, streamDuration: status.streamDuration)
     if !holdsPosition(status.playerState) { position = currentPosition(of: status, port: port, data: data) }
     if newPlaySession || status.playerState != playerState {
@@ -900,6 +1002,7 @@ final class CastEngine: ChromeEngine {
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     if cancelTick == nil { scheduleTick() }
     if let load, let loadOutcome { settleLoad(load, loadOutcome) }
+    notifyState()
   }
 
   // The position stays on its target through a reload, and where it was on an idle status: Android's
@@ -939,6 +1042,7 @@ final class CastEngine: ChromeEngine {
       if let value = state["AudioStreamIndex"] { chosenAudio = (value as? NSNumber)?.intValue }
       if let value = state["SubtitleStreamIndex"] { chosenSubtitle = (value as? NSNumber)?.intValue }
       publishState()
+      notifyState()
     }
     guard let error = ReceiverProtocol.loadErrorOf(message) else { return }
     if let load = pendingLoad, let outcome = load.tracker.onMessage(message) {
@@ -968,6 +1072,8 @@ final class CastEngine: ChromeEngine {
   private func clearMedia(_ state: String) {
     hasMedia = false
     ours = nil
+    title = nil
+    imageUrl = nil
     playerState = state
     playSessionId = nil
     chosenAudio = nil
@@ -976,6 +1082,30 @@ final class CastEngine: ChromeEngine {
     setPause(true)
     setLoading(awaitingReceiver())
     publishState()
+  }
+
+  // iOS's SDK drops the media from the status the receiver stops on, then the status itself, where
+  // Android's keeps both (cast-stop-from-tv-leaves-an-idle-status): our item stays, stopped, so Play
+  // casts it again where it stopped. Kept, `ours` outlives `hasMedia` until a status brings media.
+  private var keptStopped: Bool { !hasMedia && ours != nil }
+
+  private func keepsStopped(_ status: CastMediaSnapshot?) -> Bool {
+    guard ours?.itemId != nil else { return false }
+    guard let status else { return keptStopped }
+    guard status.playerState == State.idle else { return false }
+    return status.idleReason == Reason.cancelled || (keptStopped && status.idleReason == Reason.none)
+  }
+
+  private func holdStopped() {
+    if !keptStopped { log("stopped without media, item kept") }
+    hasMedia = false
+    playerState = State.idle
+    idleReason = Reason.cancelled
+    stopTicking()
+    setPause(true)
+    setLoading(awaitingReceiver())
+    publishState()
+    notifyState()
   }
 
   private func reportState(_ state: String, reason: String, data: ReceiverCustomData?) {
@@ -1013,17 +1143,21 @@ final class CastEngine: ChromeEngine {
 
   private func isBuffering() -> Bool { playerState == State.buffering || playerState == State.loading || awaitingReceiver() }
 
-  /// Arms the wait for the next item, or cancels it.
+  /// Arms the wait for the next item, or cancels it. After the last item of the queue this engine cast
+  /// the receiver fetches nothing: the end comes on the next turn, once this status is the engine's,
+  /// not a spinner fifteen seconds later.
   private func endWait(_ armed: Bool) {
     cancelEndWait?()
     cancelEndWait = nil
     guard armed else { return }
     finishedPlaySession = playSessionId
-    log("idle finished, waiting for the next item")
-    cancelEndWait = deliver(CastEngineConstants.nextItemWaitMs) { [weak self] in
+    let lastOfOurQueue = castQueueEndsHere()
+    log(lastOfOurQueue ? "idle finished, end of the queue" : "idle finished, waiting for the next item")
+    cancelEndWait = deliver(lastOfOurQueue ? 0 : CastEngineConstants.nextItemWaitMs) { [weak self] in
       guard let self else { return }
       self.cancelEndWait = nil
       self.delegate?.engineDidReachEnd(self)
+      self.notifyState()
     }
   }
 
@@ -1057,6 +1191,7 @@ final class CastEngine: ChromeEngine {
     position = target
     setLoading(true)
     publishState()
+    notifyState()
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     send { [weak self] error in
       // Never sent: nothing will reload, so the position goes back to what the receiver reports.
@@ -1065,6 +1200,7 @@ final class CastEngine: ChromeEngine {
       self.reload = nil
       pending.undo()
       self.publishState()
+      self.notifyState()
       self.delegate?.engine(self, didFailWithError: error)
       self.recomputePosition()
     }
@@ -1087,6 +1223,7 @@ final class CastEngine: ChromeEngine {
     case .loaded, .superseded: break
     }
     if recompute { recomputePosition() }
+    notifyState()
   }
 
   // Outside a status: back to the formula of the last one, with the media channel's own estimate.
@@ -1146,9 +1283,10 @@ final class CastEngine: ChromeEngine {
     return data
   }
 
-  // Our item, stopped with its media still in the status, and nothing on its way to replace it.
+  // Our item, stopped with its media still in the status or kept through a stop that lost it, and
+  // nothing on its way to replace it.
   private func stoppedItem() -> ReceiverCustomData? {
-    guard hasMedia, playerState == State.idle, idleReason != Reason.interrupted, !awaitingReceiver(), !nextItemComing(),
+    guard hasMedia || keptStopped, playerState == State.idle, idleReason != Reason.interrupted, !awaitingReceiver(), !nextItemComing(),
       let data = ours, data.itemId != nil
     else { return nil }
     return data
@@ -1158,6 +1296,11 @@ final class CastEngine: ChromeEngine {
   // receiver fetches while the end waits. Play then would race it with the finished item.
   private func nextItemComing() -> Bool { cancelEndWait != nil && playingIndex >= 0 && playingIndex < queue.count - 1 }
 
+  // The receiver unfolds a lone typed episode into its series: that queue goes on past its one item.
+  private func castQueueEndsHere() -> Bool {
+    playingIndex >= 0 && playingIndex == queue.count - 1 && !(queue.count == 1 && queue[0].type == "Episode")
+  }
+
   // The receiver names the item it plays, not which copy of one queued twice: the copy where the engine
   // is in the queue, else the one after it (the queue went on), else the one before (it went back),
   // else the first. After an end the queue went on: the one after it comes first.
@@ -1166,6 +1309,18 @@ final class CastEngine: ChromeEngine {
     let order = wentOn ? [playingIndex + 1, playingIndex, playingIndex - 1] : [playingIndex, playingIndex + 1, playingIndex - 1]
     let near = order.first { queue.indices.contains($0) && queue[$0].id == itemId }
     playingIndex = near ?? queue.firstIndex { $0.id == itemId } ?? -1
+  }
+
+  private func notifyState() {
+    let state = HeardState(
+      phase: phase, reconnecting: suspended, itemId: ours?.itemId, queue: queueItemIds, playingIndex: playingIndex,
+      audio: ours == nil ? -1 : chosenAudio ?? ours?.audioStreamIndex ?? -1,
+      subtitle: ours == nil ? -1 : chosenSubtitle ?? ours?.subtitleStreamIndex ?? -1,
+      foreign: foreign, title: title, imageUrl: imageUrl
+    )
+    guard state != heardState else { return }
+    heardState = state
+    onStateChanged?()
   }
 
   private func publishState() {
@@ -1227,9 +1382,11 @@ final class CastEngine: ChromeEngine {
   }
 
   private enum Reason {
+    static let none = "none"
     static let error = "error"
     static let interrupted = "interrupted"
     static let finished = "finished"
+    static let cancelled = "cancelled"
   }
 }
 

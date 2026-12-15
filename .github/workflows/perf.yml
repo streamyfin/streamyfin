@@ -6,28 +6,7 @@ name: 🐢 Performance
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
-    # Each scenario runs on the base and on the PR, so a PR that cannot move
-    # them (translations, docs) does not pay for it.
-    paths:
-      - "app/**"
-      - "components/**"
-      - "hooks/**"
-      - "providers/**"
-      - "services/**"
-      - "utils/**"
-      - "constants/**"
-      - "modules/**"
-      - "i18n*"
-      - "test-utils/**"
-      - "**/*.perf-test.*"
-      - "jest.config.js"
-      - "jest.perf.config.js"
-      - "scripts/reassure-*.ts"
-      - "package.json"
-      - "bun.lock"
-      - "patches/**/*.patch"
-      - ".github/workflows/perf*.yml"
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
       check_stability:
@@ -39,12 +18,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'perf' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   reassure:
     name: 🐢 Reassure
+    if: github.event.action != 'labeled' || github.event.label.name == 'perf'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
@@ -61,13 +41,56 @@ jobs:
           # The steps below run PR code, which has no use for the token.
           persist-credentials: false
 
+      - name: 🚦 Check whether performance measurement is needed
+        id: gate
+        env:
+          HAS_PERF_LABEL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'perf') || false }}
+        run: |
+          run=true
+          full=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            full=$HAS_PERF_LABEL
+            pathspecs=(
+              ':(glob)app/**'
+              ':(glob)components/**'
+              ':(glob)hooks/**'
+              ':(glob)providers/**'
+              ':(glob)services/**'
+              ':(glob)utils/**'
+              ':(glob)constants/**'
+              ':(glob)modules/**'
+              ':(glob)i18n*'
+              ':(glob)test-utils/**'
+              ':(glob)**/*.perf-test.*'
+              jest.config.js
+              jest.perf.config.js
+              babel.config.js
+              ':(glob)tsconfig*.json'
+              ':(glob)scripts/reassure-*.ts'
+              package.json
+              bun.lock
+              ':(glob)patches/**/*.patch'
+              ':(glob).github/workflows/perf*.yml'
+            )
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- "${pathspecs[@]}")
+            if [ -z "$changed" ] && [ "$HAS_PERF_LABEL" != true ]; then
+              run=false
+            fi
+          fi
+          printf 'run=%s\nfull=%s\n' "$run" "$full" >> "$GITHUB_OUTPUT"
+          if [ "$run" = false ]; then
+            echo "::notice::No performance-relevant file changed and the PR is not labeled perf."
+          fi
+
       - name: 🍞 Setup Bun
+        if: steps.gate.outputs.run == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
           bun-version: "1.4.5"
 
       - name: 💾 Cache Bun dependencies
+        if: steps.gate.outputs.run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -76,22 +99,39 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: 📦 Install dependencies
-        if: inputs.check_stability == true
+        if: steps.gate.outputs.run == 'true'
         run: bun install --frozen-lockfile
 
       - name: 🧪 Check stability
-        if: inputs.check_stability == true
+        if: steps.gate.outputs.run == 'true' && inputs.check_stability == true
         run: bun run perf:stability
 
+      - name: 🎯 Select affected scenarios
+        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.full != 'true' && github.event_name == 'pull_request' && inputs.check_stability != true
+        run: bun scripts/reassure-scope.ts "origin/$BASE_REF"
+
       - name: 📏 Measure the base
-        if: inputs.check_stability != true
+        if: steps.gate.outputs.run == 'true' && inputs.check_stability != true
         # Measured with this PR's scenarios, so one the PR adds or changes has a
         # baseline too. The script switches to the base and back.
         run: bun scripts/reassure-baseline.ts "origin/$BASE_REF"
 
       - name: 📏 Measure the PR
-        if: inputs.check_stability != true
-        run: bun run perf
+        if: steps.gate.outputs.run == 'true' && inputs.check_stability != true
+        run: |
+          empty='{"metadata":{},"significant":[],"meaningless":[],"countChanged":[],"added":[],"removed":[]}'
+          if [ ! -f .reassure/scope.txt ] || [ "$(cat .reassure/scope.txt)" = all ]; then
+            bun run perf
+          elif [ ! -s .reassure/scope.txt ]; then
+            printf '%s\n' "$empty" > .reassure/output.json
+            printf '%s\n' "$empty" > .reassure/control.json
+          else
+            scenarios=()
+            while IFS= read -r scenario; do
+              [ -n "$scenario" ] && scenarios+=("$scenario")
+            done < .reassure/scope.txt
+            bun run perf --runTestsByPath "${scenarios[@]}"
+          fi
 
       - name: 📝 Job summary
         if: always()
@@ -104,14 +144,25 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: echo "$PR_NUMBER" > .reassure/pr-number
+        run: |
+          mkdir -p .reassure
+          echo "$PR_NUMBER" > .reassure/pr-number
+
+      - name: 📦 Upload skipped-run artifact
+        if: github.event_name == 'pull_request' && steps.gate.outputs.run == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reassure
+          path: .reassure/pr-number
+          retention-days: 7
 
       - name: 📦 Upload results artifact
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reassure
           path: |
             .reassure/output.json
+            .reassure/control.json
             .reassure/pr-number
           retention-days: 7

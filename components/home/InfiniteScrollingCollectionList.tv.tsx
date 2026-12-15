@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
   FlatList,
+  useWindowDimensions,
   View,
   type ViewProps,
 } from "react-native";
@@ -131,8 +132,8 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
   ...props
 }) => {
   const typography = useScaledTVTypography();
-  const posterSizes = useScaledTVPosterSizes();
   const sizes = useScaledTVSizes();
+  const posterSizes = sizes.posters;
   const ITEM_GAP = sizes.gaps.item;
   const effectivePageSize = Math.max(1, pageSize);
   const router = useRouter();
@@ -188,8 +189,23 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
     return deduped;
   }, [data]);
 
+  const { width: windowWidth } = useWindowDimensions();
   const itemWidth =
     orientation === "horizontal" ? posterSizes.episode : posterSizes.poster;
+  const stride = itemWidth + ITEM_GAP;
+  const visibleCardCount = Math.max(
+    4,
+    Math.ceil((windowWidth - sizes.padding.horizontal) / stride) + 1,
+  );
+
+  const getItemLayout = useCallback(
+    (_data: ArrayLike<BaseItemDto> | null | undefined, index: number) => ({
+      length: stride,
+      offset: sizes.padding.horizontal + stride * index,
+      index,
+    }),
+    [sizes.padding.horizontal, stride],
+  );
 
   const handleItemPress = useCallback(
     (item: BaseItemDto) => {
@@ -238,6 +254,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
             hasTVPreferredFocus={isFirstItem}
             onFocus={handleItemFocus}
             width={itemWidth}
+            calloutFontSize={typography.callout}
             preferEpisodeImage={preferEpisodeImage}
             displayShowName={displayShowName}
           />
@@ -248,6 +265,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
       orientation,
       isFirstSection,
       itemWidth,
+      typography.callout,
       handleItemPress,
       showItemActions,
       handleItemFocus,
@@ -298,7 +316,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
             paddingVertical: sizes.gaps.small,
           }}
         >
-          {[1, 2, 3, 4, 5].map((i) => (
+          {Array.from({ length: visibleCardCount }, (_, i) => (
             <View key={i} style={{ width: itemWidth }}>
               <View
                 style={{
@@ -343,8 +361,9 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
           showsHorizontalScrollIndicator={false}
           onEndReached={handleEndReached}
           onEndReachedThreshold={0.5}
-          initialNumToRender={4}
-          maxToRenderPerBatch={2}
+          initialNumToRender={visibleCardCount}
+          maxToRenderPerBatch={visibleCardCount}
+          getItemLayout={getItemLayout}
           windowSize={3}
           removeClippedSubviews={false}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}

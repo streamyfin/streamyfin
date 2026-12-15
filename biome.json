@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.7/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
     "includes": [
       "**/*",
@@ -89,8 +89,29 @@
           "includes": ["{app,components,hooks,providers}/**"]
         },
         {
+          "path": "./biome-plugins/no-nativewind-viewport-size.grit",
+          "includes": ["{app,components,hooks,providers}/**"]
+        },
+        {
           "path": "./biome-plugins/no-hand-built-image-url.grit",
           "includes": ["**", "!utils/jellyfin/image/**"]
+        }
+      ]
+    },
+    {
+      "includes": [
+        "**/*.{ts,tsx,js,jsx,cts,mts,cjs,mjs}",
+        "!**/*.test.{ts,tsx,js,jsx,cts,mts,cjs,mjs}",
+        "!**/*.perf-test.tsx"
+      ],
+      "plugins": [
+        {
+          "path": "./biome-plugins/no-scrollview-pagination.grit",
+          "includes": ["**/*.{tsx,jsx,js}"]
+        },
+        {
+          "path": "./biome-plugins/no-raw-safe-area-insets.grit",
+          "includes": ["**", "!hooks/useSafeAreaInsets.ts"]
         }
       ]
     },
