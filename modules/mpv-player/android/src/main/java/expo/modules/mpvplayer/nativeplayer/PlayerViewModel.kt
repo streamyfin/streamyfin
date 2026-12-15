@@ -639,12 +639,18 @@ class PlayerViewModel : PlayerEngine.Delegate {
         episodeList = episodes
     }
 
+    // As on iOS: "applied" closes the sheet and resets it, so the next open searches fresh (the track list changed). The
+    // remote screen reloads nothing on the phone, and the reload was all that closed it here.
     fun updateSubtitleSearch(state: SubtitleSearchStateRecord) {
-        subtitleSearchStatus = state.status
-        subtitleSearchResults = state.results
         subtitleSearchError = state.errorMessage
-        if (state.status == "applied" || state.status == "idle" || state.status == "error") {
-            downloadingResultId = null
+        if (state.status != "downloading") downloadingResultId = null
+        if (state.status == "applied") {
+            showSubtitleSearch = false
+            subtitleSearchStatus = "idle"
+            subtitleSearchResults = emptyList()
+        } else {
+            subtitleSearchStatus = state.status
+            subtitleSearchResults = state.results
         }
     }
 
