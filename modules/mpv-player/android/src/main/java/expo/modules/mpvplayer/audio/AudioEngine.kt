@@ -239,7 +239,9 @@ class AudioEngine internal constructor(
     private fun portLoad(track: AudioTrack, startSeconds: Double, paused: Boolean) {
         tracks.clear()
         tracks[track.id] = track
-        nowPlayingOverride = null
+        // Only another track clears what the app set: the same one opened again (after a stop, an end or an
+        // error) keeps its chapter title.
+        if (nowPlayingOverride?.first != track.id) nowPlayingOverride = null
         if (player != null) {
             player.load(track, startSeconds, paused)
         } else if (!loadInMpv(track, startSeconds, paused)) {

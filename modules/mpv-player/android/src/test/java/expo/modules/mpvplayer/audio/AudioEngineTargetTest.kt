@@ -188,6 +188,23 @@ class AudioEngineTargetTest {
         assertFalse(player.calls.contains("paused false"))
     }
 
+    // A chapter title on the lock screen stays when the same track opens again, after a stop or an error:
+    // only another track clears it.
+    @Test
+    fun theSameTrackOpenedAgainKeepsTheTitleTheAppSet() {
+        val engine = playing(engine("book"))
+        engine.setNowPlaying("Chapter 12", null, null, null, null)
+        idle()
+
+        engine.stop()
+        idle()
+        engine.play()
+        idle()
+
+        assertEquals(listOf("load a", "stop", "load a"), player.calls.filter { it.startsWith("load") || it == "stop" })
+        assertEquals("Chapter 12", engine.nowPlaying?.title)
+    }
+
     // Music, then a book on the same session: the focus it holds is asked for again as speech, which
     // Android leaves to the app to pause rather than ducking it under a navigation prompt.
     @Test
