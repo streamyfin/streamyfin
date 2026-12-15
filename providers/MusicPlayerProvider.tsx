@@ -54,6 +54,7 @@ import {
   markMusicOptionsRestored,
   onAudioOwnerChange,
   releaseAudioOwner,
+  resumeAudioOwner,
 } from "@/services/audioOwner";
 import {
   setMusicNormalizationMode,
@@ -2040,6 +2041,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       return;
     }
     if (!TrackPlayer) return;
+    // On the phone, past the receiver's branch above.
+    resumeAudioOwner("music");
     const generation = sessionGenerationRef.current;
     const startSequence = startSequenceRef.current;
     const resumeSequence = resumeSequenceRef.current;

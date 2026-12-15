@@ -19,6 +19,7 @@ import {
 import {
   claimAudioOwner,
   getAudioOwner,
+  onAudioClaim,
   releaseAudioOwner,
 } from "@/services/audioOwner";
 import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
@@ -559,6 +560,23 @@ describe("playing a book", () => {
     await run((p) => p.play());
 
     expect(player.isPlaying).toBe(false);
+  });
+
+  // A film playing out of sight in its picture in picture window lets go, as for a start.
+  test("resuming a paused book says it plays, as a start does", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+    await run((p) => p.pause());
+    const heard: string[] = [];
+    const stop = onAudioClaim((owner) => heard.push(owner));
+    try {
+      await run((p) => p.play());
+    } finally {
+      stop();
+    }
+
+    expect(player.isPlaying).toBe(true);
+    expect(heard).toEqual(["audiobook"]);
   });
 
   test("skipping within the part playing only seeks", async () => {

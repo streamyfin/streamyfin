@@ -60,6 +60,7 @@ import {
   getAudioOwner,
   onAudioOwnerChange,
   releaseAudioOwner,
+  resumeAudioOwner,
 } from "@/services/audioOwner";
 import { ensureTrackPlayerSetup } from "@/services/trackPlayerSetup";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -1279,6 +1280,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         }
         if (playIntentRef.current !== intent) return;
       }
+      resumeAudioOwner("audiobook");
       // Refused only when the native player is gone: Play stays to tap again.
       const played = await TrackPlayer.play().then(
         () => true,

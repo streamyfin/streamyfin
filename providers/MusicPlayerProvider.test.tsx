@@ -12,7 +12,11 @@ import {
   type RemoteTarget,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import { userAtom } from "@/providers/JellyfinProvider";
-import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import {
+  claimAudioOwner,
+  onAudioClaim,
+  releaseAudioOwner,
+} from "@/services/audioOwner";
 import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import {
   type CastDoubleState,
@@ -3181,6 +3185,22 @@ describe("MusicPlayerProvider and the native queue", () => {
 
     expect(player.currentTrack?.Id).toBe("t3");
     expect(player.playSessionId).toBe("session-t3");
+  });
+
+  // A film playing out of sight in its picture in picture window lets go, as for a start.
+  test("resuming paused music says it plays, as a start does", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.pause());
+    const heard: string[] = [];
+    const stop = onAudioClaim((owner) => heard.push(owner));
+    try {
+      await run((p) => p.resume());
+    } finally {
+      stop();
+    }
+
+    expect(heard).toEqual(["music"]);
   });
 
   // An id cannot tell two copies of a track apart; the row's index can, once

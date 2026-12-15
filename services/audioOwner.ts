@@ -47,9 +47,17 @@ export const claimAudioOwner = (next: AudioOwner): AudioOwner | null => {
 };
 
 /**
- * Hears every claim, by a new owner or by the same one again: music or a book
- * is about to play. A film playing beside it, out of sight in its picture in
- * picture window, lets go then.
+ * Music or a book resumes on the player it already holds: no claim, yet it
+ * plays again, and onAudioClaim hears it as one.
+ */
+export const resumeAudioOwner = (current: AudioOwner) => {
+  if (owner === current) emitter.emit("claim", current);
+};
+
+/**
+ * Hears every claim, by a new owner or by the same one again, and every
+ * resume: music or a book is about to play. A film playing beside it, out of
+ * sight in its picture in picture window, lets go then.
  */
 export const onAudioClaim = (listener: (next: AudioOwner) => void) => {
   emitter.on("claim", listener);
