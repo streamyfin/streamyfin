@@ -165,6 +165,8 @@ final class AudioEngine: AudioPlayerPort {
 	func load(track: AudioTrack, startSeconds: Double, paused: Bool) {
 		tracks = [track.id: track]
 		nowPlayingOverride = nil
+		// Every open shows the track again: a stop cleared the lock screen, the same id or not.
+		metadataPending = true
 		guard let handle = mpv ?? startMpv() else {
 			queue.async { [weak self] in
 				self?.core.onFileStarted(trackId: track.id)
