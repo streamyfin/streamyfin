@@ -62,7 +62,7 @@ test("falls back to the server's address when it has no name", async () => {
 // The QR code encodes the server id, so it spins until the id is in instead
 // of flashing a code that then changes.
 test("spins in place of the QR code while the server id is read", async () => {
-  const view = await render(
+  await render(
     <TVQRCodeDisplay
       serverUrl='http://jellyfin.local:8096'
       code='123456'
@@ -72,16 +72,14 @@ test("spins in place of the QR code while the server id is read", async () => {
     />,
   );
 
-  expect(
-    view.root?.queryAll((instance) => instance.type === "ActivityIndicator"),
-  ).toHaveLength(1);
+  expect(screen.getByTestId("quick-connect-qr-loading")).toBeTruthy();
   expect(screen.queryByText(/web\/#\/quickconnect/)).toBeNull();
   // The code itself is up from the start.
   expect(screen.getByText("123456")).toBeTruthy();
 });
 
 test("shows the QR code once the server id is in", async () => {
-  const view = await render(
+  await render(
     <TVQRCodeDisplay
       serverUrl='http://jellyfin.local:8096'
       code='123456'
@@ -91,8 +89,6 @@ test("shows the QR code once the server id is in", async () => {
     />,
   );
 
-  expect(
-    view.root?.queryAll((instance) => instance.type === "ActivityIndicator"),
-  ).toHaveLength(0);
+  expect(screen.queryByTestId("quick-connect-qr-loading")).toBeNull();
   expect(screen.getByText(/web\/#\/quickconnect/)).toBeTruthy();
 });

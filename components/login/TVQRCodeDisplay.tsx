@@ -59,41 +59,16 @@ const CardButton: React.FC<{ onPress: () => void; label: string }> = ({
   );
 };
 
-const QRImage: React.FC<{ value: string; pending?: boolean }> = ({
-  value,
-  pending,
-}) => {
-  const qrSize = scaleSize(280);
-
-  return pending ? (
-    <View
-      style={{
-        width: qrSize,
-        height: qrSize,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      <ActivityIndicator color='#000000' size='large' />
-    </View>
-  ) : (
-    <QRCode
-      value={value}
-      size={qrSize}
-      color='#000000'
-      backgroundColor='#FFFFFF'
-    />
-  );
-};
-
 const QRPanel: React.FC<{
-  qrData: string;
-  code: string;
-  qrPending?: boolean;
   serverUrl: string;
-}> = ({ qrData, code, qrPending, serverUrl }) => {
+  code: string;
+  serverId?: string;
+  qrPending?: boolean;
+}> = ({ serverUrl, code, serverId, qrPending }) => {
   const typography = useScaledTVTypography();
   const cardPadding = scaleSize(16);
+  const qrSize = scaleSize(280);
+  const qrData = quickConnectPairingUrl(serverUrl, code, serverId);
 
   return (
     <>
@@ -104,7 +79,29 @@ const QRPanel: React.FC<{
           backgroundColor: "#FFFFFF",
         }}
       >
-        <QRImage value={qrData} pending={qrPending} />
+        {qrPending ? (
+          <View
+            style={{
+              width: qrSize,
+              height: qrSize,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <ActivityIndicator
+              testID='quick-connect-qr-loading'
+              color='#000000'
+              size='large'
+            />
+          </View>
+        ) : (
+          <QRCode
+            value={qrData}
+            size={qrSize}
+            color='#000000'
+            backgroundColor='#FFFFFF'
+          />
+        )}
       </View>
 
       <Text
@@ -191,8 +188,6 @@ export const TVQRCodeDisplay: React.FC<TVQRCodeDisplayProps> = ({
   const sectionPadding = scaleSize(32);
   const outerPadding = scaleSize(60);
 
-  const qrData = quickConnectPairingUrl(serverUrl, code, serverId);
-
   const handleBack = useCallback(() => {
     if (!onBack) return false;
     onBack();
@@ -262,10 +257,10 @@ export const TVQRCodeDisplay: React.FC<TVQRCodeDisplayProps> = ({
             </>
           ) : (
             <QRPanel
-              qrData={qrData}
-              code={code}
-              qrPending={qrPending}
               serverUrl={serverUrl}
+              code={code}
+              serverId={serverId}
+              qrPending={qrPending}
             />
           )}
         </View>

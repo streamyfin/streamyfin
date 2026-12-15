@@ -168,8 +168,8 @@ describe("TVLogin", () => {
   test("shows the code first and the QR code once the server id is in", async () => {
     let resolveInfo: (value: { data: { Id: string } }) => void = () => {};
     mockPublicInfo.mockImplementation(
-      async () =>
-        await new Promise((resolve) => {
+      () =>
+        new Promise((resolve) => {
           resolveInfo = resolve;
         }),
     );
