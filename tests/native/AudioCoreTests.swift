@@ -180,10 +180,24 @@ enum AudioCoreTests {
 		return cases.count
 	}
 
+	/// The engine is the core's port and owns the core: a core owning its port back would keep both alive
+	/// once the module lets the engine go. Swift only, the Kotlin twin has no reference counting.
+	static func checkPortNotOwned() -> String? {
+		weak var gone: RecordingPort?
+		var core: AudioCore?
+		do {
+			let port = RecordingPort()
+			gone = port
+			core = AudioCore(port: port) { _ in }
+		}
+		return withExtendedLifetime(core) { gone == nil ? nil : "the core keeps its port alive (a cycle with the engine)" }
+	}
+
 	static func main() {
 		let dir = URL(fileURLWithPath: CommandLine.arguments[1])
 		let core = replay(dir, "core.json")
 		let sleep = replay(dir, "sleep-timer.json")
+		if let failure = checkPortNotOwned() { failures.append("ownership: \(failure)") }
 		if failures.isEmpty {
 			print("PASS: audio core vectors (core.json: \(core) cases, sleep-timer.json: \(sleep) cases)")
 		} else {

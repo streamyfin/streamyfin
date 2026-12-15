@@ -69,7 +69,8 @@ protocol AudioPlayerPort: AnyObject {
 final class AudioCore {
 	static let nextDidNotStart = "the next track did not start"
 
-	private let port: AudioPlayerPort
+	// Not owned: the port is the engine, which owns the core and outlives every call it makes into it.
+	private unowned let port: AudioPlayerPort
 	private let emit: (AudioEvent) -> Void
 
 	private var track: AudioTrack?
