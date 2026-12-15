@@ -451,7 +451,10 @@ final class AudioEngine: AudioPlayerPort {
 			}
 		case MPV_EVENT_LOG_MESSAGE:
 			guard let message = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee else { return }
-			let text = String(cString: message.text).trimmingCharacters(in: .whitespacesAndNewlines)
+			// A stream mpv cannot open is written whole, the session's token in its query: masked before any log.
+			let text = LogRedaction.redactCredentials(
+				String(cString: message.text).trimmingCharacters(in: .whitespacesAndNewlines)
+			)
 			#if DEBUG
 			if let debugLog {
 				debugLog(String(cString: message.prefix), text)
