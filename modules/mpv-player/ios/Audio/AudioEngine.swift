@@ -9,6 +9,7 @@ import MPVKit
 final class AudioEngine: AudioPlayerPort {
 	/// The error of a load when mpv did not start.
 	static let mpvDidNotStart = "mpv did not start"
+	static let serverNotTrusted = "the server's certificate is not trusted"
 
 	private static let tickInterval: TimeInterval = 1
 
@@ -40,6 +41,11 @@ final class AudioEngine: AudioPlayerPort {
 	// so it loads when the playing one ends, and the idle in between is not an end.
 	private var deferredNext: AudioTrack?
 	private var awaitingDeferred = false
+
+	// The https check, as the video player's; tls-ca-file is global, like the headers.
+	private var tls = AudioTls()
+	// What the last replacing loadfile opened: a TLS failure on it is retried once.
+	private var openedLoad: (entryId: Int64, track: AudioTrack, startSeconds: Double)?
 
 	private var seekTarget: Double?
 	private var seekTimeout: DispatchWorkItem?
@@ -183,7 +189,7 @@ final class AudioEngine: AudioPlayerPort {
 		}
 		nextEntryId = nil
 		guard let track else { return }
-		if track.headers != currentHeaders {
+		if track.headers != currentHeaders || !tls.canQueueBehind(next: track.url) {
 			deferredNext = track
 			return
 		}
@@ -282,6 +288,8 @@ final class AudioEngine: AudioPlayerPort {
 				Logger.shared.log("Audio: mpv refused \(name)=\(value)", type: "Warn")
 			}
 		}
+		// https certificates are checked from the start; each load then names the CAs iOS trusts for its server.
+		AudioTls.configureAtCreate({ mpv_set_option_string(handle, $0, $1) }) { Logger.shared.log("Audio: \($0)", type: "Warn") }
 		let status = mpv_initialize(handle)
 		guard status >= 0 else {
 			Logger.shared.log("Audio: mpv_initialize failed (\(status))", type: "Error")
@@ -306,14 +314,53 @@ final class AudioEngine: AudioPlayerPort {
 	private func open(_ handle: OpaquePointer, _ track: AudioTrack, startSeconds: Double, paused: Bool?) {
 		updateHeaders(handle, track.headers)
 		if let paused { setProperty(handle, "pause", paused ? "yes" : "no") }
+		// Can wait on a TLS handshake with the server, on this queue, as the video player waits on its own.
+		let outcome = tls.prepare(
+			url: track.url,
+			caFile: { MpvTrustAnchors.shared.caFile(for: $0) },
+			isCurrent: { [weak self] in self?.mpv == handle },
+			{ mpv_set_property_string(handle, $0, $1) }
+		) { Logger.shared.log("Audio: \($0)", type: "Warn") }
+		guard outcome == .proceed else {
+			openedLoad = nil
+			guard outcome == .refused else { return }
+			// As a file mpv could not open: the core moves on or stops, as for any failed track.
+			Logger.shared.log("Audio: track refused, its server is not trusted", type: "Error")
+			queue.async { [weak self] in
+				self?.awaitingDeferred = false
+				self?.core.onFileStarted(trackId: track.id)
+				self?.core.onEndFile(eof: false, message: Self.serverNotTrusted)
+			}
+			return
+		}
+		issueLoad(handle, track, startSeconds: startSeconds)
+	}
+
+	private func issueLoad(_ handle: OpaquePointer, _ track: AudioTrack, startSeconds: Double) {
 		// The start is an option of this file: as a global property it would also apply to the next one.
 		let options = startSeconds > 0 ? "start=\(startSeconds)" : nil
 		command(handle, Self.loadfileCommand(url: track.url, flags: "replace", options: options, mpvVersion: mpvVersion))
 		if let id = int64(handle, "playlist/0/id") {
 			entryTracks[id] = track.id
+			openedLoad = (id, track, startSeconds)
 		} else {
+			openedLoad = nil
 			Logger.shared.log("Audio: no playlist entry id after loadfile", type: "Warn")
 		}
+	}
+
+	/// A load that failed on a cached CA file (the server changed its certificate) goes once more with fresh CAs.
+	private func retryAfterTlsFailure(entryId: Int64) -> Bool {
+		guard let handle = mpv, let opened = openedLoad, opened.entryId == entryId,
+		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url),
+		      let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: tls.anchors),
+		      mpv == handle,
+		      MpvTlsOptions.apply(caFile: refreshed, verify: true, { mpv_set_property_string(handle, $0, $1) },
+		                          warn: { Logger.shared.log("Audio: \($0)", type: "Warn") })
+		else { return false }
+		Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
+		issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
+		return true
 	}
 
 	/// Same encoding as the video player: a comma separated string list, cleared first. Never logged.
@@ -362,6 +409,7 @@ final class AudioEngine: AudioPlayerPort {
 			guard let trackId = entry.flatMap({ entryTracks[$0] }) ?? core.nextTrackId ?? core.trackId else { return }
 			core.onFileStarted(trackId: trackId)
 		case MPV_EVENT_FILE_LOADED:
+			tls.fileDidOpen()
 			guard let handle = mpv, let trackId = core.trackId else { return }
 			core.onFileLoaded(trackId: trackId, durationSeconds: double(handle, "duration") ?? 0)
 		case MPV_EVENT_END_FILE:
@@ -369,6 +417,7 @@ final class AudioEngine: AudioPlayerPort {
 			if end.reason == MPV_END_FILE_REASON_EOF {
 				onEof()
 			} else if end.reason == MPV_END_FILE_REASON_ERROR {
+				if retryAfterTlsFailure(entryId: end.playlist_entry_id) { return }
 				core.onEndFile(eof: false, message: String(cString: mpv_error_string(end.error)))
 			}
 			// A stop, a quit or a replace was asked for: the core already knows.
