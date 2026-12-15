@@ -1,6 +1,8 @@
 package expo.modules.mpvplayer.audio
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Looper
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -12,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /**
  * The audio engine as the lock screen, the notification, a headset and the audio focus see it
@@ -49,11 +52,16 @@ class AudioEngineTargetTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun engine(kind: String) =
+    private fun engine(kind: String, askPlayAfterPausedMs: Long? = null) =
         AudioEngine(app, { events += it }, Looper.getMainLooper(), player).also {
             engines += it
-            it.setRemoteControls(kind, 15.0, 30.0, null)
+            it.setRemoteControls(kind, 15.0, 30.0, askPlayAfterPausedMs)
         }
+
+    private fun track(id: String) = AudioTrack(id = id, url = "https://server.test/$id", title = id.uppercase())
+
+    private fun lastFocusRequest() =
+        shadowOf(app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).lastAudioFocusRequest.audioFocusRequest
 
     /** A track playing, as the player would report it. */
     private fun playing(engine: AudioEngine) = engine.also {
@@ -141,6 +149,57 @@ class AudioEngineTargetTest {
         idle()
         assertEquals(AudioState.PLAYING, lastState().state)
         assertEquals(AudioCause.INTERRUPTION, lastState().cause)
+    }
+
+    // Paused, the clock stopped and no event to say so: what JS reads still follows the command.
+    @Test
+    fun aCommandThatEmitsNothingStillReachesTheSnapshot() {
+        val engine = engine("music")
+        engine.perform { it.load(track("a"), 0.0, false, 1.0) }
+        idle()
+
+        engine.perform {
+            it.setNext(track("b"))
+            it.setRate(1.5)
+            it.setSleepTimer(60_000L, 0L)
+        }
+        idle()
+
+        val snapshot = engine.snapshot()!!
+        assertEquals("b", snapshot["nextTrackId"])
+        assertEquals(1.5, snapshot["rate"])
+        assertEquals(60_000.0, snapshot["sleepTimerRemainingMs"])
+    }
+
+    // A book put back paused when the app starts: a headset play long after asks the app to rewind first.
+    @Test
+    fun aTrackLoadedPausedCountsAsPausedFromItsLoad() {
+        val engine = engine("book", askPlayAfterPausedMs = 60_000L)
+        engine.perform { it.load(track("a"), 0.0, false, 1.0) }
+        idle()
+        engine.core.onFileStarted("a")
+        engine.core.onFileLoaded("a", 90.0)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(2))
+
+        engine.play()
+        idle()
+
+        assertEquals(listOf("play"), events.filterIsInstance<AudioEvent.RemoteRequest>().map { it.request })
+        assertFalse(player.calls.contains("paused false"))
+    }
+
+    // Music, then a book on the same session: the focus it holds is asked for again as speech, which
+    // Android leaves to the app to pause rather than ducking it under a navigation prompt.
+    @Test
+    fun aBookAfterMusicAsksForTheHeldFocusAgainAsSpeech() {
+        val engine = playing(engine("music"))
+        assertEquals(AudioAttributes.CONTENT_TYPE_MUSIC, lastFocusRequest().audioAttributes.contentType)
+
+        engine.setRemoteControls("book", 15.0, 30.0, null)
+        idle()
+
+        assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, lastFocusRequest().audioAttributes.contentType)
+        assertTrue(lastFocusRequest().willPauseWhenDucked())
     }
 
     @Test

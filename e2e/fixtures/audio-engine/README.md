@@ -20,20 +20,30 @@ the platforms.
    seek after the end put it.
 3. A seek is done only when the player says so (`seekDone`). No position from before it
    goes out after it, and several seeks in a row give one `seeked`, at the last target. A
-   seek asked while the file loads is sent once it has loaded. A seek asked while a track
-   hands over to the next is dropped, and the advance ends a seek still in flight: both
-   belonged to the track that ended.
+   seek asked while the file loads is sent once it has loaded, held within the duration the
+   file then reports. A seek asked while a track hands over to the next is dropped, and the
+   advance ends a seek still in flight: both belonged to the track that ended. The engines
+   also take a seek as done when no restart near its target comes within ten seconds (a
+   stream that cannot seek): that `seeked` ends the wait and says nothing of where the
+   player is, the positions after it do.
 4. Lock screen and headset commands are carried out at once (pause, play, seek, skips),
    and told to the app through the cause of the event. Next and previous are asked of the
    app (`remoteRequest`). A play after a pause longer than `setAskPlayAfterPausedMs` is
    asked of the app too, so it can rewind first; the engine measures the pause, the core
    reads no clock.
 5. The sleep timer counts played time only, through the native one second `tick`, and
-   lowers the volume over its last `fadeMs`. The stop at a position pauses when playback
-   crosses it, never when a seek jumps past it, and ends with its track: a load or an
-   advance clears it.
+   lowers the volume over its last `fadeMs`; a stop gives that volume back before the
+   player stops. A tick charges its whole interval when the track plays at the tick, so a
+   timer set, or playback back from buffering, between two ticks counts up to one second
+   early. The stop at a position pauses when playback crosses it, never when a seek jumps
+   past it, and ends with its track: a load or an advance clears it.
 6. Opening the track again (play after an end, an error or a stop) replaces the player's
    list, so the next track armed by then is sent to the player again.
+7. The end of an interruption resumes only the playback it paused: a load or a stop in
+   between ends that playback, and its resume with it.
+8. When a track ends with a next one armed, that next track is the one opening until its
+   file starts. A `setNext` in between sets the track after it, and clearing the next slot
+   does not take back the one opening.
 
 ## Format
 

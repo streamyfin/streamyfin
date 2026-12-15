@@ -69,7 +69,8 @@ protocol AudioPlayerPort: AnyObject {
 final class AudioCore {
 	static let nextDidNotStart = "the next track did not start"
 
-	private let port: AudioPlayerPort
+	// Not owned: the port is the engine, which owns the core and outlives every call it makes into it.
+	private unowned let port: AudioPlayerPort
 	private let emit: (AudioEvent) -> Void
 
 	private var track: AudioTrack?
@@ -83,8 +84,10 @@ final class AudioCore {
 	private var ended = false
 	private var failed = false
 
-	// The end of a track with a next one armed: the advance happens when the next file starts.
-	private var advancing = false
+	// The end of a track with a next one armed: that one is taken off the next slot and the advance happens
+	// when its file starts. A next track set meanwhile comes after it.
+	private var advancingTo: AudioTrack?
+	private var advancing: Bool { advancingTo != nil }
 
 	// A seek in flight until the player says it is done, and one asked before the file loaded.
 	private var seeking = false
@@ -118,6 +121,8 @@ final class AudioCore {
 	var trackId: String? { track?.id }
 	var nextTrackId: String? { next?.id }
 	var sleepTimerRemainingMs: Int64? { sleepRemainingMs }
+	/// The track the player is opening after the end of the last one, until it starts.
+	var advancingTrackId: String? { advancingTo?.id }
 
 	var state: AudioState {
 		if track == nil || stopped { return .idle }
@@ -146,6 +151,7 @@ final class AudioCore {
 		}
 		self.track = track
 		next = nil
+		resumeAfterInterruption = false
 		baseVolume = Self.clampVolume(track.volume)
 		sendVolume()
 		open(max(0, startSeconds), play: play)
@@ -271,13 +277,16 @@ final class AudioCore {
 
 	func stop(cause: AudioCause = .app) {
 		guard track != nil, !stopped else { return }
+		// A fade cut short would leave the volume down for the next open: given back while the player is ours.
+		sleepRemainingMs = nil
+		sendVolume()
 		port.stop()
 		stopped = true
 		playWhenReady = false
+		resumeAfterInterruption = false
 		next = nil
 		clearFile()
 		stopAt = nil
-		sleepRemainingMs = nil
 		publishState(cause)
 	}
 
@@ -297,8 +306,10 @@ final class AudioCore {
 		guard trackId == track?.id, !fileGone, started else { return }
 		loaded = true
 		if durationSeconds > 0 { self.durationSeconds = durationSeconds }
-		if let target = pendingSeek {
+		if var target = pendingSeek {
 			pendingSeek = nil
+			if self.durationSeconds > 0 { target = min(target, self.durationSeconds) }
+			positionSeconds = target
 			seeking = true
 			port.seek(seconds: target)
 		}
@@ -340,8 +351,9 @@ final class AudioCore {
 			if let message { fail(message) }
 			return
 		}
-		if next != nil {
-			advancing = true
+		if let next {
+			advancingTo = next
+			self.next = nil
 			return
 		}
 		ended = true
@@ -398,7 +410,7 @@ final class AudioCore {
 		started = false
 		loaded = false
 		buffering = false
-		advancing = false
+		advancingTo = nil
 		seeking = false
 		pendingSeek = nil
 		resumeFrom = nil
@@ -406,11 +418,10 @@ final class AudioCore {
 	}
 
 	private func advance() {
-		guard let from = track, let to = next else { return }
+		guard let from = track, let to = advancingTo else { return }
 		let fromPosition = positionSeconds
-		advancing = false
+		advancingTo = nil
 		track = to
-		next = nil
 		started = false
 		loaded = false
 		buffering = false

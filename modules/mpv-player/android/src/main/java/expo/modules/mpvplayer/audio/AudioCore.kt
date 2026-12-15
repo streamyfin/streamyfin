@@ -82,8 +82,10 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
     private var ended = false
     private var failed = false
 
-    // The end of a track with a next one armed: the advance happens when the next file starts.
-    private var advancing = false
+    // The end of a track with a next one armed: that one is taken off the next slot and the advance happens
+    // when its file starts. A next track set meanwhile comes after it.
+    private var advancingTo: AudioTrack? = null
+    private val advancing get() = advancingTo != null
 
     // A seek in flight until the player says it is done, and one asked before the file loaded.
     private var seeking = false
@@ -122,6 +124,9 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
     val nextTrackId: String? get() = next?.id
     val sleepTimerRemainingMs: Long? get() = sleepRemainingMs
 
+    /** The track the player is opening after the end of the last one, until it starts. */
+    val advancingTrackId: String? get() = advancingTo?.id
+
     val state: AudioState
         get() = when {
             track == null || stopped -> AudioState.IDLE
@@ -145,6 +150,7 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         }
         this.track = track
         next = null
+        resumeAfterInterruption = false
         baseVolume = track.volume.coerceIn(0.0, 1.0)
         sendVolume()
         open(maxOf(0.0, startSeconds), play)
@@ -270,13 +276,16 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
 
     fun stop(cause: AudioCause = AudioCause.APP) {
         if (track == null || stopped) return
+        // A fade cut short would leave the volume down for the next open: given back while the player is ours.
+        sleepRemainingMs = null
+        sendVolume()
         port.stop()
         stopped = true
         playWhenReady = false
+        resumeAfterInterruption = false
         next = null
         clearFile()
         stopAt = null
-        sleepRemainingMs = null
         publishState(cause)
     }
 
@@ -296,8 +305,10 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         if (trackId != track?.id || fileGone || !started) return
         loaded = true
         if (durationSeconds > 0) this.durationSeconds = durationSeconds
-        pendingSeek?.let { target ->
+        pendingSeek?.let { asked ->
             pendingSeek = null
+            val target = if (this.durationSeconds > 0) minOf(asked, this.durationSeconds) else asked
+            positionSeconds = target
             seeking = true
             port.seek(target)
         }
@@ -343,8 +354,9 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
             fail(message)
             return
         }
-        if (next != null) {
-            advancing = true
+        next?.let {
+            advancingTo = it
+            next = null
             return
         }
         ended = true
@@ -398,7 +410,7 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         started = false
         loaded = false
         buffering = false
-        advancing = false
+        advancingTo = null
         seeking = false
         pendingSeek = null
         resumeFrom = null
@@ -407,11 +419,10 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
 
     private fun advance() {
         val from = track ?: return
-        val to = next ?: return
+        val to = advancingTo ?: return
         val fromPosition = positionSeconds
-        advancing = false
+        advancingTo = null
         track = to
-        next = null
         started = false
         loaded = false
         buffering = false
