@@ -145,6 +145,7 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         }
         this.track = track
         next = null
+        resumeAfterInterruption = false
         baseVolume = track.volume.coerceIn(0.0, 1.0)
         sendVolume()
         open(maxOf(0.0, startSeconds), play)
@@ -273,6 +274,7 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         port.stop()
         stopped = true
         playWhenReady = false
+        resumeAfterInterruption = false
         next = null
         clearFile()
         stopAt = null

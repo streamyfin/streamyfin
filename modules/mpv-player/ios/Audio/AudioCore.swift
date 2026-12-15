@@ -146,6 +146,7 @@ final class AudioCore {
 		}
 		self.track = track
 		next = nil
+		resumeAfterInterruption = false
 		baseVolume = Self.clampVolume(track.volume)
 		sendVolume()
 		open(max(0, startSeconds), play: play)
@@ -274,6 +275,7 @@ final class AudioCore {
 		port.stop()
 		stopped = true
 		playWhenReady = false
+		resumeAfterInterruption = false
 		next = nil
 		clearFile()
 		stopAt = nil

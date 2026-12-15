@@ -2378,6 +2378,155 @@
           "nextTrackId": "b"
         }
       }
+    },
+    {
+      "name": "a load during an interruption does not take over its resume",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "interruption",
+            "began": true
+          },
+          {
+            "call": "load",
+            "track": "b",
+            "play": false
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "call": "interruption",
+            "began": false,
+            "shouldResume": true
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "trackId": "a",
+            "cause": "interruption"
+          },
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": false,
+            "trackId": "b"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "trackId": "b"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true", "load b 0 paused"],
+        "final": {
+          "trackId": "b",
+          "state": "paused",
+          "playWhenReady": false
+        }
+      }
+    },
+    {
+      "name": "a stop during an interruption is not undone by its end",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "interruption",
+            "began": true
+          },
+          {
+            "call": "stop"
+          },
+          {
+            "call": "interruption",
+            "began": false,
+            "shouldResume": true
+          }
+        ]
+      },
+      "expected": {
+        "events": [
+          {
+            "type": "state",
+            "state": "loading",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "playing",
+            "playWhenReady": true,
+            "trackId": "a"
+          },
+          {
+            "type": "state",
+            "state": "paused",
+            "playWhenReady": false,
+            "cause": "interruption"
+          },
+          {
+            "type": "state",
+            "state": "idle",
+            "playWhenReady": false,
+            "trackId": "a"
+          }
+        ],
+        "port": ["load a 0 playing", "paused true", "stop"],
+        "final": {
+          "state": "idle",
+          "playWhenReady": false
+        }
+      }
     }
   ]
 }
