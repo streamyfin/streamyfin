@@ -5,18 +5,17 @@ import type {
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import React, { useEffect, useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { Platform, useWindowDimensions, View } from "react-native";
 import { type Bitrate } from "@/components/BitrateSelector";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Image } from "@/components/common/ServerImage";
-import { Text } from "@/components/common/Text";
 import { DownloadSingleItem } from "@/components/DownloadItem";
 import { ItemCollections } from "@/components/ItemCollections";
 import { ItemCredits } from "@/components/item/ItemCredits";
 import { ItemPeopleSections } from "@/components/item/ItemPeopleSections";
+import { UnplayableNotice } from "@/components/item/UnplayableNotice";
 import { MediaSourceButton } from "@/components/MediaSourceButton";
 import { OverviewText } from "@/components/OverviewText";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
@@ -43,7 +42,6 @@ import {
   canPlayInRemoteSession,
   hasNoSource,
   isPlayableItem,
-  unplayableReasonKey,
 } from "@/utils/jellyfin/media/isPlayableItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { AddToFavorites } from "./AddToFavorites";
@@ -80,7 +78,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   itemWithSources,
 }) => {
   const [api] = useAtom(apiAtom);
-  const { t } = useTranslation();
   const isOffline = useOfflineMode();
   const { getDownloadedItemById } = useDownload();
   // A download pins the tracks it was pulled with, and only the record knows
@@ -326,9 +323,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 )}
               </View>
             ) : (
-              <Text className='mb-2 text-neutral-400'>
-                {t(unplayableReasonKey(item))}
-              </Text>
+              <UnplayableNotice item={item} className='mb-2' />
             )}
           </View>
           {item.Type === "Episode" && (
