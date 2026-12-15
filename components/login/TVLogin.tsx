@@ -511,10 +511,8 @@ export const TVLogin: React.FC = () => {
       }
       void getSystemApi(api)
         .getPublicSystemInfo({ timeout: QUICK_CONNECT_REQUEST_TIMEOUT_MS })
-        .then(
-          ({ data }) => data.Id ?? undefined,
-          () => undefined,
-        )
+        .then(({ data }) => data?.Id ?? undefined)
+        .catch(() => undefined)
         .then((serverId) => {
           if (start !== startRef.current) return;
           setQuickConnectServerId(serverId);

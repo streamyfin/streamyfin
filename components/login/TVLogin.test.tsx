@@ -15,9 +15,12 @@ import { pressTVBack } from "@/test-utils/tvBackPress";
 const mockInitiateQuickConnect = jest.fn(async () => "123456");
 const mockStopQuickConnectPolling = jest.fn();
 const mockSaveCurrentAccount = jest.fn(async (_options: unknown) => {});
-const mockPublicInfo = jest.fn(async (_options?: unknown) => ({
-  data: { Id: "server-1" },
-}));
+type PublicInfoResponse = { data: { Id?: string } | null };
+const mockPublicInfo = jest.fn(
+  async (_options?: unknown): Promise<PublicInfoResponse> => ({
+    data: { Id: "server-1" },
+  }),
+);
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   getSystemApi: () => ({
     getPublicSystemInfo: (options?: unknown) => mockPublicInfo(options),
@@ -209,6 +212,20 @@ describe("TVLogin", () => {
     mockPublicInfo.mockImplementation(async () => {
       throw new Error("offline");
     });
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(
+      screen.getByText(
+        "http://jellyfin.local:8096/web/#/quickconnect?code=123456",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Axios parses a `null` response body as null, which is an answer without
+  // an id rather than a failure of the request itself.
+  test("still shows the code when the server info answer is empty", async () => {
+    mockPublicInfo.mockImplementation(async () => ({ data: null }));
     await render(<TVLogin />);
     await startQuickConnect();
 
