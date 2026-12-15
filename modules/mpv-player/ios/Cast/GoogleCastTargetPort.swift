@@ -36,6 +36,8 @@ final class GoogleCastTargetPort: TargetPort {
   private let runningSession: () -> RunningTargetSession?
   /// Answers the SDK's endSessionAndStopCasting: false when it kept the session.
   private let endSession: (_ stopPlayback: Bool) -> Bool
+  /// Asks the current session's receiver to stop the media it plays: false, with nothing asked, when it plays nothing.
+  private let stopMedia: () -> Bool
   private let watchSessions: (((String, TargetDevice?, String?, Int?) -> Void)?) -> Void
   private let watchDevices: ((() -> Void)?) -> Void
   private let discovery: (_ on: Bool) -> Void
@@ -66,16 +68,27 @@ final class GoogleCastTargetPort: TargetPort {
   // away from the hub until that end.
   private var endedEarly: EndedEarly?
 
+  // A Stop that stopped the receiver's media first, until the server has the receiver's own stop of it or the wait is
+  // over: the receiver app closes then. On the Google TV Streamer the receiver's page goes 10 to 20 ms after its app is
+  // closed, before the stop it reports can leave (bench, 15/12).
+  private var stoppingMedia: StoppingMedia?
+
   /// `stopWhenUp` is the stop asked, nil once none is due: sent already, or a switch ends the session.
   private struct EndedEarly {
     let device: TargetDevice
     var stopWhenUp: Bool?
   }
 
+  private struct StoppingMedia {
+    let device: TargetDevice?
+    let cancelWait: () -> Void
+  }
+
   init(
     routes: @escaping () -> [CastTargetRoute],
     runningSession: @escaping () -> RunningTargetSession?,
     endSession: @escaping (_ stopPlayback: Bool) -> Bool,
+    stopMedia: @escaping () -> Bool,
     watchSessions: @escaping (((String, TargetDevice?, String?, Int?) -> Void)?) -> Void,
     watchDevices: @escaping ((() -> Void)?) -> Void,
     discovery: @escaping (_ on: Bool) -> Void,
@@ -88,6 +101,7 @@ final class GoogleCastTargetPort: TargetPort {
     self.routes = routes
     self.runningSession = runningSession
     self.endSession = endSession
+    self.stopMedia = stopMedia
     self.watchSessions = watchSessions
     self.watchDevices = watchDevices
     self.discovery = discovery
@@ -118,6 +132,8 @@ final class GoogleCastTargetPort: TargetPort {
   }
 
   func stop() {
+    // No port would end that session later.
+    endStoppedMedia()
     pendingSwitch = nil
     restarting = nil
     awaitingRoute = nil
@@ -158,6 +174,13 @@ final class GoogleCastTargetPort: TargetPort {
   }
 
   func connect(_ device: TargetDevice) {
+    // Asked during a Stop's wait: the session ends now, with the stop, and this receiver starts once that end has
+    // come, as after a switch's end.
+    if dropStoppingMedia(), let running = runningSession(), running.connected {
+      pendingSwitch = device
+      askEnd(stopPlayback: true, then: device)
+      return
+    }
     var switching = pendingSwitch != nil
     pendingSwitch = nil
     restarting = nil
@@ -211,6 +234,43 @@ final class GoogleCastTargetPort: TargetPort {
     restarting = nil
     awaitingRoute = nil
     endWait()
+    // That session's end is on its way already.
+    if stoppingMedia != nil { return }
+    if stopPlayback, let running = runningSession(), running.connected, stopMedia() {
+      let device = running.device
+      let cancelWait = schedule(RemoteTargetConstants.receiverStopWaitMs) { [weak self] in self?.endStoppedMedia() }
+      stoppingMedia = StoppingMedia(device: device, cancelWait: cancelWait)
+      events?.sessionEvent("ending", device: device, error: nil)
+      if let device { events?.receiverStopping(device) }
+      return
+    }
+    endRunning(stopPlayback: stopPlayback)
+  }
+
+  func receiverStopReported(deviceId: String) {
+    if let stopping = stoppingMedia, stopping.device?.id == deviceId { endStoppedMedia() }
+  }
+
+  // The server has the receiver's stop, or the wait for it is over: the session ends as the Stop asked.
+  private func endStoppedMedia() {
+    if dropStoppingMedia() { endRunning(stopPlayback: true) }
+  }
+
+  @discardableResult
+  private func dropStoppingMedia() -> Bool {
+    guard let stopping = stoppingMedia else { return false }
+    stoppingMedia = nil
+    stopping.cancelWait()
+    return true
+  }
+
+  // A session gone during a Stop's wait (the TV closed its app, another sender stopped it) leaves nothing to end.
+  private func stoppingSessionChanged(_ event: String, device: TargetDevice?) {
+    guard let stopping = stoppingMedia, event == "ended" || event == "startFailed" else { return }
+    if device == nil || device?.id == stopping.device?.id { dropStoppingMedia() }
+  }
+
+  private func endRunning(stopPlayback: Bool) {
     if let running = runningSession() {
       // Not up: a launch, or a suspended session reconnecting.
       if !running.connected, let device = running.device {
@@ -310,6 +370,7 @@ final class GoogleCastTargetPort: TargetPort {
   }
 
   private func sessionChanged(_ event: String, device: TargetDevice?, error: String?, code: Int?) {
+    stoppingSessionChanged(event, device: device)
     let backBeforeItsOwnEnd = followOwnEnd(event)
     let endedEarlyOwn = endedEarlyEvent(event, device: device)
     let restartingOwn = restartingEvent(event, device: device)
@@ -441,6 +502,14 @@ extension GoogleCastTargetPort {
         )
       },
       endSession: { stopPlayback in sessionManager.endSessionAndStopCasting(stopPlayback) },
+      // Only media that plays: one the TV stopped keeps its idle status, and has nothing left to report.
+      stopMedia: {
+        guard let client = sessionManager.currentCastSession?.remoteMediaClient,
+          let status = client.mediaStatus, CastMapping.isPlaying(status.playerState.rawValue)
+        else { return false }
+        client.stop()
+        return true
+      },
       watchSessions: { relay in
         if let sessionListener { sessionManager.remove(sessionListener) }
         sessionListener = relay.map { report in

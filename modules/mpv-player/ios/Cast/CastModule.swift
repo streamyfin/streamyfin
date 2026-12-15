@@ -60,7 +60,7 @@ public class CastModule: Module {
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
       "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
-      "onOutputPickerDismissed", "onRemotePlayerRequested"
+      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping"
     )
 
     OnCreate { [weak self] in
@@ -213,6 +213,11 @@ public class CastModule: Module {
     AsyncFunction("disconnect") { (stopPlayback: Bool) in
       self.ensureListening()
       self.remoteTargets.disconnect(stopPlayback: stopPlayback)
+    }.runOnQueue(.main)
+
+    // JS read the receiver's stop on the server: a Stop waiting for it closes the receiver app.
+    AsyncFunction("reportReceiverStopped") { (deviceId: String) in
+      self.remoteTargets.receiverStopReported(deviceId: deviceId)
     }.runOnQueue(.main)
 
     // Only for a connected receiver; the state follows what the SDK reports back.
@@ -393,6 +398,10 @@ public class CastModule: Module {
     sendEvent("onDevicesChanged", ["devices": devices.map { $0.toDictionary() }])
   }
 
+  fileprivate func emitReceiverStopping(_ device: TargetDevice) {
+    sendEvent("onReceiverStopping", ["deviceId": device.id])
+  }
+
   fileprivate func emitRemoteTarget(_ snapshot: RemoteTargetSnapshot) {
     sendEvent("onRemoteTargetChanged", snapshot.toDictionary())
   }
@@ -485,6 +494,10 @@ private final class TargetRelay: RemoteTargetListener {
 
   func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) {
     module?.emitDevices(devices)
+  }
+
+  func receiverStopping(_ device: TargetDevice) {
+    module?.emitReceiverStopping(device)
   }
 }
 
@@ -595,7 +608,7 @@ public class CastModule: Module {
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
       "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
-      "onOutputPickerDismissed", "onRemotePlayerRequested"
+      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping"
     )
 
     Function("isAvailable") { false }
@@ -621,6 +634,7 @@ public class CastModule: Module {
     AsyncFunction("setRemoteSubtitleTrack") { (_: Int) in }
     AsyncFunction("connectToDevice") { (_: String) -> Bool in false }
     AsyncFunction("disconnect") { (_: Bool) in }
+    AsyncFunction("reportReceiverStopped") { (_: String) in }
     AsyncFunction("setTargetVolume") { (_: Double) in }
     AsyncFunction("setTargetMuted") { (_: Bool) in }
     // No sheet on a TV or a Mac: the JS side keeps its button hidden there.

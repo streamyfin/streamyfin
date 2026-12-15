@@ -21,6 +21,7 @@ class FakeTargetPort(
     val disconnects = mutableListOf<Boolean>()
     val volumes = mutableListOf<Double>()
     val mutes = mutableListOf<Boolean>()
+    val stopReports = mutableListOf<String>()
 
     override fun start(events: TargetPortEvents) {
         this.events = events
@@ -60,6 +61,10 @@ class FakeTargetPort(
 
     override fun setMuted(muted: Boolean) {
         mutes += muted
+    }
+
+    override fun receiverStopReported(deviceId: String) {
+        stopReports += deviceId
     }
 
     fun emit(event: String, device: TargetDevice?, error: String? = null) {

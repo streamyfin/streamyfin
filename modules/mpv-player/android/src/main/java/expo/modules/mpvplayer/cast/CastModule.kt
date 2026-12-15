@@ -93,6 +93,10 @@ class CastModule : Module() {
         override fun devicesChanged(devices: List<TargetDevice>) {
             if (!destroyed) sendEvent("onDevicesChanged", mapOf("devices" to devices.map { it.toMap() }))
         }
+
+        override fun receiverStopping(device: TargetDevice) {
+            if (!destroyed) sendEvent("onReceiverStopping", mapOf("deviceId" to device.id))
+        }
     }
 
     private val mediaCallback = object : RemoteMediaClient.Callback() {
@@ -167,6 +171,7 @@ class CastModule : Module() {
             "onOutputPickerAction",
             "onOutputPickerDismissed",
             "onRemotePlayerRequested",
+            "onReceiverStopping",
         )
 
         OnCreate {
@@ -275,6 +280,12 @@ class CastModule : Module() {
 
         AsyncFunction("disconnect") { stopPlayback: Boolean ->
             if (ensureContext() != null) remoteTargets.disconnect(stopPlayback)
+            Unit
+        }.runOnQueue(Queues.MAIN)
+
+        // JS read the receiver's stop on the server: a Stop waiting for it closes the receiver app.
+        AsyncFunction("reportReceiverStopped") { deviceId: String ->
+            remoteTargets.receiverStopReported(deviceId)
             Unit
         }.runOnQueue(Queues.MAIN)
 
