@@ -55,10 +55,16 @@ protocol PlayerEngineDelegate: AnyObject {
 	func engine(_ engine: TransportEngine, requestsSeekTo position: Double)
 	func engine(_ engine: TransportEngine, requestsSeekBy offset: Double)
 	func engine(_ engine: TransportEngine, requestsPlaying playing: Bool)
+	/// The video is about to leave its picture in picture window for the player: a host that closed its screen
+	/// meanwhile shows it again, then answers, false when it could not.
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void)
 }
 
-/// Hosts without position bookkeeping of their own let the engine seek.
+/// Hosts without position bookkeeping of their own let the engine seek, and one whose screen never leaves has it.
 extension PlayerEngineDelegate {
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
+		completion(true)
+	}
 	func engine(_ engine: TransportEngine, requestsPlaying playing: Bool) {
 		if playing { engine.play() } else { engine.pause() }
 	}
@@ -147,6 +153,10 @@ protocol RenderingEngine: AnyObject {
 	func stopPictureInPicture()
 	func isPictureInPictureSupported() -> Bool
 	func isPictureInPictureActive() -> Bool
+	#if os(iOS)
+	/// Out of the picture in picture window and back into the player, which stays open.
+	func bringPlayerBackFromPictureInPicture()
+	#endif
 
 	func setSubtitlePosition(_ position: Int)
 	func setSubtitleScale(_ scale: Double)

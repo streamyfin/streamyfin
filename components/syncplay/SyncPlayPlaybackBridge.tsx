@@ -30,7 +30,7 @@ export function SyncPlayPlaybackBridge() {
           playbackPositionTicks: request.startPositionTicks,
           offline: false,
         },
-        { isCurrent: request.isCurrent },
+        { isCurrent: request.isCurrent, staysInWindow: true },
       );
       if (!presented && request.isCurrent?.() !== false)
         throw new Error("Native SyncPlay player could not be presented");

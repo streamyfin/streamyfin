@@ -149,6 +149,7 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerSetSubtitleTrack: done,
     nativePlayerShowNotice: done,
     nativePlayerToggleMute: done,
+    showNativePlayer: jest.fn(async () => undefined),
     updateNativePlayerEpisodeList: done,
     updateNativePlayerNextEpisode: done,
     updateNativePlayerSegments: done,
@@ -314,7 +315,11 @@ const mockPlayback = {
   nextItem: mockNextEpisode,
   previousItem: null,
 };
-const mockSettings: { autoBitrateAdapt?: boolean } = {};
+const mockSettings: {
+  autoBitrateAdapt?: boolean;
+  autoPlayNextEpisode?: boolean;
+  defaultVideoOrientation?: number;
+} = {};
 let mockEngine: "mpv" | "exoplayer" = "mpv";
 const mockDefaultPlaySettings = jest.fn(
   (item: { Id?: string }, ..._rest: unknown[]) => ({
@@ -506,6 +511,7 @@ const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   nativePlayerDisableSubtitles: jest.Mock;
   nativePlayerGetSubtitleTracks: jest.Mock;
   nativePlayerSeekTo: jest.Mock;
+  showNativePlayer: jest.Mock;
   updateNativePlayerTrackMenus: jest.Mock;
 };
 
@@ -2419,6 +2425,198 @@ describe("remote control in the background", () => {
     } finally {
       retain.mockRestore();
     }
+  });
+});
+
+// On iOS the player's screen closes while its video plays in the picture in
+// picture window over the app: the page it covered is there to use, and the
+// player plays on until the viewer goes back to it or closes its window.
+describe("a player whose screen closed for picture in picture", () => {
+  const { showNativePlayer } = nativePlayerMock;
+  const screenIs = (isShown: boolean) =>
+    act(async () => mockNative.emit("onPlayerScreenChange", { isShown }));
+  const openInWindow = async () => {
+    await open("item-1");
+    await act(async () =>
+      mockNative.emit("onPictureInPictureChange", { isActive: true }),
+    );
+    await screenIs(false);
+  };
+
+  beforeEach(() => {
+    showNativePlayer.mockClear();
+  });
+  afterEach(() => {
+    mockSettings.autoPlayNextEpisode = undefined;
+    mockSettings.defaultVideoOrientation = undefined;
+  });
+
+  test("leaves the page free to turn, and turns back as it opened", async () => {
+    mockSettings.defaultVideoOrientation = 5;
+    const lock = jest.spyOn(mockOrientation, "lockOrientation");
+    const unlock = jest.spyOn(mockOrientation, "unlockOrientation");
+    await mount();
+    await openInWindow();
+    expect(unlock).toHaveBeenCalledTimes(1);
+
+    lock.mockClear();
+    await screenIs(true);
+    expect(lock.mock.calls).toEqual([[5]]);
+  });
+
+  test("turns back the way its rotate button left it", async () => {
+    mockSettings.defaultVideoOrientation = 5;
+    const lock = jest.spyOn(mockOrientation, "lockOrientation");
+    await mount();
+    await open("item-1");
+    await act(async () =>
+      mockNative.emit("onOrientationChangeRequested", {
+        orientation: "portrait",
+      }),
+    );
+    await screenIs(false);
+
+    lock.mockClear();
+    await screenIs(true);
+    expect(lock.mock.calls).toEqual([[1]]);
+  });
+
+  test("comes back for another film played from a page, once it is loaded", async () => {
+    await mount();
+    await openInWindow();
+    showNativePlayer.mockImplementationOnce(async () => {
+      expect(mockNative.loaded).toEqual([
+        expect.stringContaining("/Videos/item-3/"),
+      ]);
+    });
+
+    await act(async () => {
+      await expect(play("item-3")).resolves.toBe(true);
+    });
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(showNativePlayer).toHaveBeenCalledTimes(1);
+  });
+
+  test("comes back for the last of two plays only", async () => {
+    await mount();
+    await openInWindow();
+    holdNegotiations();
+    const first = await start(() => play("item-3"));
+    const second = await start(() => play("item-4"));
+    await releaseNegotiations();
+    await act(async () => {
+      await Promise.all([first.done, second.done]);
+    });
+
+    expect(mockNative.loaded).toEqual([
+      expect.stringContaining("/Videos/item-4/"),
+    ]);
+    expect(showNativePlayer).toHaveBeenCalledTimes(1);
+  });
+
+  test("stays in its window for the next episode", async () => {
+    mockSettings.autoPlayNextEpisode = true;
+    await mount();
+    await openInWindow();
+    await act(async () =>
+      mockNative.emit("onNextEpisodeRequested", {
+        reason: "countdown",
+        positionSec: 1800,
+      }),
+    );
+    await settle();
+
+    expect(mockNative.loaded).toEqual([
+      expect.stringContaining("/Videos/item-2/"),
+    ]);
+    expect(showNativePlayer).not.toHaveBeenCalled();
+  });
+
+  test("stays in its window for an item its SyncPlay group starts", async () => {
+    await mount();
+    await openInWindow();
+    await act(async () => {
+      await player.presentFromRequest(
+        { itemId: "item-3", offline: false },
+        { staysInWindow: true },
+      );
+    });
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(showNativePlayer).not.toHaveBeenCalled();
+  });
+
+  // Loading it again would start it over from the page's saved position.
+  test("comes back for a Play on the film it plays, without loading it again", async () => {
+    await mount();
+    await openInWindow();
+
+    expect(player.returnToPlayer("item-1")).toBe(true);
+    expect(showNativePlayer).toHaveBeenCalledTimes(1);
+    expect(mockNative.loaded).toEqual([]);
+  });
+
+  test("leaves a Play on another film to that film", async () => {
+    await mount();
+    await openInWindow();
+
+    expect(player.returnToPlayer("item-3")).toBe(false);
+    expect(showNativePlayer).not.toHaveBeenCalled();
+  });
+
+  test("has nothing to come back from once its screen is there, or it closed", async () => {
+    await mount();
+    expect(player.returnToPlayer("item-1")).toBe(false);
+    await openInWindow();
+    await screenIs(true);
+    expect(player.returnToPlayer("item-1")).toBe(false);
+
+    await screenIs(false);
+    await startClosing();
+    finishClosing();
+    expect(player.returnToPlayer("item-1")).toBe(false);
+    await open("item-1");
+    expect(player.returnToPlayer("item-1")).toBe(false);
+    expect(showNativePlayer).not.toHaveBeenCalled();
+  });
+
+  test("closes for a playback that starts elsewhere", async () => {
+    await mount();
+    await openInWindow();
+    await act(() => player.closePictureInPicture());
+    await settle();
+
+    expect(mockNative.session).toBeNull();
+    expect(player.isActive).toBe(false);
+    expect(serverReports()).toEqual([
+      "start play-session-1",
+      "stop play-session-1",
+    ]);
+  });
+
+  // Left as watching, this device would hold the others at their next seek.
+  test("tells its SyncPlay group it stopped watching when it closes that way", async () => {
+    await mount();
+    await openInWindow();
+    mockSyncPlay.enabled = true;
+    mockSyncPlay.stopWatching.mockClear();
+    try {
+      await act(() => player.closePictureInPicture());
+      await settle();
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+
+    expect(mockSyncPlay.stopWatching).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps a player on screen open when something asks for its window", async () => {
+    await mount();
+    await open("item-1");
+    await act(() => player.closePictureInPicture());
+
+    expect(player.isActive).toBe(true);
   });
 });
 

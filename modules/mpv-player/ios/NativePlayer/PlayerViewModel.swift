@@ -110,6 +110,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 	var emit: ((String, [String: Any]) -> Void)?
 	var onDismissRequested: ((PlayerDismissReason) -> Void)?
+	#if os(iOS)
+	/// The picture in picture window opened or closed, `isRestore` for a close that returns to the player: the session
+	/// moves the screen with it.
+	var onPictureInPictureChanged: ((_ isActive: Bool, _ isRestore: Bool) -> Void)?
+	/// The session shows the screen again, then answers.
+	var onScreenNeeded: ((_ completion: @escaping (Bool) -> Void) -> Void)?
+	#endif
 	/// Set by the view controller — it owns the orientation mask.
 	var onRotateRequested: (() -> Void)?
 	/// tvOS: set by the view controller — it owns the window's
@@ -1951,19 +1958,31 @@ extension PlayerViewModel: PlayerEngineDelegate {
 
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {
 		guard !isTearingDown else { return }
+		let windowWasOpen = isPipActive
 		isPipActive = isActive
 		emit?("onPictureInPictureChange", ["isActive": isActive])
 		#if os(iOS)
+		// A window that closes into the app returns to the player; closed any
+		// other way, it closes the player, which the group waits on no more.
+		onPictureInPictureChanged?(isActive, rendering?.pictureInPictureStopIsRestore == true)
 		// PiP was the only reason a backgrounded session stayed in the group.
-		// With its window closed nothing here can answer the next seek, and
-		// the group would wait on this session until iOS suspends the app.
-		// Returning to the app also stops PiP: that is a restore, not a close.
-		if !isActive, isSyncPlayActive, rendering?.pictureInPictureStopIsRestore != true,
+		// With a window that never opened nothing here can answer the next
+		// seek, and the group would wait on this session until iOS suspends
+		// the app.
+		if !isActive, !windowWasOpen, isSyncPlayActive,
 			UIApplication.shared.applicationState == .background {
 			withdrawFromSyncPlay()
 		}
 		#endif
 	}
+
+	#if os(iOS)
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
+		// A player that closes has no screen to show: its window just goes.
+		guard !isTearingDown, let onScreenNeeded else { return completion(true) }
+		onScreenNeeded(completion)
+	}
+	#endif
 
 	func engine(_ engine: TransportEngine, didFailWithError message: String) {
 		guard !isTearingDown else { return }

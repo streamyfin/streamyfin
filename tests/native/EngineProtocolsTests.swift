@@ -150,6 +150,12 @@ enum EngineProtocolsTests {
 		precondition(engine.seeksTo.count == 1 && engine.seeksTo[0].position == 12 && engine.seeksTo[0].exact == false)
 		precondition(engine.seeksBy == [-10])
 
+		// A host whose screen never leaves has it to show at once when the video comes out of its picture in picture
+		// window: the RN-embedded player answers this way.
+		var screenIsThere: Bool?
+		host.engine(engine, needsScreen: { screenIsThere = $0 })
+		precondition(screenIsThere == true, "a host that keeps its screen answers at once")
+
 		// The native player's session sets the lock screen skip buttons on the engine it holds by
 		// the faces: they are on the transport face, or this check does not compile.
 		let setSkipIntervals: (PlayerEngine) -> Void = { $0.setSkipIntervals(forward: 30, backward: 10) }
@@ -161,6 +167,6 @@ enum EngineProtocolsTests {
 		precondition(!isRemoteEngine(LocalEngine()))
 		precondition(!isRemoteEngine(nil))
 
-		print("PASS: transport, rendering and queue faces, the chrome engine, its rendering questions, the background playback switch, the lock screen skip intervals, queue defaults, delegate play and seek defaults, speed and remote defaults")
+		print("PASS: transport, rendering and queue faces, the chrome engine, its rendering questions, the background playback switch, the lock screen skip intervals, queue defaults, delegate play, seek and screen defaults, speed and remote defaults")
 	}
 }

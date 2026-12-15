@@ -77,6 +77,7 @@ import {
   nativePlayerShowNotice,
   nativePlayerToggleMute,
   presentNativePlayer,
+  showNativePlayer,
   updateNativePlayerEpisodeList,
   updateNativePlayerNextEpisode,
   updateNativePlayerSegments,
@@ -329,14 +330,31 @@ interface NativePlayerContextValue {
    */
   presentFromRequest: (
     req: PlayRequest,
-    /** `item`: the server's whole answer for the item, which the player then does not fetch again. */
-    options?: { isCurrent?: () => boolean; item?: BaseItemDto },
+    /**
+     * `item`: the server's whole answer for the item, which the player then does not fetch again.
+     * `staysInWindow`: nobody here asked for this item, so a player whose screen closed for picture in picture
+     * plays it in its window, as it does the next episode.
+     */
+    options?: {
+      isCurrent?: () => boolean;
+      item?: BaseItemDto;
+      staysInWindow?: boolean;
+    },
   ) => Promise<boolean>;
+  /**
+   * Brings back a player whose screen closed for picture in picture, where it
+   * is: with an item, only the one it plays. False with nothing to bring back.
+   */
+  returnToPlayer: (itemId?: string) => boolean;
+  /** Closes a player whose screen closed for picture in picture, and only that one. */
+  closePictureInPicture: () => Promise<void>;
   isActive: boolean;
 }
 
 const NativePlayerContext = createContext<NativePlayerContextValue>({
   presentFromRequest: async () => false,
+  returnToPlayer: () => false,
+  closePictureInPicture: async () => {},
   isActive: false,
 });
 
@@ -600,6 +618,12 @@ const NativePlayerProviderInner: React.FC<{
   const [activeItem, setActiveItem] = useState<BaseItemDto | null>(null);
   const [isActive, setIsActive] = useState(false);
   const nativePipRef = useRef(false);
+  // iOS: the player's screen is closed while its video plays in the picture in
+  // picture window, over the page it covered (onPlayerScreenChange).
+  const screenAwayRef = useRef(false);
+  // The orientation the player holds: the setting's, or its rotate button's.
+  const playerOrientationRef =
+    useRef<Settings["defaultVideoOrientation"]>(undefined);
   // How the last session's player closed, for a request that was meant to
   // swap into it (beginSession).
   const lastDismissalRef = useRef<{
@@ -1339,6 +1363,8 @@ const NativePlayerProviderInner: React.FC<{
         adaptive?: AdaptiveAuto;
         /** Asked by Auto, not by the user: not worth holding a SyncPlay group. */
         byAuto?: boolean;
+        /** Chosen by the viewer: it opens the player, out of its window too. */
+        opensPlayer?: boolean;
       },
     ): Promise<boolean> => {
       const currentSettings = settingsRef.current;
@@ -1617,9 +1643,12 @@ const NativePlayerProviderInner: React.FC<{
           // the window orientation mask, and presenting a landscape-only VC
           // against a portrait-only mask crashes with
           // UIApplicationInvalidInterfaceOrientation.
+          playerOrientationRef.current =
+            currentSettings.defaultVideoOrientation;
           if (currentSettings.defaultVideoOrientation !== undefined) {
             lockOrientation(currentSettings.defaultVideoOrientation);
           }
+          screenAwayRef.current = false;
           sessionRef.current = session;
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
@@ -1708,6 +1737,7 @@ const NativePlayerProviderInner: React.FC<{
       session.committed = true;
       setActiveItem(session.item);
       setIsActive(true);
+      if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
       // Empty the legacy single-slot state before playback starts: it is
       // still read by hooks/useWebsockets, and a stale coalesced "Stop" or
       // "Seek" left over from browsing must not fire at the player.
@@ -1757,7 +1787,11 @@ const NativePlayerProviderInner: React.FC<{
   const presentFromRequest = useCallback(
     async (
       req: PlayRequest,
-      options?: { isCurrent?: () => boolean; item?: BaseItemDto },
+      options?: {
+        isCurrent?: () => boolean;
+        item?: BaseItemDto;
+        staysInWindow?: boolean;
+      },
     ): Promise<boolean> => {
       // Present while a session is active (e.g. WS Play command) swaps in
       // place; beginSession closes the old server session once the new
@@ -1771,10 +1805,28 @@ const NativePlayerProviderInner: React.FC<{
         item: options?.item,
         replace: sessionRef.current !== null,
         isCurrent: options?.isCurrent,
+        opensPlayer: !options?.staysInWindow,
       });
     },
     [beginSession],
   );
+
+  const returnToPlayer = useCallback((itemId?: string) => {
+    const session = sessionRef.current;
+    if (!session || !screenAwayRef.current) return false;
+    if (itemId !== undefined && itemId !== session.item.Id) return false;
+    void showNativePlayer();
+    return true;
+  }, []);
+
+  const closePictureInPicture = useCallback(async () => {
+    if (!sessionRef.current || !screenAwayRef.current) return;
+    // The viewer moved on, as with the player's close button: the group does
+    // not wait for this device (onDismiss says it for the closes of native).
+    if (syncRef.current.enabled)
+      void syncRef.current.stopWatching().catch(() => {});
+    await dismissNativePlayer();
+  }, []);
 
   /**
    * Same-item stream re-negotiation (tracks/bitrate), resuming in place.
@@ -2857,11 +2909,12 @@ const NativePlayerProviderInner: React.FC<{
         // the landscape-on-open setting armed a window-level
         // expo-screen-orientation lock, that mask outvotes the VC — re-lock
         // it to the requested orientation so the rotation actually happens.
-        void lockOrientation(
+        const orientation =
           payload.orientation === "portrait"
             ? OrientationLock.PORTRAIT_UP
-            : OrientationLock.LANDSCAPE,
-        );
+            : OrientationLock.LANDSCAPE;
+        playerOrientationRef.current = orientation;
+        void lockOrientation(orientation);
       }),
 
       addNativePlayerListener("onSpeedChange", (payload) => {
@@ -2886,6 +2939,16 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onPictureInPictureChange", (payload) => {
         nativePipRef.current = payload.isActive;
         // Informational; reporting continues off onProgress either way.
+      }),
+
+      addNativePlayerListener("onPlayerScreenChange", ({ isShown }) => {
+        if (!sessionRef.current) return;
+        screenAwayRef.current = !isShown;
+        // The page turns freely while the player is away, and the player takes
+        // its own orientation back with its screen.
+        if (!isShown) void unlockOrientation();
+        else if (playerOrientationRef.current !== undefined)
+          void lockOrientation(playerOrientationRef.current);
       }),
 
       addNativePlayerListener("onError", (payload) => {
@@ -3062,6 +3125,7 @@ const NativePlayerProviderInner: React.FC<{
     downloadUtils,
     updateSettings,
     lockOrientation,
+    unlockOrientation,
     syncBufferingReporter,
     holdInactivity,
     store,
@@ -3278,8 +3342,13 @@ const NativePlayerProviderInner: React.FC<{
   }, [isActive]);
 
   const contextValue = useMemo(
-    () => ({ presentFromRequest, isActive }),
-    [presentFromRequest, isActive],
+    () => ({
+      presentFromRequest,
+      returnToPlayer,
+      closePictureInPicture,
+      isActive,
+    }),
+    [presentFromRequest, returnToPlayer, closePictureInPicture, isActive],
   );
 
   return (

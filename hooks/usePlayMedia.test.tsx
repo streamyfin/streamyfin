@@ -15,6 +15,8 @@ const mockSyncPlayItems = jest.fn();
 const mockSyncPlaylistItem = jest.fn();
 let mockSyncPlaylist: { ItemId: string; PlaylistItemId: string }[] = [];
 let mockNativePlayerPresented = false;
+const mockReturnToPlayer = jest.fn(() => true);
+const mockClosePictureInPicture = jest.fn(async () => {});
 
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({
@@ -33,7 +35,11 @@ jest.mock("@/modules/mpv-player", () => ({
   isNativePlayerPresented: () => mockNativePlayerPresented,
 }));
 jest.mock("@/providers/NativePlayerProvider", () => ({
-  useNativePlayer: () => ({ presentFromRequest: mockPresentFromRequest }),
+  useNativePlayer: () => ({
+    presentFromRequest: mockPresentFromRequest,
+    returnToPlayer: mockReturnToPlayer,
+    closePictureInPicture: mockClosePictureInPicture,
+  }),
 }));
 jest.mock("@/utils/atoms/settings", () => ({
   isNativeChromeActive: () => mockNativeChromeActive,
@@ -157,6 +163,18 @@ describe("usePlayMedia", () => {
     expect(mockPresentFromRequest).not.toHaveBeenCalled();
   });
 
+  // The group's launch leaves a player in its picture in picture window: this
+  // play is the viewer's.
+  test("brings the player back from its window for a play in a group", async () => {
+    mockSyncPlayEnabled = true;
+    await play({ Id: "movie-1", Type: "Movie" });
+    expect(mockReturnToPlayer.mock.calls).toEqual([[]]);
+
+    mockSyncPlayItems.mockRejectedValue(new Error("offline"));
+    await play({ Id: "movie-1", Type: "Movie" });
+    expect(mockReturnToPlayer).toHaveBeenCalledTimes(1);
+  });
+
   test("a video already in the group's queue starts there, and the queue stays", async () => {
     mockSyncPlayEnabled = true;
     mockSyncPlaylist = [
@@ -197,6 +215,20 @@ describe("usePlayMedia", () => {
       { isCurrent: expect.any(Function) },
     );
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  // With the JS player picked in the settings meanwhile, the native one played
+  // on in its picture in picture window and the press was dropped.
+  test("closes a player in its picture in picture window before the JS route opens", async () => {
+    mockNativePlayerPresented = true;
+    mockClosePictureInPicture.mockImplementationOnce(async () => {
+      expect(mockPush).not.toHaveBeenCalled();
+      mockNativePlayerPresented = false;
+    });
+
+    expect(await play({ Id: "movie-1", Type: "Movie" })).toBe(true);
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
   });
 
   test("a native decline still opens the JS route", async () => {

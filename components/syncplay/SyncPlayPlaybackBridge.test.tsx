@@ -50,10 +50,23 @@ test("a group launch presents the native player, never a JS route", async () => 
   });
   expect(mockPresent).toHaveBeenCalledWith(
     { itemId: "movie-1", playbackPositionTicks: 100_000_000, offline: false },
-    { isCurrent: expect.any(Function) },
+    { isCurrent: expect.any(Function), staysInWindow: true },
   );
   expect(mockRouter.push).not.toHaveBeenCalled();
   expect(mockRouter.back).not.toHaveBeenCalled();
+});
+
+// The group moves on while the viewer browses the app: no one here asked for the
+// player, which would cover their page at every episode.
+test("a group launch leaves a player in its picture in picture window", async () => {
+  await render(<SyncPlayPlaybackBridge />);
+  await act(async () => {
+    await mockLauncher?.(request());
+  });
+  expect(mockPresent).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ staysInWindow: true }),
+  );
 });
 
 test("no launcher is registered where the native player cannot run", async () => {

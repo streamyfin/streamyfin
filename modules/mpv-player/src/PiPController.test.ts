@@ -121,7 +121,7 @@ describe("iOS return to the app", () => {
     "\n\t}",
   );
   const bringBack = methodSection(
-    "private func bringPlayerBackFromPictureInPicture()",
+    "func bringPlayerBackFromPictureInPicture()",
     "\n\t}",
   );
   const didStop = methodSection("didStopPictureInPicture: Bool) {", "\n\t}");
@@ -157,6 +157,34 @@ describe("iOS return to the app", () => {
   test("stops it as a restore", () => {
     expect(bringBack).toMatch(
       /pictureInPictureStopIsRestore = true[\s\S]*stopPictureInPicture\(\)/,
+    );
+  });
+
+  // The native player closes its screen while the window plays over the app:
+  // the video needs it back first, to have a place to come back to. Without
+  // one the window stays, rather than leave a sound with no player.
+  test("stops it once the player's screen is there", () => {
+    expect(bringBack).toMatch(
+      /askHostForScreen \{[\s\S]*guard let self, isThere[\s\S]*pictureInPictureStopIsRestore = true[\s\S]*stopPictureInPicture\(\)/,
+    );
+  });
+
+  // AVKit waits for the answer, and closes the window on a no.
+  test("answers the window's own button once the player's screen is there", () => {
+    const restore = methodSection(
+      "restoreUserInterfaceForPictureInPictureStop completionHandler: @escaping (Bool) -> Void) {",
+      "\n\t}",
+    );
+    expect(restore).toMatch(
+      /pictureInPictureStopIsRestore = true[\s\S]*askHostForScreen \{[\s\S]*if !isThere \{[^}]*pictureInPictureStopIsRestore = false[\s\S]*completionHandler\(isThere\)/,
+    );
+  });
+
+  // A host that was never asked keeps its screen: the JS player's view.
+  test("asks the host for its screen, there at once without a host", () => {
+    const ask = methodSection("private func askHostForScreen(", "\n\t}");
+    expect(ask).toMatch(
+      /guard let delegate else \{ return completion\(true\) \}\s*delegate\.engine\(self, needsScreen: completion\)/,
     );
   });
 

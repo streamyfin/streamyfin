@@ -153,14 +153,18 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// Back in the app, the player comes back out of its window: AVKit never
 	/// stops a sample-buffer PiP on its own, and the player sat behind its
 	/// "playing in picture in picture" placeholder.
-	private func bringPlayerBackFromPictureInPicture() {
+	func bringPlayerBackFromPictureInPicture() {
 		Logger.shared.log(
 			"PiP: back in the app, stopping it (already stopping=\(isPictureInPictureStopping))",
 			type: "Info")
 		guard !isPictureInPictureStopping else { return }
-		// A restore, not a close: a SyncPlay member stays in its group.
-		pictureInPictureStopIsRestore = true
-		stopPictureInPicture()
+		// The video needs the player's screen to come back to: without it, the window stays.
+		askHostForScreen { [weak self] isThere in
+			guard let self, isThere, !self.isPictureInPictureStopping else { return }
+			// A restore, not a close: a SyncPlay member stays in its group.
+			self.pictureInPictureStopIsRestore = true
+			self.stopPictureInPicture()
+		}
 	}
 	#endif
 
@@ -934,7 +938,17 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, restoreUserInterfaceForPictureInPictureStop completionHandler: @escaping (Bool) -> Void) {
 		Logger.shared.log("PiP: restore user interface requested", type: "Info")
 		pictureInPictureStopIsRestore = true
-		completionHandler(true)
+		askHostForScreen { [weak self] isThere in
+			Logger.shared.log("PiP: player's screen there = \(isThere)", type: "Info")
+			// AVKit closes the window on a no: with no player to go back to, it is a close.
+			if !isThere { self?.pictureInPictureStopIsRestore = false }
+			completionHandler(isThere)
+		}
+	}
+
+	private func askHostForScreen(_ completion: @escaping (Bool) -> Void) {
+		guard let delegate else { return completion(true) }
+		delegate.engine(self, needsScreen: completion)
 	}
 
 	#if os(iOS)
