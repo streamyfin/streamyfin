@@ -269,8 +269,7 @@ final class CastEngine: RemoteEngine {
   func destroy() {
     onMain()
     if let load = pendingLoad, let outcome = load.tracker.supersede() { settleLoad(load, outcome) }
-    reload?.cancelTimer()
-    reload = nil
+    dropReload()
     dropQueuedReload()
     setLoading(isBuffering())
     // What ended is forgotten with the item: its end would come fifteen seconds later.
@@ -344,8 +343,7 @@ final class CastEngine: RemoteEngine {
     sessions.listener = nil
     sessionEar = nil
     stopTicking()
-    reload?.cancelTimer()
-    reload = nil
+    dropReload()
     subtitleOnceLoaded = nil
     dropQueuedReload()
     reclaimPending = false
@@ -478,8 +476,7 @@ final class CastEngine: RemoteEngine {
     self.server = server
     queue = receiverRequest.items
     playingIndex = receiverRequest.startIndex ?? 0
-    reload?.cancelTimer()
-    reload = nil
+    dropReload()
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
     endWait(false)
@@ -628,6 +625,13 @@ final class CastEngine: RemoteEngine {
     queuedReload = nil
     server = queued.server
     reloadCurrent(completion: queued.completion)
+  }
+
+  private func dropReload() {
+    guard let pending = reload else { return }
+    pending.cancelTimer()
+    reload = nil
+    pending.completion(.settled(.superseded))
   }
 
   private func dropQueuedReload() {

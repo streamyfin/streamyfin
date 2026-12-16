@@ -913,6 +913,27 @@ class CastEngineTest {
         assertEquals(9, options.getInt("subtitleStreamIndex"))
     }
 
+    @Test
+    fun aNewLoadSupersedesTheReloadWithoutUndoingItsTrack() {
+        val engine = playing()
+        val results = mutableListOf<CastLoadResult>()
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        engine.loadRecorded()
+        media.report(snapshot())
+        assertEquals(listOf(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+    }
+
+    @Test
+    fun detachingSupersedesTheReload() {
+        val engine = playing()
+        val results = mutableListOf<CastLoadResult>()
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        engine.stop()
+        assertEquals(listOf(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+    }
+
     // The sheet that asked for that subtitle hears whether the TV played it: a refusal and a message the channel
     // could not send are no success.
     @Test
