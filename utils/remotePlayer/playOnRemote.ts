@@ -71,8 +71,8 @@ let sends = 0;
 let shownTint: { send: number; tint: RemotePlayerTint } | null = null;
 
 /** The sentence for a load the TV did not start, or null when it did or a later load replaced it. */
-const notStartedMessage = (
-  deps: RemotePlayDeps,
+export const notStartedMessage = (
+  deps: Pick<RemotePlayDeps, "t">,
   result: RemoteLoadResult,
 ): string | null => {
   switch (result.outcome) {

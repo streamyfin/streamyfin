@@ -14,6 +14,7 @@ import {
   nativePlayerShowNotice,
   updateNativePlayerTrackMenus,
 } from "@/modules/mpv-player/src/NativePlayerPresentation";
+import { showRemotePlayerFailure } from "@/modules/mpv-player/src/RemotePlayerPresentation";
 import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import {
   effectiveSettingsAtom,
@@ -33,13 +34,14 @@ import {
   setTargetQuality,
 } from "@/utils/cast/remoteQuality";
 import type { ReceiverPlay } from "@/utils/cast/sendToReceiver";
+import { writeErrorLog } from "@/utils/log";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import {
   buildRemoteTrackMenus,
   mediaSourceOf,
 } from "./buildRemotePlayerConfig";
-import { receiverBitrateFor } from "./playOnRemote";
+import { notStartedMessage, receiverBitrateFor } from "./playOnRemote";
 import {
   evaluateRemoteAutoSubtitle,
   INITIAL_REMOTE_AUTO_SUBTITLE,
@@ -144,10 +146,11 @@ export const followRemoteTracks = async (
 
 /** Counts quality changes, so a pick made while Auto measured wins over Auto's late answer. */
 let qualityChanges = 0;
+// A queued pick can fail after the TV has already loaded the one ahead of it.
+let lastAppliedChange = 0;
 
 /**
- * A quality chosen in the remote player: kept as this TV's own, then the TV plays the item again where it is under the
- * new cap; the engine sends the rest of its list with it. The menu marks the new quality at once.
+ * The TV plays the item again where it is under the new cap. Remember and mark the quality once the TV takes it.
  */
 export const changeRemoteQuality = async (
   deps: RemoteTrackDeps & {
@@ -162,17 +165,7 @@ export const changeRemoteQuality = async (
   if (deps.store.get(pluginSettingsAtom)?.remotePlaybackQuality?.locked) return;
   const change = ++qualityChanges;
   const requested = fromNativeQualityIndex(nativeIndex);
-  const key = PLAYBACK_BITRATES.find(
-    (bitrate) => toBitrateRequest(bitrate) === requested,
-  )?.key;
   const settings = deps.store.get(effectiveSettingsAtom);
-  const remotePlaybackQuality = setTargetQuality(
-    settings?.remotePlaybackQuality ?? NO_REMOTE_QUALITY,
-    remote.id,
-    key,
-  );
-  deps.updateSettings({ remotePlaybackQuality });
-
   const play = deps.store.get(remotePlayAtom)?.play;
   const quality = play ? liveTvBitrateRequest(play.item, requested) : requested;
   const session = currentCastSession();
@@ -183,17 +176,34 @@ export const changeRemoteQuality = async (
     session?.device?.modelName,
   );
   // Auto measures for seconds: a later pick, a closed screen, another item or another TV by then sends nothing.
-  const shown = deps.store.get(remotePlayAtom)?.play;
-  if (
-    change !== qualityChanges ||
-    shown?.item.Id !== play?.item.Id ||
-    currentCastSession()?.id !== session?.id
-  )
+  const leftItem = () =>
+    deps.store.get(remotePlayAtom)?.play.item.Id !== play?.item.Id ||
+    currentCastSession()?.id !== session?.id;
+  if (change !== qualityChanges || leftItem()) return;
+  const reloaded = await reloadOnReceiver({ ...deps.server, maxBitrate });
+  if (leftItem() || reloaded.outcome === "superseded") return;
+  if (reloaded.outcome !== "loaded") {
+    if (change !== qualityChanges) return;
+    writeErrorLog("The TV did not apply the selected quality", reloaded);
+    const message = notStartedMessage(deps, reloaded);
+    if (message) await showRemotePlayerFailure({ message, canPlayHere: true });
     return;
-  // The reload answers once the TV settles, seconds later: the menus mark the pick now, as for the item shown now.
-  const reloaded = reloadOnReceiver({ ...deps.server, maxBitrate });
+  }
+
+  if (change < lastAppliedChange) return;
+  lastAppliedChange = change;
+  const key = PLAYBACK_BITRATES.find(
+    (bitrate) => toBitrateRequest(bitrate) === requested,
+  )?.key;
+  const remotePlaybackQuality = setTargetQuality(
+    deps.store.get(effectiveSettingsAtom)?.remotePlaybackQuality ??
+      NO_REMOTE_QUALITY,
+    remote.id,
+    key,
+  );
+  deps.updateSettings({ remotePlaybackQuality });
+  const shown = deps.store.get(remotePlayAtom)?.play;
   if (shown) await showMenus(deps, shown, quality);
-  await reloaded;
 };
 
 /**
