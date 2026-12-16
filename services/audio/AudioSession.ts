@@ -257,6 +257,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let progressTicks = 0;
   let armedNextKey: string | null = null;
   const failedKeys = new Set<string>();
+  // The entry that failed from the phone's own copy and was started again,
+  // once: a cache copy can go between its arming and its opening (cleared,
+  // evicted past the cache's limit, purged by the system).
+  let localRetryKey: string | null = null;
   // A book whose next part failed to open stops at the end of this one.
   let stopAfterCurrent = false;
   // The armed next slot held the current entry again (repeat one) and failed
@@ -550,6 +554,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     media = {};
     armedMedia = {};
     failedKeys.clear();
+    localRetryKey = null;
     stopAfterCurrent = false;
     position = 0;
     durationSeconds = 0;
@@ -670,6 +675,16 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       // A late error of an entry no longer current is not this one's.
       if (key !== null && key !== current) return;
       reportStop(position);
+      // Resolved again, the entry plays from the stream once its copy is gone.
+      if (
+        current &&
+        current !== localRetryKey &&
+        media[current]?.url.startsWith("file://")
+      ) {
+        localRetryKey = current;
+        void startCurrent(position, playWhenReady);
+        return;
+      }
       if (kind === "music" && current) {
         failedKeys.add(current);
         const next = nextIndex();
@@ -736,7 +751,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         // The end is its own event, said once.
         if (event.state === "ended") break;
         playbackState = event.state;
-        playWhenReady = event.playWhenReady;
+        // The engine stopped, nobody paused: its error state drops the play
+        // asked, and the error right behind it decides. A music skip keeps it.
+        if (event.state !== "error") playWhenReady = event.playWhenReady;
+        if (event.state === "playing" && event.key === localRetryKey) {
+          localRetryKey = null;
+        }
         position = event.positionSeconds;
         if (event.durationSeconds > 0) durationSeconds = event.durationSeconds;
         loadingKey = event.state === "loading" ? event.key : null;
@@ -928,6 +948,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       const keepRepeat = nextKind === "music" && kind === "music";
       kind = nextKind;
       failedKeys.clear();
+      localRetryKey = null;
       stopAfterCurrent = false;
       media = {};
       armedMedia = {};
