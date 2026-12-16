@@ -21,14 +21,6 @@ enum DisplayLayerRecovery: Equatable {
     /// for it).
     case resetDecoder
 
-    /// The layer shows frames again after this action, so a VideoToolbox wake
-    /// retry that waited on the failed layer may go ahead. A decoder reset is
-    /// a recovery of the decoder too, and counts as the wake's attempt
-    /// (`VideoToolboxRecovery.displayResetStarted`).
-    var leavesLayerClear: Bool {
-        self == .none || self == .flush
-    }
-
     /// `visible`: the window scene holding the layer is in the foreground and
     /// active, or picture in picture shows the video.
     static func action(failed: Bool, requiresFlush: Bool, visible: Bool) -> DisplayLayerRecovery {

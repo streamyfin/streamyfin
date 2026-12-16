@@ -305,7 +305,7 @@ final class MPVLayerRenderer {
         let error = (displayLayer.error as NSError?).map { "\($0.domain)/\($0.code)" } ?? "no error"
         switch action {
         case .none:
-            break
+            return
         case .flush:
             // While iOS still withholds the resources the next frame fails the
             // layer again and it asks again: one line per 5 seconds of those.
@@ -337,19 +337,6 @@ final class MPVLayerRenderer {
                 self.performDecoderReset()
             }
         }
-        #if os(iOS)
-        // The wake retry leaves the decoder alone while the layer is failed, and
-        // it can look before the flush: on the return from the background the
-        // engine queues the wake on the same activation this renderer flushes on.
-        // Look at a pending wake again once the layer is clear, within the wake's
-        // own window.
-        if action.leavesLayerClear {
-            queue.async { [weak self] in
-                guard let self, let handle = self.mpv else { return }
-                self.refreshVideoToolboxRecovery(handle)
-            }
-        }
-        #endif
     }
 
     /// For a failure no flush clears (see recoverDisplayLayer).
@@ -434,9 +421,12 @@ final class MPVLayerRenderer {
             )
             decoderResetBudget = budget
         }
-        // A failed layer is recovered first (recoverDisplayLayer): a reset
-        // restores the decoder itself, and a flush comes back here once done.
-        guard active == "no", displayLayer.status != .failed else { return }
+        // Wait while a failed layer goes to the decoder reset, which restores the
+        // decoder itself (DisplayLayerRecovery.resetDecoder). A layer that only
+        // asks for a flush leaves the decoder to this retry, whose reinitializing
+        // seek flushes the layer as well.
+        let awaitsDecoderReset = displayLayer.status == .failed && !displayLayer.requiresFlushToResumeDecoding
+        guard active == "no", !awaitsDecoderReset else { return }
 
         // mpv seeks to rebuild the decoder's reference frames. Leave non-seekable
         // streams, such as some Live TV sources, on mpv's software fallback.
