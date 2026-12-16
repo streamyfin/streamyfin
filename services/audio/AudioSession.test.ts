@@ -510,6 +510,56 @@ describe("the audio session", () => {
     expect(session.getSnapshot().index).toBe(2);
   });
 
+  // A copy on the phone can go between its arming and its opening: the music
+  // cache cleared, an eviction past its limit, the system purging its caches.
+  it("a track that did not open from the phone's own copy is tried once more, then skipped", async () => {
+    const { session, output, reset } = setup({ autoResolve: false });
+    const resolved = (key: string, url: string): OutputEvent => ({
+      type: "resolved",
+      key,
+      playSessionId: null,
+      mediaSource: null,
+      isTranscoding: false,
+      url,
+    });
+    const failed = (key: string) => {
+      output.emit(state(key, "error", 0, false));
+      output.emit({
+        type: "error",
+        key,
+        slot: "current",
+        message: "the next track did not start",
+      });
+    };
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    output.emit(resolved("k0", "stream:a"));
+    output.emit(resolved("k1", "file:///cache/streamyfin-audio-cache/b.mp3"));
+    output.emit(state("k0", "playing", 10));
+    reset();
+
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 199.9,
+      toKey: "k1",
+    });
+    failed("k1");
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k1"]);
+    expect(startsOf(output)[0].play).toBe(true);
+    expect(session.getSnapshot().index).toBe(1);
+
+    // Once only: the same entry failing again is skipped, wherever it came from.
+    output.emit(resolved("k1", "file:///cache/streamyfin-audio-cache/b.mp3"));
+    failed("k1");
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual([
+      "k1",
+      "k2",
+    ]);
+  });
+
   it("a paused queue whose track fails to open stays paused on the track after it", async () => {
     const { session, output, reset } = setup();
     await session.playEntries("music", items("a", "b", "c"), { index: 0 });
