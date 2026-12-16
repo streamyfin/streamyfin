@@ -21,6 +21,7 @@ import {
   pauseNative,
   playNative,
 } from "@/utils/music/nativePlay";
+import { onVideoSessionEnter } from "@/utils/videoSession";
 
 // A spec's double of the module may not carry the enum.
 const PLAYING = State?.Playing ?? "playing";
@@ -28,14 +29,28 @@ const STALLED = [State?.Buffering ?? "buffering", State?.Loading ?? "loading"];
 
 const playingBook = () => getAudioOwner() === "audiobook";
 
+// The lock screen's Pause, through the book while one has the player.
+const pauseOwner = () =>
+  playingBook() ? handleAudiobookRemotePause() : pauseNative();
+
+// A video starting pauses the music or the book that plays, as that Pause
+// does: the two would play together, and the mini player, hidden while the
+// video is on screen, resumes it after. A paused player is left alone: a
+// book's Pause reports to the server, and would put it in place of the video.
+onVideoSessionEnter(() => {
+  TrackPlayer.getPlaybackState()
+    .then(({ state }) => {
+      if (state === PLAYING || STALLED.includes(state)) return pauseOwner();
+    })
+    .catch(() => {});
+});
+
 export const PlaybackService = async () => {
   TrackPlayer.addEventListener(Event.RemotePlay, () =>
     playingBook() ? handleAudiobookRemotePlay() : playNative(),
   );
 
-  TrackPlayer.addEventListener(Event.RemotePause, () =>
-    playingBook() ? handleAudiobookRemotePause() : pauseNative(),
-  );
+  TrackPlayer.addEventListener(Event.RemotePause, pauseOwner);
 
   // A book's parts are queued natively, so next and previous would jump a
   // whole file: they move by chapter instead.

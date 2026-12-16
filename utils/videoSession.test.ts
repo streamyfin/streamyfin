@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import {
   enterVideoSession,
   isVideoSessionOpen,
+  onVideoSessionEnter,
   useIsVideoSessionOpen,
 } from "./videoSession";
 
@@ -52,5 +53,21 @@ describe("the video session", () => {
       leaveNative();
     });
     expect(result.current).toBe(false);
+  });
+
+  // Music or a book pauses as a film starts: each player that enters is heard,
+  // the second of an overlap too, and nothing once the listener stopped.
+  test("tells each player that enters to who listens", () => {
+    const heard: boolean[] = [];
+    const stop = onVideoSessionEnter(() => heard.push(isVideoSessionOpen()));
+
+    const leavePage = enterVideoSession();
+    const leaveNative = enterVideoSession();
+    leavePage();
+    leaveNative();
+    stop();
+    enterVideoSession()();
+
+    expect(heard).toEqual([true, true]);
   });
 });

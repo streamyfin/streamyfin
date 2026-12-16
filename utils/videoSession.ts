@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 // the other, and the first to leave must not clear it for both.
 let openSessions = 0;
 const listeners = new Set<() => void>();
+const enterListeners = new Set<() => void>();
 
 const changed = () => {
   for (const listener of listeners) listener();
@@ -17,6 +18,7 @@ const changed = () => {
 export const enterVideoSession = (): (() => void) => {
   openSessions += 1;
   changed();
+  for (const listener of enterListeners) listener();
   let left = false;
   return () => {
     if (left) return;
@@ -40,6 +42,14 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+  };
+};
+
+/** Hears each video player that comes on screen. */
+export const onVideoSessionEnter = (listener: () => void) => {
+  enterListeners.add(listener);
+  return () => {
+    enterListeners.delete(listener);
   };
 };
 

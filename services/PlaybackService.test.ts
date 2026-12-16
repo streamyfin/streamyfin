@@ -95,6 +95,7 @@ import {
   releaseAudioOwner,
 } from "@/services/audioOwner";
 import { PlaybackService } from "@/services/PlaybackService";
+import { enterVideoSession } from "@/utils/videoSession";
 
 beforeEach(() => {
   // The owner is module state: a spec that left a book on the player hands it on.
@@ -320,3 +321,31 @@ test("a pause made while the book stalls is dated when it comes", async () => {
   expect(getPlayerPausedAt()).toBe(91_000);
   now.mockRestore();
 });
+
+// L116 (#2584): a film started while music played left both playing, and the
+// mini player, hidden for the film's length, had nothing left to stop it.
+// Music or a book stays where it paused, for the mini player to resume.
+// A paused book is left alone: its Pause reports to the server, which would
+// put the book in place of the film there.
+test.each<[AudioOwner, string, string[], number]>([
+  ["music", "playing", ["pause"], 0],
+  ["music", "buffering", ["pause"], 0],
+  ["audiobook", "playing", [], 1],
+  ["audiobook", "paused", [], 0],
+  ["music", "paused", [], 0],
+])(
+  "a film starting while the %s player is %s",
+  async (owner, state, nativeCalls, bookPauses) => {
+    const handlers = bookHandlers();
+    setAudiobookRemoteHandlers(handlers);
+    claimAudioOwner(owner);
+    Object.assign(mockPlayer, { state, calls: [] });
+
+    const leave = enterVideoSession();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    leave();
+
+    expect(mockPlayer.calls).toEqual(nativeCalls);
+    expect(handlers.pause).toHaveBeenCalledTimes(bookPauses);
+  },
+);
