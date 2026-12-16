@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Alert } from "react-native";
+import { PLAY_STARTING_DELAY } from "@/constants/Playback";
 import {
   loadOnReceiver,
   showExpandedControls,
@@ -289,6 +290,174 @@ describe("Play before the complete item arrived", () => {
     await act(async () => resolveLoad(complete));
     expect(loadCompleteItem).toHaveBeenCalledTimes(1);
     expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A press took 1 to 8 s to show anything: the speed test, the server's PlaybackInfo and the player's present run with
+// no sign. The button holds a busy state, after a short delay, until the player is on screen or the press is over.
+describe("Play button while its press is starting", () => {
+  let finishPlay: (value?: unknown) => void;
+  const pendingPlay = () =>
+    mockPlayMedia.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPlay = resolve;
+        }) as never,
+    );
+  const button = () => screen.getByLabelText("accessibility.play_button");
+  const press = () => act(async () => fireEvent.press(button()));
+  const wait = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  const isBusy = () => !!button().props.accessibilityState?.busy;
+  const renderButton = (props = {}) =>
+    render(
+      <PlayButton
+        item={item}
+        selectedOptions={selectedOptions}
+        itemIsComplete
+        {...props}
+      />,
+    );
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockTarget = mockNoTarget;
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  test("shows busy after the delay and not before", async () => {
+    pendingPlay();
+    await renderButton();
+    expect(isBusy()).toBe(false);
+    await press();
+    await wait(PLAY_STARTING_DELAY - 1);
+    expect(isBusy()).toBe(false);
+    await wait(1);
+    expect(isBusy()).toBe(true);
+    // The label and the play icon stay, with the band over them.
+    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(screen.getByTestId("play-button-starting-sweep")).toBeTruthy();
+  });
+
+  test("a start faster than the delay never shows it", async () => {
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY * 2);
+    expect(isBusy()).toBe(false);
+    expect(screen.queryByTestId("play-button-starting-sweep")).toBeNull();
+  });
+
+  test("clears once the play resolved", async () => {
+    pendingPlay();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    await act(async () => finishPlay(true));
+    expect(isBusy()).toBe(false);
+    expect(screen.queryByTestId("play-button-starting-sweep")).toBeNull();
+  });
+
+  // A rejected play is left to the player's own error report, as before: a spec cannot await it, so the failure
+  // here is the one the button says itself, an Alert.
+  test("clears once the play failed and said so", async () => {
+    mockTarget = connectedTo(mockSalon);
+    let failSend: (value: object) => void = () => undefined;
+    (castToJellyfinReceiver as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          failSend = resolve;
+        }),
+    );
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await act(async () => failSend({ status: "failed", message: "no stream" }));
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(isBusy()).toBe(false);
+  });
+
+  test("a second tap while starting plays nothing more", async () => {
+    pendingPlay();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    await press();
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  test("a second tap before the busy state shows plays nothing more either", async () => {
+    pendingPlay();
+    await renderButton();
+    await press();
+    await press();
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  test("a newer play choice clears it once the superseded play settles", async () => {
+    let resolveLoad: (value: null) => void = () => undefined;
+    const loadCompleteItem = jest.fn(
+      () =>
+        new Promise<null>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+    await renderButton({ itemIsComplete: false, loadCompleteItem });
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await act(async () => {
+      choosePlay();
+    });
+    await act(async () => resolveLoad(null));
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(false);
+  });
+
+  test("the wait for the complete item shows the same state, with no spinner", async () => {
+    let resolveLoad: (value: null) => void = () => undefined;
+    const loadCompleteItem = jest.fn(
+      () =>
+        new Promise<null>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+    await renderButton({ itemIsComplete: false, loadCompleteItem });
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(JSON.stringify(screen.toJSON())).not.toContain("ActivityIndicator");
+    // It lasts through the play that follows the wait.
+    pendingPlay();
+    await act(async () => resolveLoad(null));
+    expect(isBusy()).toBe(true);
+    await act(async () => finishPlay(true));
+    expect(isBusy()).toBe(false);
+  });
+
+  test("a play on a Cast target holds it until the send resolves", async () => {
+    mockTarget = connectedTo(mockSalon);
+    let finishSend: (value: object) => void = () => undefined;
+    (castToJellyfinReceiver as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSend = resolve;
+        }),
+    );
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await press();
+    expect(castToJellyfinReceiver).toHaveBeenCalledTimes(1);
+    await act(async () => finishSend({ status: "loaded" }));
+    expect(isBusy()).toBe(false);
   });
 });
 

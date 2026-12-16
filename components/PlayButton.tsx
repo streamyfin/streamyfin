@@ -1,10 +1,12 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import { LinearGradient } from "expo-linear-gradient";
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, TouchableOpacity, View } from "react-native";
 import Animated, {
+  cancelAnimation,
   Easing,
   interpolate,
   interpolateColor,
@@ -12,9 +14,15 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
+  withRepeat,
   withTiming,
 } from "react-native-reanimated";
 import { SheetScrollView } from "@/components/common/SheetContent";
+import {
+  PLAY_STARTING_DELAY,
+  PLAY_STARTING_OPACITY,
+  PLAY_STARTING_SWEEP_DURATION,
+} from "@/constants/Playback";
 import { useActionSheet } from "@/hooks/useActionSheet";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
@@ -51,7 +59,6 @@ import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
 import { Text } from "./common/Text";
 import type { SelectedOptions } from "./ItemContent";
-import { Loader } from "./Loader";
 
 interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   item: BaseItemDto;
@@ -65,6 +72,52 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
 
 const ANIMATION_DURATION = 500;
 const MIN_PLAYBACK_WIDTH = 15;
+/** The light band's width, in percent of the button. */
+const SWEEP_BAND_WIDTH = 40;
+
+/** One press that is starting playback, from its first work to the player on screen. */
+interface StartingRun {
+  /** The play choice the press holds: a newer one takes over. */
+  choice: number;
+}
+
+/** A soft light band that crosses the button and comes back for as long as it is mounted. */
+const StartingSweep: React.FC = () => {
+  const sweep = useSharedValue(0);
+  useEffect(() => {
+    sweep.value = withRepeat(
+      withTiming(1, { duration: PLAY_STARTING_SWEEP_DURATION }),
+      -1,
+      true,
+    );
+    return () => cancelAnimation(sweep);
+  }, [sweep]);
+  const bandStyle = useAnimatedStyle(() => ({
+    left: `${interpolate(sweep.value, [0, 1], [-SWEEP_BAND_WIDTH, 100])}%`,
+  }));
+  return (
+    <Animated.View
+      testID='play-button-starting-sweep'
+      pointerEvents='none'
+      style={[
+        bandStyle,
+        {
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          width: `${SWEEP_BAND_WIDTH}%`,
+        },
+      ]}
+    >
+      <LinearGradient
+        colors={["transparent", "rgba(255,255,255,0.35)", "transparent"]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={{ flex: 1 }}
+      />
+    </Animated.View>
+  );
+};
 
 export const PlayButton: React.FC<Props> = ({
   item,
@@ -113,35 +166,69 @@ export const PlayButton: React.FC<Props> = ({
     choosePlay();
   }, []);
 
+  // The press that is starting playback: nothing else starts until it is over, and the button shows it once it
+  // takes longer than PLAY_STARTING_DELAY.
+  const [starting, setStarting] = useState(false);
+  const startingRun = useRef<StartingRun | null>(null);
+  const startingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endStarting = useCallback((run: StartingRun) => {
+    if (startingRun.current !== run) return;
+    startingRun.current = null;
+    if (startingTimer.current) clearTimeout(startingTimer.current);
+    startingTimer.current = null;
+    setStarting(false);
+  }, []);
+  const beginStarting = useCallback((choice: number): StartingRun => {
+    const run: StartingRun = { choice };
+    startingRun.current = run;
+    startingTimer.current = setTimeout(() => {
+      if (startingRun.current === run) setStarting(true);
+    }, PLAY_STARTING_DELAY);
+    return run;
+  }, []);
+  // Leaving the page ends the press's state too.
+  useEffect(
+    () => () => {
+      startingRun.current = null;
+      if (startingTimer.current) clearTimeout(startingTimer.current);
+    },
+    [],
+  );
+
   // Play pressed before the complete item arrived: the button waits for it, so the player does not fetch it again.
-  const [waitingForItem, setWaitingForItem] = useState(false);
-  const waitingForItemRef = useRef(false);
   const playHere = useCallback(
     async (request: PlayRequest) => {
-      if (waitingForItemRef.current) return false;
+      if (startingRun.current) return false;
       dropReceiverPress();
-      if (itemIsComplete || !loadCompleteItem || request.offline) {
-        return playMedia(request, { item, itemIsComplete });
-      }
-      waitingForItemRef.current = true;
-      setWaitingForItem(true);
-      const choice = currentPlayChoice();
-      let complete: BaseItemDto | null = null;
+      const run = beginStarting(currentPlayChoice());
       try {
-        complete = await loadCompleteItem();
-      } catch {
-        // The player fetches the item itself and reports its own error.
+        if (itemIsComplete || !loadCompleteItem || request.offline) {
+          return await playMedia(request, { item, itemIsComplete });
+        }
+        let complete: BaseItemDto | null = null;
+        try {
+          complete = await loadCompleteItem();
+        } catch {
+          // The player fetches the item itself and reports its own error.
+        }
+        // A newer play choice while waiting (another item, another target) keeps its place: this press goes quietly.
+        if (!isLatestPlayChoice(run.choice)) return true;
+        return await (complete
+          ? playMedia(request, { item: complete, itemIsComplete: true })
+          : playMedia(request, { item }));
       } finally {
-        waitingForItemRef.current = false;
-        setWaitingForItem(false);
+        endStarting(run);
       }
-      // A newer play choice while waiting (another item, another target) keeps its place: this press goes quietly.
-      if (!isLatestPlayChoice(choice)) return true;
-      return complete
-        ? playMedia(request, { item: complete, itemIsComplete: true })
-        : playMedia(request, { item });
     },
-    [dropReceiverPress, playMedia, item, itemIsComplete, loadCompleteItem],
+    [
+      dropReceiverPress,
+      playMedia,
+      item,
+      itemIsComplete,
+      loadCompleteItem,
+      beginStarting,
+      endStarting,
+    ],
   );
 
   const playRequestFor = useCallback(
@@ -161,6 +248,7 @@ export const PlayButton: React.FC<Props> = ({
     async (positionTicks: number, remote: RemoteTarget, choice: number) => {
       if (sending.current) return;
       sending.current = true;
+      const run = beginStarting(choice);
       try {
         if (!api || !user?.Id || !item?.Id) {
           Alert.alert(t("player.client_error"), t("player.missing_parameters"));
@@ -202,9 +290,10 @@ export const PlayButton: React.FC<Props> = ({
         }
       } finally {
         sending.current = false;
+        endStarting(run);
       }
     },
-    [api, user, store, item, selectedOptions, t],
+    [api, user, store, item, selectedOptions, t, beginStarting, endStarting],
   );
 
   // One Play action: the target when one is connected, this device otherwise or
@@ -397,7 +486,7 @@ export const PlayButton: React.FC<Props> = ({
 
   const play = useCallback(
     (longPress: boolean) => {
-      if (!item) return;
+      if (!item || startingRun.current) return;
 
       lightHapticFeedback();
 
@@ -580,7 +669,12 @@ export const PlayButton: React.FC<Props> = ({
   return (
     <View className='flex-1'>
       <TouchableOpacity
-        disabled={!item || !!disabled || waitingForItem}
+        disabled={!item || !!disabled || starting}
+        accessibilityState={{
+          disabled: !item || !!disabled || starting,
+          busy: starting,
+        }}
+        style={starting ? { opacity: PLAY_STARTING_OPACITY } : undefined}
         accessibilityLabel={t("accessibility.play_button")}
         accessibilityHint={t("accessibility.play_hint")}
         // Where a press plays, for screen readers. Always a value: React Native Android clears the whole
@@ -609,6 +703,7 @@ export const PlayButton: React.FC<Props> = ({
               },
             ]}
           />
+          {starting && <StartingSweep />}
         </View>
 
         <Animated.View
@@ -643,11 +738,7 @@ export const PlayButton: React.FC<Props> = ({
               )}
             </Animated.Text>
             <Animated.Text style={animatedTextStyle}>
-              {waitingForItem ? (
-                <Loader />
-              ) : (
-                <Ionicons name='play-circle' size={24} />
-              )}
+              <Ionicons name='play-circle' size={24} />
             </Animated.Text>
             {targetLabel && (
               <Animated.Text
