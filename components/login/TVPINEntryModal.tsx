@@ -1,5 +1,11 @@
 import { BlurView } from "expo-blur";
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -18,6 +24,7 @@ import { tvSheetBacking } from "@/components/tv/tvSheetBacking";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { verifyAccountPIN } from "@/utils/secureCredentials";
+import { createSubmission } from "@/utils/submission";
 
 interface TVPINEntryModalProps {
   visible: boolean;
@@ -112,6 +119,23 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
   const [pinCode, setPinCode] = useState("");
   const [error, setError] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const verification = useRef<ReturnType<typeof createSubmission> | null>(null);
+
+  // Login reuses the sheet. Reopening it must never revive a pending PIN check.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const submission = createSubmission();
+    verification.current = submission;
+    return () => {
+      submission.dismiss();
+      verification.current = null;
+    };
+  }, [visible]);
+
+  const close = useCallback(() => {
+    verification.current?.dismiss();
+    onClose();
+  }, [onClose]);
 
   const overlayOpacity = useRef(new Animated.Value(asStep ? 1 : 0)).current;
   const contentScale = useRef(new Animated.Value(asStep ? 1 : 0.9)).current;
@@ -186,29 +210,25 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
 
     // Auto-verify when 4 digits entered
     if (newPin.length === 4) {
+      const submission = verification.current;
+      if (!submission?.start()) return;
       setIsVerifying(true);
-      try {
-        const isValid = await verifyAccountPIN(serverUrl, userId, newPin);
-        if (isValid) {
-          onSuccess();
-          setPinCode("");
-        } else {
-          setError(true);
-          shake();
-          setTimeout(() => {
-            setPinCode("");
-            setError(false);
-          }, 300);
-        }
-      } catch {
+      const isValid = await verifyAccountPIN(serverUrl, userId, newPin).catch(
+        () => false,
+      );
+      if (!submission.finish()) return;
+      setIsVerifying(false);
+      if (isValid) {
+        onSuccess();
+        setPinCode("");
+      } else {
         setError(true);
         shake();
         setTimeout(() => {
+          if (verification.current !== submission) return;
           setPinCode("");
           setError(false);
         }, 300);
-      } finally {
-        setIsVerifying(false);
       }
     }
   };
@@ -226,7 +246,7 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
         text: t("common.continue"),
         style: "destructive",
         onPress: () => {
-          onClose();
+          close();
           onForgotPIN?.();
         },
       },
@@ -239,12 +259,12 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
-        onClose();
+        close();
         return true;
       },
     );
     return () => subscription.remove();
-  }, [visible, onClose, asStep]);
+  }, [visible, close, asStep]);
 
   if (!visible) return null;
 

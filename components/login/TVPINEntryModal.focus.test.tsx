@@ -163,20 +163,25 @@ test("clears the red error dots when the wrong PIN resets", async () => {
   expect(redDotCount()).toBe(0);
 });
 
-test("back press closes the sheet instead of popping the page", async () => {
+test("Back closes the sheet and discards a PIN result before the parent hides it", async () => {
+  const verification = Promise.withResolvers<boolean>();
+  mockVerifyAccountPIN.mockReturnValueOnce(verification.promise);
   const onClose = jest.fn();
+  const onSuccess = jest.fn();
   const addListener = jest.spyOn(BackHandler, "addEventListener");
-  render(
+  await render(
     <TVPINEntryModal
       visible
       onClose={onClose}
-      onSuccess={() => {}}
+      onSuccess={onSuccess}
       serverUrl='https://server'
       userId='user'
       username='someone'
     />,
   );
-  await act(async () => {});
+  await advance(100);
+  for (const digit of "1234") await enterDigit(digit);
+  expect(mockVerifyAccountPIN).toHaveBeenCalledTimes(1);
 
   const handler = addListener.mock.calls.find(
     ([event]) => event === "hardwareBackPress",
@@ -185,4 +190,36 @@ test("back press closes the sheet instead of popping the page", async () => {
 
   expect(handler?.()).toBe(true);
   expect(onClose).toHaveBeenCalledTimes(1);
+  await act(async () => verification.resolve(true));
+  expect(onSuccess).not.toHaveBeenCalled();
+});
+
+test("reopening the sheet accepts only the new PIN verification", async () => {
+  const first = Promise.withResolvers<boolean>();
+  mockVerifyAccountPIN
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(true);
+  const onSuccess = jest.fn();
+  const sheet = (visible: boolean) => (
+    <TVPINEntryModal
+      visible={visible}
+      onClose={() => {}}
+      onSuccess={onSuccess}
+      serverUrl='https://server'
+      userId='user'
+      username='someone'
+    />
+  );
+  const { rerender } = await render(sheet(true));
+  await advance(100);
+  for (const digit of "1234") await enterDigit(digit);
+  expect(mockVerifyAccountPIN).toHaveBeenCalledTimes(1);
+  await rerender(sheet(false));
+  await rerender(sheet(true));
+  await advance(100);
+
+  await act(async () => first.resolve(true));
+  expect(onSuccess).not.toHaveBeenCalled();
+  for (const digit of "4321") await enterDigit(digit);
+  expect(onSuccess).toHaveBeenCalledTimes(1);
 });

@@ -52,7 +52,9 @@ const PinPadButton: React.FC<{
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        if (!disabled) onPress();
+      }}
       onFocus={() => {
         setFocused(true);
         animateTo(1.1);

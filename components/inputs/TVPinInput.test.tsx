@@ -71,6 +71,32 @@ test("deletes a digit from the remote-driven pad", async () => {
   expect(onChangeText).toHaveBeenCalledWith("1");
 });
 
+test.each(["3", "common.delete"])(
+  "keeps %s focusable but ignores its press while the pad is disabled",
+  async (name) => {
+    const onChangeText = jest.fn();
+    await render(
+      <TVPinInput value='12' onChangeText={onChangeText} disabled />,
+    );
+
+    const button = screen.getByRole("button", { name });
+    expect(button.props.focusable).toBe(true);
+    expect(button.props.disabled).not.toBe(true);
+    await fireEvent.press(button);
+    expect(onChangeText).not.toHaveBeenCalled();
+  },
+);
+
+test("ignores backspace alone when the PIN is empty", async () => {
+  const onChangeText = jest.fn();
+  await render(<TVPinInput value='' onChangeText={onChangeText} />);
+
+  await fireEvent.press(screen.getByRole("button", { name: "common.delete" }));
+  expect(onChangeText).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "1" }));
+  expect(onChangeText).toHaveBeenCalledWith("1");
+});
+
 test("does not enter past the PIN length", async () => {
   const onChangeText = jest.fn();
   await render(<TVPinInput value='1234' onChangeText={onChangeText} />);
