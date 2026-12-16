@@ -58,6 +58,12 @@ interface MediaPlaybackTarget {
     /** What the audio focus request says is playing. */
     val focusContentType: Int get() = AudioAttributes.CONTENT_TYPE_MOVIE
 
+    /**
+     * A pause asked of the target that [isPlaying] does not show yet. The controller waits for it rather than ask
+     * for the focus back for a state from before the pause. False when the target cannot tell.
+     */
+    val pauseInFlight: Boolean get() = false
+
     fun play()
     fun pause()
 
