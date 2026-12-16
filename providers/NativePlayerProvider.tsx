@@ -1518,6 +1518,9 @@ const NativePlayerProviderInner: React.FC<{
       let carriedPlayerAudio = false;
       const carryPlayerAudio = () => {
         if (!options.replace || !previous) return;
+        // Offline plays the download record's track (syncPlayerAudioTracks
+        // does not run).
+        if (session.offline) return;
         if (previous.item.Id !== session.item.Id) return;
         // A player-only index is a position in one file.
         if (previous.stream.mediaSource.Id !== session.stream.mediaSource.Id) {

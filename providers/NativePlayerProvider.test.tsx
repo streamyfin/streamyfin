@@ -275,6 +275,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
       audioIndex?: number;
       subtitleIndex?: number;
       mediaSourceId?: string;
+      offline?: boolean;
     };
     item?: object;
     maxStreamingBitrate?: { value?: number };
@@ -302,7 +303,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             ? { Type: "TvChannel" }
             : { Type: "Episode", SeriesId: "series-1" }),
         },
-        offline: false,
+        offline: req.offline ?? false,
         downloadedItem: null,
         stream: {
           url,
@@ -1281,6 +1282,51 @@ describe("audio tracks only mpv found", () => {
 
     expect(mockNative.loaded).toHaveLength(1);
     expect(mockNative.audioSwitches.slice(switches)).toEqual([1]);
+  });
+
+  // Offline, the player's tracks are not read: the download record names the
+  // one the file plays, and nothing would settle a player-only index.
+  test("give way to the download record's track when the downloaded file replaces the stream", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    expect(mockNative.audioSelected).toBe(PLAYER_AUDIO_INDEX_BASE + 1);
+
+    await act(async () => {
+      await player.presentFromRequest({ itemId: "item-1", offline: true });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: -1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioMenu).toEqual([1]);
+    expect(mockNative.audioSelected).toBe(1);
   });
 
   test("give way to a listed track picked while the replaced stream's stop report is pending", async () => {
