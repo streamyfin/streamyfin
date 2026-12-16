@@ -1,9 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 // How many video players are on screen. A count and not a flag: the page
 // player and the native one can overlap for a moment while one hands over to
 // the other, and the first to leave must not clear it for both.
 let openSessions = 0;
+const listeners = new Set<() => void>();
+
+const changed = () => {
+  for (const listener of listeners) listener();
+};
 
 /**
  * Marks a video player as on screen until the returned function is called.
@@ -11,11 +16,13 @@ let openSessions = 0;
  */
 export const enterVideoSession = (): (() => void) => {
   openSessions += 1;
+  changed();
   let left = false;
   return () => {
     if (left) return;
     left = true;
     openSessions -= 1;
+    changed();
   };
 };
 
@@ -24,9 +31,21 @@ export const enterVideoSession = (): (() => void) => {
  * for the whole app, so a remote control's command arrives at every player:
  * this is how the music player tells that one is not meant for it.
  *
- * Module state, read when a command arrives: nothing renders from it.
+ * Module state, read when a command arrives; useIsVideoSessionOpen renders
+ * from it.
  */
 export const isVideoSessionOpen = (): boolean => openSessions > 0;
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+/** isVideoSessionOpen for a component, rendered again as it changes. */
+export const useIsVideoSessionOpen = (): boolean =>
+  useSyncExternalStore(subscribe, isVideoSessionOpen);
 
 /** Holds a video session open for as long as `active` and the caller live. */
 export const useVideoSession = (active = true) => {

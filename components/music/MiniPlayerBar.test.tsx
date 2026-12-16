@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
+import { act } from "react";
 import { bookFromParts } from "@/utils/audiobooks/books";
+import { enterVideoSession } from "@/utils/videoSession";
 import { MiniPlayerBar } from "./MiniPlayerBar";
 
 jest.mock(
@@ -106,3 +108,51 @@ test.each([
 
   expect(screen.getByRole("button", { name })).toBeTruthy();
 });
+
+// Gauvain on the iPhone bench of #2584: a paused song stayed in the bar while
+// a film played, and its Play started the song over the film in its window.
+// The bar steps aside for any film, full screen or in its window, and comes
+// back once it ends.
+test.each([
+  [
+    "a book",
+    () => {
+      mockPlayers.book = bookFromParts([
+        {
+          Id: "p1",
+          Name: "p1",
+          Type: "AudioBook",
+          ServerId: "s",
+          ParentId: "f",
+        },
+      ]);
+    },
+    "audiobooks.play",
+  ],
+  [
+    "a song",
+    () => {
+      mockPlayers.book = null;
+      mockPlayers.music.currentTrack = { Id: "t1", Name: "Song" };
+    },
+    "music.play",
+  ],
+])(
+  "the bar of %s steps aside while a film plays",
+  async (_label, load, name) => {
+    load();
+    await render(<MiniPlayerBar />);
+    expect(screen.getByRole("button", { name })).toBeTruthy();
+
+    let leave = () => {};
+    await act(async () => {
+      leave = enterVideoSession();
+    });
+    expect(screen.queryByRole("button", { name })).toBeNull();
+
+    await act(async () => {
+      leave();
+    });
+    expect(screen.getByRole("button", { name })).toBeTruthy();
+  },
+);

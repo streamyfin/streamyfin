@@ -1,4 +1,9 @@
-import { enterVideoSession, isVideoSessionOpen } from "./videoSession";
+import { act, renderHook } from "@testing-library/react-native";
+import {
+  enterVideoSession,
+  isVideoSessionOpen,
+  useIsVideoSessionOpen,
+} from "./videoSession";
 
 describe("the video session", () => {
   test("is open from the moment a player enters until it leaves", () => {
@@ -23,5 +28,29 @@ describe("the video session", () => {
 
     leaveNative();
     expect(isVideoSessionOpen()).toBe(false);
+  });
+
+  // The mini player steps aside for a film: it renders from this.
+  test("tells what renders from it as players enter and leave", async () => {
+    const { result } = await renderHook(() => useIsVideoSessionOpen());
+    expect(result.current).toBe(false);
+
+    let leavePage = () => {};
+    await act(async () => {
+      leavePage = enterVideoSession();
+    });
+    expect(result.current).toBe(true);
+
+    let leaveNative = () => {};
+    await act(async () => {
+      leaveNative = enterVideoSession();
+      leavePage();
+    });
+    expect(result.current).toBe(true);
+
+    await act(async () => {
+      leaveNative();
+    });
+    expect(result.current).toBe(false);
   });
 });

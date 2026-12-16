@@ -35,6 +35,7 @@ import { useSettings } from "@/utils/atoms/settings";
 import { authorLine, chapterDisplayTitle } from "@/utils/audiobooks/books";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { useIsVideoSessionOpen } from "@/utils/videoSession";
 
 const HORIZONTAL_MARGIN = Platform.OS === "android" ? 12 : 20;
 const BOTTOM_TAB_HEIGHT = Platform.OS === "android" ? 56 : 52;
@@ -64,6 +65,7 @@ export const MiniPlayerBar: React.FC = () => {
   const { chapterIndex } = useAudiobookProgress();
   const { settings } = useSettings();
   const { t } = useTranslation();
+  const isVideoPlaying = useIsVideoSessionOpen();
 
   // The bar shows whichever player has something loaded: one book or one
   // queue at a time, since they share the native player. A book wins when
@@ -181,6 +183,9 @@ export const MiniPlayerBar: React.FC = () => {
   }));
 
   if (!currentTrack && !book) return null;
+  // A film playing, full screen or in its picture in picture window, has the
+  // audio: a Play here would start the song or the book over it.
+  if (isVideoPlaying) return null;
 
   const title = book ? book.title : currentTrack?.Name;
   const chapter = book ? audiobook.chapters[chapterIndex] : undefined;
