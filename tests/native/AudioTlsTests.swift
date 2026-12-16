@@ -65,11 +65,12 @@ enum AudioTlsTests {
         tls.queuedFileStarted()
         tls.fileDidOpen()
         expect(tls.shouldRetry(url: "https://a.example/Audio/3/universal"), false, "a queued file that opened is not retried")
-        // A CA file fetched for A's load is as fresh for B: no handshake on the queue for a failure that is not the CA's.
+        // A CA file fetched for A's load is no fresher for B, which can start hours later: a load of B would read it
+        // from the cache, and gets the same attempt.
         _ = tls.prepare(url: "https://a.example/Audio/1/universal", caFile: { _ in fresh }, isCurrent: { true }, record, warn: warn)
         tls.fileDidOpen()
         tls.queuedFileStarted()
-        expect(tls.shouldRetry(url: "https://a.example/Audio/2/universal"), false, "a queued file on a fresh CA file is not retried")
+        expect(tls.shouldRetry(url: "https://a.example/Audio/2/universal"), true, "a queued file on A's fresh CA file is retried")
 
         let stopped = tls.prepare(url: "https://a.example/Audio/1/universal", caFile: { _ in cached },
                                   isCurrent: { false }, record, warn: warn)
