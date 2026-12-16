@@ -1,0 +1,40 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { isLatestPlayChoice } from "@/utils/cast/playTarget";
+import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
+
+type PlayMedia = (
+  request: PlayRequest,
+  options: { item: BaseItemDto; itemIsComplete?: boolean },
+) => Promise<boolean>;
+
+/**
+ * Plays with the page's item. Pressed before the complete item arrived, it waits for it so the player does not
+ * fetch it again; a failed wait plays without it, and the player fetches the item itself and reports its own error.
+ * `choice` is the play choice the press holds: a newer one while waiting keeps its place, and this press goes
+ * quietly (true).
+ */
+export const playWithCompleteItem = async (
+  playMedia: PlayMedia,
+  request: PlayRequest,
+  page: {
+    item: BaseItemDto;
+    itemIsComplete?: boolean;
+    loadCompleteItem?: () => Promise<BaseItemDto | null>;
+  },
+  choice: number,
+): Promise<boolean> => {
+  const { item, itemIsComplete, loadCompleteItem } = page;
+  if (itemIsComplete || !loadCompleteItem || request.offline) {
+    return playMedia(request, { item, itemIsComplete });
+  }
+  let complete: BaseItemDto | null = null;
+  try {
+    complete = await loadCompleteItem();
+  } catch {
+    // The player fetches the item itself and reports its own error.
+  }
+  if (!isLatestPlayChoice(choice)) return true;
+  return complete
+    ? playMedia(request, { item: complete, itemIsComplete: true })
+    : playMedia(request, { item });
+};

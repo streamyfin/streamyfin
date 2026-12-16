@@ -54,6 +54,7 @@ import {
 import { remotePlayerRouted } from "@/utils/cast/remotePlayerGate";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
+import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -202,20 +203,12 @@ export const PlayButton: React.FC<Props> = ({
       dropReceiverPress();
       const run = beginStarting(currentPlayChoice());
       try {
-        if (itemIsComplete || !loadCompleteItem || request.offline) {
-          return await playMedia(request, { item, itemIsComplete });
-        }
-        let complete: BaseItemDto | null = null;
-        try {
-          complete = await loadCompleteItem();
-        } catch {
-          // The player fetches the item itself and reports its own error.
-        }
-        // A newer play choice while waiting (another item, another target) keeps its place: this press goes quietly.
-        if (!isLatestPlayChoice(run.choice)) return true;
-        return await (complete
-          ? playMedia(request, { item: complete, itemIsComplete: true })
-          : playMedia(request, { item }));
+        return await playWithCompleteItem(
+          playMedia,
+          request,
+          { item, itemIsComplete, loadCompleteItem },
+          run.choice,
+        );
       } finally {
         endStarting(run);
       }
