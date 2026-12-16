@@ -28,6 +28,92 @@ describe("the iOS player's screen in picture in picture", () => {
     );
   });
 
+  // Closed at "did start", the screen left iOS's grey "playing in picture in
+  // picture" in view for most of a second first.
+  describe("leaves as AVKit starts the window, for the player's button", () => {
+    const engine = readFileSync(
+      join(__dirname, "../ios/PlayerEngine.swift"),
+      "utf8",
+    );
+    const protocols = readFileSync(
+      join(__dirname, "../ios/PlayerEngineProtocols.swift"),
+      "utf8",
+    );
+    const pip = readFileSync(
+      join(__dirname, "../ios/PiPController.swift"),
+      "utf8",
+    );
+    const willStart = body(
+      session,
+      "viewModel.onPictureInPictureWillStart = {",
+      "\n\t\t}\n",
+    );
+
+    test("the engine tells a start it asked for from AVKit's own", () => {
+      expect(body(pip, "func startPictureInPicture() -> Bool {")).toMatch(
+        /guard pipController\.isPictureInPicturePossible else \{[\s\S]*return false[\s\S]*pipController\.startPictureInPicture\(\)\s*return true/,
+      );
+      // Set before AVKit is asked: its "will start" can come from inside the
+      // call.
+      expect(body(engine, "func startPictureInPicture() {")).toMatch(
+        /isPictureInPictureRequested = true\s*if !pipController\.startPictureInPicture\(\) \{ isPictureInPictureRequested = false \}/,
+      );
+      expect(
+        body(
+          engine,
+          "func pipController(_ controller: PiPController, willStartPictureInPicture: Bool) {",
+        ),
+      ).toMatch(
+        /let isRequested = isPictureInPictureRequested\s*isPictureInPictureRequested = false[\s\S]*delegate\?\.engine\(self, willStartPictureInPicture: isRequested\)/,
+      );
+      // A start AVKit never answered must not pass a later automatic one,
+      // going home, for the button.
+      expect(
+        body(engine, "@objc private func handleWillResignActive() {"),
+      ).toContain("isPictureInPictureRequested = false");
+    });
+
+    // The old JS player's host never closes its screen.
+    test("only the native player's host hears it", () => {
+      expect(
+        body(protocols, "extension PlayerEngineDelegate {", "\n}\n"),
+      ).toMatch(
+        /func engine\(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool\) \{\}/,
+      );
+      expect(
+        body(viewModel, "willStartPictureInPicture isRequested: Bool) {"),
+      ).toMatch(
+        /guard !isTearingDown else \{ return \}\s*onPictureInPictureWillStart\?\(isRequested\)/,
+      );
+    });
+
+    test("closes the screen with the app on screen", () => {
+      expect(willStart).toMatch(
+        /windowWillOpen\(\s*isRequested: isRequested, appIsActive: UIApplication\.shared\.applicationState == \.active\s*\) else \{ return \}\s*self\.takeScreenAway\(\)/,
+      );
+    });
+
+    // No screen and no window: the video would play on with nothing to show it.
+    test("brings the screen back for a window that fails to open", () => {
+      expect(windowChanges).toMatch(
+        /windowClosed\(isRestore: isRestore\) \{[\s\S]*\} else if self\.pipScreen\.windowFailedToOpen\(\) \{\s*self\.bringScreenBack\(\)/,
+      );
+    });
+
+    test("and for a window AVKit never says it opened", () => {
+      expect(willStart).toMatch(
+        /let start = self\.pipScreen\.start\s*DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ PlayerConstants\.pipWindowOpenTimeout\) \{ \[weak self\] in\s*guard let self, self\.pipScreen\.windowFailedToOpen\(start: start\) else \{ return \}\s*self\.bringScreenBack\(\)/,
+      );
+    });
+
+    // The session plays on through it, from where it was.
+    test("closes the player only when the screen cannot come back", () => {
+      expect(body(session, "private func bringScreenBack() {")).toMatch(
+        /showScreenAgain \{ \[weak self\] isThere in\s*if !isThere \{ self\?\.dismiss\(reason: \.closeButton\) \}/,
+      );
+    });
+  });
+
   test("closes alone: the playback goes on", () => {
     expect(takeAway).toContain("dismiss(animated: true)");
     expect(takeAway).not.toMatch(

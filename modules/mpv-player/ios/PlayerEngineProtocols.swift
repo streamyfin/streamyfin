@@ -44,6 +44,10 @@ protocol PlayerEngineDelegate: AnyObject {
 	func engine(_ engine: TransportEngine, didChangeLoading isLoading: Bool)
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool)
 	func engine(_ engine: TransportEngine, didBecomeTracksReady ready: Bool)
+	/// AVKit starts opening the picture in picture window, `isRequested` for a start the app asked for (the player's
+	/// button) rather than AVKit's own as the app leaves. "did start", or its failure, follows through
+	/// didChangePictureInPicture.
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool)
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool)
 	func engine(_ engine: TransportEngine, didFailWithError message: String)
 	func engine(_ engine: TransportEngine, didDetectHDRMode mode: HDRMode, fps: Double)
@@ -65,6 +69,7 @@ extension PlayerEngineDelegate {
 	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
 		completion(true)
 	}
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool) {}
 	func engine(_ engine: TransportEngine, requestsPlaying playing: Bool) {
 		if playing { engine.play() } else { engine.pause() }
 	}

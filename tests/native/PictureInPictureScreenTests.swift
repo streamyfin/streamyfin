@@ -12,7 +12,15 @@ enum PictureInPictureScreenTests {
     /// The player's picture in picture button: the window opens over the app.
     static func openedByButton() -> PictureInPictureScreen {
         var screen = PictureInPictureScreen()
+        _ = screen.windowWillOpen(isRequested: true, appIsActive: true)
         _ = screen.windowOpened(appIsActive: true)
+        return screen
+    }
+
+    /// The button pressed, AVKit still opening the window.
+    static func openingByButton() -> PictureInPictureScreen {
+        var screen = PictureInPictureScreen()
+        _ = screen.windowWillOpen(isRequested: true, appIsActive: true)
         return screen
     }
 
@@ -34,12 +42,60 @@ enum PictureInPictureScreenTests {
         expect(!screen.windowOpened(appIsActive: false), "nobody sees the screen of an app left for the home screen")
         expect(!screen.isAway, "it is still there for the return to the app")
 
+        // Leaving as AVKit starts: the page shows at once, without the screen's grey "playing in picture in picture".
+        screen = PictureInPictureScreen()
+        expect(screen.windowWillOpen(isRequested: true, appIsActive: true), "the button closes the screen as the window starts")
+        expect(screen.isAway, "away while the window opens")
+        expect(!screen.windowOpened(appIsActive: true), "closed once: the window that opens finds it gone")
+        expect(screen.isAway, "still away with the window open")
+
+        screen = openingByButton()
+        expect(!screen.windowOpened(appIsActive: false), "nothing more to close for a window that opens as the app leaves")
+        expect(screen.isAway, "the screen closed for the button stays away, for the window's return button")
+
+        screen = PictureInPictureScreen()
+        expect(!screen.windowWillOpen(isRequested: false, appIsActive: true), "AVKit's own start, going home, leaves the screen")
+        expect(!screen.isAway, "in place for the return to the app")
+        expect(!screen.windowOpened(appIsActive: false), "still there once the window is up")
+
+        screen = PictureInPictureScreen()
+        expect(!screen.windowWillOpen(isRequested: true, appIsActive: false), "pressed as the app left, the screen waits")
+
+        // The window that never opens: the screen comes back, the playback and its position with it.
+        screen = openingByButton()
+        expect(!screen.windowClosed(isRestore: false), "a failed start does not close the player")
+        expect(screen.windowFailedToOpen(), "AVKit failed to start: the screen comes back")
+        screen.cameBack()
+        expect(!screen.windowFailedToOpen(), "once")
+        expect(screen.windowWillOpen(isRequested: true, appIsActive: true), "the button works again after a failed start")
+
+        screen = openingByButton()
+        let start = screen.start
+        expect(screen.windowFailedToOpen(start: start), "AVKit never said the window opened: the screen comes back")
+        screen.cameBack()
+        expect(screen.windowOpened(appIsActive: true), "a window that opens late closes the screen then")
+        expect(!screen.windowFailedToOpen(start: start), "the late check does nothing once the window opened")
+
+        screen = openingByButton()
+        let earlier = screen.start
+        _ = screen.windowOpened(appIsActive: true)
+        expect(!screen.windowFailedToOpen(start: earlier), "nothing to bring back once the window opened")
+        screen.cameBack()
+        _ = screen.windowClosed(isRestore: true)
+        _ = screen.windowWillOpen(isRequested: true, appIsActive: true)
+        expect(!screen.windowFailedToOpen(start: earlier), "a check left from an earlier start leaves the next one alone")
+        expect(screen.isAway, "the next start goes on")
+
+        screen = PictureInPictureScreen()
+        _ = screen.windowWillOpen(isRequested: false, appIsActive: false)
+        expect(!screen.windowFailedToOpen(), "a screen that never left has nothing to come back from")
+
         // Coming back
         screen = openedByButton()
         screen.cameBack()
         expect(!screen.isAway, "shown again by the window's button, the app icon or a Play")
         expect(!screen.windowClosed(isRestore: true), "the player plays on full screen")
-        expect(screen.windowOpened(appIsActive: true), "the button works again after a return")
+        expect(screen.windowWillOpen(isRequested: true, appIsActive: true), "the button works again after a return")
 
         screen = openedByGoingHome()
         expect(!screen.windowClosed(isRestore: true), "back from the home screen, the player plays on full screen")

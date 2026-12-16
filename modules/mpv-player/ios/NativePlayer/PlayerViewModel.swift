@@ -114,6 +114,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// The picture in picture window opened or closed, `isRestore` for a close that returns to the player: the session
 	/// moves the screen with it.
 	var onPictureInPictureChanged: ((_ isActive: Bool, _ isRestore: Bool) -> Void)?
+	/// The window starts opening, `isRequested` for the player's button: the session can move the screen already.
+	var onPictureInPictureWillStart: ((_ isRequested: Bool) -> Void)?
 	/// The session shows the screen again, then answers.
 	var onScreenNeeded: ((_ completion: @escaping (Bool) -> Void) -> Void)?
 	#endif
@@ -1977,6 +1979,11 @@ extension PlayerViewModel: PlayerEngineDelegate {
 	}
 
 	#if os(iOS)
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool) {
+		guard !isTearingDown else { return }
+		onPictureInPictureWillStart?(isRequested)
+	}
+
 	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
 		// A player that closes has no screen to show: its window just goes.
 		guard !isTearingDown, let onScreenNeeded else { return completion(true) }

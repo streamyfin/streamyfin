@@ -275,6 +275,19 @@ final class NativePlayerSession: PresentedPlayer {
 	/// The screen closes when the window opens over the app, which gives the page it covered back, and the same screen
 	/// returns with the video. The session, its engine and its view model live on meanwhile.
 	private func followPictureInPicture() {
+		// The player's button: the screen goes as AVKit starts, so the page shows instead of iOS's grey message.
+		viewModel.onPictureInPictureWillStart = { [weak self] isRequested in
+			guard let self, self.pipScreen.windowWillOpen(
+				isRequested: isRequested, appIsActive: UIApplication.shared.applicationState == .active
+			) else { return }
+			self.takeScreenAway()
+			// AVKit can also stay silent: no screen and no window would leave the video playing out of sight.
+			let start = self.pipScreen.start
+			DispatchQueue.main.asyncAfter(deadline: .now() + PlayerConstants.pipWindowOpenTimeout) { [weak self] in
+				guard let self, self.pipScreen.windowFailedToOpen(start: start) else { return }
+				self.bringScreenBack()
+			}
+		}
 		viewModel.onPictureInPictureChanged = { [weak self] isActive, isRestore in
 			guard let self else { return }
 			if isActive {
@@ -284,6 +297,8 @@ final class NativePlayerSession: PresentedPlayer {
 			} else if self.pipScreen.windowClosed(isRestore: isRestore) {
 				// Once the engine is done with the stop it is reporting.
 				DispatchQueue.main.async { [weak self] in self?.dismiss(reason: .closeButton) }
+			} else if self.pipScreen.windowFailedToOpen() {
+				self.bringScreenBack()
 			}
 		}
 		viewModel.onScreenNeeded = { [weak self] completion in
@@ -299,6 +314,15 @@ final class NativePlayerSession: PresentedPlayer {
 		presenter.dismiss(animated: true) {
 			// iOS does not read the page's orientations again on its own (see dismiss()).
 			presenter.setNeedsUpdateOfSupportedInterfaceOrientations()
+		}
+	}
+
+	/// The window did not open: the screen comes back over the page, the session playing on from where it was. A
+	/// screen the page keeps refusing would leave a sound nothing on screen can stop, so the player closes then.
+	private func bringScreenBack() {
+		Logger.shared.log("PiP: the window did not open, the player's screen comes back", type: "Warn")
+		showScreenAgain { [weak self] isThere in
+			if !isThere { self?.dismiss(reason: .closeButton) }
 		}
 	}
 

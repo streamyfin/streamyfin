@@ -59,6 +59,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// failed to. Automatic PiP begins as the app leaves the foreground, and
 	/// the app can be in the background before the window is up.
 	private(set) var isPictureInPictureStarting = false
+	/// Set as the player's button asks AVKit for the window, read by the "will start" that follows: AVKit starts it
+	/// on its own too, as the app leaves.
+	private var isPictureInPictureRequested = false
 	#if os(iOS)
 	private var isPictureInPictureHostVisible = false
 	private var hasRenderedFirstFrame = false
@@ -132,6 +135,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		if !isPictureInPictureStopping {
 			pictureInPictureStopIsRestore = false
 		}
+		// Likewise a start AVKit never answered, for the automatic one going home.
+		isPictureInPictureRequested = false
 	}
 
 	@objc private func handleProtectedDataDidBecomeAvailable() {
@@ -585,7 +590,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				type: "Warn")
 			return
 		}
-		pipController.startPictureInPicture()
+		// Before AVKit is asked: its "will start" can come from inside the call.
+		isPictureInPictureRequested = true
+		if !pipController.startPictureInPicture() { isPictureInPictureRequested = false }
 	}
 
 	func stopPictureInPicture() {
@@ -887,7 +894,9 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 
 extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, willStartPictureInPicture: Bool) {
-		Logger.shared.log("PiP: will start", type: "Info")
+		let isRequested = isPictureInPictureRequested
+		isPictureInPictureRequested = false
+		Logger.shared.log("PiP: will start (requested=\(isRequested))", type: "Info")
 		pictureInPictureStopIsRestore = false
 		isPictureInPictureStopping = false
 		isPictureInPictureStarting = true
@@ -901,6 +910,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 			displayLayer.videoGravity = .resizeAspect
 			renderer?.syncSubtitleLayerFrame()
 		}
+		delegate?.engine(self, willStartPictureInPicture: isRequested)
 	}
 
 	func pipController(_ controller: PiPController, didStartPictureInPicture: Bool) {
