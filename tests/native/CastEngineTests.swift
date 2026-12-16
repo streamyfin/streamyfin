@@ -1280,6 +1280,16 @@ enum CastEngineTests {
       }
     }
 
+    // A skip is a load on its way: the state says so as it goes, not at the receiver's next status (review of #2646).
+    for (name, skip) in [("Next", { (engine: CastEngine) in engine.skipToNext() }), ("Previous", { $0.skipToPrevious() })] {
+      let bench = Bench()
+      let engine = bench.playing(2)
+      var phases: [RemotePhase] = []
+      engine.onStateChanged = { phases.append(engine.phase) }
+      skip(engine)
+      check("a\(name)PublishesItsLoadingAsItGoes", phases == [.loading])
+    }
+
     // A skip the receiver never ran, or the channel could not send, holds nothing: a stop from the TV's remote then
     // is a stop.
     do {

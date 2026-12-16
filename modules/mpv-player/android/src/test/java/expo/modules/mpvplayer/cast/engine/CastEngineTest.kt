@@ -760,6 +760,21 @@ class CastEngineTest {
             snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false),
         )
 
+    // A skip is a load on its way: the state says so as it goes, not at the receiver's next status (review of #2646).
+    private fun assertASkipPublishesItsLoadingAsItGoes(skip: (CastEngine) -> Unit) {
+        val engine = playing(2_000)
+        val phases = mutableListOf<RemotePhase>()
+        engine.onStateChanged = { phases += engine.phase }
+        skip(engine)
+        assertEquals(listOf(RemotePhase.LOADING), phases)
+    }
+
+    @Test
+    fun aNextPublishesItsLoadingAsItGoes() = assertASkipPublishesItsLoadingAsItGoes(CastEngine::skipToNext)
+
+    @Test
+    fun aPreviousPublishesItsLoadingAsItGoes() = assertASkipPublishesItsLoadingAsItGoes(CastEngine::skipToPrevious)
+
     // A skip the receiver never ran, or the channel could not send, holds nothing: a stop from the TV's remote then
     // is a stop.
     @Test

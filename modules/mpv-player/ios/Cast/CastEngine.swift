@@ -989,6 +989,8 @@ final class CastEngine: RemoteEngine {
       self.pendingSkip = nil
       self.notifyState()
     }
+    // A load on its way from now: said as it goes, not at the receiver's next status.
+    notifyState()
     send(command, [:]) { [weak self] error in
       guard let self else { return }
       if self.pendingSkip === skip {
