@@ -1,4 +1,45 @@
-import { readSignedEntitlements } from "./assert-signed-ios";
+import {
+  assertBundleGroups,
+  readSignedEntitlements,
+} from "./assert-signed-ios";
+import { APP_GROUPS } from "./fetch-ios-credentials";
+
+describe("signed bundle groups", () => {
+  const extension = "com.example.app.downloadactivity";
+  const downloads = "group.com.fredrikburmester.streamyfin.downloads";
+  const signed = {
+    [APP_GROUPS]: [downloads],
+    "keychain-access-groups": ["ABCDE12345.*", "com.apple.token"],
+  };
+
+  it("rejects an extension whose renewed profile and signature both omit downloads", () => {
+    expect(() => assertBundleGroups(extension, false, {}, {})).toThrow(
+      "exactly the downloads app group",
+    );
+  });
+
+  it("rejects extra groups even when the extension profile authorizes them", () => {
+    const extra = { [APP_GROUPS]: [downloads, "group.com.example.other"] };
+    expect(() => assertBundleGroups(extension, false, extra, extra)).toThrow(
+      "exactly the downloads app group",
+    );
+  });
+
+  it("rejects a signed downloads group missing from the extension profile", () => {
+    expect(() => assertBundleGroups(extension, false, signed, {})).toThrow(
+      downloads,
+    );
+  });
+
+  it("allows the profile's wildcard keychain group only on the extension", () => {
+    expect(() =>
+      assertBundleGroups(extension, false, signed, signed),
+    ).not.toThrow();
+    expect(() =>
+      assertBundleGroups("com.example.app", true, signed, signed),
+    ).toThrow("must have no keychain-access-groups");
+  });
+});
 
 function executableWithEntitlements(cmsPayload: Buffer) {
   const xml = Buffer.from(`<?xml version="1.0"?>

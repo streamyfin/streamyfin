@@ -11,10 +11,11 @@
  * The app and download activity extension must each embed their own EAS
  * provisioning profile byte for byte, sign application-identifier as the
  * profile's team ID plus the bundle ID, and use the source IPA's build number
- * on repacks or the remote EAS number on fallback builds. The app must have
- * only the profile-authorized downloads app group and
- * no keychain-access-groups. A change to the app's keychain group hides
- * stored credentials and silently logs users out. That must never ship.
+ * on repacks or the remote EAS number on fallback builds. Every bundle must
+ * sign only the downloads app group, and its profile must authorize it.
+ * Only the app must omit keychain-access-groups. A change to the app's
+ * keychain group hides stored credentials and silently logs users out.
+ * That must never ship.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -83,6 +84,27 @@ export function readSignedEntitlements(binary: Buffer) {
   throw new Error("No XML entitlements in the Mach-O code signature.");
 }
 
+export function assertBundleGroups(
+  id: string,
+  isApp: boolean,
+  entitlements: Record<string, unknown>,
+  profileEntitlements: Record<string, unknown>,
+) {
+  const groups = entitlements[APP_GROUPS];
+  assert.deepEqual(
+    groups,
+    ["group.com.fredrikburmester.streamyfin.downloads"],
+    `${id} must have exactly the downloads app group.`,
+  );
+  assertAppGroupsAuthorized(profileEntitlements, groups);
+  if (isApp) {
+    assert(
+      !Object.hasOwn(entitlements, "keychain-access-groups"),
+      `${id} must have no keychain-access-groups.`,
+    );
+  }
+}
+
 // Usage: bun scripts/ci/assert-signed-ios.ts <signed ipa> <signing dir>
 function main() {
   const [ipa, signingDir] = process.argv.slice(2);
@@ -134,19 +156,7 @@ function main() {
       buildNumber,
       `${id} must use build number ${buildNumber}.`,
     );
-    if (infoPath === app) {
-      const groups = entitlements[APP_GROUPS];
-      assert.deepEqual(
-        groups,
-        ["group.com.fredrikburmester.streamyfin.downloads"],
-        `${id} must have exactly the downloads app group.`,
-      );
-      assertAppGroupsAuthorized(profileEntitlements, groups);
-      assert(
-        !Object.hasOwn(entitlements, "keychain-access-groups"),
-        `${id} must have no keychain-access-groups.`,
-      );
-    }
+    assertBundleGroups(id, infoPath === app, entitlements, profileEntitlements);
   }
   assert.deepEqual(
     Object.keys(profiles),
