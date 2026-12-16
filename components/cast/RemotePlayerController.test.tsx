@@ -1,14 +1,20 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import { act, render } from "@testing-library/react-native";
+import { act, render, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import type { RemoteTargetState } from "@/modules/mpv-player/src/cast/Cast.types";
+import {
+  NO_REMOTE_PLAYBACK,
+  type RemotePlaybackState,
+  type RemoteTargetState,
+} from "@/modules/mpv-player/src/cast/Cast.types";
 import {
   type CastDoubleState,
   createCastDoubleState,
+  emitCastEvent,
   emitRemoteTarget,
   setCastSession,
 } from "@/test-utils/cast";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import {
   createNativePlayerDoubleState,
   emitNativePlayerEvent,
@@ -16,7 +22,9 @@ import {
 } from "@/test-utils/nativePlayer";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
+import { settingsAtom } from "@/utils/atoms/settings";
+import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
 import { RemotePlayerController } from "./RemotePlayerController";
 
 let mockCast: CastDoubleState = createCastDoubleState();
@@ -45,6 +53,13 @@ jest.mock("@/providers/SyncPlayProvider", () => ({
 const mockPlayMedia = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock("@/hooks/usePlayMedia", () => ({
   usePlayMedia: () => mockPlayMedia,
+}));
+// Auto measures the link with a download: here it measures 30 Mb/s.
+jest.mock("@/utils/jellyfin/maxStreamingBitrate", () => ({
+  resolveMaxStreamingBitrate: jest.fn(async () => 30_000_000),
+}));
+jest.mock("@/utils/imageColors", () => ({
+  extractImageColor: jest.fn(async () => null),
 }));
 jest.mock("@/utils/log", () => ({
   logAndCaptureError: jest.fn(),
@@ -227,6 +242,7 @@ test("an error after the load shows the failure", async () => {
 
 test("closing the player sends nothing to the TV", async () => {
   store.set(remotePlayAtom, { play, loaded: true });
+  store.set(remoteForeignAtom, { itemId: null, title: "Clip", imageUrl: null });
   await render(<RemotePlayerController />);
   const sentBefore = mockCast.loadCalls.length;
 
@@ -240,8 +256,424 @@ test("closing the player sends nothing to the TV", async () => {
   });
 
   expect(store.get(remotePlayAtom)).toBeNull();
+  expect(store.get(remoteForeignAtom)).toBeNull();
   expect(mockCast.loadCalls).toHaveLength(sentBefore);
   expect(mockCast.reloadCalls).toEqual([]);
   expect(mockCast.disconnectCalls).toEqual([]);
   expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
+describe("moving between episodes from the remote player", () => {
+  const series: BaseItemDto[] = Array.from({ length: 6 }, (_, index) => ({
+    Id: `s1e${index}`,
+    Name: `Episode ${index}`,
+    Type: "Episode",
+    MediaType: "Video",
+    SeriesId: "series-1",
+    IndexNumber: index + 1,
+    RunTimeTicks: 22 * 600_000_000,
+  }));
+  // Each episode in English by default and in French: the language memory picks among them.
+  const fullItem = (id: string) => ({
+    ...series.find((entry) => entry.Id === id),
+    MediaSources: [
+      {
+        Id: `source-${id}`,
+        MediaStreams: [
+          { Type: "Video", Index: 0 },
+          { Type: "Audio", Index: 1, Language: "eng", IsDefault: true },
+          { Type: "Audio", Index: 2, Language: "fra" },
+        ],
+      },
+    ],
+  });
+
+  const serveSeries = () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Shows\/series-1\/Episodes/).reply(200, {
+      Items: series,
+    });
+    api.mock
+      .onGet(/\/Items\/(s1e\d)/)
+      .reply((config) => [
+        200,
+        fullItem(/\/Items\/(s1e\d)/.exec(config.url ?? "")?.[1] ?? ""),
+      ]);
+    store.set(apiAtom, api);
+  };
+
+  // The phone sent the first episode; the TV has since moved on to the third.
+  const tvPlays = (itemId: string, queueItemIds = [itemId]) => {
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      itemId,
+      queueItemIds,
+      playingIndex: queueItemIds.indexOf(itemId),
+    };
+  };
+
+  beforeEach(() => {
+    serveSeries();
+    store.set(remotePlayAtom, {
+      play: { item: series[0], positionTicks: 0 },
+      loaded: true,
+    });
+    tvPlays("s1e2");
+  });
+
+  afterEach(() => store.set(settingsAtom, null as never));
+
+  const sentIds = (index = 0) =>
+    mockCast.loadCalls[index].request.items.map((item) => item.id);
+
+  test("next sends the following episode with its own bounded list", async () => {
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 300,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    // From the TV's episode, not the one the phone sent: the list runs to the end of the series.
+    expect(sentIds()).toEqual(["s1e3", "s1e4", "s1e5"]);
+    expect(mockCast.loadCalls[0].request.startPositionTicks).toBe(0);
+  });
+
+  test("previous sends the episode before", async () => {
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onPreviousEpisodeRequested", {
+        positionSec: 1,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    expect(sentIds()[0]).toBe("s1e1");
+    expect(mockCast.loadCalls[0].request.startPositionTicks).toBe(0);
+  });
+
+  test("choosing an episode in the list sends it from the start", async () => {
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onEpisodeSelected", {
+        itemId: "s1e4",
+        positionSec: 300,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    expect(sentIds()).toEqual(["s1e4", "s1e5"]);
+    expect(mockCast.loadCalls[0].request.startPositionTicks).toBe(0);
+  });
+
+  test("each send made by the phone carries the language remembered for the series", async () => {
+    store.set(settingsAtom, { rememberAudioSelections: true } as never);
+    rememberSeriesTrack("series-1", { audioLang: "fra" });
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 300,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    expect(mockCast.loadCalls[0].request).toMatchObject({
+      mediaSourceId: "source-s1e3",
+      audioStreamIndex: 2,
+    });
+  });
+
+  // The phone sent the first three episodes; the fourth comes after them.
+  const sentList = {
+    play: { item: series[0], positionTicks: 0 },
+    loaded: true,
+    list: { itemIds: ["s1e0", "s1e1", "s1e2"], nextUpId: "s1e3" },
+  };
+
+  const tvMovesTo = async (itemId: string) => {
+    tvPlays(itemId, sentList.list.itemIds);
+    await act(async () => {
+      emitCastEvent(
+        mockCast,
+        "onRemotePlaybackChanged",
+        mockCast.remotePlayback,
+      );
+    });
+  };
+
+  type Shown = {
+    metadata: { itemId: string; title: string };
+    nextEpisode: { itemId: string } | null;
+    episodeList: { itemId: string; isCurrent: boolean }[];
+  };
+  const lastShown = () => mockPlayer.remoteUpdates.at(-1) as Shown;
+
+  test("when the TV moves to the next episode the player shows it", async () => {
+    store.set(remotePlayAtom, sentList);
+    tvPlays("s1e0", sentList.list.itemIds);
+    await render(<RemotePlayerController />);
+
+    await tvMovesTo("s1e1");
+
+    await waitFor(() => expect(mockPlayer.remoteUpdates).toHaveLength(1));
+    expect(lastShown().metadata).toMatchObject({
+      itemId: "s1e1",
+      title: "Episode 1",
+    });
+    expect(
+      lastShown().episodeList.find((entry) => entry.isCurrent)?.itemId,
+    ).toBe("s1e1");
+    // Nothing is sent: the TV goes on with its list.
+    expect(mockCast.loadCalls).toEqual([]);
+    expect(store.get(remotePlayAtom)?.play.item.Id).toBe("s1e1");
+  });
+
+  test("the next up stays what comes after the list", async () => {
+    store.set(remotePlayAtom, sentList);
+    tvPlays("s1e0", sentList.list.itemIds);
+    await render(<RemotePlayerController />);
+
+    await tvMovesTo("s1e1");
+
+    await waitFor(() => expect(mockPlayer.remoteUpdates).toHaveLength(1));
+    expect(lastShown().nextEpisode).toMatchObject({ itemId: "s1e3" });
+  });
+
+  test("Continue sends the next up with a new bounded list", async () => {
+    store.set(remotePlayAtom, sentList);
+    // The list played out: the TV holds no item any more.
+    tvPlays("s1e2", sentList.list.itemIds);
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      phase: "ended",
+      itemId: null,
+      playingIndex: -1,
+    };
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onNextEpisodeRequested", {
+        reason: "nextUp",
+        positionSec: 0,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    expect(sentIds()).toEqual(["s1e3", "s1e4", "s1e5"]);
+    expect(mockCast.loadCalls[0].request.startPositionTicks).toBe(0);
+  });
+
+  test("next on the end card sends the episode after the one that ended", async () => {
+    // The screen followed the TV to the last episode of the list, which then ended: the TV holds no item any more.
+    store.set(remotePlayAtom, {
+      ...sentList,
+      play: { item: series[2], positionTicks: 0 },
+    });
+    tvPlays("s1e2", sentList.list.itemIds);
+    mockCast.remotePlayback = {
+      ...mockCast.remotePlayback,
+      phase: "ended",
+      itemId: null,
+      playingIndex: -1,
+    };
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 0,
+        remote: true,
+      });
+    });
+
+    await waitFor(() => expect(mockCast.loadCalls).toHaveLength(1));
+    expect(sentIds()).toEqual(["s1e3", "s1e4", "s1e5"]);
+  });
+
+  test("the end of the series closes the player", async () => {
+    // The last list ran to the end of the series: nothing comes after it, so the screen closes at its end.
+    const toTheEnd = {
+      ...sentList,
+      play: { item: series[4], positionTicks: 0 },
+      list: { itemIds: ["s1e4", "s1e5"], nextUpId: null },
+    };
+    store.set(remotePlayAtom, toTheEnd);
+    tvPlays("s1e4", toTheEnd.list.itemIds);
+    await render(<RemotePlayerController />);
+
+    tvPlays("s1e5", toTheEnd.list.itemIds);
+    await act(async () => {
+      emitCastEvent(
+        mockCast,
+        "onRemotePlaybackChanged",
+        mockCast.remotePlayback,
+      );
+    });
+
+    await waitFor(() => expect(mockPlayer.remoteUpdates).toHaveLength(1));
+    expect(lastShown().metadata.itemId).toBe("s1e5");
+    expect(lastShown().nextEpisode).toBeNull();
+  });
+
+  test("a playlist moves inside the receiver's queue", async () => {
+    store.set(remotePlayAtom, {
+      play: { item: { Id: "film-1", Type: "Movie" }, positionTicks: 0 },
+      loaded: true,
+    });
+    tvPlays("film-1", ["film-1", "film-2"]);
+    await render(<RemotePlayerController />);
+
+    await act(async () => {
+      emitNativePlayerEvent(mockPlayer, "onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 30,
+        remote: true,
+      });
+      emitNativePlayerEvent(mockPlayer, "onPreviousEpisodeRequested", {
+        positionSec: 1,
+        remote: true,
+      });
+    });
+
+    await waitFor(() =>
+      expect(mockCast.skipCalls).toEqual(["next", "previous"]),
+    );
+    expect(mockCast.loadCalls).toEqual([]);
+  });
+
+  // Another sender, or the TV's own remote, changed what it plays: the screen asks the server again.
+  describe("following what another sender plays", () => {
+    const serve = (path: RegExp, status: number, body?: object) =>
+      (store.get(apiAtom) as unknown as ReturnType<typeof makeApi>).mock
+        .onGet(path)
+        .reply(status, body);
+    const tvChanges = async (state: Partial<RemotePlaybackState>) => {
+      mockCast.remotePlayback = {
+        ...NO_REMOTE_PLAYBACK,
+        connected: true,
+        phase: "playing",
+        ...state,
+      };
+      await act(async () => {
+        emitCastEvent(
+          mockCast,
+          "onRemotePlaybackChanged",
+          mockCast.remotePlayback,
+        );
+      });
+    };
+    type Config = Shown & { reduced?: boolean; tracks: unknown };
+    const lastConfig = () => mockPlayer.remoteUpdates.at(-1) as Config;
+    const clip = {
+      itemId: null,
+      title: "Clip",
+      imageUrl: "https://other.example/clip.jpg",
+    };
+
+    beforeEach(async () => {
+      store.set(remotePlayAtom, sentList);
+      tvPlays("s1e0", sentList.list.itemIds);
+    });
+
+    test("a change of item rebuilds the config from the server", async () => {
+      serve(/\/Items\/film-1/, 200, {
+        Id: "film-1",
+        Name: "Film",
+        Type: "Movie",
+        MediaType: "Video",
+      });
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "film-1", queueItemIds: ["film-1"] });
+
+      await waitFor(() => expect(lastConfig()?.metadata.itemId).toBe("film-1"));
+      // The episode list, what came next and the tracks of the episode are gone with it.
+      expect(lastConfig().episodeList).toEqual([]);
+      expect(lastConfig().nextEpisode).toBeNull();
+      expect(lastConfig().tracks).toBeNull();
+      expect(store.get(remotePlayAtom)?.list).toEqual({
+        itemIds: ["film-1"],
+        nextUpId: null,
+      });
+      expect(mockCast.loadCalls).toEqual([]);
+    });
+
+    test("a change to a foreign item reduces the open player", async () => {
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ ...clip, foreign: true });
+
+      await waitFor(() => expect(lastConfig()?.reduced).toBe(true));
+      expect(lastConfig().metadata).toMatchObject({
+        title: "Clip",
+        artworkUri: clip.imageUrl,
+      });
+      expect(store.get(remotePlayAtom)).toBeNull();
+      expect(store.get(remoteForeignAtom)).toEqual(clip);
+    });
+
+    test("the reduced player shows an item of this server the TV goes to", async () => {
+      store.set(remotePlayAtom, null);
+      store.set(remoteForeignAtom, clip);
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "s1e2", queueItemIds: ["s1e2"] });
+
+      await waitFor(() => expect(lastConfig()?.metadata.itemId).toBe("s1e2"));
+      expect(lastConfig().reduced).toBeUndefined();
+      expect(store.get(remoteForeignAtom)).toBeNull();
+      expect(store.get(remotePlayAtom)?.list).toEqual({
+        itemIds: ["s1e2"],
+        nextUpId: "s1e3",
+      });
+    });
+
+    test("a send made while the server answers keeps the screen", async () => {
+      let answer: (reply: [number, object]) => void = () => undefined;
+      (store.get(apiAtom) as unknown as ReturnType<typeof makeApi>).mock
+        .onGet(/\/Items\/film-1/)
+        .reply(() => new Promise((resolve) => (answer = resolve)));
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "film-1", queueItemIds: ["film-1"] });
+      // The phone sends meanwhile: its play owns the screen until the TV takes it.
+      store.set(remotePlayAtom, { play, loaded: false });
+      await act(async () => {
+        answer([200, { Id: "film-1", Type: "Movie", MediaType: "Video" }]);
+      });
+
+      expect(mockPlayer.remoteUpdates).toEqual([]);
+      expect(mockPlayer.remotePresented).toEqual([]);
+      expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
+    });
+
+    test("a change to music closes the remote player", async () => {
+      serve(/\/Items\/track-1/, 200, {
+        Id: "track-1",
+        Type: "Audio",
+        MediaType: "Audio",
+      });
+      await render(<RemotePlayerController />);
+
+      await tvChanges({ itemId: "track-1", queueItemIds: ["track-1"] });
+
+      await waitFor(() => expect(mockPlayer.dismissals).toBe(1));
+      expect(store.get(remotePlayAtom)).toBeNull();
+      expect(mockPlayer.remoteUpdates).toEqual([]);
+    });
+  });
 });

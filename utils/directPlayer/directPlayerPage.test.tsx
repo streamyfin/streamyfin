@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import i18next from "i18next";
+import { StyleSheet } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
 import type { Track } from "@/components/video-player/controls/types";
@@ -298,7 +299,6 @@ jest.mock("@/utils/subtitles/subtitleStyle", () => ({
   buildSubtitleStyle: () => ({}),
 }));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
-jest.mock("@/components/common/Text", () => ({ Text: () => null }));
 jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
   AutoSubtitleNotice: () => null,
 }));
@@ -1785,6 +1785,33 @@ describe("direct player before it has a stream", () => {
   const streamOnItsWay = () => {
     mockStreamHold.held = true;
   };
+
+  test.each([
+    [
+      "the item request failed",
+      itemRequestFails,
+      () => screen.findByText("player.error"),
+    ],
+    [
+      "the stream is still on its way",
+      streamOnItsWay,
+      () => waitFor(() => expect(mockStreamHold.release).toBeDefined()),
+    ],
+  ])("fills the player route when %s", async (_state, arrange, ready) => {
+    arrange();
+    await render(<DirectPlayerPage />);
+    await ready();
+
+    const root = screen.toJSON();
+    if (!root || Array.isArray(root))
+      throw new Error("Expected one player root");
+    const { flex, width, height } = StyleSheet.flatten(root.props.style);
+    expect({ flex, width, height }).toEqual({
+      flex: 1,
+      width: undefined,
+      height: undefined,
+    });
+  });
 
   test.each([
     ["the item request failed", itemRequestFails],

@@ -117,6 +117,28 @@ class RemoteScreenModelTest {
         assertTrue(RemoteScreenModel.sawPlayback(true, RemotePhase.ENDED))
     }
 
+    // A new config for the item the TV holds already (JS followed it through its list): no phase change comes before
+    // that item's end, so the screen counts it seen. Another item waits for its playback.
+    @Test
+    fun aNewConfigForTheItemTheTvPlaysHasSeenItPlay() {
+        assertTrue(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.PLAYING)))
+        assertTrue(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.PAUSED)))
+        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate("episode-2", tv(RemotePhase.PLAYING)))
+        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.ENDED)))
+        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate("episode-1", tv(RemotePhase.LOADING)))
+        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate(null, tv(RemotePhase.PLAYING)))
+    }
+
+    // A reduced config is built from what the TV holds now and carries no item id: playing, its end is this screen's.
+    @Test
+    fun aReducedConfigHasSeenWhatTheTvPlays() {
+        val foreign = tv(RemotePhase.PLAYING).copy(itemId = null, foreign = true)
+        assertTrue(RemoteScreenModel.sawPlaybackOnUpdate(null, foreign, reduced = true))
+        assertTrue(RemoteScreenModel.sawPlaybackOnUpdate(null, tv(RemotePhase.PAUSED), reduced = true))
+        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate(null, foreign.copy(phase = RemotePhase.ENDED), reduced = true))
+        assertFalse(RemoteScreenModel.sawPlaybackOnUpdate(null, foreign.copy(phase = RemotePhase.LOADING), reduced = true))
+    }
+
     @Test
     fun aTvStoppedFromItsRemoteKeepsThePlayerAndOffersToResume() {
         val screen = model(tv(RemotePhase.STOPPED))
@@ -150,6 +172,40 @@ class RemoteScreenModelTest {
         assertFalse(screen.trackMenusEnabled)
         assertTrue(screen.seekEnabled)
         assertTrue(screen.transportEnabled)
+    }
+
+    // Media our server does not know (PR 6): the title, the artwork, play, pause, both skips, the bar, the TV and the
+    // volume; nothing that needs the item from the server, so no menu, no list, no next episode and no Play here.
+    @Test
+    fun aReducedPlayerShowsOnlyTransportBarAndVolume() {
+        val screen = model(tv(RemotePhase.PLAYING), hasNext = true, reduced = true, failure = "Could not play there", canPlayHere = true)
+
+        assertFalse(screen.showsEpisodes)
+        assertFalse(screen.showsTrackMenus)
+        assertFalse(screen.showsMoreMenu)
+        assertFalse(screen.showsPreviousNext)
+        assertFalse(screen.canPlayHere)
+        assertTrue(screen.transportEnabled)
+        assertTrue(screen.seekEnabled)
+        assertEquals(TargetLabel.Name("Bench TV"), screen.targetLabel)
+        // Its end offers nothing after it and closes the screen.
+        val ended = model(tv(RemotePhase.ENDED), hasNext = true, reduced = true)
+        assertFalse(ended.nextUpVisible)
+        assertEquals(RemoteClose.PLAYBACK_ENDED, ended.closes)
+    }
+
+    @Test
+    fun aFullPlayerShowsEverything() {
+        listOf(tv(RemotePhase.PLAYING), tv(RemotePhase.LOADING), tv(RemotePhase.PLAYING, reconnecting = true)).forEach { snapshot ->
+            val screen = model(snapshot)
+            // A TV that loads or reconnects rests the controls; it never takes them away.
+            assertTrue(screen.showsEpisodes)
+            assertTrue(screen.showsTrackMenus)
+            assertTrue(screen.showsMoreMenu)
+            assertTrue(screen.showsPreviousNext)
+        }
+        assertTrue(model(tv(RemotePhase.STOPPED), failure = "Could not play there", canPlayHere = true).canPlayHere)
+        assertTrue(model(tv(RemotePhase.ENDED), hasNext = true).nextUpVisible)
     }
 
     // Play here goes with a failure that offers it, never alone.

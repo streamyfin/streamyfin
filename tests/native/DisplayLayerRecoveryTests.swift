@@ -7,8 +7,7 @@ import Foundation
 /// picture froze while the sound and the clock went on, and only a seek (mpv's
 /// VO flushes on seek) brought it back. The renderer used to reset mpv's
 /// decoder instead, which cleared the layer only when the switch changed the
-/// frame format, and never after three tries per file. These cases pin which
-/// failures are flushed and when.
+/// frame format. These cases pin which failures are flushed and when.
 @main
 enum DisplayLayerRecoveryTests {
     static func expect(_ actual: DisplayLayerRecovery, _ expected: DisplayLayerRecovery, _ label: String) {
@@ -23,7 +22,7 @@ enum DisplayLayerRecoveryTests {
         // again (the layer's scene active, or the picture in picture window,
         // where the layer failed too on a device).
         expect(DisplayLayerRecovery.action(failed: true, requiresFlush: true, visible: true),
-               .flush, "an interrupted layer on screen is flushed, not handed to the software decoder")
+               .flush, "an interrupted layer on screen is flushed, not handed to a decoder reset")
         // Nothing shows the video: the next frame would fail the layer again.
         expect(DisplayLayerRecovery.action(failed: true, requiresFlush: true, visible: false),
                .flushWhenVisible, "an interrupted layer in the background waits for the screen")
@@ -31,11 +30,12 @@ enum DisplayLayerRecoveryTests {
                .flush, "a layer asking for a flush gets one, whatever its status says")
 
         // A failure no flush clears: the layer refuses the frames themselves
-        // (a format it cannot show), so a software decoder's frames are tried.
+        // (a format it cannot show), so the decoder is reset, and the last reset
+        // of a run tries a software decoder's frames.
         expect(DisplayLayerRecovery.action(failed: true, requiresFlush: false, visible: true),
-               .decodeInSoftware, "a failure without a flush request")
+               .resetDecoder, "a failure without a flush request")
         expect(DisplayLayerRecovery.action(failed: true, requiresFlush: false, visible: false),
-               .decodeInSoftware, "a failure without a flush request, off screen")
+               .resetDecoder, "a failure without a flush request, off screen")
 
         print("DisplayLayerRecoveryTests passed")
     }

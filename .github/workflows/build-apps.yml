@@ -592,6 +592,7 @@ jobs:
     # be repacked or the repack job did not succeed.
     if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'streamyfin/streamyfin') && (needs.fingerprint.outputs.ios_phone_source == '' || needs.repack-ios-phone.result != 'success') }}
     runs-on: xcode-27
+    timeout-minutes: 60
     name: 🍎 Build iOS IPA (Phone)
     permissions:
       contents: read
@@ -633,6 +634,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ios-phone
+
       - name: 🛠️ Generate project files
         run: bun run prebuild
 
@@ -642,6 +648,13 @@ jobs:
         # `ci` profile (extends production, autoIncrement off): keeps CI builds out of
         # the production version tier and stops them inflating the store build counter.
         run: eas build -p ios --local --non-interactive --profile ci
+
+      - name: 📊 ccache stats
+        if: always()
+        run: |
+          ccache --show-stats
+          wc -l "$CCACHE_LOGFILE" || true
+          head -n 20 "$CCACHE_LOGFILE" || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -733,6 +746,7 @@ jobs:
     # be repacked or the repack job did not succeed.
     if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (needs.fingerprint.outputs.ios_phone_unsigned_source == '' || needs.repack-ios-phone-unsigned.result != 'success') }}
     runs-on: xcode-27
+    timeout-minutes: 60
     name: 🍎 Build iOS IPA (Phone - Unsigned)
     permissions:
       contents: read
@@ -766,6 +780,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ios-phone-unsigned
+
       - name: 🛠️ Generate project files
         run: bun run prebuild
 
@@ -773,6 +792,13 @@ jobs:
         env:
           EXPO_TV: 0
         run: bun run ios:unsigned-build
+
+      - name: 📊 ccache stats
+        if: always()
+        run: |
+          ccache --show-stats
+          wc -l "$CCACHE_LOGFILE" || true
+          head -n 20 "$CCACHE_LOGFILE" || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -864,6 +890,7 @@ jobs:
     needs: [fingerprint, repack-ios-tv-unsigned]
     if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (needs.fingerprint.outputs.ios_tv_unsigned_source == '' || needs.repack-ios-tv-unsigned.result != 'success') }}
     runs-on: xcode-27
+    timeout-minutes: 60
     name: 🍎 Build tvOS IPA (Unsigned)
     permissions:
       contents: read
@@ -897,13 +924,27 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: tvos
+
       - name: 🛠️ Generate project files
         run: bun run prebuild:tv
 
       - name: 🚀 Build iOS app
         env:
           EXPO_TV: 1
-        run: bun run ios:unsigned-build:tv
+        # tvOS builds every pod from source, and the archive alone can pass the
+        # script's default 30 minutes on a slow runner.
+        run: bun run ios:unsigned-build:tv --timeout 2700
+
+      - name: 📊 ccache stats
+        if: always()
+        run: |
+          ccache --show-stats
+          wc -l "$CCACHE_LOGFILE" || true
+          head -n 20 "$CCACHE_LOGFILE" || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV

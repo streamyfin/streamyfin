@@ -15,15 +15,16 @@ enum DisplayLayerRecovery: Equatable {
     /// layer again. Flushed once the layer can be seen: an activation, picture in
     /// picture starting, or the player view joining a window.
     case flushWhenVisible
-    /// A failure no flush clears keeps the earlier recovery: mpv switches to
-    /// software decoding (written for AV1 on an Apple TV, which has no hardware
-    /// decoder for it).
-    case decodeInSoftware
+    /// A failure no flush clears keeps the earlier recovery: a decoder reset,
+    /// within `DecoderResetBudget`, whose last reset of a run stays on software
+    /// decoding (written for AV1 on an Apple TV, which has no hardware decoder
+    /// for it).
+    case resetDecoder
 
     /// `visible`: the window scene holding the layer is in the foreground and
     /// active, or picture in picture shows the video.
     static func action(failed: Bool, requiresFlush: Bool, visible: Bool) -> DisplayLayerRecovery {
         if requiresFlush { return visible ? .flush : .flushWhenVisible }
-        return failed ? .decodeInSoftware : .none
+        return failed ? .resetDecoder : .none
     }
 }
