@@ -94,11 +94,18 @@ class MediaPlaybackController(
     private var interruptionPausePending = false
     // The wait is bounded: a target already paused reports no pause, and a play right behind the pause can reach
     // the controller merged with it, as one state that still says it plays. Past the bound, a target that plays
-    // asks for the focus.
-    private val interruptionPauseWaitOver = Runnable {
-        if (!interruptionPausePending) return@Runnable
-        interruptionPausePending = false
-        if (target.isPlaying) updatePlaybackState()
+    // asks for the focus, unless it says the pause is still on its way: that state is the one from before the
+    // loss, and the wait goes on.
+    private val interruptionPauseWaitOver: Runnable = object : Runnable {
+        override fun run() {
+            if (!interruptionPausePending) return
+            if (target.pauseInFlight) {
+                mainHandler.postDelayed(this, INTERRUPTION_PAUSE_WAIT_MS)
+                return
+            }
+            interruptionPausePending = false
+            if (target.isPlaying) updatePlaybackState()
+        }
     }
     private var isDucked = false
     private var noisyReceiverRegistered = false

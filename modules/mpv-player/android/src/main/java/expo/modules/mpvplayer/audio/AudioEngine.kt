@@ -147,9 +147,16 @@ class AudioEngine internal constructor(
         val rate: Double = 1.0,
         val nowPlaying: NowPlayingInfo? = null,
         val network: Boolean = false,
+        // The interruption pauses carried out when this was taken: one asked since is still on its way.
+        val interruptionPauses: Long = 0,
     )
 
     @Volatile private var snapshot = Snapshot()
+
+    // Interruption pauses (a focus lost or refused, headphones unplugged): counted on the main thread when asked,
+    // on the engine thread when carried out.
+    private var interruptionPausesAsked = 0L
+    private var interruptionPausesDone = 0L
 
     @Volatile private var kind = "music"
 
@@ -563,6 +570,7 @@ class AudioEngine internal constructor(
                 NowPlayingInfo(it.title, it.artist, it.album, it.artworkUrl, it.artworkHeaders)
             },
             network = track?.url?.startsWith("http") == true,
+            interruptionPauses = interruptionPausesDone,
         )
         publish()
         val trackChanged = trackId != publishedTrackId
@@ -596,7 +604,7 @@ class AudioEngine internal constructor(
         publish()
         snapshot = Snapshot(
             snapshot.playing, snapshot.buffering, core.positionSeconds, core.durationSeconds, core.rate,
-            snapshot.nowPlaying, snapshot.network,
+            snapshot.nowPlaying, snapshot.network, snapshot.interruptionPauses,
         )
         mainHandler.post { controller?.onPositionTick() }
         if (clockRunning) handler.postDelayed(tick, TICK_MS)
@@ -629,6 +637,7 @@ class AudioEngine internal constructor(
     override val jumpControls get() = kind == "book"
     override val focusContentType
         get() = if (kind == "book") AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC
+    override val pauseInFlight get() = snapshot.interruptionPauses < interruptionPausesAsked
 
     override fun play() {
         sessionCommand {
@@ -664,7 +673,13 @@ class AudioEngine internal constructor(
     }
 
     override fun pauseForInterruption() {
-        sessionCommand { core.interruption(began = true) }
+        interruptionPausesAsked++
+        sessionCommand {
+            core.interruption(began = true)
+            interruptionPausesDone++
+            // Published even when the core was paused already and has nothing to say: the wait ends on it.
+            scheduleSync()
+        }
     }
 
     override fun resumeAfterInterruption() {

@@ -28,6 +28,7 @@ class SpokenFocusTest {
         var resumes = 0
         val ducks = mutableListOf<Int?>()
         override var isPlaying = true
+        override var pauseInFlight = false
         override val isBuffering = false
         override val positionSeconds = 0.0
         override val durationSeconds = 0.0
@@ -167,6 +168,47 @@ class SpokenFocusTest {
         controller.updatePlaybackState()
         assertEquals(1, target.interruptionPauses)
 
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MediaPlaybackController.INTERRUPTION_PAUSE_WAIT_MS))
+
+        assertEquals(2, target.interruptionPauses)
+        controller.release()
+    }
+
+    // A player slow to carry out the pause still reads playing at the bound, and says its pause is on its way:
+    // that state is the one from before the loss, and asking for the focus for it would take the focus from the
+    // app that holds it. The request is refused here, so a request made shows as a second pause.
+    @Test
+    fun aPauseStillOnItsWayAtTheBoundLeavesTheFocusToTheOtherApp() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_MUSIC)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        target.pauseInFlight = true
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertEquals(1, target.interruptionPauses)
+
+        // The pause lands.
+        target.pauseInFlight = false
+        target.isPlaying = false
+        controller.updatePlaybackState()
+
+        assertEquals(1, target.interruptionPauses)
+        controller.release()
+    }
+
+    // The wait goes on while the pause is on its way, and still ends: a play merged behind the pause once it
+    // landed asks for the focus at the next bound, and the call keeping it pauses the player.
+    @Test
+    fun aPlayMergedBehindAPauseThatCameLateAsksForTheFocusAtTheNextBound() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_SPEECH)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        target.pauseInFlight = true
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MediaPlaybackController.INTERRUPTION_PAUSE_WAIT_MS))
+        assertEquals(1, target.interruptionPauses)
+
+        target.pauseInFlight = false
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MediaPlaybackController.INTERRUPTION_PAUSE_WAIT_MS))
 
         assertEquals(2, target.interruptionPauses)
