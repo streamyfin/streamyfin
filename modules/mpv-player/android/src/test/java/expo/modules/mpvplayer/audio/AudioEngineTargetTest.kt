@@ -250,6 +250,26 @@ class AudioEngineTargetTest {
         assertTrue(lastFocusRequest().willPauseWhenDucked())
     }
 
+    // A focus loss pauses through the engine's thread. Until the pause is carried out, the engine says it is on
+    // its way, so the controller does not take the playing state from before the loss for a play. Paused
+    // already, the core has nothing to say: the pause is still published as done.
+    @Test
+    fun anInterruptionPauseIsOnItsWayUntilTheEngineCarriesItOut() {
+        val engine = playing(engine("music"))
+
+        engine.pauseForInterruption()
+        assertTrue(engine.pauseInFlight)
+        assertTrue(engine.isPlaying)
+        idle()
+        assertFalse(engine.pauseInFlight)
+        assertFalse(engine.isPlaying)
+
+        engine.pauseForInterruption()
+        assertTrue(engine.pauseInFlight)
+        idle()
+        assertFalse(engine.pauseInFlight)
+    }
+
     @Test
     fun theServiceStaysWhenTheAppIsSwipedAway() {
         assertTrue(engine("music").keepsServiceAfterTaskRemoved)

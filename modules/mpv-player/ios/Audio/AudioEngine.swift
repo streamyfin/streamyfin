@@ -29,7 +29,7 @@ final class AudioEngine: AudioPlayerPort {
 	private var mpv: OpaquePointer?
 	private var mpvVersion: String?
 	private var tracks: [String: AudioTrack] = [:]
-	private var entryTracks: [Int64: String] = [:]
+	private var entryTracks = AudioEntries()
 	private var nextEntryId: Int64?
 	private var currentHeaders: [String: String] = [:]
 
@@ -178,7 +178,7 @@ final class AudioEngine: AudioPlayerPort {
 			}
 			return
 		}
-		entryTracks = [:]
+		entryTracks.dropAll()
 		nextEntryId = nil
 		deferredNext = nil
 		awaitingDeferred = false
@@ -204,7 +204,7 @@ final class AudioEngine: AudioPlayerPort {
 		command(handle, Self.loadfileCommand(url: track.url, flags: "append", options: nil, mpvVersion: mpvVersion))
 		let count = int64(handle, "playlist-count") ?? 0
 		guard count > 0, let id = int64(handle, "playlist/\(count - 1)/id") else { return }
-		entryTracks[id] = track.id
+		entryTracks.queued(id, track: track.id)
 		nextEntryId = id
 	}
 
@@ -244,7 +244,7 @@ final class AudioEngine: AudioPlayerPort {
 
 	func stop() {
 		if let handle = mpv { command(handle, ["stop"]) }
-		entryTracks = [:]
+		entryTracks.dropAll()
 		nextEntryId = nil
 		deferredNext = nil
 		awaitingDeferred = false
@@ -357,9 +357,10 @@ final class AudioEngine: AudioPlayerPort {
 		command(handle, Self.loadfileCommand(url: track.url, flags: "replace", options: options, mpvVersion: mpvVersion))
 		if let id = int64(handle, "playlist/0/id") {
 			// The replace dropped every other entry: a start of one of them read late is no queued file.
-			entryTracks = [id: track.id]
+			entryTracks.replaced(by: id, track: track.id)
 			openedLoad = (id, track, startSeconds)
 		} else {
+			entryTracks.dropAll()
 			openedLoad = nil
 			Logger.shared.log("Audio: no playlist entry id after loadfile", type: "Warn")
 		}
@@ -423,6 +424,8 @@ final class AudioEngine: AudioPlayerPort {
 		switch event.event_id {
 		case MPV_EVENT_START_FILE:
 			let entry = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
+			// An entry a replace or a stop dropped, started before mpv read the command: no track's start.
+			if let entry, entryTracks.isDropped(entry) { return }
 			if let entry, entry == nextEntryId { nextEntryId = nil }
 			// A file queued behind the opened one: a TLS failure on it is retried as on a load of its own.
 			if let entry, entry != openedLoad?.entryId, let queued = entryTracks[entry].flatMap({ tracks[$0] }) {
@@ -437,7 +440,10 @@ final class AudioEngine: AudioPlayerPort {
 			guard let handle = mpv, let trackId = core.trackId else { return }
 			core.onFileLoaded(trackId: trackId, durationSeconds: double(handle, "duration") ?? 0)
 		case MPV_EVENT_END_FILE:
-			guard let end = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee else { return }
+			// mpv moved on to an entry a replace dropped since (a retry of the file before it): its end is no track's.
+			guard let end = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee,
+			      !entryTracks.isDropped(end.playlist_entry_id)
+			else { return }
 			if end.reason == MPV_END_FILE_REASON_EOF {
 				onEof()
 			} else if end.reason == MPV_END_FILE_REASON_ERROR {

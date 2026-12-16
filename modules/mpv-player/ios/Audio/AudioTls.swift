@@ -63,9 +63,10 @@ struct AudioTls {
 	}
 
 	/// A file queued behind the opened one starts, on the CA file of the load before it. It gets its own attempt with
-	/// fresh CAs, as a load of its own would, when that file came from the cache: one fetched for that load is fresh,
-	/// and a refresh would only hold the engine's queue on a handshake for a failure that is not the CA's.
+	/// fresh CAs, as a load of its own would: that load reads the same anchors from the cache, and the server may have
+	/// changed its certificate since they were fetched, hours ago in a long queue.
 	mutating func queuedFileStarted() {
+		usedCachedCaFile = true
 		retried = false
 		fileOpened = false
 	}
