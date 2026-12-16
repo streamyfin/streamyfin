@@ -165,11 +165,18 @@ export function RemotePlayerController() {
     };
     evaluate();
     // Playing a stopped item again writes no play: the TV starting to take tracks is when a mute it missed applies.
+    // On another item the held play's tracks are not its own: the write of that item's play runs the policy.
     let takesTracks = tvTakesTracks(remotePlayback().phase);
     const playback = onRemotePlaybackChanged((state) => {
       const took = takesTracks;
       takesTracks = tvTakesTracks(state.phase);
-      if (takesTracks && !took) evaluate();
+      if (
+        takesTracks &&
+        !took &&
+        state.itemId !== null &&
+        state.itemId === store.get(remotePlayAtom)?.play.item.Id
+      )
+        evaluate();
     });
     const unsubscribe = store.sub(remotePlayAtom, evaluate);
     return () => {

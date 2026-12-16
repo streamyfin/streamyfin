@@ -1554,6 +1554,16 @@ describe("subtitles while the TV is muted", () => {
     await waitFor(() => expect(subtitleCalls()).toEqual([3]));
   });
 
+  // The TV loading the next item before the screen follows it: the held play's tracks are not that item's.
+  test("a mute missed between items is not applied to the next one with the last one's tracks", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "between");
+    await mute(true);
+    await tvShows("m3", -1, "loading");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(subtitleCalls()).toEqual([]);
+  });
+
   test("the sound back while the TV is stopped turns the subtitle off once it plays", async () => {
     await render(<RemotePlayerController />);
     await mute(true);
