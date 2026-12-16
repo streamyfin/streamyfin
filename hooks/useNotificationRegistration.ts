@@ -1,4 +1,3 @@
-import * as Device from "expo-device";
 import type { EventSubscription } from "expo-modules-core";
 import type {
   Notification,
@@ -26,6 +25,7 @@ import { writeErrorLog, writeInfoLog, writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { offerSettingsLinkOnce } from "@/utils/notificationPermissions";
 import { isPlainTap, notificationRoute } from "@/utils/notificationRoute";
+import { Notifications } from "@/utils/notifications";
 
 /**
  * Asks for notifications once per install, and says whether they are allowed.
@@ -105,11 +105,11 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
   const registrationRunRef = useRef(0);
 
   useEffect(() => {
-    if (Platform.isTV) return;
-    const Notifications = require("expo-notifications");
+    if (Platform.isTV || !Notifications) return;
+    const notifications = Notifications;
 
     const received: EventSubscription =
-      Notifications.addNotificationReceivedListener(
+      notifications.addNotificationReceivedListener(
         (notification: Notification) => {
           // Log only the title — serializing the whole notification touches
           // the deprecated dataString getter (deprecation warning) and dumps
@@ -122,10 +122,10 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
       );
 
     const response: EventSubscription =
-      Notifications.addNotificationResponseReceivedListener(
+      notifications.addNotificationResponseReceivedListener(
         (response: NotificationResponse) => {
           // A button is carried out by useNotificationActions, and opens nothing.
-          if (!isPlainTap(response, Notifications.DEFAULT_ACTION_IDENTIFIER)) {
+          if (!isPlainTap(response, notifications.DEFAULT_ACTION_IDENTIFIER)) {
             return;
           }
           // Currently the notifications supported by the plugin will send data for deep links.
@@ -146,13 +146,14 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
     // also emits the token the registration below asked for, and Android hands
     // over a new FCM token whatever the permission says, so the listener
     // refreshes nothing until the registration got a token.
-    const pushToken: EventSubscription = Notifications.addPushTokenListener(
+    const pushToken: EventSubscription = notifications.addPushTokenListener(
       (devicePushToken: DevicePushToken) => {
         if (tokenFetch.current !== "done") return;
-        Notifications.getExpoPushTokenAsync({
-          projectId: EXPO_PROJECT_ID,
-          devicePushToken,
-        })
+        notifications
+          .getExpoPushTokenAsync({
+            projectId: EXPO_PROJECT_ID,
+            devicePushToken,
+          })
           .then((token: ExpoPushToken) => {
             tokenFetch.current = "done";
             setExpoPushToken(token);
@@ -171,8 +172,9 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
   }, []);
 
   useEffect(() => {
-    if (Platform.isTV) return;
-    const Notifications = require("expo-notifications");
+    if (Platform.isTV || !Notifications) return;
+    const notifications = Notifications;
+    const Device = require("expo-device");
 
     const registerNotifications = async () => {
       const run = ++registrationRunRef.current;
@@ -187,20 +189,21 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
         });
       }
       if (Platform.OS === "android") {
-        await Notifications.setNotificationChannelAsync("default", {
+        await notifications.setNotificationChannelAsync("default", {
           name: "default",
+          importance: notifications.AndroidImportance.DEFAULT,
         });
 
         // Create dedicated channel for download notifications
-        await Notifications.setNotificationChannelAsync("downloads", {
+        await notifications.setNotificationChannelAsync("downloads", {
           name: "Downloads",
-          importance: Notifications.AndroidImportance.DEFAULT,
+          importance: notifications.AndroidImportance.DEFAULT,
           vibrationPattern: [0, 250, 250, 250],
           lightColor: "#FF231F7C",
         });
       }
 
-      const granted = await checkAndRequestPermissions(Notifications);
+      const granted = await checkAndRequestPermissions(notifications);
       if (!granted) {
         // The task only sets the app badge, which shows nothing without the
         // permission, and it would keep polling sessions in the background.
@@ -223,9 +226,10 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
       // only create push token for real devices (pointless for emulators)
       if (Device.isDevice && tokenFetch.current === "idle") {
         tokenFetch.current = "pending";
-        Notifications.getExpoPushTokenAsync({
-          projectId: EXPO_PROJECT_ID,
-        })
+        notifications
+          .getExpoPushTokenAsync({
+            projectId: EXPO_PROJECT_ID,
+          })
           .then((token: ExpoPushToken) => {
             // The roll listener may already have refreshed it: that token is
             // newer than the one this fetch was started with.

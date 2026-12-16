@@ -1,5 +1,3 @@
-import * as BackgroundTask from "expo-background-task";
-import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 import {
   SESSIONS_TASK_INTERVAL_KEY,
@@ -8,7 +6,13 @@ import {
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 
-const BackgroundTaskModule = !Platform.isTV ? BackgroundTask : null;
+// Lazy requires: this module is imported on TV only for the task-name
+// constants, and a namespace import of expo-task-manager would bypass Metro's
+// inlineRequires.
+const BackgroundTaskModule = Platform.isTV
+  ? null
+  : require("expo-background-task");
+const TaskManagerModule = Platform.isTV ? null : require("expo-task-manager");
 
 export const BACKGROUND_FETCH_TASK = "background-fetch";
 export const BACKGROUND_FETCH_TASK_SESSIONS = "background-fetch-sessions";
@@ -23,7 +27,7 @@ export async function registerBackgroundFetchAsync(): Promise<boolean> {
 
   try {
     // Check if task is already registered
-    const isRegistered = await TaskManager.isTaskRegisteredAsync(
+    const isRegistered = await TaskManagerModule!.isTaskRegisteredAsync(
       BACKGROUND_FETCH_TASK,
     );
     if (isRegistered) {
@@ -96,7 +100,7 @@ async function registerBackgroundFetchAsyncSessionsNow(): Promise<boolean> {
 
   try {
     // Check if task is already registered
-    const isRegistered = await TaskManager.isTaskRegisteredAsync(
+    const isRegistered = await TaskManagerModule!.isTaskRegisteredAsync(
       BACKGROUND_FETCH_TASK_SESSIONS,
     );
     // Registering restarts the schedule on Android, so a task already running

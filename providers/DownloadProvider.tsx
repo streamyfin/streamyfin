@@ -1,4 +1,3 @@
-import * as Application from "expo-application";
 import { Directory, Paths } from "expo-file-system";
 import { atom, useAtom } from "jotai";
 import {
@@ -58,9 +57,10 @@ function useDownloadProvider() {
     return api?.accessToken;
   }, [api]);
 
+  // Lazy: expo-application does not exist on TV and this hook never runs there.
   const APP_CACHE_DOWNLOAD_DIRECTORY = new Directory(
     Paths.cache,
-    `${Application.applicationId}/Downloads/`,
+    `${require("expo-application").applicationId}/Downloads/`,
   );
 
   const updateProcess = useCallback(
@@ -200,6 +200,14 @@ export function useDownload() {
 }
 
 export function DownloadProvider({ children }: { children: React.ReactNode }) {
+  // useDownload() returns the TV stub without reading the context: do not
+  // register the native BackgroundDownloader listeners or allocate directories
+  // on TV.
+  if (Platform.isTV) return <>{children}</>;
+  return <DownloadProviderInner>{children}</DownloadProviderInner>;
+}
+
+function DownloadProviderInner({ children }: { children: React.ReactNode }) {
   const downloadUtils = useDownloadProvider();
 
   return (

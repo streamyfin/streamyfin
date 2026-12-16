@@ -59,7 +59,29 @@ interface Props {
  * state, so the provider never learned that permission had been granted later
  * in the session and reported "not connected to WiFi" forever.
  */
+// TV has no Wi-Fi SSID (tvOS does not expose it; Android TV does not use
+// expo-location): a pass-through with a fixed value keeps useWifiSsid total
+// without a duplicated guard in every consumer.
+const TV_VALUE: UseWifiSSIDReturn = {
+  ssid: null,
+  connectedToWifi: false,
+  permissionStatus: "unavailable",
+  requestPermission: async () => false,
+  isLoading: false,
+};
+
 export function WifiSsidProvider({ children }: Props): React.ReactElement {
+  if (Platform.isTV) {
+    return (
+      <WifiSsidContext.Provider value={TV_VALUE}>
+        {children}
+      </WifiSsidContext.Provider>
+    );
+  }
+  return <WifiSsidProviderMobile>{children}</WifiSsidProviderMobile>;
+}
+
+function WifiSsidProviderMobile({ children }: Props): React.ReactElement {
   const [ssid, setSSID] = useState<string | null>(null);
   const [connectedToWifi, setConnectedToWifi] = useState(false);
   const [permissionStatus, setPermissionStatus] = useState<PermissionStatus>(
