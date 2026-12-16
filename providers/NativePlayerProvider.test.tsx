@@ -24,6 +24,7 @@ import {
   SUBTITLES_OFF,
 } from "@/utils/subtitles/subtitleIndex";
 import type { SyncPlayPlayerAdapter } from "@/utils/syncplay/types";
+import { isVideoSessionOpen, onVideoSessionEnter } from "@/utils/videoSession";
 import { NativePlayerProvider, useNativePlayer } from "./NativePlayerProvider";
 
 jest.mock(
@@ -2428,6 +2429,85 @@ describe("remote control in the background", () => {
     } finally {
       retain.mockRestore();
     }
+  });
+});
+
+// Music or a book that plays pauses as a video session opens, and reports
+// that pause to the server (PlaybackService). A session opened only once the
+// player was up came after the film's start report, and the server showed the
+// music for up to 10 s (iPad, Android, 16/12: 10 to 205 ms after the start).
+describe("the video session of a player that opens", () => {
+  /** What onVideoSessionEnter hears, with the reports sent by then. */
+  const hearEntries = () => {
+    const heard: string[] = [];
+    const stop = onVideoSessionEnter(() =>
+      heard.push(`${serverReports().length} reports`),
+    );
+    return { heard, stop };
+  };
+
+  test("opens as the player is presented, before the film's start report", async () => {
+    await mount();
+    const { heard, stop } = hearEntries();
+    try {
+      mockNative.holdPresentation = true;
+      const request = await start(() => play("item-1"));
+      await settle();
+      expect(mockNative.presented).toHaveLength(1);
+      expect(isVideoSessionOpen()).toBe(true);
+      expect(heard).toEqual(["0 reports"]);
+
+      await act(async () => {
+        for (const present of mockNative.pendingPresentations.splice(0))
+          present();
+        await request.done;
+      });
+      await settle();
+      expect(serverReports()).toEqual(["start play-session-1"]);
+      // The player's own session took over with no gap: opened twice, the
+      // music would be told to pause after the start.
+      expect(heard).toEqual(["0 reports"]);
+      expect(isVideoSessionOpen()).toBe(true);
+    } finally {
+      stop();
+    }
+  });
+
+  // No film comes of it: what plays goes on (L116, a film that starts).
+  test("opens none for a request dropped before the player is presented", async () => {
+    mockNegotiation.failing.add("item-1");
+    await mount();
+    const { heard, stop } = hearEntries();
+    try {
+      // A server that takes its time to answer, as a tuner does.
+      holdNegotiations();
+      const request = await start(() => play("item-1"));
+      await settle();
+      await releaseNegotiations();
+      await act(async () => {
+        await request.done;
+      });
+      await settle();
+
+      expect(mockNative.presented).toEqual([]);
+      expect(heard).toEqual([]);
+      expect(isVideoSessionOpen()).toBe(false);
+    } finally {
+      stop();
+    }
+  });
+
+  test("closes it again when the presentation is called off", async () => {
+    mockNative.presentationCancellation = "PRESENT_CANCELLED";
+    await mount();
+
+    await act(async () => {
+      await play("item-1");
+    });
+    await settle();
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(isVideoSessionOpen()).toBe(false);
   });
 });
 

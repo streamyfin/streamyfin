@@ -619,6 +619,8 @@ const NativePlayerProviderInner: React.FC<{
   const playRequestTokenRef = useRef(0);
   const [activeItem, setActiveItem] = useState<BaseItemDto | null>(null);
   const [isActive, setIsActive] = useState(false);
+  // New players being presented, not yet committed (beginSession).
+  const [openingPlayers, setOpeningPlayers] = useState(0);
   const nativePipRef = useRef(false);
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
@@ -1576,6 +1578,7 @@ const NativePlayerProviderInner: React.FC<{
 
       // Into the player on screen (load), or into a new one (present).
       let swapIn = !!(options.replace && previous);
+      let presenting = false;
       try {
         if (swapIn && previous) {
           // Close the OLD server session only now that the new stream is
@@ -1652,6 +1655,13 @@ const NativePlayerProviderInner: React.FC<{
           }
           screenAwayRef.current = false;
           sessionRef.current = session;
+          // A new player holds the video session from its presentation on:
+          // the music or the book pauses then, and its report goes out ahead
+          // of the film's start, sent only once the player is up (some 500 ms
+          // later, iPad and Android, 16/12). A request dropped before this
+          // pauses nothing.
+          presenting = true;
+          setOpeningPlayers((count) => count + 1);
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
         }
@@ -1726,6 +1736,10 @@ const NativePlayerProviderInner: React.FC<{
           outcome === "player-gone" ||
           outcome === "cancelled"
         );
+      } finally {
+        // In the same pass as setIsActive below: one render, the session
+        // never closes between the two.
+        if (presenting) setOpeningPlayers((count) => count - 1);
       }
 
       session.pendingPresentation = undefined;
@@ -3342,7 +3356,7 @@ const NativePlayerProviderInner: React.FC<{
   }, [user]);
 
   // The music player reads this to leave a remote's command to the video.
-  useVideoSession(isActive);
+  useVideoSession(isActive || openingPlayers > 0);
 
   // BackHandler for Android: hardware back button dismisses presented native player
   useEffect(() => {
