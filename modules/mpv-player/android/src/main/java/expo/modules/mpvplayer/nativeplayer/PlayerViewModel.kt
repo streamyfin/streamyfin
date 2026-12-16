@@ -640,11 +640,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun updateSubtitleSearch(state: SubtitleSearchStateRecord) {
-        subtitleSearchStatus = state.status
-        subtitleSearchResults = state.results
-        subtitleSearchError = state.errorMessage
-        if (state.status == "applied" || state.status == "idle" || state.status == "error") {
-            downloadingResultId = null
+        if (state.status != "downloading") downloadingResultId = null
+        if (state.status == "applied") {
+            closeSubtitleSearch()
+            subtitleSearchStatus = "idle"
+            subtitleSearchResults = emptyList()
+            subtitleSearchError = null
+        } else {
+            subtitleSearchStatus = state.status
+            subtitleSearchResults = state.results
+            subtitleSearchError = state.errorMessage
         }
     }
 
@@ -1517,7 +1522,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun openSubtitleSearch() {
         showSubtitleSearch = true
-        emit?.invoke("onSubtitleSearchRequested", mapOf("language" to subtitleSearchLanguage))
+        searchSubtitles(subtitleSearchLanguage)
         scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
     }
 
@@ -1527,13 +1532,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun searchSubtitles(language: String) {
+        if (downloadingResultId != null) return
         subtitleSearchLanguage = language
         subtitleSearchStatus = "searching"
         emit?.invoke("onSubtitleSearchRequested", mapOf("language" to language))
     }
 
     fun downloadSubtitle(resultId: String) {
+        if (downloadingResultId != null) return
         downloadingResultId = resultId
+        subtitleSearchError = null
         subtitleSearchStatus = "downloading"
         emit?.invoke("onSubtitleDownloadRequested", mapOf(
             "resultId" to resultId,
