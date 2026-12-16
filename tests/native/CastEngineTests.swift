@@ -1624,8 +1624,14 @@ enum CastEngineTests {
       bench.port.sendError = nil
       var uncapped = server
       uncapped.maxBitrate = nil
+      let before = bench.sentMessages().count
       engine.reloadCurrentItem(server: uncapped, subtitleStreamIndex: 9)
-      return (bench.sentMessages().last?["maxBitrate"] as? NSNumber)?.int64Value
+      // The reload's own PlayNow: a reload that sent nothing would read the cap of a message sent before it.
+      let sent = bench.sentMessages().dropFirst(before)
+      guard sent.count == 1, let message = sent.first, message["command"] as? String == "PlayNow",
+        (message["options"] as? [String: Any])?["subtitleStreamIndex"] as? Int == 9
+      else { return nil }
+      return (message["maxBitrate"] as? NSNumber)?.int64Value
     }
 
     do {
