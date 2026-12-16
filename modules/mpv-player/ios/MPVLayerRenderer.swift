@@ -1425,6 +1425,10 @@ final class MPVLayerRenderer {
                     let pausedPosition: Double? = positionStatus >= 0
                         && physicalPosition.isFinite && physicalPosition >= 0
                         ? physicalPosition : nil
+                    // A seek mpv never applied leaves its target in the cache, and no
+                    // time-pos replaces it while paused; the picture in picture window
+                    // reads the cache when the pause is sent.
+                    if let pausedPosition { cachedPosition = pausedPosition }
                     let duration = cachedDuration
                     let cacheSeconds = cachedCacheSeconds
                     let generation = activeLoadGeneration
