@@ -1246,6 +1246,17 @@ final class MPVLayerRenderer {
                 refreshVideoToolboxRecovery(handle)
             }
             #endif
+            // The landed time-pos can be observed after this event, and a pause
+            // that came while the seek was pending stored the pre-seek position.
+            // Record the landed position here so the picture in picture range
+            // rebuild queued below reads it.
+            if !isLoadPending, let handle = mpv {
+                var landed = Double(0)
+                if getProperty(handle: handle, name: "time-pos", format: MPV_FORMAT_DOUBLE, value: &landed) >= 0,
+                   landed.isFinite, landed >= 0 {
+                    cachedPosition = landed
+                }
+            }
             let generation = activeLoadGeneration
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
