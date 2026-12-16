@@ -36,6 +36,12 @@ enum PictureInPictureHandoffTests {
         handoff.didStop(at: 3)
         precondition(handoff.phase(at: 1.0) == .finished, "The first did stop counts")
 
+        // Only the frame phase keeps the layer aside, so a host's layout cannot show it then.
+        precondition(Handoff.Phase.frameShown.keepsLayerAside, "The layer stays aside while the frame is shown")
+        precondition(!Handoff.Phase.waiting.keepsLayerAside, "The layer is AVKit's while waiting")
+        precondition(!Handoff.Phase.layerBack.keepsLayerAside, "The layer shows again once back")
+        precondition(!Handoff.Phase.finished.keepsLayerAside, "The layer shows when finished")
+
         print("PictureInPictureHandoffTests passed")
     }
 }

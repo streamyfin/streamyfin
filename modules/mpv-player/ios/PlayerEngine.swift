@@ -912,6 +912,16 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		completionHandler(true)
 	}
 
+	/// What the host's layout sets as the display layer's opacity: 0 while a picture in
+	/// picture handoff keeps the layer aside.
+	var displayLayerOpacity: Float {
+		#if os(iOS)
+		return pictureInPictureHandoffPhase.keepsLayerAside ? 0 : 1
+		#else
+		return 1
+		#endif
+	}
+
 	#if os(iOS)
 	/// Main thread. WebKit's return from picture in picture, with our own layers: AVKit
 	/// leaves the display layer with its placeholder, then black, then fades the video in
@@ -942,17 +952,19 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 			return
 		}
 		guard phase != .waiting, #available(iOS 17.4, *), let container = displayLayer.superlayer else { return }
+		let frame = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
+		// With no frame to show, the layer stays as AVKit has it and the next tick tries again.
+		if pictureInPictureHandoffPhase == .waiting && frame == nil { return }
 		CATransaction.begin()
 		CATransaction.setDisableActions(true)
+		// The zoom preference, not the layer's gravity: PiP holds the layer at fit until did stop.
+		container.contentsGravity = _isZoomedToFill ? .resizeAspectFill : .resizeAspect
 		if pictureInPictureHandoffPhase == .waiting {
-			container.contentsGravity = displayLayer.videoGravity == .resizeAspectFill ? .resizeAspectFill : .resizeAspect
-			displayLayer.opacity = 0
 			displayLayer.backgroundColor = nil
 		}
-		if phase == .layerBack {
-			displayLayer.opacity = 1
-		}
-		if let frame = displayLayer.sampleBufferRenderer.displayedPixelBuffer() {
+		// The host's layout reads `displayLayerOpacity`, so it cannot show the layer meanwhile.
+		displayLayer.opacity = phase.keepsLayerAside ? 0 : 1
+		if let frame {
 			container.contents = frame
 		}
 		CATransaction.commit()

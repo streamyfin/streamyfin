@@ -23,6 +23,9 @@ struct PictureInPictureHandoff {
         case layerBack
         /// Back to the layer alone.
         case finished
+
+        /// Whether the display layer stays out of sight in this phase.
+        var keepsLayerAside: Bool { self == .frameShown }
     }
 
     /// After will stop, when the frame takes the place (at did stop if that comes first).
