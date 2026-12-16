@@ -1166,6 +1166,40 @@ describe("a video coming on screen", () => {
     }
   });
 
+  // A pause of the book before it played again is not the one the video
+  // waits for (review of 2731d4d66).
+  test("its start waits for the book's own pause, not one reported before it played again", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+    await fire("playback-state", { state: "playing" });
+    const answers: Array<() => void> = [];
+    api.mock.resetHandlers();
+    api.mock
+      .onPost(PROGRESS_URL)
+      .reply((config) =>
+        JSON.parse(config.data).IsPaused
+          ? new Promise((resolve) => answers.push(() => resolve([204])))
+          : [204],
+      );
+    api.mock.onPost().reply(204);
+    await run((p) => p.pause());
+    await run((p) => p.play());
+    await fire("playback-state", { state: "playing" });
+    const start = videoStart();
+    try {
+      await act(async () => answers.shift()?.());
+      await settle();
+      expect(start.went).toBe(false);
+
+      await run((p) => p.pause());
+      await act(async () => answers.shift()?.());
+      await settle();
+      expect(start.went).toBe(true);
+    } finally {
+      start.leave();
+    }
+  });
+
   test("with the book paused, its start waits for nothing", async () => {
     await mount();
     await run((p) => p.playBook(bookFromParts([part("p1")])));

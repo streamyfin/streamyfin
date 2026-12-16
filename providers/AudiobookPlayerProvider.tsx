@@ -640,6 +640,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const session = sessionsRef.current[part.Id];
       const sentAt = Date.now();
       lastReportAtRef.current = sentAt;
+      // A video waiting for this pause goes on once it is answered, or failed.
+      const answered = paused ? pauseReportHold.reportSent() : undefined;
       try {
         await getSessionApi(api).reportPlaybackProgress({
           playbackProgressInfo: {
@@ -656,8 +658,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       } catch {
         // As above.
       }
-      // Answered or failed, a video waiting for this pause goes on.
-      if (paused) pauseReportHold.release();
+      answered?.();
     },
     [noteTold, pauseReportHold],
   );

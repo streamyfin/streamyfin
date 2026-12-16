@@ -1665,7 +1665,9 @@ const NativePlayerProviderInner: React.FC<{
           // for that pause to reach the server, or it lists the music over
           // the film (Android, 16/12). Entered here and not from a render:
           // what plays holds the start in this same pass, before the queue
-          // reads it. A request dropped before this pauses nothing.
+          // reads it. A request dropped before this pauses nothing; a player
+          // refused or closed during its presentation leaves it paused, as
+          // the page player a refused one falls back to would.
           presenting = true;
           presentingRef.current += 1;
           leaveVideoSessionRef.current ??= enterVideoSession();

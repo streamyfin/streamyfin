@@ -170,9 +170,10 @@ describe("a video's start", () => {
       pause.hold();
 
       const start = videoStartHeld(CAP_MS);
+      const answered = pause.reportSent();
       expect(await settled(start)).toBe(false);
 
-      pause.release();
+      answered();
       expect(await settled(start)).toBe(true);
     });
 
@@ -187,16 +188,31 @@ describe("a video's start", () => {
       const second = videoStartHeld(CAP_MS);
       expect(await settled(second)).toBe(false);
 
-      pause.release();
+      pause.reportSent()();
       expect(await settled(second)).toBe(true);
     });
 
-    test("holds nothing more once released", async () => {
+    // A pause reported before the video entered is not the one it waits
+    // for: the song may have played again since (review of 2731d4d66).
+    test("waits for a pause report sent after the video entered", async () => {
+      const pause = createPauseReportHold();
+      const earlier = pause.reportSent();
+      pause.hold();
+      const start = videoStartHeld(CAP_MS);
+
+      earlier();
+      expect(await settled(start)).toBe(false);
+
+      pause.reportSent()();
+      expect(await settled(start)).toBe(true);
+    });
+
+    test("holds nothing more once its pause was answered", async () => {
       const pause = createPauseReportHold();
       pause.hold();
-      pause.release();
+      pause.reportSent()();
       // A report of a pause that came after it settles nothing new.
-      pause.release();
+      pause.reportSent()();
 
       expect(await settled(videoStartHeld(CAP_MS))).toBe(true);
     });

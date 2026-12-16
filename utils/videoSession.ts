@@ -88,8 +88,9 @@ export const videoStartHeld = (capMs: number): Promise<void> => {
 };
 
 /**
- * A music or book player's side: `hold()` as a video enters while it plays,
- * `release()` once the server answered the report of its pause.
+ * A music or book player's side: `hold()` as a video enters while it plays;
+ * `reportSent()` as a pause report goes out, which gives the function to
+ * call once the server answered it.
  */
 export const createPauseReportHold = () => {
   let pending: { promise: Promise<void>; release: () => void } | null = null;
@@ -106,9 +107,14 @@ export const createPauseReportHold = () => {
       // too: the first one's start took the hold.
       holdVideoStart(pending.promise);
     },
-    release: () => {
-      pending?.release();
-      pending = null;
+    reportSent: () => {
+      // Only a report sent after the video entered: one sent before may be
+      // of a pause the song played on from since.
+      const covers = pending;
+      return () => {
+        covers?.release();
+        if (pending === covers) pending = null;
+      };
     },
   };
 };

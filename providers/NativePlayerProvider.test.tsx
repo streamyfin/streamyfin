@@ -2526,10 +2526,10 @@ describe("a film's reports and the pause of what played", () => {
     const pause = createPauseReportHold();
     const stop = onVideoSessionEnter(() => pause.hold());
     return {
-      reported: () => pause.release(),
+      reported: () => pause.reportSent()(),
       stop: () => {
         stop();
-        pause.release();
+        pause.reportSent()();
       },
     };
   };

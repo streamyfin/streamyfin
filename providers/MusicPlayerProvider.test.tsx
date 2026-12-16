@@ -3561,6 +3561,42 @@ describe("MusicPlayerProvider repeat and shuffle", () => {
     }
   });
 
+  // A pause of the song before it played again is not the one the video
+  // waits for: on a slow network its answer came after the video entered
+  // (review of 2731d4d66).
+  test("a video waits for the song's own pause, not one reported before it played again", async () => {
+    await startPlaying();
+    const answers: Array<() => void> = [];
+    api.mock.resetHandlers();
+    api.mock
+      .onPost(PROGRESS_URL)
+      .reply((config) =>
+        JSON.parse(config.data).IsPaused
+          ? new Promise((resolve) => answers.push(() => resolve([204])))
+          : [204],
+      );
+    api.mock.onPost().reply(204);
+    await run((p) => p.pause());
+    await run((p) => p.resume());
+    const leaveVideo = enterVideoSession();
+    let started = false;
+    void videoStartHeld(60_000).then(() => {
+      started = true;
+    });
+    try {
+      await act(async () => answers.shift()?.());
+      await settle();
+      expect(started).toBe(false);
+
+      await run((p) => p.pause());
+      await act(async () => answers.shift()?.());
+      await settle();
+      expect(started).toBe(true);
+    } finally {
+      leaveVideo();
+    }
+  });
+
   test("a video that comes on screen with the song paused waits for nothing", async () => {
     await startPlaying();
     await run((p) => p.pause());

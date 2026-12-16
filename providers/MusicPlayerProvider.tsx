@@ -970,6 +970,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const sendPlaybackProgress = useCallback(async () => {
     if (!api || !user?.Id || !state.currentTrack?.Id) return;
 
+    // A video waiting for this pause goes on once it is answered, or failed.
+    const answered = state.isPlaying ? undefined : pauseReportHold.reportSent();
     try {
       const request = getSessionApi(api).reportPlaybackProgress({
         playbackProgressInfo: {
@@ -989,8 +991,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     } catch {
       // Silently fail
     }
-    // Answered or failed, a video waiting for this pause goes on.
-    if (!state.isPlaying) pauseReportHold.release();
+    answered?.();
   }, [
     api,
     user?.Id,
