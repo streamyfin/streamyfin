@@ -267,6 +267,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     )?.jellyfinIndex;
     return { subtitleIndex: params.subtitleIndex };
   },
+  trackTagLabels: () => ({}),
   buildNativePlayerConfig: async (params: {
     req: {
       itemId: string;

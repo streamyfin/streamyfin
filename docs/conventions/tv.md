@@ -114,11 +114,12 @@ issue. Four rules keep it away:
    elements competing for initial focus cause flicker. Usually the first filter button,
    not a list item. Tab roots follow [the tab-root rule](#tab-roots-leave-the-focus-on-the-tab-bar)
    instead.
-4. **Keep the header or filter bar outside the list.** Render it as a sibling `View`
-   above the `FlatList` rather than as `ListHeaderComponent`, and do not wrap it in a
-   `ScrollView`: two scrollable containers fight over focus.
+4. **Keep one vertical scroll surface.** Put a fixed filter bar in a sibling
+   `View` above the `FlatList`. When filters scroll with the grid, pass a stable
+   element as `ListHeaderComponent`. A nested vertical `ScrollView` competes for
+   focus, and an inline header component remounts on each page append.
 
-Reference implementation: `app/(auth)/(tabs)/(libraries)/[libraryId].tsx`.
+See `components/collections/TVCollectionContent.tsx` for a scrolling filter bar.
 
 ## Tab roots leave the focus on the tab bar
 

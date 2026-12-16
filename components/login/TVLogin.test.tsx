@@ -4,7 +4,10 @@ import { getDefaultStore } from "jotai";
 import { Alert, Pressable, StyleSheet, Text } from "react-native";
 import { toast } from "sonner-native";
 import { TVLogin } from "@/components/login/TVLogin";
-import { QUICK_CONNECT_CODE_LIFETIME_MS } from "@/constants/QuickConnect";
+import {
+  QUICK_CONNECT_CODE_LIFETIME_MS,
+  QUICK_CONNECT_REQUEST_TIMEOUT_MS,
+} from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { pressTVBack } from "@/test-utils/tvBackPress";
@@ -12,9 +15,16 @@ import { pressTVBack } from "@/test-utils/tvBackPress";
 const mockInitiateQuickConnect = jest.fn(async () => "123456");
 const mockStopQuickConnectPolling = jest.fn();
 const mockSaveCurrentAccount = jest.fn(async (_options: unknown) => {});
-const mockPublicInfo = jest.fn(async () => ({ data: { Id: "server-1" } }));
+type PublicInfoResponse = { data: { Id?: string } | null };
+const mockPublicInfo = jest.fn(
+  async (_options?: unknown): Promise<PublicInfoResponse> => ({
+    data: { Id: "server-1" },
+  }),
+);
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
-  getSystemApi: () => ({ getPublicSystemInfo: () => mockPublicInfo() }),
+  getSystemApi: () => ({
+    getPublicSystemInfo: (options?: unknown) => mockPublicInfo(options),
+  }),
 }));
 // Stable, like the provider's own callbacks: TVLogin's cleanup effect keys on
 // stopQuickConnectPolling.
@@ -163,10 +173,59 @@ describe("TVLogin", () => {
     ).toBeTruthy();
   });
 
+  test("bounds the server id lookup", async () => {
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(mockPublicInfo).toHaveBeenCalledWith({
+      timeout: QUICK_CONNECT_REQUEST_TIMEOUT_MS,
+    });
+  });
+
+  // The code goes up as soon as the server hands it out; the QR code encodes
+  // the server id, so it spins until that answer is in.
+  test("shows the code first and the QR code once the server id is in", async () => {
+    let resolveInfo: (value: { data: { Id: string } }) => void = () => {};
+    mockPublicInfo.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveInfo = resolve;
+        }),
+    );
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(screen.getByText("123456")).toBeTruthy();
+    expect(screen.queryByText(/web\/#\/quickconnect/)).toBeNull();
+
+    await act(async () => {
+      resolveInfo({ data: { Id: "server-1" } });
+    });
+    expect(
+      screen.getByText(
+        "http://jellyfin.local:8096/web/#/quickconnect?code=123456&serverId=server-1",
+      ),
+    ).toBeTruthy();
+  });
+
   test("still shows the code when the server id cannot be read", async () => {
     mockPublicInfo.mockImplementation(async () => {
       throw new Error("offline");
     });
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(
+      screen.getByText(
+        "http://jellyfin.local:8096/web/#/quickconnect?code=123456",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Axios parses a `null` response body as null, which is an answer without
+  // an id rather than a failure of the request itself.
+  test("still shows the code when the server info answer is empty", async () => {
+    mockPublicInfo.mockImplementation(async () => ({ data: null }));
     await render(<TVLogin />);
     await startQuickConnect();
 

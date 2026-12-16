@@ -194,6 +194,42 @@ typealias ChromeEngine = TransportEngine & QueueEngine
 /// A local engine: all three faces.
 typealias PlayerEngine = ChromeEngine & RenderingEngine
 
+/// Where the TV is in what it plays, as the remote screen shows it. `between`: an item just finished and
+/// the TV fetches the next one of its list. `stopped`: stopped before the end, the session holds, and play
+/// resumes where it was. `ended`: the list is over. The raw values are the shared vectors' and the JS's.
+enum RemotePhase: String {
+	case none, loading, playing, paused, between, stopped, ended
+}
+
+/// A chrome engine that plays on a TV: the state the remote screen and the JS read besides the position.
+protocol RemoteEngine: TransportEngine, QueueEngine {
+	var phase: RemotePhase { get }
+	/// True from a suspension of the session to its resume: what the engine holds may be stale.
+	var reconnecting: Bool { get }
+	/// The list the engine cast, and where in it the TV plays, -1 when nowhere in it.
+	var queueItemIds: [String] { get }
+	var playingIndex: Int { get }
+	/// The TV holds media without our receiver's item id: another app or sender loaded it.
+	var foreign: Bool { get }
+	/// The Cast metadata's title and first image of what the TV holds, whoever loaded it; nil without media.
+	var mediaTitle: String? { get }
+	var mediaImageUrl: String? { get }
+	/// How the TV plays what it holds, in the receiver's word ("DirectPlay", "DirectStream", "Transcode"); nil unknown.
+	var playMethod: String? { get }
+	/// Called on the main thread when anything but the position changed: phase, item, list, index, a track,
+	/// `reconnecting`, the media's title or image.
+	var onStateChanged: (() -> Void)? { get set }
+	/// The account's server for the commands that follow, sending nothing now. It names no cap (Auto is measured
+	/// at a send): the cap stays the one the last load or reload named.
+	func useServer(_ server: ReceiverServer)
+	/// Plays `request` on the TV under `server`, which the commands that follow carry; a newer load supersedes it.
+	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void)
+	/// The item again where it is, under `server`: how a quality change applies its new cap. With
+	/// `subtitleStreamIndex`, that subtitle instead (one the server just downloaded), and a server that names no cap
+	/// keeps the TV's, as `useServer` does. `completion` hears how the receiver answered, or why nothing left.
+	func reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, completion: @escaping (CastLoadResult) -> Void)
+}
+
 /// Whether the chrome offers picture in picture: only an engine with a screen that can float.
 func pictureInPictureSupported(by engine: ChromeEngine?) -> Bool {
 	(engine as? RenderingEngine)?.isPictureInPictureSupported() == true
