@@ -341,14 +341,12 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		intendedPlayState = true
 		setupRemoteCommands()
 		renderer?.play()
-		pipController?.setPlaybackRate(1.0)
 		pipController?.updatePlaybackState()
 	}
 
 	func pause() {
 		intendedPlayState = false
 		renderer?.pausePlayback()
-		pipController?.setPlaybackRate(0.0)
 		pipController?.updatePlaybackState()
 	}
 
@@ -472,6 +470,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	func setSpeed(speed: Double) {
 		renderer?.setSpeed(speed)
+		pipController?.updatePlaybackState()
 	}
 
 	/// Mute playback itself, leaving the device output volume alone. The
@@ -581,8 +580,6 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 			)
 			pipController = controller
 			controller.setLive(currentIsLive)
-			controller.setPlaybackRate(intendedPlayState ? 1.0 : 0.0)
-			controller.setCurrentTimeFromSeconds(cachedPosition)
 			Logger.shared.log(
 				"PiP: controller prepared after hosted playback became ready "
 					+ "(position=\(cachedPosition) duration=\(cachedDuration))",
@@ -739,6 +736,7 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 			)
 			droppedReplacedFileUpdates = 0
 		}
+		let durationChanged = abs(duration - cachedDuration) > 0.001
 		cachedPosition = position
 		cachedDuration = duration
 
@@ -746,9 +744,10 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 			// A loadVideo() can land between the two hops.
 			guard let self, loadGeneration == self.loadGeneration else { return }
 
-			if self.pipController?.isPictureInPictureActive == true {
-				self.pipController?.setCurrentTimeFromSeconds(position)
+			if durationChanged {
+				self.pipController?.updatePlaybackState()
 			}
+			self.pipController?.checkRangeDrift(position: position, playing: self.intendedPlayState)
 
 			self.delegate?.engine(self, didUpdateProgress: position, duration: duration, cacheSeconds: cacheSeconds)
 		}
@@ -759,7 +758,7 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 			guard let self else { return }
 
 			print("[MPV] didChangePause: isPaused=\(isPaused), cachedDuration=\(self.cachedDuration)")
-			self.pipController?.setPlaybackRate(isPaused ? 0.0 : 1.0)
+			self.pipController?.updatePlaybackState()
 			self.syncNowPlaying(isPlaying: !isPaused)
 			self.delegate?.engine(self, didChangePause: isPaused)
 		}
@@ -815,6 +814,11 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		hasRenderedFirstFrame = true
 		reconcilePictureInPictureState()
 		#endif
+		// A seek landed: the position the PiP time range was built from is stale.
+		DispatchQueue.main.async { [weak self] in
+			guard let self, loadGeneration == self.loadGeneration else { return }
+			self.pipController?.updatePlaybackState()
+		}
 	}
 
 	func rendererDidReachEnd(_: MPVLayerRenderer) {
@@ -845,8 +849,8 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		isPictureInPictureStarting = true
 		// Sync timebase before PiP starts for smooth transition
 		renderer?.syncTimebase()
-		// Set current time for PiP progress bar
-		pipController?.setCurrentTimeFromSeconds(cachedPosition)
+		// Hand the window the time range for the current position
+		pipController?.updatePlaybackState(force: true)
 
 		// Reset to fit for PiP (zoomed video doesn't display correctly in PiP)
 		if _isZoomedToFill {
@@ -858,8 +862,8 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, didStartPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did start = \(didStartPictureInPicture)", type: "Info")
 		isPictureInPictureStarting = false
-		// Ensure current time is synced when PiP starts
-		pipController?.setCurrentTimeFromSeconds(cachedPosition)
+		// Ensure the time range matches the position when PiP starts
+		pipController?.updatePlaybackState(force: true)
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
 		// is `false` when AVKit reports a failure to start, so reflect that.
 		delegate?.engine(self, didChangePictureInPicture: didStartPictureInPicture)
@@ -939,6 +943,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	}
 
 	func pipControllerCurrentPosition(_ controller: PiPController) -> Double {
-		return getCurrentPosition()
+		// mpv's latest time-pos, a thread-safe read: the system asks from any thread
+		return renderer?.currentPosition ?? cachedPosition
 	}
 }

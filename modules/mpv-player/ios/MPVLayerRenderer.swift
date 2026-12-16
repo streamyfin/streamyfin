@@ -1700,6 +1700,9 @@ final class MPVLayerRenderer {
         if status >= 0 { subtitleASSOverrides = overrides }
     }
     
+    /// mpv's latest time-pos, readable from any thread.
+    var currentPosition: Double { cachedPosition }
+
     /// Sync timebase - no-op for vo_avfoundation (mpv handles timing)
     func syncTimebase() {
         // vo_avfoundation manages its own timebase
