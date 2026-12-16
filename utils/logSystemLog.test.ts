@@ -32,6 +32,11 @@ describe("writeToLog and the system log", () => {
     expect(writeMock).toHaveBeenCalledWith("WARN", "[WARN] slow");
   });
 
+  test("a debug entry is passed on with its level, for the native side to persist", () => {
+    writeToLog("DEBUG", "sync");
+    expect(writeMock).toHaveBeenCalledWith("DEBUG", "[DEBUG] sync");
+  });
+
   test("an error goes at error level", () => {
     writeToLog("ERROR", "boom");
     expect(writeMock).toHaveBeenCalledWith("ERROR", "[ERROR] boom");

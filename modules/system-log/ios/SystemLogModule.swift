@@ -14,13 +14,11 @@ public class SystemLogModule: Module {
     Name("SystemLog")
 
     Function("write") { (level: String, message: String) in
-      // .notice is persisted, so `log collect` finds it afterwards; .info is
-      // kept in memory only.
+      // .notice is persisted, so `log collect` finds it afterwards; .info and
+      // .debug are kept in memory only, so DEBUG entries go through .notice too.
       switch level {
       case "ERROR":
         self.logger.error("\(message, privacy: .public)")
-      case "DEBUG":
-        self.logger.debug("\(message, privacy: .public)")
       default:
         self.logger.notice("\(message, privacy: .public)")
       }
