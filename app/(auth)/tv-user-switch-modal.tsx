@@ -11,9 +11,12 @@ import {
   type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { TVPasswordEntryModal } from "@/components/login/TVPasswordEntryModal";
+import { TVPINEntryModal } from "@/components/login/TVPINEntryModal";
 import { TVUserCard } from "@/components/tv/TVUserCard";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import useRouter from "@/hooks/useAppRouter";
+import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import type { SavedServerAccount } from "@/utils/secureCredentials";
@@ -28,6 +31,10 @@ export default function TVUserSwitchModalPage() {
   const modalState = useAtomValue(tvUserSwitchModalAtom);
 
   const [isReady, setIsReady] = useState(false);
+  const [prompt, setPrompt] = useState<{
+    account: SavedServerAccount;
+    submission: ReturnType<typeof createSubmission>;
+  } | null>(null);
   const firstCardRef = useRef<ViewInstance>(null);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
@@ -73,24 +80,82 @@ export default function TVUserSwitchModalPage() {
 
   // Request focus on the first card when ready
   useEffect(() => {
-    if (isReady && firstCardRef.current) {
+    if (isReady && !prompt && firstCardRef.current) {
       const timer = setTimeout(() => {
         requestTVFocus(firstCardRef.current);
       }, TVSheetTiming.focusDelayMs);
       return () => clearTimeout(timer);
     }
-  }, [isReady]);
+  }, [isReady, prompt]);
 
-  const handleSelect = (account: SavedServerAccount) => {
+  const close = (account?: SavedServerAccount) => {
     if (!modalState || !submission.dismiss()) return;
-    modalState.onAccountSelect(account);
+    if (account) modalState.onAccountSelect(account);
     store.set(tvUserSwitchModalAtom, null);
     router.back();
+  };
+
+  const handleBack = () => {
+    if (prompt) {
+      // A PIN check can finish after Back, even after another card opens.
+      prompt.submission.dismiss();
+      setPrompt(null);
+    } else {
+      close();
+    }
+    return true;
+  };
+  useTVBackPress(handleBack, [prompt, modalState, router, submission]);
+
+  const handleSelect = (account: SavedServerAccount) => {
+    if (account.securityType === "none") {
+      close(account);
+    } else {
+      setPrompt({ account, submission: createSubmission() });
+    }
   };
 
   // If no modal state, just return null
   if (!modalState) {
     return null;
+  }
+
+  if (prompt?.account.securityType === "pin") {
+    return (
+      <TVPINEntryModal
+        visible
+        asStep
+        serverUrl={modalState.serverUrl}
+        userId={prompt.account.userId}
+        username={prompt.account.username}
+        onClose={handleBack}
+        onSuccess={() => {
+          if (prompt.submission.dismiss()) close(prompt.account);
+        }}
+      />
+    );
+  }
+
+  if (prompt?.account.securityType === "password") {
+    return (
+      <TVPasswordEntryModal
+        visible
+        username={prompt.account.username}
+        onClose={handleBack}
+        onSubmit={async (password) => {
+          if (!prompt.submission.start()) return;
+          try {
+            await modalState.onPasswordSubmit(
+              prompt.account.username,
+              password,
+            );
+          } finally {
+            prompt.submission.finish();
+          }
+          if (prompt.submission.dismiss()) close();
+        }}
+      />
+    );
   }
 
   return (

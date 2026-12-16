@@ -8,16 +8,40 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react-native";
+import i18next from "i18next";
 import { Provider } from "jotai";
-import { Pressable, Text } from "react-native";
+import { initReactI18next } from "react-i18next";
+import { Platform, Pressable, Text } from "react-native";
 import TVUserSwitchModalPage from "@/app/(auth)/tv-user-switch-modal";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
-import type {
-  SavedServer,
-  SavedServerAccount,
+import { pressTVBack } from "@/test-utils/tvBackPress";
+import en from "@/translations/en.json";
+import {
+  type AccountSecurityType,
+  type SavedServer,
+  type SavedServerAccount,
+  verifyAccountPIN,
 } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
+
+jest.mock("react-i18next", () =>
+  jest.requireActual("@/test-utils/realI18next"),
+);
+jest.mock("@/utils/secureCredentials", () => ({ verifyAccountPIN: jest.fn() }));
+jest.mock("@/constants/TVTypography", () => ({
+  useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 20 }),
+}));
+jest.mock("@/components/tv", () => ({
+  useTVFocusAnimation: () => ({ focused: false, animatedStyle: {} }),
+}));
+
+beforeAll(() =>
+  i18next.use(initReactI18next).init({
+    lng: "en",
+    resources: { en: { translation: en } },
+  }),
+);
 
 /** What reached the router and the caller, in order. */
 const mockCalls: string[] = [];
@@ -56,17 +80,24 @@ const account = (userId: string, username: string): SavedServerAccount => ({
   savedAt: 0,
 });
 
-const openSheet = async () => {
+const onPasswordSubmit = jest
+  .fn<Promise<void>, [string, string]>()
+  .mockResolvedValue(undefined);
+const openSheet = async (securityType: AccountSecurityType = "none") => {
   const { result } = await renderHook(() => useTVUserSwitchModal());
   await act(async () => {
     result.current.showUserSwitchModal(
       {
         address: "http://jellyfin.test",
         name: "Home",
-        accounts: [account("user-1", "Ada"), account("user-2", "Bea")],
+        accounts: [
+          account("user-1", "Ada"),
+          { ...account("user-2", "Bea"), securityType },
+        ],
       } satisfies SavedServer,
       "user-1",
       {
+        onPasswordSubmit,
         onAccountSelect: (picked) => {
           mockCalls.push(`select ${picked.username}`);
         },
@@ -85,13 +116,119 @@ const openSheet = async () => {
   });
 };
 
+const back = async () => {
+  await act(async () => {
+    expect(pressTVBack()).toBe(true);
+  });
+};
+
+const enterPIN = async () => {
+  for (const digit of "1234") {
+    await fireEvent.press(screen.getByText(digit));
+  }
+};
+
 describe("TV user switch sheet", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     mockCalls.length = 0;
     mockSelectFires = 1;
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  test.each(["pin", "password"] as const)(
+    "Back from %s returns to the cards before another Back closes the route",
+    async (securityType) => {
+      await openSheet(securityType);
+      await fireEvent.press(screen.getByText("Bea"));
+      expect(screen.queryByText("Ada")).toBeNull();
+      expect(mockCalls).toEqual([]);
+      await back();
+      expect(screen.getByText("Ada")).toBeTruthy();
+      expect(mockCalls).toEqual([]);
+      await back();
+      expect(mockCalls).toEqual(["back"]);
+    },
+  );
+
+  test.each(["ios", "android"] as const)(
+    "%s mounts digit 1 with preferred focus and keeps the pad focusable during verification",
+    async (os) => {
+      jest.replaceProperty(Platform, "OS", os);
+      const verification = Promise.withResolvers<boolean>();
+      jest.mocked(verifyAccountPIN).mockReturnValueOnce(verification.promise);
+      await openSheet("pin");
+      await fireEvent.press(screen.getByText("Bea"));
+      expect(
+        screen.getByRole("button", { name: "1" }).props.hasTVPreferredFocus,
+      ).toBe(true);
+      await enterPIN();
+      expect(verifyAccountPIN).toHaveBeenCalledWith(
+        "http://jellyfin.test",
+        "user-2",
+        "1234",
+      );
+      const buttons = screen.getAllByRole("button");
+      expect(buttons).toHaveLength(11);
+      for (const button of buttons) {
+        expect(button.props.focusable).toBe(true);
+        expect(button.props.disabled).not.toBe(true);
+        expect(button.props.accessibilityState?.disabled === true).toBe(
+          os === "ios",
+        );
+      }
+      expect(mockCalls).toEqual([]);
+      await act(async () => verification.resolve(true));
+      expect(mockCalls).toEqual(["select Bea", "back"]);
+    },
+  );
+
+  test("allows a fresh PIN after a wrong PIN resets", async () => {
+    jest
+      .mocked(verifyAccountPIN)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    await openSheet("pin");
+    await fireEvent.press(screen.getByText("Bea"));
+    await enterPIN();
+    expect(mockCalls).toEqual([]);
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    await enterPIN();
+    expect(mockCalls).toEqual(["select Bea", "back"]);
+  });
+
+  test("ignores a valid PIN that arrives after returning to the cards", async () => {
+    const verification = Promise.withResolvers<boolean>();
+    jest.mocked(verifyAccountPIN).mockReturnValueOnce(verification.promise);
+    await openSheet("pin");
+    await fireEvent.press(screen.getByText("Bea"));
+    await enterPIN();
+    await back();
+    await act(async () => verification.resolve(true));
+    expect(mockCalls).toEqual([]);
+    expect(screen.getByText("Ada")).toBeTruthy();
+  });
+
+  test("keeps a rejected password open and closes once on success", async () => {
+    onPasswordSubmit.mockRejectedValueOnce(new Error("invalid password"));
+    await openSheet("password");
+    await fireEvent.press(screen.getByText("Bea"));
+    const input = screen.getByPlaceholderText(en.login.password_placeholder);
+    await fireEvent.changeText(input, "wrong");
+    await fireEvent.press(screen.getByText(en.login.login_button));
+    expect(screen.getByText(en.password.invalid_password)).toBeTruthy();
+    expect(mockCalls).toEqual([]);
+    await fireEvent.changeText(input, "correct");
+    await fireEvent.press(screen.getByText(en.login.login_button));
+    expect(onPasswordSubmit).toHaveBeenLastCalledWith("Bea", "correct");
+    expect(mockCalls).toEqual(["back"]);
+  });
 
   test("switches to the account, then closes", async () => {
     await openSheet();

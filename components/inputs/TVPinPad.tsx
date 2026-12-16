@@ -1,7 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Animated, Easing, Pressable, StyleSheet, View } from "react-native";
+import {
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
@@ -11,6 +18,7 @@ interface TVPinPadProps {
   onBackspace: () => void;
   hasTVPreferredFocus?: boolean;
   disabled?: boolean;
+  announceDisabled?: boolean;
   backspaceDisabled?: boolean;
 }
 
@@ -20,7 +28,15 @@ const PinPadButton: React.FC<{
   hasTVPreferredFocus?: boolean;
   isBackspace?: boolean;
   disabled?: boolean;
-}> = ({ value, onPress, hasTVPreferredFocus, isBackspace, disabled }) => {
+  announceDisabled?: boolean;
+}> = ({
+  value,
+  onPress,
+  hasTVPreferredFocus,
+  isBackspace,
+  disabled,
+  announceDisabled,
+}) => {
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
@@ -47,6 +63,10 @@ const PinPadButton: React.FC<{
       }}
       hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole='button'
+      // Android turns this annotation into View.setEnabled(false), losing focus.
+      accessibilityState={
+        announceDisabled && Platform.OS === "ios" ? { disabled } : undefined
+      }
       accessibilityLabel={isBackspace ? t("common.delete") : undefined}
     >
       <Animated.View
@@ -85,6 +105,7 @@ export const TVPinPad: React.FC<TVPinPadProps> = ({
   onBackspace,
   hasTVPreferredFocus,
   disabled = false,
+  announceDisabled,
   backspaceDisabled = false,
 }) => {
   const digitButton = (
@@ -97,6 +118,7 @@ export const TVPinPad: React.FC<TVPinPadProps> = ({
       onPress={() => onDigitPress(digit)}
       hasTVPreferredFocus={preferredFocus}
       disabled={disabled}
+      announceDisabled={announceDisabled}
     />
   );
 
@@ -125,6 +147,7 @@ export const TVPinPad: React.FC<TVPinPadProps> = ({
           onPress={onBackspace}
           isBackspace
           disabled={disabled || backspaceDisabled}
+          announceDisabled={announceDisabled}
         />
       </View>
     </View>

@@ -21,6 +21,7 @@ import { verifyAccountPIN } from "@/utils/secureCredentials";
 
 interface TVPINEntryModalProps {
   visible: boolean;
+  asStep?: boolean;
   onClose: () => void;
   onSuccess: () => void;
   onForgotPIN?: () => void;
@@ -96,6 +97,7 @@ const ForgotPINLink: React.FC<{
 
 export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
   visible,
+  asStep = false,
   onClose,
   onSuccess,
   onForgotPIN,
@@ -106,12 +108,13 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const [isReady, setIsReady] = useState(false);
+  const padReady = asStep || isReady;
   const [pinCode, setPinCode] = useState("");
   const [error, setError] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
 
-  const overlayOpacity = useRef(new Animated.Value(0)).current;
-  const contentScale = useRef(new Animated.Value(0.9)).current;
+  const overlayOpacity = useRef(new Animated.Value(asStep ? 1 : 0)).current;
+  const contentScale = useRef(new Animated.Value(asStep ? 1 : 0.9)).current;
   const shakeAnimation = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -122,6 +125,9 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
       setError(false);
       setIsVerifying(false);
 
+      // The picker has already laid out. Its first preferred digit must
+      // mount in a visible panel, outside the login overlay's fade-in.
+      if (asStep) return;
       overlayOpacity.setValue(0);
       contentScale.setValue(0.9);
 
@@ -144,7 +150,7 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
       return () => clearTimeout(timer);
     }
     setIsReady(false);
-  }, [visible, overlayOpacity, contentScale]);
+  }, [visible, overlayOpacity, contentScale, asStep]);
 
   const shake = () => {
     Animated.sequence([
@@ -227,10 +233,9 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
     ]);
   };
 
-  // The sheet is an overlay, not a route, so the remote's back button
-  // would pop the page below unless it is intercepted here.
+  // Login owns its overlay's Back press. The switch-user route handles its steps.
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || asStep) return;
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
@@ -239,7 +244,7 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
       },
     );
     return () => subscription.remove();
-  }, [visible, onClose]);
+  }, [visible, onClose, asStep]);
 
   if (!visible) return null;
 
@@ -290,17 +295,18 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
                 commit, while a mount-time preferred focus pulls it natively.
               */}
               <TVPinPad
-                key={isReady ? "ready" : "boot"}
+                key={padReady ? "ready" : "boot"}
                 onDigitPress={(digit) => void handleNumberPress(digit)}
                 onBackspace={handleBackspace}
-                hasTVPreferredFocus={isReady}
+                hasTVPreferredFocus={padReady}
+                announceDisabled={asStep}
                 disabled={isVerifying}
                 backspaceDisabled={pinCode.length === 0}
               />
             </View>
 
             {/* Forgot PIN */}
-            {onForgotPIN && (
+            {(asStep || onForgotPIN) && (
               <View style={styles.forgotContainer}>
                 <ForgotPINLink
                   onPress={handleForgotPIN}
