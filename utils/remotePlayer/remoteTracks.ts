@@ -206,19 +206,11 @@ export const changeRemoteQuality = async (
   if (shown) await showMenus(deps, shown, quality);
 };
 
-const TRACK_TAKING_PHASES: ReadonlySet<RemotePlaybackState["phase"]> = new Set([
-  "loading",
-  "playing",
-  "paused",
-]);
-
-/** The receiver has a stream to put a track on. Stopped, ended or between items, native drops a track change. */
-export const tvTakesTracks = (phase: RemotePlaybackState["phase"]): boolean =>
-  TRACK_TAKING_PHASES.has(phase);
-
 /**
- * The TV plays or pauses `itemId`. Loading is not enough here: a stopped item played again reloads while the receiver
- * is still idle, and native drops a track asked for then (review of #2646).
+ * The TV plays or pauses `itemId`, so it takes a track for it. Stopped, ended or between items, native drops a track
+ * change. Loading is not enough either: a stopped item played again reloads while the receiver is still idle, a skip
+ * loads while the TV still names the item before, and native drops a track or sends it to the wrong item then
+ * (review of #2646).
  */
 export const tvPlaysItem = (
   playback: RemotePlaybackState,
@@ -231,7 +223,7 @@ export const tvPlaysItem = (
 /**
  * Subtitles while the TV is muted, as the local players turn them on: the policy sees the TV's mute and the play the
  * screen holds, and its choice goes to the TV. Called on a mute change, on each write of the held play and when the TV
- * starts taking tracks, never on another status: a track just asked for is still reported off for a moment. `policy`
+ * starts playing the held item, never on another status: a track just asked for is still reported off for a moment. `policy`
  * keeps the state between calls.
  */
 export const followRemoteMute = async (
@@ -248,12 +240,10 @@ export const followRemoteMute = async (
   }
   // A send in flight holds the phone's tracks, not the TV's; without a TV there is nothing to send to.
   if (!held.loaded || !remote) return;
-  // A track the TV drops would stay awaited for good and hold off every later mute (review of #2641): the policy
-  // sees this mute once the TV can take a track, the caller calling again then.
-  if (!tvTakesTracks(playback.phase)) return;
-  // The TV on another item than the held one (the screen not following it yet): the held play's tracks are not that
-  // item's. That item's play, once written, runs the policy (review of #2646).
-  if (playback.itemId !== held.play.item.Id) return;
+  // A track the TV drops would stay awaited for good and hold off every later mute (review of #2641), and on another
+  // item than the held one the held play's tracks are not that item's: the policy sees this mute once the TV plays
+  // the held item, the caller calling again then.
+  if (!tvPlaysItem(playback, held.play.item.Id)) return;
   const { next, action } = evaluateRemoteAutoSubtitle(policy.current, {
     muted,
     play: held.play,
