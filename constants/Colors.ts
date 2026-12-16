@@ -68,6 +68,17 @@ export const SeerrCardColors = {
   label: "#9ca3af",
 } as const;
 
+/**
+ * The notice an item page shows in place of Play when the item cannot be
+ * played: Seerr's warning yellow, its fill lighter than the report issue
+ * button's so the sentence on it stays readable.
+ */
+export const UnplayableNoticeColors = {
+  background: "rgba(234, 179, 8, 0.15)",
+  border: "rgba(250, 204, 21, 0.5)",
+  icon: "#facc15",
+} as const;
+
 /** The report issue button of a Seerr page, Seerr's warning yellow. */
 export const SeerrIssueColors = {
   background: "rgba(234, 179, 8, 0.5)",

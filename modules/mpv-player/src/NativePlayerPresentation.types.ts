@@ -245,6 +245,7 @@ export type NativePlayerStrings = Partial<
     | "unlock"
     | "stillWatching"
     | "continueWatching"
+    | "playHere"
     | "goBack"
     | "endsAt"
     | "live"
@@ -263,7 +264,11 @@ export type NativePlayerStrings = Partial<
     | "castButton"
     | "castConnected"
     | "castNotConnected"
-    | "castConnecting",
+    | "play"
+    | "pause"
+    | "castConnecting"
+    | "reconnecting"
+    | "playbackPosition",
     string
   >
 >;
@@ -438,7 +443,8 @@ export type NativePlayerTrackSelectionRequest = {
 };
 
 export type NativePlayerNextEpisodeRequest = {
-  reason: "userTap" | "countdown";
+  /** `nextUp`: Continue on the remote player's card, at the end of the list the TV got. */
+  reason: "userTap" | "countdown" | "nextUp";
   positionSec: number;
 };
 
@@ -446,7 +452,9 @@ export type NativePlayerDismissReason =
   | "closeButton"
   | "programmatic"
   | "playbackEnded"
-  | "error";
+  | "error"
+  /** The remote player only: the connection to the TV is over. */
+  | "remoteEnded";
 
 export type NativePlayerDismissPayload = {
   positionSec: number;
@@ -526,4 +534,6 @@ export type NativePlayerEvents = {
     itemId?: string | null;
     wasPlaying?: boolean;
   }) => void;
+  /** The remote player only: Play here under a failed send, from the TV's position. */
+  onPlayHereRequested: (payload: { positionSec: number }) => void;
 };
