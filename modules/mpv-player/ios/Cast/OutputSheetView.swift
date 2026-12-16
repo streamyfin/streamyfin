@@ -83,7 +83,9 @@ private struct OutputListView: View {
         DeviceRowView(row: row, name: name, videoOut: videoOut, status: status, strings: strings, controller: controller)
       case let .airPlay(activeRoute):
         // The system picker's own button takes the tap: AirPlay routes are not listed by any API.
-        SheetRow(icon: "airplayvideo", title: strings.get("airPlay"), caption: activeRoute ?? strings.get("airPlayCaption"))
+        // AirPlay carries a video's sound alone: the video draws into a layer it cannot send (#2657).
+        // Music goes there whole, so the sound icon fits both.
+        SheetRow(icon: "airplayaudio", title: strings.get("airPlay"), caption: activeRoute ?? strings.get("airPlayCaption"))
           .overlay(AirPlayPickerButton())
       case let .status(status):
         StatusRowView(row: row, status: status, strings: strings, controller: controller)
@@ -350,7 +352,8 @@ private struct AirPlayPickerButton: UIViewRepresentable {
     // Invisible: the row draws the icon and the texts.
     picker.tintColor = .clear
     picker.activeTintColor = .clear
-    picker.prioritizesVideoDevices = true
+    // The route takes the sound only, so speakers come before TVs.
+    picker.prioritizesVideoDevices = false
     return picker
   }
 
