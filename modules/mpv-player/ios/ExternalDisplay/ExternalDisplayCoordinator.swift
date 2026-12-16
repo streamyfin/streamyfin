@@ -50,8 +50,11 @@ final class ExternalDisplayCoordinator {
 	private var placement = ExternalDisplayPolicy.Placement.device
 
 	/// Every line carries a sequence number and the uptime, and goes to the
-	/// system log too: the app's own log is written late in the background and
-	/// keeps whole seconds only, and the order of these events is the evidence.
+	/// system log: the app's own log is written late in the background and keeps
+	/// whole seconds only, and the order of these events is the evidence. The
+	/// app's log gets the lines that move or pause the video
+	/// (`ExternalDisplayPolicy.reachesAppLog`); the gaps in its numbers are the
+	/// player's scene changes, in the system log only.
 	private var sequence = 0
 	private static let systemLog = os.Logger(
 		subsystem: Bundle.main.bundleIdentifier ?? "streamyfin", category: "ExternalDisplay")
@@ -71,7 +74,7 @@ final class ExternalDisplayCoordinator {
 					client.deviceScene === scene
 				else { return }
 				self.deviceActive = name == UIScene.didActivateNotification
-				self.log(description)
+				self.log(description, about: .deviceScene)
 			}
 		}
 	}
@@ -196,7 +199,7 @@ final class ExternalDisplayCoordinator {
 
 	// MARK: - Log
 
-	private func log(_ event: String) {
+	private func log(_ event: String, about kind: ExternalDisplayPolicy.LogEvent = .placement) {
 		sequence += 1
 		let uptime = String(format: "%.3f", ProcessInfo.processInfo.systemUptime)
 		let scene = client?.deviceScene.map { Self.describe($0.activationState) } ?? "none"
@@ -209,7 +212,9 @@ final class ExternalDisplayCoordinator {
 		} ?? "no player"
 		let line = "External display #\(sequence) @\(uptime)s: \(event)"
 			+ " | scene=\(scene) screens=\(Self.screenCount) sessions=[\(sessions)] | \(state)"
-		Logger.shared.log(line, type: "Info")
+		if ExternalDisplayPolicy.reachesAppLog(kind) {
+			Logger.shared.log(line, type: "Info")
+		}
 		Self.systemLog.notice("\(line, privacy: .public)")
 	}
 

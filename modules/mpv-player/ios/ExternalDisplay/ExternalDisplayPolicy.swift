@@ -65,4 +65,22 @@ enum ExternalDisplayPolicy {
 		case .device: controlsVisible ? .autoHide : .none
 		}
 	}
+
+	/// What a logged event is about.
+	enum LogEvent {
+		/// The player's own scene deactivates, activates, enters the background or
+		/// comes back: four lines on every lock, unlock and app switch.
+		case deviceScene
+		/// The player, the display or picture in picture came or went, or playback
+		/// paused: where the video is, or whether it plays.
+		case placement
+	}
+
+	/// Every event goes to the system log; only what moves or pauses the video goes
+	/// to the app's log too. That log keeps its last 250 lines (`MAX_LOG_ENTRIES`),
+	/// and on a device the scene changes made 128 of 172 lines in fifteen minutes,
+	/// pushing every other line out.
+	static func reachesAppLog(_ event: LogEvent) -> Bool {
+		event == .placement
+	}
 }

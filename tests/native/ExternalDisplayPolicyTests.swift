@@ -18,6 +18,7 @@ enum ExternalDisplayPolicyTests {
 		placement()
 		pause()
 		controls()
+		logs()
 		print("ExternalDisplayPolicyTests passed")
 	}
 
@@ -73,5 +74,14 @@ enum ExternalDisplayPolicyTests {
 		expect(
 			Policy.controlsChange(movingTo: .device, controlsLocked: true, controlsVisible: false) == .none,
 			"back on the device, locked controls stay as they are")
+	}
+
+	static func logs() {
+		expect(
+			!Policy.reachesAppLog(.deviceScene),
+			"the device's own scene changes (four lines on every lock, unlock and app switch) stay in the system log")
+		expect(
+			Policy.reachesAppLog(.placement),
+			"what moves or pauses the video reaches the app's log as well")
 	}
 }
