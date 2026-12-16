@@ -159,6 +159,10 @@ final class CastEngine: RemoteEngine {
 
   private var queuedReload: QueuedReload?
 
+  // The quality reload whose cap `server` holds until the receiver plays under it: one the TV never took gives the
+  // cap it plays back, unless a later load or server named another since (review of #2641).
+  private var capOwner: AnyObject?
+
   // What this engine cast, the load's items then the enqueued ones: the receiver's PlayNow replaces
   // its whole queue, so a reload sends it again.
   private var queue: [ReceiverItem] = []
@@ -451,6 +455,7 @@ final class CastEngine: RemoteEngine {
 
   func useServer(_ server: ReceiverServer) {
     onMain()
+    if server.maxBitrate != nil { capOwner = nil }
     var next = server
     next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
     self.server = next
@@ -498,6 +503,7 @@ final class CastEngine: RemoteEngine {
     replays = []
     let receiverRequest = ReceiverProtocol.toReceiverRequest(first)
     self.server = server
+    capOwner = nil
     queue = receiverRequest.items
     playingIndex = receiverRequest.startIndex ?? 0
     dropReload()
@@ -606,8 +612,7 @@ final class CastEngine: RemoteEngine {
         queuedReload = QueuedReload(server: server, completion: completion)
         return
       }
-      self.server = server
-      reloadCurrent(completion: completion)
+      reloadCurrent(completion: completion, giveCapBack: claimCap(server))
       return
     }
     // A subtitle reload names no cap: the TV keeps the one the last load or reload named.
@@ -625,16 +630,35 @@ final class CastEngine: RemoteEngine {
     }
   }
 
-  private func reloadCurrent(completion: @escaping (CastLoadResult) -> Void = { _ in }) {
-    guard let data = loadedItem() else { return completion(.notSent(Self.nothingLoadedError)) }
+  private func reloadCurrent(
+    completion: @escaping (CastLoadResult) -> Void = { _ in }, giveCapBack: @escaping () -> Void = {}
+  ) {
+    guard let data = loadedItem() else {
+      giveCapBack()
+      return completion(.notSent(Self.nothingLoadedError))
+    }
     let state = read { $0 }
     // A subtitle waiting for the receiver to play goes with the reload, the new stream loads it.
     let waiting = subtitleOnceLoaded
     subtitleOnceLoaded = nil
     let audio = state.audio >= 0 ? state.audio : nil
     playAgain(data, audio: audio, subtitle: waiting?.index ?? state.subtitle, completion: completion) { [weak self] in
+      giveCapBack()
       guard let self, let waiting, self.chosenSubtitle == waiting.index else { return }
       self.chosenSubtitle = waiting.previous
+    }
+  }
+
+  // `next` for a quality reload; what it returns puts the cap the receiver plays back, the account in use kept.
+  private func claimCap(_ next: ReceiverServer) -> () -> Void {
+    let playedCap = server.maxBitrate
+    let owner = NSObject()
+    capOwner = owner
+    server = next
+    return { [weak self] in
+      guard let self, self.capOwner === owner else { return }
+      self.capOwner = nil
+      self.server.maxBitrate = playedCap
     }
   }
 
@@ -649,8 +673,7 @@ final class CastEngine: RemoteEngine {
       !receiverStarting()
     else { return }
     queuedReload = nil
-    server = queued.server
-    reloadCurrent(completion: queued.completion)
+    reloadCurrent(completion: queued.completion, giveCapBack: claimCap(queued.server))
   }
 
   private func dropReload() {

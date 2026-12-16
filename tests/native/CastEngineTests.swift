@@ -1608,6 +1608,77 @@ enum CastEngineTests {
       check("aSubtitleReloadKeepsTheCapTheTvHas", sent.count == 1 && (sent[0]["maxBitrate"] as? NSNumber)?.int64Value == 8_000_000)
     }
 
+    // A quality the TV never took leaves it on the cap it plays: a subtitle reload after it sent the refused cap while
+    // the menu still marked the one before (review of #2641).
+    func capOfASubtitleReload(_ bench: Bench, _ engine: CastEngine) -> Int64? {
+      bench.port.sendError = nil
+      var uncapped = server
+      uncapped.maxBitrate = nil
+      engine.reloadCurrentItem(server: uncapped, subtitleStreamIndex: 9)
+      return (bench.sentMessages().last?["maxBitrate"] as? NSNumber)?.int64Value
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      bench.port.sendError = "No Cast session to send on"
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      check("aQualityReloadTheChannelCannotSendGivesTheCapBack", capOfASubtitleReload(bench, engine) == 8_000_000)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      check("aQualityReloadTheReceiverFailsGivesTheCapBack", capOfASubtitleReload(bench, engine) == 8_000_000)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      check("aQualityReloadThatTimesOutGivesTheCapBack", capOfASubtitleReload(bench, engine) == 8_000_000)
+    }
+
+    // Only the cap goes back: the account set while the reload was on its way stays.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      engine.useServer(
+        ReceiverServer(serverAddress: server.serverAddress, accessToken: "tok-new", userId: server.userId, receiverName: server.receiverName)
+      )
+      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      engine.reloadCurrentItem()
+      let last = bench.sentMessages().last
+      check(
+        "aFailedQualityReloadKeepsTheAccountSetSince",
+        (last?["maxBitrate"] as? NSNumber)?.int64Value == 8_000_000 && last?["accessToken"] as? String == "tok-new"
+      )
+    }
+
+    // A pick that waited goes under its own cap: when it fails, the cap goes back to the one the reload before it
+    // loaded, not to the one before that.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      engine.reloadCurrentItem(server: cappedAt(6_000_000))
+      bench.media.report(snapshot(playerState: "idle", idleReason: "interrupted"), position: 0)
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      bench.media.report(snapshot(playerState: "loading", customData: ours(["playSessionId": "ps-2"])), position: 0)
+      bench.clock.advance(0)
+      bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2"])), position: 42.5)
+      bench.clock.advance(0)
+      let bothSent = caps(bench) == [6_000_000, 4_000_000]
+      bench.port.deliver(#"{"type":"connectionerror","message":"Request failed"}"#)
+      check(
+        "aQueuedQualityReloadThatFailsGivesBackTheCapLoadedBeforeIt",
+        bothSent && capOfASubtitleReload(bench, engine) == 6_000_000
+      )
+    }
+
     // A window the channel could not send is not on the receiver: a reload leaves it out.
     do {
       let bench = Bench()
