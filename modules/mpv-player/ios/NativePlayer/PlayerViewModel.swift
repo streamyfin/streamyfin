@@ -567,7 +567,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		// re-negotiation goes through load() too) and resets only when the
 		// played item actually changes.
 		let newItemId = config.metadata?.itemId
-		if newItemId == nil || newItemId != currentItemId {
+		let sameItem = newItemId != nil && newItemId == currentItemId
+		// Until the new stream reports its own length (see OpeningLength).
+		duration = OpeningLength.value(
+			sameItem: sameItem, shown: duration, hint: config.metadata?.durationSec, isLive: isLive)
+		if !sameItem {
 			countdownCanceled = false
 			countdownFired = false
 			// Sync offsets and gain are per-item compensations — a same-item
@@ -643,7 +647,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		isReadyToSeek = false
 		isScrubbing = false
 		scrubPosition = 0
-		duration = 0
+		// The length stays: apply(config:) keeps it for the same item and sets
+		// the next one's.
 		cacheSeconds = 0
 		activeSegment = nil
 		cancelCountdownTask()

@@ -41,6 +41,9 @@ struct MetadataRecord: Record {
 	/// Custom proxy auth headers for `artworkUri`, when it needs them.
 	@Field var artworkHeaders: [String: String]?
 	@Field var isEpisode: Bool = false
+	/// The item's length as the server gives it, in seconds: the scrubber's
+	/// length while a stream opens, until the player reads the file's own.
+	@Field var durationSec: Double?
 }
 
 struct ChapterRecord: Record {
