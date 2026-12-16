@@ -201,8 +201,8 @@ import {
   localSubtitleIndex,
   SUBTITLES_OFF,
 } from "@/utils/subtitles/subtitleIndex";
-import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { mapSearchResults } from "@/utils/subtitles/subtitleSearchResults";
+import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import {
   syncPlayQueuePosterUrl,
   syncPlayQueueSubtitle,
