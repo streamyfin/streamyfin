@@ -27,6 +27,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, Platform, useWindowDimensions, View } from "react-native";
+import { toast } from "sonner-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {
@@ -109,6 +110,7 @@ import {
   isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
+import { resolvePlaylistEntryId } from "@/utils/library/playlistEntries";
 import {
   defaultSortFor,
   shouldSelectPlaylistDefault,
@@ -672,18 +674,32 @@ const LibraryPage = () => {
   );
 
   // A playlist page can edit its playlist, as the music screen does. The
-  // entry id is the row's own, which differs from the item id when the same
-  // video is listed twice.
+  // entry id is the row's own, which differs from the item id: the same video
+  // listed twice has two, and a server that leaves it out of the item list
+  // (10.10) only removes by it, so it is looked up before anything is sent.
   const removeFromPlaylist = useRemoveFromPlaylist();
   const removePlaylistEntry = useCallback(
-    (item: BaseItemDto) => {
-      if (!libraryId) return;
-      removeFromPlaylist.mutate({
-        playlistId: libraryId,
-        entryIds: [item.PlaylistItemId ?? item.Id!],
-      });
+    async (item: BaseItemDto, ordinal: number) => {
+      if (!libraryId || !api) return;
+      let entryId: string | undefined;
+      try {
+        entryId = await resolvePlaylistEntryId(
+          api,
+          user?.Id,
+          libraryId,
+          item,
+          ordinal,
+        );
+      } catch {
+        entryId = undefined;
+      }
+      if (!entryId) {
+        toast.error(t("music.playlists.failed_to_remove"));
+        return;
+      }
+      removeFromPlaylist.mutate({ playlistId: libraryId, entryIds: [entryId] });
     },
-    [libraryId, removeFromPlaylist],
+    [api, user?.Id, libraryId, removeFromPlaylist, t],
   );
 
   const grid = useCardGrid({

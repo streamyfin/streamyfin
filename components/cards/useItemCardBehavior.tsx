@@ -9,7 +9,12 @@ import {
 } from "@/components/common/TouchableItemRouter";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { buildItemCards, type CardData, type CardKind } from "./CardData";
+import {
+  buildItemCards,
+  type CardData,
+  type CardKind,
+  findItemByCardId,
+} from "./CardData";
 
 type Options = {
   /** Media items — cards are built here, and presses navigate. */
@@ -33,8 +38,11 @@ type Options = {
   onLongPressId?: (id: string) => void;
   /** Long press opens the played/favorite sheet (items mode). Default: off. */
   enableActionSheet?: boolean;
-  /** Adds "Remove from playlist" to the action sheet (items mode). */
-  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
+  /**
+   * Adds "Remove from playlist" to the action sheet (items mode). The ordinal
+   * says which of several entries of the same item was long-pressed.
+   */
+  onRemoveFromPlaylist?: (item: BaseItemDto, ordinal: number) => void;
 };
 
 /**
@@ -60,9 +68,10 @@ export function useItemCardBehavior({
   const api = useAtomValue(apiAtom);
   const router = useRouter();
   const segments = useSegments();
-  const [actionSheetItem, setActionSheetItem] = useState<BaseItemDto | null>(
-    null,
-  );
+  const [actionSheetEntry, setActionSheetEntry] = useState<{
+    item: BaseItemDto;
+    ordinal: number;
+  } | null>(null);
 
   const from = (segments as string[])[2] || "(home)";
 
@@ -103,7 +112,7 @@ export function useItemCardBehavior({
         return;
       }
 
-      const item = itemsRef.current?.find((i) => i.Id === id);
+      const item = findItemByCardId(itemsRef.current, id)?.item;
       if (!item) return;
 
       if (onPressItem) {
@@ -130,20 +139,26 @@ export function useItemCardBehavior({
         return;
       }
 
-      const item = itemsRef.current?.find((i) => i.Id === id);
-      if (!item) return;
+      const entry = findItemByCardId(itemsRef.current, id);
+      if (!entry) return;
 
       if (onLongPressItem) {
-        onLongPressItem(item);
+        onLongPressItem(entry.item);
         return;
       }
 
-      setActionSheetItem(item);
+      setActionSheetEntry(entry);
     },
     [onLongPressId, onLongPressItem],
   );
 
-  const closeActionSheet = useCallback(() => setActionSheetItem(null), []);
+  const closeActionSheet = useCallback(() => setActionSheetEntry(null), []);
+
+  const removeSheetEntry = useMemo(() => {
+    if (!onRemoveFromPlaylist || !actionSheetEntry) return undefined;
+    const { ordinal } = actionSheetEntry;
+    return (item: BaseItemDto) => onRemoveFromPlaylist(item, ordinal);
+  }, [onRemoveFromPlaylist, actionSheetEntry]);
 
   // Only media items have a played/favorite state to act on — but a screen
   // that handles the long press itself always gets it.
@@ -156,12 +171,12 @@ export function useItemCardBehavior({
     handlePress,
     handleLongPress: allowLongPress ? handleLongPress : undefined,
     /** Mount alongside the cards; renders nothing until a long press. */
-    actionSheet: actionSheetItem ? (
+    actionSheet: actionSheetEntry ? (
       <ItemActionSheetHost
-        key={actionSheetItem.Id}
-        item={actionSheetItem}
+        key={`${actionSheetEntry.item.Id}#${actionSheetEntry.ordinal}`}
+        item={actionSheetEntry.item}
         onClose={closeActionSheet}
-        onRemoveFromPlaylist={onRemoveFromPlaylist}
+        onRemoveFromPlaylist={removeSheetEntry}
       />
     ) : null,
   };

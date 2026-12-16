@@ -134,4 +134,24 @@ describe("useCardGrid press handlers", () => {
     expect(handlers[0].press).toBe(before.press);
     expect(handlers[0].longPress).toBe(before.longPress);
   });
+
+  test("a long press on the second listing of a video reaches that listing", async () => {
+    const onPressItem = jest.fn();
+    const onLongPressItem = jest.fn();
+    const first = movie("x", "Same video");
+    const second = { ...movie("x", "Same video"), PlaylistItemId: "E2" };
+
+    const view = await render(
+      <Grid
+        items={[first, movie("y", "Other"), second]}
+        onPressItem={onPressItem}
+        onLongPressItem={onLongPressItem}
+      />,
+    );
+    const cells = view.getAllByText("Same video");
+    await fireEvent(cells[1], "longPress");
+
+    expect(onLongPressItem).toHaveBeenCalledTimes(1);
+    expect(onLongPressItem.mock.calls[0][0]).toBe(second);
+  });
 });
