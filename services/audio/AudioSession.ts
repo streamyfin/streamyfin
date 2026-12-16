@@ -679,7 +679,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         // The end is its own event, said once.
         if (event.state === "ended") break;
         playbackState = event.state;
-        playWhenReady = event.playWhenReady;
+        // The engine stopped, nobody paused: its error state drops the play
+        // asked, and the error right behind it decides. A music skip keeps it.
+        if (event.state !== "error") playWhenReady = event.playWhenReady;
         position = event.positionSeconds;
         if (event.durationSeconds > 0) durationSeconds = event.durationSeconds;
         loadingKey = event.state === "loading" ? event.key : null;

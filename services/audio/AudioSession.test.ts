@@ -414,6 +414,61 @@ describe("the audio session", () => {
     expect(isPlayingOf(book.session.getSnapshot())).toBe(false);
   });
 
+  // The engine's own order when the next track does not open at the end of
+  // the one playing (core vector "going idle while a next track was
+  // expected"): the advance, its error state with play no longer asked, then
+  // the error of the track it advanced to.
+  it("music goes on with the track after one that did not open at the advance", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    output.emit(state("k0", "playing", 10));
+    reset();
+
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 199.9,
+      toKey: "k1",
+    });
+    output.emit(state("k1", "error", 0, false));
+    output.emit({
+      type: "error",
+      key: "k1",
+      slot: "current",
+      message: "the next track did not start",
+    });
+    await flush();
+
+    const [start] = startsOf(output);
+    expect(start.current.key).toBe("k2");
+    expect(start.startSeconds).toBe(0);
+    expect(start.play).toBe(true);
+    expect(session.getSnapshot().index).toBe(2);
+  });
+
+  it("a paused queue whose track fails to open stays paused on the track after it", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    await session.pause();
+    output.emit(state("k0", "paused", 10));
+    reset();
+
+    output.emit(state("k0", "error", 10, false));
+    output.emit({
+      type: "error",
+      key: "k0",
+      slot: "current",
+      message: "not found",
+    });
+    await flush();
+
+    const [start] = startsOf(output);
+    expect(start.current.key).toBe("k1");
+    expect(start.play).toBe(false);
+  });
+
   // #1727: the music went on under a video.
   it("a video opening stops the audio with its stop report", async () => {
     const { session, output, reports, reset } = setup();
