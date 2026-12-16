@@ -1243,7 +1243,9 @@ final class MPVLayerRenderer {
             if !isReadyToSeek {
                 isReadyToSeek = true
                 DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
+                    // A load() that replaced this file meanwhile closed the view
+                    // model's seek gate; this readiness is the old file's.
+                    guard let self, self.requestedLoadGeneration == generation else { return }
                     self.delegate?.renderer(self, didBecomeReadyToSeek: true)
                 }
             }

@@ -773,6 +773,13 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 	}
 
 	func renderer(_: MPVLayerRenderer, didBecomeReadyToSeek ready: Bool) {
+		// The renderer reports on the main queue after its generation check. A
+		// second hop would let a swap's prepareForReload run between that check
+		// and the view model's gate, so the outgoing file's readiness opened it.
+		if Thread.isMainThread {
+			delegate?.engine(self, didBecomeReadyToSeek: ready)
+			return
+		}
 		DispatchQueue.main.async { [weak self] in
 			guard let self else { return }
 			self.delegate?.engine(self, didBecomeReadyToSeek: ready)
