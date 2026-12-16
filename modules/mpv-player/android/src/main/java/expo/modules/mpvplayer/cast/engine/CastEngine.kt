@@ -120,6 +120,8 @@ class CastEngine(
         val undo: () -> Unit,
         val itemId: String?,
         val onResult: (CastLoadResult) -> Unit = {},
+        // A quality reload replaced before it loaded: the cap it claimed goes back, the menu marking no pick.
+        val releaseCap: () -> Unit = {},
     )
 
     private var reload: Reload? = null
@@ -447,6 +449,8 @@ class CastEngine(
             return@runOnMain
         }
         val generation = ++queueGeneration
+        // A refusal gives this server back: the cap the receiver plays, not one a pick on its way claimed.
+        reload?.releaseCap?.invoke()
         replaced[generation] = QueueState(this.server, queue, playingIndex, heldGeneration)
         heldGeneration = generation
         val hold = ++enqueueCount
@@ -581,7 +585,7 @@ class CastEngine(
         // A subtitle waiting for the receiver to play goes with the reload, the new stream loads it.
         val waiting = subtitleOnceLoaded
         subtitleOnceLoaded = null
-        playAgain(data, currentAudio.takeIf { it >= 0 }, waiting?.index ?: currentSubtitle, onResult) {
+        playAgain(data, currentAudio.takeIf { it >= 0 }, waiting?.index ?: currentSubtitle, onResult, releaseCap = giveCapBack) {
             giveCapBack()
             if (waiting != null && chosenSubtitle == waiting.index) chosenSubtitle = waiting.previous
         }
@@ -617,6 +621,7 @@ class CastEngine(
         val pending = reload ?: return
         pending.cancelTimer()
         reload = null
+        pending.releaseCap()
         pending.onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
     }
 
@@ -773,6 +778,7 @@ class CastEngine(
         audio: Int?,
         subtitle: Int?,
         onResult: (CastLoadResult) -> Unit = {},
+        releaseCap: () -> Unit = {},
         undo: () -> Unit = {},
     ) {
         val index = if (queue.getOrNull(playingIndex)?.id == data.itemId) playingIndex else queue.indexOfFirst { it.id == data.itemId }
@@ -806,7 +812,7 @@ class CastEngine(
         // Until the channel settles this PlayNow, it holds the enqueues on their way, their windows being its own.
         val replay = ++enqueueCount
         if (index >= 0) replays += replay
-        startReload(position, null, data, undo, onResult) { failed ->
+        startReload(position, null, data, undo, onResult, releaseCap) { failed ->
             val refused = { error: String ->
                 // Refused: the receiver keeps the windows taken before it, and the enqueues go on.
                 if (replays.remove(replay)) resumeEnqueues()
@@ -1258,11 +1264,14 @@ class CastEngine(
         data: ReceiverCustomData,
         undo: () -> Unit = {},
         onResult: (CastLoadResult) -> Unit = {},
+        releaseCap: () -> Unit = {},
         send: (failed: (String) -> Unit) -> Unit,
     ) {
         val previous = reload
         previous?.cancelTimer?.invoke()
-        // Replaced before the receiver answered: that request did not settle on its own.
+        // Replaced before the receiver answered: that request did not settle on its own, and this one goes out under
+        // the cap the receiver plays.
+        previous?.releaseCap?.invoke()
         previous?.onResult?.invoke(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
         // A reload the receiver has not answered: when this one fails, what that one chose goes too.
         val undoAll = if (previous == null) undo else ({ undo(); previous.undo() })
@@ -1270,7 +1279,7 @@ class CastEngine(
         val cancelTimer = schedule(CastEngineConstants.LOAD_TIMEOUT_MS) {
             reload?.takeIf { it.tracker === tracker }?.let { pending -> pending.tracker.timeOut()?.let { settleReload(pending, it, recompute = true) } }
         }
-        reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult)
+        reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult, releaseCap)
         failedLoadLeft = false
         position = target
         setLoading(true)
@@ -1304,6 +1313,7 @@ class CastEngine(
             pending.undo()
             updateTracks()
         }
+        if (outcome == ReceiverLoadOutcome.Superseded) pending.releaseCap()
         when (outcome) {
             is ReceiverLoadOutcome.Failed -> delegate?.onError(outcome.error.wireName)
             ReceiverLoadOutcome.TimedOut -> delegate?.onError(outcome.wireName)

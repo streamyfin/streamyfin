@@ -1122,6 +1122,27 @@ class CastEngineTest {
         assertEquals("tok-new", sent.getString("accessToken"))
     }
 
+    // A reload that replaces a quality reload on its way settles that pick as superseded, which the menu does not mark:
+    // it goes under the cap the TV plays, not the one the pick claimed.
+    @Test
+    fun aSubtitleReloadOverAQualityReloadOnItsWayGoesUnderTheTvsCap() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += it }
+        assertEquals(8_000_000L, capOfASubtitleReloadAfter(engine))
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+    }
+
+    // A load the channel refuses gives back the server the receiver plays under, not the cap a pick on its way claimed.
+    @Test
+    fun aRefusedLoadOverAQualityReloadOnItsWayGivesTheTvsCapBack() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        port.sendError = "receiver busy"
+        engine.load(SERVER.copy(maxBitrate = 2_000_000), ReceiverPlayRequest(items = listOf(ReceiverItem(id = "x-1")))) {}
+        assertEquals(8_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
     // A pick that waited goes under its own cap: when it fails, the cap goes back to the one the reload before it
     // loaded, not to the one before that.
     @Test

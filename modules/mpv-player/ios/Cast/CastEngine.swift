@@ -108,6 +108,8 @@ final class CastEngine: RemoteEngine {
     let undo: () -> Void
     let itemId: String?
     var completion: (CastLoadResult) -> Void = { _ in }
+    // A quality reload replaced before it loaded: the cap it claimed goes back, the menu marking no pick.
+    var releaseCap: () -> Void = {}
   }
 
   private var reload: Reload?
@@ -493,6 +495,8 @@ final class CastEngine: RemoteEngine {
     }
     queueGeneration += 1
     let generation = queueGeneration
+    // A refusal gives this server back: the cap the receiver plays, not one a pick on its way claimed.
+    reload?.releaseCap()
     replaced[generation] = QueueState(server: self.server, items: queue, playingIndex: playingIndex, held: heldGeneration)
     heldGeneration = generation
     enqueueCount += 1
@@ -624,10 +628,10 @@ final class CastEngine: RemoteEngine {
     chosenSubtitle = index
     publishState()
     let audio = read { $0.audio }
-    playAgain(data, audio: audio >= 0 ? audio : nil, subtitle: index, completion: completion) { [weak self] in
+    playAgain(data, audio: audio >= 0 ? audio : nil, subtitle: index, completion: completion, undo: { [weak self] in
       guard let self, self.chosenSubtitle == index else { return }
       self.chosenSubtitle = previous
-    }
+    })
   }
 
   private func reloadCurrent(
@@ -642,7 +646,9 @@ final class CastEngine: RemoteEngine {
     let waiting = subtitleOnceLoaded
     subtitleOnceLoaded = nil
     let audio = state.audio >= 0 ? state.audio : nil
-    playAgain(data, audio: audio, subtitle: waiting?.index ?? state.subtitle, completion: completion) { [weak self] in
+    playAgain(
+      data, audio: audio, subtitle: waiting?.index ?? state.subtitle, completion: completion, releaseCap: giveCapBack
+    ) { [weak self] in
       giveCapBack()
       guard let self, let waiting, self.chosenSubtitle == waiting.index else { return }
       self.chosenSubtitle = waiting.previous
@@ -680,6 +686,7 @@ final class CastEngine: RemoteEngine {
     guard let pending = reload else { return }
     pending.cancelTimer()
     reload = nil
+    pending.releaseCap()
     pending.completion(.settled(.superseded))
   }
 
@@ -882,7 +889,8 @@ final class CastEngine: RemoteEngine {
   // someone else's.
   private func playAgain(
     _ data: ReceiverCustomData, audio: Int?, subtitle: Int?,
-    completion: @escaping (CastLoadResult) -> Void = { _ in }, undo: @escaping () -> Void = {}
+    completion: @escaping (CastLoadResult) -> Void = { _ in }, releaseCap: @escaping () -> Void = {},
+    undo: @escaping () -> Void = {}
   ) {
     let index = queue.indices.contains(playingIndex) && queue[playingIndex].id == data.itemId
       ? playingIndex : queue.firstIndex { $0.id == data.itemId }
@@ -910,6 +918,8 @@ final class CastEngine: RemoteEngine {
       subtitleStreamIndex: subtitle,
       liveStreamId: data.liveStreamId
     )
+    // Built here, before startReload replaces the reload on its way: that one's claimed cap goes back first.
+    reload?.releaseCap()
     guard let message = try? ReceiverProtocol.playNow(server: server, request: request) else {
       return completion(.notSent(Self.unencodableError))
     }
@@ -921,7 +931,7 @@ final class CastEngine: RemoteEngine {
     enqueueCount += 1
     let replay = enqueueCount
     if index != nil { replays.insert(replay) }
-    startReload(target: position, data: data, undo: undo, completion: completion) { failed in
+    startReload(target: position, data: data, undo: undo, completion: completion, releaseCap: releaseCap) { failed in
       self.sendMessage(
         "PlayNow", message,
         sent: { [weak self] in
@@ -1421,11 +1431,14 @@ final class CastEngine: RemoteEngine {
 
   private func startReload(
     target: Double, data: ReceiverCustomData, undo: @escaping () -> Void = {},
-    completion: @escaping (CastLoadResult) -> Void = { _ in }, send: (@escaping (String) -> Void) -> Void
+    completion: @escaping (CastLoadResult) -> Void = { _ in }, releaseCap: @escaping () -> Void = {},
+    send: (@escaping (String) -> Void) -> Void
   ) {
     let previous = reload
     previous?.cancelTimer()
-    // Replaced before the receiver answered: that request did not settle on its own.
+    // Replaced before the receiver answered: that request did not settle on its own, and this one goes out under the
+    // cap the receiver plays.
+    previous?.releaseCap()
     previous?.completion(.settled(.superseded))
     // A reload the receiver has not answered: when this one fails, what that one chose goes too.
     let undoAll: () -> Void = previous.map { previous in { undo(); previous.undo() } } ?? undo
@@ -1434,7 +1447,10 @@ final class CastEngine: RemoteEngine {
       guard let self, let pending = self.reload, pending.tracker === tracker, let outcome = tracker.timeOut() else { return }
       self.settleReload(pending, outcome, recompute: true)
     }
-    reload = Reload(tracker: tracker, cancelTimer: cancelTimer, undo: undoAll, itemId: data.itemId, completion: completion)
+    reload = Reload(
+      tracker: tracker, cancelTimer: cancelTimer, undo: undoAll, itemId: data.itemId, completion: completion,
+      releaseCap: releaseCap
+    )
     failedLoadLeft = false
     position = target
     setLoading(true)
@@ -1473,7 +1489,9 @@ final class CastEngine: RemoteEngine {
       pending.undo()
       publishState()
       delegate?.engine(self, didFailWithError: outcome.wireName)
-    case .loaded, .superseded: break
+    case .superseded:
+      pending.releaseCap()
+    case .loaded: break
     }
     if recompute { recomputePosition() }
     if publish { notifyState() }

@@ -1659,6 +1659,30 @@ enum CastEngineTests {
       )
     }
 
+    // A reload that replaces a quality reload on its way settles that pick as superseded, which the menu does not mark:
+    // it goes under the cap the TV plays, not the one the pick claimed.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: cappedAt(4_000_000)) { results.append(describe($0)) }
+      let cap = capOfASubtitleReload(bench, engine)
+      check(
+        "aSubtitleReloadOverAQualityReloadOnItsWayGoesUnderTheTvsCap",
+        cap == 8_000_000 && results == ["settled superseded"]
+      )
+    }
+
+    // A load the channel refuses gives back the server the receiver plays under, not the cap a pick on its way claimed.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      engine.reloadCurrentItem(server: cappedAt(4_000_000))
+      bench.port.sendError = "receiver busy"
+      engine.load(server: cappedAt(2_000_000), request: ReceiverPlayRequest(items: [ReceiverItem(id: "x-1")])) { _ in }
+      check("aRefusedLoadOverAQualityReloadOnItsWayGivesTheTvsCapBack", capOfASubtitleReload(bench, engine) == 8_000_000)
+    }
+
     // A pick that waited goes under its own cap: when it fails, the cap goes back to the one the reload before it
     // loaded, not to the one before that.
     do {
