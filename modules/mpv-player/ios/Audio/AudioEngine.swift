@@ -44,8 +44,10 @@ final class AudioEngine: AudioPlayerPort {
 
 	// The https check, as the video player's; tls-ca-file is global, like the headers.
 	private var tls = AudioTls()
-	// What the last replacing loadfile opened: a TLS failure on it is retried once.
+	// What the last replacing loadfile opened, or the queued file started since: a TLS failure on it is retried once.
 	private var openedLoad: (entryId: Int64, track: AudioTrack, startSeconds: Double)?
+	// Counts the opens, so a refusal reported late knows whether its track is still the one opening.
+	private var opens = 0
 
 	private var seekTarget: Double?
 	private var seekTimeout: DispatchWorkItem?
@@ -318,6 +320,8 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func open(_ handle: OpaquePointer, _ track: AudioTrack, startSeconds: Double, paused: Bool?) {
+		opens += 1
+		let thisOpen = opens
 		// Before the headers: they are global, and the file playing until this load must not carry them.
 		// Can wait on a TLS handshake with the server, on this queue, as the video player waits on its own.
 		let outcome = tls.prepare(
@@ -333,9 +337,12 @@ final class AudioEngine: AudioPlayerPort {
 			command(handle, ["stop"])
 			Logger.shared.log("Audio: track refused, its server is not trusted", type: "Error")
 			queue.async { [weak self] in
-				self?.awaitingDeferred = false
-				self?.core.onFileStarted(trackId: track.id)
-				self?.core.onEndFile(eof: false, message: Self.serverNotTrusted)
+				// A load queued during the check opened since, and the start of its file may already be read:
+				// the core takes an end without a track for the current one, so the refusal would fail it.
+				guard let self, self.opens == thisOpen else { return }
+				self.awaitingDeferred = false
+				self.core.onFileStarted(trackId: track.id)
+				self.core.onEndFile(eof: false, message: Self.serverNotTrusted)
 			}
 			return
 		}
@@ -349,7 +356,8 @@ final class AudioEngine: AudioPlayerPort {
 		let options = startSeconds > 0 ? "start=\(startSeconds)" : nil
 		command(handle, Self.loadfileCommand(url: track.url, flags: "replace", options: options, mpvVersion: mpvVersion))
 		if let id = int64(handle, "playlist/0/id") {
-			entryTracks[id] = track.id
+			// The replace dropped every other entry: a start of one of them read late is no queued file.
+			entryTracks = [id: track.id]
 			openedLoad = (id, track, startSeconds)
 		} else {
 			openedLoad = nil
@@ -357,7 +365,8 @@ final class AudioEngine: AudioPlayerPort {
 		}
 	}
 
-	/// A load that failed on a cached CA file (the server changed its certificate) goes once more with fresh CAs.
+	/// A load, or a file queued behind it, that failed on a cached CA file (the server changed its certificate) goes once
+	/// more with fresh CAs.
 	private func retryAfterTlsFailure(entryId: Int64) -> Bool {
 		guard let handle = mpv, let opened = openedLoad, opened.entryId == entryId,
 		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url),
@@ -368,6 +377,8 @@ final class AudioEngine: AudioPlayerPort {
 		else { return false }
 		Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
 		issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
+		// The replacing load dropped the track queued behind it: queued again.
+		if let next = core.nextTrackId.flatMap({ tracks[$0] }) { setNext(track: next) }
 		return true
 	}
 
@@ -413,6 +424,11 @@ final class AudioEngine: AudioPlayerPort {
 		case MPV_EVENT_START_FILE:
 			let entry = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
 			if let entry, entry == nextEntryId { nextEntryId = nil }
+			// A file queued behind the opened one: a TLS failure on it is retried as on a load of its own.
+			if let entry, entry != openedLoad?.entryId, let queued = entryTracks[entry].flatMap({ tracks[$0] }) {
+				openedLoad = (entry, queued, 0)
+				tls.queuedFileStarted()
+			}
 			awaitingDeferred = false
 			guard let trackId = entry.flatMap({ entryTracks[$0] }) ?? core.nextTrackId ?? core.trackId else { return }
 			core.onFileStarted(trackId: trackId)
@@ -451,7 +467,10 @@ final class AudioEngine: AudioPlayerPort {
 			}
 		case MPV_EVENT_LOG_MESSAGE:
 			guard let message = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee else { return }
-			let text = String(cString: message.text).trimmingCharacters(in: .whitespacesAndNewlines)
+			// A stream mpv cannot open is written whole, the session's token in its query: masked before any log.
+			let text = LogRedaction.redactCredentials(
+				String(cString: message.text).trimmingCharacters(in: .whitespacesAndNewlines)
+			)
 			#if DEBUG
 			if let debugLog {
 				debugLog(String(cString: message.prefix), text)
@@ -489,6 +508,8 @@ final class AudioEngine: AudioPlayerPort {
 	// MARK: - Events, the clock and the lock screen
 
 	private func onCoreEvent(_ event: AudioEvent) {
+		// What the app set ends with its track: once another one plays, opening the first again shows its own title.
+		if case let .advanced(_, _, toTrackId) = event, nowPlayingOverride?.trackId != toTrackId { nowPlayingOverride = nil }
 		emit(event)
 		scheduleSync()
 	}

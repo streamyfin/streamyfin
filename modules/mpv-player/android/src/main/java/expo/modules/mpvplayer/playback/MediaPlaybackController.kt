@@ -56,6 +56,9 @@ class MediaPlaybackController(
         // A position report further than this from where the session's
         // extrapolation says it should be is a seek or a stall: republish.
         private const val POSITION_DRIFT_REPUBLISH_MS = 1500L
+        // How long a pause asked by a focus loss may take to come back as a paused state. The player applies it
+        // on its own thread within milliseconds; the bound only matters when a play arrived merged with it.
+        internal const val INTERRUPTION_PAUSE_WAIT_MS = 1000L
         // The locks hold while playback advances. A load that failed or a stream
         // that died never leaves the playing state (mpv reports neither), and they
         // were held until the player closed, all night with the phone locked.
@@ -89,6 +92,14 @@ class MediaPlaybackController(
     // A loss paused the target and the pause is on its way: until the target reports it, a state saying it
     // plays was published before, and asking for the focus then would take it back from whoever has it.
     private var interruptionPausePending = false
+    // The wait is bounded: a target already paused reports no pause, and a play right behind the pause can reach
+    // the controller merged with it, as one state that still says it plays. Past the bound, a target that plays
+    // asks for the focus.
+    private val interruptionPauseWaitOver = Runnable {
+        if (!interruptionPausePending) return@Runnable
+        interruptionPausePending = false
+        if (target.isPlaying) updatePlaybackState()
+    }
     private var isDucked = false
     private var noisyReceiverRegistered = false
 
@@ -255,7 +266,7 @@ class MediaPlaybackController(
             // retried on the next play the user makes in front of it.
             PlaybackService.ensureStarted(context, this)
         } else {
-            interruptionPausePending = false
+            endInterruptionPauseWait()
             releaseLocks()
         }
         retryArtworkIfDue()
@@ -498,8 +509,7 @@ class MediaPlaybackController(
                 Log.i(TAG, "Audio focus lost — pausing")
                 hasAudioFocus = false
                 focusLostTransiently = false
-                interruptionPausePending = true
-                target.pauseForInterruption()
+                pauseForFocusLoss()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 // A call or an assistant prompt. A Play pressed meanwhile
@@ -507,8 +517,7 @@ class MediaPlaybackController(
                 Log.i(TAG, "Audio focus lost transiently — pausing")
                 hasAudioFocus = false
                 focusLostTransiently = true
-                interruptionPausePending = true
-                target.pauseForInterruption()
+                pauseForFocusLoss()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 if (audioFocusRequest?.willPauseWhenDucked() == true) {
@@ -517,8 +526,7 @@ class MediaPlaybackController(
                     Log.i(TAG, "Audio focus lost to a prompt — pausing spoken content")
                     hasAudioFocus = false
                     focusLostTransiently = true
-                    interruptionPausePending = true
-                    target.pauseForInterruption()
+                    pauseForFocusLoss()
                 } else {
                     isDucked = true
                     target.duck(30)
@@ -526,7 +534,7 @@ class MediaPlaybackController(
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
-                interruptionPausePending = false
+                endInterruptionPauseWait()
                 if (isDucked) {
                     isDucked = false
                     target.duck(null)
@@ -571,7 +579,20 @@ class MediaPlaybackController(
     private fun abandonAudioFocus() {
         audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         hasAudioFocus = false
+        endInterruptionPauseWait()
+    }
+
+    private fun pauseForFocusLoss() {
+        // Armed whatever the target says now: what it published can lag a play still on its way to it.
+        interruptionPausePending = true
+        mainHandler.removeCallbacks(interruptionPauseWaitOver)
+        mainHandler.postDelayed(interruptionPauseWaitOver, INTERRUPTION_PAUSE_WAIT_MS)
+        target.pauseForInterruption()
+    }
+
+    private fun endInterruptionPauseWait() {
         interruptionPausePending = false
+        mainHandler.removeCallbacks(interruptionPauseWaitOver)
     }
 
     private fun registerNoisyReceiver() {
