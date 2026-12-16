@@ -87,7 +87,11 @@ import {
   nativeInsertIndexFor,
 } from "@/utils/music/nativeQueue";
 import { toTrackNormalizationGains } from "@/utils/music/normalization";
-import { isVideoSessionOpen } from "@/utils/videoSession";
+import {
+  createPauseReportHold,
+  isVideoSessionOpen,
+  onVideoSessionEnter,
+} from "@/utils/videoSession";
 
 // Conditionally import TrackPlayer only on non-TV platforms
 // This prevents the native module from being loaded on TV where it doesn't exist
@@ -920,6 +924,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const queueEndGenerationRef = useRef(0);
   // The last progress report, until the server answered it.
   const progressInFlightRef = useRef<Promise<unknown>>(Promise.resolve());
+  // A video that came on screen while a song played: its start report waits
+  // for the song's pause to be answered (onVideoSessionEnter below).
+  const [pauseReportHold] = useState(createPauseReportHold);
   // The handling of the queue's end, until its stop went out.
   const queueEndStopRef = useRef<Promise<unknown>>(Promise.resolve());
   // The stop of the track a skip left, until the server answered it.
@@ -982,6 +989,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     } catch {
       // Silently fail
     }
+    // Answered or failed, a video waiting for this pause goes on.
+    if (!state.isPlaying) pauseReportHold.release();
   }, [
     api,
     user?.Id,
@@ -989,6 +998,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     state.playSessionId,
     state.progress,
     state.isPlaying,
+    pauseReportHold,
   ]);
 
   // The heartbeat. Its throttle counts heartbeats only: a mode change reported
@@ -1140,6 +1150,25 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (!phoneSessionOpenRef.current) return;
     sendPlaybackProgressRef.current();
   }, [state.isPlaying, state.playSessionId]);
+
+  // A video coming on screen pauses the song that plays (PlaybackService), and its start report waits for that pause
+  // to reach the server, through the effect above: the server knows one session for the app, and a pause heard after
+  // the video's start listed the song over it (Native player, 16/12). Only when that effect reports the pause.
+  useEffect(
+    () =>
+      onVideoSessionEnter(() => {
+        if (
+          !playEdgeRef.current.isPlaying ||
+          !hasLiveTrackRef.current ||
+          !phoneSessionOpenRef.current ||
+          queueEndedRef.current
+        ) {
+          return;
+        }
+        pauseReportHold.hold();
+      }),
+    [pauseReportHold],
+  );
 
   const reportPlaybackStopped = useCallback(
     async (

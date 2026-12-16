@@ -115,6 +115,10 @@ import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { audiobookTrackPlayerProfile } from "@/utils/profiles/trackplayer";
+import {
+  createPauseReportHold,
+  onVideoSessionEnter,
+} from "@/utils/videoSession";
 
 // The native module does not exist on TV, where audiobooks are not offered.
 const TrackPlayer = Platform.isTV
@@ -621,6 +625,10 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     [noteTold],
   );
 
+  // A video that came on screen while the book played: its start report
+  // waits for the book's pause to be answered (onVideoSessionEnter below).
+  const [pauseReportHold] = useState(createPauseReportHold);
+
   const reportProgress = useCallback(
     async (paused: boolean) => {
       const api = apiRef.current;
@@ -648,8 +656,31 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       } catch {
         // As above.
       }
+      // Answered or failed, a video waiting for this pause goes on.
+      if (paused) pauseReportHold.release();
     },
-    [noteTold],
+    [noteTold, pauseReportHold],
+  );
+
+  // A video coming on screen pauses the book that plays (PlaybackService),
+  // and its start report waits for that pause to reach the server: the
+  // server knows one session for the app, and a pause heard after the
+  // video's start listed the book over it (Native player, 16/12). Only when
+  // the pause is reported.
+  useEffect(
+    () =>
+      onVideoSessionEnter(() => {
+        if (
+          !playingRef.current ||
+          !liveRef.current ||
+          !ownsPlayer() ||
+          offlineRef.current
+        ) {
+          return;
+        }
+        pauseReportHold.hold();
+      }),
+    [pauseReportHold],
   );
 
   const reportStop = useCallback(

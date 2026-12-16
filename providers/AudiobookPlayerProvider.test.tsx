@@ -36,6 +36,7 @@ import {
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
+import { enterVideoSession, videoStartHeld } from "@/utils/videoSession";
 import {
   AudiobookPlayerProvider,
   useAudiobookPlayer,
@@ -1117,6 +1118,66 @@ describe("sharing the native player with music", () => {
     expect(getLocalProgress("server:user", "p1")?.partPosition).toBe(900);
     // The player is music's now: nothing of the book touches it.
     expect(mockNative.calls).toEqual([]);
+  });
+});
+
+// The server knows one session for the whole app: a film's start report sent
+// before the book's pause was answered left the book listed over the film
+// (Native player, 16/12).
+describe("a video coming on screen", () => {
+  /** Whether the video's start report may go, as the video entered now. */
+  const videoStart = () => {
+    const leave = enterVideoSession();
+    const start = { went: false, leave };
+    void videoStartHeld(60_000).then(() => {
+      start.went = true;
+    });
+    return start;
+  };
+
+  test("while the book plays, its start waits for the book's pause to reach the server", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+    await fire("playback-state", { state: "playing" });
+    let answerPause = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPause = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const start = videoStart();
+    try {
+      // What PlaybackService does as the video enters.
+      await run((p) => p.pause());
+      const told = (api.mock.history.post ?? [])
+        .filter((request) => request.url === PROGRESS_URL)
+        .map((request) => JSON.parse(request.data));
+      expect(told.at(-1)).toMatchObject({ ItemId: "p1", IsPaused: true });
+      expect(start.went).toBe(false);
+
+      await act(async () => answerPause());
+      await settle();
+      expect(start.went).toBe(true);
+    } finally {
+      start.leave();
+    }
+  });
+
+  test("with the book paused, its start waits for nothing", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+    await fire("playback-state", { state: "playing" });
+    await run((p) => p.pause());
+    const start = videoStart();
+    try {
+      await settle();
+      expect(start.went).toBe(true);
+    } finally {
+      start.leave();
+    }
   });
 });
 

@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { act, render, waitFor } from "@testing-library/react-native";
+import { VIDEO_START_PAUSE_REPORT_WAIT_MS } from "@/constants/Playback";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
 import {
@@ -24,7 +25,11 @@ import {
   SUBTITLES_OFF,
 } from "@/utils/subtitles/subtitleIndex";
 import type { SyncPlayPlayerAdapter } from "@/utils/syncplay/types";
-import { isVideoSessionOpen, onVideoSessionEnter } from "@/utils/videoSession";
+import {
+  createPauseReportHold,
+  isVideoSessionOpen,
+  onVideoSessionEnter,
+} from "@/utils/videoSession";
 import { NativePlayerProvider, useNativePlayer } from "./NativePlayerProvider";
 
 jest.mock(
@@ -2508,6 +2513,116 @@ describe("the video session of a player that opens", () => {
 
     expect(mockNative.presented).toHaveLength(1);
     expect(isVideoSessionOpen()).toBe(false);
+  });
+});
+
+// The server knows one session for the whole app: the music's or the book's
+// pause, reported once the player was up, reached it after the film's start
+// and listed the music over the film until its next report (Android emulator,
+// 16/12: 0.4 s and 1.6 s after). The film's reports wait for that pause.
+describe("a film's reports and the pause of what played", () => {
+  /** Music that plays as a film comes on screen, its pause not yet reported. */
+  const musicPlaying = () => {
+    const pause = createPauseReportHold();
+    const stop = onVideoSessionEnter(() => pause.hold());
+    return {
+      reported: () => pause.release(),
+      stop: () => {
+        stop();
+        pause.release();
+      },
+    };
+  };
+
+  test("the film's start goes once the pause reached the server", async () => {
+    await mount();
+    const music = musicPlaying();
+    try {
+      await act(async () => {
+        await play("item-1");
+      });
+      await settle();
+      expect(mockNative.presented).toHaveLength(1);
+      expect(serverReports()).toEqual([]);
+
+      await act(async () => music.reported());
+      await settle();
+      expect(serverReports()).toEqual(["start play-session-1"]);
+    } finally {
+      music.stop();
+    }
+  });
+
+  // A player that plays before its presentation resolves reports a pause or
+  // a play by itself: the film reached the server that way too (iPad, 16/12).
+  test("the film's progress waits too", async () => {
+    const progressToServer = jest
+      .spyOn(mockPlayback, "reportRemotePlaybackProgress")
+      .mockImplementation(async (playbackProgressInfo) => {
+        await getSessionApi(api).reportPlaybackProgress({
+          playbackProgressInfo,
+        });
+        return undefined;
+      });
+    await mount();
+    const music = musicPlaying();
+    try {
+      mockNative.holdPresentation = true;
+      const request = await start(() => play("item-1"));
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+      );
+      await act(async () =>
+        mockNative.emit("onPlaybackStateChange", { isPlaying: true }),
+      );
+      await act(async () => {
+        for (const present of mockNative.pendingPresentations.splice(0))
+          present();
+        await request.done;
+      });
+      await settle();
+      expect(serverReports()).toEqual([]);
+
+      await act(async () => music.reported());
+      await settle();
+      expect(serverReports()).toEqual([
+        "progress play-session-1",
+        "start play-session-1",
+      ]);
+    } finally {
+      music.stop();
+      progressToServer.mockRestore();
+    }
+  });
+
+  test("the film's start goes anyway once the wait is over", async () => {
+    jest.useFakeTimers();
+    try {
+      await mount();
+      const music = musicPlaying();
+      try {
+        await act(async () => {
+          await play("item-1");
+        });
+        await settle();
+        await act(async () => {
+          jest.advanceTimersByTime(VIDEO_START_PAUSE_REPORT_WAIT_MS - 1);
+        });
+        await settle();
+        expect(serverReports()).toEqual([]);
+
+        await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        await settle();
+        expect(serverReports()).toEqual(["start play-session-1"]);
+      } finally {
+        music.stop();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

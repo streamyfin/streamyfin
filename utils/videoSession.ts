@@ -6,6 +6,10 @@ import { useEffect, useSyncExternalStore } from "react";
 let openSessions = 0;
 const listeners = new Set<() => void>();
 const enterListeners = new Set<() => void>();
+// What a video's start report waits for: the pause report of the music or the
+// book that played as it entered. The server knows one session for the whole
+// app, and a pause heard after the film's start put the music back over it.
+const startHolds = new Set<Promise<void>>();
 
 const changed = () => {
   for (const listener of listeners) listener();
@@ -24,6 +28,8 @@ export const enterVideoSession = (): (() => void) => {
     if (left) return;
     left = true;
     openSessions -= 1;
+    // No video left to start: what held one holds no later video.
+    if (openSessions === 0) startHolds.clear();
     changed();
   };
 };
@@ -50,6 +56,60 @@ export const onVideoSessionEnter = (listener: () => void) => {
   enterListeners.add(listener);
   return () => {
     enterListeners.delete(listener);
+  };
+};
+
+/** Makes the next video start wait for `work` (videoStartHeld). */
+export const holdVideoStart = (work: Promise<unknown>) => {
+  const hold = work.then(
+    () => {},
+    () => {},
+  );
+  startHolds.add(hold);
+  void hold.then(() => startHolds.delete(hold));
+};
+
+/**
+ * Settles once what played as the video entered has reported its pause, or
+ * after `capMs`, whichever comes first. At once when nothing played. The
+ * holds are this start's: one that never settles holds no later video.
+ */
+export const videoStartHeld = (capMs: number): Promise<void> => {
+  if (startHolds.size === 0) return Promise.resolve();
+  const holds = [...startHolds];
+  startHolds.clear();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    Promise.all(holds).then(() => {}),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, capMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+};
+
+/**
+ * A music or book player's side: `hold()` as a video enters while it plays,
+ * `release()` once the server answered the report of its pause.
+ */
+export const createPauseReportHold = () => {
+  let pending: { promise: Promise<void>; release: () => void } | null = null;
+  return {
+    hold: () => {
+      if (!pending) {
+        let release = () => {};
+        const promise = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        pending = { promise, release };
+      }
+      // A second video entering before the pause was reported waits for it
+      // too: the first one's start took the hold.
+      holdVideoStart(pending.promise);
+    },
+    release: () => {
+      pending?.release();
+      pending = null;
+    },
   };
 };
 

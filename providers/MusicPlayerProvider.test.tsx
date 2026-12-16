@@ -41,7 +41,7 @@ import {
   playNative,
 } from "@/utils/music/nativePlay";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
-import { enterVideoSession } from "@/utils/videoSession";
+import { enterVideoSession, videoStartHeld } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
 
 interface NativeTrack {
@@ -3524,6 +3524,57 @@ describe("MusicPlayerProvider repeat and shuffle", () => {
 
     expect(screen.getByText("all sorted")).toBeTruthy();
     await waitFor(() => expect(reports(PROGRESS_URL)).toHaveLength(1));
+  });
+
+  // The server knows one session for the whole app: a film's start report
+  // sent before the song's pause was answered left the song listed over the
+  // film (Native player, Android emulator, 16/12).
+  test("a video that comes on screen while a song plays waits for the song's pause to reach the server", async () => {
+    await startPlaying();
+    let answerPause = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPause = () => resolve([204]);
+        }),
+    );
+    api.mock.onPost().reply(204);
+    const leaveVideo = enterVideoSession();
+    let started = false;
+    void videoStartHeld(60_000).then(() => {
+      started = true;
+    });
+    try {
+      // What PlaybackService does as the video enters.
+      await run((p) => p.pause());
+      expect(reports(PROGRESS_URL)).toEqual([
+        expect.objectContaining({ IsPaused: true }),
+      ]);
+      expect(started).toBe(false);
+
+      await act(async () => answerPause());
+      await settle();
+      expect(started).toBe(true);
+    } finally {
+      leaveVideo();
+    }
+  });
+
+  test("a video that comes on screen with the song paused waits for nothing", async () => {
+    await startPlaying();
+    await run((p) => p.pause());
+    const leaveVideo = enterVideoSession();
+    let started = false;
+    void videoStartHeld(60_000).then(() => {
+      started = true;
+    });
+    try {
+      await settle();
+      expect(started).toBe(true);
+    } finally {
+      leaveVideo();
+    }
   });
 
   test("changing a mode with nothing playing reports nothing", async () => {

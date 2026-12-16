@@ -40,6 +40,7 @@ import {
   NEXT_EPISODE_COUNTDOWN_MS,
   PROGRESS_REPORT_INTERVAL,
   SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
+  VIDEO_START_PAUSE_REPORT_WAIT_MS,
 } from "@/constants/Playback";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useOrientation } from "@/hooks/useOrientation";
@@ -213,7 +214,7 @@ import {
 } from "@/utils/syncplay/queueDisplay";
 import { syncPlayLookupKey } from "@/utils/syncplay/queueItems";
 import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
-import { useVideoSession } from "@/utils/videoSession";
+import { enterVideoSession, videoStartHeld } from "@/utils/videoSession";
 
 const NEXT_EPISODE_COUNTDOWN_SECONDS = NEXT_EPISODE_COUNTDOWN_MS / 1000;
 
@@ -619,8 +620,12 @@ const NativePlayerProviderInner: React.FC<{
   const playRequestTokenRef = useRef(0);
   const [activeItem, setActiveItem] = useState<BaseItemDto | null>(null);
   const [isActive, setIsActive] = useState(false);
-  // New players being presented, not yet committed (beginSession).
-  const [openingPlayers, setOpeningPlayers] = useState(0);
+  // The provider's video session, held from a new player's presentation
+  // (beginSession) for as long as a player is presented or active. The music
+  // player reads it to leave a remote's command to the video.
+  const leaveVideoSessionRef = useRef<(() => void) | null>(null);
+  const presentingRef = useRef(0);
+  const [presentationsEnded, setPresentationsEnded] = useState(0);
   const nativePipRef = useRef(false);
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
@@ -1656,12 +1661,15 @@ const NativePlayerProviderInner: React.FC<{
           screenAwayRef.current = false;
           sessionRef.current = session;
           // A new player holds the video session from its presentation on:
-          // the music or the book pauses then, and its report goes out ahead
-          // of the film's start, sent only once the player is up (some 500 ms
-          // later, iPad and Android, 16/12). A request dropped before this
-          // pauses nothing.
+          // the music or the book pauses then, and the film's reports wait
+          // for that pause to reach the server, or it lists the music over
+          // the film (Android, 16/12). Entered here and not from a render:
+          // what plays holds the start in this same pass, before the queue
+          // reads it. A request dropped before this pauses nothing.
           presenting = true;
-          setOpeningPlayers((count) => count + 1);
+          presentingRef.current += 1;
+          leaveVideoSessionRef.current ??= enterVideoSession();
+          reportQueue.hold(videoStartHeld(VIDEO_START_PAUSE_REPORT_WAIT_MS));
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
         }
@@ -1737,9 +1745,12 @@ const NativePlayerProviderInner: React.FC<{
           outcome === "cancelled"
         );
       } finally {
-        // In the same pass as setIsActive below: one render, the session
-        // never closes between the two.
-        if (presenting) setOpeningPlayers((count) => count - 1);
+        // Read in the render of setIsActive below: the session stays held,
+        // or closes there for a player that never came up.
+        if (presenting) {
+          presentingRef.current -= 1;
+          setPresentationsEnded((count) => count + 1);
+        }
       }
 
       session.pendingPresentation = undefined;
@@ -1797,6 +1808,7 @@ const NativePlayerProviderInner: React.FC<{
       buildNextEpisodePayload,
       syncBufferingReporter,
       deliverPendingSubtitles,
+      reportQueue,
     ],
   );
 
@@ -3355,8 +3367,24 @@ const NativePlayerProviderInner: React.FC<{
     }
   }, [user]);
 
-  // The music player reads this to leave a remote's command to the video.
-  useVideoSession(isActive || openingPlayers > 0);
+  // One session from the presentation to the player's end, entered once: a
+  // second entry tells the music to pause again, after the film's start.
+  // presentationsEnded reads presentingRef again as each presentation ends.
+  useEffect(() => {
+    if (isActive || presentingRef.current > 0) {
+      leaveVideoSessionRef.current ??= enterVideoSession();
+      return;
+    }
+    leaveVideoSessionRef.current?.();
+    leaveVideoSessionRef.current = null;
+  }, [isActive, presentationsEnded]);
+  useEffect(
+    () => () => {
+      leaveVideoSessionRef.current?.();
+      leaveVideoSessionRef.current = null;
+    },
+    [],
+  );
 
   // BackHandler for Android: hardware back button dismisses presented native player
   useEffect(() => {
