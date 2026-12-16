@@ -11,6 +11,10 @@ import Foundation
 enum DisplayLayerRecovery: Equatable {
     case none
     case flush
+    /// Paused: mpv sends no frame until playback goes on, so the flushed layer
+    /// stays black until play. Flushed, and the next time the layer can be seen
+    /// mpv draws the paused frame again where it can (UnseenVideo).
+    case flushAndRedraw
     /// Interrupted while nothing shows the video: the next frame would fail the
     /// layer again. Flushed once the layer can be seen: an activation, picture in
     /// picture starting, or the player view joining a window.
@@ -21,10 +25,55 @@ enum DisplayLayerRecovery: Equatable {
     /// for it).
     case resetDecoder
 
-    /// `visible`: the window scene holding the layer is in the foreground and
-    /// active, or picture in picture shows the video.
-    static func action(failed: Bool, requiresFlush: Bool, visible: Bool) -> DisplayLayerRecovery {
-        if requiresFlush { return visible ? .flush : .flushWhenVisible }
+    /// `visible`: see `LayerVisibility`. `paused`: playback is paused.
+    static func action(failed: Bool, requiresFlush: Bool, visible: Bool, paused: Bool) -> DisplayLayerRecovery {
+        if requiresFlush {
+            guard visible else { return .flushWhenVisible }
+            return paused ? .flushAndRedraw : .flush
+        }
         return failed ? .resetDecoder : .none
+    }
+}
+
+/// Whether anything can show the display layer: the scene that displays it is
+/// in the foreground. While picture in picture is up that is the picture in
+/// picture window's own scene, which goes to the background when the phone
+/// locks (the window is hidden then). Otherwise it is the window scene holding
+/// the layer, asked rather than the app: a scene on an external display stays
+/// active while the phone is locked.
+enum LayerVisibility {
+    enum SceneState {
+        case foregroundActive
+        case foregroundInactive
+        case background
+    }
+
+    enum PictureInPicture {
+        case off
+        /// From AVKit's will start until it has started or failed to.
+        case starting
+        case active
+    }
+
+    /// `pictureInPictureScene`: nil until one of that scene's notifications
+    /// named it. `layerScene`: nil while the layer is in no window.
+    static func isVisible(
+        pictureInPicture: PictureInPicture,
+        pictureInPictureScene: SceneState?,
+        layerScene: SceneState?
+    ) -> Bool {
+        switch pictureInPicture {
+        case .starting:
+            // An automatic start begins before the app's scene reaches the
+            // background, and the window needs the video.
+            return true
+        case .active:
+            // The window shows the video while its scene is inactive too, as
+            // it may stay after a lock. Its scene unknown, it is taken as shown.
+            guard let pictureInPictureScene else { return true }
+            return pictureInPictureScene != .background
+        case .off:
+            return layerScene == .foregroundActive
+        }
     }
 }

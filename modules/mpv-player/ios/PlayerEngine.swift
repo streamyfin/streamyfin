@@ -75,7 +75,11 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 		renderer = MPVLayerRenderer(displayLayer: displayLayer)
 		renderer?.delegate = self
-		renderer?.isPictureInPictureActive = { [weak self] in self?.isPictureInPictureActive() ?? false }
+		renderer?.pictureInPicture = { [weak self] in
+			guard let self else { return .off }
+			if self.isPictureInPictureStarting { return .starting }
+			return self.isPictureInPictureActive() ? .active : .off
+		}
 
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleAudioSessionInterruption),
@@ -121,6 +125,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	@objc private func handleProtectedDataDidBecomeAvailable() {
 		retryVideoToolboxInBackgroundPiP()
+		// Unlocked with picture in picture up: its window shows the layer again.
+		renderer?.layerMayBeVisible()
 	}
 
 	private func retryVideoToolboxInBackgroundPiP() {
@@ -868,6 +874,11 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		// The layer may have failed after the app left and before PiP showed it.
 		if didStartPictureInPicture {
 			renderer?.layerMayBeVisible()
+		} else {
+			#if os(iOS)
+			// An automatic start that failed leaves nothing showing the video.
+			renderer?.layerMayBeHidden()
+			#endif
 		}
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
 		// is `false` when AVKit reports a failure to start, so reflect that.
@@ -884,6 +895,10 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, didStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did stop", type: "Info")
 		isPictureInPictureStarting = false
+		#if os(iOS)
+		// Closed from its window while the app is away: nothing shows the video.
+		renderer?.layerMayBeHidden()
+		#endif
 		// Ensure timebase is synced after PiP ends
 		renderer?.syncTimebase()
 		pipController?.updatePlaybackState()
