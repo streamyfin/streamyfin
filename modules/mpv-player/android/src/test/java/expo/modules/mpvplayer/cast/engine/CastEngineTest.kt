@@ -1133,14 +1133,31 @@ class CastEngineTest {
         assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
     }
 
-    // A load the channel refuses gives back the server the receiver plays under, not the cap a pick on its way claimed.
+    // Only a PlayNow replaces the quality PlayNow already sent. A track message, the next item of the queue that PlayNow
+    // gave, or a load the channel refused leave the receiver on it: its cap stays the engine's.
     @Test
-    fun aRefusedLoadOverAQualityReloadOnItsWayGivesTheTvsCapBack() {
+    fun anAudioChangeOverAQualityReloadOnItsWayKeepsItsCap() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        engine.setAudioTrack(2)
+        assertEquals(4_000_000L, JSONObject(port.sent.last().second).getLong("maxBitrate"))
+    }
+
+    @Test
+    fun theNextItemOverAQualityReloadOnItsWayKeepsItsCap() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        media.report(snapshot(customData = ours("itemId" to "item-2", "playSessionId" to "ps-9")), 0)
+        assertEquals(4_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
+    @Test
+    fun aRefusedLoadOverASentQualityReloadKeepsItsCap() {
         val engine = playing(42_500)
         engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
         port.sendError = "receiver busy"
         engine.load(SERVER.copy(maxBitrate = 2_000_000), ReceiverPlayRequest(items = listOf(ReceiverItem(id = "x-1")))) {}
-        assertEquals(8_000_000L, capOfASubtitleReloadAfter(engine))
+        assertEquals(4_000_000L, capOfASubtitleReloadAfter(engine))
     }
 
     // A pick that waited goes under its own cap: when it fails, the cap goes back to the one the reload before it
