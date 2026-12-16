@@ -89,6 +89,7 @@ const build = (settings: Record<string, unknown>) =>
     strings,
     originalLabel: "Original",
     burnedInLabel: (subtitle: string) => subtitle,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) => bitrate.key,
   });
 
@@ -129,6 +130,7 @@ describe("contentFrameRate is opt-in wire data", () => {
       strings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) => bitrate.key,
     });
     expect(result?.config.stream.contentFrameRate).toBeUndefined();

@@ -153,6 +153,11 @@ test("native player config for a track-heavy movie", async () => {
           strings,
           originalLabel: "Original",
           burnedInLabel: (subtitle: string) => subtitle,
+          trackTags: {
+            forced: "Forced",
+            default: "Default",
+            external: "External",
+          },
           qualityLabel: (bitrate) => bitrate.key,
           item,
           // The stream being replaced was negotiated at this cap: no Auto

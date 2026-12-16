@@ -91,6 +91,7 @@ const streamHeaders = async (stream: {
     strings: {} as NativePlayerStrings,
     originalLabel: "Original",
     burnedInLabel: (subtitle: string) => subtitle,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) =>
       bitrate.key === "Auto" ? "Auto" : bitrate.key,
     item,
@@ -202,6 +203,7 @@ describe("the native player's video output driver", () => {
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -233,6 +235,7 @@ describe("the native player's exit confirmation", () => {
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -284,6 +287,7 @@ describe("the native player's quality", () => {
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Automatique" : bitrate.key,
       item: played,
@@ -446,6 +450,7 @@ describe("the native player's quality, when the request names none", () => {
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -516,6 +521,7 @@ describe("the native player's swipe gestures", () => {
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -607,6 +613,7 @@ describe("external sidecar subtitles", () => {
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -691,6 +698,7 @@ describe("the native player's Cast button", () => {
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
       burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
