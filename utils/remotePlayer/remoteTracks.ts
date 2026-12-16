@@ -206,6 +206,14 @@ export const changeRemoteQuality = async (
   if (shown) await showMenus(deps, shown, quality);
 };
 
+// The phases where the receiver has a stream to put a track on. Stopped, ended or between items, native drops a track
+// change without a word.
+const TRACK_TAKING_PHASES: ReadonlySet<RemotePlaybackState["phase"]> = new Set([
+  "loading",
+  "playing",
+  "paused",
+]);
+
 /**
  * Subtitles while the TV is muted, as the local players turn them on: the policy sees the TV's mute and the play the
  * screen holds, and its choice goes to the TV. Called on a mute change and on each write of the held play, never on
@@ -216,6 +224,7 @@ export const followRemoteMute = async (
   policy: { current: RemoteAutoSubtitle },
   remote: RemoteTarget | null,
   muted: boolean,
+  playback: RemotePlaybackState,
 ): Promise<void> => {
   const held = deps.store.get(remotePlayAtom);
   if (!held) {
@@ -224,6 +233,9 @@ export const followRemoteMute = async (
   }
   // A send in flight holds the phone's tracks, not the TV's; without a TV there is nothing to send to.
   if (!held.loaded || !remote) return;
+  // A track the TV drops would stay awaited for good and hold off every later mute (review of #2641): the policy
+  // does not see this mute, the next mute change or write of the play once the TV plays catches up with it.
+  if (!TRACK_TAKING_PHASES.has(playback.phase)) return;
   const { next, action } = evaluateRemoteAutoSubtitle(policy.current, {
     muted,
     play: held.play,

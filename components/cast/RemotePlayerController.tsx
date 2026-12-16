@@ -140,10 +140,11 @@ export function RemotePlayerController() {
   const autoSubtitle = useRef(INITIAL_REMOTE_AUTO_SUBTITLE);
   useEffect(() => {
     const evaluate = () => {
+      const playback = remotePlayback();
       // The tracks the TV reported while the play was on its way are read once it took it: no report follows.
       followRemoteTracks(
         { store, t: latest.current.t },
-        remotePlayback(),
+        playback,
         latest.current.castTarget,
       ).catch((error) => {
         logAndCaptureError("Following the TV's tracks failed", error);
@@ -153,6 +154,7 @@ export function RemotePlayerController() {
         autoSubtitle,
         latest.current.castTarget,
         muted,
+        playback,
       ).catch((error) => {
         logAndCaptureError(
           "Turning subtitles on for the muted TV failed",

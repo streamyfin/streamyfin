@@ -1426,11 +1426,15 @@ describe("subtitles while the TV is muted", () => {
       loaded: true,
     });
   };
-  const tvShows = async (itemId: string, subtitleIndex: number) => {
+  const tvShows = async (
+    itemId: string,
+    subtitleIndex: number,
+    phase: RemotePlaybackState["phase"] = "playing",
+  ) => {
     mockCast.remotePlayback = {
       ...NO_REMOTE_PLAYBACK,
       connected: true,
-      phase: "playing",
+      phase,
       itemId,
       audioIndex: 1,
       subtitleIndex,
@@ -1459,6 +1463,13 @@ describe("subtitles while the TV is muted", () => {
       subtitlesOnMuteAllowRestart: false,
     } as never);
     shows(episode("m1", [text, picture]));
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      itemId: "m1",
+      audioIndex: 1,
+    };
   });
 
   afterEach(() => store.set(settingsAtom, null as never));
@@ -1518,6 +1529,18 @@ describe("subtitles while the TV is muted", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(subtitleCalls()).toEqual([]);
     expect(mockPlayer.notices).toEqual([]);
+  });
+
+  // A stopped TV takes no track: a mute then must not leave one waiting that never comes (review of #2641).
+  test("a mute the stopped TV ignored does not keep a later mute from turning the subtitle on", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "stopped");
+    await mute(true);
+    await mute(false);
+    await tvShows("m1", -1);
+    const before = subtitleCalls().length;
+    await mute(true);
+    await waitFor(() => expect(subtitleCalls().slice(before)).toEqual([3]));
   });
 
   // The TV goes on to the next episode with the subtitle it had: it stays ours, and goes with the sound.
