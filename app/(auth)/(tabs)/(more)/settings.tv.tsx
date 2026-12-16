@@ -192,6 +192,9 @@ export default function SettingsTV() {
     if (!currentServer || !user?.Id) return;
     showUserSwitchModal(currentServer, user.Id, {
       onAccountSelect: handleAccountSelect,
+      // Once submitted, the sign-in must complete even when the user backs
+      // out of the wait: cancelling the prompt cancels the waiting, never
+      // the account switch they already confirmed.
       onPasswordSubmit: (username, password) =>
         loginWithPassword(currentServer.address, username, password),
     });
