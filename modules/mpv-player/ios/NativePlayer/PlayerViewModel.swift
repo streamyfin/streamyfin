@@ -802,7 +802,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	func seek(to target: Double) {
 		// Every user seek ends here: the screen, the remote, the lock screen,
 		// Control Center, the picture in picture window, a group's seek.
-		guard target.isFinite, openingGate.canSeek(isLive: isLive) else { return }
+		guard target.isFinite, !isLive else { return }
+		// mpv drops a seek asked for before the file has opened; see OpeningGate.
+		guard openingGate.canSeek(isLive: isLive) else { return }
 		if isSyncPlayActive {
 			let clamped = max(0, duration > 0 ? min(target, duration) : target)
 			syncPlayAction("seek", ["positionSec": clamped])
