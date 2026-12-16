@@ -38,7 +38,9 @@ struct OpeningGate {
 		isFileLoaded = true
 	}
 
-	func canSeek(isLive: Bool) -> Bool {
-		isFileLoaded && !isLive
+	/// A remote engine (Cast) opens no file and guards its own seeks, and media another
+	/// sender loaded never reports ready-to-seek, so the gate applies to a local engine only.
+	func canSeek(isLive: Bool, isRemote: Bool) -> Bool {
+		!isLive && (isRemote || isFileLoaded)
 	}
 }

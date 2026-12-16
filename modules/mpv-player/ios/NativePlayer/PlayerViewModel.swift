@@ -192,7 +192,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	private var pendingSeekTarget: Double?
 	private var openingGate = OpeningGate()
 	/// A user seek or scrub waits for the load's file to open; see OpeningGate.
-	var canSeek: Bool { openingGate.canSeek(isLive: isLive) && duration > 0 }
+	var canSeek: Bool { canSeekNow && duration > 0 }
+	/// A remote engine opens no file and guards its own seeks, so only a local one waits.
+	private var canSeekNow: Bool {
+		openingGate.canSeek(isLive: isLive, isRemote: isRemoteEngine(engine))
+	}
 	var isSyncPlayActive: Bool { syncPlay != nil }
 	@Published var showSubtitleScaleControl = false
 	#if os(tvOS)
@@ -804,7 +808,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		// Control Center, the picture in picture window, a group's seek.
 		guard target.isFinite, !isLive else { return }
 		// mpv drops a seek asked for before the file has opened; see OpeningGate.
-		guard openingGate.canSeek(isLive: isLive) else { return }
+		guard canSeekNow else { return }
 		if isSyncPlayActive {
 			let clamped = max(0, duration > 0 ? min(target, duration) : target)
 			syncPlayAction("seek", ["positionSec": clamped])
@@ -847,13 +851,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func seekForward() {
-		guard openingGate.canSeek(isLive: isLive) else { return }
+		guard canSeekNow else { return }
 		haptic()
 		seek(to: displayPosition + seekForwardSec)
 	}
 
 	func seekBackward() {
-		guard openingGate.canSeek(isLive: isLive) else { return }
+		guard canSeekNow else { return }
 		haptic()
 		seek(to: displayPosition - seekBackwardSec)
 	}
