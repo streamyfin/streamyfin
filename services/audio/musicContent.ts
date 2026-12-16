@@ -96,7 +96,9 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     const api = store.get(apiAtom);
     const userId = store.get(userAtom)?.Id;
     if (!api || !userId || !isMusic()) return;
-    const { entries, index } = session.getSnapshot();
+    const { entries, index, output } = session.getSnapshot();
+    // A TV fetches its own tracks: a copy on the phone would be data for nothing.
+    if (output !== "phone") return;
     const count = settings?.audioLookaheadCount ?? 1;
     // Required on first use: AudioStorage loads the native downloader.
     const audioStorage =
