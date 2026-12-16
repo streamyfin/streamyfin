@@ -37,6 +37,15 @@ enum DisplayLayerRecoveryTests {
         expect(DisplayLayerRecovery.action(failed: true, requiresFlush: false, visible: false),
                .resetDecoder, "a failure without a flush request, off screen")
 
+        // After a wake, mpv may already have moved the decoder to software. The
+        // wake retry waits while the layer is failed: a flushed or healthy layer
+        // lets it go ahead, a layer still waiting for the screen does not, and a
+        // decoder reset is the retry itself.
+        precondition(DisplayLayerRecovery.flush.leavesLayerClear, "a flushed layer lets a waiting wake retry go ahead")
+        precondition(DisplayLayerRecovery.none.leavesLayerClear, "a healthy layer lets a waiting wake retry go ahead")
+        precondition(!DisplayLayerRecovery.flushWhenVisible.leavesLayerClear, "a layer still off screen holds the wake retry")
+        precondition(!DisplayLayerRecovery.resetDecoder.leavesLayerClear, "a decoder reset is the wake's attempt")
+
         print("DisplayLayerRecoveryTests passed")
     }
 }
