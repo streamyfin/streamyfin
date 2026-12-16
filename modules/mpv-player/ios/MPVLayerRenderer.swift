@@ -1026,7 +1026,7 @@ final class MPVLayerRenderer {
             self.initialAudioId = initialAudioId
             self.currentIsLive = isLive
             #if os(iOS)
-            self.unseenVideo.loadRequested(videoAtHand: UnseenVideo.videoAtHand(
+            let selectsVideoFirst = self.unseenVideo.loadRequested(videoAtHand: UnseenVideo.videoAtHand(
                 localFile: url.isFileURL, cache: cacheEnabled, backBufferMiB: demuxerMaxBackBytes))
             #endif
             self.isLoading = true
@@ -1047,6 +1047,11 @@ final class MPVLayerRenderer {
             self.apply(commands: preset.commands, on: handle)
             // Stop previous playback before loading new file
             self.command(handle, ["stop"])
+            #if os(iOS)
+            // mpv keeps the track selection across files: a file that cannot
+            // bring its video back later must not open with it off.
+            if selectsVideoFirst { self.setProperty(name: "vid", value: "auto") }
+            #endif
             self.updateHTTPHeaders(headers, on: handle)
 
             // Set looping

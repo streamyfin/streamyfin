@@ -58,6 +58,18 @@ enum UnseenVideoTests {
         expect(video.isOff, true, "a load while the track is off leaves it off")
         expect(video.shown(), true, "the new file's video comes on once seen")
 
+        // A file with no packets kept cannot turn its track on later by
+        // toggling, so it must not inherit the off track.
+        video = opened()
+        _ = video.hidden(videoSelected: true)
+        expect(video.loadRequested(videoAtHand: false), true, "a load that keeps no packets selects the video first")
+        expect(video.isOff, false, "and the track is no longer off")
+        expect(video.shown(), false, "so a later sighting has nothing to turn on")
+        expect(video.loadRequested(videoAtHand: false), false, "a track that is on needs no selecting")
+        video = opened()
+        _ = video.hidden(videoSelected: true)
+        expect(video.loadRequested(videoAtHand: true), false, "a load that keeps its packets inherits the off track")
+
         // A layer flushed while paused holds no frame, and mpv sends none until play.
         video = opened()
         expect(video.redrawsPausedFrame(videoSelected: true), true, "a paused frame is drawn again by toggling the track")

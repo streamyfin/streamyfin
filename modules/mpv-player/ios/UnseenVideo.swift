@@ -50,9 +50,15 @@ struct UnseenVideo {
         return cached && (backBufferMiB ?? 1) > 0
     }
 
-    mutating func loadRequested(videoAtHand: Bool) {
+    /// A load is requested. True: the track is off and this load cannot turn
+    /// it on later (no packets kept for it), so select it before the load.
+    @discardableResult
+    mutating func loadRequested(videoAtHand: Bool) -> Bool {
         self.videoAtHand = videoAtHand
         opened = false
+        guard isOff, !videoAtHand else { return false }
+        isOff = false
+        return true
     }
 
     /// A playback restart of the current load. True for its first, which ends
