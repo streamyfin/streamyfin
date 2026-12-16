@@ -16,3 +16,29 @@ enum OpeningLength {
 		return hint
 	}
 }
+
+/// Whether the current load's file has opened, which a user seek waits for.
+/// The scrubber shows the length from the start of the open, but mpv refuses a
+/// seek until its playback is initialized, which it is at FILE_LOADED
+/// (player/loadfile.c sets playback_initialized just before that event, and
+/// cmd_seek in player/command.c rejects while it is unset), and does not queue
+/// one: a target accepted earlier is dropped while the bar shows it. From
+/// FILE_LOADED on, a seek works before the first frame shows too.
+struct OpeningGate {
+	private(set) var isFileLoaded = false
+
+	/// A stream swap, of the same item too: the new load opens again.
+	mutating func reload() {
+		isFileLoaded = false
+	}
+
+	/// The engine's ready-to-seek, which the renderer reports at FILE_LOADED.
+	/// Later loading, for a seek or a stall, leaves it as it was.
+	mutating func fileLoaded() {
+		isFileLoaded = true
+	}
+
+	func canSeek(isLive: Bool) -> Bool {
+		isFileLoaded && !isLive
+	}
+}

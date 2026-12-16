@@ -26,6 +26,19 @@ enum OpeningLengthTests {
 		       "a length that is not a number is none")
 		expect(OpeningLength.value(sameItem: true, shown: 120, hint: 7200, isLive: true), 0,
 		       "a live channel has no length")
+
+		// The scrubber shows the length while the stream opens, but mpv takes no
+		// seek before the file is loaded, and does not queue it.
+		var gate = OpeningGate()
+		expect(gate.canSeek(isLive: false) ? 1 : 0, 0, "a stream that is opening takes no seek, hint or not")
+		gate.fileLoaded()
+		expect(gate.canSeek(isLive: false) ? 1 : 0, 1, "a seek is taken once the file is loaded, before the first frame")
+		expect(gate.canSeek(isLive: true) ? 1 : 0, 0, "a live channel takes no seek")
+		expect(gate.canSeek(isLive: false) ? 1 : 0, 1, "loading for a seek or a stall does not close it")
+		gate.reload()
+		expect(gate.canSeek(isLive: false) ? 1 : 0, 0, "the same item reloading (an audio track) opens again")
+		gate.fileLoaded()
+		expect(gate.canSeek(isLive: false) ? 1 : 0, 1, "the reload's file load opens seeking again")
 		print("OpeningLengthTests passed")
 	}
 }

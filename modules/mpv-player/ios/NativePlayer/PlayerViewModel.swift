@@ -190,6 +190,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	@Published var showSyncPlayQueue = false
 	private let syncPlayScheduler = SyncPlayCommandScheduler()
 	private var pendingSeekTarget: Double?
+	private var openingGate = OpeningGate()
+	/// A user seek or scrub waits for the load's file to open; see OpeningGate.
+	var canSeek: Bool { openingGate.canSeek(isLive: isLive) && duration > 0 }
 	var isSyncPlayActive: Bool { syncPlay != nil }
 	@Published var showSubtitleScaleControl = false
 	#if os(tvOS)
@@ -653,6 +656,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	func prepareForReload() {
 		cancelSyncPlayCommands()
 		pendingSeekTarget = nil
+		openingGate.reload()
 		// Drop before the swap: startStream rewrites the engine speed from the
 		// new config, and a release after that must not restore a stale one.
 		isHoldSpeedActive = false
@@ -798,7 +802,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	func seek(to target: Double) {
 		// Every user seek ends here: the screen, the remote, the lock screen,
 		// Control Center, the picture in picture window, a group's seek.
-		guard target.isFinite, !isLive else { return }
+		guard target.isFinite, openingGate.canSeek(isLive: isLive) else { return }
 		if isSyncPlayActive {
 			let clamped = max(0, duration > 0 ? min(target, duration) : target)
 			syncPlayAction("seek", ["positionSec": clamped])
@@ -841,13 +845,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func seekForward() {
-		guard !isLive else { return }
+		guard openingGate.canSeek(isLive: isLive) else { return }
 		haptic()
 		seek(to: displayPosition + seekForwardSec)
 	}
 
 	func seekBackward() {
-		guard !isLive else { return }
+		guard openingGate.canSeek(isLive: isLive) else { return }
 		haptic()
 		seek(to: displayPosition - seekBackwardSec)
 	}
@@ -858,7 +862,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// lock mode and end-of-playback overlays swallow the gesture.
 	func doubleTapSeek(forward: Bool) {
 		guard doubleTapToSeekEnabled, !isLive, !controlsLocked, !showStillWatching,
-			errorMessage == nil, duration > 0
+			errorMessage == nil, canSeek
 		else { return }
 		seekWithPill(forward: forward)
 	}
@@ -885,7 +889,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	func beginScrub() {
 		// Scrubbing pauses: on a channel that would only stall it.
-		guard !isLive else { return }
+		guard canSeek else { return }
 		isScrubbing = true
 		scrubOrigin = ScrubOrigin(itemId: engine?.currentItemId)
 		scrubPosition = displayPosition
@@ -903,7 +907,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	func updateScrub(fraction: Double) {
 		// min/max propagate NaN, so a non-finite fraction would reach
 		// scrubPosition and SwiftUI frame math unclamped.
-		guard duration > 0, fraction.isFinite else { return }
+		guard canSeek, fraction.isFinite else { return }
 		scrubPosition = min(max(fraction, 0), 1) * duration
 		#if os(iOS)
 		// Haptic tick when the thumb crosses a chapter mark.
@@ -918,6 +922,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func endScrub() {
+		// A drag the open refused (see beginScrub) ends here with no scrub to commit.
+		guard isScrubbing else { return }
 		let release = scrubOrigin.release(scrubPosition, currentItemId: engine?.currentItemId, targetPosition: position)
 		scrubOrigin = ScrubOrigin(itemId: nil)
 		isScrubbing = false
@@ -1946,6 +1952,7 @@ extension PlayerViewModel: PlayerEngineDelegate {
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool) {
 		guard !isTearingDown else { return }
 		isReadyToSeek = ready
+		if ready { openingGate.fileLoaded() }
 		emit?("onPlaybackStateChange", ["isReadyToSeek": ready])
 	}
 
