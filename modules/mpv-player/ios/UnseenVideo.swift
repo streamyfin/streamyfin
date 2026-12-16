@@ -10,7 +10,9 @@ import Foundation
 /// which a 4K HDR stream cannot keep up with (Auto quality took the stalls for
 /// a slow link); the VideoToolbox retry then rebuilt the decoder once more; and
 /// a layer flushed while paused stayed black. So the track goes off and only
-/// the sound plays, as AVPlayer does. It comes back by being selected again,
+/// the sound plays, as Apple tells AVPlayer apps to do (disable the video
+/// tracks or detach the player layer in the background, Media Playback Guide,
+/// "Playing Background Audio"). It comes back by being selected again,
 /// never by a seek: mpv lets the video catch up with the audio clock, or draws
 /// the frame at the paused position, and the sound is not moved.
 ///
