@@ -48,6 +48,8 @@ final class ExternalDisplayCoordinator {
 	/// display's scene can go before the device's own state reads inactive.
 	private var deviceActive = true
 	private var placement = ExternalDisplayPolicy.Placement.device
+	/// What the attached player was last given; nil until it has been given one.
+	private var appliedPlacement: ExternalDisplayPolicy.Placement?
 
 	/// Every line carries a sequence number and the uptime, and goes to the
 	/// system log: the app's own log is written late in the background and keeps
@@ -99,6 +101,7 @@ final class ExternalDisplayCoordinator {
 
 	func attach(_ client: ExternalDisplayClient) {
 		self.client = client
+		appliedPlacement = nil
 		if scene == nil {
 			scene = UIApplication.shared.connectedScenes
 				.first { Self.isExternalDisplay($0) } as? UIWindowScene
@@ -116,6 +119,7 @@ final class ExternalDisplayCoordinator {
 		placement = .device
 		log("player detached")
 		client.applyExternalDisplay(placement)
+		appliedPlacement = nil
 		self.client = nil
 		updateWindow()
 	}
@@ -162,6 +166,7 @@ final class ExternalDisplayCoordinator {
 			updateWindow()
 			return
 		}
+		appliedPlacement = placement
 		client.applyExternalDisplay(placement)
 	}
 
@@ -176,7 +181,14 @@ final class ExternalDisplayCoordinator {
 			displayConnected: videoHost != nil,
 			pictureInPictureActive: pictureInPictureActive
 		)
+		// The same placement again (picture in picture stopping with the video
+		// on the device already) would only lay the video out once more.
+		if placement == appliedPlacement {
+			log("\(description): placement unchanged")
+			return
+		}
 		log(description)
+		appliedPlacement = placement
 		client.applyExternalDisplay(placement)
 	}
 
