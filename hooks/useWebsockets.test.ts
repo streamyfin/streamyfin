@@ -71,6 +71,13 @@ test("ordinary Playstate seek reads the flat payload", async () => {
   expect(props.seekPlayback).toHaveBeenCalledWith(420000000);
 });
 
+// SeekPositionTicks is a nullable number; 0 means back to the start, not missing.
+test("ordinary Playstate seek of 0 still seeks", async () => {
+  await renderHook(() => useWebSocket(props));
+  dispatch("Playstate", { Command: "Seek", SeekPositionTicks: 0 });
+  expect(props.seekPlayback).toHaveBeenCalledWith(0);
+});
+
 describe("GoToSettings", () => {
   test("opens the settings page in More on a phone", async () => {
     await renderHook(() => useWebSocket(props));

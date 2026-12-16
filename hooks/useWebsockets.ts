@@ -133,7 +133,7 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       } else if (command === "Seek") {
         const positionStr = args?.SeekPositionTicks ?? data?.SeekPositionTicks;
         console.log("Command ~ Seek", { positionStr });
-        if (positionStr) {
+        if (positionStr != null) {
           const position = Number.parseInt(positionStr, 10);
           if (!Number.isNaN(position)) {
             seekPlayback?.(position);
