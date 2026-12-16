@@ -228,7 +228,8 @@ final class AudioCore {
 	}
 
 	func setSleepTimer(durationMs: Int64?, fadeMs: Int64) {
-		sleepRemainingMs = durationMs
+		// Below zero it is already over, and a count from Int64.min would overflow at the next tick.
+		sleepRemainingMs = durationMs.map { max(0, $0) }
 		sleepFadeMs = max(0, fadeMs)
 		// A cancelled timer leaves no fade behind.
 		sendVolume()

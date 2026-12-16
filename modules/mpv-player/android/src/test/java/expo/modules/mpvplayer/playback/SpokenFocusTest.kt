@@ -13,6 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /**
  * Android ducks music and films by itself when a prompt takes the focus for a moment. Spoken content
@@ -131,6 +132,63 @@ class SpokenFocusTest {
         controller.updatePlaybackState()
 
         assertEquals(2, target.interruptionPauses)
+        controller.release()
+    }
+
+    // Paused when a call comes, the player has no pause to report. A play during the call asks for the
+    // focus, and the call keeping it pauses the player, instead of playing over the call.
+    @Test
+    fun aPlayDuringACallThatCameWhilePausedAsksForTheFocus() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_SPEECH)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        target.isPlaying = false
+        controller.updatePlaybackState()
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        target.isPlaying = true
+        controller.updatePlaybackState()
+
+        assertEquals(2, target.interruptionPauses)
+        controller.release()
+    }
+
+    // A play right behind the interruption pause can reach the controller merged with it, as one state
+    // that still says it plays. Once the pause had time to come back, a player still playing asks for
+    // the focus, and the call keeping it pauses the player.
+    @Test
+    fun aPlayMergedWithTheInterruptionPauseAsksForTheFocusOnceThePauseHadTimeToComeBack() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_SPEECH)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        idle()
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        controller.updatePlaybackState()
+        assertEquals(1, target.interruptionPauses)
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MediaPlaybackController.INTERRUPTION_PAUSE_WAIT_MS))
+
+        assertEquals(2, target.interruptionPauses)
+        controller.release()
+    }
+
+    // Another app takes the focus while a play is on its way to the player, which still reads paused. The
+    // play's state must leave the focus to that app: the interruption pause queued behind it pauses the player.
+    @Test
+    fun aPlayStillOnItsWayAtALossLeavesTheFocusToTheOtherApp() {
+        val target = Target(AudioAttributes.CONTENT_TYPE_MUSIC)
+        val controller = MediaPlaybackController(app, target, "Test").also { it.start() }
+        target.isPlaying = false
+        controller.updatePlaybackState()
+        lastRequest().listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        idle()
+
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        target.isPlaying = true
+        controller.updatePlaybackState()
+
+        assertEquals(1, target.interruptionPauses)
         controller.release()
     }
 

@@ -55,10 +55,26 @@ enum AudioTlsTests {
         tls.fileDidOpen()
         expect(tls.shouldRetry(url: "https://a.example/Audio/1/universal"), false, "an opened file is not retried")
 
+        // B queued behind A on the same server opens on the CA file A's load set. If that file came from the cache and
+        // the server changed its certificate, B gets the fresh attempt a load of its own would get, once.
+        _ = tls.prepare(url: "https://a.example/Audio/1/universal", caFile: { _ in cached }, isCurrent: { true }, record, warn: warn)
+        tls.fileDidOpen()
+        tls.queuedFileStarted()
+        expect(tls.shouldRetry(url: "https://a.example/Audio/2/universal"), true, "a queued file that failed is retried")
+        expect(tls.shouldRetry(url: "https://a.example/Audio/2/universal"), false, "once")
+        tls.queuedFileStarted()
+        tls.fileDidOpen()
+        expect(tls.shouldRetry(url: "https://a.example/Audio/3/universal"), false, "a queued file that opened is not retried")
+        // A CA file fetched for A's load is as fresh for B: no handshake on the queue for a failure that is not the CA's.
+        _ = tls.prepare(url: "https://a.example/Audio/1/universal", caFile: { _ in fresh }, isCurrent: { true }, record, warn: warn)
+        tls.fileDidOpen()
+        tls.queuedFileStarted()
+        expect(tls.shouldRetry(url: "https://a.example/Audio/2/universal"), false, "a queued file on a fresh CA file is not retried")
+
         let stopped = tls.prepare(url: "https://a.example/Audio/1/universal", caFile: { _ in cached },
                                   isCurrent: { false }, record, warn: warn)
         expect(stopped, .stopped, "a load replaced while the server was checked is dropped")
 
-        print("PASS: audio TLS (14 checks)")
+        print("PASS: audio TLS (18 checks)")
     }
 }
