@@ -249,6 +249,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     // True while a Play waits for that item. A press meanwhile is dropped, not the button disabled, which would
     // hand its focus to a neighbour; the page shows nothing different on TV.
     const playWaiting = useRef(false);
+    // True while the page is mounted: a Play that waited for the item drops once the user has left.
+    const pageOpen = useRef(true);
+    useEffect(() => {
+      pageOpen.current = true;
+      return () => {
+        pageOpen.current = false;
+      };
+    }, []);
 
     const navigateToPlayer = useCallback(
       async (playbackPosition: string) => {
@@ -282,6 +290,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
               loadCompleteItem,
             },
             choice,
+            () => pageOpen.current,
           );
         } finally {
           playWaiting.current = false;

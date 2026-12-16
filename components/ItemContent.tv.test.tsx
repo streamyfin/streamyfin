@@ -162,3 +162,21 @@ test("drops a Play that waited once a newer play choice took over", async () => 
   });
   expect(mockPlayMedia).not.toHaveBeenCalled();
 });
+
+test("drops a Play that waited once the page has closed", async () => {
+  let arrive: (item: BaseItemDto) => void = () => {};
+  mockLoadFullItem = () => new Promise((resolve) => (arrive = resolve));
+  const { Wrapper } = createPerfWrapper();
+  const { unmount } = await render(<ItemContentTV item={movie} />, {
+    wrapper: Wrapper,
+  });
+  await screen.findByText("The Movie");
+  await pressPlay();
+  await act(async () => unmount());
+  await act(async () => {
+    arrive(movieWithSources);
+    // Past the query's own promise hops, so a late play would have landed.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});

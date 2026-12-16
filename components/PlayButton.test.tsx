@@ -283,6 +283,17 @@ describe("Play before the complete item arrived", () => {
     expect(mockPlayMedia).not.toHaveBeenCalled();
   });
 
+  test("leaving the page while waiting plays nothing once the item arrives", async () => {
+    const { unmount } = await renderWaiting();
+    await press();
+    await act(async () => unmount());
+    await act(async () => {
+      resolveLoad(complete);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
   test("a second tap while waiting does not play twice", async () => {
     await renderWaiting();
     await press();

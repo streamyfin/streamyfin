@@ -11,7 +11,8 @@ type PlayMedia = (
  * Plays with the page's item. Pressed before the complete item arrived, it waits for it so the player does not
  * fetch it again; a failed wait plays without it, and the player fetches the item itself and reports its own error.
  * `choice` is the play choice the press holds: a newer one while waiting keeps its place, and this press goes
- * quietly (true).
+ * quietly (true). So does one whose page closed meanwhile (`pageIsOpen`), or the player would open over the
+ * screen the user went back to.
  */
 export const playWithCompleteItem = async (
   playMedia: PlayMedia,
@@ -22,6 +23,7 @@ export const playWithCompleteItem = async (
     loadCompleteItem?: () => Promise<BaseItemDto | null>;
   },
   choice: number,
+  pageIsOpen: () => boolean,
 ): Promise<boolean> => {
   const { item, itemIsComplete, loadCompleteItem } = page;
   if (itemIsComplete || !loadCompleteItem || request.offline) {
@@ -33,7 +35,7 @@ export const playWithCompleteItem = async (
   } catch {
     // The player fetches the item itself and reports its own error.
   }
-  if (!isLatestPlayChoice(choice)) return true;
+  if (!isLatestPlayChoice(choice) || !pageIsOpen()) return true;
   return complete
     ? playMedia(request, { item: complete, itemIsComplete: true })
     : playMedia(request, { item });

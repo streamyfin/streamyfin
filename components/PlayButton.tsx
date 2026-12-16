@@ -208,6 +208,7 @@ export const PlayButton: React.FC<Props> = ({
           request,
           { item, itemIsComplete, loadCompleteItem },
           run.choice,
+          () => startingRun.current === run,
         );
       } finally {
         endStarting(run);
