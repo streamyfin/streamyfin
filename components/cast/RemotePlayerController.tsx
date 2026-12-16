@@ -65,7 +65,7 @@ import {
   chooseRemoteTrack,
   followRemoteMute,
   followRemoteTracks,
-  tvTakesTracks,
+  tvPlaysItem,
 } from "@/utils/remotePlayer/remoteTracks";
 import { seriesEpisodes } from "@/utils/remotePlayer/seriesEpisodes";
 import { secondsToTicks } from "@/utils/time";
@@ -140,8 +140,14 @@ export function RemotePlayerController() {
   // change: the TV's tracks, then subtitles while it is muted. Subscribed again with the mute it reads.
   const autoSubtitle = useRef(INITIAL_REMOTE_AUTO_SUBTITLE);
   useEffect(() => {
+    // Whether the TV plays the held play's item, as of the last report or write of the play.
+    let playsHeld = false;
     const evaluate = () => {
       const playback = remotePlayback();
+      playsHeld = tvPlaysItem(
+        playback,
+        store.get(remotePlayAtom)?.play.item.Id,
+      );
       // The tracks the TV reported while the play was on its way are read once it took it: no report follows.
       followRemoteTracks(
         { store, t: latest.current.t },
@@ -164,19 +170,13 @@ export function RemotePlayerController() {
       });
     };
     evaluate();
-    // Playing a stopped item again writes no play: the TV starting to take tracks is when a mute it missed applies.
-    // On another item the held play's tracks are not its own: the write of that item's play runs the policy.
-    let takesTracks = tvTakesTracks(remotePlayback().phase);
+    // Playing a stopped item again writes no play, nor does the TV reaching the item the screen followed it to: the TV
+    // starting to play the held item is when a mute it missed applies. Not as it loads: a replay reloads while the
+    // receiver is idle, and native drops a track then.
     const playback = onRemotePlaybackChanged((state) => {
-      const took = takesTracks;
-      takesTracks = tvTakesTracks(state.phase);
-      if (
-        takesTracks &&
-        !took &&
-        state.itemId !== null &&
-        state.itemId === store.get(remotePlayAtom)?.play.item.Id
-      )
-        evaluate();
+      const played = playsHeld;
+      playsHeld = tvPlaysItem(state, store.get(remotePlayAtom)?.play.item.Id);
+      if (playsHeld && !played) evaluate();
     });
     const unsubscribe = store.sub(remotePlayAtom, evaluate);
     return () => {

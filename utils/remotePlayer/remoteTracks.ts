@@ -217,6 +217,18 @@ export const tvTakesTracks = (phase: RemotePlaybackState["phase"]): boolean =>
   TRACK_TAKING_PHASES.has(phase);
 
 /**
+ * The TV plays or pauses `itemId`. Loading is not enough here: a stopped item played again reloads while the receiver
+ * is still idle, and native drops a track asked for then (review of #2646).
+ */
+export const tvPlaysItem = (
+  playback: RemotePlaybackState,
+  itemId: string | null | undefined,
+): boolean =>
+  (playback.phase === "playing" || playback.phase === "paused") &&
+  playback.itemId !== null &&
+  playback.itemId === itemId;
+
+/**
  * Subtitles while the TV is muted, as the local players turn them on: the policy sees the TV's mute and the play the
  * screen holds, and its choice goes to the TV. Called on a mute change, on each write of the held play and when the TV
  * starts taking tracks, never on another status: a track just asked for is still reported off for a moment. `policy`
@@ -239,6 +251,9 @@ export const followRemoteMute = async (
   // A track the TV drops would stay awaited for good and hold off every later mute (review of #2641): the policy
   // sees this mute once the TV can take a track, the caller calling again then.
   if (!tvTakesTracks(playback.phase)) return;
+  // The TV on another item than the held one (the screen not following it yet): the held play's tracks are not that
+  // item's. That item's play, once written, runs the policy (review of #2646).
+  if (playback.itemId !== held.play.item.Id) return;
   const { next, action } = evaluateRemoteAutoSubtitle(policy.current, {
     muted,
     play: held.play,
