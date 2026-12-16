@@ -1543,6 +1543,28 @@ describe("subtitles while the TV is muted", () => {
     await waitFor(() => expect(subtitleCalls().slice(before)).toEqual([3]));
   });
 
+  // Playing the stopped item again writes no new play: the TV starting to play is what lets the policy see the mute.
+  test("a mute while the TV is stopped turns the subtitle on once it plays", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "stopped");
+    await mute(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(subtitleCalls()).toEqual([]);
+    await tvShows("m1", -1);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3]));
+  });
+
+  test("the sound back while the TV is stopped turns the subtitle off once it plays", async () => {
+    await render(<RemotePlayerController />);
+    await mute(true);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3]));
+    await tvShows("m1", 3);
+    await tvShows("m1", 3, "stopped");
+    await mute(false);
+    await tvShows("m1", 3);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3, -1]));
+  });
+
   // The TV goes on to the next episode with the subtitle it had: it stays ours, and goes with the sound.
   test("the next episode keeps the subtitle while the TV stays muted", async () => {
     await render(<RemotePlayerController />);

@@ -65,6 +65,7 @@ import {
   chooseRemoteTrack,
   followRemoteMute,
   followRemoteTracks,
+  tvTakesTracks,
 } from "@/utils/remotePlayer/remoteTracks";
 import { seriesEpisodes } from "@/utils/remotePlayer/seriesEpisodes";
 import { secondsToTicks } from "@/utils/time";
@@ -163,7 +164,18 @@ export function RemotePlayerController() {
       });
     };
     evaluate();
-    return store.sub(remotePlayAtom, evaluate);
+    // Playing a stopped item again writes no play: the TV starting to take tracks is when a mute it missed applies.
+    let takesTracks = tvTakesTracks(remotePlayback().phase);
+    const playback = onRemotePlaybackChanged((state) => {
+      const took = takesTracks;
+      takesTracks = tvTakesTracks(state.phase);
+      if (takesTracks && !took) evaluate();
+    });
+    const unsubscribe = store.sub(remotePlayAtom, evaluate);
+    return () => {
+      playback.remove();
+      unsubscribe();
+    };
   }, [store, muted]);
 
   useEffect(() => {
