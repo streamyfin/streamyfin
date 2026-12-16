@@ -77,6 +77,44 @@ describe("evaluateRemoteAutoSubtitle", () => {
     ).toEqual({ kind: "revert" });
   });
 
+  test("unmuting before the TV reports the applied track reverts it when it arrives", () => {
+    const applied = mutedOn("a");
+    expect(applied.action).toEqual({ kind: "apply", index: 3 });
+    const unmuted = evaluateRemoteAutoSubtitle(applied.next, {
+      muted: false,
+      play: play("a"),
+      settings,
+    });
+    expect(unmuted.action).toEqual({ kind: "none" });
+    expect(
+      evaluateRemoteAutoSubtitle(unmuted.next, {
+        muted: false,
+        play: play("a", 3),
+        settings,
+      }).action,
+    ).toEqual({ kind: "revert" });
+  });
+
+  test("an off report after confirmation ends ownership on unmute", () => {
+    const confirmed = evaluateRemoteAutoSubtitle(mutedOn("a").next, {
+      muted: true,
+      play: play("a", 3),
+      settings,
+    });
+    const unmuted = evaluateRemoteAutoSubtitle(confirmed.next, {
+      muted: false,
+      play: play("a"),
+      settings,
+    });
+    expect(
+      evaluateRemoteAutoSubtitle(unmuted.next, {
+        muted: false,
+        play: play("a", 3),
+        settings,
+      }).action,
+    ).toEqual({ kind: "none" });
+  });
+
   test("the setting off keeps the mute it saw, so turning it on later is no mute", () => {
     const { next, action } = evaluateRemoteAutoSubtitle(
       INITIAL_REMOTE_AUTO_SUBTITLE,
