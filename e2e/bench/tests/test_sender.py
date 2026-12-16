@@ -1194,6 +1194,25 @@ class SenderMainTests(unittest.TestCase):
         self.assertNotIn("tok1", server.live)
         self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["appId"], OTHER_APP_ID)
 
+    def test_a_token_whose_sign_out_fails_is_not_handed_to_the_app_that_replaced_its_own(self):
+        # Still valid on the server, the old app's token stays on record for a later sign-out: sent to the
+        # new app, it was then kept under that app and never retired (review of #2646).
+        from urllib.error import URLError
+
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver) as run:
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            sent_before = len(receiver.received)
+            server.logout_error = URLError("server away")
+            code = sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01", "--watch", "0")
+            stored = json.loads((run.root / "receiver-tokens.local.json").read_text())
+        self.assertNotIn("tok1", [m["accessToken"] for m in receiver.received[sent_before:]])
+        self.assertEqual(code, 0)
+        held = stored["held"]["beta13"]["test"]["Living room"]
+        self.assertEqual((held["token"], held["appId"]), ("tok2", OTHER_APP_ID))
+        self.assertIn({"token": "tok1", "userId": "user-1"}, stored["orphans"]["beta13"]["test"])
+
     def test_a_refused_launch_ends_the_run_with_a_note(self):
         server = FakeServer(items={"V01": V01})
         receiver = FakeReceiver(app_id=None)
