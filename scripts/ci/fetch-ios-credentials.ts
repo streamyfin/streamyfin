@@ -83,6 +83,28 @@ export const readProvisioningProfile = (profilePath: string) =>
     ),
   );
 
+export const APP_GROUPS = "com.apple.security.application-groups";
+
+export function assertAppGroupsAuthorized(
+  profileEntitlements: Record<string, unknown>,
+  requested: readonly string[],
+) {
+  const groups = profileEntitlements[APP_GROUPS];
+  const authorized =
+    Array.isArray(groups) &&
+    groups.every(
+      (group) => typeof group === "string" && group.trim().length > 0,
+    )
+      ? groups
+      : [];
+  const missing = requested.filter((group) => !authorized.includes(group));
+  if (missing.length) {
+    throw new Error(
+      `The provisioning profile does not authorize app groups: ${missing.join(", ")}.`,
+    );
+  }
+}
+
 interface BuildCredentialsResponse {
   app: {
     byFullName: {

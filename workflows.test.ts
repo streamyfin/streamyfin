@@ -474,6 +474,25 @@ const runOf = (text: string, name: string, key: "run" | "script" = "run") => {
   return body.join("\n");
 };
 
+test("validates the signed iOS repack before the signed branch exits", () => {
+  const action = readFileSync(
+    join(root, ".github/actions/repack/action.yml"),
+    "utf8",
+  );
+  const script = runOf(
+    withoutComments(action),
+    "📦 Repack with this commit's JS",
+  );
+  const signed = script.match(
+    /if \[ "\$SIGNED" = "true" \]; then([\s\S]*?)\n\s*fi\b/,
+  )?.[1];
+  expect(signed?.trim().split(/\n\s*/)).toEqual([
+    expect.stringMatching(/^bun scripts\/ci\/repack-signed-ios\.ts /),
+    'bun scripts/ci/assert-signed-ios.ts "$OUTPUT" "$RUNNER_TEMP/signing"',
+    "exit 0",
+  ]);
+});
+
 // The two jobs that comment run on workflow_run, with a token that can write,
 // on an artifact the PR's own run made and could fill with anything, links
 // included. unzip writes every entry it is given, so each job lists the zip

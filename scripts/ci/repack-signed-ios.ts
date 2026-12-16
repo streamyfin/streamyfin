@@ -17,11 +17,12 @@ import path from "node:path";
 import { repackAppIosAsync } from "@expo/repack-app";
 import plist from "simple-plist";
 import {
+  APP_GROUPS,
+  assertAppGroupsAuthorized,
   readProvisioningProfile,
   readSigningProfiles,
 } from "./fetch-ios-credentials";
 
-const APP_GROUPS = "com.apple.security.application-groups";
 const HANDLED_CONFIG_ENTITLEMENTS = new Set([
   "aps-environment",
   "com.apple.developer.networking.wifi-info",
@@ -43,6 +44,7 @@ export function unsignedAppEntitlements(
   if (!Array.isArray(groups) || groups.length === 0) {
     throw new Error(`Expo config must declare ${APP_GROUPS}.`);
   }
+  assertAppGroupsAuthorized(profile, groups);
   // The profile supplies production APNs and the signing identity. Only app
   // groups come from the Expo config, which would otherwise select development APNs.
   const entitlements: Record<string, unknown> = {

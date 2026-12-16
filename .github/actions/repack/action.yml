@@ -126,6 +126,8 @@ runs:
           # Through repack-app's API, which keeps the app's entitlements; zsign
           # signs in process, with no Xcode.
           bun scripts/ci/repack-signed-ios.ts "$RUNNER_TEMP/source.ipa" "$RUNNER_TEMP/signing" "$OUTPUT" "$RUNNER_TEMP/repack"
+          # zsign can exit zero with an empty CMS signature.
+          bun scripts/ci/assert-signed-ios.ts "$OUTPUT" "$RUNNER_TEMP/signing"
           exit 0
         fi
         if [ "$PLATFORM" = "ios" ]; then

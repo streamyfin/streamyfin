@@ -77,6 +77,16 @@ describe("unsigned app entitlements", () => {
     expect(unsignedAppEntitlements(profile, config)).toEqual(expected);
   });
 
+  it("rejects a renewed profile missing the configured downloads group before signing", () => {
+    const renewed = {
+      ...profile,
+      [groups]: ["group.com.fredrikburmester.streamyfin.tvtopshelf"],
+    };
+    expect(() => unsignedAppEntitlements(renewed, config)).toThrow(
+      "group.com.fredrikburmester.streamyfin.downloads",
+    );
+  });
+
   it("fails when Expo config adds a capability that signing does not handle", () => {
     expect(() =>
       unsignedAppEntitlements(profile, {
