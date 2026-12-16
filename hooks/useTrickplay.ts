@@ -1,7 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useGlobalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prefetchServerImage } from "@/components/common/ServerImage";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -51,6 +51,32 @@ export const useTrickplay = (
     [trickplayInfo, isOffline, getDownloadedItemById, api, mediaSourceId],
   );
 
+  // Sheets already fetched for this item. Scrubbing past a sheet pulls it into
+  // the window below, so the warm region follows the playhead instead of
+  // downloading every sheet of the movie the moment playback starts — that
+  // spike competed with the first seconds of video for network and image
+  // memory, worst on low-RAM TV boxes.
+  const prefetchedSheetsRef = useRef(new Set<number>());
+  useEffect(() => {
+    prefetchedSheetsRef.current.clear();
+  }, [trickplayInfo]);
+
+  /** Warms the sheets around a seek position: the current one ± 1. */
+  const prefetchTrickplayWindow = useCallback(
+    (sheetIndex: number) => {
+      if (!trickplayInfo || !item.Id) return;
+      const first = Math.max(0, sheetIndex - 1);
+      const last = Math.min(trickplayInfo.totalImageSheets - 1, sheetIndex + 1);
+      for (let index = first; index <= last; index++) {
+        if (prefetchedSheetsRef.current.has(index)) continue;
+        prefetchedSheetsRef.current.add(index);
+        const url = getTrickplayUrl(item, index);
+        if (url) prefetchServerImage(url, api?.basePath).catch(() => {});
+      }
+    },
+    [trickplayInfo, item, getTrickplayUrl, api?.basePath],
+  );
+
   /** Calculates the trickplay URL for the current progress. */
   const calculateTrickplayUrl = useCallback(
     (progress: number) => {
@@ -67,37 +93,23 @@ export const useTrickplay = (
         trickplayInfo,
       );
       const url = getTrickplayUrl(item, sheetIndex);
-      if (url) setTrickPlayUrl({ x, y, url });
+      if (url) {
+        setTrickPlayUrl({ x, y, url });
+        prefetchTrickplayWindow(sheetIndex);
+      }
     },
-    [trickplayInfo, item, throttleDelay, getTrickplayUrl],
+    [
+      trickplayInfo,
+      item,
+      throttleDelay,
+      getTrickplayUrl,
+      prefetchTrickplayWindow,
+    ],
   );
-
-  /** Prefetches all the trickplay images for the item, limiting concurrency to avoid I/O spikes. */
-  const prefetchAllTrickplayImages = useCallback(async () => {
-    if (!trickplayInfo || !item.Id) return;
-    const maxConcurrent = 4;
-    const total = trickplayInfo.totalImageSheets;
-    const urls: string[] = [];
-    for (let index = 0; index < total; index++) {
-      const url = getTrickplayUrl(item, index);
-      if (url) urls.push(url);
-    }
-    for (let i = 0; i < urls.length; i += maxConcurrent) {
-      const batch = urls.slice(i, i + maxConcurrent);
-      await Promise.all(
-        batch.map(
-          (url) => prefetchServerImage(url, api?.basePath).catch(() => {}), // Ignore errors
-        ),
-      );
-      // Yield to the event loop between batches to avoid blocking
-      await Promise.resolve();
-    }
-  }, [trickplayInfo, item, getTrickplayUrl, api?.basePath]);
 
   return {
     trickPlayUrl,
     calculateTrickplayUrl,
-    prefetchAllTrickplayImages,
     trickplayInfo,
   };
 };

@@ -6,6 +6,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   type FC,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -40,7 +41,6 @@ import { NEXT_EPISODE_COUNTDOWN_MS } from "@/constants/Playback";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useMediaSegments } from "@/hooks/useMediaSegments";
-import { usePlaybackManager } from "@/hooks/usePlaybackManager";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import type { SegmentType } from "@/hooks/useSegmentSkipper";
 import { useServerVersion } from "@/hooks/useServerVersion";
@@ -76,7 +76,7 @@ import {
   buildSubtitleMenu,
   type TrackMenuRow,
 } from "@/utils/subtitles/trackMenu";
-import { formatTimeString, msToTicks, ticksToMs } from "@/utils/time";
+import { msToTicks, ticksToMs } from "@/utils/time";
 import { CONTROLS_CONSTANTS } from "./constants";
 import { useVideoContext } from "./contexts/VideoContext";
 import { useChapterNavigation } from "./hooks/useChapterNavigation";
@@ -85,6 +85,7 @@ import { useVideoTime } from "./hooks/useVideoTime";
 import { SegmentSkippedNotice } from "./SegmentSkippedNotice";
 import { TechnicalInfoOverlay } from "./TechnicalInfoOverlay";
 import { TrickplayBubble } from "./TrickplayBubble";
+import { TVTimeDisplay } from "./TVTimeDisplay";
 import type { Track } from "./types";
 import { useControlsTimeout } from "./useControlsTimeout";
 
@@ -167,61 +168,63 @@ interface TVTrickplayBubbleProps {
   visible: boolean;
 }
 
-const TVTrickplayBubblePositioned: FC<TVTrickplayBubbleProps> = ({
-  trickPlayUrl,
-  trickplayInfo,
-  time,
-  progress,
-  max,
-  progressBarWidth,
-  visible,
-}) => {
-  const opacity = useSharedValue(0);
+const TVTrickplayBubblePositioned: FC<TVTrickplayBubbleProps> = memo(
+  ({
+    trickPlayUrl,
+    trickplayInfo,
+    time,
+    progress,
+    max,
+    progressBarWidth,
+    visible,
+  }) => {
+    const opacity = useSharedValue(0);
 
-  useEffect(() => {
-    opacity.value = withTiming(visible ? 1 : 0, {
-      duration: TV_TRICKPLAY_FADE_DURATION,
-      easing: Easing.out(Easing.quad),
+    useEffect(() => {
+      opacity.value = withTiming(visible ? 1 : 0, {
+        duration: TV_TRICKPLAY_FADE_DURATION,
+        easing: Easing.out(Easing.quad),
+      });
+    }, [visible, opacity]);
+
+    const minX = TV_TRICKPLAY_INTERNAL_OFFSET + TV_TRICKPLAY_LEFT_PADDING;
+    const maxX =
+      progressBarWidth -
+      TV_TRICKPLAY_BUBBLE_WIDTH +
+      TV_TRICKPLAY_INTERNAL_OFFSET +
+      TV_TRICKPLAY_RIGHT_PADDING;
+
+    const animatedStyle = useAnimatedStyle(() => {
+      const progressPercent = max.value > 0 ? progress.value / max.value : 0;
+
+      const xPosition = Math.max(
+        minX,
+        Math.min(
+          maxX,
+          progressPercent * progressBarWidth -
+            TV_TRICKPLAY_BUBBLE_WIDTH / 2 +
+            TV_TRICKPLAY_CENTERING_OFFSET,
+        ),
+      );
+
+      return {
+        transform: [{ translateX: xPosition }],
+        opacity: opacity.value,
+      };
     });
-  }, [visible, opacity]);
 
-  const minX = TV_TRICKPLAY_INTERNAL_OFFSET + TV_TRICKPLAY_LEFT_PADDING;
-  const maxX =
-    progressBarWidth -
-    TV_TRICKPLAY_BUBBLE_WIDTH +
-    TV_TRICKPLAY_INTERNAL_OFFSET +
-    TV_TRICKPLAY_RIGHT_PADDING;
-
-  const animatedStyle = useAnimatedStyle(() => {
-    const progressPercent = max.value > 0 ? progress.value / max.value : 0;
-
-    const xPosition = Math.max(
-      minX,
-      Math.min(
-        maxX,
-        progressPercent * progressBarWidth -
-          TV_TRICKPLAY_BUBBLE_WIDTH / 2 +
-          TV_TRICKPLAY_CENTERING_OFFSET,
-      ),
+    return (
+      <Animated.View style={[styles.trickplayBubblePositioned, animatedStyle]}>
+        <TrickplayBubble
+          trickPlayUrl={trickPlayUrl}
+          trickplayInfo={trickplayInfo}
+          time={time}
+          imageScale={TV_TRICKPLAY_SCALE}
+        />
+      </Animated.View>
     );
-
-    return {
-      transform: [{ translateX: xPosition }],
-      opacity: opacity.value,
-    };
-  });
-
-  return (
-    <Animated.View style={[styles.trickplayBubblePositioned, animatedStyle]}>
-      <TrickplayBubble
-        trickPlayUrl={trickPlayUrl}
-        trickplayInfo={trickplayInfo}
-        time={time}
-        imageScale={TV_TRICKPLAY_SCALE}
-      />
-    </Animated.View>
-  );
-};
+  },
+);
 
 export const Controls: FC<Props> = ({
   item,
@@ -245,7 +248,7 @@ export const Controls: FC<Props> = ({
   isMuted,
   onToggleMute,
   previousItem,
-  nextItem: nextItemProp,
+  nextItem,
   goToPreviousItem,
   goToNextItem: goToNextItemProp,
   onRefreshSubtitleTracks,
@@ -286,13 +289,6 @@ export const Controls: FC<Props> = ({
   // Read when the item changes only: the player rewrites the param as it goes.
   const playbackPositionRef = useRef(playbackPosition);
   playbackPositionRef.current = playbackPosition;
-
-  const { nextItem: internalNextItem } = usePlaybackManager({
-    item,
-    isOffline: false,
-  });
-
-  const nextItem = nextItemProp ?? internalNextItem;
 
   // TV Option Modal hook for audio selector
   const { showOptions } = useTVOptionModal();
@@ -415,12 +411,10 @@ export const Controls: FC<Props> = ({
     }
   }, [onRefreshSubtitleTracks, onSubtitleIndexChange, item, settings]);
 
-  const {
-    trickPlayUrl,
-    calculateTrickplayUrl,
-    trickplayInfo,
-    prefetchAllTrickplayImages,
-  } = useTrickplay(item, mediaSource?.Id);
+  const { trickPlayUrl, calculateTrickplayUrl, trickplayInfo } = useTrickplay(
+    item,
+    mediaSource?.Id,
+  );
 
   const min = useSharedValue(0);
   // The playing version's runtime: seek limit, remaining time, countdown.
@@ -429,10 +423,6 @@ export const Controls: FC<Props> = ({
 
   const controlsOpacity = useSharedValue(showControls ? 1 : 0);
   const bottomTranslateY = useSharedValue(showControls ? 0 : 50);
-
-  useEffect(() => {
-    prefetchAllTrickplayImages();
-  }, [prefetchAllTrickplayImages]);
 
   useEffect(() => {
     const animationConfig = {
@@ -497,10 +487,17 @@ export const Controls: FC<Props> = ({
     max.value = maxMs;
   }, [maxMs, max]);
 
-  const { currentTime, remainingTime } = useVideoTime({
+  // The root keeps a position feed for the countdown predicate only. The
+  // displays subscribe to the shared values on their own (TVTimeDisplay), so
+  // no per-second state updates re-render this tree while the controls are
+  // hidden — the countdown/still-watching window near the media end is what
+  // liveNearEndMs keeps live.
+  const { remainingTime } = useVideoTime({
     progress,
     max,
     isSeeking,
+    enabled: false,
+    liveNearEndMs: NEXT_EPISODE_COUNTDOWN_MS,
   });
 
   // Chapter navigation hook
@@ -540,7 +537,7 @@ export const Controls: FC<Props> = ({
     skippedNotice,
   } = useMediaSegments({
     segments,
-    currentTime,
+    progress,
     maxMs,
     seek,
     play: _play,
@@ -585,16 +582,6 @@ export const Controls: FC<Props> = ({
 
   // For live TV, determine if we're at the live edge (within 5 seconds of max)
   const LIVE_EDGE_THRESHOLD = 5000; // 5 seconds in ms
-
-  const getFinishTime = () => {
-    const now = new Date();
-    const finishTime = new Date(now.getTime() + remainingTime);
-    return finishTime.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-  };
 
   const toggleControls = useCallback(() => {
     if (isSkipOrCountdownVisible) return; // Skip/countdown has focus, don't toggle
@@ -762,6 +749,19 @@ export const Controls: FC<Props> = ({
     },
     [],
   );
+
+  // Minimal seek bar fills: scaleX composits on the GPU, animating width
+  // would re-layout the track on every tick.
+  const minimalCacheProgressStyle = useAnimatedStyle(() => ({
+    transform: [
+      { scaleX: max.value > 0 ? cacheProgress.value / max.value : 0 },
+    ],
+  }));
+  const minimalProgressFillStyle = useAnimatedStyle(() => ({
+    transform: [
+      { scaleX: max.value > 0 ? effectiveProgress.value / max.value : 0 },
+    ],
+  }));
 
   const handleSeekForwardButton = useCallback(() => {
     // For live TV, check if we're already at the live edge
@@ -1274,6 +1274,31 @@ export const Controls: FC<Props> = ({
     goToNextItem({ isAutoPlay: true });
   }, [goToNextItem]);
 
+  const handleProgressBarFocus = useCallback(
+    () => setIsProgressBarFocused(true),
+    [],
+  );
+  const handleProgressBarBlur = useCallback(
+    () => setIsProgressBarFocused(false),
+    [],
+  );
+
+  // After the seek lands the card's `show` prop flips false and it unmounts.
+  // With controls visible the focus-stealing overlay is disabled, so without
+  // an explicit handoff the focus engine is stranded — prime the play button
+  // to receive focus on the next render. With controls hidden the overlay
+  // takes focus naturally and this is a harmless no-op. Stable callbacks so
+  // the memoized card isn't re-rendered every second by parent churn.
+  const handleSkipActiveCard = useCallback(() => {
+    if (showControls) setFocusPlayButton(true);
+    skipActiveSegment();
+  }, [showControls, skipActiveSegment]);
+
+  const handleSkipCreditsCard = useCallback(() => {
+    if (showControls) setFocusPlayButton(true);
+    skipCredit();
+  }, [showControls, skipCredit]);
+
   const topOverlayFocusTarget = skipSegmentRef ?? nextEpisodeRef;
 
   return (
@@ -1318,16 +1343,7 @@ export const Controls: FC<Props> = ({
       {/* Generic skip card (intro / recap / commercial / preview) */}
       <TVSkipSegmentCard
         show={showSkipButton && !isCountdownActive}
-        onPress={() => {
-          // After the seek lands, showSkipButton flips false and this card
-          // unmounts. With controls visible the focus-stealing overlay is
-          // disabled, so without an explicit handoff the focus engine is
-          // stranded. Prime the play button to receive focus on the next
-          // render, when controls are hidden the focus overlay takes over
-          // naturally and this is a harmless no-op.
-          if (showControls) setFocusPlayButton(true);
-          skipActiveSegment();
-        }}
+        onPress={handleSkipActiveCard}
         type={activeSegmentType}
         controlsVisible={showControls}
         refSetter={setSkipSegmentRef}
@@ -1344,11 +1360,7 @@ export const Controls: FC<Props> = ({
           (hasContentAfterCredits || !nextItem) &&
           !isCountdownActive
         }
-        onPress={() => {
-          // See the intro card above for the focus-handoff rationale.
-          if (showControls) setFocusPlayButton(true);
-          skipCredit();
-        }}
+        onPress={handleSkipCreditsCard}
         type='credits'
         controlsVisible={showControls}
         refSetter={setSkipSegmentRef}
@@ -1409,20 +1421,10 @@ export const Controls: FC<Props> = ({
                   style={[styles.progressTrack, styles.minimalProgressTrack]}
                 >
                   <Animated.View
-                    style={[
-                      styles.cacheProgress,
-                      useAnimatedStyle(() => ({
-                        width: `${max.value > 0 ? (cacheProgress.value / max.value) * 100 : 0}%`,
-                      })),
-                    ]}
+                    style={[styles.cacheProgress, minimalCacheProgressStyle]}
                   />
                   <Animated.View
-                    style={[
-                      styles.progressFill,
-                      useAnimatedStyle(() => ({
-                        width: `${max.value > 0 ? (effectiveProgress.value / max.value) * 100 : 0}%`,
-                      })),
-                    ]}
+                    style={[styles.progressFill, minimalProgressFillStyle]}
                   />
                 </View>
                 {/* Chapter markers */}
@@ -1446,23 +1448,13 @@ export const Controls: FC<Props> = ({
             </View>
           </View>
 
-          <View style={styles.timeContainer}>
-            <Text style={[styles.timeText, { fontSize: typography.body }]}>
-              {formatTimeString(currentTime, "ms")}
-            </Text>
-            {!isLiveTV && (
-              <View style={styles.timeRight}>
-                <Text style={[styles.timeText, { fontSize: typography.body }]}>
-                  -{formatTimeString(remainingTime, "ms")}
-                </Text>
-                <Text
-                  style={[styles.endsAtText, { fontSize: typography.callout }]}
-                >
-                  {t("player.ends_at", { time: getFinishTime() })}
-                </Text>
-              </View>
-            )}
-          </View>
+          <TVTimeDisplay
+            progress={progress}
+            max={max}
+            isSeeking={isSeeking}
+            enabled={showMinimalSeekBar && !showControls}
+            isLiveTV={isLiveTV}
+          />
         </View>
       </Animated.View>
 
@@ -1669,31 +1661,21 @@ export const Controls: FC<Props> = ({
               max={max}
               cacheProgress={cacheProgress}
               chapterPositions={chapterPositions}
-              onFocus={() => setIsProgressBarFocused(true)}
-              onBlur={() => setIsProgressBarFocused(false)}
+              onFocus={handleProgressBarFocus}
+              onBlur={handleProgressBarBlur}
               refSetter={setProgressBarRef}
               focusable={showControls}
               hasTVPreferredFocus={false}
             />
           </TVFocusGuideView>
 
-          <View style={styles.timeContainer}>
-            <Text style={[styles.timeText, { fontSize: typography.body }]}>
-              {formatTimeString(currentTime, "ms")}
-            </Text>
-            {!isLiveTV && (
-              <View style={styles.timeRight}>
-                <Text style={[styles.timeText, { fontSize: typography.body }]}>
-                  -{formatTimeString(remainingTime, "ms")}
-                </Text>
-                <Text
-                  style={[styles.endsAtText, { fontSize: typography.callout }]}
-                >
-                  {t("player.ends_at", { time: getFinishTime() })}
-                </Text>
-              </View>
-            )}
-          </View>
+          <TVTimeDisplay
+            progress={progress}
+            max={max}
+            isSeeking={isSeeking}
+            enabled={showControls}
+            isLiveTV={isLiveTV}
+          />
         </View>
       </Animated.View>
     </View>
@@ -1788,6 +1770,8 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     height: "100%",
+    width: "100%",
+    transformOrigin: "0% 50%",
     backgroundColor: "rgba(255,255,255,0.3)",
     borderRadius: 8,
   },
@@ -1796,25 +1780,10 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     height: "100%",
+    width: "100%",
+    transformOrigin: "0% 50%",
     backgroundColor: "#fff",
     borderRadius: 8,
-  },
-  timeContainer: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 12,
-  },
-  timeText: {
-    color: "rgba(255,255,255,0.7)",
-  },
-  timeRight: {
-    flexDirection: "column",
-    alignItems: "flex-end",
-  },
-  endsAtText: {
-    color: "rgba(255,255,255,0.5)",
-    marginTop: 2,
   },
   // Minimal seek bar styles
   minimalSeekBarContainer: {

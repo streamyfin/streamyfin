@@ -1,10 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  runOnJS,
+  type SharedValue,
+  useAnimatedReaction,
+} from "react-native-reanimated";
 import type { MediaTimeSegment } from "@/providers/Downloads/types";
 import type { SegmentSkipMode } from "@/utils/atoms/settings";
 import type { SegmentBuckets } from "@/utils/segments";
 import { type SegmentType, useSegmentSkipper } from "./useSegmentSkipper";
 
 const noop = () => {};
+
+/** Which segment of each type the playhead sits in, as a stable signature. */
+const membershipSignature = (
+  lists: MediaTimeSegment[][],
+  positionSeconds: number,
+): string =>
+  lists
+    .map((list) =>
+      list.findIndex(
+        (s) => positionSeconds >= s.startTime && positionSeconds < s.endTime,
+      ),
+    )
+    .join(",");
 
 // Delay the FIRST auto-skip until playback has been stable this long. Seeking a
 // transcoded stream the instant the first frame appears (e.g. a 0:00 intro)
@@ -30,8 +48,8 @@ export interface ActiveSegment {
 
 interface UseMediaSegmentsProps {
   segments: SegmentBuckets | undefined;
-  /** Current playback position, in ms. */
-  currentTime: number;
+  /** Live playback position, in ms. */
+  progress: SharedValue<number>;
   /** Total media duration, in ms. */
   maxMs?: number;
   /** Player seek, expects ms. */
@@ -77,17 +95,49 @@ export interface UseMediaSegmentsReturn {
  */
 export const useMediaSegments = ({
   segments,
-  currentTime,
+  progress,
   maxMs,
   seek,
   play,
   isPlaying,
   isBuffering = false,
 }: UseMediaSegmentsProps): UseMediaSegmentsReturn => {
-  // Keep sub-second precision: segment boundaries are fractional seconds, so
-  // flooring currentTime would detect segments up to ~1s late / end them early.
-  const currentTimeSeconds = currentTime / 1000;
   const maxSeconds = maxMs ? maxMs / 1000 : undefined;
+
+  // The position as React state only needs to resolve which segments contain
+  // it, and that answer only changes on a boundary crossing — a per-second
+  // feed would just re-render the controls tree for nothing. The reaction
+  // does the comparisons on the UI thread and crosses to JS only on a
+  // transition; the skippers read the live position for their seek guard via
+  // getCurrentTimeSeconds. Boundaries are fractional seconds, so no flooring.
+  const [currentTimeSeconds, setCurrentTimeSeconds] = useState(0);
+  const segmentLists = useMemo(
+    () => [
+      segments?.introSegments ?? [],
+      segments?.creditSegments ?? [],
+      segments?.recapSegments ?? [],
+      segments?.commercialSegments ?? [],
+      segments?.previewSegments ?? [],
+    ],
+    [segments],
+  );
+  useAnimatedReaction(
+    () => progress.value / 1000,
+    (positionSeconds, prevPositionSeconds) => {
+      const signature = membershipSignature(segmentLists, positionSeconds);
+      const prevSignature =
+        prevPositionSeconds == null
+          ? null
+          : membershipSignature(segmentLists, prevPositionSeconds);
+      if (signature !== prevSignature)
+        runOnJS(setCurrentTimeSeconds)(positionSeconds);
+    },
+    [segmentLists],
+  );
+  const getCurrentTimeSeconds = useCallback(
+    () => progress.get() / 1000,
+    [progress],
+  );
 
   // Seek-with-delayed-play workaround: some seeks otherwise resume from the
   // pre-seek position. playingRef avoids a stale closure on isPlaying.
@@ -118,12 +168,14 @@ export const useMediaSegments = ({
     segments: segments?.introSegments ?? [],
     segmentType: "Intro",
     currentTime: currentTimeSeconds,
+    getCurrentTimeSeconds,
     seek: seekSeconds,
   });
   const outroSkipper = useSegmentSkipper({
     segments: segments?.creditSegments ?? [],
     segmentType: "Outro",
     currentTime: currentTimeSeconds,
+    getCurrentTimeSeconds,
     totalDuration: maxSeconds,
     seek: seekSeconds,
   });
@@ -131,18 +183,21 @@ export const useMediaSegments = ({
     segments: segments?.recapSegments ?? [],
     segmentType: "Recap",
     currentTime: currentTimeSeconds,
+    getCurrentTimeSeconds,
     seek: seekSeconds,
   });
   const commercialSkipper = useSegmentSkipper({
     segments: segments?.commercialSegments ?? [],
     segmentType: "Commercial",
     currentTime: currentTimeSeconds,
+    getCurrentTimeSeconds,
     seek: seekSeconds,
   });
   const previewSkipper = useSegmentSkipper({
     segments: segments?.previewSegments ?? [],
     segmentType: "Preview",
     currentTime: currentTimeSeconds,
+    getCurrentTimeSeconds,
     seek: seekSeconds,
   });
 

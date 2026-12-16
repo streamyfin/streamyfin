@@ -25,6 +25,12 @@ interface UseSegmentSkipperProps {
   segments: MediaTimeSegment[];
   segmentType: SegmentType;
   currentTime: number;
+  /**
+   * Live playhead read for the skip-target guard. `currentTime` may be a
+   * quantized sample that only moves on boundary crossings, so comparing the
+   * seek target against it could rewind to a position already passed.
+   */
+  getCurrentTimeSeconds: () => number;
   totalDuration?: number;
   seek: (time: number) => void;
 }
@@ -45,6 +51,7 @@ export const useSegmentSkipper = ({
   segments,
   segmentType,
   currentTime,
+  getCurrentTimeSeconds,
   totalDuration,
   seek,
 }: UseSegmentSkipperProps): UseSegmentSkipperReturn => {
@@ -92,14 +99,20 @@ export const useSegmentSkipper = ({
         // Deep inside such an outro the clamped target sits behind the
         // playhead, and seeking there would rewind. Nothing left to skip, so
         // let playback run into the end-of-video flow on its own.
-        if (target <= currentTime) return;
+        if (target <= getCurrentTimeSeconds()) return;
       }
 
       seekRef.current(target);
 
       if (useHaptics) hapticRef.current();
     },
-    [currentSegment, segmentType, totalDuration, skipMode, currentTime],
+    [
+      currentSegment,
+      segmentType,
+      totalDuration,
+      skipMode,
+      getCurrentTimeSeconds,
+    ],
   );
 
   return {

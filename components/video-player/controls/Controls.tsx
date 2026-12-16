@@ -183,12 +183,10 @@ export const Controls: FC<Props> = ({
     isOffline: offline,
   });
 
-  const {
-    trickPlayUrl,
-    calculateTrickplayUrl,
-    trickplayInfo,
-    prefetchAllTrickplayImages,
-  } = useTrickplay(item, mediaSource?.Id);
+  const { trickPlayUrl, calculateTrickplayUrl, trickplayInfo } = useTrickplay(
+    item,
+    mediaSource?.Id,
+  );
 
   const min = useSharedValue(0);
   // Regular value for use during render (avoids Reanimated warning)
@@ -200,10 +198,6 @@ export const Controls: FC<Props> = ({
   const controlsOpacity = useSharedValue(showControls ? 1 : 0);
   const headerTranslateY = useSharedValue(showControls ? 0 : -50);
   const bottomTranslateY = useSharedValue(showControls ? 0 : 50);
-
-  useEffect(() => {
-    prefetchAllTrickplayImages();
-  }, [prefetchAllTrickplayImages]);
 
   // Animate controls visibility
   useEffect(() => {
@@ -333,11 +327,17 @@ export const Controls: FC<Props> = ({
     }
   });
 
-  // Time management hook
+  // The root position feed serves the still-watching/countdown predicates
+  // only — the time displays subscribe to the shared values on their own
+  // (BottomControls, NextEpisodeCountDownButton). No per-second state updates
+  // re-render this tree while the controls are hidden; liveNearEndMs keeps
+  // the last seconds live because both predicates live in that window.
   const { currentTime, remainingTime } = useVideoTime({
     progress,
     max,
     isSeeking,
+    enabled: false,
+    liveNearEndMs: NEXT_EPISODE_COUNTDOWN_MS,
   });
 
   // Chapter navigation hook
@@ -469,7 +469,7 @@ export const Controls: FC<Props> = ({
     skippedNotice,
   } = useMediaSegments({
     segments,
-    currentTime,
+    progress,
     maxMs,
     seek,
     play,
@@ -509,10 +509,13 @@ export const Controls: FC<Props> = ({
   // with the session, not this component, so a track change that remounts
   // the player keeps it. Taken without the autoplay gate, so a next item that
   // resolves late still gets the prompt.
+  // Read the shared values, not the remainingTime state above: the decision
+  // window opens at outro entry, which can sit minutes before the tail, and
+  // there the gated feed would still hold the stale position from mount.
   const isDueNow = () =>
     isStillWatchingDueAtEnd({
       preset: settings.stillWatchingPreset,
-      remainingMs: remainingTime,
+      remainingMs: max.get() - progress.get(),
       playbackRate: playbackSpeed,
       tracksInput: true,
     });
@@ -875,8 +878,8 @@ export const Controls: FC<Props> = ({
               showControls={showControls}
               isSliding={isSliding}
               showRemoteBubble={showRemoteBubble}
-              currentTime={currentTime}
-              remainingTime={remainingTime}
+              progress={progress}
+              isSeeking={isSeeking}
               handleControlsInteraction={handleControlsInteraction}
               min={min}
               max={max}
@@ -904,7 +907,9 @@ export const Controls: FC<Props> = ({
             willShowNextEpisode={willShowNextEpisode}
             showNextEpisode={showNextEpisode}
             autoAdvanceNextEpisode={autoAdvanceNextEpisode}
-            remainingTime={remainingTime}
+            progress={progress}
+            max={max}
+            isSeeking={isSeeking}
             isPlaying={isPlaying}
             itemId={item.Id}
             nextIsEpisode={nextItem?.Type === "Episode"}

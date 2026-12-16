@@ -297,7 +297,12 @@ export default function DirectPlayerPage() {
         item?.UserData?.PlaybackPositionTicks,
         item,
       ),
-    [playbackPositionFromUrl, item],
+    // Keyed on the item, not the param: the player writes the position back
+    // into playbackPosition every 30s, and a startTicks that followed it would
+    // rebuild videoSource and marshal a new source over the bridge each time.
+    // A param change that matters — an in-place episode switch — always
+    // carries a new itemId, and a screen reload resolves the position fresh.
+    [itemId, item],
   );
 
   // Pinned on mount: the initial seek must not follow the position the player
