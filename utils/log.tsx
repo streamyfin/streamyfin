@@ -10,8 +10,13 @@ import {
   useMemo,
   useState,
 } from "react";
-import { UNRENDERABLE_LOG_VALUE } from "@/constants/Logs";
+import {
+  MAX_SYSTEM_LOG_LINE,
+  SYSTEM_LOG_CUT_MARKER,
+  UNRENDERABLE_LOG_VALUE,
+} from "@/constants/Logs";
 import { MAX_SESSION_REPORT_KEYS } from "@/constants/Sentry";
+import { write as writeSystemLogLine } from "@/modules/system-log";
 import {
   describeHttpError,
   describeHttpResponse,
@@ -24,7 +29,12 @@ import {
   markErrorReported,
 } from "./errors";
 import { admitHttpFailure } from "./httpFailureGate";
-import { type LogLevel, readFromLog, storeLogEntry } from "./logStorage";
+import {
+  type LogEntry,
+  type LogLevel,
+  readFromLog,
+  storeLogEntry,
+} from "./logStorage";
 
 export type { LogLevel };
 export { readFromLog };
@@ -65,9 +75,34 @@ function useLogProvider() {
   return useMemo(() => ({ logs, watch }), [logs, watch]);
 }
 
-// Mirror app logs into Sentry as breadcrumbs so crash reports carry the log
-// trail leading up to them. `data` stays local: it can hold raw URLs and
-// payloads the URL scrubber wouldn't reach (hosts without a scheme, tokens).
+// The stored entry, already redacted, as one line: what a developer reads in
+// Xcode, Console or logcat. A longer line is cut with a marker, not split.
+const formatSystemLogLine = (entry: LogEntry): string => {
+  const line =
+    entry.data === undefined
+      ? `[${entry.level}] ${entry.message}`
+      : `[${entry.level}] ${entry.message} ${JSON.stringify(entry.data)}`;
+  return line.length > MAX_SYSTEM_LOG_LINE
+    ? line.slice(0, MAX_SYSTEM_LOG_LINE - SYSTEM_LOG_CUT_MARKER.length) +
+        SYSTEM_LOG_CUT_MARKER
+    : line;
+};
+
+// The logging path is often inside a catch block: this must never throw.
+const writeSystemLog = (entry: LogEntry) => {
+  try {
+    writeSystemLogLine(entry.level, formatSystemLogLine(entry));
+  } catch {
+    // The system log is a convenience sink; the stored log is the record.
+  }
+};
+
+// The app log goes to three sinks: MMKV (what Settings → Logs shows), the
+// operating system's log (unified logging, logcat: the same redacted text, with
+// no capacity limit, so a device log collected afterwards has every line), and
+// Sentry as breadcrumbs so crash reports carry the log trail leading up to
+// them. The Sentry `data` stays local: it can hold raw URLs and payloads the
+// URL scrubber wouldn't reach (hosts without a scheme, tokens).
 const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
   Sentry.addBreadcrumb({
     category: "app.log",
@@ -75,7 +110,7 @@ const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
     message,
   });
 
-  storeLogEntry(level, message, data);
+  writeSystemLog(storeLogEntry(level, message, data));
 };
 
 // Sentry capture is always explicit (logAndCaptureError), never a side
