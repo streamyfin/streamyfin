@@ -55,6 +55,7 @@ import {
   applyNativePlayerSyncPlayCommand,
   cancelNativePlayerSyncPlayCommands,
   dismissNativePlayer,
+  handNativePlayerAudioOver,
   isNativePlayerModuleAvailable,
   isNativePlayerPresented,
   isNativePlayerSyncPlayAvailable,
@@ -1830,9 +1831,15 @@ const NativePlayerProviderInner: React.FC<{
   }, []);
 
   // Music or a book started from a page while the film plays in its window:
-  // the new sound takes over, as a book does from music.
+  // the new sound takes over, as a book does from music. The audio is handed
+  // over first: it may already play, and the player's teardown would
+  // deactivate the audio session under it.
   useEffect(
-    () => onAudioClaim(() => void closePictureInPicture()),
+    () =>
+      onAudioClaim(() => {
+        if (!sessionRef.current || !screenAwayRef.current) return;
+        void handNativePlayerAudioOver().then(closePictureInPicture);
+      }),
     [closePictureInPicture],
   );
 

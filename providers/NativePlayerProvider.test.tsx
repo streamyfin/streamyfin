@@ -150,6 +150,7 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerSetSubtitleTrack: done,
     nativePlayerShowNotice: done,
     nativePlayerToggleMute: done,
+    handNativePlayerAudioOver: jest.fn(async () => undefined),
     showNativePlayer: jest.fn(async () => undefined),
     updateNativePlayerEpisodeList: done,
     updateNativePlayerNextEpisode: done,
@@ -512,6 +513,7 @@ const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   nativePlayerDisableSubtitles: jest.Mock;
   nativePlayerGetSubtitleTracks: jest.Mock;
   nativePlayerSeekTo: jest.Mock;
+  handNativePlayerAudioOver: jest.Mock;
   showNativePlayer: jest.Mock;
   updateNativePlayerTrackMenus: jest.Mock;
 };
@@ -2614,6 +2616,13 @@ describe("a player whose screen closed for picture in picture", () => {
 
   // Music or a book would play over the film: the new sound takes over, as a book does from music.
   test("closes for music or a book that starts, its player's owner or not", async () => {
+    const { handNativePlayerAudioOver } = nativePlayerMock;
+    handNativePlayerAudioOver.mockClear();
+    // Before the close: the player's teardown would deactivate the audio
+    // session under music that already plays.
+    handNativePlayerAudioOver.mockImplementation(async () => {
+      expect(mockNative.session).not.toBeNull();
+    });
     await mount();
     try {
       await openInWindow();
@@ -2630,8 +2639,10 @@ describe("a player whose screen closed for picture in picture", () => {
       });
       await settle();
       expect(mockNative.session).toBeNull();
+      expect(handNativePlayerAudioOver).toHaveBeenCalledTimes(2);
     } finally {
       releaseAudioOwner("music");
+      handNativePlayerAudioOver.mockImplementation(async () => undefined);
     }
   });
 

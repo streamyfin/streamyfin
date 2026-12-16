@@ -348,6 +348,11 @@ final class NativePlayerSession: PresentedPlayer {
 		guard pipScreen.isAway, UIApplication.shared.applicationState == .active else { return }
 		rendering?.bringPlayerBackFromPictureInPicture()
 	}
+
+	/// Music or a book takes over from the film in the window, before JS closes the player.
+	func handAudioOver() {
+		rendering?.handAudioOver()
+	}
 	#endif
 
 	// MARK: - Teardown

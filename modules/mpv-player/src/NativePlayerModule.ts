@@ -38,6 +38,8 @@ export declare class NativePlayerModuleType extends NativeModule<NativePlayerEve
   isPresented(): boolean;
   /** iOS only. */
   showPlayer?(): Promise<void>;
+  /** iOS only. */
+  handAudioOver?(): Promise<void>;
   updateSegments(segments: NativePlayerSegment[]): Promise<void>;
   updateNextEpisode(next: NativePlayerNextEpisode | null): Promise<void>;
   updateChapters(chapters: NativePlayerChapter[]): Promise<void>;

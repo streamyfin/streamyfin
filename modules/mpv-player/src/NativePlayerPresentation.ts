@@ -99,6 +99,15 @@ export const isNativePlayerPresented = (): boolean =>
 export const showNativePlayer = (): Promise<void> =>
   NativePlayerNativeModule?.showPlayer?.() ?? Promise.resolve();
 
+/**
+ * Before closing a player for music or a book that starts in the app: it
+ * pauses, and its teardown leaves the audio session, which is theirs now,
+ * active. iOS only, the one platform whose player closes for picture in
+ * picture.
+ */
+export const handNativePlayerAudioOver = (): Promise<void> =>
+  NativePlayerNativeModule?.handAudioOver?.() ?? Promise.resolve();
+
 export const updateNativePlayerSegments = (
   segments: NativePlayerSegment[],
 ): Promise<void> =>

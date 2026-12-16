@@ -135,4 +135,28 @@ describe("the iOS player's screen in picture in picture", () => {
       '"onPlayerScreenChange"',
     );
   });
+
+  // Music or a book started over the film may already play when the player
+  // closes: its teardown would deactivate the audio session under them.
+  test("leaves the audio session to music or a book that takes over", () => {
+    const engine = readFileSync(
+      join(__dirname, "../ios/PlayerEngine.swift"),
+      "utf8",
+    );
+    expect(nativeModule).toMatch(
+      /AsyncFunction\("handAudioOver"\) \{[\s\S]*?self\.session\?\.handAudioOver\(\)/,
+    );
+    expect(body(session, "func handAudioOver()")).toContain(
+      "rendering?.handAudioOver()",
+    );
+    expect(body(engine, "func handAudioOver()")).toMatch(
+      /audioHandedOver = true[\s\S]*pause\(\)/,
+    );
+    expect(body(engine, "func shutdown()")).toMatch(
+      /if !audioHandedOver \{ audioSession\.tearDown\(\) \}/,
+    );
+    expect(body(engine, "private func activateAudioSession(")).toMatch(
+      /guard !isShutDown, !audioHandedOver else \{ return \}/,
+    );
+  });
 });
