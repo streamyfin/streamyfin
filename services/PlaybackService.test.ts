@@ -349,3 +349,20 @@ test.each<[AudioOwner, string, string[], number]>([
     expect(handlers.pause).toHaveBeenCalledTimes(bookPauses);
   },
 );
+
+// Reported by the review of a7cdc9a77: the player's state is read before the
+// pause, and a film closed during that read must not pause what plays then.
+test("a film closed before the player's state is read pauses nothing", async () => {
+  claimAudioOwner("music");
+  let release = () => {};
+  mockPlayer.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  Object.assign(mockPlayer, { state: "playing", calls: [] });
+
+  enterVideoSession()();
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(mockPlayer.calls).toEqual([]);
+});

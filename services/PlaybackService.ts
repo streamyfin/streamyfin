@@ -21,7 +21,7 @@ import {
   pauseNative,
   playNative,
 } from "@/utils/music/nativePlay";
-import { onVideoSessionEnter } from "@/utils/videoSession";
+import { isVideoSessionOpen, onVideoSessionEnter } from "@/utils/videoSession";
 
 // A spec's double of the module may not carry the enum.
 const PLAYING = State?.Playing ?? "playing";
@@ -37,9 +37,11 @@ const pauseOwner = () =>
 // does: the two would play together, and the mini player, hidden while the
 // video is on screen, resumes it after. A paused player is left alone: a
 // book's Pause reports to the server, and would put it in place of the video.
+// A video already gone once the state is read pauses nothing.
 onVideoSessionEnter(() => {
   TrackPlayer.getPlaybackState()
     .then(({ state }) => {
+      if (!isVideoSessionOpen()) return;
       if (state === PLAYING || STALLED.includes(state)) return pauseOwner();
     })
     .catch(() => {});
