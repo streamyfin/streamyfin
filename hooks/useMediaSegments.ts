@@ -121,6 +121,13 @@ export const useMediaSegments = ({
     },
     [segmentLists],
   );
+  // Segments resolve after playback starts, and the reaction reports only
+  // boundary crossings: on restart it compares against a kept previous
+  // sample, so a changed list produces no update on its own. Resync the
+  // JS-side position whenever the lists change.
+  useEffect(() => {
+    setCurrentTimeSeconds(progress.get() / 1000);
+  }, [segmentLists, progress]);
   const getCurrentTimeSeconds = useCallback(
     () => progress.get() / 1000,
     [progress],
