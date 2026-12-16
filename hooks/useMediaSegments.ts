@@ -7,22 +7,13 @@ import {
 import type { MediaTimeSegment } from "@/providers/Downloads/types";
 import type { SegmentSkipMode } from "@/utils/atoms/settings";
 import type { SegmentBuckets } from "@/utils/segments";
-import { type SegmentType, useSegmentSkipper } from "./useSegmentSkipper";
+import {
+  findSegmentAt,
+  type SegmentType,
+  useSegmentSkipper,
+} from "./useSegmentSkipper";
 
 const noop = () => {};
-
-/** Which segment of each type the playhead sits in, as a stable signature. */
-const membershipSignature = (
-  lists: MediaTimeSegment[][],
-  positionSeconds: number,
-): string =>
-  lists
-    .map((list) =>
-      list.findIndex(
-        (s) => positionSeconds >= s.startTime && positionSeconds < s.endTime,
-      ),
-    )
-    .join(",");
 
 // Delay the FIRST auto-skip until playback has been stable this long. Seeking a
 // transcoded stream the instant the first frame appears (e.g. a 0:00 intro)
@@ -111,26 +102,22 @@ export const useMediaSegments = ({
   // transition; the skippers read the live position for their seek guard via
   // getCurrentTimeSeconds. Boundaries are fractional seconds, so no flooring.
   const [currentTimeSeconds, setCurrentTimeSeconds] = useState(0);
-  const segmentLists = useMemo(
-    () => [
-      segments?.introSegments ?? [],
-      segments?.creditSegments ?? [],
-      segments?.recapSegments ?? [],
-      segments?.commercialSegments ?? [],
-      segments?.previewSegments ?? [],
-    ],
+  const segmentLists = useMemo<MediaTimeSegment[][]>(
+    () => Object.values(segments ?? {}).filter((list) => list.length),
     [segments],
   );
   useAnimatedReaction(
     () => progress.value / 1000,
-    (positionSeconds, prevPositionSeconds) => {
-      const signature = membershipSignature(segmentLists, positionSeconds);
-      const prevSignature =
-        prevPositionSeconds == null
-          ? null
-          : membershipSignature(segmentLists, prevPositionSeconds);
-      if (signature !== prevSignature)
-        runOnJS(setCurrentTimeSeconds)(positionSeconds);
+    (seconds, previous) => {
+      if (
+        previous == null ||
+        segmentLists.some(
+          (list) =>
+            findSegmentAt(list, seconds) !== findSegmentAt(list, previous),
+        )
+      ) {
+        runOnJS(setCurrentTimeSeconds)(seconds);
+      }
     },
     [segmentLists],
   );
@@ -164,41 +151,36 @@ export const useMediaSegments = ({
     [seek, play],
   );
 
+  const skipperProps = {
+    currentTime: currentTimeSeconds,
+    getCurrentTimeSeconds,
+    seek: seekSeconds,
+  };
   const introSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.introSegments ?? [],
     segmentType: "Intro",
-    currentTime: currentTimeSeconds,
-    getCurrentTimeSeconds,
-    seek: seekSeconds,
   });
   const outroSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.creditSegments ?? [],
     segmentType: "Outro",
-    currentTime: currentTimeSeconds,
-    getCurrentTimeSeconds,
     totalDuration: maxSeconds,
-    seek: seekSeconds,
   });
   const recapSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.recapSegments ?? [],
     segmentType: "Recap",
-    currentTime: currentTimeSeconds,
-    getCurrentTimeSeconds,
-    seek: seekSeconds,
   });
   const commercialSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.commercialSegments ?? [],
     segmentType: "Commercial",
-    currentTime: currentTimeSeconds,
-    getCurrentTimeSeconds,
-    seek: seekSeconds,
   });
   const previewSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.previewSegments ?? [],
     segmentType: "Preview",
-    currentTime: currentTimeSeconds,
-    getCurrentTimeSeconds,
-    seek: seekSeconds,
   });
 
   // Priority when multiple segments overlap: Commercial > Recap > Intro > Preview > Outro.

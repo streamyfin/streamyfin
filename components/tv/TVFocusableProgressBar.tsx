@@ -44,6 +44,17 @@ export interface TVFocusableProgressBarProps {
 
 const PROGRESS_BAR_HEIGHT = scaleSize(14);
 
+// Scale from the left edge to avoid laying out the bar on every tick.
+export const useProgressFillStyle = (
+  progress: SharedValue<number> | undefined,
+  max: SharedValue<number>,
+) =>
+  useAnimatedStyle(() => ({
+    transform: [
+      { scaleX: max.value > 0 && progress ? progress.value / max.value : 0 },
+    ],
+  }));
+
 export const TVFocusableProgressBar: React.FC<TVFocusableProgressBarProps> =
   React.memo(
     ({
@@ -67,22 +78,8 @@ export const TVFocusableProgressBar: React.FC<TVFocusableProgressBarProps> =
           onBlur,
         });
 
-      // scaleX composits on the GPU; animating width would re-layout the bar
-      // on every tick. transformOrigin in the styles pins the left edge.
-      const progressFillStyle = useAnimatedStyle(() => ({
-        transform: [{ scaleX: max.value > 0 ? progress.value / max.value : 0 }],
-      }));
-
-      const cacheProgressStyle = useAnimatedStyle(() => ({
-        transform: [
-          {
-            scaleX:
-              max.value > 0 && cacheProgress
-                ? cacheProgress.value / max.value
-                : 0,
-          },
-        ],
-      }));
+      const progressFillStyle = useProgressFillStyle(progress, max);
+      const cacheProgressStyle = useProgressFillStyle(cacheProgress, max);
 
       return (
         <Pressable

@@ -92,11 +92,9 @@ export function useVideoTime({
           prev != null &&
           prev.max > 0 &&
           prev.max - prev.progress <= liveNearEndMs;
-        const nonzeroChanged =
-          prev == null
-            ? result.progress > 0
-            : result.progress > 0 !== prev.progress > 0;
-        if (!inTail && !wasInTail && !nonzeroChanged) return;
+        const wasPositive = (prev?.progress ?? 0) > 0;
+        const isPositive = result.progress > 0;
+        if (!inTail && !wasInTail && isPositive === wasPositive) return;
       }
       runOnJS(updateTimes)(result.progress, result.max);
     },

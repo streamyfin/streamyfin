@@ -36,7 +36,10 @@ import {
   TVNextEpisodeCountdown,
   TVSkipSegmentCard,
 } from "@/components/tv";
-import { TVFocusableProgressBar } from "@/components/tv/TVFocusableProgressBar";
+import {
+  TVFocusableProgressBar,
+  useProgressFillStyle,
+} from "@/components/tv/TVFocusableProgressBar";
 import { NEXT_EPISODE_COUNTDOWN_MS } from "@/constants/Playback";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -750,18 +753,8 @@ export const Controls: FC<Props> = ({
     [],
   );
 
-  // Minimal seek bar fills: scaleX composits on the GPU, animating width
-  // would re-layout the track on every tick.
-  const minimalCacheProgressStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scaleX: max.value > 0 ? cacheProgress.value / max.value : 0 },
-    ],
-  }));
-  const minimalProgressFillStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scaleX: max.value > 0 ? effectiveProgress.value / max.value : 0 },
-    ],
-  }));
+  const minimalCacheProgressStyle = useProgressFillStyle(cacheProgress, max);
+  const minimalProgressFillStyle = useProgressFillStyle(effectiveProgress, max);
 
   const handleSeekForwardButton = useCallback(() => {
     // For live TV, check if we're already at the live edge

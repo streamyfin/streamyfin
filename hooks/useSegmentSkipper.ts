@@ -41,6 +41,14 @@ interface UseSegmentSkipperReturn {
   skipMode: SegmentSkipMode;
 }
 
+export const findSegmentAt = (
+  segments: MediaTimeSegment[],
+  seconds: number,
+) => {
+  "worklet";
+  return segments.find((s) => seconds >= s.startTime && seconds < s.endTime);
+};
+
 /**
  * Generic hook for a single media segment type (intro, outro, recap, commercial, preview).
  * Reports the segment currently under the playhead, its skip mode, and a skip action.
@@ -64,10 +72,7 @@ export const useSegmentSkipper = ({
     settings?.[SEGMENT_TO_SETTING[segmentType]] ?? "ask";
 
   const currentSegment = useMemo(
-    () =>
-      segments.find(
-        (s) => currentTime >= s.startTime && currentTime < s.endTime,
-      ) ?? null,
+    () => findSegmentAt(segments, currentTime) ?? null,
     [segments, currentTime],
   );
 
