@@ -283,7 +283,14 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
 
             {/* Number Pad */}
             <View style={styles.padContainer}>
+              {/*
+                The key remounts the pad once the sheet is ready: a preferred
+                focus flip on an already mounted button is dropped when the
+                background the focus sits on disabled in the sheet's own
+                commit, while a mount-time preferred focus pulls it natively.
+              */}
               <TVPinPad
+                key={isReady ? "ready" : "boot"}
                 onDigitPress={(digit) => void handleNumberPress(digit)}
                 onBackspace={handleBackspace}
                 hasTVPreferredFocus={isReady}
