@@ -78,22 +78,15 @@ interface WebSocketContextType {
   ws: WebSocket | null;
   isConnected: boolean;
   /**
-   * @deprecated Prefer `subscribe`. `lastMessage` only keeps the most recent
-   * message, so bursts arriving in the same tick are coalesced and lost. Kept
-   * for `useWebsockets` (GeneralCommand handling) until it is migrated.
-   */
-  lastMessage: WebSocketMessage | null;
-  /**
    * Subscribe to a given message type. The handler is called synchronously for
-   * every matching message (no coalescing, unlike `lastMessage`). Returns an
-   * unsubscribe function to call on cleanup.
+   * every matching message. Returns an unsubscribe function to call on
+   * cleanup.
    */
   subscribe: (
     messageType: string,
     handler: WebSocketMessageHandler,
   ) => () => void;
   sendMessage: (message: any) => void;
-  clearLastMessage: () => void;
   /** Native playback owns whether backgrounding leaves its SyncPlay group. */
   retainInBackground: () => () => void;
 }
@@ -130,7 +123,6 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         () => setIsConnected(false),
       ),
   );
-  const [lastMessage, setLastMessage] = useState<WebSocketMessage | null>(null);
   const queryClient = useNetworkAwareQueryClient();
   const deviceId = useMemo(() => {
     return getOrSetDeviceId();
@@ -306,9 +298,8 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         // Native PiP/backgrounding can suspend JS interval timers. Respond
         // in the message handler rather than wait for the next heartbeat.
         socketLifecycle.respondToKeepAlive(newWebSocket, message.MessageType);
-        // Legacy single-slot state, still consumed by useWebsockets.
-        setLastMessage(message);
-        // Pub/sub: deliver to every subscriber without coalescing.
+        // Pub/sub: deliver to every subscriber without coalescing and without
+        // touching state — a frame must not knock the context into a re-render.
         dispatchMessage(message);
       } catch (error) {
         logAndCaptureError("Error parsing WebSocket message", error);
@@ -510,21 +501,21 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     },
     [ws, isConnected],
   );
-  const clearLastMessage = useCallback(() => {
-    setLastMessage(null);
-  }, []);
+  // Memoized: only ws/isConnected change the value. Frames go through
+  // listenersRef and never pass through here — not even the 30s keep-alive
+  // re-renders consumers.
+  const value = useMemo<WebSocketContextType>(
+    () => ({
+      ws,
+      isConnected,
+      subscribe,
+      sendMessage,
+      retainInBackground: socketLifecycle.retainInBackground,
+    }),
+    [ws, isConnected, subscribe, sendMessage, socketLifecycle],
+  );
   return (
-    <WebSocketContext.Provider
-      value={{
-        ws,
-        isConnected,
-        lastMessage,
-        subscribe,
-        sendMessage,
-        clearLastMessage,
-        retainInBackground: socketLifecycle.retainInBackground,
-      }}
-    >
+    <WebSocketContext.Provider value={value}>
       {children}
     </WebSocketContext.Provider>
   );

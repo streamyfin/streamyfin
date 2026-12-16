@@ -343,7 +343,6 @@ const mockSocket = {
         mockSocketHandlers.delete(type);
     };
   },
-  clearLastMessage: mockNoop,
   retainInBackground: () => mockNoop,
 };
 const mockSyncPlay = {
