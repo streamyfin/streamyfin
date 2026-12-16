@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Animated, Pressable, View, type ViewInstance } from "react-native";
+import {
+  Animated,
+  Platform,
+  Pressable,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
@@ -43,10 +49,17 @@ export const TVSettingsOptionButton = React.forwardRef<
     return (
       <Pressable
         ref={ref}
-        onPress={onPress}
+        onPress={focusableWhenDisabled && isDisabled ? () => {} : onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}
-        disabled={isDisabled}
+        disabled={focusableWhenDisabled ? undefined : isDisabled}
+        // Pressable copies disabled into accessibilityState, which disables
+        // the native view on Android even when focusable is true.
+        accessibilityState={
+          focusableWhenDisabled && Platform.OS === "ios"
+            ? { disabled: isDisabled }
+            : undefined
+        }
         focusable={!isDisabled || focusableWhenDisabled}
       >
         <Animated.View

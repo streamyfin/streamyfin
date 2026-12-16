@@ -17,6 +17,8 @@ import { TVSheetTiming } from "@/constants/TVSheet";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
 import { pressTVBack } from "@/test-utils/tvBackPress";
 import en from "@/translations/en.json";
+import { userAtom } from "@/utils/atoms/api";
+import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import {
   type AccountSecurityType,
   type SavedServer,
@@ -128,9 +130,24 @@ const enterPIN = async () => {
   }
 };
 
+const submitPassword = async (presses = 1) => {
+  const login = Promise.withResolvers<void>();
+  onPasswordSubmit.mockReturnValueOnce(login.promise);
+  await openSheet("password");
+  await fireEvent.press(screen.getByText("Bea"));
+  const input = screen.getByPlaceholderText(en.login.password_placeholder);
+  await fireEvent.changeText(input, "secret");
+  await act(async () => {
+    for (let i = 0; i < presses; i++) void input.props.onSubmitEditing();
+  });
+  expect(onPasswordSubmit).toHaveBeenCalledWith("Bea", "secret");
+  return { input, login };
+};
+
 describe("TV user switch sheet", () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    store.set(userAtom, { Id: "user-1", Name: "Ada" });
     mockCalls.length = 0;
     mockSelectFires = 1;
   });
@@ -227,6 +244,39 @@ describe("TV user switch sheet", () => {
     await fireEvent.changeText(input, "correct");
     await fireEvent.press(screen.getByText(en.login.login_button));
     expect(onPasswordSubmit).toHaveBeenLastCalledWith("Bea", "correct");
+    expect(mockCalls).toEqual(["back"]);
+  });
+
+  test.each(["same batch", "while loading"])(
+    "a second keyboard submit (%s) leaves the password and loading state intact",
+    async (timing) => {
+      const { input, login } = await submitPassword(
+        timing === "same batch" ? 2 : 1,
+      );
+      if (timing === "while loading") await fireEvent(input, "submitEditing");
+      expect(input.props.value).toBe("secret");
+      expect(screen.queryByText(en.login.login_button)).toBeNull();
+      expect(onPasswordSubmit).toHaveBeenCalledTimes(1);
+      await act(async () => login.resolve());
+      expect(mockCalls).toEqual(["back"]);
+    },
+  );
+
+  test("closes once when a background password login changes the live user after Back", async () => {
+    const { login } = await submitPassword();
+    await back();
+    await act(async () => {
+      store.set(userAtom, { Id: "user-1", Name: "Ada updated" });
+    });
+    expect(screen.getByText("Ada")).toBeTruthy();
+    expect(mockCalls).toEqual([]);
+
+    await act(async () => {
+      store.set(userAtom, { Id: "user-2", Name: "Bea" });
+    });
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+    expect(mockCalls).toEqual(["back"]);
+    await act(async () => login.resolve());
     expect(mockCalls).toEqual(["back"]);
   });
 

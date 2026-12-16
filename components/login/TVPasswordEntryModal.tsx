@@ -20,6 +20,7 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { scaleSize } from "@/utils/scaleSize";
+import { createSubmission } from "@/utils/submission";
 
 interface TVPasswordEntryModalProps {
   visible: boolean;
@@ -171,6 +172,7 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const submission = useRef(createSubmission()).current;
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
@@ -218,11 +220,14 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   }, [visible, onClose]);
 
   const handleSubmit = async () => {
+    if (isLoading) return;
     if (!password) {
       setError(t("password.enter_password"));
       return;
     }
 
+    // Two submits can land in one batch before isLoading reaches the input.
+    if (!submission.start()) return;
     setIsLoading(true);
     setError(null);
 
@@ -232,6 +237,7 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
     } catch {
       setError(t("password.invalid_password"));
     } finally {
+      submission.finish();
       setIsLoading(false);
     }
   };

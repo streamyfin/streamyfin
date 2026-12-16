@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
 import { useAtomValue } from "jotai";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Animated,
@@ -17,6 +17,7 @@ import { TVUserCard } from "@/components/tv/TVUserCard";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { userAtom } from "@/utils/atoms/api";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import type { SavedServerAccount } from "@/utils/secureCredentials";
@@ -29,6 +30,7 @@ export default function TVUserSwitchModalPage() {
   const { t } = useTranslation();
   const router = useRouter();
   const modalState = useAtomValue(tvUserSwitchModalAtom);
+  const userId = useAtomValue(userAtom)?.Id;
 
   const [isReady, setIsReady] = useState(false);
   const [prompt, setPrompt] = useState<{
@@ -88,12 +90,20 @@ export default function TVUserSwitchModalPage() {
     }
   }, [isReady, prompt]);
 
-  const close = (account?: SavedServerAccount) => {
-    if (!modalState || !submission.dismiss()) return;
-    if (account) modalState.onAccountSelect(account);
-    store.set(tvUserSwitchModalAtom, null);
-    router.back();
-  };
+  const close = useCallback(
+    (account?: SavedServerAccount) => {
+      if (!modalState || !submission.dismiss()) return;
+      if (account) modalState.onAccountSelect(account);
+      store.set(tvUserSwitchModalAtom, null);
+      router.back();
+    },
+    [modalState, router, submission],
+  );
+
+  // Back can return to the cards while a password login is still in flight.
+  useEffect(() => {
+    if (modalState && userId && userId !== modalState.currentUserId) close();
+  }, [modalState, userId, close]);
 
   const handleBack = () => {
     if (prompt) {
@@ -105,7 +115,7 @@ export default function TVUserSwitchModalPage() {
     }
     return true;
   };
-  useTVBackPress(handleBack, [prompt, modalState, router, submission]);
+  useTVBackPress(handleBack, [prompt, close]);
 
   const handleSelect = (account: SavedServerAccount) => {
     if (account.securityType === "none") {
