@@ -16,6 +16,7 @@ import {
 import {
   NO_REMOTE_PLAYBACK,
   NO_REMOTE_TARGET,
+  type RemoteLoadResult,
   type RemotePlaybackState,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
@@ -1218,6 +1219,64 @@ describe("tracks and quality from the remote player", () => {
         remote: true,
       });
     });
+  test.each([
+    ["timedOut", "player.chromecast_did_not_start"],
+    ["failed", "player.chromecast_playback_request_failed"],
+    ["notSent", "cast.output.failed"],
+  ] as const)(
+    "a %s quality reload leaves the last applied cap checked",
+    async (outcome, message) => {
+      await render(<RemotePlayerController />);
+      await pickQuality(4_000_000);
+      mockCast.reloadAnswer = { outcome, error: "playback_info_failed" };
+      await pickQuality(2_000_000);
+
+      expect(checked(lastMenus().quality ?? [])).toEqual([4_000_000]);
+      expect(
+        store.get(settingsAtom)?.remotePlaybackQuality?.byTarget[livingRoom.id],
+      ).toBe("4 Mb/s");
+      expect(mockPlayer.remoteFailures.at(-1)).toEqual({
+        message,
+        canPlayHere: true,
+      });
+    },
+  );
+
+  const reloadLater = () => {
+    const { CastNative } = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    );
+    const { promise, resolve } = Promise.withResolvers<RemoteLoadResult>();
+    CastNative.reloadOnReceiver.mockReturnValueOnce(promise);
+    return (outcome: RemoteLoadResult["outcome"]) =>
+      act(async () => resolve({ outcome }));
+  };
+
+  test.each(["superseded", "loaded", "failed"] as const)(
+    "a late %s result leaves the newer quality checked",
+    async (outcome) => {
+      const finish = reloadLater();
+      await render(<RemotePlayerController />);
+      await pickQuality(2_000_000);
+      expect(mockPlayer.trackMenuUpdates).toEqual([]);
+      await pickQuality(4_000_000);
+      await finish(outcome);
+      expect(checked(lastMenus().quality ?? [])).toEqual([4_000_000]);
+      expect(mockPlayer.remoteFailures).toEqual([]);
+    },
+  );
+
+  test("a failed queued pick keeps the quality the TV loaded while it waited", async () => {
+    const first = reloadLater();
+    const queued = reloadLater();
+    await render(<RemotePlayerController />);
+    await pickQuality(4_000_000);
+    await pickQuality(2_000_000);
+    await first("loaded");
+    await queued("failed");
+    expect(checked(lastMenus()?.quality ?? [])).toEqual([4_000_000]);
+  });
+
   // Auto measures the link first: the answer comes when the test says.
   const measureLater = () => {
     let finish: (bitrate: number) => void = () => {};

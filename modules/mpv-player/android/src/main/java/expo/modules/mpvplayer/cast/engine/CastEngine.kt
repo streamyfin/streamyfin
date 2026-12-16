@@ -329,8 +329,7 @@ class CastEngine(
         bus?.remove()
         bus = null
         sessions.setListener(null)
-        reload?.cancelTimer?.invoke()
-        reload = null
+        dropReload()
         endSkip()
         endStopHold()
         subtitleOnceLoaded = null
@@ -454,8 +453,7 @@ class CastEngine(
         this.server = server
         queue = receiverRequest.items
         playingIndex = receiverRequest.startIndex ?: 0
-        reload?.cancelTimer?.invoke()
-        reload = null
+        dropReload()
         endSkip()
         // Another send carries the cap of its own envelope.
         dropQueuedReload()
@@ -591,6 +589,13 @@ class CastEngine(
         queuedReload = null
         server = queued.server
         reloadCurrent(queued.onResult)
+    }
+
+    private fun dropReload() {
+        val pending = reload ?: return
+        pending.cancelTimer()
+        reload = null
+        pending.onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
     }
 
     private fun dropQueuedReload() {

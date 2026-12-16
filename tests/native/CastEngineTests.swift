@@ -1545,6 +1545,25 @@ enum CastEngineTests {
       )
     }
 
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      var results: [String] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append(describe($0)) }
+      _ = engine.loadRecorded()
+      bench.media.report(snapshot())
+      check("aNewLoadSupersedesTheReloadWithoutUndoingItsTrack", results == ["settled superseded"] && subtitle(engine) == 9)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      var results: [String] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append(describe($0)) }
+      engine.shutdown()
+      check("detachingSupersedesTheReload", results == ["settled superseded"] && subtitle(engine) == 9)
+    }
+
     // The sheet that asked for that subtitle hears whether the TV played it: a refusal and a message the channel could
     // not send are no success.
     do {
@@ -2468,9 +2487,11 @@ enum CastEngineTests {
     do {
       let bench = Bench()
       let engine = bench.playing()
-      engine.setAudioTrack(2)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append(describe($0)) }
       let loadingDuringReload = bench.delegate.loadings.last == true
       engine.destroy()
+      check("destroySupersedesTheReload", results == ["settled superseded"])
       check("destroyEndsTheLoadingOfAReloadItDrops", loadingDuringReload && bench.delegate.loadings.last == false)
     }
 

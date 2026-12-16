@@ -17,6 +17,7 @@ import { mediaSourceOf } from "./buildRemotePlayerConfig";
 /** The mute-subtitle policy's state for the play the remote player shows. */
 export interface RemoteAutoSubtitle {
   state: AutoSubtitleState;
+  awaitingTrack: boolean;
   /** The TV's mute the policy last acted on. */
   wasMuted: boolean;
   /** The item `state` belongs to. */
@@ -25,6 +26,7 @@ export interface RemoteAutoSubtitle {
 
 export const INITIAL_REMOTE_AUTO_SUBTITLE: RemoteAutoSubtitle = {
   state: INITIAL_AUTO_SUBTITLE_STATE,
+  awaitingTrack: false,
   wasMuted: false,
   itemId: null,
 };
@@ -55,6 +57,7 @@ export const evaluateRemoteAutoSubtitle = (
           state: carryAutoSubtitleState(current.state, {
             isMuted: current.wasMuted,
           }),
+          awaitingTrack: false,
           wasMuted: false,
           itemId,
         };
@@ -66,7 +69,7 @@ export const evaluateRemoteAutoSubtitle = (
   const subtitleIndex = play.subtitleIndex ?? SUBTITLES_OFF;
   // The TV reports a track a moment after it was asked for: until then the off it still reports is not the user's.
   if (
-    muted === base.wasMuted &&
+    (muted === base.wasMuted || base.awaitingTrack) &&
     base.state.appliedIndex !== null &&
     subtitleIndex === SUBTITLES_OFF
   ) {
@@ -96,5 +99,13 @@ export const evaluateRemoteAutoSubtitle = (
         allowStreamRestart: settings.subtitlesOnMuteAllowRestart,
       }),
   });
-  return { next: { state, wasMuted: muted, itemId }, action };
+  return {
+    next: {
+      state,
+      awaitingTrack: action.kind === "apply",
+      wasMuted: muted,
+      itemId,
+    },
+    action,
+  };
 };
