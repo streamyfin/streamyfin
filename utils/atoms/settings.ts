@@ -11,6 +11,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { isAxiosError } from "axios";
 import { atom, useAtom, useAtomValue, useStore } from "jotai";
+import isEqual from "lodash/isEqual";
 import { useCallback, useEffect } from "react";
 import { Platform } from "react-native";
 import {
@@ -1231,7 +1232,12 @@ export const useSettings = () => {
       if (!stillCurrent()) {
         return undefined;
       }
-      setPluginSettings(newPluginSettings);
+      // A response equal to what is already applied must not produce a new
+      // object: every useSettings() consumer would re-render (including on the
+      // 30s foreground keep-alive) with nothing actually changed.
+      if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
+        setPluginSettings(newPluginSettings);
+      }
 
       // Write against the atom's value at apply time, not the hook's render
       // snapshot: this runs while the user can be changing settings (the intro
