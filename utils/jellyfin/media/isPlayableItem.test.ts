@@ -1,5 +1,10 @@
 import type { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models";
-import { canPlayInRemoteSession, isPlayableItem } from "./isPlayableItem";
+import {
+  canPlayInRemoteSession,
+  hasNoSource,
+  isPlayableItem,
+  unplayableReasonKey,
+} from "./isPlayableItem";
 
 describe("isPlayableItem", () => {
   test.each<BaseItemKind>([
@@ -62,6 +67,36 @@ describe("isPlayableItem", () => {
     expect(isPlayableItem({ Type: "Movie", MediaType: "Video" })).toBe(true);
   });
 
+  // #2618: a missing episode, or a Gelato title with no source, is listed with
+  // LocationType Virtual. Play opened the player on it, which buffered on a
+  // black screen forever.
+  test.each<BaseItemKind>(["Movie", "Episode"])(
+    "a virtual %s, with no file behind it, cannot be played",
+    (type) => {
+      expect(isPlayableItem({ Type: type, LocationType: "Virtual" })).toBe(
+        false,
+      );
+    },
+  );
+
+  test("an item the server streams from elsewhere stays playable", () => {
+    expect(isPlayableItem({ Type: "Movie", LocationType: "Remote" })).toBe(
+      true,
+    );
+    expect(isPlayableItem({ Type: "Movie", LocationType: "FileSystem" })).toBe(
+      true,
+    );
+  });
+
+  test.each<BaseItemKind>(["Program", "TvChannel", "LiveTvProgram"])(
+    "live TV (%s) stays playable whatever its location type",
+    (type) => {
+      expect(isPlayableItem({ Type: type, LocationType: "Virtual" })).toBe(
+        true,
+      );
+    },
+  );
+
   // Fail open: an item without a kind (a hand-built DTO, a kind added by a
   // newer server) is left for the server to accept or refuse.
   test("an item of unknown kind is left to the server", () => {
@@ -120,6 +155,14 @@ describe("canPlayInRemoteSession", () => {
     );
   });
 
+  // The server sends a leaf as it is, so the other session would get the same
+  // empty item this one cannot play.
+  test("a virtual episode cannot be sent", () => {
+    expect(
+      canPlayInRemoteSession({ Type: "Episode", LocationType: "Virtual" }),
+    ).toBe(false);
+  });
+
   // Same fail-open rule as isPlayableItem: without a kind nothing says the
   // item is unplayable, so the button stays and the server decides.
   test("an item of unknown kind can be sent", () => {
@@ -127,5 +170,44 @@ describe("canPlayInRemoteSession", () => {
     expect(
       canPlayInRemoteSession({ Type: "SomethingNew" as BaseItemKind }),
     ).toBe(true);
+  });
+});
+
+// The item page hides Download for these and says why Play is missing.
+describe("hasNoSource", () => {
+  test("a virtual episode has no file to play or download", () => {
+    expect(hasNoSource({ Type: "Episode", LocationType: "Virtual" })).toBe(
+      true,
+    );
+  });
+
+  test("a file on disk or a remote source is something to fetch", () => {
+    expect(hasNoSource({ Type: "Movie", LocationType: "FileSystem" })).toBe(
+      false,
+    );
+    expect(hasNoSource({ Type: "Movie", LocationType: "Remote" })).toBe(false);
+    expect(hasNoSource({ Type: "Movie" })).toBe(false);
+  });
+
+  test("a live TV item is never ruled out by its location type", () => {
+    expect(hasNoSource({ Type: "TvChannel", LocationType: "Virtual" })).toBe(
+      false,
+    );
+  });
+});
+
+describe("unplayableReasonKey", () => {
+  // A missing episode is the right kind of item: "can't play this type of
+  // item" would be wrong for it.
+  test("a virtual episode is said to have no playable source", () => {
+    expect(
+      unplayableReasonKey({ Type: "Episode", LocationType: "Virtual" }),
+    ).toBe("player.no_playable_source");
+  });
+
+  test("a book keeps the unsupported kind message", () => {
+    expect(unplayableReasonKey({ Type: "Book" })).toBe(
+      "player.unsupported_item_type",
+    );
   });
 });

@@ -93,21 +93,23 @@ describe("native-tests.yml", () => {
   });
 
   // The standalone Swift checks (scripts/ios/test-*.sh) need swiftc, so only
-  // a macOS runner can run them: the one every build-ios-* job in
+  // a macOS runner can run them: the one every macOS build-ios-* job in
   // build-apps.yml uses, so a runner bump there fails here until the checks
-  // follow. The runner script picks up every check, a new one included.
+  // follow. The phone signing job runs on Linux because it compiles nothing;
+  // the macOS runners that remain are the ones compiling iOS and tvOS. The
+  // runner script picks up every check, a new one included.
   test("runs every standalone Swift check on the iOS build runner", () => {
     const workflow = withoutComments(readWorkflow("native-tests.yml"));
     const builds = withoutComments(readWorkflow("build-apps.yml"));
     const iosBuildRunners = [
       ...new Set(
-        [...builds.matchAll(/^ {2}(build-ios-[\w-]+):\s*$/gm)].map((match) =>
-          runnerOf(builds, match[1]),
-        ),
+        [...builds.matchAll(/^ {2}(build-ios-[\w-]+):\s*$/gm)]
+          .map((match) => runnerOf(builds, match[1]))
+          .filter((runner) => runner && !runner.startsWith("ubuntu")),
       ),
     ];
-    // One runner for every iOS and tvOS build; more than one means they
-    // drifted apart.
+    // One macOS runner for every iOS and tvOS build; more than one means
+    // they drifted apart, and none means the checks lost their build image.
     expect(iosBuildRunners).toHaveLength(1);
     expect(iosBuildRunners[0]).toBeDefined();
     expect(runnerOf(workflow, "ios-checks")).toBe(iosBuildRunners[0]);
@@ -471,6 +473,25 @@ const runOf = (text: string, name: string, key: "run" | "script" = "run") => {
   }
   return body.join("\n");
 };
+
+test("validates the signed iOS repack before the signed branch exits", () => {
+  const action = readFileSync(
+    join(root, ".github/actions/repack/action.yml"),
+    "utf8",
+  );
+  const script = runOf(
+    withoutComments(action),
+    "📦 Repack with this commit's JS",
+  );
+  const signed = script.match(
+    /if \[ "\$SIGNED" = "true" \]; then([\s\S]*?)\n\s*fi\b/,
+  )?.[1];
+  expect(signed?.trim().split(/\n\s*/)).toEqual([
+    expect.stringMatching(/^bun scripts\/ci\/repack-signed-ios\.ts /),
+    'bun scripts/ci/assert-signed-ios.ts "$OUTPUT" "$RUNNER_TEMP/signing"',
+    "exit 0",
+  ]);
+});
 
 // The two jobs that comment run on workflow_run, with a token that can write,
 // on an artifact the PR's own run made and could fill with anything, links
