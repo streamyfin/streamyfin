@@ -36,6 +36,12 @@ final class FakeMedia: CastMediaPort {
     listener?.castMediaDidUpdateStatus()
   }
 
+  /// The SDK forgetting the media status altogether, as iOS's does a moment after the receiver stopped.
+  func reportNoStatus() {
+    status = nil
+    listener?.castMediaDidUpdateStatus()
+  }
+
   func finishSeek(_ succeeded: Bool) {
     seeksInFlight.removeFirst()(succeeded)
   }
@@ -151,11 +157,13 @@ func ours(_ overrides: [String: Any] = [:]) -> [String: Any] {
 
 func snapshot(
   playerState: String = "playing", idleReason: String = "none", customData: [String: Any]? = ours(),
-  streamPosition: TimeInterval = 0, streamDuration: TimeInterval = -1, hasTextTracks: Bool = true, hasMedia: Bool = true
+  streamPosition: TimeInterval = 0, streamDuration: TimeInterval = -1, hasTextTracks: Bool = true, hasMedia: Bool = true,
+  title: String? = nil, imageUrl: String? = nil
 ) -> CastMediaSnapshot {
   CastMediaSnapshot(
     playerState: playerState, idleReason: idleReason, hasMedia: hasMedia, streamPosition: streamPosition,
-    playbackRate: 1, customData: customData, streamDuration: streamDuration, hasTextTracks: hasTextTracks
+    playbackRate: 1, customData: customData, streamDuration: streamDuration, hasTextTracks: hasTextTracks,
+    title: title, imageUrl: imageUrl
   )
 }
 
@@ -366,6 +374,18 @@ enum CastEngineTests {
       _ = bench.playing()
       bench.media.report(snapshot(playerState: "idle", idleReason: "error"))
       check("anIdleErrorReportsThePlaybackError", bench.delegate.errors == ["The receiver stopped on a playback error"])
+    }
+
+    // iOS's SDK drops the media from the status the receiver stops on (an empty file it could not play): the
+    // error is said all the same.
+    do {
+      let bench = Bench()
+      _ = bench.playing()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "error", customData: nil, hasMedia: false))
+      check(
+        "anErrorStopWithoutMediaReportsThePlaybackError",
+        bench.delegate.errors == ["The receiver stopped on a playback error"]
+      )
     }
 
     // Nothing plays once the receiver stops: a stall it stopped on ends the loading.
@@ -864,6 +884,62 @@ enum CastEngineTests {
       check("aLoadSettlesOnceItsStatusIsTheEngines", bench.media.seeks == [30])
     }
 
+    // Two presses on Play that cross: the first answers superseded and loading never blinks off between them.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let first = engine.loadRecorded()
+      var second: [String] = []
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")])) { second.append(describe($0)) }
+      let superseded = first() == ["settled superseded"] && bench.delegate.loadings == [true]
+      bench.media.report(snapshot(customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])))
+      check(
+        "aSecondLoadSupersedesTheFirst",
+        superseded && second == ["settled loaded"] && commandsSent(on: bench.port) == ["PlayNow", "PlayNow"]
+      )
+    }
+
+    // The account's server changed under a live engine: nothing is sent then, the next command carries it.
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      let sent = bench.port.sent.count
+      engine.useServer(
+        ReceiverServer(
+          serverAddress: server.serverAddress, accessToken: "tok-other", userId: server.userId,
+          receiverName: server.receiverName, maxBitrate: 4_000_000
+        )
+      )
+      let quiet = bench.port.sent.count == sent
+      engine.skipToNext()
+      let last = bench.sentMessages().last
+      check(
+        "aNewServerIsUsedByTheNextCommand",
+        quiet && last?["command"] as? String == "NextTrack" && last?["accessToken"] as? String == "tok-other"
+          && (last?["maxBitrate"] as? NSNumber)?.int64Value == 4_000_000
+      )
+    }
+
+    // The account's server names no cap, which only a load knows (Auto measures at the send): the cap stays the
+    // last load's, so a command from the remote screen does not lift it.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      var loadServer = server
+      loadServer.maxBitrate = 3_000_000
+      engine.load(server: loadServer, request: request) { _ in }
+      bench.media.report(snapshot())
+      engine.useServer(
+        ReceiverServer(serverAddress: server.serverAddress, accessToken: "tok-other", userId: server.userId, receiverName: server.receiverName)
+      )
+      engine.skipToNext()
+      let last = bench.sentMessages().last
+      check(
+        "aServerWithoutACapKeepsTheCapOfTheLastLoad",
+        last?["accessToken"] as? String == "tok-other" && (last?["maxBitrate"] as? NSNumber)?.int64Value == 3_000_000
+      )
+    }
+
     do {
       let bench = Bench()
       _ = bench.playing()
@@ -1039,6 +1115,74 @@ enum CastEngineTests {
       bench.media.report(snapshot(playerState: "buffering", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])))
       bench.clock.advance(15_000)
       check("aNextItemWithinTheWaitCancelsTheEnd", bench.delegate.ended == 0)
+    }
+
+    func finishedLast(of items: [ReceiverItem], hasMedia: Bool = true) -> (Bench, CastEngine) {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: items)) { _ in }
+      for (index, item) in items.enumerated() {
+        bench.media.report(snapshot(customData: ours(["itemId": item.id ?? "", "playSessionId": "ps-\(index)"])), position: 0)
+      }
+      let last = ours(["itemId": items.last?.id ?? "", "playSessionId": "ps-\(items.count - 1)"])
+      bench.media.report(
+        snapshot(playerState: "idle", idleReason: "finished", customData: hasMedia ? last : nil, hasMedia: hasMedia), position: 0)
+      return (bench, engine)
+    }
+
+    // The receiver has nothing to fetch after the last item of the queue this engine cast: waiting for
+    // one held a spinner on Play for fifteen seconds before the end.
+    do {
+      let (bench, engine) = finishedLast(of: ["e-1", "e-2"].map { ReceiverItem(id: $0, type: "Episode") })
+      bench.clock.advance(0)
+      check("theLastItemOfTheQueueItCastEndsAtOnce", engine.phase == .ended && bench.delegate.ended == 1)
+    }
+
+    do {
+      let (bench, engine) = finishedLast(of: [ReceiverItem(id: "e-1")], hasMedia: false)
+      bench.clock.advance(0)
+      check("aLoneEpisodeWithoutItsTypeEndsAtOnce", engine.phase == .ended && bench.delegate.ended == 1)
+    }
+
+    // The receiver unfolds a lone typed episode into its series: the next episode is on its way.
+    do {
+      let (bench, engine) = finishedLast(of: [ReceiverItem(id: "e-1", type: "Episode")])
+      bench.clock.advance(0)
+      let between = engine.phase == .between
+      bench.clock.advance(CastEngineConstants.nextItemWaitMs)
+      check("aLoneEpisodeWithItsTypeWaitsForTheNextOne", between && bench.delegate.ended == 1)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let episodes = ["e-1", "e-2"].map { ReceiverItem(id: $0, type: "Episode") }
+      engine.load(server: server, request: ReceiverPlayRequest(items: episodes)) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "e-1", "playSessionId": "ps-0"])), position: 0)
+      bench.media.report(
+        snapshot(playerState: "idle", idleReason: "finished", customData: ours(["itemId": "e-1", "playSessionId": "ps-0"])), position: 0)
+      bench.clock.advance(0)
+      check("anItemWithOneAfterItInTheQueueWaitsForIt", engine.phase == .between && bench.delegate.ended == 0)
+    }
+
+    // iOS only: the SDK reports a finished item without its media, then forgets the status (the bench,
+    // 17/11, within the second). The end stays, and the next episode card with it.
+    do {
+      let (bench, engine) = finishedLast(of: [ReceiverItem(id: "e-1")], hasMedia: false)
+      bench.clock.advance(0)
+      bench.media.reportNoStatus()
+      check("anEndOutlivesTheStatusTheSdkForgets", engine.phase == .ended && bench.delegate.ended == 1)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let episodes = ["e-1", "e-2"].map { ReceiverItem(id: $0, type: "Episode") }
+      engine.load(server: server, request: ReceiverPlayRequest(items: episodes)) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "e-1", "playSessionId": "ps-0"])), position: 0)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "finished", customData: nil, hasMedia: false), position: 0)
+      bench.media.reportNoStatus()
+      check("aWaitForTheNextItemOutlivesTheStatusTheSdkForgets", engine.phase == .between)
     }
 
     // The session's life
@@ -1234,7 +1378,7 @@ enum CastEngineTests {
           "load settled loaded",
           "seek 20.0 path=bus",
           "send Seek",
-          "idle finished, waiting for the next item",
+          "idle finished, end of the queue",
           "binding lost session=session-1 error=nil",
           "detached from session session-1",
         ]
@@ -1438,6 +1582,33 @@ enum CastEngineTests {
       )
     }
 
+    // The account changed while a PlayNow was on its way: the channel refusing it gives the receiver's queue
+    // back under the account now in use, not the one the load replaced.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: ["t-1", "t-2"].map { ReceiverItem(id: $0, type: "Audio") })) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "t-1", "playSessionId": "ps-1"])), position: 0)
+      bench.port.holdResults = true
+      bench.port.sendError = "receiver busy"
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "x-1")])) { _ in }
+      engine.useServer(ReceiverServer(
+        serverAddress: server.serverAddress, accessToken: "tok-new", userId: server.userId,
+        receiverName: server.receiverName, maxBitrate: server.maxBitrate
+      ))
+      bench.port.holdResults = false
+      bench.port.releaseResults()
+      bench.port.sendError = nil
+      engine.reloadCurrentItem()
+      let last = bench.sentMessages().last
+      let options = last?["options"] as? [String: Any]
+      let ids = (options?["items"] as? [[String: Any]])?.compactMap { $0["Id"] as? String }
+      check(
+        "aRefusedLoadKeepsTheServerSetWhileItWasOnItsWay",
+        ids == ["t-1", "t-2"] && last?["accessToken"] as? String == "tok-new"
+      )
+    }
+
     // The receiver does not say which copy of an item queued twice it plays: the engine follows the
     // copy it cast and where the queue went, where a reload used to go from the first copy.
     do {
@@ -1462,6 +1633,61 @@ enum CastEngineTests {
       engine.reloadCurrentItem()
       let options = bench.sentMessages().last?["options"] as? [String: Any]
       check("aQueueThatPlaysOnFollowsTheCopyOfAnItemQueuedTwice", (options?["startIndex"] as? NSNumber)?.intValue == 2)
+    }
+
+    // A lone episode sent with its type is unfolded by the receiver into the rest of the series (proof of 12/11):
+    // the reload of one sent without it must not add one.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let lone = ReceiverPlayRequest(items: [ReceiverItem(id: "e1", name: "Pilot", mediaType: "Video")])
+      engine.load(server: server, request: lone) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "e1"]), hasTextTracks: false), position: 0)
+      engine.setSubtitleTrack(3)
+      let items = (bench.sentMessages().last?["options"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+      check("aReloadOfASingleUntypedEpisodeStaysUntyped", items.count == 1 && items[0]["Type"] == nil)
+    }
+
+    // The bounded list is the whole of what the TV plays: a reload for a track mid-list sends what is left of it.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let list = ["e1", "e2", "e3"].map { ReceiverItem(id: $0, type: "Episode", mediaType: "Video") }
+      engine.load(server: server, request: ReceiverPlayRequest(items: list)) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "e1", "playSessionId": "ps-1"]), hasTextTracks: false), position: 0)
+      bench.media.report(snapshot(customData: ours(["itemId": "e2", "playSessionId": "ps-2"]), hasTextTracks: false), position: 0)
+      engine.setSubtitleTrack(3)
+      let options = bench.sentMessages().last?["options"] as? [String: Any] ?? [:]
+      let ids = (options["items"] as? [[String: Any]] ?? []).compactMap { $0["Id"] as? String }
+      let start = (options["startIndex"] as? NSNumber)?.intValue ?? 0
+      check("aTrackChangeKeepsTheRestOfTheList", Array(ids.dropFirst(start)) == ["e2", "e3"])
+    }
+
+    // A Cast message holds 64 KB: a long list (a disabled still watching preset) goes in a PlayNow of the first
+    // window, the rest by PlayLast once the receiver took it, a window at a time.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let ids = (0..<250).map { "e\($0)" }
+      var results: [String] = []
+      let list = ReceiverPlayRequest(items: ids.map { ReceiverItem(id: $0, type: "Episode", mediaType: "Video") })
+      engine.load(server: server, request: list) { results.append("\($0)") }
+      let playNow = bench.sentMessages()
+      let first = (playNow.first?["options"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+      let firstIds = first.compactMap { $0["Id"] as? String }
+      bench.media.report(snapshot(customData: ours(["itemId": "e0", "playSessionId": "ps-1"])), position: 0)
+      let appended = bench.sentMessages().dropFirst()
+      let windows = appended.map { message in
+        ((message["options"] as? [String: Any])?["items"] as? [[String: Any]] ?? []).compactMap { $0["Id"] as? String }
+      }
+      check(
+        "aLongListGoesOutInWindowsOfOneHundred",
+        playNow.count == 1 && firstIds == Array(ids.prefix(CastEngineConstants.maxQueueItems))
+          && results == ["\(CastLoadResult.settled(.loaded))"]
+          && appended.map { $0["command"] as? String } == ["PlayLast", "PlayLast"]
+          && windows == [Array(ids[100..<200]), Array(ids[200..<250])]
+          && engine.queueItemIds == ids
+      )
     }
 
     // A send result that comes back after a newer load (Android's Play Services hands it over later)
@@ -2192,6 +2418,184 @@ enum CastEngineTests {
       bench.media.report(snapshot(customData: ours(["itemId": "b-1", "playSessionId": "ps-3"])), position: 0)
       engine.reloadCurrentItem()
       check("aReplayCarriesNothingOfTheQueueALoadReplaced", itemIds(bench.sentMessages().last) == ["b-1"])
+    }
+
+    // The phase and the state listener: what the remote screen shows comes from them.
+
+    func countStateChanges(_ engine: CastEngine) -> () -> Int {
+      var changes = 0
+      engine.onStateChanged = { changes += 1 }
+      return { changes }
+    }
+
+    // Media another sender loaded: the remote screen shows what its Cast metadata says, the reduced player (PR 6).
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let changes = countStateChanges(engine)
+      bench.media.report(snapshot(customData: nil, title: "Big Buck Bunny", imageUrl: "https://other.example.test/bbb.jpg"))
+      var ok = engine.foreign && engine.mediaTitle == "Big Buck Bunny"
+        && engine.mediaImageUrl == "https://other.example.test/bbb.jpg" && engine.phase == .playing
+      let before = changes()
+      // Another track of the same app: nothing but the metadata changed, and the screen follows it.
+      bench.media.report(snapshot(customData: nil, title: "Elephants Dream", imageUrl: nil))
+      ok = ok && engine.mediaTitle == "Elephants Dream" && engine.mediaImageUrl == nil && changes() == before + 1
+      // Gone from the TV: nothing is left of it.
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false))
+      check("aForeignMediaPublishesItsTitleAndImage", ok && !engine.foreign && engine.mediaTitle == nil)
+    }
+
+    // The receiver names its item even when another server sent it: the JS asks the server, and needs the title
+    // the TV shows when the server does not know it.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let image = "https://jellyfin.example.test/Items/item-1/Images/Primary"
+      bench.media.report(snapshot(title: "Episode 2", imageUrl: image))
+      check(
+        "aReceiverItemIsNotForeignAndKeepsItsTitle",
+        !engine.foreign && engine.currentItemId == "item-1" && engine.mediaTitle == "Episode 2" && engine.mediaImageUrl == image
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let changes = countStateChanges(engine)
+      bench.media.report(snapshot(), position: 1)
+      var ok = engine.phase == .playing && changes() == 1
+      bench.clock.advance(CastEngineConstants.progressIntervalMs)
+      bench.media.report(snapshot(), position: 3)
+      ok = ok && changes() == 1
+      bench.media.report(snapshot(playerState: "paused", streamPosition: 3))
+      ok = ok && engine.phase == .paused && changes() == 2
+      bench.media.report(snapshot(playerState: "paused", customData: ours(["subtitleStreamIndex": 4]), streamPosition: 3))
+      ok = ok && changes() == 3
+      bench.media.report(snapshot(playerState: "paused", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"]), streamPosition: 3))
+      check("aStatusChangeTellsTheStateListenerButAPositionTickDoesNot", ok && changes() == 4)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: ["e-1", "e-2"].map { ReceiverItem(id: $0) })) { _ in }
+      let changes = countStateChanges(engine)
+      bench.media.report(snapshot(customData: ours(["itemId": "e-1", "playSessionId": "ps-2"])), position: 0)
+      let first = engine.queueItemIds == ["e-1", "e-2"] && engine.playingIndex == 0
+      let afterLoad = changes()
+      bench.media.report(snapshot(customData: ours(["itemId": "e-2", "playSessionId": "ps-3"])), position: 0)
+      check("theQueueAndItsIndexFollowTheReceiver", first && engine.playingIndex == 1 && changes() == afterLoad + 1)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "finished"))
+      var ok = engine.phase == .between
+      bench.clock.advance(5_000)
+      bench.media.report(snapshot(playerState: "buffering", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])))
+      ok = ok && engine.phase == .loading
+      bench.media.report(snapshot(customData: ours(["itemId": "item-2", "playSessionId": "ps-2"])))
+      check("aFinishedItemIsBetweenUntilTheNextOneLoads", ok && engine.phase == .playing)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      bench.media.report(snapshot(playerState: "idle", idleReason: "finished"))
+      let changes = countStateChanges(engine)
+      bench.clock.advance(CastEngineConstants.nextItemWaitMs - 1)
+      let between = engine.phase == .between
+      bench.clock.advance(1)
+      check("theEndOfTheQueueIsEndedAfterTheWait", between && engine.phase == .ended && changes() == 1)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      let changes = countStateChanges(engine)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", streamPosition: 0), position: 0)
+      let stopped = engine.phase == .stopped && changes() == 1
+      engine.play()
+      let options = bench.sentMessages().first?["options"] as? [String: Any] ?? [:]
+      check(
+        "aStopFromTheReceiverIsStoppedAndPlayResumesWhereItWas",
+        stopped && (options["startPositionTicks"] as? NSNumber)?.int64Value == 425_000_000 && engine.phase == .loading
+          && changes() == 2
+      )
+    }
+
+    // iOS only: the SDK drops the media from the status the receiver stops on, then the status itself
+    // (the bench, 17/11: idle cancelled without media, then none). The item stays, stopped, and Play
+    // casts it again where it stopped, as on Android where the status keeps the media.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false), position: 0)
+      let stopped = engine.phase == .stopped
+      bench.media.reportNoStatus()
+      let still = engine.phase == .stopped
+      engine.play()
+      let sent = bench.sentMessages()
+      let options = sent.first?["options"] as? [String: Any] ?? [:]
+      let ids = (options["items"] as? [[String: Any]] ?? []).map { $0["Id"] as? String }
+      check(
+        "aStopWhoseStatusLosesTheMediaStaysStoppedAndPlayCastsTheItemAgain",
+        stopped && still && sent.count == 1 && sent[0]["command"] as? String == "PlayNow" && ids == ["item-1"]
+          && (options["startPositionTicks"] as? NSNumber)?.int64Value == 425_000_000 && bench.media.calls.isEmpty
+          && bench.logs.filter { $0 == "stopped without media, item kept" }.count == 1
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      let changes = countStateChanges(engine)
+      bench.source.listener?.castSessionDidSuspend(sessionId: "session-1")
+      check(
+        "aSuspendedSessionKeepsTheEngineAndSaysReconnecting",
+        engine.reconnecting && changes() == 1 && bench.source.listener != nil && engine.currentItemId == "item-1"
+          && engine.phase == .playing
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5)
+      bench.source.listener?.castSessionDidSuspend(sessionId: "session-1")
+      let changes = countStateChanges(engine)
+      let media2 = FakeMedia()
+      bench.source.listener?.castSessionDidResume(FakeSession(media: media2))
+      let resumed = !engine.reconnecting && changes() == 1 && media2.statusRequests == 1
+      media2.report(snapshot(playerState: "paused", customData: ours(["itemId": "item-2", "playSessionId": "ps-2"]), streamPosition: 90))
+      check(
+        "aResumedSessionReadsPositionPauseAndItemAgain",
+        resumed && engine.currentItemId == "item-2" && close(engine.getCurrentPosition(), 90) && engine.isPaused()
+          && bench.delegate.pauses.last == true && engine.phase == .paused
+      )
+    }
+
+    do {
+      let bench = Bench()
+      check("theCastEngineCannotChangeSpeed", !bench.engine().canChangeSpeed)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      let none = engine.phase == .none
+      engine.seekTo(position: 10, exact: false)
+      engine.seekBy(offset: 5)
+      check("aSeekWithNothingLoadedIsNotSent", none && bench.media.seeks.isEmpty && bench.port.sent.isEmpty)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.setAudioTrack(2)
+      engine.setSubtitleTrack(3)
+      engine.disableSubtitles()
+      check("aTrackChangeWithNothingLoadedIsNotSent", bench.port.sent.isEmpty && audio(engine) == -1 && subtitle(engine) == -1)
     }
 
     if failures.isEmpty {

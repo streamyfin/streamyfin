@@ -3,13 +3,13 @@ import { FlashList } from "@shopify/flash-list";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { groupByAuthor } from "@/utils/audiobooks/listing";
 
 const COVER_SIZE = 52;

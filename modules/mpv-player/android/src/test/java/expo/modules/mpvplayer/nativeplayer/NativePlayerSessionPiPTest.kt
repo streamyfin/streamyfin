@@ -7,6 +7,8 @@ import expo.modules.mpvplayer.nativeplayer.engine.ChromeEngine
 import expo.modules.mpvplayer.nativeplayer.engine.RecordingLocalEngine
 import expo.modules.mpvplayer.nativeplayer.engine.RemoteOnlyEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -23,12 +25,14 @@ class NativePlayerSessionPiPTest {
     class PiPRecordingActivity : Activity() {
         var entered = 0
         var paramsSet = 0
+        var autoEnterEnabled = false
         override fun enterPictureInPictureMode(params: PictureInPictureParams): Boolean {
             entered++
             return true
         }
         override fun setPictureInPictureParams(params: PictureInPictureParams) {
             paramsSet++
+            autoEnterEnabled = params.isAutoEnterEnabled
         }
     }
 
@@ -71,6 +75,12 @@ class NativePlayerSessionPiPTest {
         assertEquals("auto enter armed, then its buttons", 2, activity.paramsSet)
         assertEquals(1, pipReceivers())
         assertEquals(1, activity.entered)
+        assertTrue(activity.autoEnterEnabled)
+
+        session.teardownImmediately()
+
+        assertFalse(activity.autoEnterEnabled)
+        assertEquals(0, pipReceivers())
     }
 
     @Test

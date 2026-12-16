@@ -63,7 +63,8 @@ Never hardcode font sizes on TV.
 numeric `fontSize` or a `scaleSize(...)` one is an error in TV files (`TV*.tsx`,
 `*.tv.tsx`, `components/tv/`, `components/seerr/tv/`). `scaleSize` stays fine for spacing
 and icon sizes, since it only follows the viewport, not the user's text size setting.
-An emoji or icon glyph is not text; mark it with `biome-ignore lint/plugin: <reason>`.
+An emoji or icon glyph is not text; mark it with
+`biome-ignore lint/plugin/tv-no-hardcoded-font-size: <reason>`.
 
 ## Spacing and focus scale
 
@@ -80,6 +81,10 @@ Never use React Native's `Modal` component, nor an overlay or absolutely positio
 for a full screen modal on TV. Use the navigation based pattern: a Jotai atom plus
 `router.push()`. See [tv-modal-guide.md](../tv-modal-guide.md) for the full pattern,
 including dropdowns, bottom sheets and overlay focus management.
+
+While an overlay is visible, every focusable element behind it must be disabled
+(`disabled={isModalOpen}`). Otherwise the focus engine loops between the overlay and the
+background.
 
 Close a modal once. On Android TV one remote select can fire `onPress` twice in the same
 JS batch (react-native-tvos#110 and #138), and a second `router.back()` pops the screen
@@ -109,11 +114,12 @@ issue. Four rules keep it away:
    elements competing for initial focus cause flicker. Usually the first filter button,
    not a list item. Tab roots follow [the tab-root rule](#tab-roots-leave-the-focus-on-the-tab-bar)
    instead.
-4. **Keep the header or filter bar outside the list.** Render it as a sibling `View`
-   above the `FlatList` rather than as `ListHeaderComponent`, and do not wrap it in a
-   `ScrollView`: two scrollable containers fight over focus.
+4. **Keep one vertical scroll surface.** Put a fixed filter bar in a sibling
+   `View` above the `FlatList`. When filters scroll with the grid, pass a stable
+   element as `ListHeaderComponent`. A nested vertical `ScrollView` competes for
+   focus, and an inline header component remounts on each page append.
 
-Reference implementation: `app/(auth)/(tabs)/(libraries)/[libraryId].tsx`.
+See `components/collections/TVCollectionContent.tsx` for a scrolling filter bar.
 
 ## Tab roots leave the focus on the tab bar
 

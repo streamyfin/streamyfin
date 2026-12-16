@@ -2,7 +2,8 @@
 Use a conventional commit title for the PR title, 
 for example `feat(auth): add MFA`
 All sections below are required. Write N/A if a section is not applicable.
-If you use AI to help implement this PR, you must declare it below. It's very important that the feature or fix implemented has been tested thoroughly by you personally on all target platforms. Only adding AI generated code without proper testing is not allowed and this PR will be closed immediately.
+Personally test features and fixes you used AI to implement on all target platforms.
+Maintainers close untested AI-generated implementations. For docs-only changes, verify the affected material and report what you checked.
 -->
 
 # 📦 Pull Request
@@ -36,7 +37,7 @@ Before/After, responsive states (if relevant).
 <!--
 Review and check off items as you complete them.
 -->
-- [ ] I’ve read the [contribution guidelines](CONTRIBUTING.md)
+- [ ] I’ve read the [contribution guidelines](https://github.com/streamyfin/streamyfin/blob/develop/CONTRIBUTING.md)
 - [ ] Verified that changes behave as expected for all platforms
 - [ ] Code passes lint/formatting and type checks (`tsc`/`biome`)
 - [ ] No secrets, hardcoded credentials, or private config files are included
