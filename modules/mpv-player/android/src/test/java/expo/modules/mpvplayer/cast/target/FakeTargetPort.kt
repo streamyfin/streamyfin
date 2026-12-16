@@ -17,6 +17,8 @@ class FakeTargetPort(
     var stopped = false
     var discovering = false
     var discoveryStarts = 0
+    /** Every start and stop of discovery, in order: a restart has to stop before it starts again. */
+    val discoveryCalls = mutableListOf<String>()
     val connects = mutableListOf<TargetDevice>()
     val disconnects = mutableListOf<Boolean>()
     val volumes = mutableListOf<Double>()
@@ -37,11 +39,13 @@ class FakeTargetPort(
     override fun startDiscovery() {
         discovering = true
         discoveryStarts++
+        discoveryCalls += "start"
         if (listsOnDiscovery) events?.devicesChanged(known)
     }
 
     override fun stopDiscovery() {
         discovering = false
+        discoveryCalls += "stop"
     }
 
     override fun connect(device: TargetDevice) {
