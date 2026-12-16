@@ -274,6 +274,14 @@ describe("Play before the complete item arrived", () => {
     expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), { item });
   });
 
+  test("a newer play choice while waiting keeps its place: nothing plays afterwards", async () => {
+    await renderWaiting();
+    await press();
+    choosePlay();
+    await act(async () => resolveLoad(complete));
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
   test("a second tap while waiting does not play twice", async () => {
     await renderWaiting();
     await press();

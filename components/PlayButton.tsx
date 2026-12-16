@@ -37,6 +37,7 @@ import { toBitrateRequest } from "@/utils/bitrate";
 import { parseReceiverCustomData } from "@/utils/cast/jellyfinReceiver";
 import {
   choosePlay,
+  currentPlayChoice,
   holdForTarget,
   isLatestPlayChoice,
   resolvePlay,
@@ -124,6 +125,7 @@ export const PlayButton: React.FC<Props> = ({
       }
       waitingForItemRef.current = true;
       setWaitingForItem(true);
+      const choice = currentPlayChoice();
       let complete: BaseItemDto | null = null;
       try {
         complete = await loadCompleteItem();
@@ -133,6 +135,8 @@ export const PlayButton: React.FC<Props> = ({
         waitingForItemRef.current = false;
         setWaitingForItem(false);
       }
+      // A newer play choice while waiting (another item, another target) keeps its place: this press goes quietly.
+      if (!isLatestPlayChoice(choice)) return true;
       return complete
         ? playMedia(request, { item: complete, itemIsComplete: true })
         : playMedia(request, { item });
