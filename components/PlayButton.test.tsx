@@ -212,6 +212,78 @@ beforeEach(() => {
   mockPlayer.remoteUpdateAnswer = false;
 });
 
+// The refetch of the item put a server round trip between the tap and the player; a complete item goes over as it is.
+test("Play here hands a complete item to the player as complete", async () => {
+  mockTarget = mockNoTarget;
+  await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), {
+    item,
+    itemIsComplete: true,
+  });
+});
+
+describe("Play before the complete item arrived", () => {
+  const complete = { ...(item as object), Overview: "complete" };
+  let resolveLoad: (value: typeof complete | null) => void;
+  let rejectLoad: (error: Error) => void;
+  const loadCompleteItem = jest.fn(
+    () =>
+      new Promise<typeof complete | null>((resolve, reject) => {
+        resolveLoad = resolve;
+        rejectLoad = reject;
+      }),
+  );
+  const press = () =>
+    act(async () =>
+      fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+    );
+  const renderWaiting = () =>
+    render(
+      <PlayButton
+        item={item}
+        selectedOptions={selectedOptions}
+        loadCompleteItem={loadCompleteItem}
+      />,
+    );
+  beforeEach(() => {
+    mockTarget = mockNoTarget;
+    loadCompleteItem.mockClear();
+  });
+
+  test("waits, then plays with the complete item", async () => {
+    await renderWaiting();
+    await press();
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    await act(async () => resolveLoad(complete));
+    expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), {
+      item: complete,
+      itemIsComplete: true,
+    });
+  });
+
+  test("plays without the item when the wait fails, so the player fetches it", async () => {
+    await renderWaiting();
+    await press();
+    await act(async () => rejectLoad(new Error("offline")));
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), { item });
+  });
+
+  test("a second tap while waiting does not play twice", async () => {
+    await renderWaiting();
+    await press();
+    await press();
+    await act(async () => resolveLoad(complete));
+    expect(loadCompleteItem).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+});
+
 // A development build: our remote player opens over the item and the TV loads through the session's engine.
 test("with the gate open Play goes to the remote player", async () => {
   mockRouted = true;

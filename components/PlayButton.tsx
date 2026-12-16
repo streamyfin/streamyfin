@@ -1,7 +1,7 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useAtom, useAtomValue, useStore } from "jotai";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, TouchableOpacity, View } from "react-native";
 import Animated, {
@@ -50,11 +50,16 @@ import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
 import { Text } from "./common/Text";
 import type { SelectedOptions } from "./ItemContent";
+import { Loader } from "./Loader";
 
 interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   item: BaseItemDto;
   selectedOptions: SelectedOptions;
   colors?: ThemeColors;
+  /** The item holds everything the player reads, so it is handed over instead of fetched again. */
+  itemIsComplete?: boolean;
+  /** Waits for the complete item when it has not arrived yet; null or a failure leaves it to the player. */
+  loadCompleteItem?: () => Promise<BaseItemDto | null>;
 }
 
 const ANIMATION_DURATION = 500;
@@ -65,6 +70,8 @@ export const PlayButton: React.FC<Props> = ({
   selectedOptions,
   colors,
   disabled,
+  itemIsComplete,
+  loadCompleteItem,
 }: Props) => {
   const isOffline = useOfflineMode();
   const { showActionSheetWithOptions } = useActionSheet();
@@ -105,12 +112,32 @@ export const PlayButton: React.FC<Props> = ({
     choosePlay();
   }, []);
 
+  // Play pressed before the complete item arrived: the button waits for it, so the player does not fetch it again.
+  const [waitingForItem, setWaitingForItem] = useState(false);
+  const waitingForItemRef = useRef(false);
   const playHere = useCallback(
-    (request: PlayRequest) => {
+    async (request: PlayRequest) => {
+      if (waitingForItemRef.current) return false;
       dropReceiverPress();
-      return playMedia(request, { item });
+      if (itemIsComplete || !loadCompleteItem || request.offline) {
+        return playMedia(request, { item, itemIsComplete });
+      }
+      waitingForItemRef.current = true;
+      setWaitingForItem(true);
+      let complete: BaseItemDto | null = null;
+      try {
+        complete = await loadCompleteItem();
+      } catch {
+        // The player fetches the item itself and reports its own error.
+      } finally {
+        waitingForItemRef.current = false;
+        setWaitingForItem(false);
+      }
+      return complete
+        ? playMedia(request, { item: complete, itemIsComplete: true })
+        : playMedia(request, { item });
     },
-    [dropReceiverPress, playMedia, item],
+    [dropReceiverPress, playMedia, item, itemIsComplete, loadCompleteItem],
   );
 
   const playRequestFor = useCallback(
@@ -549,7 +576,7 @@ export const PlayButton: React.FC<Props> = ({
   return (
     <View className='flex-1'>
       <TouchableOpacity
-        disabled={!item || !!disabled}
+        disabled={!item || !!disabled || waitingForItem}
         accessibilityLabel={t("accessibility.play_button")}
         accessibilityHint={t("accessibility.play_hint")}
         // Where a press plays, for screen readers. Always a value: React Native Android clears the whole
@@ -612,7 +639,11 @@ export const PlayButton: React.FC<Props> = ({
               )}
             </Animated.Text>
             <Animated.Text style={animatedTextStyle}>
-              <Ionicons name='play-circle' size={24} />
+              {waitingForItem ? (
+                <Loader />
+              ) : (
+                <Ionicons name='play-circle' size={24} />
+              )}
             </Animated.Text>
             {targetLabel && (
               <Animated.Text

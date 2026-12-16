@@ -2,9 +2,10 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 import { type Bitrate } from "@/components/BitrateSelector";
 import { OutputButton } from "@/components/cast/OutputButton";
@@ -29,6 +30,7 @@ import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
+import { useItemQueryOptions } from "@/hooks/useItemQuery";
 import { useOrientation } from "@/hooks/useOrientation";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useVersionItemState } from "@/hooks/useVersionItem";
@@ -119,18 +121,42 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     itemWithSources?.MediaSources,
     isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
   );
-  const playButtonItem = useMemo(
-    () =>
-      item && versionItem && versionItem !== item
+  // The page's full query carries what the player reads (MediaSources, MediaStreams,
+  // Chapters, Trickplay), so Play hands the player that item instead of having it
+  // fetched a second time. A version's resume point is against its own runtime.
+  const withVersion = useCallback(
+    (base: BaseItemDto): BaseItemDto =>
+      versionItem && versionItem !== item
         ? {
-            ...item,
-            // A version's resume point is against its own runtime.
-            RunTimeTicks: getPlayingRunTimeTicks(item, versionItem),
+            ...base,
+            RunTimeTicks: getPlayingRunTimeTicks(base, versionItem),
             UserData: versionItem.UserData,
           }
-        : item,
+        : base,
     [item, versionItem],
   );
+  const playBaseItem = itemWithSources ?? item;
+  const playButtonItem = useMemo(
+    () => (playBaseItem ? withVersion(playBaseItem) : playBaseItem),
+    [playBaseItem, withVersion],
+  );
+
+  // Play before the full query answered waits for that same request: the key and
+  // function are the page's own, so a request in flight is shared, not repeated.
+  const queryClient = useQueryClient();
+  const fullItemQuery = useItemQueryOptions(
+    item?.Id,
+    isOffline,
+    undefined,
+    [],
+    {
+      gcTime: 0,
+    },
+  );
+  const loadCompleteItem = useCallback(async () => {
+    const full = await queryClient.fetchQuery(fullItemQuery);
+    return full ? withVersion(full) : null;
+  }, [queryClient, fullItemQuery, withVersion]);
 
   // Use itemWithSources for play settings since it has MediaSources data
   const {
@@ -299,6 +325,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 <PlayButton
                   selectedOptions={selectedOptions}
                   item={playButtonItem ?? item}
+                  itemIsComplete={!!itemWithSources}
+                  loadCompleteItem={loadCompleteItem}
                   colors={itemColors}
                   // The resume point shown is still the primary version's.
                   disabled={isVersionPending}
