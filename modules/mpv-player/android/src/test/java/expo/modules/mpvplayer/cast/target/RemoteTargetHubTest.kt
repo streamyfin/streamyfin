@@ -500,7 +500,8 @@ class RemoteTargetHubTest {
         hub.startDiscovery(RemoteTargetHub.APP_DISCOVERY)
         hub.restartDiscovery()
         assertTrue(port.discovering)
-        assertEquals(2, port.discoveryStarts)
+        // The SDK port ignores a start while it discovers: a restart without the stop keeps the old selector.
+        assertEquals(listOf("start", "stop", "start"), port.discoveryCalls)
     }
 
     @Test

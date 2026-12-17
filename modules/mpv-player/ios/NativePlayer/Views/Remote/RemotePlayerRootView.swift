@@ -112,6 +112,11 @@ struct RemotePlayerRootView: View {
 		// writes of what the TV plays survive it.
 		.onAppear { if technicalInfoVisible { viewModel.technicalInfoShown(true) } }
 		.onChange(of: technicalInfoVisible) { viewModel.technicalInfoShown($0) }
+		.onChange(of: screen.reduced) { reduced in
+			guard reduced else { return }
+			viewModel.showSubtitleSearch = false
+			viewModel.showEpisodeList = false
+		}
 		.onDisappear { if technicalInfoVisible { viewModel.technicalInfoShown(false) } }
 		// Tone 20 at the top to tone 10 at remoteTintGradientEnd, flat below; a new tint fades in.
 		.background(

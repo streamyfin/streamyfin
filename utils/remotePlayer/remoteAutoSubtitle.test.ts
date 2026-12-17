@@ -77,14 +77,42 @@ describe("evaluateRemoteAutoSubtitle", () => {
     ).toEqual({ kind: "revert" });
   });
 
-  // The track was asked for but the TV has not reported it yet: it lands after the sound came back, so it goes now.
-  test("the sound back before the TV reports the applied track still undoes it", () => {
-    const { action } = evaluateRemoteAutoSubtitle(mutedOn("a").next, {
+  test("unmuting before the TV reports the applied track reverts it when it arrives", () => {
+    const applied = mutedOn("a");
+    expect(applied.action).toEqual({ kind: "apply", index: 3 });
+    const unmuted = evaluateRemoteAutoSubtitle(applied.next, {
       muted: false,
       play: play("a"),
       settings,
     });
-    expect(action).toEqual({ kind: "revert" });
+    expect(unmuted.action).toEqual({ kind: "none" });
+    expect(
+      evaluateRemoteAutoSubtitle(unmuted.next, {
+        muted: false,
+        play: play("a", 3),
+        settings,
+      }).action,
+    ).toEqual({ kind: "revert" });
+  });
+
+  test("an off report after confirmation ends ownership on unmute", () => {
+    const confirmed = evaluateRemoteAutoSubtitle(mutedOn("a").next, {
+      muted: true,
+      play: play("a", 3),
+      settings,
+    });
+    const unmuted = evaluateRemoteAutoSubtitle(confirmed.next, {
+      muted: false,
+      play: play("a"),
+      settings,
+    });
+    expect(
+      evaluateRemoteAutoSubtitle(unmuted.next, {
+        muted: false,
+        play: play("a", 3),
+        settings,
+      }).action,
+    ).toEqual({ kind: "none" });
   });
 
   // Once the TV showed the track, an off it reports is the user turning it off: hands off for the item, as the local

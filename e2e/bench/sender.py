@@ -836,6 +836,9 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
         held_app = tokens.held_app(*key)
         if held is not None and held_app != cast.app_id:
             revoke_held(f"receiver app {held_app} not running")
+            # Its sign-out failed: still valid, it stays on record for a later one, an orphan once this
+            # run's token takes its place, and goes to no other app.
+            held = None
         if refused is not None:
             cast.disconnect(timeout=5)
             return 1

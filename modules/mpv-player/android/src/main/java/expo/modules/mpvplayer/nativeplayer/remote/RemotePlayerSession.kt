@@ -206,6 +206,10 @@ class RemotePlayerSession(
         val state = screenState ?: return false
         if (closed.get()) return false
         viewModel.apply(config.toPresentConfig())
+        if (config.reduced) {
+            viewModel.showSubtitleSearch = false
+            viewModel.showEpisodeList = false
+        }
         state.replace(config.targetName, config.imageHeaders, config.tint, config.reduced)
         // Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
         // already (JS followed it through its list) ends this screen.

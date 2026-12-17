@@ -17,6 +17,7 @@ import {
 import {
   NO_REMOTE_PLAYBACK,
   NO_REMOTE_TARGET,
+  type RemoteLoadResult,
   type RemotePlaybackState,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
@@ -1444,6 +1445,64 @@ describe("tracks and quality from the remote player", () => {
         remote: true,
       });
     });
+  test.each([
+    ["timedOut", "player.remote_did_not_start"],
+    ["failed", "player.chromecast_playback_request_failed"],
+    ["notSent", "cast.output.failed"],
+  ] as const)(
+    "a %s quality reload leaves the last applied cap checked",
+    async (outcome, message) => {
+      await render(<RemotePlayerController />);
+      await pickQuality(4_000_000);
+      mockCast.reloadAnswer = { outcome, error: "playback_info_failed" };
+      await pickQuality(2_000_000);
+
+      expect(checked(lastMenus().quality ?? [])).toEqual([4_000_000]);
+      expect(
+        store.get(settingsAtom)?.remotePlaybackQuality?.byTarget[livingRoom.id],
+      ).toBe("4 Mb/s");
+      expect(mockPlayer.remoteFailures.at(-1)).toEqual({
+        message,
+        canPlayHere: true,
+      });
+    },
+  );
+
+  const reloadLater = () => {
+    const { CastNative } = jest.requireMock(
+      "@/modules/mpv-player/src/cast/CastModule",
+    );
+    const { promise, resolve } = Promise.withResolvers<RemoteLoadResult>();
+    CastNative.reloadOnReceiver.mockReturnValueOnce(promise);
+    return (outcome: RemoteLoadResult["outcome"]) =>
+      act(async () => resolve({ outcome }));
+  };
+
+  test.each(["superseded", "loaded", "failed"] as const)(
+    "a late %s result leaves the newer quality checked",
+    async (outcome) => {
+      const finish = reloadLater();
+      await render(<RemotePlayerController />);
+      await pickQuality(2_000_000);
+      expect(mockPlayer.trackMenuUpdates).toEqual([]);
+      await pickQuality(4_000_000);
+      await finish(outcome);
+      expect(checked(lastMenus().quality ?? [])).toEqual([4_000_000]);
+      expect(mockPlayer.remoteFailures).toEqual([]);
+    },
+  );
+
+  test("a failed queued pick keeps the quality the TV loaded while it waited", async () => {
+    const first = reloadLater();
+    const queued = reloadLater();
+    await render(<RemotePlayerController />);
+    await pickQuality(4_000_000);
+    await pickQuality(2_000_000);
+    await first("loaded");
+    await queued("failed");
+    expect(checked(lastMenus()?.quality ?? [])).toEqual([4_000_000]);
+  });
+
   // Auto measures the link first: the answer comes when the test says.
   const measureLater = () => {
     let finish: (bitrate: number) => void = () => {};
@@ -1619,11 +1678,15 @@ describe("subtitles while the TV is muted", () => {
       loaded: true,
     });
   };
-  const tvShows = async (itemId: string, subtitleIndex: number) => {
+  const tvShows = async (
+    itemId: string,
+    subtitleIndex: number,
+    phase: RemotePlaybackState["phase"] = "playing",
+  ) => {
     mockCast.remotePlayback = {
       ...NO_REMOTE_PLAYBACK,
       connected: true,
-      phase: "playing",
+      phase,
       itemId,
       audioIndex: 1,
       subtitleIndex,
@@ -1652,6 +1715,13 @@ describe("subtitles while the TV is muted", () => {
       subtitlesOnMuteAllowRestart: false,
     } as never);
     shows(episode("m1", [text, picture]));
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      itemId: "m1",
+      audioIndex: 1,
+    };
   });
 
   afterEach(() => store.set(settingsAtom, null as never));
@@ -1694,6 +1764,7 @@ describe("subtitles while the TV is muted", () => {
   // A picture subtitle is burned into the picture by the server: turning it on plays the item again.
   test("a subtitle that would reload the stream is not turned on without the setting", async () => {
     shows(episode("m2", [picture]));
+    mockCast.remotePlayback = { ...mockCast.remotePlayback, itemId: "m2" };
     await render(<RemotePlayerController />);
     await mute(true);
     await waitFor(() =>
@@ -1711,6 +1782,87 @@ describe("subtitles while the TV is muted", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(subtitleCalls()).toEqual([]);
     expect(mockPlayer.notices).toEqual([]);
+  });
+
+  // A stopped TV takes no track: a mute then must not leave one waiting that never comes (review of #2641).
+  test("a mute the stopped TV ignored does not keep a later mute from turning the subtitle on", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "stopped");
+    await mute(true);
+    await mute(false);
+    await tvShows("m1", -1);
+    const before = subtitleCalls().length;
+    await mute(true);
+    await waitFor(() => expect(subtitleCalls().slice(before)).toEqual([3]));
+  });
+
+  // Playing the stopped item again writes no new play: the TV starting to play is what lets the policy see the mute.
+  test("a mute while the TV is stopped turns the subtitle on once it plays", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "stopped");
+    await mute(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(subtitleCalls()).toEqual([]);
+    await tvShows("m1", -1);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3]));
+  });
+
+  // The TV loading the next item before the screen follows it: the held play's tracks are not that item's.
+  test("a mute missed between items is not applied to the next one with the last one's tracks", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "between");
+    await mute(true);
+    await tvShows("m3", -1, "loading");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(subtitleCalls()).toEqual([]);
+  });
+
+  // The TV on the next item before the screen follows it: a mute then must not send the held item's track there.
+  test("a mute while the TV plays another item waits for that item's play", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m3", -1);
+    await mute(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(subtitleCalls()).toEqual([]);
+    await act(async () => {
+      shows(episode("m3", [text]));
+    });
+    await waitFor(() => expect(subtitleCalls()).toEqual([3]));
+  });
+
+  // Playing a stopped item again reloads it while the receiver is still idle: native drops a track asked for then,
+  // so the mute it missed applies once the TV plays (review of #2646).
+  test("a mute the stopped TV missed waits for the replay to play, not to load", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "stopped");
+    await mute(true);
+    await tvShows("m1", -1, "loading");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(subtitleCalls()).toEqual([]);
+    await tvShows("m1", -1);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3]));
+  });
+
+  test("a mute while the replay of a stopped item loads waits for it to play", async () => {
+    await render(<RemotePlayerController />);
+    await tvShows("m1", -1, "stopped");
+    await tvShows("m1", -1, "loading");
+    await mute(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(subtitleCalls()).toEqual([]);
+    await tvShows("m1", -1);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3]));
+  });
+
+  test("the sound back while the TV is stopped turns the subtitle off once it plays", async () => {
+    await render(<RemotePlayerController />);
+    await mute(true);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3]));
+    await tvShows("m1", 3);
+    await tvShows("m1", 3, "stopped");
+    await mute(false);
+    await tvShows("m1", 3);
+    await waitFor(() => expect(subtitleCalls()).toEqual([3, -1]));
   });
 
   // The TV goes on to the next episode with the subtitle it had: it stays ours, and goes with the sound.

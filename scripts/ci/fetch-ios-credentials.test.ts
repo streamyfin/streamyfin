@@ -1,4 +1,5 @@
 import {
+  assertAppGroupsAuthorized,
   assertCertificateValid,
   assertOneCertificate,
   assertProfileValid,
@@ -125,6 +126,50 @@ describe("parseBuildCredentials", () => {
         }),
       ),
     ).toThrow(/no complete/);
+  });
+});
+
+describe("assertAppGroupsAuthorized", () => {
+  const groups = "com.apple.security.application-groups";
+  const downloads = "group.com.example.downloads";
+  const topShelf = "group.com.example.tvtopshelf";
+
+  it("allows the app to use all or a subset of the profile's groups", () => {
+    for (const allowed of [[downloads], [downloads, topShelf]]) {
+      expect(() =>
+        assertAppGroupsAuthorized({ [groups]: allowed }, [downloads]),
+      ).not.toThrow();
+    }
+  });
+
+  it("rejects a profile that authorizes only Top Shelf", () => {
+    expect(() =>
+      assertAppGroupsAuthorized({ [groups]: [topShelf] }, [downloads]),
+    ).toThrow(downloads);
+  });
+
+  it("treats missing, empty, or malformed profile groups as authorizing nothing", () => {
+    for (const allowed of [
+      undefined,
+      [],
+      downloads,
+      [downloads, null],
+      [downloads, ""],
+    ]) {
+      expect(() =>
+        assertAppGroupsAuthorized({ [groups]: allowed }, [downloads]),
+      ).toThrow(downloads);
+    }
+  });
+
+  it("names every missing group even when the first group is authorized", () => {
+    expect(() =>
+      assertAppGroupsAuthorized({ [groups]: [downloads] }, [
+        downloads,
+        topShelf,
+        "group.com.example.other",
+      ]),
+    ).toThrow(`${topShelf}, group.com.example.other`);
   });
 });
 

@@ -817,6 +817,21 @@ class CastEngineTest {
             snapshot(playerState = "idle", idleReason = "cancelled", customData = null, hasMedia = false),
         )
 
+    // A skip is a load on its way: the state says so as it goes, not at the receiver's next status (review of #2646).
+    private fun assertASkipPublishesItsLoadingAsItGoes(skip: (CastEngine) -> Unit) {
+        val engine = playing(2_000)
+        val phases = mutableListOf<RemotePhase>()
+        engine.onStateChanged = { phases += engine.phase }
+        skip(engine)
+        assertEquals(listOf(RemotePhase.LOADING), phases)
+    }
+
+    @Test
+    fun aNextPublishesItsLoadingAsItGoes() = assertASkipPublishesItsLoadingAsItGoes(CastEngine::skipToNext)
+
+    @Test
+    fun aPreviousPublishesItsLoadingAsItGoes() = assertASkipPublishesItsLoadingAsItGoes(CastEngine::skipToPrevious)
+
     // A skip the receiver never ran, or the channel could not send, holds nothing: a stop from the TV's remote then
     // is a stop.
     @Test
@@ -1155,6 +1170,27 @@ class CastEngineTest {
         assertEquals(listOf("quality $loaded", "subtitle $loaded"), results)
     }
 
+    @Test
+    fun aNewLoadSupersedesTheReloadWithoutUndoingItsTrack() {
+        val engine = playing()
+        val results = mutableListOf<CastLoadResult>()
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        engine.loadRecorded()
+        media.report(snapshot())
+        assertEquals(listOf(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+    }
+
+    @Test
+    fun detachingSupersedesTheReload() {
+        val engine = playing()
+        val results = mutableListOf<CastLoadResult>()
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        engine.stop()
+        assertEquals(listOf(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+    }
+
     // The sheet that asked for that subtitle hears whether the TV played it: a refusal and a message the channel
     // could not send are no success.
     @Test
@@ -1191,6 +1227,128 @@ class CastEngineTest {
         val engine = playing(42_500)
         engine.reloadCurrentItem(SERVER.copy(maxBitrate = null), subtitleStreamIndex = 9)
         assertEquals(8_000_000L, JSONObject(port.sent.single().second).getLong("maxBitrate"))
+    }
+
+    // A quality the TV never took leaves it on the cap it plays: a subtitle reload after it sent the refused cap while
+    // the menu still marked the one before (review of #2641).
+    private fun capOfASubtitleReloadAfter(engine: CastEngine): Long {
+        port.sendError = null
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = null), subtitleStreamIndex = 9)
+        return JSONObject(port.sent.last().second).getLong("maxBitrate")
+    }
+
+    @Test
+    fun aQualityReloadTheChannelCannotSendGivesTheCapBack() {
+        val engine = playing(42_500)
+        port.sendError = "No Cast session to send on"
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        assertEquals(8_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
+    @Test
+    fun aQualityReloadTheReceiverFailsGivesTheCapBack() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertEquals(8_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
+    @Test
+    fun aQualityReloadThatTimesOutGivesTheCapBack() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        assertEquals(8_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
+    // Only the cap goes back: the account set while the reload was on its way stays.
+    @Test
+    fun aFailedQualityReloadKeepsTheAccountSetSince() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        engine.useServer(SERVER.copy(accessToken = "tok-new", maxBitrate = null))
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        engine.reloadCurrentItem()
+        val sent = JSONObject(port.sent.last().second)
+        assertEquals(8_000_000L, sent.getLong("maxBitrate"))
+        assertEquals("tok-new", sent.getString("accessToken"))
+    }
+
+    // A subtitle downloaded while a quality reload is on its way waits for it: when the TV does not take that quality,
+    // the subtitle goes under the cap the TV plays, not the one the pick claimed.
+    @Test
+    fun aSubtitleReloadOverAQualityReloadOnItsWayGoesUnderTheTvsCap() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += it }
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = null), subtitleStreamIndex = 9)
+        assertEquals(listOf(4_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        scheduler.advance(0)
+        assertEquals(listOf(4_000_000L, 8_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
+        assertEquals(9, JSONObject(port.sent.last().second).getJSONObject("options").getInt("subtitleStreamIndex"))
+        assertEquals(1, results.size)
+        assertTrue(results.single() is CastLoadResult.Settled)
+        assertTrue((results.single() as CastLoadResult.Settled).outcome is ReceiverLoadOutcome.Failed)
+    }
+
+    // Only a PlayNow replaces the quality PlayNow already sent. A track message, the next item of the queue that PlayNow
+    // gave, or a load the channel refused leave the receiver on it: its cap stays the engine's.
+    @Test
+    fun anAudioChangeOverAQualityReloadOnItsWayKeepsItsCap() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        engine.setAudioTrack(2)
+        assertEquals(4_000_000L, JSONObject(port.sent.last().second).getLong("maxBitrate"))
+    }
+
+    @Test
+    fun theNextItemOverAQualityReloadOnItsWayKeepsItsCap() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        media.report(snapshot(customData = ours("itemId" to "item-2", "playSessionId" to "ps-9")), 0)
+        assertEquals(4_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
+    @Test
+    fun aRefusedLoadOverASentQualityReloadKeepsItsCap() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        port.sendError = "receiver busy"
+        engine.load(SERVER.copy(maxBitrate = 2_000_000), ReceiverPlayRequest(items = listOf(ReceiverItem(id = "x-1")))) {}
+        assertEquals(4_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
+    // A pick that waited goes under its own cap: when it fails, the cap goes back to the one the reload before it
+    // loaded, not to the one before that.
+    @Test
+    fun aQueuedQualityReloadThatFailsGivesBackTheCapLoadedBeforeIt() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 6_000_000))
+        media.report(snapshot(playerState = "idle", idleReason = "interrupted"), 0)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        media.report(snapshot(playerState = "loading", customData = ours("playSessionId" to "ps-2")), 0)
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2")), 42_500)
+        assertEquals(listOf(6_000_000L, 4_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertEquals(6_000_000L, capOfASubtitleReloadAfter(engine))
+    }
+
+    // A quality and a subtitle that waited go as one reload under the pick's cap: when the TV does not take it, the cap
+    // goes back as for a quality alone.
+    @Test
+    fun aQueuedQualityAndSubtitleThatFailGiveBackTheCapLoadedBeforeThem() {
+        val engine = playing(42_500)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 6_000_000))
+        media.report(snapshot(playerState = "idle", idleReason = "interrupted"), 0)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000))
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9)
+        media.report(snapshot(playerState = "loading", customData = ours("playSessionId" to "ps-2")), 0)
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2")), 42_500)
+        assertEquals(listOf(6_000_000L, 4_000_000L), port.sent.map { JSONObject(it.second).getLong("maxBitrate") })
+        assertEquals(9, JSONObject(port.sent.last().second).getJSONObject("options").getInt("subtitleStreamIndex"))
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertEquals(6_000_000L, capOfASubtitleReloadAfter(engine))
     }
 
     // A stop from the TV leaves an idle status that still carries the media, which play() on the

@@ -669,8 +669,18 @@ class RemotePlayerSessionTest {
         assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
         assertTrue(session.screenState!!.model.showsTrackMenus)
 
+        session.viewModel.openSubtitleSearch()
         assertTrue(session.update(RemotePlayerConfigRecord().also { it.reduced = true }))
         assertFalse(session.screenState!!.model.showsEpisodes)
+        assertFalse(session.viewModel.showSubtitleSearch)
+    }
+
+    @Test
+    fun aReducedConfigDismissesTheEpisodeList() {
+        val session = presented()
+        session.viewModel.showEpisodeList = true
+        assertTrue(session.update(RemotePlayerConfigRecord().also { it.reduced = true }))
+        assertFalse(session.viewModel.showEpisodeList)
     }
 
     @Test

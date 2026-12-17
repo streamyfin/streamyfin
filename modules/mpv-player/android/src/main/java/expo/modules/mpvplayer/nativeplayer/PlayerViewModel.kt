@@ -642,15 +642,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     // As on iOS: "applied" closes the sheet and resets it, so the next open searches fresh (the track list changed). The
     // remote screen reloads nothing on the phone, and the reload was all that closed it here.
     fun updateSubtitleSearch(state: SubtitleSearchStateRecord) {
-        subtitleSearchError = state.errorMessage
         if (state.status != "downloading") downloadingResultId = null
         if (state.status == "applied") {
-            showSubtitleSearch = false
+            closeSubtitleSearch()
             subtitleSearchStatus = "idle"
             subtitleSearchResults = emptyList()
+            subtitleSearchError = null
         } else {
             subtitleSearchStatus = state.status
             subtitleSearchResults = state.results
+            subtitleSearchError = state.errorMessage
         }
     }
 
@@ -1523,7 +1524,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun openSubtitleSearch() {
         showSubtitleSearch = true
-        emit?.invoke("onSubtitleSearchRequested", mapOf("language" to subtitleSearchLanguage))
+        searchSubtitles(subtitleSearchLanguage)
         scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
     }
 
@@ -1533,13 +1534,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun searchSubtitles(language: String) {
+        if (downloadingResultId != null) return
         subtitleSearchLanguage = language
         subtitleSearchStatus = "searching"
         emit?.invoke("onSubtitleSearchRequested", mapOf("language" to language))
     }
 
     fun downloadSubtitle(resultId: String) {
+        if (downloadingResultId != null) return
         downloadingResultId = resultId
+        subtitleSearchError = null
         subtitleSearchStatus = "downloading"
         emit?.invoke("onSubtitleDownloadRequested", mapOf(
             "resultId" to resultId,

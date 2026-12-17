@@ -108,6 +108,8 @@ final class CastEngine: RemoteEngine {
     let undo: () -> Void
     let itemId: String?
     var completion: (CastLoadResult) -> Void = { _ in }
+    // A quality reload a PlayNow replaced before it loaded: the cap it claimed goes back, the menu marking no pick.
+    var releaseCap: () -> Void = {}
   }
 
   private var reload: Reload?
@@ -166,6 +168,10 @@ final class CastEngine: RemoteEngine {
   }
 
   private var queuedReload: QueuedReload?
+
+  // The quality reload whose cap `server` holds until the receiver plays under it: one the TV never took gives the
+  // cap it plays back, unless a later load or server named another since (review of #2641).
+  private var capOwner: AnyObject?
 
   // What this engine cast, the load's items then the enqueued ones: the receiver's PlayNow replaces
   // its whole queue, so a reload sends it again.
@@ -470,6 +476,7 @@ final class CastEngine: RemoteEngine {
 
   func useServer(_ server: ReceiverServer) {
     onMain()
+    if server.maxBitrate != nil { capOwner = nil }
     var next = server
     next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
     self.server = next
@@ -528,6 +535,7 @@ final class CastEngine: RemoteEngine {
     replays = []
     let receiverRequest = ReceiverProtocol.toReceiverRequest(first)
     self.server = server
+    capOwner = nil
     queue = receiverRequest.items
     playingIndex = receiverRequest.startIndex ?? 0
     // The item sent shows where it was sent until a status of its own: not where the one before stopped or still
@@ -675,8 +683,7 @@ final class CastEngine: RemoteEngine {
       return
     }
     guard let index = subtitleStreamIndex else {
-      self.server = server
-      reloadCurrent(completion: completion)
+      reloadCurrent(completion: completion, giveCapBack: claimCap(server))
       return
     }
     // A subtitle reload names no cap: the TV keeps the one the last load or reload named.
@@ -688,8 +695,14 @@ final class CastEngine: RemoteEngine {
 
   /// The item again where it is with a subtitle the receiver did not load, checked at once. The server numbered its
   /// streams again with that file first: `audio` is the receiver's track under its new index, checked at once too.
-  private func reloadWithSubtitle(_ index: Int, audio named: Int?, completion: @escaping (CastLoadResult) -> Void) {
-    guard let data = loadedItem() else { return completion(.notSent(Self.nothingLoadedError)) }
+  private func reloadWithSubtitle(
+    _ index: Int, audio named: Int?, completion: @escaping (CastLoadResult) -> Void,
+    giveCapBack: @escaping () -> Void = {}
+  ) {
+    guard let data = loadedItem() else {
+      giveCapBack()
+      return completion(.notSent(Self.nothingLoadedError))
+    }
     let previous = chosenSubtitle
     let previousAudio = chosenAudio
     // The reload's play session would drop a pick waiting for the receiver: this subtitle is the one asked.
@@ -698,23 +711,47 @@ final class CastEngine: RemoteEngine {
     if let named { chosenAudio = named }
     publishState()
     let audio = read { $0.audio }
-    playAgain(data, audio: audio >= 0 ? audio : nil, subtitle: index, completion: completion) { [weak self] in
-      guard let self else { return }
-      if self.chosenSubtitle == index { self.chosenSubtitle = previous }
-      if let named, self.chosenAudio == named { self.chosenAudio = previousAudio }
-    }
+    playAgain(
+      data, audio: audio >= 0 ? audio : nil, subtitle: index, completion: completion, releaseCap: giveCapBack,
+      undo: { [weak self] in
+        giveCapBack()
+        guard let self else { return }
+        if self.chosenSubtitle == index { self.chosenSubtitle = previous }
+        if let named, self.chosenAudio == named { self.chosenAudio = previousAudio }
+      })
   }
 
-  private func reloadCurrent(completion: @escaping (CastLoadResult) -> Void = { _ in }) {
-    guard let data = loadedItem() else { return completion(.notSent(Self.nothingLoadedError)) }
+  private func reloadCurrent(
+    completion: @escaping (CastLoadResult) -> Void = { _ in }, giveCapBack: @escaping () -> Void = {}
+  ) {
+    guard let data = loadedItem() else {
+      giveCapBack()
+      return completion(.notSent(Self.nothingLoadedError))
+    }
     let state = read { $0 }
     // A subtitle waiting for the receiver to play goes with the reload, the new stream loads it.
     let waiting = subtitleOnceLoaded
     subtitleOnceLoaded = nil
     let audio = state.audio >= 0 ? state.audio : nil
-    playAgain(data, audio: audio, subtitle: waiting?.index ?? state.subtitle, completion: completion) { [weak self] in
+    playAgain(
+      data, audio: audio, subtitle: waiting?.index ?? state.subtitle, completion: completion, releaseCap: giveCapBack
+    ) { [weak self] in
+      giveCapBack()
       guard let self, let waiting, self.chosenSubtitle == waiting.index else { return }
       self.chosenSubtitle = waiting.previous
+    }
+  }
+
+  // `next` for a quality reload; what it returns puts the cap the receiver plays back, the account in use kept.
+  private func claimCap(_ next: ReceiverServer) -> () -> Void {
+    let playedCap = server.maxBitrate
+    let owner = NSObject()
+    capOwner = owner
+    server = next
+    return { [weak self] in
+      guard let self, self.capOwner === owner else { return }
+      self.capOwner = nil
+      self.server.maxBitrate = playedCap
     }
   }
 
@@ -729,18 +766,25 @@ final class CastEngine: RemoteEngine {
       !receiverStarting()
     else { return }
     queuedReload = nil
+    let giveCapBack: () -> Void
     if queued.namesCap {
-      server = queued.server
+      giveCapBack = claimCap(queued.server)
     } else {
+      // A subtitle alone names no cap: the TV keeps the one the last load or reload named.
       var next = queued.server
       next.maxBitrate = queued.server.maxBitrate ?? server.maxBitrate
       server = next
+      giveCapBack = {}
     }
-    guard let subtitle = queued.subtitle else { return reloadCurrent(completion: queued.completion) }
-    reloadWithSubtitle(subtitle.index, audio: subtitle.audio) { result in
-      queued.completion(result)
-      subtitle.completion(result)
+    guard let subtitle = queued.subtitle else {
+      return reloadCurrent(completion: queued.completion, giveCapBack: giveCapBack)
     }
+    reloadWithSubtitle(
+      subtitle.index, audio: subtitle.audio,
+      completion: { result in
+        queued.completion(result)
+        subtitle.completion(result)
+      }, giveCapBack: giveCapBack)
   }
 
   // A load, a detach or a destroy drops the reload on its way: it settles as superseded, its undo left alone, as what
@@ -963,7 +1007,8 @@ final class CastEngine: RemoteEngine {
   // someone else's.
   private func playAgain(
     _ data: ReceiverCustomData, audio: Int?, subtitle: Int?,
-    completion: @escaping (CastLoadResult) -> Void = { _ in }, undo: @escaping () -> Void = {}
+    completion: @escaping (CastLoadResult) -> Void = { _ in }, releaseCap: @escaping () -> Void = {},
+    undo: @escaping () -> Void = {}
   ) {
     let index = queue.indices.contains(playingIndex) && queue[playingIndex].id == data.itemId
       ? playingIndex : queue.firstIndex { $0.id == data.itemId }
@@ -991,6 +1036,9 @@ final class CastEngine: RemoteEngine {
       subtitleStreamIndex: subtitle,
       liveStreamId: data.liveStreamId
     )
+    // This PlayNow replaces the one on its way whole, its cap with it: a quality pick that one claimed goes back before
+    // the message is built. A Seek or a track message leaves that PlayNow to the receiver, under its cap.
+    reload?.releaseCap()
     guard let message = try? ReceiverProtocol.playNow(server: server, request: request) else {
       return completion(.notSent(Self.unencodableError))
     }
@@ -1002,7 +1050,7 @@ final class CastEngine: RemoteEngine {
     enqueueCount += 1
     let replay = enqueueCount
     if index != nil { replays.insert(replay) }
-    startReload(target: position, data: data, undo: undo, completion: completion) { failed in
+    startReload(target: position, data: data, undo: undo, completion: completion, releaseCap: releaseCap) { failed in
       self.sendMessage(
         "PlayNow", message,
         sent: { [weak self] in
@@ -1062,6 +1110,8 @@ final class CastEngine: RemoteEngine {
       self.pendingSkip = nil
       self.notifyState()
     }
+    // A load on its way from now: said as it goes, not at the receiver's next status.
+    notifyState()
     send(command, [:]) { [weak self] error in
       guard let self else { return }
       if self.pendingSkip === skip {
@@ -1559,7 +1609,8 @@ final class CastEngine: RemoteEngine {
 
   private func startReload(
     target: Double, data: ReceiverCustomData, undo: @escaping () -> Void = {},
-    completion: @escaping (CastLoadResult) -> Void = { _ in }, send: (@escaping (String) -> Void) -> Void
+    completion: @escaping (CastLoadResult) -> Void = { _ in }, releaseCap: @escaping () -> Void = {},
+    send: (@escaping (String) -> Void) -> Void
   ) {
     let previous = reload
     previous?.cancelTimer()
@@ -1572,7 +1623,10 @@ final class CastEngine: RemoteEngine {
       guard let self, let pending = self.reload, pending.tracker === tracker, let outcome = tracker.timeOut() else { return }
       self.settleReload(pending, outcome, recompute: true)
     }
-    reload = Reload(tracker: tracker, cancelTimer: cancelTimer, undo: undoAll, itemId: data.itemId, completion: completion)
+    reload = Reload(
+      tracker: tracker, cancelTimer: cancelTimer, undo: undoAll, itemId: data.itemId, completion: completion,
+      releaseCap: releaseCap
+    )
     failedLoadLeft = false
     position = target
     setLoading(true)

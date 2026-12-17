@@ -17,6 +17,7 @@ import { mediaSourceOf } from "./buildRemotePlayerConfig";
 /** The mute-subtitle policy's state for the play the remote player shows. */
 export interface RemoteAutoSubtitle {
   state: AutoSubtitleState;
+  awaitingTrack: boolean;
   /** The TV's mute the policy last acted on. */
   wasMuted: boolean;
   /** The item `state` belongs to. */
@@ -27,6 +28,7 @@ export interface RemoteAutoSubtitle {
 
 export const INITIAL_REMOTE_AUTO_SUBTITLE: RemoteAutoSubtitle = {
   state: INITIAL_AUTO_SUBTITLE_STATE,
+  awaitingTrack: false,
   wasMuted: false,
   itemId: null,
   reported: false,
@@ -58,6 +60,7 @@ export const evaluateRemoteAutoSubtitle = (
           state: carryAutoSubtitleState(current.state, {
             isMuted: current.wasMuted,
           }),
+          awaitingTrack: false,
           wasMuted: false,
           itemId,
           reported: false,
@@ -74,25 +77,12 @@ export const evaluateRemoteAutoSubtitle = (
       subtitleIndex === base.state.appliedIndex);
   // The TV reports a track a moment after it was asked for: until then the off it still reports is not the user's.
   if (
-    muted === base.wasMuted &&
+    (muted === base.wasMuted || base.awaitingTrack) &&
     base.state.appliedIndex !== null &&
     subtitleIndex === SUBTITLES_OFF &&
     !reported
   ) {
     return { next: base, action: { kind: "none" } };
-  }
-  // The sound came back before the TV reported the track asked for at the mute: it would land after, so it goes now.
-  if (
-    !muted &&
-    base.wasMuted &&
-    base.state.appliedIndex !== null &&
-    subtitleIndex === SUBTITLES_OFF &&
-    !reported
-  ) {
-    return {
-      next: { ...INITIAL_REMOTE_AUTO_SUBTITLE, itemId },
-      action: { kind: "revert" },
-    };
   }
 
   const streams = mediaSourceOf(play)?.MediaStreams ?? [];
@@ -121,6 +111,7 @@ export const evaluateRemoteAutoSubtitle = (
   return {
     next: {
       state,
+      awaitingTrack: action.kind === "apply",
       wasMuted: muted,
       itemId,
       // A track just applied is reported a moment later; one adopted already shows.

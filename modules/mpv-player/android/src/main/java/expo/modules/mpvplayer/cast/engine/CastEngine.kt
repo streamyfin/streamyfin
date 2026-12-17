@@ -120,6 +120,8 @@ class CastEngine(
         val undo: () -> Unit,
         val itemId: String?,
         val onResult: (CastLoadResult) -> Unit = {},
+        // A quality reload a PlayNow replaced before it loaded: the cap it claimed goes back, the menu marking no pick.
+        val releaseCap: () -> Unit = {},
     )
 
     private var reload: Reload? = null
@@ -165,6 +167,10 @@ class CastEngine(
     private class QueuedSubtitle(val index: Int, val audio: Int?, val onResult: (CastLoadResult) -> Unit)
 
     private var queuedReload: QueuedReload? = null
+
+    // The quality reload whose cap [server] holds until the receiver plays under it: one the TV never took gives the
+    // cap it plays back, unless a later load or server named another since (review of #2641).
+    private var capOwner: Any? = null
 
     // What this engine cast, the load's items then the enqueued ones: the receiver's PlayNow replaces
     // its whole queue, so a reload sends it again.
@@ -434,6 +440,7 @@ class CastEngine(
     }
 
     override fun useServer(server: ReceiverServer) = runOnMain {
+        if (server.maxBitrate != null) capOwner = null
         this.server = server.copy(maxBitrate = server.maxBitrate ?: this.server.maxBitrate)
         // A load on its way that the channel then refuses gives the queue back under this account, not the one before.
         for (entry in replaced.entries) {
@@ -482,6 +489,7 @@ class CastEngine(
         replays.clear()
         val receiverRequest = ReceiverProtocol.toReceiverRequest(first)
         this.server = server
+        capOwner = null
         queue = receiverRequest.items
         playingIndex = receiverRequest.startIndex ?: 0
         // The item sent shows where it was sent until a status of its own: not where the one before stopped or still
@@ -619,8 +627,7 @@ class CastEngine(
             return@runOnMain
         }
         if (subtitleStreamIndex == null) {
-            this.server = server
-            reloadCurrent(onResult)
+            reloadCurrent(onResult, claimCap(server))
             return@runOnMain
         }
         // A subtitle reload names no cap: the TV keeps the one the last load or reload named.
@@ -630,8 +637,16 @@ class CastEngine(
 
     // The item again where it is with a subtitle the receiver did not load, checked at once. The server numbered its
     // streams again with that file first: [audio] is the receiver's track under its new index, checked at once too.
-    private fun reloadWithSubtitle(index: Int, audio: Int?, onResult: (CastLoadResult) -> Unit) {
-        val data = loadedItem() ?: return onResult(CastLoadResult.NotSent(NOTHING_LOADED_ERROR))
+    private fun reloadWithSubtitle(
+        index: Int,
+        audio: Int?,
+        onResult: (CastLoadResult) -> Unit,
+        giveCapBack: () -> Unit = {},
+    ) {
+        val data = loadedItem() ?: run {
+            giveCapBack()
+            return onResult(CastLoadResult.NotSent(NOTHING_LOADED_ERROR))
+        }
         val previous = chosenSubtitle
         val previousAudio = chosenAudio
         // The reload's play session would drop a pick waiting for the receiver: this subtitle is the one asked.
@@ -639,19 +654,38 @@ class CastEngine(
         chosenSubtitle = index
         if (audio != null) chosenAudio = audio
         updateTracks()
-        playAgain(data, currentAudio.takeIf { it >= 0 }, index, onResult) {
+        playAgain(data, currentAudio.takeIf { it >= 0 }, index, onResult, releaseCap = giveCapBack) {
+            giveCapBack()
             if (chosenSubtitle == index) chosenSubtitle = previous
             if (audio != null && chosenAudio == audio) chosenAudio = previousAudio
         }
     }
 
-    private fun reloadCurrent(onResult: (CastLoadResult) -> Unit = {}) {
-        val data = loadedItem() ?: return onResult(CastLoadResult.NotSent(NOTHING_LOADED_ERROR))
+    private fun reloadCurrent(onResult: (CastLoadResult) -> Unit = {}, giveCapBack: () -> Unit = {}) {
+        val data = loadedItem() ?: run {
+            giveCapBack()
+            return onResult(CastLoadResult.NotSent(NOTHING_LOADED_ERROR))
+        }
         // A subtitle waiting for the receiver to play goes with the reload, the new stream loads it.
         val waiting = subtitleOnceLoaded
         subtitleOnceLoaded = null
-        playAgain(data, currentAudio.takeIf { it >= 0 }, waiting?.index ?: currentSubtitle, onResult) {
+        playAgain(data, currentAudio.takeIf { it >= 0 }, waiting?.index ?: currentSubtitle, onResult, releaseCap = giveCapBack) {
+            giveCapBack()
             if (waiting != null && chosenSubtitle == waiting.index) chosenSubtitle = waiting.previous
+        }
+    }
+
+    // [next] for a quality reload; what it returns puts the cap the receiver plays back, the account in use kept.
+    private fun claimCap(next: ReceiverServer): () -> Unit {
+        val playedCap = server.maxBitrate
+        val owner = Any()
+        capOwner = owner
+        server = next
+        return {
+            if (capOwner === owner) {
+                capOwner = null
+                server = server.copy(maxBitrate = playedCap)
+            }
         }
     }
 
@@ -664,12 +698,20 @@ class CastEngine(
         // Another one on its way since, or a stream not playing yet: the pick waits for a status past it.
         if (reload != null || pendingLoad != null || playerState == LOADING || receiverStarting()) return
         queuedReload = null
-        server = if (queued.namesCap) queued.server else queued.server.copy(maxBitrate = queued.server.maxBitrate ?: server.maxBitrate)
-        val subtitle = queued.subtitle ?: return reloadCurrent(queued.onResult)
-        reloadWithSubtitle(subtitle.index, subtitle.audio) { result ->
+        val giveCapBack: () -> Unit
+        if (queued.namesCap) {
+            giveCapBack = claimCap(queued.server)
+        } else {
+            // A subtitle alone names no cap: the TV keeps the one the last load or reload named.
+            server = queued.server.copy(maxBitrate = queued.server.maxBitrate ?: server.maxBitrate)
+            giveCapBack = {}
+        }
+        val subtitle = queued.subtitle ?: return reloadCurrent(queued.onResult, giveCapBack)
+        val both: (CastLoadResult) -> Unit = { result ->
             queued.onResult(result)
             subtitle.onResult(result)
         }
+        reloadWithSubtitle(subtitle.index, subtitle.audio, both, giveCapBack)
     }
 
     // A load or a detach drops the reload on its way: it settles as superseded, its undo left alone, as what replaces
@@ -848,6 +890,7 @@ class CastEngine(
         audio: Int?,
         subtitle: Int?,
         onResult: (CastLoadResult) -> Unit = {},
+        releaseCap: () -> Unit = {},
         undo: () -> Unit = {},
     ) {
         val index = if (queue.getOrNull(playingIndex)?.id == data.itemId) playingIndex else queue.indexOfFirst { it.id == data.itemId }
@@ -881,7 +924,10 @@ class CastEngine(
         // Until the channel settles this PlayNow, it holds the enqueues on their way, their windows being its own.
         val replay = ++enqueueCount
         if (index >= 0) replays += replay
-        startReload(position, null, data, undo, onResult) { failed ->
+        // This PlayNow replaces the one on its way whole, its cap with it: a quality pick that one claimed goes back. A
+        // Seek or a track message leaves that PlayNow to the receiver, under its cap.
+        reload?.releaseCap?.invoke()
+        startReload(position, null, data, undo, onResult, releaseCap) { failed ->
             val refused = { error: String ->
                 // Refused: the receiver keeps the windows taken before it, and the enqueues go on.
                 if (replays.remove(replay)) resumeEnqueues()
@@ -990,6 +1036,8 @@ class CastEngine(
                 notifyState()
             }
         }
+        // A load on its way from now: said as it goes, not at the receiver's next status.
+        notifyState()
         send(command, JSONObject()) { error ->
             if (pendingSkip === skip) {
                 endSkip()
@@ -1356,6 +1404,7 @@ class CastEngine(
         data: ReceiverCustomData,
         undo: () -> Unit = {},
         onResult: (CastLoadResult) -> Unit = {},
+        releaseCap: () -> Unit = {},
         send: (failed: (String) -> Unit) -> Unit,
     ) {
         val previous = reload
@@ -1368,7 +1417,7 @@ class CastEngine(
         val cancelTimer = schedule(CastEngineConstants.LOAD_TIMEOUT_MS) {
             reload?.takeIf { it.tracker === tracker }?.let { pending -> pending.tracker.timeOut()?.let { settleReload(pending, it, recompute = true) } }
         }
-        reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult)
+        reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult, releaseCap)
         failedLoadLeft = false
         position = target
         setLoading(true)

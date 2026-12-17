@@ -133,8 +133,8 @@ export const forgetRemotePlay = (store: RemotePlayDeps["store"]): void => {
 };
 
 /** The sentence for a load the TV did not start, or null when it did or a later load replaced it. */
-const notStartedMessage = (
-  deps: RemotePlayDeps,
+export const notStartedMessage = (
+  deps: Pick<RemotePlayDeps, "t">,
   result: RemoteLoadResult,
 ): string | null => {
   switch (result.outcome) {
