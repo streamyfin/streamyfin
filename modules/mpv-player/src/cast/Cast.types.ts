@@ -392,7 +392,8 @@ export type OutputPickerStringKey =
   | "receiverUnavailable"
   | "network"
   | "failed"
-  | "airPlay";
+  | "airPlay"
+  | "airPlayCaption";
 
 export type OutputPickerStrings = Record<OutputPickerStringKey, string>;
 

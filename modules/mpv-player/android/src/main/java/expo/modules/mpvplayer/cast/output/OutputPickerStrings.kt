@@ -50,6 +50,7 @@ class OutputPickerStrings(private val strings: Map<String, String> = emptyMap())
                 "network" to "The connection to this device was lost",
                 "failed" to "The connection failed",
                 "airPlay" to "AirPlay…",
+                "airPlayCaption" to "Sound only for videos. Use Screen Mirroring for the picture.",
             )
     }
 }
