@@ -2912,6 +2912,72 @@ describe("MusicPlayerProvider and a Cast session", () => {
 });
 
 describe("MusicPlayerProvider and the native queue", () => {
+  test("a video cancels a pending jump that would restart an ended queue", async () => {
+    await mount();
+    holdStreams("t1");
+    await run((p) => p.playQueue(ALBUM, 0));
+    mockNative.ended = true;
+    mockNative.playing = false;
+    holdStreams("t3");
+    await act(async () => {
+      void player.jumpToIndex(3);
+    });
+    await settle();
+    expect(player.isLoading).toBe(true);
+    const video = watchVideoStart();
+    try {
+      await releaseStreams();
+      expect(mockNative.playing).toBe(false);
+      expect(player.isLoading).toBe(false);
+    } finally {
+      video.leave();
+    }
+  });
+
+  test("resumes the previous song after a video interrupts a native add", async () => {
+    await mount();
+    await run((p) => p.playQueue([ALBUM[0]], 0));
+    await run((p) => p.pause());
+    let release = () => {};
+    mockNative.onAdd = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    await run((p) => p.playQueue([ALBUM[1]], 0));
+    const video = watchVideoStart();
+    mockNative.onAdd = undefined;
+    await act(async () => release());
+    await settle();
+    video.leave();
+    expect(mockNative.playing).toBe(false);
+    await run((p) => p.resume());
+    expect(nativeActiveId()).toBe("t0");
+    expect(mockNative.playing).toBe(true);
+  });
+
+  test.each(["start", "resume"])(
+    "a video cancels a music %s still fetching its stream",
+    async (action) => {
+      if (action === "resume") persistQueue(ALBUM, 1);
+      await mount();
+      holdStreams("t1");
+      await act(async () => {
+        if (action === "resume") void player.resume();
+        else player.playQueue(ALBUM, 1);
+      });
+      await settle();
+      expect(mockHeldStreams.get("t1")).toHaveLength(1);
+      const video = watchVideoStart();
+      try {
+        await releaseStreams();
+        expect(mockNative.playing).toBe(false);
+        expect(player.isLoading).toBe(false);
+      } finally {
+        video.leave();
+      }
+    },
+  );
+
   // Sentry REACT-NATIVE-AW. Playback starts on one track and the rest of the
   // queue is added in the background, a network round trip per track, so the
   // native queue is shorter than the one on screen for a while. Tapping a row

@@ -1125,6 +1125,31 @@ describe("sharing the native player with music", () => {
 // before the book's pause was answered left the book listed over the film
 // (Native player, 16/12).
 describe("a video coming on screen", () => {
+  test("leaves a book still loading paused without reporting it over the video", async () => {
+    await mount();
+    let release = () => {};
+    mockStreams.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      void player.playBook(bookFromParts([part("p1")]));
+    });
+    await settle();
+    expect(player.isLoading).toBe(true);
+    const video = watchVideoStart();
+    try {
+      await act(async () => release());
+      await settle();
+      expect(mockNative.calls).not.toContain("play");
+      expect(player.isLoading).toBe(false);
+      expect(reported(START_URL)).toEqual([]);
+    } finally {
+      video.leave();
+    }
+    await run((p) => p.play());
+    expect(reported(START_URL)).toEqual(["p1"]);
+  });
+
   test("while the book plays, its start waits for the book's pause to reach the server", async () => {
     await mount();
     await run((p) => p.playBook(bookFromParts([part("p1")])));

@@ -366,3 +366,19 @@ test("a film closed before the player's state is read pauses nothing", async () 
 
   expect(mockPlayer.calls).toEqual([]);
 });
+
+test("a video cancels a lock screen Play still reading a paused song", async () => {
+  await PlaybackService();
+  claimAudioOwner("music");
+  let release = () => {};
+  mockPlayer.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  Object.assign(mockPlayer, { state: "paused", calls: [] });
+  const playing = mockPlayer.listeners["remote-play"]?.();
+  const leave = enterVideoSession();
+  release();
+  await playing;
+  leave();
+  expect(mockPlayer.calls).toEqual([]);
+});

@@ -671,6 +671,18 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   useEffect(
     () =>
       onVideoSessionEnter(() => {
+        // A load or resume still waiting for the server has no playing state to pause.
+        playIntentRef.current += 1;
+        if (!liveRef.current && ownsPlayer()) {
+          // Leave the book ready to load on Play, when it can report its start.
+          loadSeqRef.current += 1;
+          holdSleepTimer(false);
+          playingRef.current = false;
+          setState((prev) => ({ ...prev, isLoading: false, isPlaying: false }));
+          if (TrackPlayer)
+            editNativeQueue(() => TrackPlayer.reset()).catch(() => {});
+          return;
+        }
         if (
           !playingRef.current ||
           !liveRef.current ||
@@ -1059,7 +1071,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           await TrackPlayer.setRate(rateRef.current);
           return !stale();
         });
-        if (!loaded) return;
+        if (!loaded || stale()) return;
 
         const partId = book.parts[partIndex].Id;
         sessionsRef.current = partId
@@ -1319,8 +1331,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
         () => false,
       );
       if (!played) return;
-      pausedAtRef.current = null;
       await TrackPlayer.setRate(rateRef.current).catch(() => {});
+      if (playIntentRef.current !== intent) {
+        if (ownsPlayer()) await TrackPlayer.pause().catch(() => {});
+        return;
+      }
+      pausedAtRef.current = null;
       playingRef.current = true;
       setState((prev) => ({ ...prev, isPlaying: true }));
     } finally {
@@ -1353,9 +1369,11 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const sameBook = current?.id === book.id;
 
       if (sameBook && liveRef.current && ownsPlayer()) {
+        const intent = playIntentRef.current;
         if (options.position !== undefined) await seekTo(options.position);
         else if (options.fromStart) await seekTo(0);
-        if (!playingRef.current) await play();
+        if (!playingRef.current && playIntentRef.current === intent)
+          await play();
         return;
       }
 
