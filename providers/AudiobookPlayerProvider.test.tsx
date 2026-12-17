@@ -56,6 +56,7 @@ const mockNative = {
   failing: new Set<string>(),
   /** Holds the playback state read until it settles. */
   heldState: null as Promise<void> | null,
+  heldRate: null as Promise<void> | null,
   /** The options the player was last given. */
   options: null as { capabilities?: number[] } | null,
 };
@@ -111,7 +112,10 @@ jest.mock(
         setVolume: async () => undefined,
         play: record("play"),
         pause: record("pause"),
-        setRate: record("setRate"),
+        setRate: async (rate: number) => {
+          await record("setRate")(rate);
+          await mockNative.heldRate;
+        },
         seekTo: record("seekTo"),
         updateMetadataForTrack: async () => undefined,
         reset: async () => {
@@ -294,6 +298,7 @@ beforeEach(() => {
   mockNative.calls = [];
   mockNative.failing.clear();
   mockNative.heldState = null;
+  mockNative.heldRate = null;
   mockNative.options = null;
   mockUnavailable.clear();
   mockStreams.held = null;
@@ -579,6 +584,36 @@ describe("playing a book", () => {
     expect(player.isPlaying).toBe(true);
     expect(heard).toEqual(["audiobook"]);
   });
+
+  // A late rate change used to pause the Play that followed a Pause.
+  test.each(["resume", "book load"])(
+    "a delayed rate change leaves a newer %s playing",
+    async (next) => {
+      await mount();
+      await run((p) => p.playBook(bookFromParts([part("p1")])));
+      await run((p) => p.pause());
+      mockNative.calls = [];
+      let release = () => {};
+      mockNative.heldRate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await run((p) => {
+        void p.play();
+      });
+      expect(mockNative.calls).toEqual(["play", "setRate(1)"]);
+      mockNative.heldRate = null;
+      await run((p) => p.pause());
+      if (next === "resume") await run((p) => p.play());
+      else await run((p) => p.playBook(bookFromParts([part("p2")])));
+
+      await act(async () => release());
+      await settle();
+      expect(player.isPlaying).toBe(true);
+      expect(
+        mockNative.calls.filter((call) => call === "play" || call === "pause"),
+      ).toEqual(["play", "pause", "play"]);
+    },
+  );
 
   test("skipping within the part playing only seeks", async () => {
     const book = bookFromParts([part("p1")]);

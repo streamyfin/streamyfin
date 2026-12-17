@@ -396,7 +396,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     null,
   );
   // A Play on its way, from its rewind until the player plays.
-  const resumingRef = useRef(false);
+  const resumingRef = useRef<symbol | null>(null);
   // The loaded book is finished (played to its end, or marked): saves keep it
   // so until it moves again.
   const finishedRef = useRef(false);
@@ -1315,32 +1315,40 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       return;
     }
 
-    resumingRef.current = true;
+    const resume = Symbol();
+    resumingRef.current = resume;
     try {
       if (autoRewind && pausedAtRef.current !== null) {
         const seconds = autoRewindSeconds(Date.now() - pausedAtRef.current);
         if (seconds > 0) {
           await seekTo(bookPosition() - seconds, { picked: false });
         }
-        if (playIntentRef.current !== intent) return;
+        if (playIntentRef.current !== intent || resumingRef.current !== resume)
+          return;
       }
+      const load = loadSeqRef.current;
+      const superseded = () =>
+        resumingRef.current !== resume ||
+        load !== loadSeqRef.current ||
+        !ownsPlayer();
       resumeAudioOwner("audiobook");
       // Refused only when the native player is gone: Play stays to tap again.
       const played = await TrackPlayer.play().then(
         () => true,
         () => false,
       );
-      if (!played) return;
+      if (!played || superseded()) return;
       await TrackPlayer.setRate(rateRef.current).catch(() => {});
+      if (superseded()) return;
       if (playIntentRef.current !== intent) {
-        if (ownsPlayer()) await TrackPlayer.pause().catch(() => {});
+        await TrackPlayer.pause().catch(() => {});
         return;
       }
       pausedAtRef.current = null;
       playingRef.current = true;
       setState((prev) => ({ ...prev, isPlaying: true }));
     } finally {
-      resumingRef.current = false;
+      if (resumingRef.current === resume) resumingRef.current = null;
     }
   }, [bookPosition, loadBook, seekTo, serverPointAhead]);
 

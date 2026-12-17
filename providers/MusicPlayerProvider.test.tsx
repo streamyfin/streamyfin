@@ -2955,6 +2955,96 @@ describe("MusicPlayerProvider and the native queue", () => {
     expect(mockNative.playing).toBe(true);
   });
 
+  // The next Play used to mistake the one track added before cancellation
+  // for a queue left running by the Android service.
+  test.each(["onAdd", "onSeek"] as const)(
+    "restores the whole queue after a video interrupts resume at %s",
+    async (hook) => {
+      persistQueue(ALBUM, 2);
+      await mount();
+      mockNative[hook] = async () => {
+        mockNative[hook] = undefined;
+        watchVideoStart().leave();
+      };
+      await run((p) => p.resume());
+      expect(mockNative.playing).toBe(false);
+
+      await run((p) => p.resume());
+      expect(mockNative.playing).toBe(true);
+      expect(nativeActiveId()).toBe("t2");
+      expect(nativeIds()).toEqual(ALBUM.map((track) => track.Id));
+    },
+  );
+
+  test("switching accounts during a resume's add leaves no old tracks", async () => {
+    persistQueue(ALBUM, 2);
+    await mount();
+    let release = () => {};
+    mockNative.onAdd = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    await run((p) => {
+      void p.resume();
+    });
+    mockNative.onAdd = undefined;
+    await act(async () => {
+      getDefaultStore().set(userAtom, { Id: "other", ServerId: "server" });
+    });
+    await act(async () => release());
+    await settle();
+    expect(nativeIds()).toEqual([]);
+    expect(mockNative.playing).toBe(false);
+  });
+
+  // A cancelled resume used to pause whatever had taken over by the time
+  // the native call answered, even another Play of the same song.
+  test.each([
+    ["surviving service", "beforeProgress", "new queue"],
+    ["restored queue", "onPlay", "new resume"],
+    ["live queue", "onPlay", "new resume"],
+    ["restored queue", "onPlay", "audiobook"],
+  ] as const)(
+    "a cancelled resume of a %s waiting on %s leaves the %s playing",
+    async (source, hook, next) => {
+      if (source !== "live queue") persistQueue(ALBUM, 2);
+      await mount();
+      if (source === "surviving service") {
+        mockNative.queue = [{ id: "t2" }];
+        mockNative.activeIndex = 0;
+      } else if (source === "live queue") {
+        await run((p) => p.playQueue(ALBUM, 2));
+        await run((p) => p.pause());
+      }
+      let release = () => {};
+      mockNative[hook] = () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      await run((p) => {
+        void p.resume();
+      });
+      mockNative[hook] = undefined;
+      watchVideoStart().leave();
+      if (next === "new queue") await run((p) => p.playQueue([ALBUM[3]]));
+      else if (next === "new resume") await run((p) => p.resume());
+      else {
+        await act(async () => {
+          claimAudioOwner("audiobook");
+          mockNative.queue = [{ id: "book" }];
+          mockNative.playing = true;
+        });
+      }
+      expect(mockNative.playing).toBe(true);
+      await act(async () => release());
+      await settle();
+      expect(mockNative.playing).toBe(true);
+      if (next === "new resume") {
+        expect(nativeIds()).toEqual(ALBUM.map((track) => track.Id));
+      }
+    },
+  );
+
   test.each(["start", "resume"])(
     "a video cancels a music %s still fetching its stream",
     async (action) => {
