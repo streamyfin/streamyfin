@@ -354,6 +354,23 @@ describe("resolveSubtitleTrack — Hls-delivered sidecar goes through the embedd
     ]);
     expect(r).toEqual({ kind: "select", trackId: 1 });
   });
+
+  // A closer language tag must not beat a title that matches: the target is
+  // the full pt-BR caption, not the forced one.
+  test("a conflicting title is not selected by a closer language tag", () => {
+    const hls = sub({
+      Index: 3,
+      IsExternal: true,
+      DeliveryMethod: Hls,
+      Language: "pt-BR",
+      Title: "Full",
+    });
+    const r = resolve([hls], 3, [
+      track({ id: 1, external: false, language: "por", title: "Full" }),
+      track({ id: 2, external: false, language: "pt-BR", title: "Forced" }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 1 });
+  });
 });
 
 describe("applyMpvSubtitleSelection — short-circuits", () => {

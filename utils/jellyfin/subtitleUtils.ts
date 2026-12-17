@@ -587,7 +587,12 @@ export const resolveSubtitleTrack = (params: {
   // before either path gets a chance to give up on it.
   if (target.DeliveryMethod === HLS_DELIVERY) {
     const byLanguage = closestLanguageMatches(
-      playerTracks,
+      // Same title rule as the identity path: a track whose title conflicts
+      // with the target's must not win here just because its language tag is
+      // closer (e.g. a Forced track over the Full one).
+      playerTracks.filter(
+        (t) => !t.title || !target.Title || eq(t.title, target.Title),
+      ),
       target.Language,
       (t) => t.language,
     );
