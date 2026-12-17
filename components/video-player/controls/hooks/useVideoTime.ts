@@ -27,10 +27,9 @@ interface UseVideoTimeProps {
  * Hook to manage video time display.
  * MPV player uses milliseconds for time values.
  *
- * While `enabled` is false the reaction still wakes on every progress tick —
- * that work stays on the UI thread — but it only crosses to JS on the
- * transitions that logic still needs while controls are hidden: the playhead
- * leaving or returning to 0 and entering/leaving the `liveNearEndMs` window.
+ * While disabled, the reaction sends JS the first sample after a seek,
+ * zero crossings, every tick inside the countdown window and the first
+ * tick after leaving it.
  */
 export function useVideoTime({
   progress,
@@ -83,7 +82,8 @@ export function useVideoTime({
     }),
     (result, prev) => {
       if (result.isSeeking) return;
-      if (!enabled) {
+      // A skipped seek sample can already be on the far side of a boundary.
+      if (!enabled && !prev?.isSeeking) {
         // max stays 0 on live streams and items with no runtime — there is no
         // "near the end" for those, and the check would always say inside.
         const inTail =

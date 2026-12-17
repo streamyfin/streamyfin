@@ -64,23 +64,32 @@ describe("useVideoTime", () => {
     expect(result.current.remainingTime).toBe(4_000);
   });
 
-  test("a hidden clock emits after a seek into the tail window", async () => {
-    const { result, progress, isSeeking } = await renderVideoTime(false);
+  test.each([
+    ["into the tail window", 1_000, 115_000],
+    ["out of the tail window", 115_000, 30_000],
+    ["back to zero", 30_000, 0],
+    ["away from zero", 0, 30_000],
+  ] as const)(
+    "a hidden clock updates as soon as a seek %s settles",
+    async (_, from, to) => {
+      const { result, progress, isSeeking } = await renderVideoTime(false);
 
-    await act(async () => {
-      progress.value = 1_000;
-    });
-    await act(async () => {
-      isSeeking.value = true;
-      progress.value = 115_000;
-    });
-    expect(result.current.currentTime).toBe(1_000);
+      await act(async () => {
+        progress.value = from;
+      });
+      await act(async () => {
+        isSeeking.value = true;
+        progress.value = to;
+      });
+      expect(result.current.currentTime).toBe(from);
 
-    await act(async () => {
-      isSeeking.value = false;
-    });
-    expect(result.current.remainingTime).toBe(5_000);
-  });
+      await act(async () => {
+        isSeeking.value = false;
+      });
+      expect(result.current.currentTime).toBe(to);
+      expect(result.current.remainingTime).toBe(MAX_MS - to);
+    },
+  );
 
   test("a hidden clock emits when the duration arrives inside the tail", async () => {
     const { result, progress, max } = await renderVideoTime(false, 0);
