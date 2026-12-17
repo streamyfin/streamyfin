@@ -391,8 +391,10 @@ final class AudioEngine: AudioPlayerPort {
 		setProperty(handle, "http-header-fields", headers.map { "\($0.key): \($0.value)" }.joined(separator: ","))
 	}
 
+	private var sessionPurpose: PlayerAudioSession.Purpose { kind == "book" ? .spokenAudio : .music }
+
 	private func activateSession() {
-		PlayerAudioSession.shared.activate(for: kind == "book" ? .spokenAudio : .music)
+		PlayerAudioSession.shared.activate(for: sessionPurpose)
 		// Off main, as the video player does before it opens or restarts the audio output.
 		PlayerAudioSession.shared.waitForPendingChanges()
 	}
@@ -456,6 +458,15 @@ final class AudioEngine: AudioPlayerPort {
 		case MPV_EVENT_IDLE:
 			// The idle between a track and the one loaded after it is no end.
 			if !awaitingDeferred { core.onIdle() }
+		case MPV_EVENT_AUDIO_RECONFIG:
+			// Each time mpv opens its audio output, the 0.41.0-av5 build of MPVKit (app.json) sets the session up
+			// itself: playback with MixWithOthers, moviePlayback. Mixable, the app is not the Now Playing app: a
+			// headset press goes to the app that played before (#442), the lock screen drops a paused track. Ours
+			// goes back on while play is asked only, so a load that stays paused never stops other apps. Not waited
+			// on: the output is open, and this queue carries the lock screen's commands. The event also comes for
+			// other changes, and a build that leaves an app's session alone makes it a repeat: both cost nothing.
+			guard core.playWhenReady else { return }
+			PlayerAudioSession.shared.activate(for: sessionPurpose)
 		case MPV_EVENT_PROPERTY_CHANGE:
 			guard let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee,
 			      let data = property.data else { return }
