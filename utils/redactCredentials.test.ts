@@ -56,6 +56,7 @@ describe("redactCredentials", () => {
     ["user:password@host:8096", "[redacted]@host:8096"],
     ["user:p@ss@host", "[redacted]@host"],
     [":secret@host:8096", "[redacted]@host:8096"],
+    ["john@gmail.com:pw@proxy.example:8096", "[redacted]@proxy.example:8096"],
   ])(
     "redacts the userinfo of the schemeless address %s",
     (address, redacted) => {
@@ -75,6 +76,9 @@ describe("redactCredentials", () => {
         '{"address":"user:pw@host:8096","by":"bob@example.com"}',
       ),
     ).toBe('{"address":"[redacted]@host:8096","by":"bob@example.com"}');
+    expect(
+      redactCredentials('{"address":"john@gmail.com:pw@proxy.example:8096"}'),
+    ).toBe('{"address":"[redacted]@proxy.example:8096"}');
   });
 
   // A userinfo with no colon and no scheme is an email, and a colon followed
