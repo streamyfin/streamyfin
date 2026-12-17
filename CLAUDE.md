@@ -112,7 +112,7 @@ Background and lifecycle:
 - `android17-background-audio-needs-media-fgs` | Android 17 mutes an app with no visible activity and no foreground service (`AudioHardening ... level: partial` in logcat); mpv stalls on the muted sink. The player screen holds the mediaPlayback service from MediaPlaybackController while it is open, paused included; a start refused in the background leaves it without one until the next play in front
 - `pip-scene-only-in-its-notifications` | the picture in picture window's scene (PGPictureInPictureSceneSessionRole) is never in connectedScenes; its UIScene notifications name it with a correct activationState, and it goes to the background when the phone locks
 - `native-view-dies-with-a-recreated-activity` | a view added with addContentView stays on the old activity when the system recreates it (font size, display size, a background kill: not in configChanges); watch ON_DESTROY and close it
-- `ios27-notification-center-backgrounds-the-app` | a full Notification Center pull (Control Center too, on a device) sends the iOS 27 scene to the background and iOS drops the VideoToolbox session within a second, so the track goes off as for any backgrounding; LastFrameCover keeps the last frame up meanwhile
+- `ios27-notification-center-backgrounds-the-app` | a full Notification Center pull (Control Center too, on a device) sends the iOS 27 scene to the background and iOS drops the VideoToolbox session within a second, so the track goes off as for any backgrounding; LastFrameCover keeps the last frame up until the layer is ready for display again
 
 Native iOS and Android:
 - `expo-view-props-fail-silently` | `try? prop.set()` drops failed prop conversions with NO error; use a JSON string prop

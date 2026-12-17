@@ -85,36 +85,47 @@ enum LayerVisibility {
 }
 
 /// The last frame the display layer showed, kept on screen while the layer
-/// shows nothing: from the app's scene going away until the layer shows a new
-/// frame. A full Notification Center pull on iOS 27 sends the scene to the
+/// shows nothing: from the app's scene going away until the layer shows a live
+/// frame again. A full Notification Center pull on iOS 27 sends the scene to the
 /// background, the renderer turns the video track off, and the emptied layer
 /// shows its black backdrop; on the way back the decoder is rebuilt, so the
 /// picture returns after a gap. Decoding on does not help: iOS invalidates the
 /// VideoToolbox session within about a second of the background.
 ///
-/// Decisions only; the renderer owns the frame and the layer. Main thread.
+/// The cover goes when the layer is ready for display (AVSampleBufferDisplayLayer
+/// isReadyForDisplay): it turns false as the track goes off and true with the
+/// first frame the layer has ready, as WebKit takes it. Frame identity cannot
+/// tell a new frame: displayedPixelBuffer() returns a new object on every call
+/// and cycles through a small pool of surfaces.
+///
+/// Decisions only; the renderer owns the frame, the layer, the notification and
+/// the backstop timer. Main thread.
 struct LastFrameCover: Equatable {
     /// How long the cover may stay after the layer can be seen again. A layer
-    /// iOS keeps interrupted shows no new frame, and the old one must not stay
-    /// on top of a picture that moves; the decoder normally has a new frame up
-    /// well within this.
+    /// iOS keeps interrupted never becomes ready, and the old frame must not
+    /// stay on top of a picture that moves.
     static let backstop: TimeInterval = 3
 
     enum Removal: Equatable {
-        case newFrame
+        case readyForDisplay
+        /// The layer was ready when it could be seen again: the track had stayed
+        /// on and nothing failed, so it still shows a valid frame.
+        case layerStillShows
         case backstop
     }
 
-    /// Distinct new buffers that mean the decoder is drawing again.
-    static let framesToFlow = 2
+    enum VisibleAgain: Equatable {
+        /// No cover is up: drop the kept frame.
+        case noCover
+        /// The cover is up and the layer is not ready: wait for the notification.
+        case wait
+        case lift(Removal)
+    }
 
     private(set) var isShown = false
-    /// For the removal log; kept after the removal, reset when a cover goes up.
-    private(set) var newFrameCount = 0
-    private(set) var firstNewFrameAt: TimeInterval?
-    private var lastNewFrame: ObjectIdentifier?
-    /// When the layer could be seen again; the wait for a new frame runs from it.
-    private var visibleSince: TimeInterval?
+    /// The layer could be seen again with the cover up; ready notifications
+    /// and the backstop count from here.
+    private var isWaiting = false
 
     /// The scene is about to deactivate: keep what the layer shows? Not while
     /// picture in picture has the layer or is about to, and not over a cover
@@ -127,42 +138,37 @@ struct LastFrameCover: Equatable {
     mutating func show(pictureInPicture: LayerVisibility.PictureInPicture, visible: Bool, hasFrame: Bool) -> Bool {
         guard pictureInPicture == .off, !visible else { return false }
         if isShown {
-            // Hidden again before the new frame: wait from the next return.
-            visibleSince = nil
+            // Hidden again before the layer was ready: wait from the next return.
+            isWaiting = false
             return false
         }
         guard hasFrame else { return false }
         isShown = true
-        newFrameCount = 0
-        firstNewFrameAt = nil
-        lastNewFrame = nil
         return true
     }
 
-    /// The layer can be seen. True: no cover is up, drop the kept frame.
-    mutating func visibleAgain(now: TimeInterval) -> Bool {
-        guard isShown else { return true }
-        if visibleSince == nil { visibleSince = now }
-        return false
+    /// The layer can be seen. `readyForDisplay`: the layer's own flag now.
+    mutating func visibleAgain(readyForDisplay: Bool) -> VisibleAgain {
+        guard isShown else { return .noCover }
+        if readyForDisplay {
+            clear()
+            return .lift(.layerStillShows)
+        }
+        isWaiting = true
+        return .wait
     }
 
-    /// One look while the cover waits. `frame`: the layer's buffer when it is
-    /// neither the kept frame nor the baseline, else nil. The cover goes once
-    /// frames flow: a second distinct new buffer after the first. One new
-    /// buffer that stays (a paused redraw, a stale artifact after the VO's
-    /// flush) is not that; the backstop takes the cover then. nil changes nothing.
-    mutating func tick(frame: ObjectIdentifier?, now: TimeInterval) -> Removal? {
-        guard isShown, let visibleSince else { return nil }
-        if let frame, frame != lastNewFrame {
-            lastNewFrame = frame
-            newFrameCount += 1
-            if newFrameCount == 1 { firstNewFrameAt = now }
-            if newFrameCount >= Self.framesToFlow {
-                clear()
-                return .newFrame
-            }
-        }
-        guard now - visibleSince >= Self.backstop else { return nil }
+    /// The layer's isReadyForDisplay changed. Only a true value after the layer
+    /// could be seen again lifts the cover.
+    mutating func readyForDisplayChanged(_ ready: Bool) -> Removal? {
+        guard isShown, isWaiting, ready else { return nil }
+        clear()
+        return .readyForDisplay
+    }
+
+    /// `backstop` seconds passed since `visibleAgain` answered `.wait`.
+    mutating func backstopElapsed() -> Removal? {
+        guard isShown, isWaiting else { return nil }
         clear()
         return .backstop
     }
@@ -170,6 +176,6 @@ struct LastFrameCover: Equatable {
     /// A load, a stop or picture in picture starting.
     mutating func clear() {
         isShown = false
-        visibleSince = nil
+        isWaiting = false
     }
 }

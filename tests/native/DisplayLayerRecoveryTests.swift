@@ -86,12 +86,13 @@ enum DisplayLayerRecoveryTests {
     /// Notification Center on iOS 27 sends the scene to the background, where
     /// the video track goes off and the layer empties onto its black backdrop.
     /// The cover keeps the last frame up from the scene's deactivation until
-    /// the layer shows a new one.
+    /// the layer is ready for display again.
     static func lastFrameCoverCases() {
-        // Stand-ins for the layer's pixel buffers: only their identity matters.
-        final class Frame {}
-        let a = Frame(), b = Frame(), c = Frame()
-        func id(_ f: Frame) -> ObjectIdentifier { ObjectIdentifier(f) }
+        func shownCover() -> LastFrameCover {
+            var cover = LastFrameCover()
+            _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
+            return cover
+        }
         // Captured while the picture is on screen, never while picture in
         // picture has the layer or is about to.
         var cover = LastFrameCover()
@@ -108,73 +109,59 @@ enum DisplayLayerRecoveryTests {
         expect(cover.show(pictureInPicture: .off, visible: false, hasFrame: true), false, "a second notification adds nothing")
         expect(cover.shouldCapture(pictureInPicture: .off, visible: true), false, "the kept frame is not replaced while the cover is up")
 
-        // Kept while the same frame shows; removed by a new one.
-        expect(cover.visibleAgain(now: 10), false, "a shown cover is not dropped on the return")
-        expect(cover.tick(frame: nil, now: 10.5) == nil, true, "kept while the same frame shows")
-        expect(cover.isShown, true, "cover still up")
-        expect(cover.tick(frame: id(a), now: 11) == nil, true, "one new frame is not frames flowing")
-        expect(cover.isShown, true, "cover still up after one new frame")
-        expect(cover.tick(frame: id(b), now: 11.03) == .newFrame, true, "removed at the second distinct new frame")
-        expect(cover.newFrameCount == 2, true, "two new frames seen")
-        expect(cover.firstNewFrameAt == 11, true, "time of the first new frame")
-        expect(cover.isShown, false, "cover gone")
-        expect(cover.tick(frame: id(c), now: 12) == nil, true, "nothing to remove twice")
-
-        // One new frame that then stays (a paused redraw, a stale artifact): the cover stays until the backstop.
+        // Not captured or shown while picture in picture starts or is up.
         cover = LastFrameCover()
-        _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
-        _ = cover.visibleAgain(now: 20)
-        expect(cover.tick(frame: id(a), now: 20.1) == nil, true, "one new frame")
-        for step in 2...20 { expect(cover.tick(frame: id(a), now: 20 + Double(step) * 0.1) == nil, true, "the same frame again keeps the cover") }
-        expect(cover.tick(frame: id(a), now: 20 + LastFrameCover.backstop) == .backstop, true, "a frame that stays is removed by the backstop")
-
-        // nil between two frames is no change and no reset: the second distinct frame still counts.
-        cover = LastFrameCover()
-        _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
-        _ = cover.visibleAgain(now: 30)
-        expect(cover.tick(frame: nil, now: 30.01) == nil, true, "nil is not a frame")
-        expect(cover.tick(frame: id(a), now: 30.02) == nil, true, "first new frame")
-        expect(cover.tick(frame: nil, now: 30.03) == nil, true, "nil between frames is not a change")
-        expect(cover.tick(frame: nil, now: 30.04) == nil, true, "nil twice is not a change")
-        expect(cover.tick(frame: id(b), now: 30.05) == .newFrame, true, "the frame after a nil counts as the second")
-        // nil alone never removes.
-        cover = LastFrameCover()
-        _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
-        _ = cover.visibleAgain(now: 40)
-        for step in 1...10 { expect(cover.tick(frame: nil, now: 40 + Double(step) * 0.1) == nil, true, "nil never removes") }
-        // The renderer passes nil for the kept frame and the baseline, so one reappearing counts for nothing.
-        expect(cover.tick(frame: id(a), now: 41.1) == nil, true, "a lone new frame after nils")
-        expect(cover.tick(frame: nil, now: 41.2) == nil, true, "the kept or baseline frame reappearing is nil")
-        expect(cover.isShown, true, "cover still up")
-
-        // Backstop: a layer that never shows a new frame must not keep the old one forever.
-        cover = LastFrameCover()
-        _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
-        _ = cover.visibleAgain(now: 100)
-        _ = cover.visibleAgain(now: 101)  // a second activation does not restart the wait
-        expect(cover.tick(frame: nil, now: 100 + LastFrameCover.backstop - 0.1) == nil, true, "kept just before the backstop")
-        expect(cover.tick(frame: nil, now: 100 + LastFrameCover.backstop) == .backstop, true, "removed at the backstop")
-
-        // Still away: the wait has not begun, a tick removes nothing.
-        cover = LastFrameCover()
-        _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
-        expect(cover.tick(frame: id(a), now: 50) == nil, true, "a frame shown while hidden does not remove the cover")
-        _ = cover.visibleAgain(now: 60)
-        expect(cover.show(pictureInPicture: .off, visible: false, hasFrame: true), false, "hidden again while waiting keeps the same cover")
-        expect(cover.tick(frame: id(b), now: 61) == nil, true, "hidden again: the wait restarts")
-
-        // A deactivation that ended with no backgrounding: the kept frame goes.
-        cover = LastFrameCover()
-        expect(cover.visibleAgain(now: 1), true, "back with no cover shown: drop the kept frame")
-
-        // Picture in picture owns the layer: no cover then.
         expect(cover.show(pictureInPicture: .starting, visible: false, hasFrame: true), false, "no cover while picture in picture starts")
         expect(cover.show(pictureInPicture: .active, visible: false, hasFrame: true), false, "no cover while picture in picture is up")
+        expect(cover.isShown, false, "picture in picture owns the layer")
 
-        // A load or a stop removes it.
-        _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
+        // Visible again with the layer ready: lifted at once.
+        cover = shownCover()
+        expect(cover.visibleAgain(readyForDisplay: true) == .lift(.layerStillShows), true, "ready at the return lifts at once")
+        expect(cover.isShown, false, "cover gone")
+
+        // Visible again, not ready: waits; a false notification does nothing; a true one lifts.
+        cover = shownCover()
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait, true, "not ready at the return waits")
+        expect(cover.isShown, true, "cover up while waiting")
+        expect(cover.readyForDisplayChanged(false) == nil, true, "a false notification does nothing")
+        expect(cover.isShown, true, "cover still up after false")
+        expect(cover.readyForDisplayChanged(true) == .readyForDisplay, true, "ready lifts the cover")
+        expect(cover.isShown, false, "cover gone after ready")
+        expect(cover.readyForDisplayChanged(true) == nil, true, "nothing to lift twice")
+        expect(cover.backstopElapsed() == nil, true, "the backstop after the lift does nothing")
+
+        // A notification before the picture can be seen again does nothing.
+        cover = shownCover()
+        expect(cover.readyForDisplayChanged(true) == nil, true, "ready while still hidden does nothing")
+        expect(cover.isShown, true, "cover still up while hidden")
+        expect(cover.backstopElapsed() == nil, true, "no backstop while still hidden")
+        // Hidden again while waiting: the wait starts over from the next return.
+        _ = cover.visibleAgain(readyForDisplay: false)
+        expect(cover.show(pictureInPicture: .off, visible: false, hasFrame: true), false, "hidden again keeps the same cover")
+        expect(cover.readyForDisplayChanged(true) == nil, true, "ready after hiding again does nothing until the next return")
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait, true, "back again waits")
+        expect(cover.readyForDisplayChanged(true) == .readyForDisplay, true, "then ready lifts")
+
+        // Backstop: a layer that never becomes ready must not keep the old frame forever.
+        expect(LastFrameCover.backstop == 3, true, "the backstop is 3 s")
+        cover = shownCover()
+        _ = cover.visibleAgain(readyForDisplay: false)
+        expect(cover.backstopElapsed() == .backstop, true, "removed at the backstop")
+        expect(cover.isShown, false, "cover gone after the backstop")
+
+        // No cover: the kept frame goes.
+        cover = LastFrameCover()
+        expect(cover.visibleAgain(readyForDisplay: false) == .noCover, true, "back with no cover shown: drop the kept frame")
+        expect(cover.visibleAgain(readyForDisplay: true) == .noCover, true, "ready with no cover shown: drop the kept frame")
+        expect(cover.readyForDisplayChanged(true) == nil, true, "no cover, nothing to lift")
+
+        // A load or a stop removes it, and the wait with it.
+        cover = shownCover()
+        _ = cover.visibleAgain(readyForDisplay: false)
         cover.clear()
         expect(cover.isShown, false, "a load or stop removes the cover")
-        expect(cover.tick(frame: id(a), now: 5) == nil, true, "nothing left to remove")
+        expect(cover.readyForDisplayChanged(true) == nil, true, "nothing left to lift")
+        expect(cover.backstopElapsed() == nil, true, "no backstop left")
     }
 }

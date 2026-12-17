@@ -146,13 +146,12 @@ final class MPVLayerRenderer {
     /// decoder's pool.
     private var lastFrameCover = LastFrameCover()
     private var keptFrame: CVPixelBuffer?
-    /// What the layer reports when it can be seen again (after the flush): not a new frame.
-    private var coverBaselineFrame: CVPixelBuffer?
-    private var coverWatchStart: TimeInterval = 0
-    /// Uptime of the last "Video track on", the reference for the removal log.
-    private var videoTrackOnAt: TimeInterval = 0
+    /// When the layer could be seen again with the cover up, for the removal log.
+    private var coverWaitStart: TimeInterval = 0
     private var coverLayer: CALayer?
-    private var coverLink: CADisplayLink?
+    /// The layer's isReadyForDisplay notification, observed while a cover is up.
+    private var readyObserver: NSObjectProtocol?
+    private var coverBackstop: DispatchWorkItem?
     #endif
     /// Main thread: the layer was flushed while paused and holds no frame
     /// (DisplayLayerRecovery.flushAndRedraw), until it can be seen next.
@@ -326,15 +325,10 @@ final class MPVLayerRenderer {
     private func layerSceneNotification(_ note: Notification) {
         var enteringScene: UIScene?
         #if os(iOS)
-        let uptime = String(format: "%.3f", CACurrentMediaTime())
-        if let scene = note.object as? UIScene,
+        if note.name == UIScene.willEnterForegroundNotification,
+           let scene = note.object as? UIScene,
            scene === (displayLayer.superlayer?.delegate as? UIView)?.window?.windowScene {
-            if note.name == UIScene.willEnterForegroundNotification {
-                enteringScene = scene
-                Logger.shared.log("Layer scene will enter foreground at uptime \(uptime), state \(scene.activationState.rawValue)", type: "Info")
-            } else if note.name == UIScene.didActivateNotification {
-                Logger.shared.log("Layer scene did activate at uptime \(uptime)", type: "Info")
-            }
+            enteringScene = scene
         }
         #endif
         layerMayBeVisible(enteringScene: enteringScene)
@@ -409,8 +403,7 @@ final class MPVLayerRenderer {
                 // The track opens a new decoder, which asks for VideoToolbox
                 // again; a wake retry would reopen it a second time.
                 self.videoToolboxRecovery.cancelWake(.foreground)
-                self.videoTrackOnAt = CACurrentMediaTime()
-                Logger.shared.log("Video track on at uptime \(String(format: "%.3f", self.videoTrackOnAt)): the picture can be seen again", type: "Info")
+                Logger.shared.log("Video track on: the picture can be seen again", type: "Info")
                 // The app never picks a video track, so "auto" is the track mpv
                 // had chosen, and leaves the selection automatic for the next file.
                 self.commandSync(handle, ["set", "vid", "auto"])
@@ -455,8 +448,14 @@ final class MPVLayerRenderer {
     /// Main thread: a scene is about to deactivate. The layer shows the picture
     /// now, but didEnterBackground comes later (about 0.8 s on iOS 27) and the
     /// video keeps playing behind the sliding Notification Center meanwhile, so
-    /// this frame is only the fallback: showLastFrameCover reads a fresher one. Only the layer's own scene counts, and an
-    /// inactive one too: the notification may arrive after the state changed.
+    /// this image is only the fallback: showLastFrameCover takes a fresher one.
+    /// Only the layer's own scene counts, and an inactive one too: the
+    /// notification may arrive after the state changed.
+    ///
+    /// displayedPixelBuffer() is used only to take the image for the cover. It
+    /// returns a new object on every call and cycles through a pool of surfaces,
+    /// so its identity says nothing about whether a frame is new; the cover's
+    /// removal follows isReadyForDisplay instead.
     private func sceneWillDeactivate(_ note: Notification) {
         guard #available(iOS 17.4, *), isRunning, !isStopping,
               let scene = note.object as? UIScene,
@@ -469,9 +468,7 @@ final class MPVLayerRenderer {
     /// Main thread, nothing can show the picture: the layer's current frame goes
     /// over the emptied layer, falling back to the one kept at willDeactivate when
     /// the layer has none. The kept one is up to a second old; covering with it
-    /// makes the picture jump back (jerk) under the Notification Center. The
-    /// kept frame is replaced, so the removal check compares against what the
-    /// cover shows.
+    /// makes the picture jump back (jerk) under the Notification Center.
     private func showLastFrameCover() {
         if #available(iOS 17.4, *), let current = displayLayer.sampleBufferRenderer.displayedPixelBuffer() {
             keptFrame = current
@@ -492,34 +489,13 @@ final class MPVLayerRenderer {
         Logger.shared.log("Last frame cover on", type: "Info")
     }
 
-    /// Main thread: the layer can be seen again. With a cover up, watch for the
-    /// layer's new frame; without one, the kept frame is not needed.
+    /// Main thread: the layer can be seen again. With a cover up it goes at once
+    /// when the layer is ready for display (the track stayed on and nothing
+    /// failed, so the layer still shows a valid frame), else when the layer
+    /// becomes ready, or after the backstop; without one, the kept frame is not
+    /// needed.
     private func coverLayerMayCome() {
-        if pictureInPicture() != .off {
-            dropLastFrameCover()
-            return
-        }
-        if lastFrameCover.visibleAgain(now: CACurrentMediaTime()) {
-            keptFrame = nil
-            return
-        }
-        guard coverLink == nil else { return }
-        // After the flush the layer can still report a stale buffer (nil, the
-        // kept frame, or the last frame shown before the track went off).
-        // Removing the cover on that one showed 0.2 to 0.4 s of black until the
-        // rebuilt decoder drew, so only a buffer other than this baseline counts.
-        if #available(iOS 17.4, *) {
-            coverBaselineFrame = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
-        }
-        coverWatchStart = CACurrentMediaTime()
-        let target = CoverLinkTarget { [weak self] in self?.coverTick() }
-        let link = CADisplayLink(target: target, selector: #selector(CoverLinkTarget.fire))
-        link.add(to: .main, forMode: .common)
-        coverLink = link
-    }
-
-    private func coverTick() {
-        guard #available(iOS 17.4, *), isRunning, !isStopping, pictureInPicture() == .off else {
+        guard #available(iOS 17.4, *), pictureInPicture() == .off else {
             dropLastFrameCover()
             return
         }
@@ -529,22 +505,53 @@ final class MPVLayerRenderer {
             cover.frame = displayLayer.bounds
             CATransaction.commit()
         }
-        let shown = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
-        // A buffer other than the kept frame and the baseline; the cover rule
-        // wants two distinct ones (the VO's flush right after the track comes
-        // on already produced one that was no real frame).
-        let isNew = shown != nil && shown !== keptFrame && shown !== coverBaselineFrame
-        let now = CACurrentMediaTime()
-        guard let removal = lastFrameCover.tick(frame: isNew ? shown.map { ObjectIdentifier($0) } : nil, now: now) else { return }
-        let firstNew = lastFrameCover.firstNewFrameAt.map { String(format: "%.3f s after Video track on", $0 - videoTrackOnAt) } ?? "none"
-        Logger.shared.log("Last frame cover off at uptime \(String(format: "%.3f", now)), \(String(format: "%.3f", now - coverWatchStart)) s after the layer could be seen: \(removal == .newFrame ? "new frame" : "backstop"), \(lastFrameCover.newFrameCount) new buffers, first new buffer \(firstNew)", type: "Info")
-        dropLastFrameCover()
+        switch lastFrameCover.visibleAgain(readyForDisplay: displayLayer.isReadyForDisplay) {
+        case .noCover:
+            keptFrame = nil
+        case .lift(let removal):
+            logCoverOff(removal)
+            dropLastFrameCover()
+        case .wait:
+            guard readyObserver == nil else { return }
+            coverWaitStart = CACurrentMediaTime()
+            readyObserver = NotificationCenter.default.addObserver(
+                forName: .AVSampleBufferDisplayLayerReadyForDisplayDidChange,
+                object: displayLayer, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                if let removal = self.lastFrameCover.readyForDisplayChanged(self.displayLayer.isReadyForDisplay) {
+                    self.logCoverOff(removal)
+                    self.dropLastFrameCover()
+                }
+            }
+            let backstop = DispatchWorkItem { [weak self] in
+                guard let self, let removal = self.lastFrameCover.backstopElapsed() else { return }
+                self.logCoverOff(removal)
+                self.dropLastFrameCover()
+            }
+            coverBackstop = backstop
+            DispatchQueue.main.asyncAfter(deadline: .now() + LastFrameCover.backstop, execute: backstop)
+        }
+    }
+
+    private func logCoverOff(_ removal: LastFrameCover.Removal) {
+        switch removal {
+        case .readyForDisplay:
+            let ms = Int((CACurrentMediaTime() - coverWaitStart) * 1000)
+            Logger.shared.log("Last frame cover off: ready for display after \(ms) ms", type: "Info")
+        case .backstop:
+            Logger.shared.log("Last frame cover off: backstop", type: "Info")
+        case .layerStillShows:
+            Logger.shared.log("Last frame cover off: the layer still shows a frame", type: "Info")
+        }
     }
 
     /// Main thread: a load, a stop, picture in picture, or the end of the wait.
     private func dropLastFrameCover() {
-        coverLink?.invalidate()
-        coverLink = nil
+        if let readyObserver { NotificationCenter.default.removeObserver(readyObserver) }
+        readyObserver = nil
+        coverBackstop?.cancel()
+        coverBackstop = nil
         if let cover = coverLayer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -553,18 +560,11 @@ final class MPVLayerRenderer {
         }
         coverLayer = nil
         keptFrame = nil
-        coverBaselineFrame = nil
         lastFrameCover.clear()
     }
 
     private func onMain(_ work: @escaping () -> Void) {
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
-    }
-
-    private final class CoverLinkTarget: NSObject {
-        private let onTick: () -> Void
-        init(_ onTick: @escaping () -> Void) { self.onTick = onTick }
-        @objc func fire() { onTick() }
     }
 
     /// mpv queue.
