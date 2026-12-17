@@ -20,6 +20,7 @@ import type {
 } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { appDirectoryRebaser, safeNamePart } from "@/providers/Downloads/utils";
+import { toFileUrl } from "@/utils/audio/trackSource";
 import { storage } from "@/utils/mmkv";
 import type {
   AudioStorageIndex,
@@ -323,7 +324,7 @@ async function handleDownloadComplete(
   const { itemId, permanent, kind } = downloadInfo;
 
   try {
-    const file = new File(`file://${event.filePath}`);
+    const file = new File(toFileUrl(event.filePath));
     const fileInfo = file.info();
     const size = fileInfo.size || 0;
 
@@ -415,9 +416,7 @@ export function getLocalPath(itemId: string | undefined): string | null {
     if (info) {
       // Verify file still exists (File constructor needs file:// URI)
       try {
-        const fileUri = info.localPath.startsWith("file://")
-          ? info.localPath
-          : `file://${info.localPath}`;
+        const fileUri = toFileUrl(info.localPath);
         const file = new File(fileUri);
         if (file.exists) {
           // Return the URI with file:// prefix for TrackPlayer
@@ -471,9 +470,7 @@ export function isPermanentlyDownloaded(itemId: string | undefined): boolean {
     if (info?.permanent) {
       // Verify file still exists
       try {
-        const fileUri = info.localPath.startsWith("file://")
-          ? info.localPath
-          : `file://${info.localPath}`;
+        const fileUri = toFileUrl(info.localPath);
         const file = new File(fileUri);
         if (file.exists) {
           return true;
@@ -502,9 +499,7 @@ export function isCached(itemId: string | undefined): boolean {
     if (info && !info.permanent) {
       // Verify file still exists
       try {
-        const fileUri = info.localPath.startsWith("file://")
-          ? info.localPath
-          : `file://${info.localPath}`;
+        const fileUri = toFileUrl(info.localPath);
         const file = new File(fileUri);
         if (file.exists) {
           return true;
@@ -672,7 +667,7 @@ export async function deleteTrack(itemId: string): Promise<void> {
   if (!info) return;
 
   try {
-    const file = new File(info.localPath);
+    const file = new File(toFileUrl(info.localPath));
     if (file.exists) {
       await file.delete();
     }
@@ -718,7 +713,7 @@ async function evictCacheIfNeeded(
     );
 
     try {
-      const file = new File(oldest.localPath);
+      const file = new File(toFileUrl(oldest.localPath));
       if (file.exists) {
         await file.delete();
       }
@@ -743,7 +738,7 @@ export async function clearCache(): Promise<void> {
 
   for (const entry of cacheEntries) {
     try {
-      const file = new File(entry.localPath);
+      const file = new File(toFileUrl(entry.localPath));
       if (file.exists) {
         await file.delete();
       }
@@ -772,9 +767,7 @@ export async function clearPermanentDownloads(): Promise<void> {
 
   for (const entry of permanentEntries) {
     try {
-      const fileUri = entry.localPath.startsWith("file://")
-        ? entry.localPath
-        : `file://${entry.localPath}`;
+      const fileUri = toFileUrl(entry.localPath);
       const file = new File(fileUri);
       if (file.exists) {
         await file.delete();

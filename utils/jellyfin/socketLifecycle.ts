@@ -112,3 +112,40 @@ export class SocketLifecycle {
     if (socket.readyState === 0 || socket.readyState === 1) socket.close();
   }
 }
+
+// The app's socket lives in the WebSocket provider; playback that runs outside
+// React (the audio session) holds its background lease through here. A lease
+// taken before a socket registers, or held when a new one does, is taken
+// again from the socket registered.
+let appBackgroundRetainer: (() => () => void) | null = null;
+const moduleLeases = new Map<object, (() => void) | null>();
+
+/** The provider registers its socket's lease; the returned function unregisters it. */
+export const registerBackgroundRetainer = (
+  retain: () => () => void,
+): (() => void) => {
+  appBackgroundRetainer = retain;
+  for (const [lease, release] of moduleLeases) {
+    release?.();
+    moduleLeases.set(lease, retain());
+  }
+  return () => {
+    if (appBackgroundRetainer !== retain) return;
+    appBackgroundRetainer = null;
+    for (const [lease, release] of moduleLeases) {
+      release?.();
+      moduleLeases.set(lease, null);
+    }
+  };
+};
+
+/** Keeps the app's socket open in the background until the returned function is called. */
+export const retainInBackground = (): (() => void) => {
+  const lease = {};
+  moduleLeases.set(lease, appBackgroundRetainer?.() ?? null);
+  return () => {
+    if (!moduleLeases.has(lease)) return;
+    moduleLeases.get(lease)?.();
+    moduleLeases.delete(lease);
+  };
+};

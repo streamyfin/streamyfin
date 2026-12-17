@@ -1,4 +1,8 @@
-import { enterVideoSession, isVideoSessionOpen } from "./videoSession";
+import {
+  enterVideoSession,
+  isVideoSessionOpen,
+  onVideoSessionOpened,
+} from "./videoSession";
 
 describe("the video session", () => {
   test("is open from the moment a player enters until it leaves", () => {
@@ -23,5 +27,33 @@ describe("the video session", () => {
 
     leaveNative();
     expect(isVideoSessionOpen()).toBe(false);
+  });
+
+  // #1727: the music went on under a video; the audio session listens here.
+  test("tells its listeners each time a video player enters", () => {
+    const opened = jest.fn();
+    const unsubscribe = onVideoSessionOpened(opened);
+    const leaveFirst = enterVideoSession();
+    const leaveSecond = enterVideoSession();
+    expect(opened).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+    const leaveThird = enterVideoSession();
+    expect(opened).toHaveBeenCalledTimes(2);
+    for (const leave of [leaveFirst, leaveSecond, leaveThird]) leave();
+  });
+
+  test("a listener that throws does not keep the others from hearing", () => {
+    const after = jest.fn();
+    const unsubscribeThrowing = onVideoSessionOpened(() => {
+      throw new Error("listener failed");
+    });
+    const unsubscribeAfter = onVideoSessionOpened(after);
+    const leave = enterVideoSession();
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(isVideoSessionOpen()).toBe(true);
+    leave();
+    unsubscribeThrowing();
+    unsubscribeAfter();
   });
 });

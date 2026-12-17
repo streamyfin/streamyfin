@@ -1,4 +1,8 @@
-import { SocketLifecycle } from "./socketLifecycle";
+import {
+  registerBackgroundRetainer,
+  retainInBackground,
+  SocketLifecycle,
+} from "./socketLifecycle";
 
 const setup = (readyState = 1) => {
   let appState = "active";
@@ -223,4 +227,46 @@ describe("server keepalive and reconnects", () => {
     expect(reconnect).not.toHaveBeenCalled();
     expect(lifecycle.isCurrent(replacement)).toBe(true);
   });
+});
+
+// The audio session lives outside React and reaches the provider's socket here.
+test("playback outside React holds the registered socket in the background", () => {
+  const { lifecycle, socket, transition } = setup();
+  const noSocketYet = retainInBackground();
+  noSocketYet();
+
+  const unregister = registerBackgroundRetainer(lifecycle.retainInBackground);
+  const release = retainInBackground();
+  expect(transition("background")).toBe(false);
+  expect(socket.close).not.toHaveBeenCalled();
+  release();
+  expect(socket.close).toHaveBeenCalledTimes(1);
+
+  unregister();
+  retainInBackground()();
+  expect(socket.close).toHaveBeenCalledTimes(1);
+});
+
+test("a lease held before a socket registers is taken by it, and by the next one", () => {
+  const release = retainInBackground();
+  const first = setup();
+  const unregisterFirst = registerBackgroundRetainer(
+    first.lifecycle.retainInBackground,
+  );
+  expect(first.transition("background")).toBe(false);
+  expect(first.socket.close).not.toHaveBeenCalled();
+
+  // A provider mounted again: the new socket takes the lease over.
+  unregisterFirst();
+  expect(first.socket.close).toHaveBeenCalledTimes(1);
+  const second = setup();
+  const unregisterSecond = registerBackgroundRetainer(
+    second.lifecycle.retainInBackground,
+  );
+  second.transition("background");
+  expect(second.socket.close).not.toHaveBeenCalled();
+
+  release();
+  expect(second.socket.close).toHaveBeenCalledTimes(1);
+  unregisterSecond();
 });
