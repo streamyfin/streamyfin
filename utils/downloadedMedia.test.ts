@@ -11,12 +11,14 @@ import {
   moof,
   moov,
   mvex,
+  mvhd,
   tfdt,
   tfhd,
   traf,
   trak,
   transcodedMp4,
   trun,
+  trunWithoutDurations,
   uint32Bytes,
   uint64Bytes,
 } from "@/test-utils/mp4";
@@ -119,7 +121,11 @@ describe("probeDownloadedMedia", () => {
         trunCarriesDurations: false,
       }),
     );
-    await expect(probe(HOUR_TICKS)).resolves.toBe("complete");
+    // Ignoring the last fragment's default leaves the end at 3598 s: 4 s past
+    // the tolerance, so this runtime only passes when the default is counted.
+    await expect(probe(HOUR_TICKS + 4 * SECOND_TICKS)).resolves.toBe(
+      "complete",
+    );
   });
 
   test("a trun with no durations and no default leaves the end unknown", async () => {
@@ -201,11 +207,27 @@ describe("probeDownloadedMedia", () => {
       concatBytes(
         ftyp(),
         moov(trak(1, 90_000), mvex()),
-        moof(traf(tfhdWithOffsets, tfdt(90_000 * 59), trun(undefined))),
+        // 54.4 s + the default 1 s sample is inside the 5 s tolerance of the
+        // 60 s runtime; without the default it stays below it.
+        moof(
+          traf(
+            tfhdWithOffsets,
+            tfdt(90_000 * 54 + 36_000),
+            trunWithoutDurations(),
+          ),
+        ),
         mdat(),
       ),
     );
     return expect(probe(60 * SECOND_TICKS)).resolves.toBe("complete");
+  });
+
+  test("a default sample duration is counted for the last fragment", async () => {
+    // Every fragment is a trun with no durations and one sample whose length
+    // is the tfhd default. The last one is what carries 58 s to 60 s, so a
+    // parser that ignores it lands 3 s short of this 64 s runtime.
+    put(transcodedMp4({ mediaSeconds: 60, trunCarriesDurations: false }));
+    await expect(probe(64 * SECOND_TICKS)).resolves.toBe("complete");
   });
 
   test("per-sample durations are read past the size field", () => {
@@ -223,7 +245,10 @@ describe("probeDownloadedMedia", () => {
       concatBytes(
         ftyp(),
         moov(trak(1, 90_000), mvex()),
-        moof(traf(tfhd(1), tfdt(90_000 * 59), trunWithSizes)),
+        // 54.4 s + 1 s of sample durations is inside the 5 s tolerance of the
+        // 60 s runtime; reading the size field as the second duration leaves
+        // it below.
+        moof(traf(tfhd(1), tfdt(90_000 * 54 + 36_000), trunWithSizes)),
         mdat(),
       ),
     );
@@ -358,6 +383,72 @@ describe("probeDownloadedMedia", () => {
     await expect(probe(HOUR_TICKS)).resolves.toBe("unknown");
   });
 
+  test("an unreadable handle size is unknown, not an empty file", async () => {
+    put(transcodedMp4({ mediaSeconds: 60 }));
+    // The file has bytes; only the native size query fails.
+    fakeFiles.setHandleSizeUnreadable(true);
+    await expect(probe(60 * SECOND_TICKS)).resolves.toBe("unknown");
+    expect(fakeFiles.openHandles()).toBe(0);
+  });
+
+  test("an empty mdat is not media payload", async () => {
+    put(
+      concatBytes(
+        ftyp(),
+        moov(trak(1, 90_000), mvex()),
+        moof(traf(tfhd(1), tfdt(0), trun([HOUR_SECONDS * 90_000]))),
+        mdat(0),
+      ),
+    );
+    await expect(probe(HOUR_TICKS)).resolves.toBe("incomplete");
+  });
+
+  test("a declared track with no readable timeline is not judged", async () => {
+    put(
+      concatBytes(
+        ftyp(),
+        moov(trak(1, 90_000), trak(2, 48_000), mvex()),
+        moof(traf(tfhd(1), tfdt(0), trun([90_000 * 10]))),
+        mdat(),
+      ),
+    );
+    // Track 1 is exact and short, but track 2's end was never read: the file
+    // could still be complete, so it must not be deleted.
+    await expect(probe(60 * SECOND_TICKS)).resolves.toBe("unknown");
+  });
+
+  test("a fragmented header duration cannot condemn delivered fragments", async () => {
+    put(
+      concatBytes(
+        ftyp(),
+        // A fragmented init header's mvhd is a placeholder, not a measure of
+        // what arrived.
+        box("moov", mvhd(1000, 5_000), mvex()),
+        moof(traf(tfhd(1), tfdt(0), trun([90_000 * 60]))),
+        mdat(),
+      ),
+    );
+    await expect(probe(60 * SECOND_TICKS)).resolves.toBe("unknown");
+  });
+
+  test("an inexact later fragment does not condemn an exact timeline", async () => {
+    put(
+      concatBytes(
+        ftyp(),
+        // A header duration far short of the runtime: it must not decide
+        // while the fragment timeline can still be read.
+        box("moov", mvhd(1000, 50_000), trak(1, 90_000), mvex()),
+        moof(traf(tfhd(1), tfdt(0), trun([90_000 * 60]))),
+        mdat(),
+        // No tfdt: continues from 60 s. One readable trun then an unreadable
+        // one leaves an inexact end past the exact one.
+        moof(traf(tfhd(1), trun([90_000]), trunWithoutDurations())),
+        mdat(),
+      ),
+    );
+    await expect(probe(60 * SECOND_TICKS)).resolves.toBe("complete");
+  });
+
   test("an empty file is incomplete", async () => {
     fakeFiles.add(VIDEO);
     await expect(probe(HOUR_TICKS)).resolves.toBe("incomplete");
@@ -397,6 +488,47 @@ describe("isDownloadIncomplete", () => {
     await expect(
       isDownloadIncomplete(new File(VIDEO), 400, transcoded, HOUR_TICKS),
     ).resolves.toBe(false);
+  });
+
+  test("a transcode is judged by the selected source's runtime", async () => {
+    const ninetyMinutes = 90 * 60 * SECOND_TICKS;
+    const hundredMinutes = 100 * 60 * SECOND_TICKS;
+    put(transcodedMp4({ mediaSeconds: 90 * 60 }));
+    const source = {
+      Size: 1_000_000,
+      TranscodingUrl: "/videos/1/stream.mp4",
+      RunTimeTicks: ninetyMinutes,
+    };
+    // The item runtime describes a different cut: the source's own wins.
+    await expect(
+      isDownloadIncomplete(new File(VIDEO), 400, source, hundredMinutes),
+    ).resolves.toBe(false);
+    await expect(
+      isDownloadIncomplete(
+        new File(VIDEO),
+        400,
+        { ...source, RunTimeTicks: hundredMinutes },
+        ninetyMinutes,
+      ),
+    ).resolves.toBe(true);
+  });
+
+  test("a zero source runtime falls back to the item's", async () => {
+    put(transcodedMp4({ mediaSeconds: 10 }));
+    // Live/program sources report 0 for an unknown length; that is not a
+    // runtime, and the item's is still usable.
+    await expect(
+      isDownloadIncomplete(
+        new File(VIDEO),
+        400,
+        {
+          Size: 1_000_000,
+          TranscodingUrl: "/videos/1/stream.mp4",
+          RunTimeTicks: 0,
+        },
+        HOUR_TICKS,
+      ),
+    ).resolves.toBe(true);
   });
 
   test("a download with no bytes is incomplete", async () => {

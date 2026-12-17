@@ -154,6 +154,14 @@ export const trun = (sampleDurations?: number[]) =>
         ...sampleDurations.map(uint32Bytes),
       );
 
+/**
+ * A `trun` with no per-sample fields: the sample durations come from the
+ * `tfhd` default, which is how a transcode with one sample per fragment
+ * usually writes it.
+ */
+export const trunWithoutDurations = (sampleCount = 1) =>
+  fullBox("trun", 0, 0, uint32Bytes(sampleCount));
+
 export const traf = (...children: Uint8Array[]) => box("traf", ...children);
 
 export const moof = (...trafs: Uint8Array[]) => box("moof", ...trafs);
@@ -193,7 +201,9 @@ export function transcodedMp4({
         traf(
           tfhd(trackId, trunCarriesDurations ? undefined : sampleDuration),
           tfdt(Math.round(start * timescale)),
-          trun(trunCarriesDurations ? [sampleDuration] : undefined),
+          trunCarriesDurations
+            ? trun([sampleDuration])
+            : trunWithoutDurations(),
         ),
       ),
       mdat(),

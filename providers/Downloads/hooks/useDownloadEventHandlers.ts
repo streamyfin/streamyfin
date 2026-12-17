@@ -224,7 +224,9 @@ export function useDownloadEventHandlers({
 
         try {
           const videoFile = new File(filePathToUri(event.filePath));
-          const videoFileSize = videoFile.info().size || 0;
+          // Undefined, not zero: a stat that failed says nothing about the
+          // file, and a zero would have it deleted as empty.
+          const videoFileSize = videoFile.info().size ?? undefined;
 
           console.log(
             `[COMPLETE] Video download complete (${videoFileSize} bytes) for ${record.item.Name}`,
@@ -247,7 +249,7 @@ export function useDownloadEventHandlers({
           // Reading the file awaited: another settlement (a second completion
           // event, the relaunch reconciliation) may have taken the record, or
           // a new download may have replaced it, meanwhile.
-          if (!isPendingDownloadCurrent(record)) {
+          if (!isPendingDownloadCurrent(record, event.taskId)) {
             deleteUnclaimedVideo(event.filePath);
             return;
           }
@@ -294,7 +296,7 @@ export function useDownloadEventHandlers({
           const process = processes.find((p) => p.id === itemId);
           finalizePendingDownload(
             record,
-            videoFileSize,
+            videoFileSize ?? 0,
             process?.isTranscoding,
           );
 

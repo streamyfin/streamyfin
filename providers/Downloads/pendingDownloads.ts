@@ -118,16 +118,22 @@ export function removePendingDownload(itemId: string): void {
  * Acting on a record now takes an async step first (reading the downloaded
  * media), and a completion event or the relaunch reconciliation can settle
  * the record meanwhile - or a new download of the item can replace it. The
- * record's enqueue time and task id tell those apart: both are fixed when it
- * is saved.
+ * enqueue time is fixed when the record is saved and tells those apart. The
+ * task id is bound only once the native transfer starts, so an unbound
+ * current record still belongs to the transfer being settled. Once it is
+ * bound, only that transfer may settle it: `transferTaskId` is the task the
+ * caller is acting for, when it is acting for one.
  */
-export function isPendingDownloadCurrent(record: PendingDownload): boolean {
+export function isPendingDownloadCurrent(
+  record: PendingDownload,
+  transferTaskId?: number,
+): boolean {
   const current = getPendingDownload(record.itemId);
-  return (
-    current !== undefined &&
-    current.taskId === record.taskId &&
-    current.enqueuedAt === record.enqueuedAt
-  );
+  if (current === undefined || current.enqueuedAt !== record.enqueuedAt) {
+    return false;
+  }
+  if (current.taskId === undefined) return true;
+  return current.taskId === (transferTaskId ?? record.taskId);
 }
 
 /**

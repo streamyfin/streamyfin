@@ -235,11 +235,18 @@ function readTraf(traf: Uint8Array, ends: Map<number, FragmentEnd>) {
       break;
     }
     totalDuration += duration;
+    if (totalDuration > Number.MAX_SAFE_INTEGER) {
+      durationsKnown = false;
+      break;
+    }
   }
 
   const previous = ends.get(trackId);
   const base = baseTime ?? previous?.decodeTime ?? 0;
   const decodeTime = base + totalDuration;
+  if (!Number.isSafeInteger(decodeTime)) {
+    durationsKnown = false;
+  }
   const exact =
     durationsKnown && (baseTime !== undefined || previous?.exact === true);
   // Keep the furthest point the media reached: a fragment whose time resets
@@ -260,19 +267,18 @@ function readMoof(moof: Uint8Array, ends: Map<number, FragmentEnd>) {
   }
 }
 
-/** Seconds reached by the longest track's last fragment, when it is exact. */
-function mediaEndSeconds(
+/** Seconds reached by each track's last fragment, exact or only a lower bound. */
+function trackEnds(
   ends: Map<number, FragmentEnd>,
   timescales: Map<number, number>,
-): number | undefined {
-  let longest: number | undefined;
+): { seconds: number; exact: boolean }[] {
+  const result: { seconds: number; exact: boolean }[] = [];
   for (const [trackId, end] of ends) {
     const timescale = timescales.get(trackId);
-    if (!timescale || !end.exact) continue;
-    const seconds = end.decodeTime / timescale;
-    if (longest === undefined || seconds > longest) longest = seconds;
+    if (!timescale) continue;
+    result.push({ seconds: end.decodeTime / timescale, exact: end.exact });
   }
-  return longest;
+  return result;
 }
 
 function runtimeSeconds(runTimeTicks?: number | null): number | undefined {
@@ -367,18 +373,21 @@ async function probeMp4(
       const body = await reader.read(bodyOffset, bodySize);
       if (body.length < bodySize) return "incomplete";
       moov = readMoov(body);
+      // A later moov describes the file that follows it: stale entries from
+      // an earlier one would make tracks look accounted for.
+      timescales.clear();
       for (const [trackId, timescale] of moov.trackTimescales) {
         timescales.set(trackId, timescale);
       }
     } else if (type === "moof") {
-      sawMediaPayload = true;
       sawMoof = true;
       if (bodySize > DOWNLOAD_MEDIA_PROBE_MAX_BOX_BYTES) return "unknown";
       const body = await reader.read(bodyOffset, bodySize);
       if (body.length < bodySize) return "incomplete";
       readMoof(body, ends);
     } else if (type === "mdat") {
-      sawMediaPayload = true;
+      // A fragment header declares media; only a non-empty mdat carries it.
+      if (bodySize > 0) sawMediaPayload = true;
       if (declared === 0) openEndedMedia = true;
     }
     lastBoxType = type;
@@ -391,10 +400,22 @@ async function probeMp4(
   if (lastBoxType === "moof") return "incomplete";
 
   const runtime = runtimeSeconds(runTimeTicks);
-  const timelineEnd = mediaEndSeconds(ends, timescales);
-  if (timelineEnd !== undefined) {
+  const endsByTrack = trackEnds(ends, timescales);
+  if (endsByTrack.length > 0) {
     if (runtime === undefined) return "unknown";
-    return withinTolerance(timelineEnd, runtime) ? "complete" : "incomplete";
+    // An inexact end is a lower bound: reaching the runtime proves the file is
+    // complete even then. Falling short only proves it is not when every
+    // track's end is exact - an unreadable duration may hide the rest.
+    if (endsByTrack.some((end) => withinTolerance(end.seconds, runtime))) {
+      return "complete";
+    }
+    // A fragment end that cannot be placed on the clock (no timescale) is
+    // unknown too, so it must not be silently left out of the judgement.
+    const everyTrackKnown =
+      endsByTrack.every((end) => end.exact) &&
+      endsByTrack.length === timescales.size &&
+      endsByTrack.length === ends.size;
+    return everyTrackKnown ? "incomplete" : "unknown";
   }
 
   // The last box runs to the end of the file without a declared size, so how
@@ -404,12 +425,13 @@ async function probeMp4(
 
   if (moov.durationSeconds !== undefined) {
     if (runtime === undefined) return "unknown";
-    return withinTolerance(moov.durationSeconds, runtime)
-      ? "complete"
-      : "incomplete";
+    if (withinTolerance(moov.durationSeconds, runtime)) return "complete";
+    // A fragmented header's duration is a placeholder, not a measure of what
+    // arrived: only the fragment timeline can condemn the file.
+    if (!sawMoof) return "incomplete";
   }
 
-  if (moov.fragmented) {
+  if (moov.fragmented || sawMoof) {
     // Fragments were declared: with none delivered there is no media, and
     // with some whose end could not be read nothing is established.
     return sawMoof ? "unknown" : "incomplete";
@@ -436,7 +458,10 @@ export async function probeDownloadedMedia(
     return "unknown";
   }
   try {
-    const size = handle.size ?? 0;
+    // A size query that failed says nothing about the file: keep the
+    // download rather than delete it as empty. An observed zero is no video.
+    const size = handle.size;
+    if (size === null || size === undefined) return "unknown";
     const reader: ByteReader = {
       size,
       read: async (offset, length) => {
@@ -471,15 +496,27 @@ export async function probeDownloadedMedia(
  */
 export async function isDownloadIncomplete(
   file: File,
-  fileSize: number,
-  mediaSource: Pick<MediaSourceInfo, "Size" | "TranscodingUrl">,
+  fileSize: number | undefined,
+  mediaSource: Pick<
+    MediaSourceInfo,
+    "Size" | "TranscodingUrl" | "RunTimeTicks"
+  >,
   runTimeTicks?: number | null,
 ): Promise<boolean> {
-  // A finished download with no bytes is no video, whatever it was.
-  if (fileSize <= 0) return true;
+  // A finished download with no bytes is no video, whatever it was. An
+  // unknown size is not zero: the probe reads the file itself.
+  if (fileSize !== undefined && fileSize <= 0) return true;
   const expectedBytes = expectedDownloadSize(mediaSource);
-  if (expectedBytes !== undefined) {
+  if (fileSize !== undefined && expectedBytes !== undefined) {
     return isTruncatedDownload(fileSize, expectedBytes);
   }
-  return (await probeDownloadedMedia(file, runTimeTicks)) === "incomplete";
+  // The item runtime can describe another version of the item (a different
+  // cut): the selected source's own runtime is what was downloaded. A zero
+  // there means "not stated", not "no duration".
+  const sourceRuntime = mediaSource.RunTimeTicks;
+  const runtime =
+    typeof sourceRuntime === "number" && sourceRuntime > 0
+      ? sourceRuntime
+      : runTimeTicks;
+  return (await probeDownloadedMedia(file, runtime)) === "incomplete";
 }

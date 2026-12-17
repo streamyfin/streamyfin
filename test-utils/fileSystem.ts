@@ -6,6 +6,8 @@ const contents = new Map<string, Uint8Array>();
 const downloaded: { url: string; destination: string }[] = [];
 /** Handles opened and not yet closed, so a spec can prove they are released. */
 let openHandles = 0;
+/** Makes a handle's size getter report null, as a failed native query does. */
+let unreadableHandleSizes = false;
 
 const withoutTrailingSlash = (uri: string) => uri.replace(/\/+$/, "");
 
@@ -58,7 +60,8 @@ class FakeFileHandle {
   }
 
   get size() {
-    return this.closed ? null : sizeOf(this.location);
+    if (this.closed || unreadableHandleSizes) return null;
+    return sizeOf(this.location);
   }
 
   async readBytes(length: number): Promise<Uint8Array> {
@@ -217,6 +220,10 @@ export const fakeFiles = {
     void contents.set(withoutTrailingSlash(path), bytes),
   /** File handles opened and not yet closed. */
   openHandles: () => openHandles,
+  /** Makes a handle's size query fail (report null) until cleared. */
+  setHandleSizeUnreadable: (value: boolean) => {
+    unreadableHandleSizes = value;
+  },
   /** Makes deleting `path` throw, as a locked or protected file would. */
   lock: (path: string) => void undeletable.add(withoutTrailingSlash(path)),
   /** Empties the fake disk. Call it from `beforeEach` so tests stay isolated. */
@@ -228,5 +235,6 @@ export const fakeFiles = {
     sizes.clear();
     contents.clear();
     openHandles = 0;
+    unreadableHandleSizes = false;
   },
 };
