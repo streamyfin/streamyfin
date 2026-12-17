@@ -77,3 +77,74 @@ enum LayerVisibility {
         }
     }
 }
+
+/// The last frame the display layer showed, kept on screen while the layer
+/// shows nothing: from the app's scene going away until the layer shows a new
+/// frame. A full Notification Center pull on iOS 27 sends the scene to the
+/// background, the renderer turns the video track off, and the emptied layer
+/// shows its black backdrop; on the way back the decoder is rebuilt, so the
+/// picture returns after a gap. Decoding on does not help: iOS invalidates the
+/// VideoToolbox session within about a second of the background.
+///
+/// Decisions only; the renderer owns the frame and the layer. Main thread.
+struct LastFrameCover: Equatable {
+    /// How long the cover may stay after the layer can be seen again. A layer
+    /// iOS keeps interrupted shows no new frame, and the old one must not stay
+    /// on top of a picture that moves; the decoder normally has a new frame up
+    /// well within this.
+    static let backstop: TimeInterval = 3
+
+    enum Removal: Equatable {
+        case newFrame
+        case backstop
+    }
+
+    private(set) var isShown = false
+    /// When the layer could be seen again; the wait for a new frame runs from it.
+    private var visibleSince: TimeInterval?
+
+    /// The scene is about to deactivate: keep what the layer shows? Not while
+    /// picture in picture has the layer or is about to, and not over a cover
+    /// that is up (the layer shows no real frame then).
+    func shouldCapture(pictureInPicture: LayerVisibility.PictureInPicture, visible: Bool) -> Bool {
+        pictureInPicture == .off && visible && !isShown
+    }
+
+    /// Nothing can show the picture: put the cover up. `hasFrame`: a frame was kept.
+    mutating func show(pictureInPicture: LayerVisibility.PictureInPicture, visible: Bool, hasFrame: Bool) -> Bool {
+        guard pictureInPicture == .off, !visible else { return false }
+        if isShown {
+            // Hidden again before the new frame: wait from the next return.
+            visibleSince = nil
+            return false
+        }
+        guard hasFrame else { return false }
+        isShown = true
+        return true
+    }
+
+    /// The layer can be seen. True: no cover is up, drop the kept frame.
+    mutating func visibleAgain(now: TimeInterval) -> Bool {
+        guard isShown else { return true }
+        if visibleSince == nil { visibleSince = now }
+        return false
+    }
+
+    /// One look while the cover waits. `newFrame`: the layer shows a frame other than the kept one.
+    mutating func tick(newFrame: Bool, now: TimeInterval) -> Removal? {
+        guard isShown, let visibleSince else { return nil }
+        if newFrame {
+            clear()
+            return .newFrame
+        }
+        guard now - visibleSince >= Self.backstop else { return nil }
+        clear()
+        return .backstop
+    }
+
+    /// A load, a stop or picture in picture starting.
+    mutating func clear() {
+        isShown = false
+        visibleSince = nil
+    }
+}

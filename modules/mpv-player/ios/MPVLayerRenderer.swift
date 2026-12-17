@@ -141,6 +141,13 @@ final class MPVLayerRenderer {
     /// Main thread: AVKit's scene for the picture in picture window. It is never
     /// in connectedScenes; its own notifications name it (notePictureInPictureScene).
     private weak var pictureInPictureScene: UIScene?
+    /// Main thread: the last frame the layer showed, kept while nothing can show
+    /// the picture (LastFrameCover). The retained buffer is not reused by the
+    /// decoder's pool.
+    private var lastFrameCover = LastFrameCover()
+    private var keptFrame: CVPixelBuffer?
+    private var coverLayer: CALayer?
+    private var coverLink: CADisplayLink?
     #endif
     /// Main thread: the layer was flushed while paused and holds no frame
     /// (DisplayLayerRecovery.flushAndRedraw), until it can be seen next.
@@ -288,6 +295,9 @@ final class MPVLayerRenderer {
             })
         }
         #if os(iOS)
+        lifecycleObservers.append(center.addObserver(forName: UIScene.willDeactivateNotification, object: nil, queue: .main) { [weak self] note in
+            self?.sceneWillDeactivate(note)
+        })
         for name in [UIApplication.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification] {
             lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 self?.notePictureInPictureScene(note)
@@ -353,6 +363,7 @@ final class MPVLayerRenderer {
         recoverDisplayLayer()
         #if os(iOS)
         guard isRunning, !isStopping, isLayerVisible() else { return }
+        coverLayerMayCome()
         let redraw = pausedFrameFlushed
         pausedFrameFlushed = false
         queue.async { [weak self] in
@@ -383,6 +394,7 @@ final class MPVLayerRenderer {
     /// goes off and only the sound plays (UnseenVideo).
     func layerMayBeHidden() {
         guard isRunning, !isStopping, !isLayerVisible() else { return }
+        showLastFrameCover()
         queue.async { [weak self] in
             guard let self, !self.isStopping, let handle = self.mpv,
                   self.unseenVideo.hidden(videoSelected: self.isVideoSelected(handle))
@@ -390,6 +402,101 @@ final class MPVLayerRenderer {
             Logger.shared.log("Video track off: nothing can show the picture", type: "Info")
             self.commandSync(handle, ["set", "vid", "no"])
         }
+    }
+
+    // MARK: Last frame cover (see LastFrameCover)
+
+    /// Main thread: a scene is about to deactivate, the last moment the layer
+    /// still shows the picture. Only the layer's own scene counts, and an
+    /// inactive one too: the notification may arrive after the state changed.
+    private func sceneWillDeactivate(_ note: Notification) {
+        guard #available(iOS 17.4, *), isRunning, !isStopping,
+              let scene = note.object as? UIScene,
+              scene === (displayLayer.superlayer?.delegate as? UIView)?.window?.windowScene
+        else { return }
+        guard lastFrameCover.shouldCapture(pictureInPicture: pictureInPicture(), visible: true) else { return }
+        keptFrame = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
+    }
+
+    /// Main thread, nothing can show the picture: the kept frame goes over the
+    /// emptied layer. A change made here is what the overlay shows, as the track
+    /// goes off right after.
+    private func showLastFrameCover() {
+        guard lastFrameCover.show(pictureInPicture: pictureInPicture(), visible: false, hasFrame: keptFrame != nil),
+              let keptFrame
+        else { return }
+        let cover = coverLayer ?? CALayer()
+        coverLayer = cover
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cover.frame = displayLayer.bounds
+        cover.zPosition = 1
+        cover.contentsGravity = displayLayer.videoGravity == .resizeAspectFill ? .resizeAspectFill : .resizeAspect
+        cover.contents = keptFrame
+        if cover.superlayer !== displayLayer { displayLayer.addSublayer(cover) }
+        CATransaction.commit()
+        Logger.shared.log("Last frame cover on", type: "Info")
+    }
+
+    /// Main thread: the layer can be seen again. With a cover up, watch for the
+    /// layer's new frame; without one, the kept frame is not needed.
+    private func coverLayerMayCome() {
+        if pictureInPicture() != .off {
+            dropLastFrameCover()
+            return
+        }
+        if lastFrameCover.visibleAgain(now: CACurrentMediaTime()) {
+            keptFrame = nil
+            return
+        }
+        guard coverLink == nil else { return }
+        let target = CoverLinkTarget { [weak self] in self?.coverTick() }
+        let link = CADisplayLink(target: target, selector: #selector(CoverLinkTarget.fire))
+        link.add(to: .main, forMode: .common)
+        coverLink = link
+    }
+
+    private func coverTick() {
+        guard #available(iOS 17.4, *), isRunning, !isStopping, pictureInPicture() == .off else {
+            dropLastFrameCover()
+            return
+        }
+        if let cover = coverLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cover.frame = displayLayer.bounds
+            CATransaction.commit()
+        }
+        let shown = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
+        let isNew = shown != nil && shown !== keptFrame
+        guard let removal = lastFrameCover.tick(newFrame: isNew, now: CACurrentMediaTime()) else { return }
+        Logger.shared.log("Last frame cover off: \(removal == .newFrame ? "new frame" : "backstop")", type: "Info")
+        dropLastFrameCover()
+    }
+
+    /// Main thread: a load, a stop, picture in picture, or the end of the wait.
+    private func dropLastFrameCover() {
+        coverLink?.invalidate()
+        coverLink = nil
+        if let cover = coverLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cover.removeFromSuperlayer()
+            CATransaction.commit()
+        }
+        coverLayer = nil
+        keptFrame = nil
+        lastFrameCover.clear()
+    }
+
+    private func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private final class CoverLinkTarget: NSObject {
+        private let onTick: () -> Void
+        init(_ onTick: @escaping () -> Void) { self.onTick = onTick }
+        @objc func fire() { onTick() }
     }
 
     /// mpv queue.
@@ -901,6 +1008,9 @@ final class MPVLayerRenderer {
         statusObservation = nil
         lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
         lifecycleObservers.removeAll()
+        #if os(iOS)
+        onMain { [weak self] in self?.dropLastFrameCover() }
+        #endif
 
         if let routeChangeObserver {
             NotificationCenter.default.removeObserver(routeChangeObserver)
@@ -1007,6 +1117,9 @@ final class MPVLayerRenderer {
         loadGeneration: UInt
     ) {
         requestedLoadGeneration = loadGeneration
+        #if os(iOS)
+        onMain { [weak self] in self?.dropLastFrameCover() }
+        #endif
         queue.async { [weak self] in
             guard let self, self.requestedLoadGeneration == loadGeneration, !self.isStopping else { return }
             // Assigned on the queue, not the caller's thread: these values are
