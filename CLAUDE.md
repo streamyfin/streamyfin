@@ -31,7 +31,7 @@ Read the relevant one before writing code in that area.
 
 | Document | Read it when |
 | --- | --- |
-| [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice |
+| [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice, or converting Jellyfin ticks |
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
 | [docs/conventions/performance.md](docs/conventions/performance.md) | Claiming a change is faster, or writing a Reassure scenario |

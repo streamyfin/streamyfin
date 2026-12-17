@@ -79,6 +79,20 @@ networking). Do not let `Values.ts` become the place where everything lands.
 - Platform branches are fine inside a constant (`TAB_HEIGHT` does it) as long as callers
   stay unaware.
 
+## Jellyfin ticks
+
+Express Jellyfin positions, durations, and tolerances in seconds or milliseconds at the
+call site. Use the conversion helpers in `utils/time.ts` when their rounding matches
+the caller. Use `JELLYFIN_TICKS_PER_SECOND` or `JELLYFIN_TICKS_PER_MS` from
+`@/constants/Jellyfin` when the caller needs different rounding or fractional precision.
+Preserve the existing rounding when replacing a conversion.
+
+Name policy durations in their original unit. For example, write
+`msToTicks(SEEK_TOLERANCE_MS)` with `SEEK_TOLERANCE_MS = 100`. The name and unit explain
+the tolerance that `JELLYFIN_TICKS_PER_SECOND / 10` encodes. Apply the same convention
+to synthetic test durations. Keep raw wire values in protocol fixtures and use literal
+expected values when a test independently verifies a conversion.
+
 ## When you touch a file that still has magic literals
 
 Move them as part of that change. This is how the codebase converges without a dedicated
