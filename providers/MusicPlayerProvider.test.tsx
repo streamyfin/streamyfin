@@ -29,6 +29,7 @@ import {
 } from "@/test-utils/cast";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { watchVideoStart } from "@/test-utils/videoStart";
 import { JELLYFIN_CAST_NAMESPACE } from "@/utils/cast/jellyfinReceiver";
 import { choosePlay, holdForTarget } from "@/utils/cast/playTarget";
 import { watchSwitchBack } from "@/utils/cast/switchBack";
@@ -41,7 +42,7 @@ import {
   playNative,
 } from "@/utils/music/nativePlay";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
-import { enterVideoSession, videoStartHeld } from "@/utils/videoSession";
+import { enterVideoSession } from "@/utils/videoSession";
 import { MusicPlayerProvider, useMusicPlayer } from "./MusicPlayerProvider";
 
 interface NativeTrack {
@@ -3540,24 +3541,20 @@ describe("MusicPlayerProvider repeat and shuffle", () => {
         }),
     );
     api.mock.onPost().reply(204);
-    const leaveVideo = enterVideoSession();
-    let started = false;
-    void videoStartHeld(60_000).then(() => {
-      started = true;
-    });
+    const start = watchVideoStart();
     try {
       // What PlaybackService does as the video enters.
       await run((p) => p.pause());
       expect(reports(PROGRESS_URL)).toEqual([
         expect.objectContaining({ IsPaused: true }),
       ]);
-      expect(started).toBe(false);
+      expect(start.went).toBe(false);
 
       await act(async () => answerPause());
       await settle();
-      expect(started).toBe(true);
+      expect(start.went).toBe(true);
     } finally {
-      leaveVideo();
+      start.leave();
     }
   });
 
@@ -3578,38 +3575,30 @@ describe("MusicPlayerProvider repeat and shuffle", () => {
     api.mock.onPost().reply(204);
     await run((p) => p.pause());
     await run((p) => p.resume());
-    const leaveVideo = enterVideoSession();
-    let started = false;
-    void videoStartHeld(60_000).then(() => {
-      started = true;
-    });
+    const start = watchVideoStart();
     try {
       await act(async () => answers.shift()?.());
       await settle();
-      expect(started).toBe(false);
+      expect(start.went).toBe(false);
 
       await run((p) => p.pause());
       await act(async () => answers.shift()?.());
       await settle();
-      expect(started).toBe(true);
+      expect(start.went).toBe(true);
     } finally {
-      leaveVideo();
+      start.leave();
     }
   });
 
   test("a video that comes on screen with the song paused waits for nothing", async () => {
     await startPlaying();
     await run((p) => p.pause());
-    const leaveVideo = enterVideoSession();
-    let started = false;
-    void videoStartHeld(60_000).then(() => {
-      started = true;
-    });
+    const start = watchVideoStart();
     try {
       await settle();
-      expect(started).toBe(true);
+      expect(start.went).toBe(true);
     } finally {
-      leaveVideo();
+      start.leave();
     }
   });
 

@@ -26,6 +26,7 @@ import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { watchVideoStart } from "@/test-utils/videoStart";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
 import { autoRewindSeconds } from "@/utils/audiobooks/sleepTimer";
@@ -36,7 +37,6 @@ import {
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
-import { enterVideoSession, videoStartHeld } from "@/utils/videoSession";
 import {
   AudiobookPlayerProvider,
   useAudiobookPlayer,
@@ -1125,16 +1125,6 @@ describe("sharing the native player with music", () => {
 // before the book's pause was answered left the book listed over the film
 // (Native player, 16/12).
 describe("a video coming on screen", () => {
-  /** Whether the video's start report may go, as the video entered now. */
-  const videoStart = () => {
-    const leave = enterVideoSession();
-    const start = { went: false, leave };
-    void videoStartHeld(60_000).then(() => {
-      start.went = true;
-    });
-    return start;
-  };
-
   test("while the book plays, its start waits for the book's pause to reach the server", async () => {
     await mount();
     await run((p) => p.playBook(bookFromParts([part("p1")])));
@@ -1148,7 +1138,7 @@ describe("a video coming on screen", () => {
         }),
     );
     api.mock.onPost().reply(204);
-    const start = videoStart();
+    const start = watchVideoStart();
     try {
       // What PlaybackService does as the video enters.
       await run((p) => p.pause());
@@ -1185,7 +1175,7 @@ describe("a video coming on screen", () => {
     await run((p) => p.pause());
     await run((p) => p.play());
     await fire("playback-state", { state: "playing" });
-    const start = videoStart();
+    const start = watchVideoStart();
     try {
       await act(async () => answers.shift()?.());
       await settle();
@@ -1205,7 +1195,7 @@ describe("a video coming on screen", () => {
     await run((p) => p.playBook(bookFromParts([part("p1")])));
     await fire("playback-state", { state: "playing" });
     await run((p) => p.pause());
-    const start = videoStart();
+    const start = watchVideoStart();
     try {
       await settle();
       expect(start.went).toBe(true);
