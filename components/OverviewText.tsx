@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View, type ViewProps } from "react-native";
+import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
 import { tc } from "@/utils/textTools";
 
@@ -9,7 +9,30 @@ interface Props extends ViewProps {
   characterLimit?: number;
 }
 
+const TVOverviewText:
+  | typeof import("./tv/TVOverviewText").TVOverviewText
+  | null = Platform.isTV ? require("./tv/TVOverviewText").TVOverviewText : null;
+
 export const OverviewText: React.FC<Props> = ({
+  text,
+  characterLimit,
+  ...props
+}) => {
+  if (!text) return null;
+
+  if (TVOverviewText)
+    return <TVOverviewText key={text} text={text} {...props} />;
+
+  return (
+    <MobileOverviewText
+      text={text}
+      characterLimit={characterLimit}
+      {...props}
+    />
+  );
+};
+
+const MobileOverviewText: React.FC<Props> = ({
   text,
   characterLimit = 100,
   ...props

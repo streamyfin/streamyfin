@@ -6,7 +6,6 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BlurView } from "expo-blur";
 import { useAtom } from "jotai";
 import React, {
   useCallback,
@@ -30,6 +29,7 @@ import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { GenreTags } from "@/components/GenreTags";
+import { OverviewText } from "@/components/OverviewText";
 import { TVEpisodeList } from "@/components/series/TVEpisodeList";
 import { TVSyncPlayButton } from "@/components/syncplay/TVSyncPlayButton";
 import { TVSimilarItems } from "@/components/TVSimilarItems";
@@ -54,7 +54,6 @@ import { LOGO_HEIGHT } from "@/constants/Images";
 import {
   TV_DETAIL_EPISODE_WIDTH_RATIO,
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
-  TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
 import { useScaledTVSizes } from "@/constants/TVSizes";
@@ -792,37 +791,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 </View>
               )}
 
-              {/* Overview */}
-              {item.Overview && (
-                <BlurView
-                  intensity={10}
-                  tint='light'
-                  style={{
-                    borderRadius: scaleSize(8),
-                    overflow: "hidden",
-                    maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
-                    marginBottom: scaleSize(24),
-                  }}
-                >
-                  <View
-                    style={{
-                      padding: scaleSize(16),
-                      backgroundColor: "rgba(0,0,0,0.3)",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: typography.body,
-                        color: "#E5E7EB",
-                        lineHeight: scaleSize(32),
-                      }}
-                      numberOfLines={4}
-                    >
-                      {item.Overview}
-                    </Text>
-                  </View>
-                </BlurView>
-              )}
+              <OverviewText
+                text={item.Overview}
+                style={{ marginBottom: scaleSize(24) }}
+              />
 
               {/* A Season, a Book or a folder can land on this page but has
                   no stream: say so rather than offer a Play button and

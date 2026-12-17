@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
-import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useLocalSearchParams, useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
@@ -27,6 +26,7 @@ import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { GenreTags } from "@/components/GenreTags";
 import { Loader } from "@/components/Loader";
+import { OverviewText } from "@/components/OverviewText";
 import { SeerrRatings } from "@/components/Ratings";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrSeasons } from "@/components/seerr/tv/TVSeerrSeasons";
@@ -35,7 +35,6 @@ import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
 import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
-  TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -632,37 +631,10 @@ export const TVSeerrPage: React.FC = () => {
               </View>
             )}
 
-            {/* Overview */}
-            {(details?.overview || result.overview) && (
-              <BlurView
-                intensity={10}
-                tint='light'
-                style={{
-                  borderRadius: 8,
-                  overflow: "hidden",
-                  maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
-                  marginBottom: 32,
-                }}
-              >
-                <View
-                  style={{
-                    padding: 16,
-                    backgroundColor: "rgba(0,0,0,0.3)",
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: typography.body,
-                      color: "#E5E7EB",
-                      lineHeight: 32,
-                    }}
-                    numberOfLines={4}
-                  >
-                    {details?.overview || result.overview}
-                  </Text>
-                </View>
-              </BlurView>
-            )}
+            <OverviewText
+              text={details?.overview || result.overview}
+              style={{ marginBottom: 32 }}
+            />
 
             {/* Action buttons. Keyed by focusEpoch so a closed modal can
                 remount the row and let preferred focus land natively. */}

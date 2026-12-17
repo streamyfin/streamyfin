@@ -475,6 +475,14 @@ function Layout() {
                                             }}
                                           />
                                           <Stack.Screen
+                                            name='(auth)/tv-overview-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
                                             name='(auth)/tv-season-select-modal'
                                             options={{
                                               headerShown: false,
