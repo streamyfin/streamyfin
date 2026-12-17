@@ -22,8 +22,23 @@ import Foundation
 /// 4K stream. So without that option, or for a file mpv caches no packets of
 /// (videoAtHand), the track stays on, as it always did.
 ///
+/// The track goes off only once nothing could show the picture for hideGrace
+/// without interruption (hideRequested, hidden); seeing the picture again
+/// within it leaves the track alone. Pulling down Notification Center or
+/// Control Center sends the scene to the background on iOS 27, and turning the
+/// track off for that blacked the picture and made the way back rebuild the
+/// decoder from the last keyframe.
+///
 /// Mutated only on the renderer's mpv queue.
 struct UnseenVideo {
+    /// How long nothing may show the picture before the track goes off.
+    /// Notification Center and Control Center send the scene to the background
+    /// on iOS 27 and stay as long as the user reads them, so the grace is as
+    /// long as it can be while staying clear of the moment iOS takes the
+    /// hardware decoder away (about 30 seconds after backgrounding in device
+    /// logs), after which decoding on would fall back to software.
+    static let hideGrace: TimeInterval = 20
+
     /// mpv took demuxer-keep-unselected-video when the handle was created.
     private let keepsDeselectedVideo: Bool
     /// The current load's video packets stay at hand while its track is off.
@@ -35,6 +50,8 @@ struct UnseenVideo {
     /// track selection across files, so a file loaded meanwhile opens with no
     /// video, and comes on when the picture can be seen.
     private(set) var isOff = false
+    /// When nothing first showed the picture, for a request not yet acted on.
+    private var hideRequestedAt: TimeInterval?
 
     init(keepsDeselectedVideo: Bool) {
         self.keepsDeselectedVideo = keepsDeselectedVideo
@@ -56,6 +73,7 @@ struct UnseenVideo {
     mutating func loadRequested(videoAtHand: Bool) -> Bool {
         self.videoAtHand = videoAtHand
         opened = false
+        hideRequestedAt = nil
         guard isOff, !videoAtHand else { return false }
         isOff = false
         return true
@@ -69,15 +87,38 @@ struct UnseenVideo {
         return !opened
     }
 
-    /// Nothing can show the picture. True: turn the track off.
-    mutating func hidden(videoSelected: Bool) -> Bool {
+    /// Nothing can show the picture, at `now` (a monotonic time in seconds).
+    /// True: this started the grace, so a check is due one hideGrace later. A
+    /// request while one is pending leaves its start alone, and a track that is
+    /// off has nothing to request.
+    mutating func hideRequested(at now: TimeInterval) -> Bool {
+        guard hideRequestedAt == nil, !isOff else { return false }
+        hideRequestedAt = now
+        return true
+    }
+
+    /// Something other than the picture coming back ended the request: the
+    /// check found the picture visible again.
+    mutating func cancelHide() {
+        hideRequestedAt = nil
+    }
+
+    /// The check of a request, with the picture still unseen. True: the request
+    /// is at least hideGrace old, and the track goes off. A request that is due
+    /// is spent whatever the answer: if the track could not go off (the file is
+    /// still opening), the next request after the open waits its own grace.
+    mutating func hidden(videoSelected: Bool, at now: TimeInterval) -> Bool {
+        guard let since = hideRequestedAt, now - since >= Self.hideGrace else { return false }
+        hideRequestedAt = nil
         guard canToggle, videoSelected, !isOff else { return false }
         isOff = true
         return true
     }
 
-    /// The picture can be seen again. True: select the video track again.
+    /// The picture can be seen again. True: select the video track again. Any
+    /// request still waiting out its grace is dropped.
     mutating func shown() -> Bool {
+        hideRequestedAt = nil
         defer { isOff = false }
         return isOff
     }

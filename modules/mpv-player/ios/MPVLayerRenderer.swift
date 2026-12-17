@@ -380,14 +380,40 @@ final class MPVLayerRenderer {
     /// Main thread: the player's scene went to the background, picture in
     /// picture stopped or failed to start, its window hid as the phone locked,
     /// or a load opened. With nothing able to show the picture, the video track
-    /// goes off and only the sound plays (UnseenVideo).
+    /// goes off and only the sound plays (UnseenVideo), but only once that has
+    /// lasted UnseenVideo.hideGrace: on iOS 27 a pulled down Notification Center
+    /// or Control Center sends the scene to the background for a moment, and
+    /// turning the track off for it blacked the picture and rebuilt the decoder
+    /// on the way back. layerMayBeVisible cancels the request.
     func layerMayBeHidden() {
         guard isRunning, !isStopping, !isLayerVisible() else { return }
         queue.async { [weak self] in
-            guard let self, !self.isStopping, let handle = self.mpv,
-                  self.unseenVideo.hidden(videoSelected: self.isVideoSelected(handle))
+            guard let self, !self.isStopping,
+                  self.unseenVideo.hideRequested(at: CACurrentMediaTime())
             else { return }
-            Logger.shared.log("Video track off: nothing can show the picture", type: "Info")
+            // Main thread, where isLayerVisible() is read.
+            DispatchQueue.main.asyncAfter(deadline: .now() + UnseenVideo.hideGrace) { [weak self] in
+                self?.hideIfStillUnseen()
+            }
+        }
+    }
+
+    /// Main thread: the check a hide request schedules. A renderer stopped
+    /// meanwhile has no handle left, and a load or an activation since has
+    /// dropped the request, which UnseenVideo then refuses.
+    private func hideIfStillUnseen() {
+        guard isRunning, !isStopping else { return }
+        let visible = isLayerVisible()
+        queue.async { [weak self] in
+            guard let self, !self.isStopping, let handle = self.mpv else { return }
+            if visible {
+                self.unseenVideo.cancelHide()
+                return
+            }
+            guard self.unseenVideo.hidden(
+                videoSelected: self.isVideoSelected(handle), at: CACurrentMediaTime())
+            else { return }
+            Logger.shared.log("Video track off: nothing could show the picture for \(Int(UnseenVideo.hideGrace)) seconds", type: "Info")
             self.commandSync(handle, ["set", "vid", "no"])
         }
     }
