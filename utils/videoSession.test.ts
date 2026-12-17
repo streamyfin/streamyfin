@@ -1,4 +1,10 @@
 import { act, renderHook } from "@testing-library/react-native";
+import { AppState } from "react-native";
+import {
+  appStateRemovalCount,
+  emitAppState,
+  stubReactNative,
+} from "@/test-utils/reactNative";
 import {
   createPauseReportHold,
   enterVideoSession,
@@ -133,6 +139,46 @@ describe("a video's start", () => {
 
     jest.advanceTimersByTime(1);
     expect(await settled(start)).toBe(true);
+  });
+
+  describe("backgrounding during the pause wait", () => {
+    const originalState = AppState.currentState;
+    afterEach(() => {
+      Object.defineProperty(AppState, "currentState", { value: originalState });
+      stubReactNative();
+    });
+
+    test("keeps the deadline in iOS PiP", async () => {
+      stubReactNative({ OS: "ios" });
+      holdVideoStart(new Promise(() => {}));
+      const start = videoStartHeld(CAP_MS);
+      emitAppState("background");
+      expect(await settled(start)).toBe(false);
+      jest.advanceTimersByTime(CAP_MS);
+      expect(await settled(start)).toBe(true);
+    });
+
+    test("releases a pending start in Android PiP without a timer tick", async () => {
+      stubReactNative({ OS: "android" });
+      Object.defineProperty(AppState, "currentState", { value: "active" });
+      holdVideoStart(new Promise(() => {}));
+      const start = videoStartHeld(CAP_MS);
+      expect(await settled(start)).toBe(false);
+
+      emitAppState("background");
+      expect(await settled(start)).toBe(true);
+      expect(appStateRemovalCount()).toBe(1);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test("consumes the wait immediately when already in the background", async () => {
+      stubReactNative({ OS: "android" });
+      Object.defineProperty(AppState, "currentState", { value: "background" });
+      holdVideoStart(new Promise(() => {}));
+      expect(await settled(videoStartHeld(CAP_MS))).toBe(true);
+      Object.defineProperty(AppState, "currentState", { value: "active" });
+      expect(await settled(videoStartHeld(CAP_MS))).toBe(true);
+    });
   });
 
   test("goes once a pause report that failed is over", async () => {

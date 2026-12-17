@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { AppState, type NativeEventSubscription, Platform } from "react-native";
 
 // How many video players are on screen. A count and not a flag: the page
 // player and the native one can overlap for a moment while one hands over to
@@ -78,13 +79,27 @@ export const videoStartHeld = (capMs: number): Promise<void> => {
   if (startHolds.size === 0) return Promise.resolve();
   const holds = [...startHolds];
   startHolds.clear();
+  // Android pauses delayed JS timers with the Activity, including in PiP.
+  // End the wait for the audio pause when that timer can no longer run.
+  const android = Platform.OS === "android";
+  if (android && AppState.currentState === "background")
+    return Promise.resolve();
+  let subscription: NativeEventSubscription | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     Promise.all(holds).then(() => {}),
     new Promise<void>((resolve) => {
       timer = setTimeout(resolve, capMs);
+      if (android) {
+        subscription = AppState.addEventListener("change", (state) => {
+          if (state === "background") resolve();
+        });
+      }
     }),
-  ]).finally(() => clearTimeout(timer));
+  ]).finally(() => {
+    clearTimeout(timer);
+    subscription?.remove();
+  });
 };
 
 /**
