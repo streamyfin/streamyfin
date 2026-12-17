@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import {
-  MAX_SYSTEM_LOG_LINE,
+  MAX_SYSTEM_LOG_LINE_BYTES,
   SYSTEM_LOG_CUT_MARKER,
   UNRENDERABLE_LOG_VALUE,
 } from "@/constants/Logs";
@@ -91,6 +91,40 @@ const systemLogMessage = (message: unknown): string => {
   }
 };
 
+// What the code point takes in UTF-8. A lone surrogate counts 3, as the
+// replacement character it is encoded as.
+const utf8Size = (codePoint: number): number => {
+  if (codePoint < 0x80) return 1;
+  if (codePoint < 0x800) return 2;
+  if (codePoint < 0x10000) return 3;
+  return 4;
+};
+
+// Unified logging counts bytes, so the limit does too. A line past it is cut
+// at a code point boundary, never inside a surrogate pair, so that the kept
+// text and the marker fit. Counted by hand: Hermes may lack TextEncoder.
+const cutToSystemLogBytes = (line: string): string => {
+  let bytes = 0;
+  for (const char of line) {
+    bytes += utf8Size(char.codePointAt(0) ?? 0);
+  }
+  if (bytes <= MAX_SYSTEM_LOG_LINE_BYTES) {
+    return line;
+  }
+
+  let budget = MAX_SYSTEM_LOG_LINE_BYTES;
+  for (const char of SYSTEM_LOG_CUT_MARKER) {
+    budget -= utf8Size(char.codePointAt(0) ?? 0);
+  }
+  let end = 0;
+  for (const char of line) {
+    budget -= utf8Size(char.codePointAt(0) ?? 0);
+    if (budget < 0) break;
+    end += char.length;
+  }
+  return line.slice(0, end) + SYSTEM_LOG_CUT_MARKER;
+};
+
 // The stored entry, already redacted, as one line: what a developer reads in
 // Xcode, Console or logcat. A longer line is cut with a marker, not split.
 const formatSystemLogLine = (entry: LogEntry): string => {
@@ -99,10 +133,7 @@ const formatSystemLogLine = (entry: LogEntry): string => {
     entry.data === undefined
       ? `[${entry.level}] ${message}`
       : `[${entry.level}] ${message} ${JSON.stringify(entry.data)}`;
-  return line.length > MAX_SYSTEM_LOG_LINE
-    ? line.slice(0, MAX_SYSTEM_LOG_LINE - SYSTEM_LOG_CUT_MARKER.length) +
-        SYSTEM_LOG_CUT_MARKER
-    : line;
+  return cutToSystemLogBytes(line);
 };
 
 // The logging path is often inside a catch block: this must never throw.

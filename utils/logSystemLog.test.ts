@@ -1,7 +1,11 @@
 // The real log is under test, not the silent double `test-utils/unitSetup.ts` installs.
 jest.unmock("@/utils/log");
 
-import { MAX_SYSTEM_LOG_LINE, UNRENDERABLE_LOG_VALUE } from "@/constants/Logs";
+import {
+  MAX_SYSTEM_LOG_LINE_BYTES,
+  SYSTEM_LOG_CUT_MARKER,
+  UNRENDERABLE_LOG_VALUE,
+} from "@/constants/Logs";
 import { write } from "@/modules/system-log";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { readFromLog, writeToLog } from "./log";
@@ -42,12 +46,46 @@ describe("writeToLog and the system log", () => {
     expect(writeMock).toHaveBeenCalledWith("ERROR", "[ERROR] boom");
   });
 
+  const byteLength = (text: string) => Buffer.byteLength(text, "utf8");
+
   test("a line past the limit is cut with a marker", () => {
     writeToLog("INFO", "x".repeat(5000));
     const line = writeMock.mock.calls[0][1];
-    expect(line).toHaveLength(MAX_SYSTEM_LOG_LINE);
-    expect(line.endsWith("[cut]")).toBe(true);
+    expect(byteLength(line)).toBe(MAX_SYSTEM_LOG_LINE_BYTES);
+    expect(line.endsWith(SYSTEM_LOG_CUT_MARKER)).toBe(true);
     expect(readFromLog()[0].message).toHaveLength(5000);
+  });
+
+  // Unified logging keeps 1024 bytes: 400 CJK characters are 1200.
+  test("the limit counts UTF-8 bytes, not characters", () => {
+    writeToLog("INFO", "字".repeat(400));
+    const line = writeMock.mock.calls[0][1];
+    expect(byteLength(line)).toBeLessThanOrEqual(MAX_SYSTEM_LOG_LINE_BYTES);
+    expect(line.endsWith(SYSTEM_LOG_CUT_MARKER)).toBe(true);
+    expect(line.startsWith("[INFO] 字字")).toBe(true);
+  });
+
+  test("a line of exactly the limit stays whole", () => {
+    const message =
+      "字".repeat(300) + "x".repeat(MAX_SYSTEM_LOG_LINE_BYTES - 907);
+    writeToLog("INFO", message);
+    const line = writeMock.mock.calls[0][1];
+    expect(byteLength(line)).toBe(MAX_SYSTEM_LOG_LINE_BYTES);
+    expect(line).toBe(`[INFO] ${message}`);
+  });
+
+  test("a cut never splits a surrogate pair", () => {
+    // 4-byte code points: every cut position lands next to one.
+    for (let pad = 0; pad < 4; pad++) {
+      writeMock.mockClear();
+      writeToLog("INFO", "x".repeat(pad) + "😀".repeat(400));
+      const line = writeMock.mock.calls[0][1];
+      expect(byteLength(line)).toBeLessThanOrEqual(MAX_SYSTEM_LOG_LINE_BYTES);
+      expect(line.endsWith(SYSTEM_LOG_CUT_MARKER)).toBe(true);
+      expect(line).not.toMatch(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+      );
+    }
   });
 
   // Catch blocks pass whatever they caught as the message, and the stored
