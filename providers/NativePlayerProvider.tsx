@@ -236,6 +236,8 @@ interface NativeSession extends NativePlayerSessionSeed {
   positionMs: number;
   isPlaying: boolean;
   hasPlaybackStarted: boolean;
+  /** A Start waiting in the report queue, cleared as soon as it goes out. */
+  pendingStart?: { cancelled: boolean };
   /** Dedupe key of the last "stopped" report (sessionId || itemId). */
   reportedStopKey: string | null;
   /** Set once releaseLiveStream has given this session's reference back. */
@@ -847,13 +849,17 @@ const NativePlayerProviderInner: React.FC<{
         PositionTicks: session.startTicks,
       };
       const playstate = getSessionApi(currentApi);
+      const pending = { cancelled: false };
+      session.pendingStart = pending;
       reportQueue
-        .enqueue(session, "start", playbackStartInfo, (info, signal) =>
-          playstate.reportPlaybackStart(
+        .enqueue(session, "start", playbackStartInfo, async (info, signal) => {
+          if (pending.cancelled) return;
+          session.pendingStart = undefined;
+          await playstate.reportPlaybackStart(
             { playbackStartInfo: info },
             { signal },
-          ),
-        )
+          );
+        })
         .catch((error) => {
           writeToLog(
             "ERROR",
@@ -871,6 +877,8 @@ const NativePlayerProviderInner: React.FC<{
       // position of a downloaded item must not wait for a server that has
       // stopped answering.
       saveLocalProgressRef.current(info);
+      // A final position without a Start would put the closed film on the server.
+      if (final && session.pendingStart) return Promise.resolve();
       return reportQueue.enqueue(
         session,
         final ? "final-progress" : "progress",
@@ -905,6 +913,11 @@ const NativePlayerProviderInner: React.FC<{
   const reportPlaybackStopped = useCallback(
     async (session: NativeSession, positionTicks?: number) => {
       reportQueue.closeSession(session);
+      // Cancel before checking connectivity. A queued Start can outlive an offline close.
+      if (session.pendingStart) {
+        session.pendingStart.cancelled = true;
+        return;
+      }
       const currentApi = apiRef.current;
       if (!session.item.Id || !currentApi || !isConnectedRef.current) return;
       // No start report went out for a session that never committed; a stop

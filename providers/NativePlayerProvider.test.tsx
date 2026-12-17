@@ -8,6 +8,7 @@ import { act, render, waitFor } from "@testing-library/react-native";
 import { VIDEO_START_PAUSE_REPORT_WAIT_MS } from "@/constants/Playback";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import { networkStatusModule } from "@/test-utils/appProviders";
 import {
   type CastDoubleState,
   castDoubleTarget,
@@ -2552,6 +2553,75 @@ describe("a film's reports and the pause of what played", () => {
     } finally {
       music.stop();
     }
+  });
+
+  // A close offline skipped Stop but left Start waiting for the music's pause.
+  test.each([false, true])(
+    "closing before Start keeps the film off the server (connected at close: %s)",
+    async (connected) => {
+      const network = networkStatusModule.useNetworkStatus();
+      jest
+        .spyOn(networkStatusModule, "useNetworkStatus")
+        .mockReturnValue(network);
+      const local = jest.spyOn(mockPlayback, "saveLocalPlaybackProgress");
+      const remote = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
+      const view = await mount();
+      const setConnected = async (value: boolean) => {
+        network.isConnected = value;
+        await view.rerender(
+          <NativePlayerProvider>
+            <Probe />
+          </NativePlayerProvider>,
+        );
+      };
+      const music = musicPlaying();
+      try {
+        await open("item-1");
+        expect(serverReports()).toEqual([]);
+        if (!connected) await setConnected(false);
+        await startClosing();
+        finishClosing();
+        if (!connected) await setConnected(true);
+        await act(async () => music.reported());
+        await settle();
+
+        expect(serverReports()).toEqual([]);
+        expect(remote).not.toHaveBeenCalled();
+        expect(local).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ItemId: "item-1",
+            PositionTicks: 600_000_000,
+          }),
+        );
+      } finally {
+        music.stop();
+      }
+    },
+  );
+
+  test("closing after Start went out still sends Stop once the server answers", async () => {
+    await mount();
+    let answer = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(/\/Sessions\/Playing$/).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([200, {}]);
+        }),
+    );
+    api.mock.onAny().reply(200, {});
+    await open("item-1");
+    await startClosing();
+    finishClosing();
+    const beforeAnswer = serverReports();
+    answer();
+    await settle();
+
+    expect(beforeAnswer).toEqual(["start play-session-1"]);
+    expect(serverReports()).toEqual([
+      "start play-session-1",
+      "stop play-session-1",
+    ]);
   });
 
   // A player that plays before its presentation resolves reports a pause or
