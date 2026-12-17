@@ -2,6 +2,7 @@ import { act, render, renderHook } from "@testing-library/react-native";
 import type { PropsWithChildren } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
 import { useWebSocket } from "@/hooks/useWebsockets";
+import { choosePlay } from "@/utils/cast/playTarget";
 import { useVideoSession } from "@/utils/videoSession";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
@@ -174,6 +175,16 @@ test("expired, superseded and SyncPlay Stops never reach a new player", async ()
   latestSocket().receive("Playstate", { Command: "Stop" });
   latestSocket().receive("Play", { ItemIds: ["next"] });
   latestSocket().receive("SyncPlayCommand", { Command: "Stop" });
+  expect(result.current.consumePendingStop()).toBeNull();
+});
+
+test("a pending Stop stays with the launch it cancelled", async () => {
+  const { result } = await renderHook(useWebSocketContext, { wrapper });
+  latestSocket().receive("Play", { ItemIds: ["movie"] });
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  // A newer play since the Stop starts a different launch: it must not
+  // inherit the first one's cancel.
+  choosePlay();
   expect(result.current.consumePendingStop()).toBeNull();
 });
 

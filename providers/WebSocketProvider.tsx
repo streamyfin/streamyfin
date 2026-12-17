@@ -17,6 +17,7 @@ import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { currentPlayChoice } from "@/utils/cast/playTarget";
 import { getJellyfinHeaders, hasHeaders } from "@/utils/customHeaders";
 import { getOrSetDeviceId } from "@/utils/device";
 import { describeHttpResponse } from "@/utils/errors";
@@ -144,13 +145,17 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
   );
   const pendingLaunch = useRef<{
     stop: WebSocketMessage | null;
+    choice: number;
     expiresAt: number;
   } | null>(null);
 
   const consumePendingStop = useCallback(() => {
     const launch = pendingLaunch.current;
     pendingLaunch.current = null;
-    return launch && Date.now() < launch.expiresAt ? launch.stop : null;
+    if (!launch || Date.now() >= launch.expiresAt) return null;
+    // A newer play since the Stop arrived starts a different launch: only the
+    // launch the Stop followed may still consume it.
+    return launch.choice === currentPlayChoice() ? launch.stop : null;
   }, []);
 
   const subscribe = useCallback(
@@ -187,6 +192,7 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     if (message.MessageType === "Play") {
       pendingLaunch.current = {
         stop: null,
+        choice: currentPlayChoice(),
         expiresAt: Date.now() + PENDING_STOP_TTL_MS,
       };
     } else if (
@@ -198,6 +204,7 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     ) {
       pendingLaunch.current = {
         stop: message,
+        choice: currentPlayChoice(),
         expiresAt: Date.now() + PENDING_STOP_TTL_MS,
       };
     }
