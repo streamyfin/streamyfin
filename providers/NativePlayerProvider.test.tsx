@@ -58,6 +58,11 @@ const mockNative = {
   /** Keeps setAudioTrack pending, as the hop to mpv's queue does. */
   holdAudioSwitch: false,
   pendingAudioSwitches: [] as Array<() => void>,
+  /** Keeps getAudioTracks pending, as mpv's queue does while a file opens. */
+  holdAudioList: false,
+  pendingAudioLists: [] as Array<() => void>,
+  /** getAudioTracks rejects. */
+  refuseAudioList: false,
   /** setAudioTrack rejects, as a switch mpv refuses does. */
   refuseAudioSwitch: false,
   /** How many times the track menus were pushed to the player. */
@@ -166,7 +171,15 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerPause: done,
     nativePlayerPlay: done,
     nativePlayerSeekTo: jest.fn(done),
-    nativePlayerGetAudioTracks: async () => mockNative.audioTracks,
+    nativePlayerGetAudioTracks: async () => {
+      if (mockNative.holdAudioList) {
+        await new Promise<void>((resolve) =>
+          mockNative.pendingAudioLists.push(resolve),
+        );
+      }
+      if (mockNative.refuseAudioList) throw new Error("refused");
+      return mockNative.audioTracks;
+    },
     nativePlayerSetAudioTrack: async (id: number) => {
       mockNative.audioSwitches.push(id);
       if (mockNative.refuseAudioSwitch) throw new Error("refused");
@@ -381,7 +394,8 @@ const mockPlayback = {
   nextItem: mockNextEpisode,
   previousItem: null,
 };
-const mockSettings: { autoBitrateAdapt?: boolean } = {};
+const mockSettings: { autoBitrateAdapt?: boolean; subtitlesOnMute?: boolean } =
+  {};
 let mockEngine: "mpv" | "exoplayer" = "mpv";
 const mockDefaultPlaySettings = jest.fn(
   (item: { Id?: string }, ..._rest: unknown[]) => ({
@@ -701,6 +715,9 @@ beforeEach(() => {
   mockNative.audioTracks = [];
   mockNative.holdAudioSwitch = false;
   mockNative.pendingAudioSwitches = [];
+  mockNative.holdAudioList = false;
+  mockNative.pendingAudioLists = [];
+  mockNative.refuseAudioList = false;
   mockNative.menuPushes = 0;
   mockNative.audioMenu = [];
   mockNative.builtAudioMenu = [];
@@ -1145,6 +1162,145 @@ describe("audio tracks only mpv found", () => {
       expect(mockNative.audioSelected).toBe(2);
     },
   );
+
+  // The automatic subtitle follows the language of the track playing. Until
+  // mpv has listed the tracks, the one carried over is in no list, and the
+  // server's default (French) would be taken for it.
+  describe("give a mute after a quality change the subtitle of the track carried over", () => {
+    const FOUND = [{ lang: "fre" }, { lang: "eng" }];
+    const sidecar = (Index: number, Language: string) => ({
+      Type: "Subtitle",
+      Index,
+      Language,
+      DeliveryMethod: "External",
+      DeliveryUrl: `file:///${Language}.srt`,
+    });
+    const FRENCH = ["file:///fre.srt"];
+    const ENGLISH = ["file:///eng.srt"];
+
+    const setMuted = async (muted: boolean) => {
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted, positionSec: 30 }),
+      );
+      await settle();
+    };
+    const tracksReady = async () => {
+      await act(async () => mockNative.emit("onTracksReady", {}));
+      await settle();
+    };
+    const pick = async (kind: "audio" | "subtitle", jellyfinIndex: number) => {
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind,
+          jellyfinIndex,
+          positionSec: 0,
+        }),
+      );
+      await settle();
+    };
+    const changeQuality = async () => {
+      await act(async () =>
+        mockNative.emit("onQualitySelected", {
+          bitrateValue: 4_000_000,
+          positionSec: 30,
+        }),
+      );
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+    };
+    /** The subtitle files handed to mpv, in order. */
+    const attached = () =>
+      nativePlayerMock.nativePlayerAddExternalSubtitle.mock.calls;
+    const subtitleSelected = () =>
+      nativePlayerMock.updateNativePlayerTrackMenus.mock.calls.at(-1)?.[0]
+        .subtitleIndex;
+
+    beforeEach(async () => {
+      mockSettings.subtitlesOnMute = true;
+      mockNegotiation.streams = [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        sidecar(2, "fre"),
+        sidecar(3, "eng"),
+      ];
+      mockNative.audioTracks = FOUND;
+      await mount();
+      await open("item-1");
+      await tracksReady();
+      await pick("audio", PLAYER_AUDIO_INDEX_BASE + 1);
+    });
+    afterEach(() => {
+      mockSettings.subtitlesOnMute = undefined;
+    });
+
+    test.each(["before", "while", "after"])(
+      "when the sound is cut %s mpv lists the tracks",
+      async (moment) => {
+        await changeQuality();
+
+        if (moment === "before") await setMuted(true);
+        mockNative.holdAudioList = true;
+        await tracksReady();
+        if (moment === "while") await setMuted(true);
+        await act(async () => {
+          for (const list of mockNative.pendingAudioLists.splice(0)) list();
+        });
+        await settle();
+        if (moment === "after") await setMuted(true);
+
+        expect(attached()).toEqual([ENGLISH]);
+      },
+    );
+
+    // A ready event left over from the replaced stream can come in before the
+    // new file is open, when mpv lists no track.
+    test("when a first ready event finds no track yet", async () => {
+      await changeQuality();
+      await setMuted(true);
+      mockNative.audioTracks = [];
+      await tracksReady();
+      expect(attached()).toEqual([]);
+
+      mockNative.audioTracks = FOUND;
+      await tracksReady();
+
+      expect(attached()).toEqual([ENGLISH]);
+    });
+
+    // Nothing puts mpv back on English then: it plays the server's default.
+    test("or of the server's default when mpv fails to list them", async () => {
+      await changeQuality();
+      await setMuted(true);
+      mockNative.refuseAudioList = true;
+      await tracksReady();
+
+      expect(attached()).toEqual([FRENCH]);
+    });
+
+    test("unless the user turns the subtitles off meanwhile", async () => {
+      await changeQuality();
+      await setMuted(true);
+      await pick("subtitle", -1);
+      await tracksReady();
+
+      expect(attached()).toEqual([]);
+    });
+
+    // Turning it off needs no language, and another episode picked meanwhile
+    // would take it for the user's own.
+    test("and turn it off as soon as the sound is back, before mpv lists them", async () => {
+      await setMuted(true);
+      expect(subtitleSelected()).toBe(3);
+      mockSeed.subtitleIndex = 3;
+      await changeQuality();
+      await setMuted(false);
+
+      expect(subtitleSelected()).toBe(-1);
+    });
+  });
 
   // The first tracksReady comes as the file opens; at FILE_LOADED mpv then
   // goes back to the stream's initial track, the server's default, and lists

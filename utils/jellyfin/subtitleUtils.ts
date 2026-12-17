@@ -989,6 +989,13 @@ export const playerAudioRowIndex = (
 };
 
 /**
+ * True for a track only the player found (see {@link withPlayerAudioTracks}):
+ * until the player lists the tracks of the stream, its language is unknown.
+ */
+export const isPlayerAudioIndex = (index: number | undefined): boolean =>
+  index !== undefined && index >= PLAYER_AUDIO_INDEX_BASE;
+
+/**
  * The audio index the server is told about: `index` when the server's own
  * list has it, undefined for a track only the player found (see
  * {@link withPlayerAudioTracks}). The server resolves an index it does not
@@ -1001,9 +1008,7 @@ export const serverAudioIndex = (
   serverSource: MediaSourceInfo | null | undefined,
   index: number | undefined,
 ): number | undefined => {
-  if (index !== undefined && index >= PLAYER_AUDIO_INDEX_BASE) {
-    return undefined;
-  }
+  if (isPlayerAudioIndex(index)) return undefined;
   const streams = serverSource?.MediaStreams;
   if (!streams?.length) return index;
   return streams.some((s) => s.Type === "Audio" && s.Index === index)

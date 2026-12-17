@@ -143,6 +143,7 @@ import {
   findSubtitleTrackIdentity,
   getExternalSubtitleUrl,
   isImageBasedSubtitle,
+  isPlayerAudioIndex,
   type PlayerAudioTrack,
   pickAutoSubtitleTrack,
   playerAudioRowIndex,
@@ -220,6 +221,10 @@ const NEXT_EPISODE_COUNTDOWN_SECONDS = NEXT_EPISODE_COUNTDOWN_MS / 1000;
 /** The server's source plus the audio tracks only mpv found: what the menus and the audio switch read. */
 const trackSource = (session: NativeSession) =>
   withPlayerAudioTracks(session.stream.mediaSource, session.playerAudioTracks);
+
+/** The selected audio track is one only mpv found, and mpv has yet to list it. */
+const awaitsAudioLanguage = (session: NativeSession) =>
+  !session.audioTracksSettled && isPlayerAudioIndex(session.currentAudioIndex);
 
 /**
  * Puts mpv on the selected audio track when the stream carries it. A switch
@@ -341,6 +346,11 @@ interface NativeSession extends NativePlayerSessionSeed {
    * engine drops addSubtitleFile calls that arrive before its load finishes.
    */
   subtitleTracksReady: boolean;
+  /**
+   * mpv listed the audio tracks of this stream, or failed to: waiting longer
+   * would not tell the language of the one selected.
+   */
+  audioTracksSettled: boolean;
 }
 
 interface NativePlayerContextValue {
@@ -1447,6 +1457,7 @@ const NativePlayerProviderInner: React.FC<{
         subtitleDeliveryInFlight: [],
         subtitleDeliveryTail: Promise.resolve(),
         subtitleTracksReady: false,
+        audioTracksSettled: false,
       };
 
       if (
@@ -1992,8 +2003,11 @@ const NativePlayerProviderInner: React.FC<{
   const syncPlayerAudioTracks = useCallback(
     async (session: NativeSession) => {
       if (session.offline) return;
-      const tracks = await nativePlayerGetAudioTracks().catch(() => []);
+      const listed = await nativePlayerGetAudioTracks().catch(() => null);
       if (sessionRef.current !== session) return;
+      const tracks = listed ?? [];
+      // An empty list is one read before the file is open: more will come.
+      if (!listed || listed.length > 0) session.audioTracksSettled = true;
       // Known since a merge or a carried pick: this tracksReady may follow
       // FILE_LOADED, where mpv goes back to the stream's initial track. Not
       // awaited: the mute automation after this need not wait on it.
@@ -2185,6 +2199,9 @@ const NativePlayerProviderInner: React.FC<{
     (session: NativeSession, isMuted: boolean, positionSec: number) => {
       const settings = settingsRef.current;
       if (!settings?.subtitlesOnMute) return;
+      // The pick needs the language of the track playing: onTracksReady
+      // evaluates this mute again once mpv has listed it.
+      if (isMuted && awaitsAudioLanguage(session)) return;
 
       const streams = trackSource(session).MediaStreams ?? [];
       const subtitleStreams = streams.filter((s) => s.Type === "Subtitle");
@@ -2784,6 +2801,10 @@ const NativePlayerProviderInner: React.FC<{
               ...INITIAL_AUTO_SUBTITLE_STATE,
               released: true,
             };
+          }
+          // A mute still waiting to be evaluated is answered by this pick.
+          if (session.isMuted && awaitsAudioLanguage(session)) {
+            session.autoSubtitleWasMuted = true;
           }
           rememberSeriesSelection(
             session,

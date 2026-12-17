@@ -122,6 +122,7 @@ import {
   getMpvAudioId,
   isBurnedInSubtitle,
   isImageBasedSubtitle,
+  isPlayerAudioIndex,
   type PlayerAudioTrack,
   playerAudioRowIndex,
   resolveAudioSwitch,
@@ -550,18 +551,26 @@ export default function DirectPlayerPage() {
   const [playerAudioTracks, setPlayerAudioTracks] = useState<
     PlayerAudioTrack[]
   >([]);
+  // mpv listed them, or will not (it failed to, or plays a download). An empty
+  // list is one read before the file is open: more will come.
+  const [audioTracksSettled, setAudioTracksSettled] = useState(false);
   useEffect(() => {
     if (!tracksReady || offline || !videoRef.current) {
       setPlayerAudioTracks([]);
+      setAudioTracksSettled(tracksReady);
       return;
     }
     let cancelled = false;
     videoRef.current
       .getAudioTracks()
       .then((tracks) => {
-        if (!cancelled) setPlayerAudioTracks(tracks ?? []);
+        if (cancelled) return;
+        setPlayerAudioTracks(tracks ?? []);
+        if (tracks?.length) setAudioTracksSettled(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setAudioTracksSettled(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -1736,12 +1745,17 @@ export default function DirectPlayerPage() {
     );
   }, [trackMediaSource, currentAudioIndex]);
 
+  // A track only mpv found is selected, and mpv has yet to list it.
+  const awaitsAudioLanguage =
+    !audioTracksSettled && isPlayerAudioIndex(currentAudioIndex);
+
   const { notice: autoSubtitleNotice, clearNotice: clearAutoSubtitleNotice } =
     useAutoSubtitlesOnMute({
       enabled: settings.subtitlesOnMute,
       allowStreamRestart: settings.subtitlesOnMuteAllowRestart,
       isMuted,
-      tracksReady,
+      // A mute picks the subtitle from the language of the track playing.
+      tracksReady: tracksReady && !(isMuted && awaitsAudioLanguage),
       isPipMode,
       itemId: item?.Id ?? undefined,
       currentSubtitleIndex,

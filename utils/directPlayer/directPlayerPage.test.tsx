@@ -127,7 +127,11 @@ let mockTranscodingUrl: string | undefined;
 /** The streams the server lists for the source. */
 let mockMediaStreams: MediaStream[] = [];
 /** What the page last handed the automatic subtitle. */
-let mockAutoSubtitle: { audioLanguage?: string | null } | null = null;
+let mockAutoSubtitle: {
+  audioLanguage?: string | null;
+  tracksReady?: boolean;
+} | null = null;
+let mockIsMuted = false;
 const mockAskedSubtitles: (number | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
@@ -336,12 +340,12 @@ jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   },
 }));
 jest.mock("@/components/video-player/controls/hooks", () => ({
-  useAutoSubtitlesOnMute: (options: { audioLanguage?: string | null }) => {
+  useAutoSubtitlesOnMute: (options: typeof mockAutoSubtitle) => {
     mockAutoSubtitle = options;
     return { notice: null, clearNotice: mockNoop };
   },
   useMuteState: () => ({
-    isMuted: false,
+    isMuted: mockIsMuted,
     toggleMute: mockNoop,
     reapplyPlayerMute: mockNoop,
   }),
@@ -1015,6 +1019,57 @@ describe("direct player stop report", () => {
       expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2);
       expect(mockRouter.replace).not.toHaveBeenCalled();
       await waitFor(() => expect(mockAutoSubtitle?.audioLanguage).toBe("eng"));
+    });
+
+    // The route carries English, which is in no list until mpv answers: the
+    // automatic subtitle would take the server's default, French, for it.
+    describe("and the route carries one of them", () => {
+      const list = mockPlayer.getAudioTracks.getMockImplementation();
+      beforeEach(() => {
+        mockIsMuted = true;
+        mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      });
+      afterEach(() => {
+        mockIsMuted = false;
+        mockParams.audioIndex = "";
+        mockPlayer.getAudioTracks.mockImplementation(list);
+      });
+
+      test("holds the automatic subtitle of a mute until mpv lists it", async () => {
+        const found = mockAudioTracks;
+        mockAudioTracks = [];
+        await openPlayer();
+        await tracksReady();
+        expect(mockAutoSubtitle?.tracksReady).toBe(false);
+
+        mockAudioTracks = found;
+        await tracksReady();
+
+        await waitFor(() => expect(mockAutoSubtitle?.tracksReady).toBe(true));
+        expect(mockAutoSubtitle?.audioLanguage).toBe("eng");
+      });
+
+      // mpv then plays the server's default.
+      test("lets the automatic subtitle act when mpv fails to list them", async () => {
+        mockPlayer.getAudioTracks.mockImplementation(async () => {
+          throw new Error("no list");
+        });
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() => expect(mockAutoSubtitle?.tracksReady).toBe(true));
+        expect(mockAutoSubtitle?.audioLanguage).toBe("fre");
+      });
+
+      // Turning the subtitle off needs no language.
+      test("lets the automatic subtitle act at once with the sound on", async () => {
+        mockIsMuted = false;
+        mockAudioTracks = [];
+        await openPlayer();
+        await tracksReady();
+
+        expect(mockAutoSubtitle?.tracksReady).toBe(true);
+      });
     });
 
     // A ready event names no stream: one left over from the previous stream
@@ -1720,6 +1775,21 @@ describe("direct player subtitles", () => {
 
     await waitFor(() => expect(mockPlayer.disableSubtitles).toHaveBeenCalled());
     expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalled();
+  });
+
+  // mpv is not asked for the audio tracks of a download: nothing to wait for,
+  // even when the route carries a track only mpv found in the stream.
+  test("lets the automatic subtitle act on a download", async () => {
+    mockIsMuted = true;
+    mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+    try {
+      await openWithTracks();
+
+      await waitFor(() => expect(mockAutoSubtitle?.tracksReady).toBe(true));
+    } finally {
+      mockIsMuted = false;
+      mockParams.audioIndex = "";
+    }
   });
 });
 
