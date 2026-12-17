@@ -53,7 +53,10 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
-import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
+import {
+  PROGRESS_REPORT_INTERVAL,
+  VIDEO_START_PAUSE_REPORT_WAIT_MS,
+} from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
@@ -125,6 +128,7 @@ import {
   resolveAudioSwitch,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
+import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
 import {
   getEffectiveSubtitleMarginY,
   getEffectiveSubtitleScale,
@@ -144,7 +148,7 @@ import {
   buildSubtitleStyle,
 } from "@/utils/subtitles/subtitleStyle";
 import { msToTicks, ticksToSeconds } from "@/utils/time";
-import { useVideoSession } from "@/utils/videoSession";
+import { useVideoSession, videoStartHeld } from "@/utils/videoSession";
 import { generateDeviceProfile } from "../../../utils/profiles/native";
 
 // Spec: utils/directPlayer/directPlayerPage.test.tsx. It cannot sit next to
@@ -332,13 +336,29 @@ export default function DirectPlayerPage() {
 
   // usePlaybackManager returns a new object on every render, so the reporters
   // below cannot list it as a dependency without being rebuilt constantly.
-  // Mirror the progress reporter instead: it closes over connectivity and the
+  // Mirror the manager instead: it closes over connectivity and the
   // api, and a handler captured while either was different would keep
   // reporting through the stale one for the rest of playback.
-  const reportProgressRef = useRef(playbackManager.reportPlaybackProgress);
+  const [reportQueue] = useState(() => new NativePlaybackReportQueue());
+  const managerRef = useRef(playbackManager);
   useEffect(() => {
-    reportProgressRef.current = playbackManager.reportPlaybackProgress;
+    managerRef.current = playbackManager;
   });
+  const reportProgress = useCallback(
+    (session: Stream, info: PlaybackProgressInfo) => {
+      const manager = managerRef.current;
+      manager.saveLocalPlaybackProgress(info);
+      void reportQueue
+        .enqueue(
+          session,
+          "progress",
+          info,
+          manager.reportRemotePlaybackProgress,
+        )
+        .catch(() => {});
+    },
+    [reportQueue],
+  );
 
   const { audioIndex, subtitleIndex } = resolveRouteTrackIndexes({
     audioIndex: audioIndexStr,
@@ -537,6 +557,10 @@ export default function DirectPlayerPage() {
   }
 
   const [stream, setStream] = useState<Stream | null>(null);
+  const startedStream = useRef<Stream | null>(null);
+  const pendingStart = useRef<{ stream: Stream; cancelled: boolean } | null>(
+    null,
+  );
   const [streamStatus, setStreamStatus] = useState({
     isLoading: true,
     isError: false,
@@ -621,8 +645,11 @@ export default function DirectPlayerPage() {
   );
 
   useEffect(() => {
-    return () => releaseStream(stream);
-  }, [stream, releaseStream]);
+    return () => {
+      if (stream) reportQueue.closeSession(stream);
+      releaseStream(stream);
+    };
+  }, [stream, releaseStream, reportQueue]);
 
   useEffect(() => {
     // False once the page is left or the effect runs again (a new api on a
@@ -784,36 +811,47 @@ export default function DirectPlayerPage() {
     // stop report is connectivity-based too, would otherwise close a session
     // it never opened, which the server's playback history then discards.
     if (!stream || !api || !isConnectedRef.current) return;
-    const reportPlaybackStart = async () => {
-      const progressInfo = currentPlayStateInfo();
-      if (progressInfo) {
-        await getSessionApi(api).reportPlaybackStart({
-          playbackStartInfo: {
-            ...progressInfo,
-            // This runs once the stream resolves, before MPV has produced a
-            // frame: the live state still says paused at 0:00. The source is
-            // built with autoplay, so describe the session that is starting
-            // instead, or the dashboard shows "paused at 0:00" until the first
-            // progress tick.
-            IsPaused: false,
-            PositionTicks: startTicks,
-          },
-        });
-      }
+    // A new API can render with the outgoing stream before its Stop cleanup.
+    if (startedStream.current === stream) return;
+    const progressInfo = currentPlayStateInfo();
+    if (!progressInfo) return;
+    const pending = { stream, cancelled: false };
+    pendingStart.current = pending;
+    reportQueue.hold(videoStartHeld(VIDEO_START_PAUSE_REPORT_WAIT_MS));
+    const start = {
+      ...progressInfo,
+      // This runs once the stream resolves, before MPV has produced a
+      // frame: the live state still says paused at 0:00. The source is
+      // built with autoplay, so describe the session that is starting
+      // instead, or the dashboard shows "paused at 0:00" until the first
+      // progress tick.
+      IsPaused: false,
+      PositionTicks: startTicks,
     };
-    // Fire-and-forget, so swallow instead of leaving an unhandled rejection
-    // whenever the server is unreachable at the moment playback starts.
-    reportPlaybackStart().catch((error) => {
-      writeToLog(
-        "ERROR",
-        "reportPlaybackStart failed",
-        error instanceof Error ? error.message : String(error),
-      );
-    });
+    reportQueue
+      .enqueue(stream, "start", start, async (playbackStartInfo, signal) => {
+        if (pending.cancelled || isPlaybackStoppedRef.current) return;
+        pendingStart.current = null;
+        startedStream.current = stream;
+        await getSessionApi(api).reportPlaybackStart(
+          { playbackStartInfo },
+          { signal },
+        );
+      })
+      .catch((error) => {
+        writeToLog(
+          "ERROR",
+          "reportPlaybackStart failed",
+          error instanceof Error ? error.message : String(error),
+        );
+      });
+    return () => {
+      pending.cancelled = true;
+    };
     // startTicks is read, not depended on: it is rewritten into the URL every
     // 30s during playback, and re-running this would report a new playback
     // start each time.
-  }, [stream, api]);
+  }, [stream, api, reportQueue]);
 
   const togglePlay = async () => {
     lightHapticFeedback();
@@ -833,6 +871,12 @@ export default function DirectPlayerPage() {
   const reportedStopKeyRef = useRef<string | null>(null);
 
   const reportPlaybackStopped = useCallback(async () => {
+    if (stream) reportQueue.closeSession(stream);
+    // A Stop without a Start would still overwrite the resume position.
+    if (pendingStart.current?.stream === stream) {
+      pendingStart.current.cancelled = true;
+      return;
+    }
     if (!item?.Id || !stream || !api || !isConnected) return;
     // Leaving the player reports "stopped" twice: once from the beforeRemove
     // listener (via stop()) and once from the unmount cleanup backstop. Dedupe
@@ -844,8 +888,10 @@ export default function DirectPlayerPage() {
     reportedStopKeyRef.current = stopKey;
     const currentTimeInTicks = getSessionPositionTicks();
     try {
-      await getSessionApi(api).reportPlaybackStopped({
-        playbackStopInfo: {
+      await reportQueue.enqueue(
+        stream,
+        "stop",
+        {
           ItemId: item.Id,
           MediaSourceId: mediaSourceId,
           PositionTicks: currentTimeInTicks,
@@ -855,7 +901,12 @@ export default function DirectPlayerPage() {
           // a second time, and a channel's stream is shared, so that cuts it
           // from under another device on the channel.
         },
-      });
+        (playbackStopInfo, signal) =>
+          getSessionApi(api).reportPlaybackStopped(
+            { playbackStopInfo },
+            { signal },
+          ),
+      );
     } catch (error) {
       // Un-mark the session so a later teardown path can retry: e.g. a failed
       // report from a WebSocket remote-stop (player still mounted) must not
@@ -870,7 +921,15 @@ export default function DirectPlayerPage() {
         error instanceof Error ? error.message : String(error),
       );
     }
-  }, [api, item, mediaSourceId, stream, getSessionPositionTicks, isConnected]);
+  }, [
+    api,
+    item,
+    mediaSourceId,
+    stream,
+    getSessionPositionTicks,
+    isConnected,
+    reportQueue,
+  ]);
 
   const stop = useCallback(() => {
     // Update URL with final playback position before stopping
@@ -1003,11 +1062,18 @@ export default function DirectPlayerPage() {
     // instead of casting so a gap between the item and its stream can't reject.
     const progressInfo = currentPlayStateInfo();
     if (!progressInfo) return;
-    void reportProgressRef.current(progressInfo);
+    reportProgress(stream, progressInfo);
     // isPlaying is what makes a transition land here: currentPlayStateInfo now
     // reads the play state through a ref, so its identity no longer changes
     // when the user pauses or resumes.
-  }, [currentPlayStateInfo, isPlaying, item?.Id, stream, hasPlaybackStarted]);
+  }, [
+    currentPlayStateInfo,
+    isPlaying,
+    item?.Id,
+    stream,
+    hasPlaybackStarted,
+    reportProgress,
+  ]);
 
   // What onProgress holds its intervals with stays on the JS thread, in refs.
   // A shared value written from JS is applied later, on the UI thread, while
@@ -1107,12 +1173,13 @@ export default function DirectPlayerPage() {
 
       const progressInfo = currentPlayStateInfo();
       if (!progressInfo) return;
-      void reportProgressRef.current(progressInfo);
+      reportProgress(stream, progressInfo);
     },
     [
       // Depend on the builder itself rather than re-listing what it reads: it
       // also covers the mute state, which this list used to miss.
       currentPlayStateInfo,
+      reportProgress,
       item?.Id,
       itemId,
       currentAudioIndex,

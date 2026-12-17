@@ -10,11 +10,13 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import i18next from "i18next";
+import { getDefaultStore } from "jotai";
 import { StyleSheet } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
 import type { Track } from "@/components/video-player/controls/types";
 import type { MpvPlayerViewProps, MpvSubtitleTrack } from "@/modules";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -24,6 +26,10 @@ import {
 } from "@/test-utils/reanimated";
 import { VideoPlayer } from "@/utils/atoms/settings";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
+import {
+  createPauseReportHold,
+  onVideoSessionEnter,
+} from "@/utils/videoSession";
 
 jest.mock(
   "@/hooks/useNetworkStatus",
@@ -63,6 +69,7 @@ const mockRouter = {
   back: jest.fn(),
 };
 const mockReportProgress = jest.fn(async (_info: unknown) => {});
+const mockSaveLocalProgress = jest.fn();
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
   stopPictureInPicture: jest.fn(async () => {}),
@@ -199,7 +206,8 @@ jest.mock("@/hooks/useOrientation", () => ({
 }));
 jest.mock("@/hooks/usePlaybackManager", () => ({
   usePlaybackManager: () => ({
-    reportPlaybackProgress: mockReportProgress,
+    saveLocalPlaybackProgress: mockSaveLocalProgress,
+    reportRemotePlaybackProgress: mockReportProgress,
     nextItem: null,
     previousItem: null,
   }),
@@ -511,6 +519,102 @@ describe("direct player stop report", () => {
     jest.restoreAllMocks();
   });
 
+  describe("while the music pause report is outstanding", () => {
+    const pause = createPauseReportHold();
+    let answer = () => {};
+
+    beforeEach(async () => {
+      const unsubscribe = onVideoSessionEnter(pause.hold);
+      try {
+        await render(<DirectPlayerPage />);
+        await screen.findByTestId("mpv-view");
+        answer = pause.reportSent();
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    afterEach(() => answer());
+
+    test("holds Start and progress until the pause reaches Jellyfin", async () => {
+      await announcePlaying();
+      await tick(1200);
+      expect(mockSaveLocalProgress).toHaveBeenCalled();
+      expect(startReports()).toHaveLength(0);
+      expect(mockReportProgress).not.toHaveBeenCalled();
+
+      await act(async () => answer());
+      await waitFor(() => expect(mockReportProgress).toHaveBeenCalled());
+      expect(JSON.parse(startReports()[0].data).PositionTicks).toBe(
+        RESUME_TICKS,
+      );
+    });
+
+    test("sends neither Start nor Stop for an abandoned video", async () => {
+      await announcePlaying();
+      await removePlayer();
+      await act(async () => answer());
+      expect(stopReports()).toHaveLength(0);
+      expect(startReports()).toHaveLength(0);
+      expect(mockReportProgress).not.toHaveBeenCalled();
+    });
+
+    test("cancels the old Start while a new source is still loading", async () => {
+      mockStreamHold.held = true;
+      mockParams.mediaSourceId = "source-2";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+        await act(async () => answer());
+        expect(startReports()).toHaveLength(0);
+        expect(stopReports()).toHaveLength(0);
+      } finally {
+        mockParams.mediaSourceId = "source-1";
+        await act(async () => mockStreamHold.release?.());
+      }
+      await waitFor(() => expect(startReports()).toHaveLength(1));
+    });
+  });
+
+  test("closes the first session once when a network change replaces the API", async () => {
+    await openPlayer();
+    const store = getDefaultStore();
+    // Keep both clients on the same request history while the next stream loads.
+    mockStreamHold.held = true;
+    try {
+      await act(async () => store.set(apiAtom, new Proxy(api, {})));
+      await waitFor(() => expect(stopReports()).toHaveLength(1));
+      expect(startReports()).toHaveLength(1);
+      expect(stopReports()[0].PlaySessionId).toBe(
+        JSON.parse(startReports()[0].data).PlaySessionId,
+      );
+    } finally {
+      await screen.unmount();
+      store.set(apiAtom, api);
+      mockStreamHold.release?.();
+    }
+  });
+
+  test("an immediate Stop waits for a Start already on the wire", async () => {
+    let answer!: () => void;
+    api.mock.onPost(/\/Sessions\/Playing/).reply((request) => {
+      if (request.url?.endsWith("/Stopped")) return [204];
+      return new Promise((resolve) => {
+        answer = () => resolve([204]);
+      });
+    });
+    await openPlayer();
+    try {
+      await announcePlaying();
+      expect(mockReportProgress).not.toHaveBeenCalled();
+      await removePlayer();
+      expect(stopReports()).toHaveLength(0);
+    } finally {
+      answer();
+    }
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+  });
+
   // Jellyfin clears the resume point of an item stopped below its minimum
   // resume percentage, so a stop at 0 for a session that never played wiped
   // 19 minutes of progress.
@@ -571,6 +675,7 @@ describe("direct player stop report", () => {
     expect(mockReportProgress).toHaveBeenCalledTimes(1);
     expect(mockReportProgress).toHaveBeenCalledWith(
       expect.objectContaining({ PositionTicks: RESUME_TICKS }),
+      expect.any(AbortSignal),
     );
   });
 
