@@ -422,8 +422,10 @@ final class MPVLayerRenderer {
 
     // MARK: Last frame cover (see LastFrameCover)
 
-    /// Main thread: a scene is about to deactivate, the last moment the layer
-    /// still shows the picture. Only the layer's own scene counts, and an
+    /// Main thread: a scene is about to deactivate. The layer shows the picture
+    /// now, but didEnterBackground comes later (about 0.8 s on iOS 27) and the
+    /// video keeps playing behind the sliding Notification Center meanwhile, so
+    /// this frame is only the fallback: showLastFrameCover reads a fresher one. Only the layer's own scene counts, and an
     /// inactive one too: the notification may arrive after the state changed.
     private func sceneWillDeactivate(_ note: Notification) {
         guard #available(iOS 17.4, *), isRunning, !isStopping,
@@ -434,10 +436,16 @@ final class MPVLayerRenderer {
         keptFrame = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
     }
 
-    /// Main thread, nothing can show the picture: the kept frame goes over the
-    /// emptied layer. A change made here is what the overlay shows, as the track
-    /// goes off right after.
+    /// Main thread, nothing can show the picture: the layer's current frame goes
+    /// over the emptied layer, falling back to the one kept at willDeactivate when
+    /// the layer has none. The kept one is up to a second old; covering with it
+    /// makes the picture jump back (jerk) under the Notification Center. The
+    /// kept frame is replaced, so the removal check compares against what the
+    /// cover shows.
     private func showLastFrameCover() {
+        if #available(iOS 17.4, *), let current = displayLayer.sampleBufferRenderer.displayedPixelBuffer() {
+            keptFrame = current
+        }
         guard lastFrameCover.show(pictureInPicture: pictureInPicture(), visible: false, hasFrame: keptFrame != nil),
               let keptFrame
         else { return }
