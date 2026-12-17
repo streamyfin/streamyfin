@@ -1314,7 +1314,7 @@
       "network": "The connection to this device was lost",
       "failed": "The connection failed",
       "airplay": "AirPlay…",
-      "airplay_caption": "System picker"
+      "airplay_caption": "Sound only for videos. Use Screen Mirroring for the picture."
     }
   },
   "not_found": {
