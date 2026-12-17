@@ -13,7 +13,6 @@ import {
   useSeerrRecentlyAdded,
   useSeerrTitleDetails,
 } from "@/hooks/useSeerrDiscoverData";
-import { canRequest } from "@/utils/seerr/requests";
 import {
   type DiscoverSlider,
   DiscoverSliderType,
@@ -46,12 +45,8 @@ const TVRecentlyAddedCard: React.FC<{
   return (
     <TVSeerrPosterCard
       item={item}
-      posterUrl={
-        item.posterPath
-          ? seerrApi?.imageProxy(item.posterPath, "w342")
-          : undefined
-      }
-      canRequest={canRequest(item, permissions)}
+      seerrApi={seerrApi}
+      permissions={permissions}
       hasTVPreferredFocus={hasTVPreferredFocus}
       onPress={onPress}
     />

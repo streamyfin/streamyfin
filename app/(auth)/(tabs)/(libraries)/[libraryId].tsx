@@ -744,7 +744,6 @@ const LibraryPage = () => {
               <FilterButton
                 className='mr-1'
                 id={libraryId}
-                queryKey={filter.key}
                 options={filter.options.map((option) => option.value)}
                 set={filter.set}
                 values={filter.selected}

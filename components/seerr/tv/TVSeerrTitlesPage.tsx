@@ -10,10 +10,11 @@ import {
 } from "@/constants/TVSizes";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import { useSeerrDiscoverTitles } from "@/hooks/useSeerrDiscoverData";
-import type { SeerrTitlesSource } from "@/hooks/useSeerrDiscoverTitles";
+import {
+  type SeerrTitlesSource,
+  useSeerrDiscoverTitles,
+} from "@/hooks/useSeerrDiscoverTitles";
 import { scaleSize } from "@/utils/scaleSize";
-import { canRequest } from "@/utils/seerr/requests";
 import type { MovieResult, TvResult } from "@/utils/seerr/types";
 
 /**
@@ -74,12 +75,8 @@ export const TVSeerrTitlesPage: React.FC<{
               key={item.id}
               item={item}
               hasTVPreferredFocus={index === 0}
-              posterUrl={
-                item.posterPath
-                  ? seerrApi?.imageProxy(item.posterPath, "w342")
-                  : undefined
-              }
-              canRequest={canRequest(item, seerrUser?.permissions ?? 0)}
+              seerrApi={seerrApi}
+              permissions={seerrUser?.permissions ?? 0}
               onPress={handleItemPress}
             />
           ))}

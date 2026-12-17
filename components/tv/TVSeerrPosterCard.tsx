@@ -2,7 +2,9 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import React, { useCallback, useMemo } from "react";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { TVSeerrBadges } from "@/components/tv/TVSeerrBadges";
+import type { SeerrApi } from "@/hooks/useSeerr";
 import { titleOf, yearOf } from "@/utils/seerr/media";
+import { canRequest } from "@/utils/seerr/requests";
 import type {
   MovieDetails,
   MovieResult,
@@ -20,8 +22,8 @@ type PosterItem =
 
 export interface TVSeerrPosterCardProps<T extends PosterItem = PosterItem> {
   item: T;
-  posterUrl?: string;
-  canRequest: boolean;
+  seerrApi?: SeerrApi;
+  permissions: number;
   onPress: (item: T) => void;
   hasTVPreferredFocus?: boolean;
 }
@@ -35,8 +37,8 @@ export interface TVSeerrPosterCardProps<T extends PosterItem = PosterItem> {
  */
 function SeerrPosterCard<T extends PosterItem>({
   item,
-  posterUrl,
-  canRequest,
+  seerrApi,
+  permissions,
   onPress,
   hasTVPreferredFocus = false,
 }: TVSeerrPosterCardProps<T>) {
@@ -49,6 +51,10 @@ function SeerrPosterCard<T extends PosterItem>({
       ProductionYear: Number.isNaN(year) ? undefined : year,
     };
   }, [item]);
+  const posterUrl = item.posterPath
+    ? seerrApi?.imageProxy(item.posterPath, "w342")
+    : undefined;
+  const requestable = canRequest(item, permissions);
   const handlePress = useCallback(() => onPress(item), [item, onPress]);
   const imageUrlGetter = useCallback(() => posterUrl, [posterUrl]);
   const overlay = useMemo(
@@ -56,10 +62,10 @@ function SeerrPosterCard<T extends PosterItem>({
       <TVSeerrBadges
         mediaType={item.mediaType}
         status={item.mediaInfo?.status}
-        canRequest={canRequest}
+        canRequest={requestable}
       />
     ),
-    [item.mediaType, item.mediaInfo?.status, canRequest],
+    [item.mediaType, item.mediaInfo?.status, requestable],
   );
 
   return (

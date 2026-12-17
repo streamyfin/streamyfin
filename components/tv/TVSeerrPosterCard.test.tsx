@@ -21,7 +21,9 @@ test("shows the title and year and opens the original item without creating a Se
     releaseDate: "2021-09-15",
   };
   const onPress = jest.fn();
-  await render(<TVSeerrPosterCard item={item} canRequest onPress={onPress} />);
+  await render(
+    <TVSeerrPosterCard item={item} permissions={0} onPress={onPress} />,
+  );
 
   expect(useSeerr).not.toHaveBeenCalled();
   expect(screen.getByText("Dune")).toBeTruthy();

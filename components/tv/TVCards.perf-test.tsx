@@ -65,11 +65,7 @@ describe("TV cards", () => {
   test("a TVSeerrPosterCard re-renders when its parent updates", async () => {
     await measureParentRerenders(
       () => (
-        <TVSeerrPosterCard
-          item={seerrMovie}
-          canRequest={false}
-          onPress={noop}
-        />
+        <TVSeerrPosterCard item={seerrMovie} permissions={0} onPress={noop} />
       ),
       { wrapper: QueryWrapper },
     );

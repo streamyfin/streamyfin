@@ -6,7 +6,6 @@ import { TVSeerrRow } from "@/components/seerr/discover/TVSeerrRow";
 import { TVSeerrPosterCard } from "@/components/tv/TVSeerrPosterCard";
 import useRouter from "@/hooks/useAppRouter";
 import { type DiscoverEndpoint, Endpoints, useSeerr } from "@/hooks/useSeerr";
-import { canRequest } from "@/utils/seerr/requests";
 import type {
   DiscoverSlider,
   MovieResult,
@@ -102,12 +101,8 @@ export const TVDiscoverSlide: React.FC<TVDiscoverSlideProps> = ({
     (item: MovieResult | TvResult, index: number) => (
       <TVSeerrPosterCard
         item={item}
-        posterUrl={
-          item.posterPath
-            ? seerrApi?.imageProxy(item.posterPath, "w342")
-            : undefined
-        }
-        canRequest={canRequest(item, permissions)}
+        seerrApi={seerrApi}
+        permissions={permissions}
         onPress={handleItemPress}
         hasTVPreferredFocus={isFirstSlide && index === 0}
       />

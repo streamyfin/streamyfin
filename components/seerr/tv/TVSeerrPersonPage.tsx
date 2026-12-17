@@ -24,7 +24,6 @@ import { useSeerrPerson } from "@/hooks/useSeerrPerson";
 import { scaleSize } from "@/utils/scaleSize";
 import { seerrLocaleTag } from "@/utils/seerr/dates";
 import { birthLine, roleKey } from "@/utils/seerr/person";
-import { canRequest } from "@/utils/seerr/requests";
 import type { PersonCreditCast } from "@/utils/seerr/types";
 
 /**
@@ -152,12 +151,8 @@ export const TVSeerrPersonPage: React.FC<{ personId: string }> = ({
             key={roleKey(role)}
             item={role}
             hasTVPreferredFocus={index === 0}
-            posterUrl={
-              role.posterPath
-                ? seerrApi?.imageProxy(role.posterPath, "w342")
-                : undefined
-            }
-            canRequest={canRequest(role, seerrUser?.permissions ?? 0)}
+            seerrApi={seerrApi}
+            permissions={seerrUser?.permissions ?? 0}
             onPress={handleItemPress}
           />
         ))}

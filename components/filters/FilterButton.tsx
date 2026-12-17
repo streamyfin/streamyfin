@@ -23,7 +23,7 @@ type FilterSource<T> =
       options?: undefined;
     }
   // Options the caller already holds. The query is skipped.
-  | { options: T[]; queryKey?: string; queryFn?: undefined };
+  | { options: T[]; queryKey?: undefined; queryFn?: undefined };
 
 export const FilterButton = <T,>({
   id,

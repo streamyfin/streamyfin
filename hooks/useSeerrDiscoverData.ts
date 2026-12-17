@@ -1,11 +1,6 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import uniqBy from "lodash/uniqBy";
-import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Endpoints, type SeerrApi, useSeerr } from "@/hooks/useSeerr";
-import type { SeerrTitlesSource } from "@/hooks/useSeerrDiscoverTitles";
-import { isMovieOrTvResult } from "@/utils/seerr/media";
 import { canSeeRecentlyAdded } from "@/utils/seerr/permissions";
-import { nextResultsPage } from "@/utils/seerr/search";
 import { genresOf } from "@/utils/seerr/sliders";
 import {
   type DiscoverSlider,
@@ -45,56 +40,6 @@ export const useSeerrRecentlyAdded = () => {
     staleTime: 0,
   });
   return { visible, media, seerrApi, seerrUser };
-};
-
-/** Share the titles query's client with the TV grid's posters. */
-export const useSeerrDiscoverTitles = ({
-  kind,
-  type,
-  id,
-}: SeerrTitlesSource) => {
-  const { seerrApi, seerrUser } = useSeerr();
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
-    useInfiniteQuery({
-      queryKey: ["seerr", kind, type, id],
-      queryFn: ({ pageParam: page }) => {
-        if (kind === "genre") {
-          const endpoint =
-            Number(type) === DiscoverSliderType.MOVIE_GENRES
-              ? Endpoints.DISCOVER_MOVIES
-              : Endpoints.DISCOVER_TV;
-          return seerrApi?.discover(endpoint, { genre: id, page });
-        }
-        const endpoint =
-          Number(type) === DiscoverSliderType.NETWORKS
-            ? Endpoints.DISCOVER_TV_NETWORK
-            : Endpoints.DISCOVER_MOVIES_STUDIO;
-        return seerrApi?.discover(`${endpoint}/${id}`, { page });
-      },
-      enabled: !!seerrApi && !!id,
-      initialPageParam: 1,
-      getNextPageParam: (lastPage) => nextResultsPage(lastPage),
-      staleTime: 0,
-    });
-  const titles = useMemo(
-    () =>
-      uniqBy(
-        data?.pages.flatMap(
-          (page) => page?.results.filter(isMovieOrTvResult) ?? [],
-        ),
-        "id",
-      ),
-    [data],
-  );
-  return {
-    seerrApi,
-    seerrUser,
-    titles,
-    loadMore: () => {
-      if (hasNextPage && !isFetchingNextPage) fetchNextPage();
-    },
-    isLoading,
-  };
 };
 
 /** A title's details, by its type and TMDB number. */

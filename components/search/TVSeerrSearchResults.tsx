@@ -18,7 +18,6 @@ import {
 } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import type { SeerrApi } from "@/hooks/useSeerr";
-import { canRequest } from "@/utils/seerr/requests";
 import type { MovieResult, PersonResult, TvResult } from "@/utils/seerr/types";
 
 const SCALE_PADDING = 20;
@@ -125,12 +124,8 @@ const TVSeerrTitleSection = <T extends MovieResult | TvResult>({
     ({ item, index }) => (
       <TVSeerrPosterCard
         item={item}
-        posterUrl={
-          item.posterPath
-            ? seerrApi?.imageProxy(item.posterPath, "w342")
-            : undefined
-        }
-        canRequest={canRequest(item, permissions)}
+        seerrApi={seerrApi}
+        permissions={permissions}
         onPress={onItemPress}
         hasTVPreferredFocus={isFirstSection && index === 0}
       />
