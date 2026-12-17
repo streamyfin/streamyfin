@@ -33,7 +33,7 @@ const SKIPPED_NOTICE_MS = 3000;
 export interface ActiveSegment {
   type: SegmentType;
   currentSegment: MediaTimeSegment;
-  skipSegment: (useHaptics?: boolean) => void;
+  skipSegment: (useHaptics?: boolean) => boolean;
   skipMode: SegmentSkipMode;
 }
 
@@ -264,8 +264,8 @@ export const useMediaSegments = ({
     const { startTime, endTime } = activeSegment.currentSegment;
     const segmentId = `${activeSegment.type}:${startTime}-${endTime}`;
     if (autoSkipTriggeredRef.current === segmentId) return;
+    if (!activeSegment.skipSegment(false)) return;
     autoSkipTriggeredRef.current = segmentId;
-    activeSegment.skipSegment(false);
     // Say what happened: an automatic skip is otherwise silent and reads as
     // the video jumping on its own.
     setSkippedNotice(activeSegment.type);

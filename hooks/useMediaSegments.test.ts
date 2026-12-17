@@ -7,8 +7,9 @@ jest.mock(
   "react-native-reanimated",
   () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
 );
+const mockSettings = { skipIntro: "ask" };
 jest.mock("@/utils/atoms/settings", () => ({
-  useSettings: () => ({ settings: {} }),
+  useSettings: () => ({ settings: mockSettings }),
 }));
 
 import { makeSharedValue } from "@/test-utils/reanimated";
@@ -40,10 +41,35 @@ const renderSegments = async (progressMs: number) => {
       useMediaSegments({ ...props, segments }),
     { initialProps: { segments: undefined } },
   );
-  return { ...rendered, progress };
+  return { ...rendered, progress, seek: props.seek };
 };
 
 describe("useMediaSegments", () => {
+  describe("when auto-skip arms before the segment lists arrive", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      mockSettings.skipIntro = "auto";
+    });
+
+    afterEach(() => {
+      mockSettings.skipIntro = "ask";
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    });
+
+    test("does not rewind or announce a skip for a passed intro", async () => {
+      const { result, progress, rerender, seek } = await renderSegments(0);
+      await act(async () => {
+        progress.value = 120_000;
+        jest.advanceTimersByTime(2000);
+      });
+      await rerender({ segments: buckets({ introSegments: [intro] }) });
+
+      expect(seek).not.toHaveBeenCalled();
+      expect(result.current.skippedNotice).toBeNull();
+    });
+  });
+
   // Segments resolve after playback starts; the position then must reflect
   // the live playhead, not the sample taken when the lists were still empty.
   test("reports the live position when segments arrive mid-playback", async () => {
