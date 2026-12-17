@@ -418,6 +418,45 @@ describe("music on the audio session", () => {
       });
     });
 
+    // The TV fetches its own tracks: a copy on the phone is data spent for nothing.
+    it("caches nothing while the queue is on a TV, and again once it is back on the phone", async () => {
+      jest
+        .mocked(getAudioStreamUrl)
+        .mockImplementation(async (_api, _user, itemId) => direct(itemId));
+      const { content, session } = started(setup());
+      await content.start(items("a", "b", "c", "d"), { index: 0 });
+      await flush();
+      jest.mocked(downloadTrack).mockClear();
+
+      const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+      await session.setOutput(tv);
+      tv.emit({
+        type: "advanced",
+        fromKey: "k0",
+        fromPositionSeconds: 200,
+        toKey: "k1",
+      });
+      await flush();
+      await content.start(items("e", "f"), { index: 0 });
+      await flush();
+      expect(downloadTrack).not.toHaveBeenCalled();
+
+      const phone = fakeAudioOutput();
+      await session.setOutput(phone);
+      phone.emit({
+        type: "advanced",
+        fromKey: "k4",
+        fromPositionSeconds: 200,
+        toKey: "k5",
+      });
+      await flush();
+      await content.start(items("g", "h"), { index: 0 });
+      await flush();
+      expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual([
+        "h",
+      ]);
+    });
+
     it("leaves a transcoded stream, a stored track, and everything when it is off", async () => {
       jest.mocked(getAudioStreamUrl).mockImplementation(async (_a, _u, id) => ({
         ...direct(id),

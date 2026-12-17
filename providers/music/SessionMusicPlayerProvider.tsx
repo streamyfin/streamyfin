@@ -20,6 +20,7 @@ import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
 import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
+import { watchAudioOutput } from "@/services/audio/outputSwitch";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
 import { logAndCaptureError } from "@/utils/log";
@@ -27,8 +28,9 @@ import { logAndCaptureError } from "@/utils/log";
 /**
  * The music player's contract on the audio session (development gate). The
  * session plays, keeps the queue and reports; this maps its snapshot to what
- * the screens already read, and their calls to the session. No Cast yet: the
- * TV output comes with task 15, the old player casts until then.
+ * the screens already read, and their calls to the session. With a Cast
+ * target connected, the session plays on the TV (`watchAudioOutput`), and an
+ * output that cannot edit the queue leaves its order as it is.
  */
 
 const noop = () => {};
@@ -124,6 +126,8 @@ export const SessionMusicPlayerProvider: React.FC<{
   // Never detached: the music plays on, and keeps its rules, once the screens are gone.
   useEffect(() => musicContent.keepAttached(), []);
 
+  useEffect(() => watchAudioOutput(audioSession), []);
+
   useEffect(() => {
     const unsubscribeGeneral = subscribe("GeneralCommand", (data) =>
       musicContent.handleServerCommand("GeneralCommand", data),
@@ -138,6 +142,7 @@ export const SessionMusicPlayerProvider: React.FC<{
   }, [subscribe]);
 
   const isMusic = snapshot.kind === "music";
+  const queueEdit = snapshot.features.queueEdit;
   const entries = isMusic ? snapshot.entries : NO_ENTRIES;
   const current = entries[snapshot.index] ?? null;
   const media = current ? snapshot.media[current.key] : undefined;
@@ -207,7 +212,8 @@ export const SessionMusicPlayerProvider: React.FC<{
   );
 
   const reorderQueue = useCallback((next: BaseItemDto[]) => {
-    const { entries: now } = audioSession.getSnapshot();
+    const { entries: now, features } = audioSession.getSnapshot();
+    if (!features.queueEdit) return;
     const places = placesIn(
       now.map((entry) => entry.item),
       next,
@@ -225,6 +231,7 @@ export const SessionMusicPlayerProvider: React.FC<{
   }, []);
 
   const clearQueue = useCallback(() => {
+    if (!audioSession.getSnapshot().features.queueEdit) return;
     // Everything but the track that plays, before it as after it.
     for (let index = audioSession.getSnapshot().index; index > 0; index--) {
       audioSession.removeAt(0);
@@ -282,16 +289,26 @@ export const SessionMusicPlayerProvider: React.FC<{
       stop: () => void musicContent.stop(),
       addToQueue: (tracks) =>
         audioSession.append(Array.isArray(tracks) ? tracks : [tracks]),
-      playNext: (tracks) =>
-        audioSession.insertNext(Array.isArray(tracks) ? tracks : [tracks]),
-      removeFromQueue: (index) => audioSession.removeAt(index),
-      moveInQueue: (from, to) => audioSession.move(from, to),
+      // The TV appends what it is sent at the end of its queue, PlayNext included: so does the queue shown.
+      playNext: (tracks) => {
+        const list = Array.isArray(tracks) ? tracks : [tracks];
+        if (queueEdit) audioSession.insertNext(list);
+        else audioSession.append(list);
+      },
+      removeFromQueue: (index) => {
+        if (queueEdit) audioSession.removeAt(index);
+      },
+      moveInQueue: (from, to) => {
+        if (queueEdit) audioSession.move(from, to);
+      },
       reorderQueue,
       clearQueue,
       jumpToIndex: (index) => void musicContent.jumpToIndex(index),
-      canEditQueue: snapshot.features.queueEdit,
+      canEditQueue: queueEdit,
       setRepeatMode: musicContent.setRepeat,
-      toggleShuffle: () => musicContent.setShuffled(!snapshot.shuffled),
+      toggleShuffle: () => {
+        if (queueEdit) musicContent.setShuffled(!snapshot.shuffled);
+      },
       // The old engine's hooks: the session reports and follows the engine itself.
       setProgress: noop,
       setDuration: noop,

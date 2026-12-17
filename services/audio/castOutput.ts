@@ -1,0 +1,895 @@
+import {
+  MUSIC_CAST_PROGRESS_TICK_MS,
+  MUSIC_CAST_RESUME_END_MARGIN_SECONDS,
+  RECEIVER_LOAD_TIMEOUT_MS,
+  RECEIVER_MAX_QUEUE_ITEMS,
+  RECEIVER_NEXT_ITEM_WAIT_MS,
+} from "@/constants/Cast";
+import type { AudioPlaybackState } from "@/modules/mpv-player/src/audio/Audio.types";
+import {
+  type CastClient,
+  CastIdleReason,
+  CastMediaPlayerState,
+  type CastMediaStatus,
+  type CastSubscription,
+  castClientFor,
+  currentCastSession,
+  onCastMediaStatusChanged,
+  onRemoteTargetChanged,
+  PlayServicesState,
+  playServicesState,
+  type RemoteTargetState,
+  remoteTarget,
+  showPlayServicesErrorDialog,
+} from "@/modules/mpv-player/src/cast";
+import {
+  castToJellyfinReceiver,
+  type JellyfinCastCommand,
+  type JellyfinCastSession,
+  parseReceiverCustomData,
+  queueOnJellyfinReceiver,
+  queueWindow,
+  type ReceiverCustomData,
+  type ReceiverLoadOutcome,
+  receiverNameFor,
+  receiverPositionInItem,
+  sendJellyfinCastCommand,
+} from "@/utils/cast/jellyfinReceiver";
+import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import type {
+  AudioOutput,
+  OutputEvent,
+  OutputFeatures,
+  OutputStart,
+  SessionEntry,
+} from "./output";
+
+/**
+ * The TV as an output of the audio session: our receiver holds a window of the
+ * queue and moves through it on its own, reporting to the server itself. This
+ * output sends it the window, follows its media status back to entry keys, and
+ * drives it with the receiver's own commands. Relocated from the music cast
+ * hooks (`useMusicCast`, `useMusicCastRemote`), whose rules it keeps.
+ */
+
+export interface CastOutputDeps {
+  /** The account the TV plays for; null when signed out. */
+  session: () => JellyfinCastSession | null;
+  load?: typeof castToJellyfinReceiver;
+  /** The most entries one load sends; the rest go one by one with PlayLast. */
+  maxItems?: number;
+  /** A load the TV did not start, for the user to hear why. */
+  onNotStarted?: (outcome: ReceiverLoadOutcome) => void;
+}
+
+type ReceiverRepeat = "RepeatNone" | "RepeatOne" | "RepeatAll";
+
+const TICKS_PER_SECOND = 10_000_000;
+
+/** What the receiver can do until it says otherwise (tasks 17 and after). */
+const RECEIVER_FEATURES: OutputFeatures = {
+  rate: null,
+  queueEdit: false,
+  sleepTimer: false,
+};
+
+const ownerOf = (session: JellyfinCastSession | null): string | null =>
+  session ? `${session.api.basePath}\n${session.userId}` : null;
+
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * Where an item the receiver reports sits in its queue. The status names the
+ * item, not its place, so a track queued twice resolves to the copy at `near`,
+ * else the next one after it, else the last one before.
+ */
+const placeOf = (
+  queue: SessionEntry[],
+  itemId: string | null,
+  near: number,
+): number => {
+  if (!itemId) return -1;
+  if (queue[near]?.item.Id === itemId) return near;
+  const after = queue.findIndex(
+    (entry, index) => index > near && entry.item.Id === itemId,
+  );
+  if (after >= 0) return after;
+  for (let index = Math.min(near, queue.length) - 1; index >= 0; index--) {
+    if (queue[index].item.Id === itemId) return index;
+  }
+  return -1;
+};
+
+/**
+ * The receiver's repeat and what it plays in a line after the current entry,
+ * read from the session's upcoming list: only the current entry is repeat one,
+ * a way back to it or before it is repeat all.
+ */
+const receiverPlan = (
+  currentKey: string,
+  upcoming: SessionEntry[],
+  behind: ReadonlySet<string>,
+): { repeat: ReceiverRepeat; linear: SessionEntry[] } => {
+  if (upcoming.length > 0 && upcoming.every((e) => e.key === currentKey)) {
+    return { repeat: "RepeatOne", linear: [] };
+  }
+  const wrap = upcoming.findIndex(
+    (entry) => entry.key === currentKey || behind.has(entry.key),
+  );
+  return wrap < 0
+    ? { repeat: "RepeatNone", linear: upcoming }
+    : { repeat: "RepeatAll", linear: upcoming.slice(0, wrap) };
+};
+
+const stateOf = (playerState: string): AudioPlaybackState => {
+  switch (playerState) {
+    case CastMediaPlayerState.PLAYING:
+      return "playing";
+    case CastMediaPlayerState.PAUSED:
+      return "paused";
+    case CastMediaPlayerState.LOADING:
+      return "loading";
+    default:
+      return "buffering";
+  }
+};
+
+interface LoadState {
+  /** The play session the receiver showed when the load went out: its status is the media being replaced. */
+  replacedPlaySession: string | null;
+  startIndex: number;
+  startSeconds: number;
+  play: boolean;
+  /** The receiver has reported on this load: the controls act on it from then on. */
+  reported: boolean;
+}
+
+/** Where the receiver last played, as of its report: the position counts on from it while it plays. */
+interface Report {
+  key: string;
+  position: number;
+  at: number;
+  rate: number;
+  playing: boolean;
+}
+
+export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
+  const loadOnReceiver = deps.load ?? castToJellyfinReceiver;
+  const maxItems = deps.maxItems ?? RECEIVER_MAX_QUEUE_ITEMS;
+  const listeners = new Set<(event: OutputEvent) => void>();
+  const emit = (event: OutputEvent) => {
+    for (const listener of [...listeners]) listener(event);
+  };
+
+  /** The output holds the session's queue on the TV, from a start to a stop or a loss. */
+  let active = false;
+  let subscriptions: CastSubscription[] = [];
+  let client: CastClient | null = null;
+  let targetId: string | null = null;
+  let generation = 0;
+
+  // The queue the receiver holds, and what it last said of it.
+  let receiverQueue: SessionEntry[] = [];
+  let load: LoadState | null = null;
+  let at = -1;
+  let atPlaySession: string | null = null;
+  let lastMedia: ReceiverCustomData | null = null;
+  /** Where a Next or Previous sent the receiver, until it gets there. */
+  let skipTarget: number | null = null;
+  /** The index the receiver finished, and the one it fetches after it. */
+  let finished: { index: number; next: number } | null = null;
+  /** The receiver reports idle while it fetches the next item or reloads a stream; past the wait, it stopped. */
+  let goingOn: {
+    index: number;
+    position: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+  /** The receiver stopped and plays nothing: a play loads the queue again from here. */
+  let stopped: { key: string; position: number } | null = null;
+  let report: Report | null = null;
+  /** The session's current entry. */
+  let currentKey: string | null = null;
+  /** What the last start or play asked for: where the queue is until the receiver reports. */
+  let requested: { startSeconds: number; play: boolean } | null = null;
+  let latestUpcoming: SessionEntry[] = [];
+  let pendingStart: OutputStart | null = null;
+  // The receiver keeps its repeat for as long as its app runs, which is the Cast session.
+  let knownRepeat: ReceiverRepeat = "RepeatNone";
+  let repeatSessionId: string | null = null;
+  let progressTimer: ReturnType<typeof setInterval> | null = null;
+
+  const entryOf = (key: string | null) =>
+    receiverQueue.find((entry) => entry.key === key);
+  const durationOf = (key: string | null): number => {
+    const ticks =
+      entryOf(key)?.item.RunTimeTicks ?? lastMedia?.runtimeTicks ?? 0;
+    return ticks / TICKS_PER_SECOND;
+  };
+  const positionAt = (time: number): number =>
+    report
+      ? report.position + ((time - report.at) / 1000) * report.rate
+      : (requested?.startSeconds ?? 0);
+
+  const stopProgress = () => {
+    if (progressTimer !== null) clearInterval(progressTimer);
+    progressTimer = null;
+  };
+  const followProgress = () => {
+    stopProgress();
+    if (!report || report.rate === 0 || report.key !== currentKey) return;
+    progressTimer = setInterval(() => {
+      if (!report || report.key !== currentKey) return;
+      emit({
+        type: "progress",
+        key: report.key,
+        positionSeconds: positionAt(Date.now()),
+        durationSeconds: durationOf(report.key),
+      });
+    }, MUSIC_CAST_PROGRESS_TICK_MS);
+  };
+  const clearGoingOn = () => {
+    if (goingOn) clearTimeout(goingOn.timer);
+    goingOn = null;
+  };
+
+  const detach = () => {
+    active = false;
+    generation += 1;
+    for (const subscription of subscriptions) subscription.remove();
+    subscriptions = [];
+    clearGoingOn();
+    stopProgress();
+    pendingStart = null;
+    load = null;
+    // What a TV said is not the next one's.
+    report = null;
+    stopped = null;
+  };
+
+  /** Lets the TV go: the queue it plays stops, media another sender loaded is left alone. */
+  const release = async () => {
+    const own = client;
+    const ours = active && !!load?.reported && !stopped;
+    detach();
+    if (ours && own) await transport("stop", () => own.stop());
+  };
+
+  const emitState = (
+    key: string,
+    state: AudioPlaybackState,
+    playWhenReady: boolean,
+    positionSeconds: number,
+  ) =>
+    emit({
+      type: "state",
+      key,
+      state,
+      playWhenReady,
+      positionSeconds,
+      durationSeconds: durationOf(key),
+      cause: "remote",
+    });
+
+  /** A place of the last receiver queue still counts only while the queue sent since holds it. */
+  const stillHeld = (key: string) =>
+    receiverQueue.some((entry) => entry.key === key);
+
+  /**
+   * The output goes away and the session keeps the queue: where the receiver
+   * was, or, between two tracks, the one it fetched, at 0. `playing` set forces
+   * the state the phone takes it back in.
+   */
+  const handBack = (playing: boolean | null) => {
+    const now = Date.now();
+    let key = currentKey;
+    let positionSeconds = requested?.startSeconds ?? 0;
+    let wasPlaying = requested?.play ?? false;
+    const fetched = finished && goingOn ? receiverQueue[finished.next] : null;
+    if (fetched) {
+      key = fetched.key;
+      positionSeconds = 0;
+      wasPlaying = true;
+    } else if (stopped && stillHeld(stopped.key)) {
+      key = stopped.key;
+      positionSeconds = stopped.position;
+      wasPlaying = false;
+    } else if (report && stillHeld(report.key)) {
+      key = report.key;
+      positionSeconds = goingOn ? goingOn.position : positionAt(now);
+      wasPlaying = report.playing;
+    }
+    detach();
+    if (key === null) return;
+    emit({
+      type: "lost",
+      key,
+      positionSeconds,
+      playing: playing ?? wasPlaying,
+    });
+  };
+
+  const stopAt = (key: string, position: number) => {
+    const duration = durationOf(key);
+    const resume =
+      duration > 0 &&
+      position >= duration - MUSIC_CAST_RESUME_END_MARGIN_SECONDS
+        ? 0
+        : position;
+    stopped = { key, position: resume };
+    clearGoingOn();
+    stopProgress();
+    if (report) report = { ...report, playing: false, rate: 0 };
+    emitState(key, "paused", false, resume);
+  };
+
+  // ------------------------------------------------------------ commands
+
+  const castSession = (account: JellyfinCastSession): JellyfinCastSession => ({
+    ...account,
+    receiverName:
+      account.receiverName ?? receiverNameFor(currentCastSession()?.device),
+    castSessionId: client?.sessionId,
+  });
+
+  /**
+   * A command for the account that asked for it (`owner`, the one signed in
+   * when the call began): once another one signs in, nothing is sent, as every
+   * message carries credentials and the receiver signs in with the last ones.
+   */
+  const command = async (
+    name: JellyfinCastCommand,
+    options: Record<string, unknown>,
+    owner: string | null,
+  ): Promise<boolean> => {
+    const account = deps.session();
+    if (!account || !active || ownerOf(account) !== owner) return false;
+    try {
+      return await sendJellyfinCastCommand(
+        name,
+        castSession(account),
+        options,
+        () => !active || ownerOf(deps.session()) !== owner,
+      );
+    } catch (error) {
+      logAndCaptureError(`Cast music ${name} failed`, error);
+      return false;
+    }
+  };
+
+  const transport = async (label: string, action: () => Promise<void>) => {
+    try {
+      await action();
+    } catch (error) {
+      logAndCaptureError(`Cast music ${label} failed`, error);
+    }
+  };
+
+  /** Brings the receiver's repeat and its queue's end in line with the session's upcoming list. */
+  const applyPlan = async (
+    plan: { repeat: ReceiverRepeat; linear: SessionEntry[] },
+    owner: string | null,
+  ) => {
+    if (!active) return;
+    const held = new Set(receiverQueue.map((entry) => entry.key));
+    // The receiver appends at the end of the queue it plays, once it plays ours: only what it lacks goes, once.
+    // Its repeat is its own, whatever it plays.
+    const missing = load?.reported
+      ? plan.linear.filter((entry) => !held.has(entry.key))
+      : [];
+    if (missing.length > 0) {
+      receiverQueue = [...receiverQueue, ...missing];
+      const account = deps.session();
+      let queued = false;
+      try {
+        queued =
+          !!account &&
+          ownerOf(account) === owner &&
+          (await queueOnJellyfinReceiver(
+            "PlayLast",
+            castSession(account),
+            missing.map((entry) => entry.item),
+            () => !active || ownerOf(deps.session()) !== owner,
+          ));
+      } catch (error) {
+        logAndCaptureError("Cast music queue failed", error);
+      }
+      if (!queued) {
+        const dropped = new Set(missing.map((entry) => entry.key));
+        receiverQueue = receiverQueue.filter(
+          (entry) => !dropped.has(entry.key),
+        );
+      }
+    }
+    if (plan.repeat !== knownRepeat) {
+      const was = knownRepeat;
+      knownRepeat = plan.repeat;
+      if (
+        !(await command("SetRepeatMode", { RepeatMode: plan.repeat }, owner))
+      ) {
+        if (knownRepeat === plan.repeat) knownRepeat = was;
+      }
+    }
+  };
+
+  const planFromReceiver = (upcoming: SessionEntry[]) => {
+    if (currentKey === null) return null;
+    const index = receiverQueue.findIndex((entry) => entry.key === currentKey);
+    const behind = new Set(
+      receiverQueue.slice(0, Math.max(index, 0)).map((entry) => entry.key),
+    );
+    return receiverPlan(currentKey, upcoming, behind);
+  };
+
+  // ------------------------------------------------------------ the receiver
+
+  const onStatus = (status: CastMediaStatus | null) => {
+    if (!active || !load) return;
+    // The iOS SDK drops the media from an idle status: its reason is about the
+    // entry last reported, as the idle status that keeps it says on Android.
+    const idleWithoutMedia =
+      status?.playerState === CastMediaPlayerState.IDLE && !status.mediaInfo;
+    const media =
+      idleWithoutMedia && load.reported && lastMedia
+        ? lastMedia
+        : parseReceiverCustomData(status?.mediaInfo?.customData);
+    // A status of the media the load replaced says nothing about the queue yet.
+    const fresh =
+      media.playSessionId !== null &&
+      media.playSessionId !== load.replacedPlaySession;
+    if (!fresh) {
+      if (!load.reported) return;
+      // Media another sender loaded carries none of the receiver's own data.
+      if (status?.mediaInfo && media.playSessionId === null) {
+        handBack(false);
+        return;
+      }
+      // No media at all: the queue is gone with the session still up.
+      if (!status?.mediaInfo && !stopped && currentKey !== null) {
+        const key = report?.key ?? currentKey;
+        stopAt(key, goingOn ? goingOn.position : positionAt(Date.now()));
+      }
+      return;
+    }
+
+    const newLoad = media.playSessionId !== atPlaySession;
+    const near = newLoad
+      ? (skipTarget ?? finished?.next ?? (at >= 0 ? at : load.startIndex))
+      : at;
+    const index = placeOf(receiverQueue, media.itemId, near);
+    // A film cast from its page, or another queue, took the TV.
+    if (index < 0) {
+      handBack(false);
+      return;
+    }
+    const key = receiverQueue[index].key;
+    const firstReport = !load.reported;
+    const fromPosition =
+      report?.key === currentKey
+        ? report.position
+        : firstReport
+          ? load.startSeconds
+          : 0;
+    if (newLoad) {
+      const replay = index === at && finished?.next === index;
+      const moved = index !== at || replay;
+      atPlaySession = media.playSessionId;
+      finished = null;
+      stopped = null;
+      clearGoingOn();
+      if (skipTarget !== null) {
+        // On its way to where a Next or Previous sent it: not a move of its own.
+        if (index === skipTarget) skipTarget = null;
+      } else if (
+        moved &&
+        currentKey !== null &&
+        (key !== currentKey || replay)
+      ) {
+        emit({
+          type: "advanced",
+          fromKey: currentKey,
+          fromPositionSeconds: fromPosition,
+          toKey: key,
+        });
+        currentKey = key;
+      }
+    }
+    at = index;
+    lastMedia = media;
+    load.reported = true;
+    if (firstReport) void applyPlanOfLatest();
+
+    const now = Date.now();
+    if (status && status.playerState !== CastMediaPlayerState.IDLE) {
+      const playing = status.playerState === CastMediaPlayerState.PLAYING;
+      report = {
+        key,
+        position: receiverPositionInItem(status.streamPosition, media),
+        at: now,
+        rate: playing ? status.playbackRate || 1 : 0,
+        playing: status.playerState !== CastMediaPlayerState.PAUSED,
+      };
+      emitState(
+        key,
+        stateOf(status.playerState),
+        report.playing,
+        report.position,
+      );
+      followProgress();
+      runPendingStart();
+      return;
+    }
+
+    const reason = status?.idleReason;
+    const last = index === receiverQueue.length - 1;
+    const goesOn =
+      reason === CastIdleReason.INTERRUPTED ||
+      (reason === CastIdleReason.FINISHED &&
+        (knownRepeat !== "RepeatNone" || !last));
+    if (goesOn) {
+      // Counted from the first such report on this track: one sent again (a volume change) does not start it over.
+      if (goingOn?.index !== index) {
+        clearGoingOn();
+        const position =
+          reason === CastIdleReason.FINISHED
+            ? (report?.position ?? 0)
+            : positionAt(now);
+        goingOn = {
+          index,
+          position,
+          timer: setTimeout(() => {
+            if (!goingOn) return;
+            const wasFinished = finished !== null;
+            const stopKey = receiverQueue[goingOn.index]?.key ?? key;
+            stopAt(stopKey, wasFinished ? 0 : goingOn.position);
+            finished = null;
+            runPendingStart();
+          }, RECEIVER_NEXT_ITEM_WAIT_MS),
+        };
+        if (reason === CastIdleReason.FINISHED) {
+          finished = {
+            index,
+            next:
+              knownRepeat === "RepeatOne"
+                ? index
+                : (index + 1) % receiverQueue.length,
+          };
+        }
+      }
+      stopProgress();
+      emitState(key, "buffering", true, goingOn.position);
+      return;
+    }
+
+    clearGoingOn();
+    finished = null;
+    if (reason === CastIdleReason.FINISHED) {
+      stopped = { key, position: 0 };
+      stopProgress();
+      emit({ type: "ended", key, positionSeconds: durationOf(key) });
+      return;
+    }
+    if (reason === CastIdleReason.ERROR) {
+      stopped = { key, position: 0 };
+      stopProgress();
+      emit({
+        type: "error",
+        key,
+        slot: "current",
+        message: "The TV could not play the track",
+      });
+      return;
+    }
+    // Stopped from the TV's remote: its media session is over, and a play
+    // there does nothing until it is sent the queue again.
+    if (reason === CastIdleReason.CANCELLED) {
+      if (!stopped) stopAt(key, positionAt(now));
+      return;
+    }
+    emitState(key, "loading", true, report?.position ?? load.startSeconds);
+  };
+
+  const onTarget = (state: RemoteTargetState) => {
+    if (!active || state.reconnecting) return;
+    if (state.state === "connected" && state.target?.id === targetId) return;
+    handBack(null);
+  };
+
+  const runPendingStart = () => {
+    if (!pendingStart || goingOn) return;
+    const request = pendingStart;
+    pendingStart = null;
+    void output.start(request);
+  };
+
+  const applyPlanOfLatest = async () => {
+    const plan = planFromReceiver(latestUpcoming);
+    if (plan) await applyPlan(plan, ownerOf(deps.session()));
+  };
+
+  /** Takes the TV, as it is now: false when no Cast session or target holds it. */
+  const attach = (): boolean => {
+    const session = currentCastSession();
+    const target = remoteTarget();
+    if (
+      !session ||
+      target.state !== "connected" ||
+      target.target?.kind !== "cast"
+    ) {
+      if (active) detach();
+      return false;
+    }
+    if (repeatSessionId !== session.id) {
+      knownRepeat = "RepeatNone";
+      repeatSessionId = session.id;
+    }
+    if (client?.sessionId !== session.id) client = castClientFor(session);
+    if (active) return true;
+    targetId = target.target.id;
+    subscriptions = [
+      onCastMediaStatusChanged(onStatus),
+      onRemoteTargetChanged(onTarget),
+    ];
+    active = true;
+    return true;
+  };
+
+  /** Sends the receiver a window of `entries` around `index`, which becomes its whole queue. */
+  const loadWindow = async (
+    entries: SessionEntry[],
+    index: number,
+    startSeconds: number,
+    play: boolean,
+    plan: { repeat: ReceiverRepeat; linear: SessionEntry[] } | null,
+    owner: string | null,
+  ) => {
+    const gen = generation;
+    const account = deps.session();
+    const own = client;
+    if (!account || !own || ownerOf(account) !== owner) {
+      handBack(false);
+      return;
+    }
+    const window = queueWindow(entries, index, maxItems);
+    const shown = await own.getMediaStatus().catch(() => null);
+    if (gen !== generation || !active) return;
+    const sent: LoadState = {
+      replacedPlaySession: parseReceiverCustomData(shown?.mediaInfo?.customData)
+        .playSessionId,
+      startIndex: window.startIndex,
+      startSeconds,
+      play,
+      reported: false,
+    };
+    receiverQueue = window.items;
+    load = sent;
+    stopped = null;
+    at = -1;
+    atPlaySession = null;
+    lastMedia = null;
+    skipTarget = null;
+    finished = null;
+    clearGoingOn();
+    stopProgress();
+
+    let outcome: ReceiverLoadOutcome;
+    try {
+      outcome = await loadOnReceiver(
+        own,
+        castSession(account),
+        {
+          items: window.items.map((entry) => entry.item),
+          startIndex: window.startIndex,
+          startPositionTicks: Math.round(startSeconds) * TICKS_PER_SECOND,
+        },
+        RECEIVER_LOAD_TIMEOUT_MS,
+        () =>
+          gen !== generation || !active || ownerOf(deps.session()) !== owner,
+      );
+    } catch (error) {
+      logAndCaptureError("Casting music failed", error);
+      outcome = {
+        status: "failed",
+        error: "playback_failed",
+        message: messageOf(error),
+      };
+    }
+    if (gen !== generation || !active || load !== sent) return;
+    if (outcome.status === "superseded") return;
+    if (outcome.status !== "loaded") {
+      writeErrorLog("Chromecast did not start the music queue", outcome);
+      deps.onNotStarted?.(outcome);
+      handBack(false);
+      return;
+    }
+    if (!play) await transport("pause", () => own.pause());
+    if (plan) await applyPlan(plan, owner);
+  };
+
+  const output: AudioOutput = {
+    id: "cast",
+    reportsItself: true,
+    // The receiver moves through its queue with the phone asleep: it gets as much of it as one load holds.
+    upcomingLimit: maxItems,
+    features: () => RECEIVER_FEATURES,
+
+    async start(request) {
+      const { current, upcoming, startSeconds, play } = request;
+      const previous = request.previous ?? [];
+      generation += 1;
+      const owner = ownerOf(deps.session());
+      currentKey = current.key;
+      requested = { startSeconds, play };
+      latestUpcoming = upcoming;
+      pendingStart = null;
+
+      // Books come to the TV later (task 24): the phone keeps them, and the music stops there.
+      if (request.kind === "book") {
+        const releasing = release();
+        emit({
+          type: "lost",
+          key: current.key,
+          positionSeconds: startSeconds,
+          playing: play,
+        });
+        await releasing;
+        return;
+      }
+      const services = playServicesState();
+      if (services && services !== PlayServicesState.SUCCESS) {
+        void showPlayServicesErrorDialog(services);
+        const releasing = release();
+        emit({
+          type: "lost",
+          key: current.key,
+          positionSeconds: startSeconds,
+          playing: false,
+        });
+        await releasing;
+        return;
+      }
+      if (!attach()) {
+        emit({
+          type: "lost",
+          key: current.key,
+          positionSeconds: startSeconds,
+          playing: play,
+        });
+        return;
+      }
+
+      const plan = receiverPlan(
+        current.key,
+        upcoming,
+        new Set(previous.map((entry) => entry.key)),
+      );
+      const target = receiverQueue.findIndex(
+        (entry) => entry.key === current.key,
+      );
+      if (load?.reported && !stopped && target >= 0 && startSeconds === 0) {
+        if (goingOn) {
+          // Where the receiver goes already: nothing to send.
+          if (finished?.next === target) {
+            await applyPlan(plan, owner);
+            return;
+          }
+          // A Next or Previous now would move it once more: it waits for the receiver's next report.
+          pendingStart = request;
+          return;
+        }
+        const base = skipTarget ?? at;
+        const sameOrder = plan.linear.every(
+          (entry, offset) =>
+            receiverQueue[target + 1 + offset] === undefined ||
+            receiverQueue[target + 1 + offset].key === entry.key,
+        );
+        // Repeat one makes the receiver's NextTrack play the same item again.
+        if (
+          Math.abs(target - base) === 1 &&
+          sameOrder &&
+          knownRepeat !== "RepeatOne"
+        ) {
+          skipTarget = target;
+          const sent = await command(
+            target > base ? "NextTrack" : "PreviousTrack",
+            {},
+            owner,
+          );
+          if (!sent && skipTarget === target) skipTarget = null;
+          await applyPlan(plan, owner);
+          return;
+        }
+      }
+      await loadWindow(
+        [...previous, current, ...plan.linear],
+        previous.length,
+        startSeconds,
+        play,
+        plan,
+        owner,
+      );
+    },
+
+    async setUpcoming(upcoming) {
+      latestUpcoming = upcoming;
+      await applyPlanOfLatest();
+    },
+
+    async play() {
+      if (!active) return;
+      if (stopped) {
+        const index = receiverQueue.findIndex(
+          (entry) => entry.key === stopped?.key,
+        );
+        if (index < 0) return;
+        generation += 1;
+        requested = { startSeconds: stopped.position, play: true };
+        await loadWindow(
+          receiverQueue,
+          index,
+          stopped.position,
+          true,
+          null,
+          ownerOf(deps.session()),
+        );
+        return;
+      }
+      const own = client;
+      if (!load?.reported || !own) return;
+      await transport("play", () => own.play());
+    },
+
+    async pause() {
+      const own = client;
+      if (!active || !load?.reported || stopped || !own) return;
+      await transport("pause", () => own.pause());
+    },
+
+    async seekTo(seconds) {
+      const own = client;
+      if (!active || !load?.reported || goingOn || !own || !currentKey) return;
+      if (stopped) {
+        stopped = { ...stopped, position: seconds };
+      } else if (lastMedia?.canClientSeek === false) {
+        // A stream the receiver cannot seek in (transcoded music) is reloaded
+        // from the new position, which only its own Seek does.
+        if (
+          !(await command(
+            "Seek",
+            { position: seconds },
+            ownerOf(deps.session()),
+          ))
+        ) {
+          return;
+        }
+      } else {
+        await transport("seek", () => own.seek(seconds));
+      }
+      if (report?.key === currentKey) {
+        report = { ...report, position: seconds, at: Date.now() };
+      }
+      emit({ type: "seeked", key: currentKey, positionSeconds: seconds });
+    },
+
+    // The TV keeps its own rate, volume and timers until it says it can do more.
+    setRate: async () => {},
+    setVolume: async () => {},
+    setStopAt: async () => {},
+    setSleepTimer: async () => {},
+    // The Cast session shows its own controls on the phone.
+    setRemoteControls: async () => {},
+    setNowPlaying: async () => {},
+
+    async stop() {
+      await release();
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  return output;
+};

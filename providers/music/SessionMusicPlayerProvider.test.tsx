@@ -11,7 +11,11 @@ import { getLocalPath } from "@/providers/AudioStorage";
 import { useMusicPlayer } from "@/providers/music/MusicPlayerContext";
 import type { createAudioSession } from "@/services/audio/AudioSession";
 import type { OutputEvent } from "@/services/audio/output";
-import type { FakeAudioOutput } from "@/test-utils/fakeAudioOutput";
+import { watchAudioOutput } from "@/services/audio/outputSwitch";
+import {
+  type FakeAudioOutput,
+  fakeAudioOutput,
+} from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
@@ -94,6 +98,11 @@ const mockSession = (
     mockSession: SessionHolder;
   }
 ).mockSession;
+
+const mockUnwatch = jest.fn();
+jest.mock("@/services/audio/outputSwitch", () => ({
+  watchAudioOutput: jest.fn(() => mockUnwatch),
+}));
 
 const mockSubscribers = new Map<string, (data: unknown) => void>();
 jest.mock("@/providers/WebSocketProvider", () => ({
@@ -486,6 +495,57 @@ describe("SessionMusicPlayerProvider", () => {
     });
     await flush();
     expect(result.current.currentTrack).toBeNull();
+  });
+
+  it("follows the remote target while it is mounted", async () => {
+    jest.mocked(watchAudioOutput).mockClear();
+    mockUnwatch.mockClear();
+    const { unmount } = await render();
+    expect(watchAudioOutput).toHaveBeenCalledTimes(1);
+    await act(async () => unmount());
+    expect(mockUnwatch).toHaveBeenCalledTimes(1);
+  });
+
+  describe("while the TV plays the queue", () => {
+    const onTv = async () => {
+      const hook = await render();
+      await act(async () =>
+        hook.result.current.playQueue(items("a", "b", "c"), 0),
+      );
+      await flush();
+      await act(async () =>
+        test$().session.setOutput(
+          fakeAudioOutput({
+            id: "cast",
+            reportsItself: true,
+            features: { rate: null, queueEdit: false, sleepTimer: false },
+          }),
+        ),
+      );
+      await flush();
+      return hook;
+    };
+
+    // The receiver appends what it is sent at the end of its queue, PlayNext included.
+    it("play next puts the tracks at the end of the queue, as the TV does", async () => {
+      const { result } = await onTv();
+      expect(result.current.canEditQueue).toBe(false);
+      await act(async () => result.current.playNext(items("x")));
+      expect(idsOf(result.current.queue)).toEqual(["a", "b", "c", "x"]);
+    });
+
+    it("the queue's order does not change under the TV", async () => {
+      const { result } = await onTv();
+      await act(async () => result.current.removeFromQueue(2));
+      await act(async () => result.current.moveInQueue(2, 1));
+      await act(async () =>
+        result.current.reorderQueue([...result.current.queue].reverse()),
+      );
+      await act(async () => result.current.clearQueue());
+      await act(async () => result.current.toggleShuffle());
+      expect(idsOf(result.current.queue)).toEqual(["a", "b", "c"]);
+      expect(result.current.shuffleEnabled).toBe(false);
+    });
   });
 
   describe("a queue restored at launch", () => {
