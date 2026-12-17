@@ -1289,6 +1289,21 @@ describe("audio tracks only mpv found", () => {
       expect(attached()).toEqual([]);
     });
 
+    test("unless the user turns them off while mpv goes back to the track", async () => {
+      await changeQuality();
+      await setMuted(true);
+      mockNative.holdAudioSwitch = true;
+      await tracksReady();
+      await pick("subtitle", -1);
+      await act(async () => {
+        for (const done of mockNative.pendingAudioSwitches.splice(0)) done();
+      });
+      await settle();
+
+      expect(mockNative.audioSwitches.at(-1)).toBe(2);
+      expect(attached()).toEqual([]);
+    });
+
     // Turning it off needs no language, and another episode picked meanwhile
     // would take it for the user's own.
     test("and turn it off as soon as the sound is back, before mpv lists them", async () => {

@@ -2802,10 +2802,8 @@ const NativePlayerProviderInner: React.FC<{
               released: true,
             };
           }
-          // A mute still waiting to be evaluated is answered by this pick.
-          if (session.isMuted && awaitsAudioLanguage(session)) {
-            session.autoSubtitleWasMuted = true;
-          }
+          // It also answers a mute still waiting to be evaluated.
+          if (session.isMuted) session.autoSubtitleWasMuted = true;
           rememberSeriesSelection(
             session,
             "subtitle",

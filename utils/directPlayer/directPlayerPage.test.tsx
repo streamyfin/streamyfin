@@ -129,9 +129,8 @@ let mockMediaStreams: MediaStream[] = [];
 /** What the page last handed the automatic subtitle. */
 let mockAutoSubtitle: {
   audioLanguage?: string | null;
-  tracksReady?: boolean;
+  awaitsAudioLanguage?: boolean;
 } | null = null;
-let mockIsMuted = false;
 const mockAskedSubtitles: (number | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
@@ -345,7 +344,7 @@ jest.mock("@/components/video-player/controls/hooks", () => ({
     return { notice: null, clearNotice: mockNoop };
   },
   useMuteState: () => ({
-    isMuted: mockIsMuted,
+    isMuted: false,
     toggleMute: mockNoop,
     reapplyPlayerMute: mockNoop,
   }),
@@ -1026,11 +1025,9 @@ describe("direct player stop report", () => {
     describe("and the route carries one of them", () => {
       const list = mockPlayer.getAudioTracks.getMockImplementation();
       beforeEach(() => {
-        mockIsMuted = true;
         mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
       });
       afterEach(() => {
-        mockIsMuted = false;
         mockParams.audioIndex = "";
         mockPlayer.getAudioTracks.mockImplementation(list);
       });
@@ -1040,12 +1037,14 @@ describe("direct player stop report", () => {
         mockAudioTracks = [];
         await openPlayer();
         await tracksReady();
-        expect(mockAutoSubtitle?.tracksReady).toBe(false);
+        expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(true);
 
         mockAudioTracks = found;
         await tracksReady();
 
-        await waitFor(() => expect(mockAutoSubtitle?.tracksReady).toBe(true));
+        await waitFor(() =>
+          expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+        );
         expect(mockAutoSubtitle?.audioLanguage).toBe("eng");
       });
 
@@ -1057,18 +1056,10 @@ describe("direct player stop report", () => {
         await openPlayer();
         await tracksReady();
 
-        await waitFor(() => expect(mockAutoSubtitle?.tracksReady).toBe(true));
+        await waitFor(() =>
+          expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+        );
         expect(mockAutoSubtitle?.audioLanguage).toBe("fre");
-      });
-
-      // Turning the subtitle off needs no language.
-      test("lets the automatic subtitle act at once with the sound on", async () => {
-        mockIsMuted = false;
-        mockAudioTracks = [];
-        await openPlayer();
-        await tracksReady();
-
-        expect(mockAutoSubtitle?.tracksReady).toBe(true);
       });
     });
 
@@ -1780,14 +1771,14 @@ describe("direct player subtitles", () => {
   // mpv is not asked for the audio tracks of a download: nothing to wait for,
   // even when the route carries a track only mpv found in the stream.
   test("lets the automatic subtitle act on a download", async () => {
-    mockIsMuted = true;
     mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
     try {
       await openWithTracks();
 
-      await waitFor(() => expect(mockAutoSubtitle?.tracksReady).toBe(true));
+      await waitFor(() =>
+        expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+      );
     } finally {
-      mockIsMuted = false;
       mockParams.audioIndex = "";
     }
   });

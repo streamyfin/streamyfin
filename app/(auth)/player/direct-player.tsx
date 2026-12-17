@@ -1745,17 +1745,15 @@ export default function DirectPlayerPage() {
     );
   }, [trackMediaSource, currentAudioIndex]);
 
-  // A track only mpv found is selected, and mpv has yet to list it.
-  const awaitsAudioLanguage =
-    !audioTracksSettled && isPlayerAudioIndex(currentAudioIndex);
-
   const { notice: autoSubtitleNotice, clearNotice: clearAutoSubtitleNotice } =
     useAutoSubtitlesOnMute({
       enabled: settings.subtitlesOnMute,
       allowStreamRestart: settings.subtitlesOnMuteAllowRestart,
       isMuted,
-      // A mute picks the subtitle from the language of the track playing.
-      tracksReady: tracksReady && !(isMuted && awaitsAudioLanguage),
+      tracksReady,
+      // A track only mpv found is selected, and mpv has yet to list it.
+      awaitsAudioLanguage:
+        !audioTracksSettled && isPlayerAudioIndex(currentAudioIndex),
       isPipMode,
       itemId: item?.Id ?? undefined,
       currentSubtitleIndex,
