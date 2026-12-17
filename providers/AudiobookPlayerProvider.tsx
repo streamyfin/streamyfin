@@ -1,17 +1,11 @@
-import type {
-  MediaSourceInfo,
-  PlayMethod,
-} from "@jellyfin/sdk/lib/generated-client/models";
 import { getSessionApi, getUserDataApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { useAtomValue } from "jotai";
 import type React from "react";
 import {
-  createContext,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -27,7 +21,6 @@ import {
   AUDIOBOOK_PROGRESS_EVENT_INTERVAL_SECONDS,
   AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS,
   AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS,
-  AUDIOBOOK_SYNC_MAX_SENDS,
   DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
   DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
   DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
@@ -40,6 +33,17 @@ import {
   initAudioStorage,
   isDownloading,
 } from "@/providers/AudioStorage";
+import {
+  AudiobookPlayerContext,
+  type AudiobookPlayerContextType,
+  type AudiobookPlayerState,
+  AudiobookProgressContext,
+  type AudiobookProgressState,
+  initialProgress,
+  initialState,
+  type PartMedia,
+  type PlayBookOptions,
+} from "@/providers/audiobooks/AudiobookPlayerContext";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import {
   cancelSleepTimer,
@@ -55,6 +59,7 @@ import {
   setSleepChapterEnd,
   setSleepTimerRate,
 } from "@/services/AudiobookPlayback";
+import { audioSessionRouted } from "@/services/audio/gate";
 import {
   claimAudioOwner,
   getAudioOwner,
@@ -91,15 +96,12 @@ import {
 } from "@/utils/audiobooks/progress";
 import {
   autoRewindSeconds,
-  SLEEP_TIMER_OFF,
   type SleepTimer,
 } from "@/utils/audiobooks/sleepTimer";
 import {
-  type AudiobookBookmark,
   accountKeyFor,
   addBookmark as addStoredBookmark,
   clearSession,
-  getAllLocalProgress,
   getLocalProgress,
   getBookmarks as getStoredBookmarks,
   loadSession,
@@ -108,6 +110,7 @@ import {
   saveSession,
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
+import { sendPendingBookSaves } from "@/utils/audiobooks/sync";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { markExpectedError } from "@/utils/errors";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
@@ -145,133 +148,14 @@ type Track = Record<string, unknown> & { id: string; url: string };
  * plays offline and is sent to the server once it can be.
  */
 
-interface AudiobookPlayerState {
-  book: Audiobook | null;
-  chapters: AudiobookChapter[];
-  /** The part playing. */
-  partIndex: number;
-  isPlaying: boolean;
-  /** A book is being loaded into the native player. */
-  isLoading: boolean;
-  /** The native player is waiting for data. */
-  isBuffering: boolean;
-  /**
-   * The book is in the native player. A book restored after a restart is
-   * only on screen until play loads it.
-   */
-  isLive: boolean;
-  /** The loaded book is finished: played to its end, or marked. */
-  isFinished: boolean;
-  /** Books to play after this one, in order. */
-  queue: Audiobook[];
-  rate: number;
-  sleepTimer: SleepTimer;
-  /** Bumped when a book's saved progress changed, for lists that show it. */
-  progressRevision: number;
-  /** Bumped when bookmarks changed. */
-  bookmarksRevision: number;
-  /** How the part playing is played, once it is loaded. */
-  partMedia: PartMedia | null;
-}
-
-/** How a part plays: the file as the server described it, and the method. */
-export interface PartMedia {
-  /** Null for a file on the device, which needs no server to describe it. */
-  mediaSource: MediaSourceInfo | null;
-  method: PlayMethod;
-}
-
-interface AudiobookProgressState {
-  /** Seconds into the book. */
-  position: number;
-  /** The book's length in seconds. */
-  duration: number;
-  chapterIndex: number;
-}
-
-export interface PlayBookOptions {
-  /** Seconds into the book; the resume point when left out. */
-  position?: number;
-  /** Start from the beginning even when there is a resume point. */
-  fromStart?: boolean;
-}
-
-interface AudiobookPlayerContextType extends AudiobookPlayerState {
-  playBook: (book: Audiobook, options?: PlayBookOptions) => Promise<void>;
-  play: () => Promise<void>;
-  pause: () => Promise<void>;
-  togglePlayPause: () => Promise<void>;
-  /** Seconds into the book. */
-  seekTo: (position: number) => Promise<void>;
-  skipBy: (seconds: number) => Promise<void>;
-  skipBackward: () => Promise<void>;
-  skipForward: () => Promise<void>;
-  nextChapter: () => Promise<void>;
-  previousChapter: () => Promise<void>;
-  jumpToChapter: (index: number) => Promise<void>;
-  setRate: (rate: number) => Promise<void>;
-  setSleepTimer: (timer: SleepTimer) => void;
-  stop: () => Promise<void>;
-
-  addToQueue: (book: Audiobook) => void;
-  playNext: (book: Audiobook) => void;
-  removeFromQueue: (index: number) => void;
-  moveInQueue: (from: number, to: number) => void;
-  clearQueue: () => void;
-  playFromQueue: (index: number) => void;
-
-  markFinished: (book: Audiobook) => Promise<void>;
-  markUnfinished: (book: Audiobook) => Promise<void>;
-
-  addBookmark: () => AudiobookBookmark | null;
-  removeBookmark: (bookId: string, bookmarkId: string) => void;
-  getBookmarks: (bookId: string) => AudiobookBookmark[];
-}
-
-const initialState: AudiobookPlayerState = {
-  book: null,
-  chapters: [],
-  partIndex: 0,
-  isPlaying: false,
-  isLoading: false,
-  isBuffering: false,
-  isLive: false,
-  isFinished: false,
-  queue: [],
-  rate: DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
-  sleepTimer: SLEEP_TIMER_OFF,
-  progressRevision: 0,
-  bookmarksRevision: 0,
-  partMedia: null,
-};
-
-const initialProgress: AudiobookProgressState = {
-  position: 0,
-  duration: 0,
-  chapterIndex: -1,
-};
-
-const AudiobookPlayerContext = createContext<
-  AudiobookPlayerContextType | undefined
->(undefined);
-const AudiobookProgressContext =
-  createContext<AudiobookProgressState>(initialProgress);
-
-export const useAudiobookPlayer = () => {
-  const context = useContext(AudiobookPlayerContext);
-  if (!context) {
-    throw new Error(
-      "useAudiobookPlayer must be used within AudiobookPlayerProvider",
-    );
-  }
-  return context;
-};
-
-/**
- * The position, which changes every second while a book plays. Apart from
- * the player state so a list of books does not draw again each second.
- */
-export const useAudiobookProgress = () => useContext(AudiobookProgressContext);
+export type {
+  PartMedia,
+  PlayBookOptions,
+} from "@/providers/audiobooks/AudiobookPlayerContext";
+export {
+  useAudiobookPlayer,
+  useAudiobookProgress,
+} from "@/providers/audiobooks/AudiobookPlayerContext";
 
 interface Props {
   children: ReactNode;
@@ -2172,53 +2056,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   // Positions saved while offline go to the server once it is reachable.
   useEffect(() => {
     if (isOffline || !api || !account) return;
-    const pending = getAllLocalProgress(account).filter(
-      (entry) => entry.pendingSyncItemId,
-    );
-    if (pending.length === 0) return;
-    (async () => {
-      for (const { bookId } of pending) {
-        // Read as it is now: a request out for another book may have let it
-        // be saved again. A save made while a request was out is newer: it is
-        // sent in turn, still pending only if the book stayed in that part.
-        // Left pending online, it would go out at the next reconnection, over
-        // what another device played since.
-        let entry = getLocalProgress(account, bookId);
-        for (
-          let sends = 0;
-          entry?.pendingSyncItemId && sends < AUDIOBOOK_SYNC_MAX_SENDS;
-          sends += 1
-        ) {
-          try {
-            await getSessionApi(api).reportPlaybackStopped({
-              playbackStopInfo: {
-                ItemId: entry.pendingSyncItemId,
-                PositionTicks: secondsToTicksExact(entry.partPosition),
-              },
-            });
-          } catch {
-            // Tried again the next time the server comes back.
-            break;
-          }
-          const now = getLocalProgress(account, entry.bookId);
-          if (now?.updatedAt === entry.updatedAt) {
-            setLocalProgress(account, {
-              ...now,
-              pendingSyncItemId: null,
-              // This very save, a place picked in it included, was sent.
-              pickedAt: null,
-              told: {
-                partIndex: entry.partIndex,
-                partPosition: entry.partPosition,
-              },
-            });
-            break;
-          }
-          entry = now;
-        }
-      }
-      invalidateBooks();
-    })();
+    void sendPendingBookSaves(api, account).then((sent) => {
+      if (sent) invalidateBooks();
+    });
   }, [isOffline, api, account, invalidateBooks]);
 
   const value = useMemo<AudiobookPlayerContextType>(
@@ -2289,6 +2129,12 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   );
 };
 
+// Behind the development gate books play through the audio session; required
+// only then, so a store build never loads it.
 export const AudiobookPlayerProvider: React.FC<Props> = Platform.isTV
   ? TVAudiobookPlayerProvider
-  : MobileAudiobookPlayerProvider;
+  : audioSessionRouted()
+    ? (
+        require("@/providers/audiobooks/SessionAudiobookPlayerProvider") as typeof import("@/providers/audiobooks/SessionAudiobookPlayerProvider")
+      ).SessionAudiobookPlayerProvider
+    : MobileAudiobookPlayerProvider;
