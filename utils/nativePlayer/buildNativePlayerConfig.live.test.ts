@@ -93,6 +93,7 @@ const build = async (
     strings,
     originalLabel: "Original",
     qualityLabel: (bitrate: { key: string }) => bitrate.key,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
   });
   return { result, request: api.mock.history.post[0] };
 };
