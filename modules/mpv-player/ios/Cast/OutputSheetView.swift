@@ -85,8 +85,11 @@ private struct OutputListView: View {
         // The system picker's own button takes the tap: AirPlay routes are not listed by any API.
         // AirPlay carries a video's sound alone: the video draws into a layer it cannot send (#2657).
         // Music goes there whole, so the sound icon fits both.
-        SheetRow(icon: "airplayaudio", title: strings.get("airPlay"), caption: activeRoute ?? strings.get("airPlayCaption"))
-          .overlay(AirPlayPickerButton())
+        SheetRow(
+          icon: "airplayaudio", title: strings.get("airPlay"),
+          caption: activeRoute ?? strings.get("airPlayCaption"), showFullCaption: activeRoute == nil
+        )
+        .overlay(AirPlayPickerButton())
       case let .status(status):
         StatusRowView(row: row, status: status, strings: strings, controller: controller)
       }
@@ -276,6 +279,7 @@ private struct SheetRow<Trailing: View>: View {
   let icon: String
   let title: String
   let caption: String?
+  var showFullCaption = false
   var captionStyle = captionColor
   var selected = false
   var action: (() -> Void)?
@@ -305,7 +309,8 @@ private struct SheetRow<Trailing: View>: View {
           Text(caption)
             .font(.footnote)
             .foregroundStyle(captionStyle)
-            .lineLimit(nameLines(typeSize))
+            .lineLimit(showFullCaption ? nil : nameLines(typeSize))
+            .fixedSize(horizontal: false, vertical: showFullCaption)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -335,12 +340,12 @@ private struct CancelAction: ViewModifier {
 
 extension SheetRow where Trailing == EmptyView {
   init(
-    icon: String, title: String, caption: String?, captionStyle: Color = captionColor, selected: Bool = false,
-    action: (() -> Void)? = nil
+    icon: String, title: String, caption: String?, showFullCaption: Bool = false,
+    captionStyle: Color = captionColor, selected: Bool = false, action: (() -> Void)? = nil
   ) {
     self.init(
-      icon: icon, title: title, caption: caption, captionStyle: captionStyle, selected: selected, action: action,
-      trailing: { EmptyView() }
+      icon: icon, title: title, caption: caption, showFullCaption: showFullCaption,
+      captionStyle: captionStyle, selected: selected, action: action, trailing: { EmptyView() }
     )
   }
 }
@@ -352,7 +357,7 @@ private struct AirPlayPickerButton: UIViewRepresentable {
     // Invisible: the row draws the icon and the texts.
     picker.tintColor = .clear
     picker.activeTintColor = .clear
-    // The route takes the sound only, so speakers come before TVs.
+    // AirPlay carries only sound here, so leave video device priority disabled.
     picker.prioritizesVideoDevices = false
     return picker
   }

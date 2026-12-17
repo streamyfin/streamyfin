@@ -16,11 +16,11 @@ const caption = "Sound only for videos. Use Screen Mirroring for the picture.";
 
 describe("the output sheet's AirPlay row", () => {
   test("shows the sound icon, not the video one", () => {
-    expect(sheetSource).toContain('SheetRow(icon: "airplayaudio"');
+    expect(sheetSource).toMatch(/SheetRow\(\s*icon: "airplayaudio"/);
     expect(sheetSource).not.toContain("airplayvideo");
   });
 
-  test("lists speakers before TVs in the system picker", () => {
+  test("disables video device priority in the system picker", () => {
     expect(sheetSource).toContain("picker.prioritizesVideoDevices = false");
     expect(sheetSource).not.toContain("prioritizesVideoDevices = true");
   });
@@ -28,7 +28,17 @@ describe("the output sheet's AirPlay row", () => {
   test("says the picture needs Screen Mirroring, and names the route once one is picked", () => {
     expect(en.cast.output.airplay_caption).toBe(caption);
     expect(sheetSource).toMatch(
-      /caption: activeRoute \?\? strings\.get\("airPlayCaption"\)/,
+      /caption: activeRoute \?\? strings\.get\("airPlayCaption"\),\s*showFullCaption: activeRoute == nil/,
+    );
+  });
+
+  test("lets instructions wrap fully while keeping names limited", () => {
+    expect(sheetSource).toContain("showFullCaption: showFullCaption");
+    expect(sheetSource).toContain(
+      ".lineLimit(showFullCaption ? nil : nameLines(typeSize))",
+    );
+    expect(sheetSource).toContain(
+      ".fixedSize(horizontal: false, vertical: showFullCaption)",
     );
   });
 
