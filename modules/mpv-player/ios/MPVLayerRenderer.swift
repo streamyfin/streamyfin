@@ -1025,10 +1025,6 @@ final class MPVLayerRenderer {
             self.pendingInitialSubtitlesGeneration = nil
             self.initialAudioId = initialAudioId
             self.currentIsLive = isLive
-            #if os(iOS)
-            let selectsVideoFirst = self.unseenVideo.loadRequested(videoAtHand: UnseenVideo.videoAtHand(
-                localFile: url.isFileURL, cache: cacheEnabled, backBufferMiB: demuxerMaxBackBytes))
-            #endif
             self.isLoading = true
             self.isReadyToSeek = false
             // Fresh file, fresh recovery budget (see performDecoderReset)
@@ -1044,6 +1040,12 @@ final class MPVLayerRenderer {
 
             guard let handle = self.mpv, self.isCurrentLoad(loadGeneration, on: handle) else { return }
 
+            #if os(iOS)
+            // After the guard: a load superseded during the wait above must leave
+            // the state alone, or `isOff` would clear while mpv keeps `vid=no`.
+            let selectsVideoFirst = self.unseenVideo.loadRequested(videoAtHand: UnseenVideo.videoAtHand(
+                localFile: url.isFileURL, cache: cacheEnabled, backBufferMiB: demuxerMaxBackBytes))
+            #endif
             self.apply(commands: preset.commands, on: handle)
             // Stop previous playback before loading new file
             self.command(handle, ["stop"])
