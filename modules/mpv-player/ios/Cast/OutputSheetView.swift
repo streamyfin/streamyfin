@@ -392,22 +392,34 @@ private struct AirPlayButton: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    HStack(spacing: 8) {
-      Image(systemName: "airplayvideo")
-      Text(strings.get("airPlay"))
-        .font(.body.weight(.medium))
-      if let activeRoute {
-        Text(activeRoute)
+    VStack(spacing: 8) {
+      // AirPlay carries a video's sound alone: the video draws into a layer it cannot send (#2657).
+      // Music goes there whole, so the sound icon fits both.
+      HStack(spacing: 8) {
+        Image(systemName: "airplayaudio")
+        Text(strings.get("airPlay"))
+          .font(.body.weight(.medium))
+        if let activeRoute {
+          Text(activeRoute)
+            .font(.footnote)
+            .foregroundStyle(accent)
+        }
+      }
+      .lineLimit(nameLines(typeSize))
+      .padding(.horizontal, 16)
+      .padding(.vertical, 10)
+      .frame(maxWidth: .infinity, minHeight: airPlayButtonHeight)
+      .overlay(Capsule().stroke(airPlayOutline, lineWidth: 1))
+      .overlay(AirPlayPickerButton())
+      // An instruction, so whole at any text size; the route's name takes its place once one is picked.
+      if activeRoute == nil {
+        Text(strings.get("airPlayCaption"))
           .font(.footnote)
-          .foregroundStyle(accent)
+          .foregroundStyle(captionColor)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
-    .lineLimit(nameLines(typeSize))
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
-    .frame(maxWidth: .infinity, minHeight: airPlayButtonHeight)
-    .overlay(Capsule().stroke(airPlayOutline, lineWidth: 1))
-    .overlay(AirPlayPickerButton())
   }
 }
 
@@ -418,7 +430,8 @@ private struct AirPlayPickerButton: UIViewRepresentable {
     // Invisible: the button draws the icon and the texts.
     picker.tintColor = .clear
     picker.activeTintColor = .clear
-    picker.prioritizesVideoDevices = true
+    // AirPlay carries only sound here, so leave video device priority disabled.
+    picker.prioritizesVideoDevices = false
     return picker
   }
 
