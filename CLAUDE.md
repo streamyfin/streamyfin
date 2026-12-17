@@ -76,7 +76,7 @@ State and data:
 - `unobserved-query-reports-its-first-failure` | a query whose key changed under it has no observer left, so React Query cancels its retries and its first failure goes to Sentry; one failing request and an instant event in the breadcrumbs is that
 - `polling-query-rewrites-persisted-cache` | a persisted query with `refetchInterval` re-serializes the whole persisted cache every tick, even when its data never changes (`withoutRedundantSaves` only skips the ticks of queries that are not persisted); enable it only while a consumer is focused, with `gcTime: 0`
 - `animated-reaction-previous-survives-restart` | `previous` keeps its old value across a reaction restart, so a gate that only reports changes emits nothing when its other inputs change; resync JS state in an effect
-- `worklet-throttle-signals-transitions` | a reaction that throttles UI->JS ticks gates on transitions, not levels; enumerate the set from every hidden consumer or logic starves silently
+- `worklet-throttle-signals-transitions` | hidden controls signal boundary crossings and send continuous ticks only inside windows that need live time
 
 Playback and native player:
 - `exoplayer-loadcontrol-time-not-bytes` | prioritize=true is the stuck-buffer fix; the 256MB heap needs a 96MiB byte target (min 5s/max 30s) + 3s back buffer: the forward buffer holds min(bitrate × 30s, 96MiB) but never less than bitrate × 5s, plus bitrate × 3s behind (75MB forward at 20Mbps, ~150MB in all at 150Mbps), where the old setup filled bitrate × 20s and OOM'd a ~100Mbps DV remux (loader → error_code_io_unspecified, or an unrelated thread kills the process); constants duplicated in ExoPlayerView.kt AND ExoPlayerEngine.kt, keep in lockstep

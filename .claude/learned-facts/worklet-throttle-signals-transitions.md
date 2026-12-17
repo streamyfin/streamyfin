@@ -1,4 +1,4 @@
-# A throttling worklet reaction gates on transitions, not levels
+# Gate worklet updates by what each consumer needs
 
 **Date**: 2026-12-16
 **Category**: state-and-data
@@ -6,27 +6,14 @@
 
 ## Rule
 
-A `useAnimatedReaction` that exists to keep UI-thread ticks off the JS thread
-must gate on transitions: entering or leaving a window, crossing a boundary,
-a value leaving or returning to zero. Not on levels such as the position or a
-rounded second. Levels change on every tick, so gating on them sends just as
-much to JS. Transitions send once per real event.
+While controls are hidden, send boundary consumers only the transitions
+they need. Send continuous ticks only inside windows that need live time.
 
-## Requirement
-
-Enumerate the transition set from every consumer that still runs while the
-gate is closed. Do not derive it from what is cheap to compute. A missed
-transition fails silently: no error, and the hidden logic never runs.
-
-On this branch:
-
-- `useVideoTime` emits every tick while `enabled`. While disabled it emits
-  only on the 0-to-nonzero flip and on entering or leaving the
-  `liveNearEndMs` tail window, because the next-episode countdown and the
-  still-watching prompt are the only hidden consumers of time.
-- `useMediaSegments` emits only when segment membership changes.
-- `max === 0` (live streams, missing runtime) must never count as inside the
-  tail window, or the gate never closes.
+- After its first sample, `useMediaSegments` signals membership changes.
+- Outside seeks, a disabled `useVideoTime` signals crossings between zero
+  and positive progress, every tick inside `liveNearEndMs` for the next
+  episode countdown, and the first tick after leaving that window.
+  A runtime of `max === 0` never opens the window.
 
 ## Companion pitfall
 
