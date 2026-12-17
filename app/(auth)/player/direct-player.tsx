@@ -766,12 +766,11 @@ export default function DirectPlayerPage() {
             item,
             startTimeTicks: startTicks,
             userId: user.Id,
-            // The server's own list is not in yet; the item's is the same one.
-            audioStreamIndex: serverAudioIndex(
-              item.MediaSources?.find((s) => s.Id === mediaSourceId) ??
-                item.MediaSources?.[0],
-              audioIndex,
-            ),
+            // The server knows no track only mpv found. Any other index goes
+            // through: it can come from a stream that lists more than the item.
+            audioStreamIndex: isPlayerAudioIndex(audioIndex)
+              ? undefined
+              : audioIndex,
             maxStreamingBitrate,
             mediaSourceId: mediaSourceId,
             // A subtitle saved on the TV is no server stream: the stream

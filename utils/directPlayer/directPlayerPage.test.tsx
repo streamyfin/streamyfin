@@ -131,6 +131,7 @@ let mockAutoSubtitle: {
   audioLanguage?: string | null;
   awaitsAudioLanguage?: boolean;
 } | null = null;
+const mockAskedAudio: (number | undefined)[] = [];
 const mockAskedSubtitles: (number | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
@@ -283,14 +284,17 @@ jest.mock("@/constants/Playback", () => ({
 jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getStreamUrl: async ({
     item,
+    audioStreamIndex,
     maxStreamingBitrate,
     subtitleStreamIndex,
   }: {
     item: { Id: string };
+    audioStreamIndex?: number;
     maxStreamingBitrate?: number;
     subtitleStreamIndex?: number;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
+    mockAskedAudio.push(audioStreamIndex);
     mockAskedSubtitles.push(subtitleStreamIndex);
     if (mockStreamHold.held) {
       await new Promise<void>((resolve) => (mockStreamHold.release = resolve));
@@ -1061,6 +1065,38 @@ describe("direct player stop report", () => {
         );
         expect(mockAutoSubtitle?.audioLanguage).toBe("fre");
       });
+    });
+
+    // The route's index comes from the stream's own list, which can hold more
+    // than the item's. Only a track the server never listed is kept from it.
+    test.each([
+      ["a track only the stream lists", 2, 2],
+      [
+        "no track for one only mpv found",
+        PLAYER_AUDIO_INDEX_BASE + 1,
+        undefined,
+      ],
+    ])("asks the server for %s", async (_, routed, asked) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "Movie",
+        RunTimeTicks: RUNTIME_TICKS,
+        MediaSources: [
+          {
+            Id: "source-1",
+            MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }],
+          },
+        ],
+      });
+      mockAskedAudio.length = 0;
+      mockParams.audioIndex = String(routed);
+      try {
+        await openPlayer();
+
+        expect(mockAskedAudio).toEqual([asked]);
+      } finally {
+        mockParams.audioIndex = "";
+      }
     });
 
     // A ready event names no stream: one left over from the previous stream
