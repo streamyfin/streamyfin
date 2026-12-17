@@ -136,7 +136,7 @@ function NativeTabsLayout() {
       <NativeTabs
         sidebarAdaptable={false}
         backgroundColor='#121212'
-        tintColor={Platform.isTV ? "#FFFFFF" : Colors.primary}
+        tintColor={Platform.isTV ? undefined : Colors.primary}
         indicatorColor='#392c3b'
       >
         <NativeTabs.Trigger

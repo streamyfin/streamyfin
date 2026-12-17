@@ -32,6 +32,12 @@ export type RemotePlayerFailure = {
   canPlayHere: boolean;
 };
 
+/** One line of the remote screen's technical info panel, written by JS: what the TV plays. */
+export type RemoteTechnicalLine = {
+  label: string;
+  value: string;
+};
+
 /**
  * What the remote player shows of what the TV plays: the local player's
  * config without a stream or an engine, since the remote engine plays it on
@@ -57,4 +63,10 @@ export type RemotePlayerPresentConfig = {
    * item; left out when the user has none.
    */
   imageHeaders?: Record<string, string>;
+  /**
+   * The TV plays media this server does not know: the reduced player, with
+   * the title, the artwork, the transport, the bar, the TV and the volume, and
+   * no menu, list, previous or next. Left out for the full player.
+   */
+  reduced?: boolean;
 };
