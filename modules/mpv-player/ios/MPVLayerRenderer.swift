@@ -155,6 +155,13 @@ final class MPVLayerRenderer {
     /// Main thread: flushes not yet written to the log, and when the last line was.
     private var unloggedFlushes = 0
     private var lastFlushLog: CFTimeInterval = 0
+    /// Counts the times the layer was found visible, so a hide queued before
+    /// one can tell it is stale. Written on main, read on the mpv queue.
+    private var _visibleGeneration = 0
+    private var visibleGeneration: Int {
+        get { stateQueue.sync { _visibleGeneration } }
+        set { stateQueue.sync(flags: .barrier) { _visibleGeneration = newValue } }
+    }
     private var _decoderResetBudget = DecoderResetBudget()
     private var decoderResetBudget: DecoderResetBudget {
         get { stateQueue.sync { _decoderResetBudget } }
@@ -366,6 +373,7 @@ final class MPVLayerRenderer {
         coverLayerMayCome()
         let redraw = pausedFrameFlushed
         pausedFrameFlushed = false
+        visibleGeneration += 1
         queue.async { [weak self] in
             guard let self, !self.isStopping, let handle = self.mpv else { return }
             if self.unseenVideo.shown() {
@@ -393,10 +401,18 @@ final class MPVLayerRenderer {
     /// or a load opened. With nothing able to show the picture, the video track
     /// goes off and only the sound plays (UnseenVideo).
     func layerMayBeHidden() {
-        guard isRunning, !isStopping, !isLayerVisible() else { return }
+        guard isRunning, !isStopping, !isLayerVisible(), let handle = mpv else { return }
         showLastFrameCover()
+        let generation = visibleGeneration
         queue.async { [weak self] in
-            guard let self, !self.isStopping, let handle = self.mpv,
+            // stop() then start() (next item on the same view) assigns a new
+            // handle at once but resets unseenVideo later on this queue; a hide
+            // asked of the old handle must not reach the new one, or the reset
+            // would leave its video off with nothing to turn it on.
+            // The picture was seen again while this waited: the shown() queued
+            // behind it would only turn the track back on after a decoder rebuild.
+            guard let self, !self.isStopping, self.mpv == handle,
+                  self.visibleGeneration == generation,
                   self.unseenVideo.hidden(videoSelected: self.isVideoSelected(handle))
             else { return }
             Logger.shared.log("Video track off: nothing can show the picture", type: "Info")
