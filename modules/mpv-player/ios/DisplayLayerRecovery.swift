@@ -101,10 +101,12 @@ enum LayerVisibility {
 /// Decisions only; the renderer owns the frame, the layer, the notification and
 /// the backstop timer. Main thread.
 struct LastFrameCover: Equatable {
-    /// How long the cover may stay after the layer can be seen again. A layer
-    /// iOS keeps interrupted never becomes ready, and the old frame must not
-    /// stay on top of a picture that moves.
-    static let backstop: TimeInterval = 3
+    /// How long the cover may stay after the layer can be seen again. Only a
+    /// guard against the ready signal never coming: a layer iOS keeps
+    /// interrupted never becomes ready, and the old frame must not stay on top
+    /// of a picture that moves. The first frame of a 4K 60 fps stream took over
+    /// 3 s, and lifting the cover earlier showed black.
+    static let backstop: TimeInterval = 10
 
     enum Removal: Equatable {
         case readyForDisplay

@@ -144,7 +144,7 @@ enum DisplayLayerRecoveryTests {
         expect(cover.readyForDisplayChanged(true) == .readyForDisplay, true, "then ready lifts")
 
         // Backstop: a layer that never becomes ready must not keep the old frame forever.
-        expect(LastFrameCover.backstop == 3, true, "the backstop is 3 s")
+        expect(LastFrameCover.backstop == 10, true, "the backstop is 10 s")
         cover = shownCover()
         _ = cover.visibleAgain(readyForDisplay: false)
         expect(cover.backstopElapsed() == .backstop, true, "removed at the backstop")
