@@ -470,6 +470,8 @@ final class MPVLayerRenderer {
     /// the layer has none. The kept one is up to a second old; covering with it
     /// makes the picture jump back (jerk) under the Notification Center.
     private func showLastFrameCover() {
+        // Hidden again during a wait: that wait and its backstop end here.
+        endCoverWait()
         if #available(iOS 17.4, *), let current = displayLayer.sampleBufferRenderer.displayedPixelBuffer() {
             keptFrame = current
         }
@@ -511,8 +513,10 @@ final class MPVLayerRenderer {
         case .lift(let removal):
             logCoverOff(removal)
             dropLastFrameCover()
-        case .wait:
-            guard readyObserver == nil else { return }
+        case .keepWaiting:
+            break
+        case .wait(let wait):
+            endCoverWait()
             coverWaitStart = CACurrentMediaTime()
             readyObserver = NotificationCenter.default.addObserver(
                 forName: .AVSampleBufferDisplayLayerReadyForDisplayDidChange,
@@ -525,13 +529,21 @@ final class MPVLayerRenderer {
                 }
             }
             let backstop = DispatchWorkItem { [weak self] in
-                guard let self, let removal = self.lastFrameCover.backstopElapsed() else { return }
+                guard let self, let removal = self.lastFrameCover.backstopElapsed(wait: wait) else { return }
                 self.logCoverOff(removal)
                 self.dropLastFrameCover()
             }
             coverBackstop = backstop
             DispatchQueue.main.asyncAfter(deadline: .now() + LastFrameCover.backstop, execute: backstop)
         }
+    }
+
+    /// Main thread: stop waiting for the layer, keeping the cover itself.
+    private func endCoverWait() {
+        if let readyObserver { NotificationCenter.default.removeObserver(readyObserver) }
+        readyObserver = nil
+        coverBackstop?.cancel()
+        coverBackstop = nil
     }
 
     private func logCoverOff(_ removal: LastFrameCover.Removal) {
@@ -548,10 +560,7 @@ final class MPVLayerRenderer {
 
     /// Main thread: a load, a stop, picture in picture, or the end of the wait.
     private func dropLastFrameCover() {
-        if let readyObserver { NotificationCenter.default.removeObserver(readyObserver) }
-        readyObserver = nil
-        coverBackstop?.cancel()
-        coverBackstop = nil
+        endCoverWait()
         if let cover = coverLayer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)

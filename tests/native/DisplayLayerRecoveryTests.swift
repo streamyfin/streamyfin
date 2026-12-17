@@ -122,33 +122,57 @@ enum DisplayLayerRecoveryTests {
 
         // Visible again, not ready: waits; a false notification does nothing; a true one lifts.
         cover = shownCover()
-        expect(cover.visibleAgain(readyForDisplay: false) == .wait, true, "not ready at the return waits")
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait(1), true, "not ready at the return waits")
         expect(cover.isShown, true, "cover up while waiting")
         expect(cover.readyForDisplayChanged(false) == nil, true, "a false notification does nothing")
         expect(cover.isShown, true, "cover still up after false")
         expect(cover.readyForDisplayChanged(true) == .readyForDisplay, true, "ready lifts the cover")
         expect(cover.isShown, false, "cover gone after ready")
         expect(cover.readyForDisplayChanged(true) == nil, true, "nothing to lift twice")
-        expect(cover.backstopElapsed() == nil, true, "the backstop after the lift does nothing")
+        expect(cover.backstopElapsed(wait: 1) == nil, true, "the backstop after the lift does nothing")
 
         // A notification before the picture can be seen again does nothing.
         cover = shownCover()
         expect(cover.readyForDisplayChanged(true) == nil, true, "ready while still hidden does nothing")
         expect(cover.isShown, true, "cover still up while hidden")
-        expect(cover.backstopElapsed() == nil, true, "no backstop while still hidden")
+        expect(cover.backstopElapsed(wait: 1) == nil, true, "no backstop while still hidden")
         // Hidden again while waiting: the wait starts over from the next return.
         _ = cover.visibleAgain(readyForDisplay: false)
         expect(cover.show(pictureInPicture: .off, visible: false, hasFrame: true), false, "hidden again keeps the same cover")
         expect(cover.readyForDisplayChanged(true) == nil, true, "ready after hiding again does nothing until the next return")
-        expect(cover.visibleAgain(readyForDisplay: false) == .wait, true, "back again waits")
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait(2), true, "back again waits for its own wait")
         expect(cover.readyForDisplayChanged(true) == .readyForDisplay, true, "then ready lifts")
 
         // Backstop: a layer that never becomes ready must not keep the old frame forever.
         expect(LastFrameCover.backstop == 10, true, "the backstop is 10 s")
         cover = shownCover()
         _ = cover.visibleAgain(readyForDisplay: false)
-        expect(cover.backstopElapsed() == .backstop, true, "removed at the backstop")
+        expect(cover.backstopElapsed(wait: 1) == .backstop, true, "removed at the backstop")
         expect(cover.isShown, false, "cover gone after the backstop")
+
+        // A second visible notification during a wait keeps that wait and its backstop.
+        cover = shownCover()
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait(1), true, "the first return starts wait 1")
+        expect(cover.visibleAgain(readyForDisplay: false) == .keepWaiting, true, "a second return does not restart the wait")
+        expect(cover.backstopElapsed(wait: 1) == .backstop, true, "wait 1's backstop still lifts")
+
+        // Hide, return, hide again, return: the backstop of the earlier wait does nothing.
+        cover = shownCover()
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait(1), true, "return starts wait 1")
+        expect(cover.show(pictureInPicture: .off, visible: false, hasFrame: true), false, "hidden again keeps the cover")
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait(2), true, "return starts wait 2")
+        expect(cover.backstopElapsed(wait: 1) == nil, true, "wait 1's backstop does nothing in wait 2")
+        expect(cover.isShown, true, "cover still up for wait 2")
+        expect(cover.backstopElapsed(wait: 2) == .backstop, true, "wait 2's own backstop lifts")
+
+        // The earlier backstop arriving while hidden does nothing; the next return gets its own.
+        cover = shownCover()
+        _ = cover.visibleAgain(readyForDisplay: false)
+        _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
+        expect(cover.backstopElapsed(wait: 1) == nil, true, "wait 1's backstop while hidden does nothing")
+        expect(cover.isShown, true, "cover still up while hidden")
+        expect(cover.visibleAgain(readyForDisplay: false) == .wait(2), true, "the next return starts its own wait")
+        expect(cover.backstopElapsed(wait: 2) == .backstop, true, "and its backstop lifts")
 
         // No cover: the kept frame goes.
         cover = LastFrameCover()
@@ -162,6 +186,6 @@ enum DisplayLayerRecoveryTests {
         cover.clear()
         expect(cover.isShown, false, "a load or stop removes the cover")
         expect(cover.readyForDisplayChanged(true) == nil, true, "nothing left to lift")
-        expect(cover.backstopElapsed() == nil, true, "no backstop left")
+        expect(cover.backstopElapsed(wait: 1) == nil, true, "no backstop left")
     }
 }
