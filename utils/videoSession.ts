@@ -126,10 +126,8 @@ export const createPauseReportHold = () => {
       // Only a report sent after the video entered: one sent before may be
       // of a pause the song played on from since.
       const covers = pending;
-      return () => {
-        covers?.release();
-        if (pending === covers) pending = null;
-      };
+      pending = null;
+      return () => covers?.release();
     },
   };
 };
