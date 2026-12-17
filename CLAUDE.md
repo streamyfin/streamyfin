@@ -300,7 +300,7 @@ PersistQueryClientProvider
                         MusicPlayerProvider
                           AudiobookPlayerProvider   shares the track player with music
                             GlobalModalProvider     TV: pass-through (no-ops)
-                              BottomSheetModalProvider  TV: not mounted
+                              BottomSheetModalProvider  all platforms (closed sheets mount on TV)
                                 IntroSheetProvider      TV: pass-through (no-ops)
                                   ThemeProvider
 ```

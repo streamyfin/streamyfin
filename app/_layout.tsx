@@ -96,15 +96,12 @@ const TVLaunchCover = isAndroidTV
   ? require("@/components/tv/TVLaunchCover").TVLaunchCover
   : null;
 
-// Mobile-only providers enter as pass-throughs on TV. The
-// @expo/react-native-action-sheet library returns a no-op context without a
-// provider, and no TV screen renders BottomSheetModal — nothing breaks.
+// @expo/react-native-action-sheet supplies a no-op context on TV.
+// Keep BottomSheetModalProvider on every platform. Shared music routes
+// mount closed sheets even though TV never presents them.
 const MaybeActionSheetProvider: FC<{ children: ReactNode }> = Platform.isTV
   ? ({ children }) => <>{children}</>
   : ActionSheetProvider;
-const MaybeBottomSheetModalProvider: FC<{ children: ReactNode }> = Platform.isTV
-  ? ({ children }) => <>{children}</>
-  : BottomSheetModalProvider;
 
 // Back from a deep link lands on the tabs. Expo Router 58 dropped the
 // navigator's initialRouteName prop in favour of the layout's anchor.
@@ -392,7 +389,7 @@ function Layout() {
                             <MusicPlayerProvider>
                               <AudiobookPlayerProvider>
                                 <GlobalModalProvider>
-                                  <MaybeBottomSheetModalProvider>
+                                  <BottomSheetModalProvider>
                                     <IntroSheetProvider>
                                       <ThemeProvider value={DarkTheme}>
                                         <SystemBars
@@ -543,7 +540,7 @@ function Layout() {
                                         )}
                                       </ThemeProvider>
                                     </IntroSheetProvider>
-                                  </MaybeBottomSheetModalProvider>
+                                  </BottomSheetModalProvider>
                                 </GlobalModalProvider>
                               </AudiobookPlayerProvider>
                             </MusicPlayerProvider>
