@@ -36,7 +36,11 @@ enum DisplayLayerRecovery: Equatable {
 }
 
 /// Whether anything can show the display layer: the scene that displays it is
-/// in the foreground. While picture in picture is up that is the picture in
+/// in the foreground, active or inactive. An inactive scene is still on screen
+/// (Notification Center or Control Center sliding over it, the app switcher),
+/// and iOS allows hardware decoding and the display layer there; waiting for
+/// the activation, which comes about 0.4 s after the slide ends, only delayed
+/// the picture. Only the background takes the layer away. While picture in picture is up that is the picture in
 /// picture window's own scene, which goes to the background when the phone
 /// locks (the window is hidden then). Otherwise it is the window scene holding
 /// the layer, asked rather than the app: a scene on an external display stays
@@ -73,7 +77,9 @@ enum LayerVisibility {
             guard let pictureInPictureScene else { return true }
             return pictureInPictureScene != .background
         case .off:
-            return layerScene == .foregroundActive
+            // Inactive counts: see above. The video track still goes off only
+            // from the background notifications (layerMayBeHidden).
+            return layerScene == .foregroundActive || layerScene == .foregroundInactive
         }
     }
 }

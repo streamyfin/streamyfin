@@ -50,12 +50,13 @@ enum DisplayLayerRecoveryTests {
                .resetDecoder, "a failure without a flush request, paused")
 
         // The layer's own scene decides while picture in picture is off. An
-        // inactive scene (a transition, Control Center) keeps waiting for the
-        // activation.
+        // inactive scene (Notification Center or Control Center sliding over it,
+        // the app switcher) is on screen and counts as visible; only the
+        // background does not.
         expect(LayerVisibility.isVisible(pictureInPicture: .off, pictureInPictureScene: nil, layerScene: .foregroundActive),
                true, "the player on screen")
         expect(LayerVisibility.isVisible(pictureInPicture: .off, pictureInPictureScene: nil, layerScene: .foregroundInactive),
-               false, "the player's scene not active yet")
+               true, "the player's scene inactive but on screen")
         expect(LayerVisibility.isVisible(pictureInPicture: .off, pictureInPictureScene: nil, layerScene: .background),
                false, "the app in the background")
         expect(LayerVisibility.isVisible(pictureInPicture: .off, pictureInPictureScene: nil, layerScene: nil),
