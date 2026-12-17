@@ -98,7 +98,6 @@ export function useVideoTime({
       }
       runOnJS(updateTimes)(result.progress, result.max);
     },
-    [updateTimes, enabled, liveNearEndMs],
   );
 
   return {

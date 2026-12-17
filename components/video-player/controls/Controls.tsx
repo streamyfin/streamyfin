@@ -435,7 +435,6 @@ export const Controls: FC<Props> = ({
         }
       }
     },
-    [],
   );
 
   const { playbackPosition, bitrateValue, subtitleIndex, audioIndex } =

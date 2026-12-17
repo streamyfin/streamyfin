@@ -1022,7 +1022,6 @@ export default function DirectPlayerPage() {
         runOnJS(markSeekEnded)();
       }
     },
-    [],
   );
 
   /** Progress handler for MPV - position in seconds */

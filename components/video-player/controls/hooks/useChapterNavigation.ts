@@ -1,5 +1,5 @@
 import type { ChapterInfo } from "@jellyfin/sdk/lib/generated-client";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   runOnJS,
   type SharedValue,
@@ -91,13 +91,15 @@ export function useChapterNavigation({
   // Only chapter changes need a controls render. Button presses still read
   // the live index because a seek can land before React receives the update.
   const [currentChapterIndex, setCurrentChapterIndex] = useState(-1);
-  useAnimatedReaction(
-    getCurrentChapterIndex,
-    (index, previous) => {
-      if (index !== (previous ?? -1)) runOnJS(setCurrentChapterIndex)(index);
-    },
-    [getCurrentChapterIndex],
-  );
+  useAnimatedReaction(getCurrentChapterIndex, (index, previous) => {
+    if (index !== (previous ?? -1)) runOnJS(setCurrentChapterIndex)(index);
+  });
+
+  // The reaction only samples progress; chapter data can also change under a
+  // stationary playhead, so resync the index whenever the list changes.
+  useEffect(() => {
+    setCurrentChapterIndex(getCurrentChapterIndex());
+  }, [getCurrentChapterIndex]);
 
   // Current chapter info
   const currentChapter = useMemo(() => {

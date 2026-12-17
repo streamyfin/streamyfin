@@ -119,7 +119,6 @@ export const useMediaSegments = ({
         runOnJS(setCurrentTimeSeconds)(seconds);
       }
     },
-    [segmentLists],
   );
   // Segments resolve after playback starts, and the reaction reports only
   // boundary crossings: on restart it compares against a kept previous

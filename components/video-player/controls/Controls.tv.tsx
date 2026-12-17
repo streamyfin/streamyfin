@@ -750,7 +750,6 @@ export const Controls: FC<Props> = ({
         }
       }
     },
-    [],
   );
 
   const minimalCacheProgressStyle = useProgressFillStyle(cacheProgress, max);
