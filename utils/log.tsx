@@ -76,13 +76,29 @@ function useLogProvider() {
   return useMemo(() => ({ logs, watch }), [logs, watch]);
 }
 
+// Catch blocks pass whatever they caught as the message and the stored entry
+// keeps it as it is, so an object would print as [object Object]; JSON shows
+// what the in-app log shows. This runs inside those catch blocks: it cannot
+// throw.
+const systemLogMessage = (message: unknown): string => {
+  if (typeof message === "string") {
+    return message;
+  }
+  try {
+    return JSON.stringify(message) ?? UNRENDERABLE_LOG_VALUE;
+  } catch {
+    return UNRENDERABLE_LOG_VALUE;
+  }
+};
+
 // The stored entry, already redacted, as one line: what a developer reads in
 // Xcode, Console or logcat. A longer line is cut with a marker, not split.
 const formatSystemLogLine = (entry: LogEntry): string => {
+  const message = systemLogMessage(entry.message);
   const line =
     entry.data === undefined
-      ? `[${entry.level}] ${entry.message}`
-      : `[${entry.level}] ${entry.message} ${JSON.stringify(entry.data)}`;
+      ? `[${entry.level}] ${message}`
+      : `[${entry.level}] ${message} ${JSON.stringify(entry.data)}`;
   return line.length > MAX_SYSTEM_LOG_LINE
     ? line.slice(0, MAX_SYSTEM_LOG_LINE - SYSTEM_LOG_CUT_MARKER.length) +
         SYSTEM_LOG_CUT_MARKER

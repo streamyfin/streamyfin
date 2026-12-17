@@ -1,7 +1,7 @@
 // The real log is under test, not the silent double `test-utils/unitSetup.ts` installs.
 jest.unmock("@/utils/log");
 
-import { MAX_SYSTEM_LOG_LINE } from "@/constants/Logs";
+import { MAX_SYSTEM_LOG_LINE, UNRENDERABLE_LOG_VALUE } from "@/constants/Logs";
 import { write } from "@/modules/system-log";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { readFromLog, writeToLog } from "./log";
@@ -48,6 +48,24 @@ describe("writeToLog and the system log", () => {
     expect(line).toHaveLength(MAX_SYSTEM_LOG_LINE);
     expect(line.endsWith("[cut]")).toBe(true);
     expect(readFromLog()[0].message).toHaveLength(5000);
+  });
+
+  // Catch blocks pass whatever they caught as the message, and the stored
+  // entry keeps the object.
+  test("a message that is an object is written as JSON, not [object Object]", () => {
+    writeToLog("ERROR", { code: 7, why: "denied" } as unknown as string);
+    expect(writeMock).toHaveBeenCalledWith(
+      "ERROR",
+      '[ERROR] {"code":7,"why":"denied"}',
+    );
+  });
+
+  test("a message with no JSON form is written as the placeholder", () => {
+    writeToLog("ERROR", undefined as unknown as string);
+    expect(writeMock).toHaveBeenCalledWith(
+      "ERROR",
+      `[ERROR] ${UNRENDERABLE_LOG_VALUE}`,
+    );
   });
 
   test("a native write that throws does not throw from writeToLog", () => {
