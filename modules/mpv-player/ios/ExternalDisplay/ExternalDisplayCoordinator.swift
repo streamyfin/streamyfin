@@ -292,6 +292,7 @@ final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
 		guard let windowScene = scene as? UIWindowScene,
 			ExternalDisplayCoordinator.isExternalDisplay(windowScene)
 		else { return }
+		AlertWindowScene.installOnce()
 		ExternalDisplayCoordinator.shared.connect(windowScene)
 	}
 
