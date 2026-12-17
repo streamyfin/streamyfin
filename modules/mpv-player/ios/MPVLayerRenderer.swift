@@ -149,6 +149,8 @@ final class MPVLayerRenderer {
     /// What the layer reports when it can be seen again (after the flush): not a new frame.
     private var coverBaselineFrame: CVPixelBuffer?
     private var coverWatchStart: TimeInterval = 0
+    /// Uptime of the last "Video track on", the reference for the removal log.
+    private var videoTrackOnAt: TimeInterval = 0
     private var coverLayer: CALayer?
     private var coverLink: CADisplayLink?
     #endif
@@ -407,7 +409,8 @@ final class MPVLayerRenderer {
                 // The track opens a new decoder, which asks for VideoToolbox
                 // again; a wake retry would reopen it a second time.
                 self.videoToolboxRecovery.cancelWake(.foreground)
-                Logger.shared.log("Video track on at uptime \(String(format: "%.3f", CACurrentMediaTime())): the picture can be seen again", type: "Info")
+                self.videoTrackOnAt = CACurrentMediaTime()
+                Logger.shared.log("Video track on at uptime \(String(format: "%.3f", self.videoTrackOnAt)): the picture can be seen again", type: "Info")
                 // The app never picks a video track, so "auto" is the track mpv
                 // had chosen, and leaves the selection automatic for the next file.
                 self.commandSync(handle, ["set", "vid", "auto"])
@@ -527,10 +530,14 @@ final class MPVLayerRenderer {
             CATransaction.commit()
         }
         let shown = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
+        // A buffer other than the kept frame and the baseline; the cover rule
+        // wants two distinct ones (the VO's flush right after the track comes
+        // on already produced one that was no real frame).
         let isNew = shown != nil && shown !== keptFrame && shown !== coverBaselineFrame
-        guard let removal = lastFrameCover.tick(newFrame: isNew, now: CACurrentMediaTime()) else { return }
         let now = CACurrentMediaTime()
-        Logger.shared.log("Last frame cover off at uptime \(String(format: "%.3f", now)), \(String(format: "%.3f", now - coverWatchStart)) s after the layer could be seen: \(removal == .newFrame ? "new frame" : "backstop")", type: "Info")
+        guard let removal = lastFrameCover.tick(frame: isNew ? shown.map { ObjectIdentifier($0) } : nil, now: now) else { return }
+        let firstNew = lastFrameCover.firstNewFrameAt.map { String(format: "%.3f s after Video track on", $0 - videoTrackOnAt) } ?? "none"
+        Logger.shared.log("Last frame cover off at uptime \(String(format: "%.3f", now)), \(String(format: "%.3f", now - coverWatchStart)) s after the layer could be seen: \(removal == .newFrame ? "new frame" : "backstop"), \(lastFrameCover.newFrameCount) new buffers, first new buffer \(firstNew)", type: "Info")
         dropLastFrameCover()
     }
 

@@ -105,7 +105,14 @@ struct LastFrameCover: Equatable {
         case backstop
     }
 
+    /// Distinct new buffers that mean the decoder is drawing again.
+    static let framesToFlow = 2
+
     private(set) var isShown = false
+    /// For the removal log; kept after the removal, reset when a cover goes up.
+    private(set) var newFrameCount = 0
+    private(set) var firstNewFrameAt: TimeInterval?
+    private var lastNewFrame: ObjectIdentifier?
     /// When the layer could be seen again; the wait for a new frame runs from it.
     private var visibleSince: TimeInterval?
 
@@ -126,6 +133,9 @@ struct LastFrameCover: Equatable {
         }
         guard hasFrame else { return false }
         isShown = true
+        newFrameCount = 0
+        firstNewFrameAt = nil
+        lastNewFrame = nil
         return true
     }
 
@@ -136,12 +146,21 @@ struct LastFrameCover: Equatable {
         return false
     }
 
-    /// One look while the cover waits. `newFrame`: the layer shows a frame other than the kept one.
-    mutating func tick(newFrame: Bool, now: TimeInterval) -> Removal? {
+    /// One look while the cover waits. `frame`: the layer's buffer when it is
+    /// neither the kept frame nor the baseline, else nil. The cover goes once
+    /// frames flow: a second distinct new buffer after the first. One new
+    /// buffer that stays (a paused redraw, a stale artifact after the VO's
+    /// flush) is not that; the backstop takes the cover then. nil changes nothing.
+    mutating func tick(frame: ObjectIdentifier?, now: TimeInterval) -> Removal? {
         guard isShown, let visibleSince else { return nil }
-        if newFrame {
-            clear()
-            return .newFrame
+        if let frame, frame != lastNewFrame {
+            lastNewFrame = frame
+            newFrameCount += 1
+            if newFrameCount == 1 { firstNewFrameAt = now }
+            if newFrameCount >= Self.framesToFlow {
+                clear()
+                return .newFrame
+            }
         }
         guard now - visibleSince >= Self.backstop else { return nil }
         clear()
