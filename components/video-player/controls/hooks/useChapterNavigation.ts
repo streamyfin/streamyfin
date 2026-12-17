@@ -1,6 +1,10 @@
 import type { ChapterInfo } from "@jellyfin/sdk/lib/generated-client";
-import { useCallback, useMemo } from "react";
-import type { SharedValue } from "react-native-reanimated";
+import { useCallback, useMemo, useState } from "react";
+import {
+  runOnJS,
+  type SharedValue,
+  useAnimatedReaction,
+} from "react-native-reanimated";
 import { ticksToMs } from "@/utils/time";
 
 export interface UseChapterNavigationProps {
@@ -50,30 +54,31 @@ export function useChapterNavigation({
 }: UseChapterNavigationProps): UseChapterNavigationReturn {
   // Ensure chapters is always an array
   const chapters = useMemo(() => rawChapters ?? [], [rawChapters]);
+  const startsMs = useMemo(
+    () => chapters.map((chapter) => ticksToMs(chapter.StartPositionTicks)),
+    [chapters],
+  );
 
   // Calculate chapter positions as percentages for tick marks
   const chapterPositions = useMemo(() => {
-    if (!chapters.length || maxMs <= 0) return [];
+    if (!startsMs.length || maxMs <= 0) return [];
 
-    return chapters
-      .map((chapter) => {
-        const positionMs = ticksToMs(chapter.StartPositionTicks);
-        return (positionMs / maxMs) * 100;
-      })
+    return startsMs
+      .map((positionMs) => (positionMs / maxMs) * 100)
       .filter((pos) => pos > 0 && pos < 100); // Skip first (0%) and any at the end
-  }, [chapters, maxMs]);
+  }, [startsMs, maxMs]);
 
   // Find current chapter index based on progress
   // The current chapter is the one with the largest StartPositionTicks that is <= current progress
   const getCurrentChapterIndex = useCallback((): number => {
-    if (!chapters.length) return -1;
+    "worklet";
+    if (!startsMs.length) return -1;
 
     const currentMs = progress.value;
     let currentIndex = -1;
 
-    for (let i = 0; i < chapters.length; i++) {
-      const chapterMs = ticksToMs(chapters[i].StartPositionTicks);
-      if (chapterMs <= currentMs) {
+    for (let i = 0; i < startsMs.length; i++) {
+      if (startsMs[i] <= currentMs) {
         currentIndex = i;
       } else {
         break;
@@ -81,10 +86,18 @@ export function useChapterNavigation({
     }
 
     return currentIndex;
-  }, [chapters, progress]);
+  }, [startsMs, progress]);
 
-  // Current chapter index (computed once for rendering)
-  const currentChapterIndex = getCurrentChapterIndex();
+  // Only chapter changes need a controls render. Button presses still read
+  // the live index because a seek can land before React receives the update.
+  const [currentChapterIndex, setCurrentChapterIndex] = useState(-1);
+  useAnimatedReaction(
+    getCurrentChapterIndex,
+    (index, previous) => {
+      if (index !== (previous ?? -1)) runOnJS(setCurrentChapterIndex)(index);
+    },
+    [getCurrentChapterIndex],
+  );
 
   // Current chapter info
   const currentChapter = useMemo(() => {
@@ -102,20 +115,19 @@ export function useChapterNavigation({
   // Navigate to next chapter
   const goToNextChapter = useCallback(() => {
     const idx = getCurrentChapterIndex();
-    if (idx < chapters.length - 1) {
-      const nextChapter = chapters[idx + 1];
-      const nextMs = ticksToMs(nextChapter.StartPositionTicks);
+    if (idx < startsMs.length - 1) {
+      const nextMs = startsMs[idx + 1];
       progress.value = nextMs;
       seek(nextMs);
     }
-  }, [chapters, getCurrentChapterIndex, progress, seek]);
+  }, [startsMs, getCurrentChapterIndex, progress, seek]);
 
   // Navigate to previous chapter (or restart current if >3s in)
   const goToPreviousChapter = useCallback(() => {
     const idx = getCurrentChapterIndex();
     if (idx < 0) return;
 
-    const currentChapterMs = ticksToMs(chapters[idx].StartPositionTicks);
+    const currentChapterMs = startsMs[idx];
     const currentMs = progress.value;
     const timeIntoChapter = currentMs - currentChapterMs;
 
@@ -125,8 +137,7 @@ export function useChapterNavigation({
       progress.value = currentChapterMs;
       seek(currentChapterMs);
     } else if (idx > 0) {
-      const prevChapter = chapters[idx - 1];
-      const prevMs = ticksToMs(prevChapter.StartPositionTicks);
+      const prevMs = startsMs[idx - 1];
       progress.value = prevMs;
       seek(prevMs);
     } else {
@@ -134,7 +145,7 @@ export function useChapterNavigation({
       progress.value = currentChapterMs;
       seek(currentChapterMs);
     }
-  }, [chapters, getCurrentChapterIndex, progress, seek]);
+  }, [startsMs, getCurrentChapterIndex, progress, seek]);
 
   return {
     chapters,
