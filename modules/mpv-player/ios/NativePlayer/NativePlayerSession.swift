@@ -288,7 +288,7 @@ final class NativePlayerSession: PresentedPlayer {
 				self.bringScreenBack()
 			}
 		}
-		viewModel.onPictureInPictureChanged = { [weak self] isActive, isRestore in
+		viewModel.onPictureInPictureChanged = { [weak self] isActive, isRestore, suspended in
 			guard let self else { return }
 			if isActive {
 				if self.pipScreen.windowOpened(appIsActive: UIApplication.shared.applicationState == .active) {
@@ -296,7 +296,10 @@ final class NativePlayerSession: PresentedPlayer {
 				}
 			} else if self.pipScreen.windowClosed(isRestore: isRestore) {
 				// Once the engine is done with the stop it is reporting.
-				DispatchQueue.main.async { [weak self] in self?.dismiss(reason: .closeButton) }
+				DispatchQueue.main.async { [weak self] in
+					// A closeButton dismissal would mark a suspended member as away.
+					self?.dismiss(reason: suspended ? .programmatic : .closeButton)
+				}
 			} else if self.pipScreen.windowFailedToOpen() {
 				self.bringScreenBack()
 			}

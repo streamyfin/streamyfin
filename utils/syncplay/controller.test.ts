@@ -997,6 +997,28 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(joinedAgain()).toBe(2);
     });
 
+    test("reopens playback at the group's position after a background PiP close", async () => {
+      await join();
+      queue();
+      await ready();
+      await controller.suspendGroup();
+      player.stop();
+      await controller.resumeGroup();
+      expect(joinedAgain()).toBe(2);
+      controller.handleGroupUpdate({
+        GroupId: group.GroupId,
+        Type: "GroupJoined",
+        Data: group,
+      });
+      queue(100_000_000);
+      await ready();
+      expect(launch).toHaveBeenCalledTimes(2);
+      command("Unpause", 0, 100_000_000);
+      await tick(0);
+      expect(state.isPlaying).toBe(true);
+      expect(state.positionTicks).toBe(100_000_000);
+    });
+
     test("a lost socket is rejoined once it is back", async () => {
       await join();
       controller.setConnected(false);

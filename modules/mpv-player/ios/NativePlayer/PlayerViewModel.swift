@@ -113,7 +113,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	#if os(iOS)
 	/// The picture in picture window opened or closed, `isRestore` for a close that returns to the player: the session
 	/// moves the screen with it.
-	var onPictureInPictureChanged: ((_ isActive: Bool, _ isRestore: Bool) -> Void)?
+	var onPictureInPictureChanged: ((_ isActive: Bool, _ isRestore: Bool, _ suspended: Bool) -> Void)?
 	/// The window starts opening, `isRequested` for the player's button: the session can move the screen already.
 	var onPictureInPictureWillStart: ((_ isRequested: Bool) -> Void)?
 	/// The session shows the screen again, then answers.
@@ -1964,17 +1964,13 @@ extension PlayerViewModel: PlayerEngineDelegate {
 		isPipActive = isActive
 		emit?("onPictureInPictureChange", ["isActive": isActive])
 		#if os(iOS)
-		// A window that closes into the app returns to the player; closed any
-		// other way, it closes the player, which the group waits on no more.
-		onPictureInPictureChanged?(isActive, rendering?.pictureInPictureStopIsRestore == true)
-		// PiP was the only reason a backgrounded session stayed in the group.
-		// With a window that never opened nothing here can answer the next
-		// seek, and the group would wait on this session until iOS suspends
-		// the app.
-		if !isActive, !windowWasOpen, isSyncPlayActive,
-			UIApplication.shared.applicationState == .background {
-			withdrawFromSyncPlay()
-		}
+		// A closed or failed window leaves nobody to follow the group in the
+		// background. Suspend before dismissal so the app can rejoin on return.
+		let isRestore = rendering?.pictureInPictureStopIsRestore == true
+		let suspended = !isActive && isSyncPlayActive && (!windowWasOpen || !isRestore)
+			&& UIApplication.shared.applicationState == .background
+		if suspended { withdrawFromSyncPlay() }
+		onPictureInPictureChanged?(isActive, isRestore, suspended)
 		#endif
 	}
 

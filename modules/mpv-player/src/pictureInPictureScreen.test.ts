@@ -173,7 +173,7 @@ describe("the iOS player's screen in picture in picture", () => {
   // The engine still reports the stop when the window says it closed.
   test("closes the player with its window", () => {
     expect(windowChanges).toMatch(
-      /windowClosed\(isRestore: isRestore\) \{[\s\S]*DispatchQueue\.main\.async \{[^}]*dismiss\(reason: \.closeButton\)/,
+      /windowClosed\(isRestore: isRestore\) \{[\s\S]*DispatchQueue\.main\.async \{[^}]*dismiss\(reason: suspended \? \.programmatic : \.closeButton\)/,
     );
   });
 
@@ -185,13 +185,12 @@ describe("the iOS player's screen in picture in picture", () => {
     );
   });
 
-  // A closed window closes the player, which leaves the group waiting on
-  // nobody. Suspended as well, the app would join it again on its return.
-  test("suspends a SyncPlay group only for a window that never opened", () => {
+  // A background close must preserve automatic rejoin. A restore keeps playing.
+  test("suspends before dismissing a closed background window or recovering a failed start", () => {
     expect(
       body(viewModel, "didChangePictureInPicture isActive: Bool) {"),
     ).toMatch(
-      /let windowWasOpen = isPipActive[\s\S]*onPictureInPictureChanged\?\(isActive, rendering\?\.pictureInPictureStopIsRestore == true\)[\s\S]*if !isActive, !windowWasOpen, isSyncPlayActive,[\s\S]*withdrawFromSyncPlay\(\)/,
+      /let isRestore = rendering\?\.pictureInPictureStopIsRestore == true\s*let suspended = !isActive && isSyncPlayActive && \(!windowWasOpen \|\| !isRestore\)\s*&& UIApplication\.shared\.applicationState == \.background\s*if suspended \{ withdrawFromSyncPlay\(\) \}\s*onPictureInPictureChanged\?\(isActive, isRestore, suspended\)/,
     );
   });
 

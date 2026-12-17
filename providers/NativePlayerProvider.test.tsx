@@ -369,6 +369,7 @@ const mockSyncPlay = {
   notifyBuffering: mockNoop,
   requestSeek: jest.fn(async (_ticks: number) => undefined),
   stopWatching: jest.fn(async () => undefined),
+  suspendGroup: jest.fn(async () => undefined),
 };
 const mockDownloads = {
   getDownloadedItemById: () => undefined,
@@ -2791,6 +2792,29 @@ describe("a player whose screen closed for picture in picture", () => {
       "start play-session-1",
       "stop play-session-1",
     ]);
+  });
+
+  test("a background PiP dismissal preserves the suspended member's return", async () => {
+    await mount();
+    await openInWindow();
+    mockSyncPlay.enabled = true;
+    try {
+      await act(async () => {
+        mockNative.emit("onPictureInPictureChange", { isActive: false });
+        mockNative.emit("onSyncPlayAction", { action: "suspend" });
+        mockNative.emit("onDismiss", {
+          positionSec: 60,
+          durationSec: 1800,
+          reason: "programmatic",
+        });
+      });
+      await settle();
+      expect(mockSyncPlay.suspendGroup).toHaveBeenCalledTimes(1);
+      expect(mockSyncPlay.stopWatching).not.toHaveBeenCalled();
+      expect(player.isActive).toBe(false);
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
   });
 
   // Left as watching, this device would hold the others at their next seek.
