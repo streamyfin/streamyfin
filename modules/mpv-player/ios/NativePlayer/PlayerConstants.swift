@@ -10,8 +10,7 @@ enum PlayerConstants {
 	/// before.
 	static let pipScreenReturnTries = 8
 	static let pipScreenReturnRetryDelay: TimeInterval = 0.1
-	/// How long the screen, closed as AVKit starts the window for the player's button, waits for the window: AVKit
-	/// opens it in under a second. Neither open nor failed by then, the screen comes back.
+	/// How long to wait for AVKit to open the window before checking SyncPlay and restoring a hidden screen.
 	static let pipWindowOpenTimeout: TimeInterval = 3
 	/// The fake remote engine (tests, debug probe): how long its "TV" takes to load, how long each of its items
 	/// lasts, and the item id whose load it fails, as a receiver the account cannot play on. Android:

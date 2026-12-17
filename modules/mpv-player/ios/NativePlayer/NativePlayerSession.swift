@@ -277,15 +277,20 @@ final class NativePlayerSession: PresentedPlayer {
 	private func followPictureInPicture() {
 		// The player's button: the screen goes as AVKit starts, so the page shows instead of iOS's grey message.
 		viewModel.onPictureInPictureWillStart = { [weak self] isRequested in
-			guard let self, self.pipScreen.windowWillOpen(
+			guard let self else { return }
+			if self.pipScreen.windowWillOpen(
 				isRequested: isRequested, appIsActive: UIApplication.shared.applicationState == .active
-			) else { return }
-			self.takeScreenAway()
-			// AVKit can also stay silent: no screen and no window would leave the video playing out of sight.
+			) {
+				self.takeScreenAway()
+			}
+			// A silent automatic start can also keep SyncPlay waiting in the background.
 			let start = self.pipScreen.start
 			DispatchQueue.main.asyncAfter(deadline: .now() + PlayerConstants.pipWindowOpenTimeout) { [weak self] in
-				guard let self, self.pipScreen.windowFailedToOpen(start: start) else { return }
-				self.bringScreenBack()
+				guard let self, !self.isDismissing, self.pipScreen.windowFailedToOpen(start: start) else { return }
+				self.rendering?.expirePictureInPictureStart()
+				let suspended = UIApplication.shared.applicationState == .background
+					&& self.viewModel.syncPlayDidEnterBackground()
+				if self.pipScreen.isAway { self.bringScreenBack(suspended: suspended) }
 			}
 		}
 		viewModel.onPictureInPictureChanged = { [weak self] isActive, isRestore, suspended in
@@ -300,8 +305,8 @@ final class NativePlayerSession: PresentedPlayer {
 					// A closeButton dismissal would mark a suspended member as away.
 					self?.dismiss(reason: suspended ? .programmatic : .closeButton)
 				}
-			} else if self.pipScreen.windowFailedToOpen() {
-				self.bringScreenBack()
+			} else if self.pipScreen.windowFailedToOpen(), self.pipScreen.isAway {
+				self.bringScreenBack(suspended: suspended)
 			}
 		}
 		viewModel.onScreenNeeded = { [weak self] completion in
@@ -322,10 +327,10 @@ final class NativePlayerSession: PresentedPlayer {
 
 	/// The window did not open: the screen comes back over the page, the session playing on from where it was. A
 	/// screen the page keeps refusing would leave a sound nothing on screen can stop, so the player closes then.
-	private func bringScreenBack() {
+	private func bringScreenBack(suspended: Bool) {
 		Logger.shared.log("PiP: the window did not open, the player's screen comes back", type: "Warn")
 		showScreenAgain { [weak self] isThere in
-			if !isThere { self?.dismiss(reason: .closeButton) }
+			if !isThere { self?.dismiss(reason: suspended ? .programmatic : .closeButton) }
 		}
 	}
 

@@ -139,6 +139,21 @@ extension TransportEngine {
 	func setNowPlayingMetadata(_ metadata: [String: String]) { setNowPlayingMetadata(metadata, artworkHeaders: nil) }
 }
 
+enum PictureInPictureStart {
+	case idle, starting, expired
+
+	mutating func expire() {
+		if self == .starting { self = .expired }
+	}
+
+	/// A late failure has already been handled by the timeout. A window
+	/// that really opened still needs its screen and controls updated.
+	mutating func finish(opened: Bool) -> Bool {
+		defer { self = .idle }
+		return opened || self != .expired
+	}
+}
+
 /// The face of an engine that draws on this device: the display layer, picture in
 /// picture, background playback, zoom, subtitle rendering and the technical readout.
 /// A remote target has none of it, and the chrome in remote mode never asks for it.
@@ -159,6 +174,7 @@ protocol RenderingEngine: AnyObject {
 	func isPictureInPictureSupported() -> Bool
 	func isPictureInPictureActive() -> Bool
 	#if os(iOS)
+	func expirePictureInPictureStart()
 	/// Out of the picture in picture window and back into the player, which stays open.
 	func bringPlayerBackFromPictureInPicture()
 	/// Music or a book takes over from a player about to close: it pauses, and leaves the audio session, theirs from

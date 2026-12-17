@@ -116,6 +116,19 @@ enum EngineProtocolsTests {
 		let noPictureInPicture = LocalEngine()
 		noPictureInPicture.supportsPictureInPicture = false
 		precondition(pictureInPictureSupported(by: noPictureInPicture) == false)
+
+		var start = PictureInPictureStart.starting
+		start.expire()
+		precondition(start != .starting, "a silent start must not keep SyncPlay in the background")
+		precondition(!start.finish(opened: false), "a late failure must not suspend the group twice")
+		precondition(start == .idle)
+		start = .starting
+		start.expire()
+		precondition(start.finish(opened: true), "a late window still takes over the screen")
+		precondition(start == .idle)
+		start = .starting
+		precondition(start.finish(opened: false), "a fresh failure must still reach the player")
+		precondition(start == .idle)
 		var remoteInfo: [String: Any]?
 		readTechnicalInfo(from: engine) { remoteInfo = $0 }
 		precondition(remoteInfo?.isEmpty == true, "an engine without a screen must still answer, with nothing")

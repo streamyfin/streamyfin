@@ -33,13 +33,12 @@ struct PictureInPictureScreen {
 		return appIsActive
 	}
 
-	/// Whether the screen comes back: it closed for a window that did not open, AVKit having failed to start it or
-	/// never said it had. `start` is the one a late check was set for. Without the screen or the window, nothing
-	/// would show the video still playing.
+	/// Whether this failure ends the pending start. The screen may already be back if a Play asked for it
+	/// while AVKit was silent.
 	mutating func windowFailedToOpen(start: Int? = nil) -> Bool {
 		guard isOpening, start == nil || start == self.start else { return false }
 		isOpening = false
-		return isAway
+		return true
 	}
 
 	mutating func cameBack() {

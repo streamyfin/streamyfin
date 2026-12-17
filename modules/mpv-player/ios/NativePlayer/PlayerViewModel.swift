@@ -562,12 +562,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	/// Losing foreground without PiP withdraws this session from the barrier.
 	/// A window that is still on its way up counts: if it fails to appear,
-	/// the PiP change handler below withdraws instead.
-	func syncPlayDidEnterBackground() {
+	/// the PiP change handler or the start timeout withdraws instead.
+	@discardableResult
+	func syncPlayDidEnterBackground() -> Bool {
 		guard isSyncPlayActive, rendering?.isPictureInPictureActive() != true,
 			rendering?.isPictureInPictureStarting != true
-		else { return }
+		else { return false }
 		withdrawFromSyncPlay()
+		return true
 	}
 
 	private func withdrawFromSyncPlay() {

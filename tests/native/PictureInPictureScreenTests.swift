@@ -88,7 +88,15 @@ enum PictureInPictureScreenTests {
 
         screen = PictureInPictureScreen()
         _ = screen.windowWillOpen(isRequested: false, appIsActive: false)
-        expect(!screen.windowFailedToOpen(), "a screen that never left has nothing to come back from")
+        expect(screen.windowFailedToOpen(), "an automatic start can fail too")
+        expect(!screen.isAway, "a screen that never left has nothing to come back from")
+
+        screen = openingByButton()
+        let pending = screen.start
+        screen.cameBack()
+        expect(screen.windowFailedToOpen(start: pending), "a Play brought the screen back before the timeout")
+        expect(!screen.isAway, "the timeout need not restore the screen twice")
+        expect(!screen.windowFailedToOpen(), "a late failure cannot finish the same attempt twice")
 
         // Coming back
         screen = openedByButton()

@@ -55,10 +55,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private(set) var pictureInPictureStopIsRestore = false
 	/// True from AVKit announcing that PiP will stop until it has stopped.
 	private(set) var isPictureInPictureStopping = false
-	/// True from AVKit announcing that PiP will start until it has started or
-	/// failed to. Automatic PiP begins as the app leaves the foreground, and
-	/// the app can be in the background before the window is up.
-	private(set) var isPictureInPictureStarting = false
+	private var pipStart = PictureInPictureStart.idle
+	/// Automatic PiP can still be starting when the app enters the background.
+	var isPictureInPictureStarting: Bool { pipStart == .starting }
 	/// Set as the player's button asks AVKit for the window, read by the "will start" that follows: AVKit starts it
 	/// on its own too, as the app leaves.
 	private var isPictureInPictureRequested = false
@@ -618,6 +617,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	}
 
 	#if os(iOS)
+	func expirePictureInPictureStart() {
+		pipStart.expire()
+	}
+
 	private func reconcilePictureInPictureState(
 		allowManualStart: Bool = false
 	) {
@@ -899,7 +902,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		Logger.shared.log("PiP: will start (requested=\(isRequested))", type: "Info")
 		pictureInPictureStopIsRestore = false
 		isPictureInPictureStopping = false
-		isPictureInPictureStarting = true
+		pipStart = .starting
 		// Sync timebase before PiP starts for smooth transition
 		renderer?.syncTimebase()
 		// Set current time for PiP progress bar
@@ -915,7 +918,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 
 	func pipController(_ controller: PiPController, didStartPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did start = \(didStartPictureInPicture)", type: "Info")
-		isPictureInPictureStarting = false
+		guard pipStart.finish(opened: didStartPictureInPicture) else { return }
 		// Ensure current time is synced when PiP starts
 		pipController?.setCurrentTimeFromSeconds(cachedPosition)
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
@@ -932,7 +935,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 
 	func pipController(_ controller: PiPController, didStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did stop", type: "Info")
-		isPictureInPictureStarting = false
+		pipStart = .idle
 		// Ensure timebase is synced after PiP ends
 		renderer?.syncTimebase()
 		pipController?.updatePlaybackState()

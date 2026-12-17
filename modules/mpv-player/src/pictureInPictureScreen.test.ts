@@ -87,29 +87,47 @@ describe("the iOS player's screen in picture in picture", () => {
       );
     });
 
-    test("closes the screen with the app on screen", () => {
+    test("times out automatic starts too, even when the screen stays up", () => {
       expect(willStart).toMatch(
-        /windowWillOpen\(\s*isRequested: isRequested, appIsActive: UIApplication\.shared\.applicationState == \.active\s*\) else \{ return \}\s*self\.takeScreenAway\(\)/,
+        /if self\.pipScreen\.windowWillOpen\(\s*isRequested: isRequested, appIsActive: UIApplication\.shared\.applicationState == \.active\s*\) \{\s*self\.takeScreenAway\(\)\s*\}[\s\S]*let start = self\.pipScreen\.start/,
       );
     });
 
     // No screen and no window: the video would play on with nothing to show it.
     test("brings the screen back for a window that fails to open", () => {
       expect(windowChanges).toMatch(
-        /windowClosed\(isRestore: isRestore\) \{[\s\S]*\} else if self\.pipScreen\.windowFailedToOpen\(\) \{\s*self\.bringScreenBack\(\)/,
+        /windowClosed\(isRestore: isRestore\) \{[\s\S]*\} else if self\.pipScreen\.windowFailedToOpen\(\), self\.pipScreen\.isAway \{\s*self\.bringScreenBack\(suspended: suspended\)/,
       );
     });
 
-    test("and for a window AVKit never says it opened", () => {
+    test("expires only the matching engine start before restoring the screen", () => {
       expect(willStart).toMatch(
-        /let start = self\.pipScreen\.start\s*DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ PlayerConstants\.pipWindowOpenTimeout\) \{ \[weak self\] in\s*guard let self, self\.pipScreen\.windowFailedToOpen\(start: start\) else \{ return \}\s*self\.bringScreenBack\(\)/,
+        /let start = self\.pipScreen\.start[\s\S]*PlayerConstants\.pipWindowOpenTimeout[\s\S]*windowFailedToOpen\(start: start\) else \{ return \}\s*self\.rendering\?\.expirePictureInPictureStart\(\)[\s\S]*if self\.pipScreen\.isAway \{ self\.bringScreenBack\(suspended: suspended\)/,
+      );
+      expect(willStart).toMatch(
+        /expirePictureInPictureStart\(\)\s*let suspended = UIApplication\.shared\.applicationState == \.background\s*&& self\.viewModel\.syncPlayDidEnterBackground\(\)/,
+      );
+    });
+
+    test("backgrounding after a silent start failure can suspend SyncPlay", () => {
+      expect(body(viewModel, "func syncPlayDidEnterBackground()")).toMatch(
+        /isPictureInPictureActive\(\) != true,[\s\S]*isPictureInPictureStarting != true[\s\S]*withdrawFromSyncPlay\(\)/,
+      );
+      expect(engine).toContain(
+        "isPictureInPictureStarting: Bool { pipStart == .starting }",
+      );
+      expect(body(engine, "func expirePictureInPictureStart()")).toContain(
+        "pipStart.expire()",
+      );
+      expect(body(engine, "didStartPictureInPicture: Bool) {")).toMatch(
+        /guard pipStart\.finish\(opened: didStartPictureInPicture\) else \{ return \}[\s\S]*didChangePictureInPicture: didStartPictureInPicture/,
       );
     });
 
     // The session plays on through it, from where it was.
     test("closes the player only when the screen cannot come back", () => {
-      expect(body(session, "private func bringScreenBack() {")).toMatch(
-        /showScreenAgain \{ \[weak self\] isThere in\s*if !isThere \{ self\?\.dismiss\(reason: \.closeButton\) \}/,
+      expect(body(session, "private func bringScreenBack(")).toMatch(
+        /showScreenAgain \{ \[weak self\] isThere in\s*if !isThere \{ self\?\.dismiss\(reason: suspended \? \.programmatic : \.closeButton\) \}/,
       );
     });
   });
