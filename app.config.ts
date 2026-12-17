@@ -47,6 +47,22 @@ const buildMeta = {
 };
 
 export default ({ config }: ConfigContext): ExpoConfig => {
+  // The audio session replaces the old player in development and bench builds
+  // only (services/audio/gate.ts); a store build refuses it, whatever lingers
+  // in its environment, as the fake Cast receivers are refused.
+  const profile =
+    process.env.EAS_BUILD_PROFILE ||
+    process.env.EXPO_PUBLIC_BUILD_PROFILE ||
+    "";
+  if (
+    process.env.EXPO_PUBLIC_AUDIO_SESSION === "1" &&
+    profile.startsWith("production")
+  ) {
+    throw new Error(
+      `EXPO_PUBLIC_AUDIO_SESSION is set for the store profile '${profile}': the audio session never ships before the old player is removed`,
+    );
+  }
+
   if (process.env.EXPO_TV !== "1") {
     config.plugins?.push("expo-background-task");
 
