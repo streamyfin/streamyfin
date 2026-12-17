@@ -382,3 +382,20 @@ test("a video cancels a lock screen Play still reading a paused song", async () 
   leave();
   expect(mockPlayer.calls).toEqual([]);
 });
+
+// The video sees a paused player until the native Play takes effect.
+test("a film entering during lock screen Play pauses the song once Play lands", async () => {
+  await PlaybackService();
+  claimAudioOwner("music");
+  mockPlayer.state = "paused";
+  let leave = () => {};
+  mockNative.play.mockImplementationOnce(async () => {
+    leave = enterVideoSession();
+  });
+  try {
+    await expect(mockListeners["remote-play"]()).resolves.toBe("cancelled");
+    expect(mockPlayer.calls).toEqual(["play", "pause"]);
+  } finally {
+    leave();
+  }
+});

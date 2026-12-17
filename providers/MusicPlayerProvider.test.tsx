@@ -2912,6 +2912,73 @@ describe("MusicPlayerProvider and a Cast session", () => {
 });
 
 describe("MusicPlayerProvider and the native queue", () => {
+  test("a video entering during a jump's Play leaves the old track paused without reporting a stop", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    mockNative.ended = true;
+    mockNative.playing = false;
+    mockNative.onPlay = async () => watchVideoStart().leave();
+
+    await run((p) => p.jumpToIndex(1));
+
+    expect(mockNative.playing).toBe(false);
+    expect(player.currentTrack?.Id).toBe("t0");
+    expect(reports(STOPPED_URL)).toEqual([]);
+  });
+
+  test.each(["new queue", "new resume", "new session", "audiobook"])(
+    "a cancelled jump waiting on Play leaves the %s playing",
+    async (next) => {
+      await mount();
+      await run((p) => p.playQueue(ALBUM, 0));
+      mockNative.ended = true;
+      mockNative.playing = false;
+      let release = () => {};
+      mockNative.onPlay = () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      await run((p) => {
+        void p.jumpToIndex(1);
+      });
+      mockNative.onPlay = undefined;
+      watchVideoStart().leave();
+      if (next === "new queue") await run((p) => p.playQueue([ALBUM[3]]));
+      else if (next === "new resume") await run((p) => p.resume());
+      else {
+        await act(async () => {
+          if (next === "audiobook") claimAudioOwner("audiobook");
+          else
+            getDefaultStore().set(userAtom, {
+              Id: "other",
+              ServerId: "server",
+            });
+        });
+        mockNative.playing = true;
+      }
+      const current = player.currentTrack;
+      const stops = reports(STOPPED_URL);
+      await act(async () => release());
+      await settle();
+
+      expect(mockNative.playing).toBe(true);
+      expect(player.currentTrack).toEqual(current);
+      expect(reports(STOPPED_URL)).toEqual(stops);
+    },
+  );
+
+  test("the app's Pause during a live resume leaves the song paused", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await run((p) => p.pause());
+    mockNative.onPlay = async () => player.pause();
+
+    await run((p) => p.resume());
+
+    expect(mockNative.playing).toBe(false);
+    expect(player.isPlaying).toBe(false);
+  });
+
   test("a video cancels a pending jump that would restart an ended queue", async () => {
     await mount();
     holdStreams("t1");
@@ -3003,6 +3070,7 @@ describe("MusicPlayerProvider and the native queue", () => {
     ["surviving service", "beforeProgress", "new queue"],
     ["restored queue", "onPlay", "new resume"],
     ["live queue", "onPlay", "new resume"],
+    ["live queue", "onPlay", "new queue"],
     ["restored queue", "onPlay", "audiobook"],
   ] as const)(
     "a cancelled resume of a %s waiting on %s leaves the %s playing",

@@ -4,6 +4,7 @@ const mockPlayer = {
   position: 0,
   duration: 30,
   calls: [] as string[],
+  onPlay: jest.fn(async () => {}),
 };
 
 // Virtual: the package is installed from git without its built entry point,
@@ -25,19 +26,54 @@ jest.mock(
       },
       play: async () => {
         mockPlayer.calls.push("play");
+        await mockPlayer.onPlay();
+      },
+      pause: async () => {
+        mockPlayer.calls.push("pause");
       },
     },
   }),
   { virtual: true },
 );
 
+import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
+import { enterVideoSession } from "@/utils/videoSession";
 import {
   nativeQueueEnded,
   noteNativeQueueRanOut,
+  pauseNative,
   playNative,
 } from "./nativePlay";
 
 describe("playNative", () => {
+  test("a Pause during Play after the end leaves the track rewound", async () => {
+    Object.assign(mockPlayer, { state: "ended", position: 30, calls: [] });
+    mockPlayer.onPlay.mockImplementationOnce(pauseNative);
+
+    await expect(playNative()).resolves.toBe("rewound");
+    expect(mockPlayer.calls).toEqual(["seekTo 0", "play", "pause", "pause"]);
+  });
+
+  test.each(["another Play", "a book"])(
+    "a Play interrupted by video leaves %s alone",
+    async (next) => {
+      Object.assign(mockPlayer, { state: "paused", position: 0, calls: [] });
+      mockPlayer.onPlay.mockImplementationOnce(async () => {
+        enterVideoSession()();
+        if (next === "another Play") await playNative();
+        else {
+          claimAudioOwner("audiobook");
+          releaseAudioOwner("audiobook");
+        }
+      });
+
+      await expect(playNative()).resolves.toBe("cancelled");
+      expect(mockPlayer.calls).toEqual(
+        next === "another Play" ? ["play", "play"] : ["play"],
+      );
+    },
+  );
+
   // Seen on an iPhone simulator and an Android emulator (06/12): Play after the
   // queue ran out showed the track playing, and nothing played (D-M9).
   test.each([

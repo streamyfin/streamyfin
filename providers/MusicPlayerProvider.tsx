@@ -80,7 +80,12 @@ import {
 } from "@/utils/jellyfin/playbackModes";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { nativeQueueEnded, playNative } from "@/utils/music/nativePlay";
+import {
+  beginNativePlay,
+  nativeQueueEnded,
+  pauseNative,
+  playNative,
+} from "@/utils/music/nativePlay";
 import {
   editNativeQueue,
   nativeIndexOf,
@@ -662,9 +667,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // one: they resume together when setup finishes, and only the last may
   // reach the native queue.
   const startSequenceRef = useRef(0);
-  // Only the latest phone Play can pause itself after cancellation. A cast
-  // cancels it too, but leaves no newer playback on the phone to protect.
-  const phonePlayRef = useRef(0);
   // The latest written position: a resume finishing its own waits seeks to
   // this, not to what its render saw.
   const progressRef = useRef(0);
@@ -1438,7 +1440,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // setup and interleave their resets and adds.
       const generation = sessionGenerationRef.current;
       const startSequence = ++startSequenceRef.current;
-      phonePlayRef.current += 1;
+      beginNativePlay();
       const isStale = () =>
         generation !== sessionGenerationRef.current ||
         startSequence !== startSequenceRef.current;
@@ -2061,7 +2063,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
   const pause = useCallback(async () => {
     if (!TrackPlayer || !(await playerReadyForControl())) return;
-    await TrackPlayer.pause();
+    await pauseNative();
     setState((prev) => ({ ...prev, isPlaying: false }));
   }, [playerReadyForControl]);
 
@@ -2090,10 +2092,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     const generation = sessionGenerationRef.current;
     const startSequence = startSequenceRef.current;
     const resumeSequence = resumeSequenceRef.current;
-    const play = ++phonePlayRef.current;
+    const newerPlay = beginNativePlay();
     const superseded = () =>
-      generation !== sessionGenerationRef.current ||
-      play !== phonePlayRef.current;
+      generation !== sessionGenerationRef.current || newerPlay();
     const isStale = () =>
       superseded() ||
       resumeSequence !== resumeSequenceRef.current ||
@@ -2221,7 +2222,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       );
     } else {
       // A queue that ran out plays its last track again from its start.
-      const played = await playNative();
+      const played = await playNative(superseded);
       if (superseded()) return;
       // A Pause from the lock screen came meanwhile: the player stays paused, and so does the app, at 0:00 if Play
       // took the track back there first.
@@ -2913,7 +2914,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
 
       if (isStale()) return;
-      if (ended) await TrackPlayer.play();
+      if (ended) {
+        const superseded = beginNativePlay();
+        await TrackPlayer.play();
+        if (superseded() || generation !== sessionGenerationRef.current) return;
+        if (resumeSequence !== resumeSequenceRef.current) {
+          if (getAudioOwner() !== "audiobook") await TrackPlayer.pause();
+          return;
+        }
+      }
 
       // Report stop for the track that was playing. A replay's session has no play session id; a track that ended had
       // its stop there, even if the replay's start landed while Play above was on its way.
