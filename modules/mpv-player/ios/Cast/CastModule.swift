@@ -60,7 +60,7 @@ public class CastModule: Module {
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
       "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
-      "onOutputPickerDismissed", "onRemotePlayerRequested"
+      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping"
     )
 
     OnCreate { [weak self] in
@@ -159,19 +159,25 @@ public class CastModule: Module {
       RemotePlayback.shared.setServer(record?.server)
     }.runOnQueue(.main)
 
-    // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts.
-    AsyncFunction("loadOnReceiver") { (server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, promise: Promise) in
+    // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts. The session
+    // JS checked can have changed before this main-queue run: the engine then sends nothing.
+    AsyncFunction("loadOnReceiver") {
+      (server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, sessionId: String?, promise: Promise) in
       self.ensureListening()
-      RemotePlayback.shared.load(server: server.server, request: request.request) { result in
+      RemotePlayback.shared.load(server: server.server, request: request.request, sessionId: sessionId) { result in
         promise.resolve(RemotePlayback.resultForJs(result))
       }
     }.runOnQueue(.main)
 
     // The TV's item again where it is, under the server given: how a quality change applies its cap, and a subtitle
-    // the server just downloaded plays (nil keeps the TV's). Answered once it settles, as a load.
-    AsyncFunction("reloadOnReceiver") { (server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise) in
+    // the server just downloaded plays (nil keeps the TV's), with the audio as the server numbers it now (nil keeps the
+    // index the TV plays). Answered once it settles, as a load.
+    AsyncFunction("reloadOnReceiver") {
+      (server: ReceiverServerRecord, subtitleStreamIndex: Int?, audioStreamIndex: Int?, promise: Promise) in
       self.ensureListening()
-      RemotePlayback.shared.reload(server: server.server, subtitleStreamIndex: subtitleStreamIndex) { result in
+      RemotePlayback.shared.reload(
+        server: server.server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex
+      ) { result in
         promise.resolve(RemotePlayback.resultForJs(result))
       }
     }.runOnQueue(.main)
@@ -209,6 +215,11 @@ public class CastModule: Module {
       self.remoteTargets.disconnect(stopPlayback: stopPlayback)
     }.runOnQueue(.main)
 
+    // JS read the receiver's stop on the server: a Stop waiting for it closes the receiver app.
+    AsyncFunction("reportReceiverStopped") { (deviceId: String) in
+      self.remoteTargets.receiverStopReported(deviceId: deviceId)
+    }.runOnQueue(.main)
+
     // Only for a connected receiver; the state follows what the SDK reports back.
     AsyncFunction("setTargetVolume") { (level: Double) in
       self.ensureListening()
@@ -225,8 +236,8 @@ public class CastModule: Module {
       return self.cached { self.cachedSession }
     }
 
-    // A request kept while JS did not listen (a JS reload), given once.
-    Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.shared.consume() }
+    // A request kept while JS did not listen (a JS reload), given once: its age in ms.
+    Function("consumePendingRemotePlayerRequest") { () -> Double? in RemotePlayerRequests.shared.consume() }
 
     // The output sheet (Cast receivers, AirPlay, this device): true once on screen, false where it cannot show.
     AsyncFunction("presentOutputPicker") { (options: [String: Any]) -> Bool in
@@ -286,7 +297,7 @@ public class CastModule: Module {
         case ReceiverChannelHub.noSessionError:
           promise.reject("ERR_CAST_NO_SESSION", error)
         case ReceiverChannelHub.otherSessionError:
-          promise.reject("ERR_CAST_OTHER_SESSION", error)
+          promise.reject(ReceiverChannelHub.otherSessionCode, error)
         default:
           promise.reject("ERR_CAST_SEND", error)
         }
@@ -387,6 +398,10 @@ public class CastModule: Module {
     sendEvent("onDevicesChanged", ["devices": devices.map { $0.toDictionary() }])
   }
 
+  fileprivate func emitReceiverStopping(_ device: TargetDevice) {
+    sendEvent("onReceiverStopping", ["deviceId": device.id])
+  }
+
   fileprivate func emitRemoteTarget(_ snapshot: RemoteTargetSnapshot) {
     sendEvent("onRemoteTargetChanged", snapshot.toDictionary())
   }
@@ -479,6 +494,10 @@ private final class TargetRelay: RemoteTargetListener {
 
   func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) {
     module?.emitDevices(devices)
+  }
+
+  func receiverStopping(_ device: TargetDevice) {
+    module?.emitReceiverStopping(device)
   }
 }
 
@@ -589,7 +608,7 @@ public class CastModule: Module {
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
       "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
-      "onOutputPickerDismissed", "onRemotePlayerRequested"
+      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping"
     )
 
     Function("isAvailable") { false }
@@ -601,13 +620,13 @@ public class CastModule: Module {
     Function("getCurrentSession") { () -> [String: Any]? in nil }
     Function("getRemoteTarget") { () -> [String: Any?] in RemoteTargetSnapshot.none.toDictionary() }
     Function("getRemotePlayback") { () -> [String: Any?] in RemotePlaybackSnapshot.none.toDictionary() }
-    Function("consumePendingRemotePlayerRequest") { false }
+    Function("consumePendingRemotePlayerRequest") { () -> Double? in nil }
     AsyncFunction("setRemoteServer") { (_: [String: Any]?) in }
     // No Cast here: a load is never sent.
     AsyncFunction("loadOnReceiver") { (_: [String: Any], _: [String: Any]) -> [String: Any] in
       ["outcome": "notSent", "error": "No Cast on this platform"]
     }
-    AsyncFunction("reloadOnReceiver") { (_: [String: Any], _: Int?) -> [String: Any] in
+    AsyncFunction("reloadOnReceiver") { (_: [String: Any], _: Int?, _: Int?) -> [String: Any] in
       ["outcome": "notSent", "error": "No Cast on this platform"]
     }
     AsyncFunction("skipOnReceiver") { (_: String) in }
@@ -615,6 +634,7 @@ public class CastModule: Module {
     AsyncFunction("setRemoteSubtitleTrack") { (_: Int) in }
     AsyncFunction("connectToDevice") { (_: String) -> Bool in false }
     AsyncFunction("disconnect") { (_: Bool) in }
+    AsyncFunction("reportReceiverStopped") { (_: String) in }
     AsyncFunction("setTargetVolume") { (_: Double) in }
     AsyncFunction("setTargetMuted") { (_: Bool) in }
     // No sheet on a TV or a Mac: the JS side keeps its button hidden there.

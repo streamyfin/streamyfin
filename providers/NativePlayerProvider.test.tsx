@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { act, render, waitFor } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import {
   type CastDoubleState,
@@ -15,6 +16,7 @@ import {
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import {
@@ -338,17 +340,25 @@ const mockUpdateSettings = () => undefined;
 const mockT = (key: string) => key;
 const mockNoop = () => undefined;
 /** What the provider listens to on the socket, by message type. */
-const mockSocketHandlers = new Map<string, (data: unknown) => void>();
+const mockSocketHandlers = new Map<string, ((data: unknown) => void)[]>();
 const mockSocket = {
   subscribe: (type: string, handler: (data: unknown) => void) => {
-    mockSocketHandlers.set(type, handler);
-    return () => {
-      if (mockSocketHandlers.get(type) === handler)
-        mockSocketHandlers.delete(type);
-    };
+    mockSocketHandlers.set(type, [
+      ...(mockSocketHandlers.get(type) ?? []),
+      handler,
+    ]);
+    return () =>
+      mockSocketHandlers.set(
+        type,
+        (mockSocketHandlers.get(type) ?? []).filter((each) => each !== handler),
+      );
   },
   clearLastMessage: mockNoop,
   retainInBackground: () => mockNoop,
+};
+/** A message from the server, to every handler subscribed to its type. */
+const socketMessage = (type: string, data: unknown) => {
+  for (const handler of mockSocketHandlers.get(type) ?? []) handler(data);
 };
 const mockSyncPlay = {
   enabled: false,
@@ -508,6 +518,14 @@ jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
   playOnRemote: (...args: Parameters<typeof mockPlayOnRemote>) =>
     mockPlayOnRemote(...args),
   castSessionFor: async () => mockCastSessionWaits.shift() ?? mockCastSession,
+  forgetRemotePlay: (
+    ...args: Parameters<
+      typeof import("@/utils/remotePlayer/playOnRemote")["forgetRemotePlay"]
+    >
+  ) =>
+    jest
+      .requireActual("@/utils/remotePlayer/playOnRemote")
+      .forgetRemotePlay(...args),
 }));
 
 const api: ReturnType<typeof makeApi> = jest.requireMock(
@@ -910,9 +928,10 @@ describe("a play while the player is up", () => {
       await settle();
       const reportsBeforeSetup = serverReports();
       if (cancelled) {
-        await act(async () =>
-          mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-        );
+        await act(async () => {
+          for (const handler of mockSocketHandlers.get("Playstate") ?? [])
+            handler({ Command: "Stop" });
+        });
       }
       await act(async () => {
         for (const release of mockNative.pendingPresentations.splice(0)) {
@@ -1025,9 +1044,10 @@ describe("a play while the player is up", () => {
       }),
     );
     await settle();
-    await act(async () =>
-      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-    );
+    await act(async () => {
+      for (const handler of mockSocketHandlers.get("Playstate") ?? [])
+        handler({ Command: "Stop" });
+    });
     await settle();
 
     const reportsBeforePresentation = serverReports();
@@ -1363,9 +1383,7 @@ test("a remote play the player cannot start goes to the JS player once the closi
   await startClosing();
   mockNegotiation.failing.add("item-2");
 
-  await act(async () =>
-    mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
-  );
+  await act(async () => socketMessage("Play", { ItemIds: ["item-2"] }));
   await settle();
   finishClosing();
   await waitForClosedPlayer();
@@ -1380,7 +1398,7 @@ describe("a remote play the native player declines", () => {
   const { router } =
     jest.requireActual<typeof import("expo-router")>("expo-router");
   const remotePlay = (itemId: string) =>
-    act(async () => mockSocketHandlers.get("Play")?.({ ItemIds: [itemId] }));
+    act(async () => socketMessage("Play", { ItemIds: [itemId] }));
   /** The items the JS player was opened on, in order. */
   const routedItems = () =>
     (router.push as jest.Mock).mock.calls.map(([href]) =>
@@ -1416,9 +1434,7 @@ describe("a remote play the native player declines", () => {
 
     await remotePlay("item-2");
     await settle();
-    await act(async () =>
-      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-    );
+    await act(async () => socketMessage("Playstate", { Command: "Stop" }));
     finishClosing();
     await waitForClosedPlayer();
     await settle();
@@ -1437,9 +1453,7 @@ describe("a remote play the native player declines", () => {
 
     await remotePlay("item-2");
     await settle();
-    await act(async () =>
-      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-    );
+    await act(async () => socketMessage("Playstate", { Command: "Stop" }));
     await releaseNegotiations();
     await act(async () => {
       for (const finish of mockNative.pendingDismisses.splice(0)) finish();
@@ -2322,12 +2336,10 @@ describe("a Live TV stream", () => {
 
   /** A remote control's Seek, as the server relays it to this device. */
   const remoteSeek = (ticks: number) =>
-    act(async () =>
-      mockSocketHandlers.get("Playstate")?.({
-        Command: "Seek",
-        SeekPositionTicks: ticks,
-      }),
-    );
+    act(async () => {
+      for (const handler of mockSocketHandlers.get("Playstate") ?? [])
+        handler({ Command: "Seek", SeekPositionTicks: ticks });
+    });
 
   // A remote control that does not know the stream is live shows a seek bar:
   // in a group its Seek would go to every member, and none of them can apply
@@ -3138,6 +3150,36 @@ describe("Cast hand-off", () => {
     await settle();
 
     expect(mockRemoteOpens).toEqual(["item-1"]);
+  });
+});
+
+// A Play from another Jellyfin client while the remote player is up (lot 5 review, M10): native presents one player at
+// a time, and the remote screen made it refuse the play. The remote player is no player of this phone: it goes first,
+// as for Play here, and the play opens here.
+describe("a Play command from another client", () => {
+  afterEach(() => {
+    getDefaultStore().set(remotePlayAtom, null);
+    getDefaultStore().set(remoteForeignAtom, null);
+  });
+
+  test("closes the remote player and plays here", async () => {
+    await mount();
+    const remoteScreen = { closing: false };
+    mockNative.session = remoteScreen;
+    getDefaultStore().set(remotePlayAtom, {
+      play: { item: { Id: "item-1" }, positionTicks: 0 },
+      loaded: true,
+    });
+
+    await act(async () => {
+      for (const handler of mockSocketHandlers.get("Play") ?? [])
+        handler({ ItemIds: ["item-3"] });
+    });
+    await settle();
+
+    expect(getDefaultStore().get(remotePlayAtom)).toBeNull();
+    expect(mockNative.session).not.toBe(remoteScreen);
+    expect(mockNative.session).not.toBeNull();
   });
 });
 

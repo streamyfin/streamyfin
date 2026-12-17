@@ -5,6 +5,7 @@ import type { UnansweredMediaStatus } from "@/modules/mpv-player/src/cast/Cast.t
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
+  CAST_DOUBLE_DEVICE_ID,
   type CastDoubleState,
   castDoubleDevice,
   castDoubleTarget,
@@ -30,8 +31,12 @@ jest.mock("@/providers/JellyfinProvider", () => ({
   userAtom: jest.requireActual("jotai").atom({ Id: "user-1" }),
 }));
 const mockReport = jest.fn(async (_input: unknown) => true);
+const mockWatch = jest.fn(
+  async (_input: { signal?: AbortSignal }) => true as boolean,
+);
 jest.mock("@/utils/cast/reportOrphanedReceiverStop", () => ({
   reportOrphanedReceiverStop: (input: unknown) => mockReport(input),
+  watchReceiverStop: (input: { signal?: AbortSignal }) => mockWatch(input),
 }));
 jest.mock("@/utils/log", () => ({
   logAndCaptureError: jest.fn(),
@@ -62,6 +67,91 @@ beforeEach(() => {
   };
   mockReport.mockReset();
   mockReport.mockImplementation(async (_input: unknown) => true);
+  mockWatch.mockReset();
+  mockWatch.mockImplementation(async () => true);
+});
+
+// The output sheet's Stop stopped the receiver's media and keeps its app open until the server has the receiver's
+// stop, which only JS can read: closing it before dropped that stop on the Google TV Streamer (15/12).
+describe("a Stop that waits on the receiver", () => {
+  const stopping = async (deviceId = CAST_DOUBLE_DEVICE_ID) => {
+    await render(<JellyfinCastStopReporter />);
+    await act(async () => {});
+    await act(async () => {
+      emitCastEvent(mockCast, "onReceiverStopping", { deviceId });
+    });
+  };
+
+  test("tells native once the server has the receiver's stop", async () => {
+    await stopping();
+
+    expect(mockWatch.mock.calls[0][0]).toMatchObject({
+      userId: "user-1",
+      deviceName: "Living Room TV",
+      itemId: "item-1",
+    });
+    expect(mockCast.receiverStopReports).toEqual([CAST_DOUBLE_DEVICE_ID]);
+  });
+
+  test("tells native nothing when the server never showed the stop", async () => {
+    mockWatch.mockImplementation(async () => false);
+
+    await stopping();
+
+    expect(mockCast.receiverStopReports).toEqual([]);
+  });
+
+  test("leaves another receiver's wait alone", async () => {
+    await stopping("another-tv");
+
+    expect(mockWatch).not.toHaveBeenCalled();
+    expect(mockCast.receiverStopReports).toEqual([]);
+  });
+
+  // The receiver had the wait to report its stop: the phone looks at once, and stops it only if it is still playing.
+  test("has the end it brings looked at with no grace on top", async () => {
+    await stopping();
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended");
+    });
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][0]).toMatchObject({
+      receiverClosed: true,
+      stopWaited: true,
+    });
+  });
+
+  test("stops reading the server once the session ended", async () => {
+    let signal: AbortSignal | undefined;
+    mockWatch.mockImplementation(async (input) => {
+      signal = input.signal;
+      return new Promise<boolean>(() => {});
+    });
+
+    await stopping();
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended");
+    });
+
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+// The SDK's own Stop (the notification, its dialog) closes the receiver app at once, as a switch does: those ends
+// keep the grace before the phone looks. Looking at once had every stop reach the server twice on the Chromecast,
+// whose receiver reports its own stop as its app closes (bench, 15/12: 20 out of 20).
+test("an end no Stop waited on leaves the receiver its grace", async () => {
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+  expect(mockReport.mock.calls[0][0]).toMatchObject({ receiverClosed: true });
+  expect(mockReport.mock.calls[0][0]).not.toHaveProperty("stopWaited", true);
 });
 
 // The SDK reports no error only for a stop asked from this phone, which also
