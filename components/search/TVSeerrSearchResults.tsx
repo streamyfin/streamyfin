@@ -1,38 +1,47 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Animated, FlatList, Pressable, View } from "react-native";
+import {
+  Animated,
+  FlatList,
+  type ListRenderItem,
+  Pressable,
+  View,
+} from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { TVSeerrPosterCard } from "@/components/tv/TVSeerrPosterCard";
-import { useScaledTVSizes } from "@/constants/TVSizes";
+import {
+  TVHorizontalListBatching,
+  useScaledTVSizes,
+} from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { useSeerr } from "@/hooks/useSeerr";
+import type { SeerrApi } from "@/hooks/useSeerr";
+import { canRequest } from "@/utils/seerr/requests";
 import type { MovieResult, PersonResult, TvResult } from "@/utils/seerr/types";
 
 const SCALE_PADDING = 20;
 
 interface TVSeerrPersonPosterProps {
   item: PersonResult;
-  onPress: () => void;
+  posterUrl?: string;
+  onPress: (item: PersonResult) => void;
 }
 
 const TVSeerrPersonPoster: React.FC<TVSeerrPersonPosterProps> = ({
   item,
+  posterUrl,
   onPress,
 }) => {
   const typography = useScaledTVTypography();
-  const { seerrApi } = useSeerr();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation();
 
-  const posterUrl = item.profilePath
-    ? seerrApi?.imageProxy(item.profilePath, "w185")
-    : null;
+  const handlePress = useCallback(() => onPress(item), [item, onPress]);
 
   return (
-    <Pressable onPress={onPress} onFocus={handleFocus} onBlur={handleBlur}>
+    <Pressable onPress={handlePress} onFocus={handleFocus} onBlur={handleBlur}>
       <Animated.View
         style={[
           animatedStyle,
@@ -93,74 +102,41 @@ const TVSeerrPersonPoster: React.FC<TVSeerrPersonPosterProps> = ({
   );
 };
 
-interface TVSeerrMovieSectionProps {
+interface TVSeerrTitleSectionProps<T> {
+  seerrApi?: SeerrApi;
+  permissions: number;
   title: string;
-  items: MovieResult[];
+  items: T[];
   isFirstSection?: boolean;
-  onItemPress: (item: MovieResult) => void;
+  onItemPress: (item: T) => void;
 }
 
-const TVSeerrMovieSection: React.FC<TVSeerrMovieSectionProps> = ({
+const TVSeerrTitleSection = <T extends MovieResult | TvResult>({
+  seerrApi,
+  permissions,
   title,
   items,
   isFirstSection = false,
   onItemPress,
-}) => {
+}: TVSeerrTitleSectionProps<T>) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
-  if (!items || items.length === 0) return null;
-
-  return (
-    <View style={{ marginBottom: 24 }}>
-      <Text
-        style={{
-          fontSize: typography.heading,
-          fontWeight: "bold",
-          color: "#FFFFFF",
-          marginBottom: 16,
-          marginLeft: sizes.padding.horizontal,
-        }}
-      >
-        {title}
-      </Text>
-      <FlatList
-        horizontal
-        data={items}
-        keyExtractor={(item) => item.id.toString()}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: sizes.padding.horizontal,
-          paddingVertical: SCALE_PADDING,
-          gap: 20,
-        }}
-        style={{ overflow: "visible" }}
-        renderItem={({ item, index }) => (
-          <TVSeerrPosterCard
-            item={item}
-            onPress={() => onItemPress(item)}
-            hasTVPreferredFocus={isFirstSection && index === 0}
-          />
-        )}
+  const renderItem = useCallback<ListRenderItem<T>>(
+    ({ item, index }) => (
+      <TVSeerrPosterCard
+        item={item}
+        posterUrl={
+          item.posterPath
+            ? seerrApi?.imageProxy(item.posterPath, "w342")
+            : undefined
+        }
+        canRequest={canRequest(item, permissions)}
+        onPress={onItemPress}
+        hasTVPreferredFocus={isFirstSection && index === 0}
       />
-    </View>
+    ),
+    [seerrApi, permissions, onItemPress, isFirstSection],
   );
-};
-
-interface TVSeerrTvSectionProps {
-  title: string;
-  items: TvResult[];
-  isFirstSection?: boolean;
-  onItemPress: (item: TvResult) => void;
-}
-
-const TVSeerrTvSection: React.FC<TVSeerrTvSectionProps> = ({
-  title,
-  items,
-  isFirstSection = false,
-  onItemPress,
-}) => {
-  const typography = useScaledTVTypography();
-  const sizes = useScaledTVSizes();
   if (!items || items.length === 0) return null;
 
   return (
@@ -187,19 +163,16 @@ const TVSeerrTvSection: React.FC<TVSeerrTvSectionProps> = ({
           gap: 20,
         }}
         style={{ overflow: "visible" }}
-        renderItem={({ item, index }) => (
-          <TVSeerrPosterCard
-            item={item}
-            onPress={() => onItemPress(item)}
-            hasTVPreferredFocus={isFirstSection && index === 0}
-          />
-        )}
+        {...TVHorizontalListBatching}
+        removeClippedSubviews={false}
+        renderItem={renderItem}
       />
     </View>
   );
 };
 
 interface TVSeerrPersonSectionProps {
+  seerrApi?: SeerrApi;
   title: string;
   items: PersonResult[];
   isFirstSection?: boolean;
@@ -207,6 +180,7 @@ interface TVSeerrPersonSectionProps {
 }
 
 const TVSeerrPersonSection: React.FC<TVSeerrPersonSectionProps> = ({
+  seerrApi,
   title,
   items,
   isFirstSection: _isFirstSection = false,
@@ -214,6 +188,20 @@ const TVSeerrPersonSection: React.FC<TVSeerrPersonSectionProps> = ({
 }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
+  const renderItem = useCallback<ListRenderItem<PersonResult>>(
+    ({ item }) => (
+      <TVSeerrPersonPoster
+        item={item}
+        posterUrl={
+          item.profilePath
+            ? seerrApi?.imageProxy(item.profilePath, "w185")
+            : undefined
+        }
+        onPress={onItemPress}
+      />
+    ),
+    [seerrApi, onItemPress],
+  );
   if (!items || items.length === 0) return null;
 
   return (
@@ -240,15 +228,17 @@ const TVSeerrPersonSection: React.FC<TVSeerrPersonSectionProps> = ({
           gap: 20,
         }}
         style={{ overflow: "visible" }}
-        renderItem={({ item }) => (
-          <TVSeerrPersonPoster item={item} onPress={() => onItemPress(item)} />
-        )}
+        {...TVHorizontalListBatching}
+        removeClippedSubviews={false}
+        renderItem={renderItem}
       />
     </View>
   );
 };
 
 export interface TVSeerrSearchResultsProps {
+  seerrApi?: SeerrApi;
+  permissions: number;
   movieResults: MovieResult[];
   tvResults: TvResult[];
   personResults: PersonResult[];
@@ -261,6 +251,8 @@ export interface TVSeerrSearchResultsProps {
 }
 
 export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
+  seerrApi,
+  permissions,
   movieResults,
   tvResults,
   personResults,
@@ -309,19 +301,24 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
           keeps focus while typing, otherwise the first result would re-grab
           focus on every keystroke as results re-render. The user navigates
           down to the grid manually. */}
-      <TVSeerrMovieSection
+      <TVSeerrTitleSection
+        seerrApi={seerrApi}
+        permissions={permissions}
         title={t("search.request_movies")}
         items={movieResults}
         isFirstSection={false}
         onItemPress={onMoviePress}
       />
-      <TVSeerrTvSection
+      <TVSeerrTitleSection
+        seerrApi={seerrApi}
+        permissions={permissions}
         title={t("search.request_series")}
         items={tvResults}
         isFirstSection={false}
         onItemPress={onTvPress}
       />
       <TVSeerrPersonSection
+        seerrApi={seerrApi}
         title={t("search.actors")}
         items={personResults}
         isFirstSection={false}

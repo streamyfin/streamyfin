@@ -7,7 +7,6 @@ import { FilterSheetContent } from "./FilterSheetContent";
 
 interface FilterButtonProps<T> extends ViewProps {
   id: string;
-  queryKey: string;
   values: T[];
   title: string;
   set: (value: T[]) => void;
@@ -18,9 +17,13 @@ interface FilterButtonProps<T> extends ViewProps {
 
 // One or the other: a chip given neither would render and never open.
 type FilterSource<T> =
-  | { queryFn: (params: any) => Promise<any>; options?: undefined }
+  | {
+      queryKey: string;
+      queryFn: (params: any) => Promise<any>;
+      options?: undefined;
+    }
   // Options the caller already holds. The query is skipped.
-  | { options: T[]; queryFn?: undefined };
+  | { options: T[]; queryKey?: string; queryFn?: undefined };
 
 export const FilterButton = <T,>({
   id,
