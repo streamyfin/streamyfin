@@ -85,10 +85,11 @@ export const useTrickplay = (
         prefetchedSheetsRef.current.add(index);
         const prefetchUrl = index === sheetIndex ? url : sheetUrl(index);
         if (prefetchUrl)
-          prefetchServerImage(prefetchUrl, api?.basePath).catch(() => {
-            // Only successful prefetches stay deduplicated.
-            prefetchedSheetsRef.current.delete(index);
-          });
+          prefetchServerImage(prefetchUrl, api?.basePath)
+            .catch(() => false)
+            .then((success) => {
+              if (!success) prefetchedSheetsRef.current.delete(index);
+            });
       }
     },
     [
