@@ -5,7 +5,7 @@ import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 
 interface UseWebSocketProps {
-  isPlaying: boolean;
+  isPlaying: () => boolean;
   togglePlay: () => void;
   stopPlayback: () => void;
   offline: boolean;
@@ -45,7 +45,7 @@ interface UseWebSocketProps {
 
 export const useWebSocket = (props: UseWebSocketProps) => {
   const router = useRouter();
-  const { subscribe } = useWebSocketContext();
+  const { subscribe, consumePendingStop } = useWebSocketContext();
   const { t } = useTranslation();
 
   // Callbacks arrive via props and change every render: read through a ref,
@@ -110,12 +110,12 @@ export const useWebSocket = (props: UseWebSocketProps) => {
         router.canGoBack() && router.back();
       } else if (command === "Pause") {
         console.log("Command ~ Pause");
-        if (isPlaying) {
+        if (isPlaying()) {
           togglePlay();
         }
       } else if (command === "Unpause") {
         console.log("Command ~ Unpause");
-        if (!isPlaying) {
+        if (!isPlaying()) {
           togglePlay();
         }
       } else if (command === "NextTrack") {
@@ -289,9 +289,11 @@ export const useWebSocket = (props: UseWebSocketProps) => {
     // extractor — data?.Command || data?.Name covers both shapes.
     const offGeneral = subscribe("GeneralCommand", handleMessage);
     const offPlaystate = subscribe("Playstate", handleMessage);
+    const pendingStop = consumePendingStop();
+    if (pendingStop) handleMessage(pendingStop.Data);
     return () => {
       offGeneral();
       offPlaystate();
     };
-  }, [subscribe]);
+  }, [subscribe, consumePendingStop]);
 };

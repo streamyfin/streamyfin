@@ -1,6 +1,8 @@
-import { act, renderHook } from "@testing-library/react-native";
+import { act, render, renderHook } from "@testing-library/react-native";
 import type { PropsWithChildren } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState, type AppStateStatus, View } from "react-native";
+import { useWebSocket } from "@/hooks/useWebsockets";
+import { useVideoSession } from "@/utils/videoSession";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
 let mockApi: { basePath: string; accessToken: string } | null;
@@ -8,6 +10,12 @@ let mockNetwork: { isConnected: boolean; serverConnected: boolean };
 const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
 const mockQueryClient = { invalidateQueries: jest.fn() };
+const mockRouter = { canGoBack: () => true, back: jest.fn() };
+
+jest.mock("@/hooks/useAppRouter", () => ({
+  __esModule: true,
+  default: () => mockRouter,
+}));
 
 jest.mock("jotai", () => ({ useAtomValue: () => mockApi }));
 jest.mock("@/providers/JellyfinProvider", () => ({ apiAtom: {} }));
@@ -50,6 +58,9 @@ class TestSocket {
   open() {
     this.readyState = 1;
     this.onopen?.();
+  }
+  receive(MessageType: string, Data: unknown) {
+    this.onmessage?.({ data: JSON.stringify({ MessageType, Data }) });
   }
   fail() {
     this.readyState = 3;
@@ -111,6 +122,76 @@ afterAll(() => {
   globalThis.WebSocket = originalWebSocket;
   if (originalAppState)
     Object.defineProperty(AppState, "currentState", originalAppState);
+});
+
+const stopPlayback = jest.fn();
+function Player() {
+  useVideoSession();
+  useWebSocket({
+    isPlaying: () => true,
+    togglePlay: jest.fn(),
+    stopPlayback,
+    offline: false,
+  });
+  return null;
+}
+
+test.each(["Playstate", "GeneralCommand"])(
+  "delivers a %s Stop during launch once when the player mounts",
+  async (type) => {
+    const view = await render(<View />, { wrapper });
+    latestSocket().receive("Play", { ItemIds: ["movie"] });
+    latestSocket().receive(
+      type,
+      type === "Playstate" ? { Command: "Stop" } : { Name: "Stop" },
+    );
+    latestSocket().receive("KeepAlive", {});
+    await view.rerender(<Player />);
+    expect(stopPlayback).toHaveBeenCalledTimes(1);
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    await view.rerender(<Player key='next' />);
+    expect(stopPlayback).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("a background listener does not swallow a Stop before the JS player mounts", async () => {
+  const { result } = await renderHook(useWebSocketContext, { wrapper });
+  const listener = jest.fn();
+  result.current.subscribe("Playstate", listener);
+  latestSocket().receive("Play", { ItemIds: ["movie"] });
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(result.current.consumePendingStop()?.Data).toEqual({
+    Command: "Stop",
+  });
+});
+
+test("expired, superseded and SyncPlay Stops never reach a new player", async () => {
+  const { result } = await renderHook(useWebSocketContext, { wrapper });
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  await advance(3001);
+  expect(result.current.consumePendingStop()).toBeNull();
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  latestSocket().receive("Play", { ItemIds: ["next"] });
+  latestSocket().receive("SyncPlayCommand", { Command: "Stop" });
+  expect(result.current.consumePendingStop()).toBeNull();
+});
+
+test("a live Stop never stops the next player", async () => {
+  const view = await render(<Player />, { wrapper });
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  expect(stopPlayback).toHaveBeenCalledTimes(1);
+  await view.rerender(<Player key='next' />);
+  expect(stopPlayback).toHaveBeenCalledTimes(1);
+});
+
+test("a Stop delivered outside a launch stays with its subscriber", async () => {
+  const { result } = await renderHook(useWebSocketContext, { wrapper });
+  const listener = jest.fn();
+  result.current.subscribe("GeneralCommand", listener);
+  latestSocket().receive("GeneralCommand", { Name: "Stop" });
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(result.current.consumePendingStop()).toBeNull();
 });
 
 const exhaustFastRetries = async () => {

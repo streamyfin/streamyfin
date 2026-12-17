@@ -13,6 +13,7 @@ jest.mock("@/hooks/useAppRouter", () => ({
 }));
 jest.mock("@/providers/WebSocketProvider", () => ({
   useWebSocketContext: () => ({
+    consumePendingStop: () => null,
     subscribe: (type: string, handler: (data: unknown) => void) => {
       mockHandlers.set(type, handler);
       return () => {
@@ -23,7 +24,7 @@ jest.mock("@/providers/WebSocketProvider", () => ({
 }));
 
 const props = {
-  isPlaying: true,
+  isPlaying: () => true,
   togglePlay: jest.fn(),
   stopPlayback: jest.fn(),
   seekPlayback: jest.fn(),
@@ -64,6 +65,23 @@ test("ordinary GeneralCommand pause still controls the player", async () => {
   dispatch("GeneralCommand", { Name: "Pause" });
   expect(props.togglePlay).toHaveBeenCalledTimes(1);
 });
+
+test.each(["Pause", "Unpause"])(
+  "two %s frames before a render toggle only once",
+  async (Command) => {
+    let playing = Command === "Pause";
+    const togglePlay = jest.fn(() => {
+      playing = !playing;
+    });
+    await renderHook(() =>
+      useWebSocket({ ...props, isPlaying: () => playing, togglePlay }),
+    );
+    dispatch("Playstate", { Command });
+    dispatch("Playstate", { Command });
+    expect(togglePlay).toHaveBeenCalledTimes(1);
+    expect(playing).toBe(Command === "Unpause");
+  },
+);
 
 test("ordinary Playstate seek reads the flat payload", async () => {
   await renderHook(() => useWebSocket(props));

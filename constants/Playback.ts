@@ -27,6 +27,10 @@ export const PLAY_QUEUE_MAX_ITEMS = 100;
  */
 export const REMOTE_MODE_CONFIRM_TIMEOUT = 10_000;
 
+// Bridge the gap between pushing the JS player route and mounting it.
+// An old Stop must expire before it can close an unrelated player.
+export const PENDING_STOP_TTL_MS = 3_000;
+
 /**
  * How often, in ms, the stats overlay asks the server how far its transcode
  * has come. The player's own numbers refresh faster, but these cost a request

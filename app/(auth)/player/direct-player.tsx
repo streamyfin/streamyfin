@@ -1292,7 +1292,7 @@ export default function DirectPlayerPage() {
   );
 
   useWebSocket({
-    isPlaying: isPlaying,
+    isPlaying: () => isPlayingRef.current,
     togglePlay: togglePlay,
     stopPlayback: stop,
     offline,

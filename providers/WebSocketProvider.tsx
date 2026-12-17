@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AppState, type AppStateStatus, Platform } from "react-native";
+import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
@@ -31,6 +32,7 @@ import {
 } from "@/utils/jellyfin/socketFailure";
 import { SocketLifecycle } from "@/utils/jellyfin/socketLifecycle";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import { isVideoSessionOpen } from "@/utils/videoSession";
 
 // Query keys that depend on the set of library items and should be refreshed
 // when the server reports that the library changed (items added/removed/updated).
@@ -78,14 +80,14 @@ interface WebSocketContextType {
   ws: WebSocket | null;
   isConnected: boolean;
   /**
-   * Subscribe to a given message type. The handler is called synchronously for
-   * every matching message. Returns an unsubscribe function to call on
-   * cleanup.
+   * Dispatch is live. Only a pending Stop survives for a later player.
+   * Frames can arrive between renders, so read refs or getters in handlers.
    */
   subscribe: (
     messageType: string,
     handler: WebSocketMessageHandler,
   ) => () => void;
+  consumePendingStop: () => WebSocketMessage | null;
   sendMessage: (message: any) => void;
   /** Native playback owns whether backgrounding leaves its SyncPlay group. */
   retainInBackground: () => () => void;
@@ -140,6 +142,16 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
   const listenersRef = useRef<Map<string, Set<WebSocketMessageHandler>>>(
     new Map(),
   );
+  const pendingLaunch = useRef<{
+    stop: WebSocketMessage | null;
+    expiresAt: number;
+  } | null>(null);
+
+  const consumePendingStop = useCallback(() => {
+    const launch = pendingLaunch.current;
+    pendingLaunch.current = null;
+    return launch && Date.now() < launch.expiresAt ? launch.stop : null;
+  }, []);
 
   const subscribe = useCallback(
     (messageType: string, handler: WebSocketMessageHandler) => {
@@ -170,6 +182,25 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
 
   const dispatchMessage = useCallback((message: WebSocketMessage) => {
     const handlers = listenersRef.current.get(message.MessageType);
+    // Native and music listeners stay subscribed even while no video player
+    // can handle a Stop between the route push and the JS player's mount.
+    if (message.MessageType === "Play") {
+      pendingLaunch.current = {
+        stop: null,
+        expiresAt: Date.now() + PENDING_STOP_TTL_MS,
+      };
+    } else if (
+      (message.MessageType === "Playstate" ||
+        message.MessageType === "GeneralCommand") &&
+      (message.Data?.Command || message.Data?.Name) === "Stop" &&
+      !isVideoSessionOpen() &&
+      (!handlers?.size || Date.now() < (pendingLaunch.current?.expiresAt ?? 0))
+    ) {
+      pendingLaunch.current = {
+        stop: message,
+        expiresAt: Date.now() + PENDING_STOP_TTL_MS,
+      };
+    }
     if (!handlers || handlers.size === 0) return;
     // Copy to tolerate handlers that unsubscribe during dispatch.
     for (const handler of [...handlers]) {
@@ -408,6 +439,7 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       cleanup?.();
       // A foreground/error reconnect may have replaced the initial socket.
       // Session/network teardown must close the current one even with a lease.
+      pendingLaunch.current = null;
       socketLifecycle.close();
       setIsConnected(false);
     };
@@ -509,10 +541,18 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       ws,
       isConnected,
       subscribe,
+      consumePendingStop,
       sendMessage,
       retainInBackground: socketLifecycle.retainInBackground,
     }),
-    [ws, isConnected, subscribe, sendMessage, socketLifecycle],
+    [
+      ws,
+      isConnected,
+      subscribe,
+      consumePendingStop,
+      sendMessage,
+      socketLifecycle,
+    ],
   );
   return (
     <WebSocketContext.Provider value={value}>
