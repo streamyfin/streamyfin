@@ -51,6 +51,46 @@ describe("redactCredentials", () => {
     );
   });
 
+  // A server address typed without a scheme: checkServer logs it as typed.
+  test.each([
+    ["user:password@host:8096", "[redacted]@host:8096"],
+    ["user:p@ss@host", "[redacted]@host"],
+    [":secret@host:8096", "[redacted]@host:8096"],
+  ])(
+    "redacts the userinfo of the schemeless address %s",
+    (address, redacted) => {
+      expect(redactCredentials(`checking ${address} (timeout)`)).toBe(
+        `checking ${redacted} (timeout)`,
+      );
+      expect(redactCredentials(address)).toBe(redacted);
+    },
+  );
+
+  test("redacts a schemeless address inside a JSON string", () => {
+    expect(redactCredentials('{"address":"user:pw@host:8096"}')).toBe(
+      '{"address":"[redacted]@host:8096"}',
+    );
+    expect(
+      redactCredentials(
+        '{"address":"user:pw@host:8096","by":"bob@example.com"}',
+      ),
+    ).toBe('{"address":"[redacted]@host:8096","by":"bob@example.com"}');
+  });
+
+  // A userinfo with no colon and no scheme is an email, and a colon followed
+  // by a space ends a sentence, a label or a clock time, not a user name.
+  test.each([
+    "name@example.com",
+    "Error: x@y",
+    "12:30 at x@y",
+    "mail me: name@example.com",
+    "http://host.example:8096/path",
+    "host.example:8096",
+    "GET /Items?next=a:b@c",
+  ])("leaves %s alone", (text) => {
+    expect(redactCredentials(text)).toBe(text);
+  });
+
   test("leaves an @ outside a URL's authority alone", () => {
     const text =
       "mail user@example.com about https://host.example/path@1?q=a@b";
