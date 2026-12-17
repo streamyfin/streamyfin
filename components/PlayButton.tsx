@@ -387,7 +387,10 @@ export const PlayButton: React.FC<Props> = ({
 
       // The film of the picture in picture window is already playing: loaded again, it would start over from the
       // position this page has.
-      if (where === "here" && returnToPlayer(item.Id)) return;
+      if (where === "here" && returnToPlayer(item.Id)) {
+        dropReceiverPress();
+        return;
+      }
 
       // Same prompt the TV item page shows: an in-progress item asks whether
       // to resume or restart instead of silently resuming. Users can turn the
@@ -431,6 +434,7 @@ export const PlayButton: React.FC<Props> = ({
       target,
       isOffline,
       returnToPlayer,
+      dropReceiverPress,
       startPlayback,
       t,
       settings.showResumeDialog,
