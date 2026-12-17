@@ -23,6 +23,9 @@ import type {
 // the axios-dependent `/api` modules and breaks unit tests under `bun test`.
 const EXTERNAL_DELIVERY = "External" as SubtitleDeliveryMethod;
 const ENCODE_DELIVERY = "Encode" as SubtitleDeliveryMethod;
+// "Hls" is the value of SubtitleDeliveryMethod.Hls: the caption is a rendition
+// inside the stream, not a file the player side-loads.
+const HLS_DELIVERY = "Hls" as SubtitleDeliveryMethod;
 
 /** Check if subtitle is image-based (PGS, VOBSUB, etc.) */
 export const isImageBasedSubtitle = (sub: MediaStream): boolean =>
@@ -576,6 +579,22 @@ export const resolveSubtitleTrack = (params: {
   // Server-burned subs are pixels, not tracks — signal the caller to refresh
   // the stream instead of hunting for a track that cannot exist.
   if (isBurnedInSubtitle(target)) return { kind: "burnedIn" };
+
+  // An HLS-delivered caption is a rendition inside the stream. It has no
+  // DeliveryUrl, so there is nothing to identify it by on the external path,
+  // and an engine that opens the rendition through its own demuxer may list
+  // it as embedded or as external. Match it by language across both lists
+  // before either path gets a chance to give up on it.
+  if (target.DeliveryMethod === HLS_DELIVERY) {
+    const byLanguage = closestLanguageMatches(
+      playerTracks,
+      target.Language,
+      (t) => t.language,
+    );
+    if (byLanguage.length === 1) {
+      return { kind: "select", trackId: byLanguage[0].id };
+    }
+  }
 
   if (isExternalSubtitle(target)) {
     const playerExternals = playerTracks.filter((t) => t.external === true);

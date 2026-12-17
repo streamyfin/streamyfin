@@ -317,6 +317,43 @@ describe("resolveSubtitleTrack — Hls-delivered sidecar goes through the embedd
     ]);
     expect(r).toEqual({ kind: "select", trackId: 1 });
   });
+
+  // An engine that opens the HLS rendition through its own sub-demuxer can
+  // list it as an external track. There is no DeliveryUrl to match it by, so
+  // without a language fallback the embedded path picks the first embedded
+  // track instead - the wrong language.
+  test("matches the rendition by language when the engine lists it as external", () => {
+    const hls = sub({
+      Index: 3,
+      IsExternal: true,
+      DeliveryMethod: Hls,
+      Language: "eng",
+    });
+    const r = resolve([hls], 3, [
+      track({ id: 1, external: false, language: "spa" }),
+      track({
+        id: 2,
+        external: true,
+        externalFilename: "http://srv/videos/x/subs.m3u8",
+        language: "eng",
+      }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 2 });
+  });
+
+  test("ambiguous language falls through to the embedded ordinal", () => {
+    const hls = sub({
+      Index: 3,
+      IsExternal: true,
+      DeliveryMethod: Hls,
+      Language: "eng",
+    });
+    const r = resolve([hls], 3, [
+      track({ id: 1, external: false, language: "eng" }),
+      track({ id: 2, external: true, language: "eng" }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 1 });
+  });
 });
 
 describe("applyMpvSubtitleSelection — short-circuits", () => {
