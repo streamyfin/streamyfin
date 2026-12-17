@@ -65,6 +65,28 @@ describe("iOS background playback", () => {
     expect(engine).not.toContain("setPictureInPictureAutoStartEnabled(true)");
   });
 
+  // TrackPlayer shares these commands and can already be playing when PiP closes.
+  it("removes only the film's remote command targets", () => {
+    expect(nowPlaying).not.toContain("removeTarget(nil)");
+    expect(nowPlaying).toContain("command.addTarget(handler: handler)");
+    expect(nowPlaying).toMatch(
+      /for \(command, token\) in commandTargets \{\s*command\.removeTarget\(token\)\s*\}\s*commandTargets\.removeAll\(\)/,
+    );
+  });
+
+  it("leaves the new owner's lock screen intact after handover", () => {
+    expect(section(engine, "func shutdown()", "deinit")).toContain(
+      "nowPlayingManager.clear(audioHandedOver: audioHandedOver)",
+    );
+    expect(
+      section(engine, "private func syncNowPlaying(", "// MARK: - Loading"),
+    ).toContain("!audioHandedOver");
+    const clear = section(nowPlaying, "func clear(", "// MARK: - Private");
+    expect(clear).toMatch(
+      /guard !audioHandedOver else \{ return \}[\s\S]*endReceivingRemoteControlEvents\(\)[\s\S]*nowPlayingInfo = nil/,
+    );
+  });
+
   // The lock screen offered 15 seconds both ways while the player skipped by
   // the user's settings.
   it("gives the lock screen the presented player's skip times", () => {
