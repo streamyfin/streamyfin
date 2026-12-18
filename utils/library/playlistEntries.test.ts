@@ -23,8 +23,10 @@ describe("pickPlaylistEntryId", () => {
     expect(pickPlaylistEntryId(entries, "x", 1)).toBe("E3");
   });
 
-  test("falls back to the last listing when the grid holds more than the server", () => {
-    expect(pickPlaylistEntryId(entries, "x", 5)).toBe("E3");
+  test("refuses a listing the playlist no longer holds instead of picking another copy", () => {
+    // The grid showed two copies of "x"; another editor removed the second.
+    const afterRemoval = [entry("x", "E1"), entry("y", "E2")];
+    expect(pickPlaylistEntryId(afterRemoval, "x", 1)).toBeUndefined();
   });
 
   test("answers nothing for a video the playlist does not hold", () => {

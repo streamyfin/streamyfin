@@ -17,10 +17,11 @@ export const pickPlaylistEntryId = (
   ordinal: number,
 ): string | undefined => {
   const listings = entries.filter((entry) => entry.Id === mediaId);
-  // A grid sorted differently from the playlist can hold fewer or more
-  // listings than the server does; the last one stands in for a missing one.
-  const entry = listings[Math.min(ordinal, listings.length - 1)];
-  return entry?.PlaylistItemId ?? undefined;
+  // Sorting reorders the listings but never changes how many there are, so an
+  // ordinal past the end means the playlist changed since the grid was drawn
+  // (another editor removed that copy). Answer nothing rather than a copy the
+  // user did not pick; the caller reports the failure.
+  return listings[ordinal]?.PlaylistItemId ?? undefined;
 };
 
 /**
