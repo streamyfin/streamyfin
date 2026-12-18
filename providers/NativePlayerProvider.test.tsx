@@ -158,7 +158,7 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerSetSubtitleTrack: done,
     nativePlayerShowNotice: done,
     nativePlayerToggleMute: done,
-    handNativePlayerAudioOver: jest.fn(async () => undefined),
+    handNativePlayerAudioOver: jest.fn(async () => false),
     showNativePlayer: jest.fn(async () => undefined),
     updateNativePlayerEpisodeList: done,
     updateNativePlayerNextEpisode: done,
@@ -227,6 +227,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   buildNativePlayerConfig: async (params: {
     req: {
       itemId: string;
+      offline: boolean;
       bitrateValue?: number;
       mediaSourceId?: string;
       subtitleIndex?: number;
@@ -257,7 +258,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             ? { Type: "TvChannel" }
             : { Type: "Episode", SeriesId: "series-1" }),
         },
-        offline: false,
+        offline: req.offline,
         downloadedItem: null,
         stream: {
           url,
@@ -2201,6 +2202,27 @@ describe("a Live TV stream", () => {
     await settle();
   };
 
+  test("a foreground remote swap commits before the Stop reply can arrive in the background", async () => {
+    await mount();
+    mockNegotiation.live = true;
+    await open("item-1");
+    const releaseStops = holdStopReports();
+    try {
+      await act(async () =>
+        mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+      );
+      await settle();
+      expect(mockNative.loaded).toHaveLength(1);
+      expect(serverReports()).toEqual([
+        "start play-session-1",
+        "stop play-session-1",
+      ]);
+    } finally {
+      await releaseStops();
+    }
+    expect(serverReports().at(-1)).toBe("start play-session-2");
+  });
+
   // The second pick swaps the channel out while the first still waits for
   // the stop report of the stream both of them replace.
   test("is given back once when a second quality pick lands during a swap", async () => {
@@ -2424,7 +2446,64 @@ describe("a Live TV stream", () => {
 // never reached the player. Android reports the background before the PiP
 // event reaches JS, so the hold cannot wait for it.
 describe("remote control in the background", () => {
-  test("keeps the socket while the player is up, outside SyncPlay too", async () => {
+  test.each(["arrival", "negotiation"])(
+    "ignores a Play in the background at %s but still accepts transport",
+    async (phase) => {
+      const state = AppState.currentState;
+      try {
+        await mount();
+        await open("item-1");
+        holdNegotiations();
+        if (phase === "arrival") AppState.currentState = "background";
+        await act(async () =>
+          mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+        );
+        AppState.currentState = "background";
+        await releaseNegotiations();
+        expect(mockNegotiation.count).toBe(phase === "arrival" ? 1 : 2);
+        expect(mockNative.loaded).toEqual([]);
+        expect(serverReports()).toEqual(["start play-session-1"]);
+        await act(async () =>
+          mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
+        );
+        expect(player.isActive).toBe(false);
+      } finally {
+        AppState.currentState = state;
+      }
+    },
+  );
+
+  const openDownload = () =>
+    act(async () => {
+      await player.presentFromRequest({ itemId: "item-1", offline: true });
+    });
+
+  test("a download ignores transport and Stop even on a shared socket", async () => {
+    await mount();
+    await openDownload();
+    await act(async () => {
+      mockSocketHandlers.get("GeneralCommand")?.({
+        Name: "Seek",
+        Arguments: { SeekPositionTicks: "600000000" },
+      });
+      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" });
+    });
+    expect(player.isActive).toBe(true);
+    expect(nativePlayerMock.nativePlayerSeekTo).not.toHaveBeenCalled();
+  });
+
+  test("a remote Play cannot replace a download with a stream", async () => {
+    await mount();
+    await openDownload();
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    );
+    await settle();
+    expect(mockNegotiation.count).toBe(1);
+    expect(mockNative.loaded).toEqual([]);
+  });
+
+  test("holds the socket only while streaming, outside SyncPlay too", async () => {
     let held = 0;
     const retain = jest
       .spyOn(mockSocket, "retainInBackground")
@@ -2442,6 +2521,13 @@ describe("remote control in the background", () => {
       expect(held).toBe(0);
 
       await open("item-1");
+      expect(held).toBe(1);
+
+      await openDownload();
+      expect(held).toBe(0);
+      await act(async () => {
+        await play("item-2");
+      });
       expect(held).toBe(1);
 
       await startClosing();
@@ -2966,10 +3052,29 @@ describe("a player whose screen closed for picture in picture", () => {
         claimAudioOwner("music");
       });
       await settle();
+      await act(() => player.closePictureInPicture());
       expect(mockNative.session).not.toBeNull();
       expect(mockSyncPlay.stopWatching).not.toHaveBeenCalled();
     } finally {
       mockSyncPlay.enabled = false;
+      releaseAudioOwner("music");
+    }
+  });
+
+  test("a late refusal leaves a newer window alone", async () => {
+    await mount();
+    await openInWindow();
+    let decline!: () => void;
+    nativePlayerMock.handNativePlayerAudioOver.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (decline = () => resolve(false))),
+    );
+    try {
+      claimAudioOwner("music");
+      await screenIs(true);
+      await screenIs(false);
+      await act(async () => decline());
+      expect(player.returnToPlayer("item-1")).toBe(true);
+    } finally {
       releaseAudioOwner("music");
     }
   });
@@ -2986,6 +3091,7 @@ describe("a player whose screen closed for picture in picture", () => {
         reason: "closeButton",
       });
       finishClosing();
+      return true;
     });
     await mount();
     try {
@@ -3010,7 +3116,7 @@ describe("a player whose screen closed for picture in picture", () => {
     } finally {
       mockSyncPlay.enabled = false;
       releaseAudioOwner("music");
-      handNativePlayerAudioOver.mockImplementation(async () => undefined);
+      handNativePlayerAudioOver.mockImplementation(async () => false);
     }
   });
 

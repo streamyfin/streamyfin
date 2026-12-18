@@ -103,8 +103,8 @@ export const showNativePlayer = (): Promise<void> =>
  * Close the iOS player for music or a book, leaving the audio session
  * active. If its screen has already returned from PiP, do neither.
  */
-export const handNativePlayerAudioOver = (): Promise<void> =>
-  NativePlayerNativeModule?.handAudioOver?.() ?? Promise.resolve();
+export const handNativePlayerAudioOver = (): Promise<boolean> =>
+  NativePlayerNativeModule?.handAudioOver?.() ?? Promise.resolve(false);
 
 export const updateNativePlayerSegments = (
   segments: NativePlayerSegment[],

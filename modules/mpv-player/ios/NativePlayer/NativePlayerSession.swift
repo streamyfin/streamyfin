@@ -382,10 +382,11 @@ final class NativePlayerSession: PresentedPlayer {
 	}
 
 	/// The screen can return before JS hears about it. Hand over audio only when closing the player in the same turn.
-	func handAudioOver() {
-		guard !isDismissing, pipScreen.isAway else { return }
-		rendering?.handAudioOver()
+	func handAudioOver() -> Bool {
+		guard !isDismissing, pipScreen.isAway, let rendering else { return false }
+		rendering.handAudioOver()
 		dismiss(reason: .closeButton)
+		return true
 	}
 	#endif
 

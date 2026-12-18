@@ -512,9 +512,12 @@ describe("direct player stop report", () => {
   afterEach(async () => {
     // Unmounting sends the stop report for a player the test did not leave.
     // Wait for it here, or it lands in the next test's request history.
-    const sessions = new Set(
-      startReports().map((request) => JSON.parse(request.data).PlaySessionId),
-    ).size;
+    const sessions = new Set([
+      ...startReports().map(
+        (request) => JSON.parse(request.data).PlaySessionId,
+      ),
+      ...stopReports().map((report) => report.PlaySessionId),
+    ]).size;
     screen.unmount();
     await waitFor(() => expect(stopReports()).toHaveLength(sessions));
     jest.restoreAllMocks();
@@ -551,11 +554,17 @@ describe("direct player stop report", () => {
       );
     });
 
-    test("sends neither Start nor Stop for an abandoned video", async () => {
+    test("cancels Start but sends the closing position once", async () => {
       await announcePlaying();
+      await tick(1200);
       await removePlayer();
       await act(async () => answer());
-      expect(stopReports()).toHaveLength(0);
+      expect(stopReports()).toEqual([
+        expect.objectContaining({
+          PlaySessionId: "session-item-1",
+          PositionTicks: 12_000_000_000,
+        }),
+      ]);
       expect(startReports()).toHaveLength(0);
       expect(mockReportProgress).not.toHaveBeenCalled();
     });
@@ -568,7 +577,8 @@ describe("direct player stop report", () => {
         await waitFor(() => expect(mockStreamHold.release).toBeDefined());
         await act(async () => answer());
         expect(startReports()).toHaveLength(0);
-        expect(stopReports()).toHaveLength(0);
+        expect(stopReports()).toHaveLength(1);
+        expect(stopReports()[0].PositionTicks).toBe(RESUME_TICKS);
       } finally {
         mockParams.mediaSourceId = "source-1";
         await act(async () => mockStreamHold.release?.());

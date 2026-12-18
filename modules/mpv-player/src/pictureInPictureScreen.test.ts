@@ -247,10 +247,10 @@ describe("the iOS player's screen in picture in picture", () => {
       "utf8",
     );
     expect(nativeModule).toMatch(
-      /AsyncFunction\("handAudioOver"\) \{\s*#if os\(iOS\)\s*self\.session\?\.handAudioOver\(\)\s*#endif\s*\}\.runOnQueue\(\.main\)/,
+      /AsyncFunction\("handAudioOver"\) \{ \(\) -> Bool in\s*#if os\(iOS\)\s*return self\.session\?\.handAudioOver\(\) \?\? false\s*#else\s*return false\s*#endif\s*\}\.runOnQueue\(\.main\)/,
     );
-    expect(body(session, "func handAudioOver()")).toMatch(
-      /guard !isDismissing, pipScreen\.isAway else \{ return \}\s*rendering\?\.handAudioOver\(\)\s*dismiss\(reason: \.closeButton\)/,
+    expect(body(session, "func handAudioOver() -> Bool")).toMatch(
+      /guard !isDismissing, pipScreen\.isAway, let rendering else \{ return false \}\s*rendering\.handAudioOver\(\)\s*dismiss\(reason: \.closeButton\)\s*return true/,
     );
     expect(body(engine, "func handAudioOver()")).toMatch(
       /audioHandedOver = true[\s\S]*pause\(\)/,

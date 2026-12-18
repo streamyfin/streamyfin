@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react-native";
 import { Alert, AppState } from "react-native";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { useWebSocket } from "./useWebsockets";
 
 let mockMessage: { MessageType: string; Data: unknown } | null = null;
@@ -139,10 +139,28 @@ describe("remote control in the background", () => {
     },
   );
 
-  test("stops playback without navigating back", async () => {
+  test("stops immediately and dismisses the stopped page once on return", async () => {
     mockMessage = { MessageType: "Playstate", Data: { Command: "Stop" } };
-    await renderHook(() => useWebSocket(props));
+    const view = await renderHook(
+      (isPlaybackStopped: boolean) =>
+        useWebSocket({ ...props, isPlaybackStopped }),
+      { initialProps: false },
+    );
     expect(props.stopPlayback).toHaveBeenCalledTimes(1);
+    await view.rerender(true);
+    emitAppState("inactive");
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    AppState.currentState = "active";
+    emitAppState("active");
+    emitAppState("active");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not pop another page if the stopped player already unmounted", async () => {
+    mockMessage = { MessageType: "Playstate", Data: { Command: "Stop" } };
+    const view = await renderHook(() => useWebSocket(props));
+    await view.unmount();
+    emitAppState("active");
     expect(mockRouter.back).not.toHaveBeenCalled();
   });
 

@@ -873,10 +873,9 @@ export default function DirectPlayerPage() {
 
   const reportPlaybackStopped = useCallback(async () => {
     if (stream) reportQueue.closeSession(stream);
-    // A Stop without a Start would still overwrite the resume position.
+    // Stop carries the closing position even when Start is still queued.
     if (pendingStart.current?.stream === stream) {
       pendingStart.current.cancelled = true;
-      return;
     }
     if (!item?.Id || !stream || !api || !isConnected) return;
     // Leaving the player reports "stopped" twice: once from the beforeRemove

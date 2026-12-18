@@ -621,8 +621,12 @@ const NativePlayerProviderInner: React.FC<{
   // round trip, so overlapping play requests (double-fired next-episode, WS
   // Play mid-swap, fast taps) can interleave — only the newest may commit.
   const playRequestTokenRef = useRef(0);
-  const [activeItem, setActiveItem] = useState<BaseItemDto | null>(null);
-  const [isActive, setIsActive] = useState(false);
+  const [activeSession, setActiveSession] = useState<Pick<
+    NativeSession,
+    "item" | "offline"
+  > | null>(null);
+  const activeItem = activeSession?.item ?? null;
+  const isActive = activeSession !== null;
   // The provider's video session, held from a new player's presentation
   // (beginSession) for as long as a player is presented or active. The music
   // player reads it to leave a remote's command to the video.
@@ -632,7 +636,7 @@ const NativePlayerProviderInner: React.FC<{
   const nativePipRef = useRef(false);
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
-  const screenAwayRef = useRef(false);
+  const screenAwayRef = useRef<symbol | null>(null);
   // The orientation the player holds: the setting's, or its rotate button's.
   const playerOrientationRef =
     useRef<Settings["defaultVideoOrientation"]>(undefined);
@@ -643,13 +647,12 @@ const NativePlayerProviderInner: React.FC<{
     reason: NativePlayerDismissReason;
   } | null>(null);
 
-  // The socket stays while the player is up: picture in picture is the
-  // background, where it would close, and a remote Stop, Pause or Play would
-  // never arrive. Android reports the background before its PiP event, so
-  // the hold cannot wait for PiP. Native SyncPlay decides leaving its group.
+  // Keep the socket while streaming so Stop, Pause and Unpause reach PiP.
+  // Android reports the background before its PiP event, so the hold cannot
+  // wait for PiP. Native SyncPlay decides leaving its group.
   useEffect(() => {
-    if (isActive) return retainInBackground();
-  }, [isActive, retainInBackground]);
+    if (activeSession?.offline === false) return retainInBackground();
+  }, [activeSession?.offline, retainInBackground]);
 
   useEffect(() => {
     if (isActive && isNativePlayerSyncPlayAvailable())
@@ -1377,6 +1380,7 @@ const NativePlayerProviderInner: React.FC<{
         /** The session a swap is for, when the caller holds it. */
         over?: NativeSession;
         isCurrent?: () => boolean;
+        remotePlay?: boolean;
         /** The cap of a same-item, same-quality swap, see the builder. */
         maxStreamingBitrate?: { value: number | undefined };
         /** Auto adapting the stream this swap replaces. */
@@ -1600,7 +1604,10 @@ const NativePlayerProviderInner: React.FC<{
           // Close the OLD server session only now that the new stream is
           // fully negotiated — a config-build failure above must leave the
           // old session playing and reportable.
-          await reportPlaybackStopped(previous);
+          // A remote swap must close the old stream and load the new one in
+          // the same foreground turn. The queue still orders Stop before Start.
+          const stopped = reportPlaybackStopped(previous);
+          if (!options.remotePlay) await stopped;
           releaseLiveStream(previous);
           // A newer request started during that round trip: yield to it, as
           // the token check above does, so the newest request still wins.
@@ -1669,7 +1676,7 @@ const NativePlayerProviderInner: React.FC<{
           if (currentSettings.defaultVideoOrientation !== undefined) {
             lockOrientation(currentSettings.defaultVideoOrientation);
           }
-          screenAwayRef.current = false;
+          screenAwayRef.current = null;
           sessionRef.current = session;
           // A new player holds the video session from its presentation on:
           // the music or the book pauses then, and the film's reports wait
@@ -1732,8 +1739,7 @@ const NativePlayerProviderInner: React.FC<{
           // against no player and fell back to the JS player.
           releaseLiveStream(session);
           sessionRef.current = null;
-          setActiveItem(null);
-          setIsActive(false);
+          setActiveSession(null);
           revalidateProgressCache();
           unlockOrientation();
           holdInactivity(false);
@@ -1758,7 +1764,7 @@ const NativePlayerProviderInner: React.FC<{
           outcome === "cancelled"
         );
       } finally {
-        // Read in the render of setIsActive below: the session stays held,
+        // Read in the render of setActiveSession below: the session stays held,
         // or closes there for a player that never came up.
         if (presenting) {
           presentingRef.current -= 1;
@@ -1775,8 +1781,7 @@ const NativePlayerProviderInner: React.FC<{
       // player for an item the user just closed.
       if (sessionRef.current !== session) return true;
       session.committed = true;
-      setActiveItem(session.item);
-      setIsActive(true);
+      setActiveSession({ item: session.item, offline: session.offline });
       if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
       // Empty the legacy single-slot state before playback starts: it is
       // still read by hooks/useWebsockets, and a stale coalesced "Stop" or
@@ -1832,6 +1837,7 @@ const NativePlayerProviderInner: React.FC<{
         isCurrent?: () => boolean;
         item?: BaseItemDto;
         staysInWindow?: boolean;
+        remotePlay?: boolean;
       },
     ): Promise<boolean> => {
       // Present while a session is active (e.g. WS Play command) swaps in
@@ -1845,7 +1851,10 @@ const NativePlayerProviderInner: React.FC<{
       return beginSession(req, {
         item: options?.item,
         replace: sessionRef.current !== null,
-        isCurrent: options?.isCurrent,
+        remotePlay: options?.remotePlay,
+        isCurrent: options?.remotePlay
+          ? () => AppState.currentState !== "background"
+          : options?.isCurrent,
         opensPlayer: !options?.staysInWindow,
       });
     },
@@ -1874,9 +1883,14 @@ const NativePlayerProviderInner: React.FC<{
   // SyncPlay we stopped watching.
   useEffect(
     () =>
-      onAudioClaim(() => {
-        if (!sessionRef.current || !screenAwayRef.current) return;
-        void handNativePlayerAudioOver();
+      onAudioClaim(async () => {
+        const window = screenAwayRef.current;
+        if (!sessionRef.current || !window) return;
+        const accepted = await handNativePlayerAudioOver();
+        // Native already restored or closed this window. A later PiP close
+        // must leave the restored player and its SyncPlay group alone.
+        if (!accepted && screenAwayRef.current === window)
+          screenAwayRef.current = null;
       }),
     [],
   );
@@ -1982,8 +1996,7 @@ const NativePlayerProviderInner: React.FC<{
       // against a player that is already gone.
       if (sessionRef.current === session) {
         sessionRef.current = null;
-        setActiveItem(null);
-        setIsActive(false);
+        setActiveSession(null);
         // Not after the reports: they can wait for their timeout, and a JS
         // player that holds the count meanwhile would have it released.
         holdInactivity(false);
@@ -2996,7 +3009,7 @@ const NativePlayerProviderInner: React.FC<{
 
       addNativePlayerListener("onPlayerScreenChange", ({ isShown }) => {
         if (!sessionRef.current) return;
-        screenAwayRef.current = !isShown;
+        screenAwayRef.current = isShown ? null : Symbol();
         // The page turns freely while the player is away, and the player takes
         // its own orientation back with its screen.
         if (!isShown) void unlockOrientation();
@@ -3193,7 +3206,10 @@ const NativePlayerProviderInner: React.FC<{
   useEffect(
     () =>
       subscribe("Play", (data: unknown) => {
-        if (!sessionRef.current && AppState.currentState === "background")
+        if (
+          sessionRef.current?.offline ||
+          AppState.currentState === "background"
+        )
           return;
         const req = chooseRemotePlay(data);
         if (!req) return;
@@ -3210,7 +3226,8 @@ const NativePlayerProviderInner: React.FC<{
         void (async () => {
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
-          const presented = useNative && (await presentFromRequest(req));
+          const presented =
+            useNative && (await presentFromRequest(req, { remotePlay: true }));
           if (!presented) {
             // A player still on its session declined it: refused now, or
             // closing that player a moment later would open the item.
@@ -3249,10 +3266,11 @@ const NativePlayerProviderInner: React.FC<{
       args?: Record<string, any>,
     ) => {
       if (!command) return;
+      const session = sessionRef.current;
+      if (session?.offline) return;
       // A play still on its way gives way to a Stop sent after it: one waiting for a closing player, and one still
       // negotiating while the Stop closes the player it found.
       if (command === "Stop") ++playRequestTokenRef.current;
-      const session = sessionRef.current;
       if (!session) return;
 
       if (syncRef.current.enabled) {

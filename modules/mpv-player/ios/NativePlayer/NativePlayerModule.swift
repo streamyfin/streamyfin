@@ -227,9 +227,11 @@ public class NativePlayerModule: Module {
 		}.runOnQueue(.main)
 
 		// iPhone and iPad: music or a book takes over from a player about to close.
-		AsyncFunction("handAudioOver") {
+		AsyncFunction("handAudioOver") { () -> Bool in
 			#if os(iOS)
-			self.session?.handAudioOver()
+			return self.session?.handAudioOver() ?? false
+			#else
+			return false
 			#endif
 		}.runOnQueue(.main)
 
