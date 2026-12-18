@@ -1,10 +1,16 @@
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { DOWNLOAD_STALL_AFTER_MS } from "@/constants/Downloads";
 import type { JobStatus } from "@/providers/Downloads/types";
 import { DownloadCard } from "./DownloadCard";
 
+const mockPauseDownload = jest.fn();
+const mockResumeDownload = jest.fn();
 jest.mock("@/providers/DownloadProvider", () => ({
-  useDownload: () => ({ cancelDownload: jest.fn() }),
+  useDownload: () => ({
+    cancelDownload: jest.fn(),
+    pauseDownload: mockPauseDownload,
+    resumeDownload: mockResumeDownload,
+  }),
 }));
 jest.mock(
   "@/hooks/useAppRouter",
@@ -54,6 +60,25 @@ describe("DownloadCard", () => {
 
     expect(screen.getByText("home.downloads.stalled")).toBeTruthy();
     expect(screen.queryByText("4.00 MB/s")).toBeNull();
+  });
+
+  it("offers pause on a downloading card, labelled for assistive tech", async () => {
+    await render(<DownloadCard process={job()} />);
+
+    fireEvent.press(screen.getByLabelText("home.downloads.pause_download"));
+
+    expect(mockPauseDownload).toHaveBeenCalledWith("item");
+    expect(mockResumeDownload).not.toHaveBeenCalled();
+  });
+
+  it("offers resume on a paused card, labelled with its retained progress", async () => {
+    await render(<DownloadCard process={job({ status: "paused" })} />);
+
+    expect(screen.getByText(/home\.downloads\.paused/)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("home.downloads.resume_download"));
+
+    expect(mockResumeDownload).toHaveBeenCalledWith("item");
+    expect(mockPauseDownload).not.toHaveBeenCalled();
   });
 
   // A bare 0 from `speed && ...` is text outside <Text>, which React Native refuses to render.

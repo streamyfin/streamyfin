@@ -4,6 +4,8 @@ import { toast } from "sonner-native";
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
+  DownloadPausedEvent,
+  DownloadProgressEvent,
   DownloadStartedEvent,
 } from "@/modules";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
@@ -15,6 +17,8 @@ const mockListeners: {
   started?: (event: DownloadStartedEvent) => void;
   complete?: (event: DownloadCompleteEvent) => Promise<void>;
   error?: (event: DownloadErrorEvent) => Promise<void>;
+  paused?: (event: DownloadPausedEvent) => void;
+  progress?: (event: DownloadProgressEvent) => void;
 } = {};
 const mockCancelDownload = jest.fn();
 jest.mock("@/modules", () => ({
@@ -24,13 +28,20 @@ jest.mock("@/modules", () => ({
       mockListeners.started = listener;
       return { remove: () => {} };
     },
-    addProgressListener: () => ({ remove: () => {} }),
+    addProgressListener: (listener: typeof mockListeners.progress) => {
+      mockListeners.progress = listener;
+      return { remove: () => {} };
+    },
     addErrorListener: (listener: typeof mockListeners.error) => {
       mockListeners.error = listener;
       return { remove: () => {} };
     },
     addCompleteListener: (listener: typeof mockListeners.complete) => {
       mockListeners.complete = listener;
+      return { remove: () => {} };
+    },
+    addPausedListener: (listener: typeof mockListeners.paused) => {
+      mockListeners.paused = listener;
       return { remove: () => {} };
     },
   },
@@ -56,6 +67,8 @@ import {
   type PendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
+import { forgetProgress } from "../progressCache";
+import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
 
@@ -96,32 +109,40 @@ const started: DownloadStartedEvent = {
 };
 
 /**
- * Mounts the hook and hands back the listener it registered. A hook that registers none fails
- * the test: every "nothing was deleted" assertion below would otherwise pass on its own.
+ * Mounts the hook and hands back the listener it registered, plus a rerender so a test can
+ * change the card list while the hook stays mounted. A hook that registers none fails the
+ * test: every "nothing was deleted" assertion below would otherwise pass on its own.
  */
 const listenerFor = async <K extends keyof typeof mockListeners>(
   name: K,
   removeProcess = jest.fn(),
+  { processes = [] as JobStatus[], updateProcess = jest.fn() } = {},
 ) => {
-  await renderHook(() =>
-    useDownloadEventHandlers({
-      processes: [],
-      updateProcess: jest.fn(),
-      removeProcess,
-    }),
+  const { rerender } = await renderHook(
+    ({ processes }: { processes: JobStatus[] }) =>
+      useDownloadEventHandlers({
+        processes,
+        updateProcess,
+        removeProcess,
+      }),
+    { initialProps: { processes } },
   );
   const listener = mockListeners[name];
   if (!listener) throw new Error(`the hook registered no ${name} listener`);
-  return listener as NonNullable<(typeof mockListeners)[K]>;
+  return {
+    listener: listener as NonNullable<(typeof mockListeners)[K]>,
+    rerender: (next: JobStatus[]) => rerender({ processes: next }),
+  };
 };
 
 const complete = async (event: DownloadCompleteEvent) =>
-  (await listenerFor("complete"))(event);
+  (await listenerFor("complete")).listener(event);
 
 const start = async (event: DownloadStartedEvent) =>
-  (await listenerFor("started"))(event);
+  (await listenerFor("started")).listener(event);
 
 beforeEach(() => {
+  forgetProgress("item-1");
   mockListeners.started = undefined;
   mockListeners.complete = undefined;
   mockCancelDownload.mockClear();
@@ -225,6 +246,56 @@ describe("a download that starts", () => {
     });
   });
 
+  // iOS restarts a resumed transfer under a new task id when its saved resume data no longer
+  // matches. The card still shows the old task's progress; the started event of the replacement
+  // must reset it rather than leave a percentage the new file does not have.
+  it("resets the progress of a transfer that restarted under a new task", async () => {
+    savePendingDownload({
+      ...record,
+      status: "downloading",
+      taskId: 6,
+      progress: 60,
+      bytesDownloaded: 600,
+    });
+    const updateProcess = jest.fn();
+    const { listener: onStarted } = await listenerFor("started", jest.fn(), {
+      updateProcess,
+    });
+
+    onStarted({ ...started, taskId: 7 });
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "downloading",
+      taskId: 7,
+      progress: 0,
+      bytesDownloaded: 0,
+    });
+    expect(updateProcess).toHaveBeenCalledWith(
+      "item-1",
+      expect.objectContaining({ progress: 0, bytesDownloaded: 0 }),
+    );
+  });
+
+  // A resume of a paused download continues the bytes it kept: the started event must not drop
+  // the card's progress back to zero.
+  it("keeps a paused download's progress when its resume starts", async () => {
+    savePendingDownload({
+      ...record,
+      status: "paused",
+      taskId: undefined,
+      progress: 40,
+      bytesDownloaded: 400,
+    });
+
+    await start(started);
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "downloading",
+      progress: 40,
+      bytesDownloaded: 400,
+    });
+  });
+
   // Music downloads go through the same native module without an item id.
   it("is left alone when it is not a video download", async () => {
     await start({ ...started, itemId: undefined });
@@ -262,7 +333,10 @@ describe("a download that fails", () => {
   it("removes the failed download card after its delay", async () => {
     savePendingDownload(record);
     const removeProcess = jest.fn();
-    const error = await listenerFor("error", removeProcess);
+    // The card is in the status the timer removes it from: an error card with no replacement.
+    const { listener: error } = await listenerFor("error", removeProcess, {
+      processes: [{ id: "item-1", status: "error" } as JobStatus],
+    });
 
     await error(failed("HTTP error: 404"));
     expect(removeProcess).not.toHaveBeenCalled();
@@ -273,12 +347,35 @@ describe("a download that fails", () => {
     expect(removeProcess).toHaveBeenCalledWith("item-1");
   });
 
+  // The delayed removal runs seconds later against a shared item id: a download restarted
+  // meanwhile must not lose its card (and its pause/cancel controls) to the old attempt's timer.
+  // The card is in error when the timer is scheduled -- it would be removed -- and in
+  // downloading when it fires: only a live read of the current list can tell, not the list
+  // captured at scheduling time.
+  it("leaves a download restarted meanwhile its card alone", async () => {
+    savePendingDownload(record);
+    const removeProcess = jest.fn();
+    const { listener: error, rerender } = await listenerFor(
+      "error",
+      removeProcess,
+      {
+        processes: [{ id: "item-1", status: "error" } as JobStatus],
+      },
+    );
+
+    await error(failed("HTTP error: 404"));
+    await rerender([{ id: "item-1", status: "downloading" } as JobStatus]);
+    jest.advanceTimersByTime(FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+
+    expect(removeProcess).not.toHaveBeenCalled();
+  });
+
   it("tells the user the server could not convert it", async () => {
     savePendingDownload({
       ...record,
       mediaSource: { TranscodingUrl: "/videos/item-1/master.m3u8" },
     });
-    const error = await listenerFor("error");
+    const { listener: error } = await listenerFor("error");
 
     await error(failed("HTTP error: 500 Internal Server Error"));
 
@@ -291,7 +388,7 @@ describe("a download that fails", () => {
 
   it("tells the user the server refused an original file, with the status", async () => {
     savePendingDownload(record);
-    const error = await listenerFor("error");
+    const { listener: error } = await listenerFor("error");
 
     await error(failed("HTTP error: 404"));
 
@@ -304,7 +401,7 @@ describe("a download that fails", () => {
 
   it("leaves telling the user to the notification when it is shown", async () => {
     savePendingDownload(record);
-    const error = await listenerFor("error");
+    const { listener: error } = await listenerFor("error");
 
     await error(failed("HTTP error: 404"));
 
@@ -323,7 +420,7 @@ describe("a download that fails", () => {
     });
     mockSendDownloadNotification.mockResolvedValueOnce(false);
     savePendingDownload(record);
-    const error = await listenerFor("error");
+    const { listener: error } = await listenerFor("error");
 
     await error(failed("HTTP error: 404"));
 
@@ -333,5 +430,143 @@ describe("a download that fails", () => {
       description: "The server could not convert Neverland.",
       duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
     });
+  });
+});
+
+describe("a download that loses its connection", () => {
+  const paused: DownloadPausedEvent = {
+    taskId: 7,
+    itemId: "item-1",
+    reason: "connection",
+    kept: true,
+  };
+
+  // The error path deleted the partial file, so leaving Wi-Fi mid-download, or resuming before
+  // the connection was back, threw away what had been downloaded.
+  // The progress comes from the last progress event, which may not have rendered yet.
+  const lastProgress: DownloadProgressEvent = {
+    taskId: 7,
+    itemId: "item-1",
+    bytesWritten: 400,
+    totalBytes: 1000,
+    progress: 0.4,
+  };
+
+  it("becomes a paused download that keeps its progress and files", async () => {
+    savePendingDownload(record);
+    fakeFiles.add(`${VIDEO}.part`, `${VIDEO}.part.validator`);
+    const updateProcess = jest.fn();
+    const { listener: onPaused } = await listenerFor("paused", jest.fn(), {
+      updateProcess,
+    });
+    mockListeners.progress?.(lastProgress);
+
+    onPaused(paused);
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "paused",
+      progress: 40,
+      bytesDownloaded: 400,
+      interruptedTaskId: 7,
+    });
+    expect(getPendingDownload("item-1")?.taskId).toBeUndefined();
+    expect(updateProcess).toHaveBeenCalledWith(
+      "item-1",
+      expect.objectContaining({ status: "paused" }),
+    );
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_paused_connection_lost",
+      { id: getDownloadToastId("item-1") },
+    );
+    expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  // iOS could not write the resume data: resuming starts over, so the card must not keep 40%.
+  it("says it starts over when its bytes could not be kept", async () => {
+    savePendingDownload(record);
+    const { listener: onPaused } = await listenerFor("paused");
+    mockListeners.progress?.(lastProgress);
+
+    onPaused({ ...paused, kept: false });
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "paused",
+      progress: 0,
+      bytesDownloaded: 0,
+    });
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_paused_connection_lost_restart",
+      { id: getDownloadToastId("item-1") },
+    );
+  });
+
+  // iOS handed a restored task back instead of retrying it without its headers: the toast
+  // must say to resume, not that the connection is back or that it will restart on its own.
+  it("offers a fresh resume when saved progress no longer matched", async () => {
+    savePendingDownload(record);
+    const { listener: onPaused } = await listenerFor("paused");
+
+    onPaused({ ...paused, reason: "stale", kept: false });
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "paused",
+      progress: 0,
+    });
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_paused_stale",
+      { id: getDownloadToastId("item-1") },
+    );
+  });
+
+  // Task 7's 40% was thrown away (paused without its bytes) and task 9 resumed from zero. Task
+  // 9 lost its connection before its first progress event, and the pause brought 40% back.
+  it("uses only progress from the task that lost its connection", async () => {
+    savePendingDownload({
+      ...record,
+      taskId: 9,
+      progress: 0,
+      bytesDownloaded: 0,
+    });
+    const { listener: onPaused } = await listenerFor("paused");
+    mockListeners.progress?.(lastProgress);
+
+    onPaused({ ...paused, taskId: 9 });
+
+    expect(getPendingDownload("item-1")).toMatchObject({
+      status: "paused",
+      progress: 0,
+      bytesDownloaded: 0,
+    });
+  });
+
+  it("is ignored when the record waits on another transfer", async () => {
+    savePendingDownload({ ...record, taskId: 8 });
+    const { listener: onPaused } = await listenerFor("paused");
+
+    onPaused(paused);
+
+    expect(getPendingDownload("item-1")?.status).toBe("downloading");
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+});
+
+describe("a completed download far smaller than expected", () => {
+  // A length-less stream cut after its header (the server stalled, or the
+  // stream was superseded) still reports completion to native, with only
+  // the container header on disk. Finalizing it records an unplayable file
+  // as downloaded; it must fail and be deleted instead.
+  it("fails the download and deletes the truncated file instead of finalizing it", async () => {
+    savePendingDownload({
+      ...record,
+      mediaSource: { Size: 100_000_000 },
+    });
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 2048);
+
+    await complete(completed);
+
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
   });
 });

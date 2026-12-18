@@ -1,4 +1,8 @@
-import { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
+import {
+  baseUrlSpecificity,
+  isUrlForBaseUrl,
+  normalizeHttpBaseUrl,
+} from "./urlMatching";
 
 describe("normalizeHttpBaseUrl", () => {
   test("adds https to a bare host and strips the trailing slash", () => {
@@ -69,6 +73,34 @@ describe("isUrlForBaseUrl", () => {
   test("matches an origin written differently from the base", () => {
     expect(
       isUrlForBaseUrl("https://jellyfin.example.com:443/Items", base),
+    ).toBe(true);
+  });
+});
+
+describe("baseUrlSpecificity", () => {
+  test("ranks by canonical base path, root at zero", () => {
+    expect(baseUrlSpecificity("https://example.test")).toBe(0);
+    expect(baseUrlSpecificity("https://example.test/")).toBe(0);
+    expect(baseUrlSpecificity("https://example.test/jellyfin")).toBe(
+      "/jellyfin".length,
+    );
+    expect(baseUrlSpecificity("https://example.test/jellyfin/")).toBe(
+      "/jellyfin".length,
+    );
+    expect(baseUrlSpecificity("example.test/jellyfin")).toBe(
+      "/jellyfin".length,
+    );
+  });
+
+  test("an explicit default port does not outrank a subpath", () => {
+    expect(baseUrlSpecificity("https://example.test:443")).toBe(0);
+    expect(
+      baseUrlSpecificity("https://example.test/a") >
+        baseUrlSpecificity("https://example.test:443"),
+    ).toBe(true);
+    expect(
+      baseUrlSpecificity("https://example.test:443/a") >
+        baseUrlSpecificity("https://example.test:443"),
     ).toBe(true);
   });
 });

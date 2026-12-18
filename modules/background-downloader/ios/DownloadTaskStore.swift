@@ -21,9 +21,13 @@ struct DownloadTaskInfo: Codable {
   /// background transfer already carries them in its own request, so nothing is
   /// lost by not persisting them.
   var headers: [String: String]?
+  /// Whether this task was created from resume data, so a stale-data failure after a relaunch
+  /// still restarts fresh instead of erroring the download away. Optional so records saved
+  /// before it existed decode as nil.
+  var resumedFromResumeData: Bool?
 
   private enum CodingKeys: String, CodingKey {
-    case url, destinationPath, metadata, createdAt
+    case url, destinationPath, metadata, createdAt, resumedFromResumeData
   }
 }
 
@@ -45,6 +49,20 @@ struct QueuedDownloadInfo: Codable {
   }
 }
 
+/// A download the user paused. The partial transfer lives in URLSession's resume data, written to
+/// its own file; `resumeDataFileName` is nil when the server could not resume (a transcode, or no
+/// range support), and resuming then starts the transfer again from the first byte.
+struct PausedDownloadInfo: Codable {
+  let url: String
+  let destinationPath: String?
+  var metadata: DownloadActivityMetadata?
+  var resumeDataFileName: String?
+  var pausedAt: Date = Date()
+  /// The task that was paused. JS may still cancel by it before it hears of a pause native made
+  /// itself (connection lost). Absent in records saved before it existed.
+  var taskId: Int?
+}
+
 /// Persists in-flight task info so it survives the app being terminated mid-download.
 ///
 /// This is load-bearing, not an optimization. A background `URLSession` keeps transferring after the
@@ -58,6 +76,7 @@ struct QueuedDownloadInfo: Codable {
 final class DownloadTaskStore {
   private static let storageKey = "com.fredrikburmester.streamyfin.backgrounddownloader.tasks"
   private static let queueStorageKey = "com.fredrikburmester.streamyfin.backgrounddownloader.queue"
+  private static let pausedStorageKey = "com.fredrikburmester.streamyfin.backgrounddownloader.paused"
 
   private let defaults: UserDefaults
 
@@ -116,5 +135,96 @@ final class DownloadTaskStore {
   func saveQueue(_ queue: [QueuedDownloadInfo]) {
     guard let data = try? JSONEncoder().encode(queue) else { return }
     defaults.set(data, forKey: Self.queueStorageKey)
+  }
+
+  /// The record itself is not age-capped -- it is the user's pause, and the queue hold behind
+  /// it: dropping the record at startup would release the queue before JS restores the card.
+  /// Only its resume data expires, for the same practical reason as the task cap: the blob
+  /// embeds the original request (credentials included, below) and URLSession's temporary data
+  /// does not survive indefinitely, so a weeks-old pause resumes from byte 0 anyway. The
+  /// orphan sweep then deletes the unreferenced blob files.
+  func loadPaused() -> [String: PausedDownloadInfo] {
+    guard let data = defaults.data(forKey: Self.pausedStorageKey),
+      let decoded = try? JSONDecoder().decode([String: PausedDownloadInfo].self, from: data)
+    else {
+      return [:]
+    }
+    let cutoff = Date().addingTimeInterval(-Self.maxEntryAge)
+    return decoded.mapValues { entry in
+      var loaded = entry
+      // Session task ids are not stable across processes: a restored id could name an
+      // unrelated task of the new session, and a cancel by it would drop this pause.
+      loaded.taskId = nil
+      guard entry.pausedAt <= cutoff, entry.resumeDataFileName != nil else { return loaded }
+      loaded.resumeDataFileName = nil
+      return loaded
+    }
+  }
+
+  func savePaused(_ paused: [String: PausedDownloadInfo]) {
+    guard let data = try? JSONEncoder().encode(paused) else { return }
+    defaults.set(data, forKey: Self.pausedStorageKey)
+  }
+
+  // Resume data embeds the original request, custom proxy auth headers included, so it stays in the
+  // app's own Application Support rather than the App Group container the rest of this store uses.
+  // Only the file name is stored: the container path changes when the app updates.
+  private static var resumeDataDirectory: URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("BackgroundDownloaderResumeData", isDirectory: true)
+  }
+
+  /// Returns the file name the data was written under, or nil when it could not be written.
+  func saveResumeData(_ data: Data, itemId: String) -> String? {
+    guard let directory = Self.resumeDataDirectory else { return nil }
+    let fileName = "\(itemId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? UUID().uuidString).resumedata"
+    do {
+      // The blob embeds the original request, proxy auth headers included. File protection until
+      // first user authentication keeps it encrypted at rest before the first unlock but writable
+      // in the locked-device background wakes where pauses are produced -- complete protection
+      // would make those writes fail and degrade every background pause to a restart. Excluding
+      // the directory from backups keeps it out of an unencrypted backup either way.
+      try FileManager.default.createDirectory(
+        at: directory, withIntermediateDirectories: true,
+        attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+      var excluded = directory
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      // Propagated, not swallowed: a blob that could not be excluded from backups must not be
+      // written at all -- the caller then takes the restart-from-zero path (kept=false).
+      try excluded.setResourceValues(values)
+      try data.write(
+        to: directory.appendingPathComponent(fileName),
+        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      return fileName
+    } catch {
+      return nil
+    }
+  }
+
+  /// Deletes resume-data files no loaded paused record references. A process death between
+  /// writing a blob and saving its record, a container move at app update, and a JS-side record
+  /// drop that never reached native all strand files here otherwise — each holding credentials
+  /// (above) with nothing left to resume from.
+  func sweepResumeData(referencedFileNames: Set<String>) {
+    guard let directory = Self.resumeDataDirectory,
+      let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+    else { return }
+    for file in files where !referencedFileNames.contains(file) {
+      try? FileManager.default.removeItem(at: directory.appendingPathComponent(file))
+    }
+  }
+
+  /// Reads the resume data and deletes its file: resume data is single use.
+  func takeResumeData(fileName: String) -> Data? {
+    guard let url = Self.resumeDataDirectory?.appendingPathComponent(fileName) else { return nil }
+    let data = try? Data(contentsOf: url)
+    try? FileManager.default.removeItem(at: url)
+    return data
+  }
+
+  func deleteResumeData(fileName: String) {
+    guard let url = Self.resumeDataDirectory?.appendingPathComponent(fileName) else { return }
+    try? FileManager.default.removeItem(at: url)
   }
 }

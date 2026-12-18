@@ -2,6 +2,10 @@ export const DOWNLOAD_TICKS_PER_SECOND = 10_000_000;
 export const DOWNLOAD_BITS_PER_BYTE = 8;
 // Leave 10% room for the container and metadata in transcoded estimates.
 export const DOWNLOAD_SIZE_OVERHEAD = 1.1;
+// A finished download below this fraction of its expected size ended early
+// (a length-less stream cut after its header), rather than being a complete
+// file whose estimate was off: estimates vary, but never by half.
+export const DOWNLOAD_MIN_COMPLETION_FRACTION = 0.5;
 
 // Names of what a download writes next to its video. The writer and the cleanup both go
 // through the builders in providers/Downloads/utils.ts, so a rename cannot leave the cleanup
@@ -11,6 +15,9 @@ export const DOWNLOAD_TRICKPLAY_DIR_SUFFIX = "_trickplay";
 // Android stages the transfer in `<destination>.part` and renames it once it is complete
 // (OkHttpDownloadManager.kt). The native side owns the value; this mirrors it.
 export const DOWNLOAD_PART_FILE_SUFFIX = ".part";
+// Next to a paused download's `.part`: the ETag or Last-Modified its bytes came with, sent back
+// as If-Range on resume. Also native-owned (OkHttpDownloadManager.kt validatorFileFor).
+export const DOWNLOAD_PART_VALIDATOR_SUFFIX = ".part.validator";
 
 // A failed download's toast says why and what to do in two or three lines, more than the four
 // seconds the Toaster gives a toast leave time to read.
