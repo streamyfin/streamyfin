@@ -324,7 +324,7 @@ const mockPlayback = {
     return undefined;
   },
   nextItem: mockNextEpisode,
-  previousItem: null,
+  previousItem: null as BaseItemDto | null,
 };
 const mockSettings: {
   autoBitrateAdapt?: boolean;
@@ -518,6 +518,7 @@ const { File } = jest.requireActual("@/test-utils/fileSystem")
   .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
 const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   dismissNativePlayer: () => Promise<void>;
+  isNativePlayerModuleAvailable: () => boolean;
   isNativePlayerSyncPlayAvailable: () => boolean;
   nativePlayerAddExternalSubtitle: jest.Mock;
   nativePlayerDisableSubtitles: jest.Mock;
@@ -644,6 +645,7 @@ const start = async (request: () => Promise<unknown>) => {
 
 beforeEach(() => {
   stubReactNative();
+  AppState.currentState = "active";
   mockNative.session = null;
   mockNative.listeners.clear();
   mockNative.presented = [];
@@ -1383,6 +1385,24 @@ describe("a remote play the native player declines", () => {
     );
 
   beforeEach(() => (router.push as jest.Mock).mockClear());
+
+  // A background Stop still owes the old page a back action on return.
+  test("without the native module, only an active app opens a new player", async () => {
+    jest
+      .spyOn(nativePlayerMock, "isNativePlayerModuleAvailable")
+      .mockReturnValue(false);
+    await mount();
+    const state = AppState.currentState;
+    try {
+      AppState.currentState = "inactive";
+      await remotePlay("item-1");
+      AppState.currentState = "active";
+      await remotePlay("item-2");
+      expect(routedItems()).toEqual(["item-2"]);
+    } finally {
+      AppState.currentState = state;
+    }
+  });
 
   test("does not open the JS player for a background Play", async () => {
     await mount();
@@ -2446,6 +2466,48 @@ describe("a Live TV stream", () => {
 // never reached the player. Android reports the background before the PiP
 // event reaches JS, so the hold cannot wait for it.
 describe("remote control in the background", () => {
+  test.each(["NextTrack", "PreviousTrack"])(
+    "%s needs an active app both when received and when the stream is ready",
+    async (command) => {
+      const state = AppState.currentState;
+      mockPlayback.previousItem = { Id: "item-0", Type: "Episode" };
+      const send = () =>
+        act(async () =>
+          mockSocketHandlers.get("Playstate")?.({ Command: command }),
+        );
+      try {
+        await mount();
+        await open("item-1");
+        AppState.currentState = "background";
+        await send();
+        AppState.currentState = "inactive";
+        await send();
+        expect(mockNegotiation.count).toBe(1);
+
+        AppState.currentState = "active";
+        holdNegotiations();
+        await send();
+        AppState.currentState = "background";
+        await releaseNegotiations();
+        expect(mockNegotiation.count).toBe(2);
+        expect(mockNative.loaded).toEqual([]);
+        expect(serverReports()).toEqual(["start play-session-1"]);
+
+        AppState.currentState = "active";
+        await send();
+        await settle();
+        expect(mockNative.loaded).toEqual([
+          expect.stringContaining(
+            command === "NextTrack" ? "/item-2/" : "/item-0/",
+          ),
+        ]);
+      } finally {
+        mockPlayback.previousItem = null;
+        AppState.currentState = state;
+      }
+    },
+  );
+
   test.each(["arrival", "negotiation"])(
     "ignores a Play in the background at %s but still accepts transport",
     async (phase) => {

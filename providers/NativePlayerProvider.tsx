@@ -506,6 +506,8 @@ export const NativePlayerProvider: React.FC<{
   return <NativePlayerProviderInner>{children}</NativePlayerProviderInner>;
 };
 
+const canPlayRemotely = () => AppState.currentState === "active";
+
 /** Routes WS "Play" commands to the JS player route (pre-native behavior). */
 const PlayCommandRouteFallback: React.FC<{
   children: React.ReactNode;
@@ -515,7 +517,7 @@ const PlayCommandRouteFallback: React.FC<{
   useEffect(
     () =>
       subscribe("Play", (data: unknown) => {
-        if (AppState.currentState === "background") return;
+        if (!canPlayRemotely()) return;
         const req = chooseRemotePlay(data);
         if (!req) return;
         // Someone chose this play, from another client: a new session.
@@ -1393,6 +1395,9 @@ const NativePlayerProviderInner: React.FC<{
     ): Promise<boolean> => {
       const currentSettings = settingsRef.current;
       if (!currentSettings) return false;
+      const isCurrent = options.remotePlay
+        ? canPlayRemotely
+        : options.isCurrent;
       // Another session took the player before this swap got here (an episode
       // picked while its item was still being fetched, the player closed and
       // something else played): it is not this swap's to replace, nor to win
@@ -1451,12 +1456,9 @@ const NativePlayerProviderInner: React.FC<{
       // A newer play took over while this one's stream failed: not a
       // decline, or its caller would open the JS player under that one.
       if (!built) {
-        return (
-          token !== playRequestTokenRef.current ||
-          options.isCurrent?.() === false
-        );
+        return token !== playRequestTokenRef.current || isCurrent?.() === false;
       }
-      if (options.isCurrent?.() === false) {
+      if (isCurrent?.() === false) {
         // The build may have opened a live stream nothing will play. Not a
         // decline either: the caller moved on.
         releaseLiveStream(built.seed);
@@ -1518,10 +1520,7 @@ const NativePlayerProviderInner: React.FC<{
         subtitleTracksReady: false,
       };
 
-      if (
-        token !== playRequestTokenRef.current ||
-        options.isCurrent?.() === false
-      ) {
+      if (token !== playRequestTokenRef.current || isCurrent?.() === false) {
         // A newer play request started while this stream was negotiating —
         // abandon before touching sessionRef or the native player, and close
         // the live stream this build just opened on the server. Not a
@@ -1613,7 +1612,7 @@ const NativePlayerProviderInner: React.FC<{
           // the token check above does, so the newest request still wins.
           if (
             token !== playRequestTokenRef.current ||
-            options.isCurrent?.() === false
+            isCurrent?.() === false
           ) {
             releaseLiveStream(session);
             return true;
@@ -1662,7 +1661,7 @@ const NativePlayerProviderInner: React.FC<{
           await waitForClosingNativePlayer();
           if (
             token !== playRequestTokenRef.current ||
-            options.isCurrent?.() === false
+            isCurrent?.() === false
           ) {
             releaseLiveStream(session);
             return true;
@@ -1852,9 +1851,7 @@ const NativePlayerProviderInner: React.FC<{
         item: options?.item,
         replace: sessionRef.current !== null,
         remotePlay: options?.remotePlay,
-        isCurrent: options?.remotePlay
-          ? () => AppState.currentState !== "background"
-          : options?.isCurrent,
+        isCurrent: options?.isCurrent,
         opensPlayer: !options?.staysInWindow,
       });
     },
@@ -1946,7 +1943,7 @@ const NativePlayerProviderInner: React.FC<{
 
   /** Switch to another episode in place, carrying over live selections. */
   const playAdjacentItem = useCallback(
-    async (session: NativeSession, target: BaseItemDto) => {
+    async (session: NativeSession, target: BaseItemDto, remotePlay = false) => {
       const currentSettings = settingsRef.current;
       if (!currentSettings || !target.Id) return;
 
@@ -1984,6 +1981,7 @@ const NativePlayerProviderInner: React.FC<{
         item: session.offline ? target : undefined,
         replace: true,
         over: session,
+        remotePlay,
       });
     },
     [beginSession],
@@ -3206,11 +3204,7 @@ const NativePlayerProviderInner: React.FC<{
   useEffect(
     () =>
       subscribe("Play", (data: unknown) => {
-        if (
-          sessionRef.current?.offline ||
-          AppState.currentState === "background"
-        )
-          return;
+        if (sessionRef.current?.offline || !canPlayRemotely()) return;
         const req = chooseRemotePlay(data);
         if (!req) return;
         if (syncRef.current.enabled && !req.offline) {
@@ -3242,7 +3236,7 @@ const NativePlayerProviderInner: React.FC<{
             if (token !== playRequestTokenRef.current) return;
             // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
-            if (AppState.currentState === "background") return;
+            if (!canPlayRemotely()) return;
             router.push(
               `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
             );
@@ -3272,6 +3266,11 @@ const NativePlayerProviderInner: React.FC<{
       // negotiating while the Stop closes the player it found.
       if (command === "Stop") ++playRequestTokenRef.current;
       if (!session) return;
+      if (
+        (command === "NextTrack" || command === "PreviousTrack") &&
+        !canPlayRemotely()
+      )
+        return;
 
       if (syncRef.current.enabled) {
         const sync = syncRef.current;
@@ -3356,18 +3355,15 @@ const NativePlayerProviderInner: React.FC<{
           break;
         }
         // Picked from another client: plays someone chose, new sessions.
-        case "NextTrack": {
-          const next = nextItemRef.current;
-          if (!next) break;
-          resetStillWatchingSession();
-          void playAdjacentItem(session, next);
-          break;
-        }
+        case "NextTrack":
         case "PreviousTrack": {
-          const previous = previousItemRef.current;
-          if (!previous) break;
+          const target =
+            command === "NextTrack"
+              ? nextItemRef.current
+              : previousItemRef.current;
+          if (!target) break;
           resetStillWatchingSession();
-          void playAdjacentItem(session, previous);
+          void playAdjacentItem(session, target, true);
           break;
         }
         default:

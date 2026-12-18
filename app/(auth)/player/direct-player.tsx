@@ -887,6 +887,11 @@ export default function DirectPlayerPage() {
     if (reportedStopKeyRef.current === stopKey) return;
     reportedStopKeyRef.current = stopKey;
     const currentTimeInTicks = getSessionPositionTicks();
+    // Android suspends the queue's timeout in the background. Cancel the
+    // outstanding Start or progress before sending this session's Stop.
+    if (Platform.OS === "android" && AppState.currentState === "background") {
+      reportQueue.cancelInFlight(stream);
+    }
     try {
       await reportQueue.enqueue(
         stream,

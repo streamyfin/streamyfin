@@ -8,6 +8,7 @@ type ReportKind = "start" | "progress" | "final-progress" | "stop";
  */
 export class NativePlaybackReportQueue {
   private tail: Promise<void> = Promise.resolve();
+  private inFlight?: { session: object; cancel: () => void };
   private closedSessions = new WeakSet<object>();
   private waiting = 0;
   private latestProgress = new WeakMap<object, object>();
@@ -19,18 +20,35 @@ export class NativePlaybackReportQueue {
    * cancelled first: one still on its way could reach the server after the
    * reports behind it and put an older state back.
    */
-  private bounded(report: (signal: AbortSignal) => Promise<unknown>) {
+  private bounded(
+    session: object,
+    report: (signal: AbortSignal) => Promise<unknown>,
+  ) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([
       report(controller.signal),
-      new Promise<never>((_, reject) => {
+      new Promise<void>((resolve, reject) => {
+        this.inFlight = {
+          session,
+          cancel: () => {
+            controller.abort();
+            resolve();
+          },
+        };
         timer = setTimeout(() => {
           controller.abort();
           reject(new Error("Playback report timed out"));
         }, this.timeoutMs);
       }),
-    ]).finally(() => clearTimeout(timer));
+    ]).finally(() => {
+      clearTimeout(timer);
+      this.inFlight = undefined;
+    });
+  }
+
+  cancelInFlight(session: object) {
+    if (this.inFlight?.session === session) this.inFlight.cancel();
   }
 
   closeSession(session: object) {
@@ -77,7 +95,7 @@ export class NativePlaybackReportQueue {
           )
             return;
         }
-        await this.bounded((signal) => report(payload, signal));
+        await this.bounded(session, (signal) => report(payload, signal));
       } finally {
         this.waiting--;
       }

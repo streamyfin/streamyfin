@@ -68,7 +68,9 @@ const mockRouter = {
   replace: jest.fn(),
   back: jest.fn(),
 };
-const mockReportProgress = jest.fn(async (_info: unknown) => {});
+const mockReportProgress = jest.fn(
+  async (_info: unknown, _signal: AbortSignal) => {},
+);
 const mockSaveLocalProgress = jest.fn();
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
@@ -1010,6 +1012,51 @@ describe("direct player stop report", () => {
         >[0]);
       });
     };
+
+    // Android suspends the report timeout while the activity is paused.
+    test.each(["Start", "progress"])(
+      "a background Stop cancels an unanswered %s before reporting the final position",
+      async (kind) => {
+        let answer!: () => void;
+        const pending = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        let signal: Pick<AbortSignal, "aborted"> | undefined;
+        let cancelledBeforeStop: boolean | undefined;
+        api.mock.onPost(/\/Sessions\/Playing/).reply(async (request) => {
+          if (request.url?.endsWith("/Stopped")) {
+            cancelledBeforeStop = signal?.aborted;
+          } else if (kind === "Start") {
+            signal = request.signal;
+            await pending;
+          }
+          return [204];
+        });
+        if (kind === "progress") {
+          mockReportProgress.mockImplementationOnce((_, given) => {
+            signal = given;
+            return pending;
+          });
+        }
+        const state = AppState.currentState;
+        try {
+          await openPlayer();
+          await announcePlaying();
+          await tick(1200);
+          expect(signal?.aborted).toBe(false);
+          AppState.currentState = "background";
+          await act(async () => mockSocketCommands.stopPlayback?.());
+          expect(mockPlayer.destroy).toHaveBeenCalled();
+          expect(stopReports()).toEqual([
+            expect.objectContaining({ PositionTicks: 12_000_000_000 }),
+          ]);
+          expect(cancelledBeforeStop).toBe(true);
+        } finally {
+          AppState.currentState = state;
+          await act(async () => answer());
+        }
+      },
+    );
 
     // Nothing else closes the window there: a remote Stop left it up with
     // the last frame once the player was gone.
