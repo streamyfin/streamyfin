@@ -16,7 +16,7 @@ class MPVNowPlayingManager {
     private var duration: TimeInterval = 0
     private var position: TimeInterval = 0
     private var isPlaying: Bool = false
-    private var commandTargets: [(MPRemoteCommand, Any)] = []
+    private var isCommandsSetup = false
     private var skipForwardSeconds: Double = 15
     private var skipBackwardSeconds: Double = 15
     /// A Live TV channel: no duration, no position to move to, no skip.
@@ -63,11 +63,8 @@ class MPVNowPlayingManager {
         skipForward: @escaping (TimeInterval) -> Void,
         skipBackward: @escaping (TimeInterval) -> Void
     ) {
-        guard commandTargets.isEmpty else { return }
-
-        func register(_ command: MPRemoteCommand, handler: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) {
-            commandTargets.append((command, command.addTarget(handler: handler)))
-        }
+        guard !isCommandsSetup else { return }
+        isCommandsSetup = true
         
         DispatchQueue.main.async {
             UIApplication.shared.beginReceivingRemoteControlEvents()
@@ -76,33 +73,52 @@ class MPVNowPlayingManager {
         let cc = MPRemoteCommandCenter.shared()
         
         cc.playCommand.isEnabled = true
-        register(cc.playCommand) { _ in playHandler(); return .success }
+        cc.playCommand.addTarget { _ in playHandler(); return .success }
         
         cc.pauseCommand.isEnabled = true
-        register(cc.pauseCommand) { _ in pauseHandler(); return .success }
+        cc.pauseCommand.addTarget { _ in pauseHandler(); return .success }
         
         cc.togglePlayPauseCommand.isEnabled = true
-        register(cc.togglePlayPauseCommand) { _ in toggleHandler(); return .success }
+        cc.togglePlayPauseCommand.addTarget { _ in toggleHandler(); return .success }
         
         cc.skipForwardCommand.preferredIntervals = [NSNumber(value: skipForwardSeconds)]
-        register(cc.skipForwardCommand) { e in
+        cc.skipForwardCommand.addTarget { e in
             if let ev = e as? MPSkipIntervalCommandEvent { skipForward(ev.interval) }
             return .success
         }
         
         cc.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipBackwardSeconds)]
-        register(cc.skipBackwardCommand) { e in
+        cc.skipBackwardCommand.addTarget { e in
             if let ev = e as? MPSkipIntervalCommandEvent { skipBackward(ev.interval) }
             return .success
         }
         
-        register(cc.changePlaybackPositionCommand) { e in
+        cc.changePlaybackPositionCommand.addTarget { e in
             if let ev = e as? MPChangePlaybackPositionCommandEvent { seekHandler(ev.positionTime) }
             return .success
         }
         applySeekCommandsEnabled()
         
         print("[NowPlaying] Remote commands ready")
+    }
+    
+    func cleanupRemoteCommands() {
+        guard isCommandsSetup else { return }
+        
+        let cc = MPRemoteCommandCenter.shared()
+        cc.playCommand.removeTarget(nil)
+        cc.pauseCommand.removeTarget(nil)
+        cc.togglePlayPauseCommand.removeTarget(nil)
+        cc.skipForwardCommand.removeTarget(nil)
+        cc.skipBackwardCommand.removeTarget(nil)
+        cc.changePlaybackPositionCommand.removeTarget(nil)
+        
+        DispatchQueue.main.async {
+            UIApplication.shared.endReceivingRemoteControlEvents()
+        }
+        
+        isCommandsSetup = false
+        print("[NowPlaying] Remote commands cleaned up")
     }
     
     // MARK: - State Updates (call these whenever data changes)
@@ -143,12 +159,8 @@ class MPVNowPlayingManager {
         refresh()
     }
     
-    func clear(audioHandedOver: Bool) {
-        let hadCommands = !commandTargets.isEmpty
-        for (command, token) in commandTargets {
-            command.removeTarget(token)
-        }
-        commandTargets.removeAll()
+    /// Clear everything
+    func clear() {
         artworkTask?.cancel()
         title = nil
         artist = nil
@@ -157,16 +169,10 @@ class MPVNowPlayingManager {
         duration = 0
         position = 0
         isPlaying = false
+        // The command center is shared with the music player: leave its
+        // seek commands as a film leaves them.
         isLive = false
         applySeekCommandsEnabled()
-
-        // TrackPlayer may already own remote events and Now Playing info.
-        guard !audioHandedOver else { return }
-        if hadCommands {
-            DispatchQueue.main.async {
-                UIApplication.shared.endReceivingRemoteControlEvents()
-            }
-        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         print("[NowPlaying] Cleared")
     }

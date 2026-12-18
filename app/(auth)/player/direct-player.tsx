@@ -270,8 +270,8 @@ export default function DirectPlayerPage() {
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
+  useVideoSession();
   const [reportQueue] = useState(() => new NativePlaybackReportQueue());
-  useVideoSession(reportQueue);
 
   const offline = offlineStr === "true";
 

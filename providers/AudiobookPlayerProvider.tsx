@@ -58,10 +58,8 @@ import {
 import {
   claimAudioOwner,
   getAudioOwner,
-  notePendingAudioPlay,
   onAudioOwnerChange,
   releaseAudioOwner,
-  resumeAudioOwner,
 } from "@/services/audioOwner";
 import { ensureTrackPlayerSetup } from "@/services/trackPlayerSetup";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -116,10 +114,6 @@ import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
 import { audiobookTrackPlayerProfile } from "@/utils/profiles/trackplayer";
-import {
-  createPauseReportHold,
-  onVideoSessionEnter,
-} from "@/utils/videoSession";
 
 // The native module does not exist on TV, where audiobooks are not offered.
 const TrackPlayer = Platform.isTV
@@ -397,7 +391,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     null,
   );
   // A Play on its way, from its rewind until the player plays.
-  const resumingRef = useRef<symbol | null>(null);
+  const resumingRef = useRef(false);
   // The loaded book is finished (played to its end, or marked): saves keep it
   // so until it moves again.
   const finishedRef = useRef(false);
@@ -626,11 +620,6 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
     [noteTold],
   );
 
-  // A video that came on screen while the book played: its start report
-  // waits for the book's pause to be answered (onVideoSessionEnter below).
-  const [pauseReportHold] = useState(createPauseReportHold);
-  useEffect(() => pauseReportHold.clear, [pauseReportHold]);
-
   const reportProgress = useCallback(
     async (paused: boolean) => {
       const api = apiRef.current;
@@ -642,8 +631,6 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const session = sessionsRef.current[part.Id];
       const sentAt = Date.now();
       lastReportAtRef.current = sentAt;
-      // A video waiting for this pause goes on once it is answered, or failed.
-      const answered = paused ? pauseReportHold.reportSent() : undefined;
       try {
         await getSessionApi(api).reportPlaybackProgress({
           playbackProgressInfo: {
@@ -660,42 +647,8 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       } catch {
         // As above.
       }
-      answered?.();
     },
-    [noteTold, pauseReportHold],
-  );
-
-  // A video coming on screen pauses the book that plays (PlaybackService),
-  // and its start report waits for that pause to reach the server: the
-  // server knows one session for the app, and a pause heard after the
-  // video's start listed the book over it (Native player, 16/12). Only when
-  // the pause is reported.
-  useEffect(
-    () =>
-      onVideoSessionEnter(() => {
-        // A load or resume still waiting for the server has no playing state to pause.
-        playIntentRef.current += 1;
-        if (!liveRef.current && ownsPlayer()) {
-          // Leave the book ready to load on Play, when it can report its start.
-          loadSeqRef.current += 1;
-          holdSleepTimer(false);
-          playingRef.current = false;
-          setState((prev) => ({ ...prev, isLoading: false, isPlaying: false }));
-          if (TrackPlayer)
-            editNativeQueue(() => TrackPlayer.reset()).catch(() => {});
-          return;
-        }
-        if (
-          !playingRef.current ||
-          !liveRef.current ||
-          !ownsPlayer() ||
-          offlineRef.current
-        ) {
-          return;
-        }
-        pauseReportHold.hold();
-      }),
-    [pauseReportHold],
+    [noteTold],
   );
 
   const reportStop = useCallback(
@@ -1073,7 +1026,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
           await TrackPlayer.setRate(rateRef.current);
           return !stale();
         });
-        if (!loaded || stale()) return;
+        if (!loaded) return;
 
         const partId = book.parts[partIndex].Id;
         sessionsRef.current = partId
@@ -1271,7 +1224,6 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const play = useCallback(async () => {
     const book = bookRef.current;
     if (!book || !TrackPlayer) return;
-    if (ownsPlayer()) notePendingAudioPlay();
     const intent = playIntentRef.current;
     const autoRewind = settingsRef.current?.audiobookAutoRewind !== false;
 
@@ -1318,40 +1270,27 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       return;
     }
 
-    const resume = Symbol();
-    resumingRef.current = resume;
+    resumingRef.current = true;
     try {
       if (autoRewind && pausedAtRef.current !== null) {
         const seconds = autoRewindSeconds(Date.now() - pausedAtRef.current);
         if (seconds > 0) {
           await seekTo(bookPosition() - seconds, { picked: false });
         }
-        if (playIntentRef.current !== intent || resumingRef.current !== resume)
-          return;
+        if (playIntentRef.current !== intent) return;
       }
-      const load = loadSeqRef.current;
-      const superseded = () =>
-        resumingRef.current !== resume ||
-        load !== loadSeqRef.current ||
-        !ownsPlayer();
-      resumeAudioOwner("audiobook");
       // Refused only when the native player is gone: Play stays to tap again.
       const played = await TrackPlayer.play().then(
         () => true,
         () => false,
       );
-      if (!played || superseded()) return;
-      await TrackPlayer.setRate(rateRef.current).catch(() => {});
-      if (superseded()) return;
-      if (playIntentRef.current !== intent) {
-        await TrackPlayer.pause().catch(() => {});
-        return;
-      }
+      if (!played) return;
       pausedAtRef.current = null;
+      await TrackPlayer.setRate(rateRef.current).catch(() => {});
       playingRef.current = true;
       setState((prev) => ({ ...prev, isPlaying: true }));
     } finally {
-      if (resumingRef.current === resume) resumingRef.current = null;
+      resumingRef.current = false;
     }
   }, [bookPosition, loadBook, seekTo, serverPointAhead]);
 
@@ -1380,12 +1319,9 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const sameBook = current?.id === book.id;
 
       if (sameBook && liveRef.current && ownsPlayer()) {
-        if (!playingRef.current) notePendingAudioPlay();
-        const intent = playIntentRef.current;
         if (options.position !== undefined) await seekTo(options.position);
         else if (options.fromStart) await seekTo(0);
-        if (!playingRef.current && playIntentRef.current === intent)
-          await play();
+        if (!playingRef.current) await play();
         return;
       }
 

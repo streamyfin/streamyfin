@@ -45,9 +45,6 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// Set once this engine took the shared audio session or the remote
 	/// commands: an engine that never did leaves them alone when it closes.
 	private var tookMediaSession = false
-	/// Set once music or a book took the audio over from this player, about to close
-	/// (handAudioOver): the audio session is theirs.
-	private var audioHandedOver = false
 	// Outside the iOS block below: the PiP delegate that sets these compiles
 	// on tvOS too, where it is never called.
 	/// True while the delegate hears that PiP stopped, when the user asked to
@@ -173,12 +170,6 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 			self.stopPictureInPicture()
 		}
 	}
-
-	/// The music or the book may already play: the teardown after this leaves the audio session to it.
-	func handAudioOver() {
-		audioHandedOver = true
-		pause()
-	}
 	#endif
 
 	#if os(tvOS)
@@ -210,7 +201,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// the player has closed, and an activation queued behind the teardown
 	/// would take the session back with no player left to give it up.
 	private func activateAudioSession(completion: (() -> Void)? = nil) {
-		guard !isShutDown, !audioHandedOver else { return }
+		guard !isShutDown else { return }
 		guard backgroundPlayback else {
 			completion?()
 			return
@@ -227,7 +218,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 			setupRemoteCommands()
 			syncNowPlaying(isPlaying: intendedPlayState)
 		} else if tookMediaSession {
-			nowPlayingManager.clear(audioHandedOver: audioHandedOver)
+			clearNowPlayingInfo()
 		}
 	}
 
@@ -291,9 +282,14 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		)
 	}
 
+	private func clearNowPlayingInfo() {
+		nowPlayingManager.cleanupRemoteCommands()
+		nowPlayingManager.clear()
+	}
+
 	/// Single location for Now Playing updates
 	private func syncNowPlaying(isPlaying: Bool) {
-		guard backgroundPlayback, !audioHandedOver, !isShutDown else { return }
+		guard backgroundPlayback else { return }
 		print("[MPV] syncNowPlaying: pos=\(Int(cachedPosition))s, dur=\(Int(cachedDuration))s, playing=\(isPlaying)")
 		nowPlayingManager.updatePlayback(position: cachedPosition, duration: cachedDuration, isPlaying: isPlaying)
 	}
@@ -461,9 +457,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
 		if tookMediaSession {
-			nowPlayingManager.clear(audioHandedOver: audioHandedOver)
-			// Music or a book that took over plays in this session: deactivated, it would go silent.
-			if !audioHandedOver { audioSession.tearDown() }
+			clearNowPlayingInfo()
+			audioSession.tearDown()
 		}
 		NotificationCenter.default.removeObserver(self)
 	}

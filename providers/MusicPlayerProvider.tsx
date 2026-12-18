@@ -54,7 +54,6 @@ import {
   markMusicOptionsRestored,
   onAudioOwnerChange,
   releaseAudioOwner,
-  resumeAudioOwner,
 } from "@/services/audioOwner";
 import {
   setMusicNormalizationMode,
@@ -80,23 +79,14 @@ import {
 } from "@/utils/jellyfin/playbackModes";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import {
-  beginNativePlay,
-  nativeQueueEnded,
-  pauseNative,
-  playNative,
-} from "@/utils/music/nativePlay";
+import { nativeQueueEnded, playNative } from "@/utils/music/nativePlay";
 import {
   editNativeQueue,
   nativeIndexOf,
   nativeInsertIndexFor,
 } from "@/utils/music/nativeQueue";
 import { toTrackNormalizationGains } from "@/utils/music/normalization";
-import {
-  createPauseReportHold,
-  isVideoSessionOpen,
-  onVideoSessionEnter,
-} from "@/utils/videoSession";
+import { isVideoSessionOpen } from "@/utils/videoSession";
 
 // Conditionally import TrackPlayer only on non-TV platforms
 // This prevents the native module from being loaded on TV where it doesn't exist
@@ -676,15 +666,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // The start still on its way to playing on the phone, if any: a jump shows
   // the same spinner, so isLoading cannot tell them apart.
   const phoneStartRef = useRef<number | null>(null);
-  const cancelPhoneStart = useCallback(() => {
-    if (phoneStartRef.current !== startSequenceRef.current) return;
-    startSequenceRef.current += 1;
-    setState((prev) => ({
-      ...prev,
-      isLoading: false,
-      loadingTrackId: null,
-    }));
-  }, []);
   // A book's parts, left on the native player once music took it from the
   // book, until music's own reset drops them: a start that fails before then
   // stops them, or they play on with no controls in the app.
@@ -938,10 +919,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const queueEndGenerationRef = useRef(0);
   // The last progress report, until the server answered it.
   const progressInFlightRef = useRef<Promise<unknown>>(Promise.resolve());
-  // A video that came on screen while a song played: its start report waits
-  // for the song's pause to be answered (onVideoSessionEnter below).
-  const [pauseReportHold] = useState(createPauseReportHold);
-  useEffect(() => pauseReportHold.clear, [pauseReportHold]);
   // The handling of the queue's end, until its stop went out.
   const queueEndStopRef = useRef<Promise<unknown>>(Promise.resolve());
   // The stop of the track a skip left, until the server answered it.
@@ -985,8 +962,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const sendPlaybackProgress = useCallback(async () => {
     if (!api || !user?.Id || !state.currentTrack?.Id) return;
 
-    // A video waiting for this pause goes on once it is answered, or failed.
-    const answered = state.isPlaying ? undefined : pauseReportHold.reportSent();
     try {
       const request = getSessionApi(api).reportPlaybackProgress({
         playbackProgressInfo: {
@@ -1006,7 +981,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     } catch {
       // Silently fail
     }
-    answered?.();
   }, [
     api,
     user?.Id,
@@ -1014,7 +988,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     state.playSessionId,
     state.progress,
     state.isPlaying,
-    pauseReportHold,
   ]);
 
   // The heartbeat. Its throttle counts heartbeats only: a mode change reported
@@ -1166,28 +1139,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (!phoneSessionOpenRef.current) return;
     sendPlaybackProgressRef.current();
   }, [state.isPlaying, state.playSessionId]);
-
-  // A video coming on screen pauses the song that plays (PlaybackService), and its start report waits for that pause
-  // to reach the server, through the effect above: the server knows one session for the app, and a pause heard after
-  // the video's start listed the song over it (Native player, 16/12). Only when that effect reports the pause.
-  useEffect(
-    () =>
-      onVideoSessionEnter(() => {
-        // TrackPlayer can still be idle while a start or resume fetches its stream.
-        cancelPhoneStart();
-        resumeSequenceRef.current += 1;
-        if (
-          !playEdgeRef.current.isPlaying ||
-          !hasLiveTrackRef.current ||
-          !phoneSessionOpenRef.current ||
-          queueEndedRef.current
-        ) {
-          return;
-        }
-        pauseReportHold.hold();
-      }),
-    [cancelPhoneStart, pauseReportHold],
-  );
 
   const reportPlaybackStopped = useCallback(
     async (
@@ -1441,7 +1392,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // setup and interleave their resets and adds.
       const generation = sessionGenerationRef.current;
       const startSequence = ++startSequenceRef.current;
-      beginNativePlay();
       const isStale = () =>
         generation !== sessionGenerationRef.current ||
         startSequence !== startSequenceRef.current;
@@ -1536,12 +1486,6 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           await TrackPlayer.reset();
           if (generation === sessionGenerationRef.current) {
             endPhoneSessionRef.current();
-            // A start cancelled here leaves the old queue in the app only.
-            setState((prev) => ({
-              ...prev,
-              streamUrl: null,
-              isPlaying: false,
-            }));
           }
           bookPartsOnPlayerRef.current = false;
           if (isStale()) return false;
@@ -1549,14 +1493,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           // the volume reaches JS only once the track is already loading.
           setMusicNormalizationTrack(targetTrackResult.track);
           await TrackPlayer.add(targetTrackResult.track);
-          if (!isStale()) await TrackPlayer.play();
+          if (isStale()) return false;
+          await TrackPlayer.play();
           if (!isStale()) return true;
           // Superseded during the play itself, by a tap cast to the receiver
           // say: the phone must not play beside it.
-          await TrackPlayer.reset();
+          await TrackPlayer.pause();
           return false;
         });
-        if (!played || isStale()) {
+        if (!played) {
           bailIfStale();
           return;
         }
@@ -1835,8 +1780,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // Resumes on their way on the phone: the session can get its client while
   // one still fetches the track, and the move then waits for it as for a load.
   const phoneResumesRef = useRef(0);
-  // A video or a cast cancels a pending resume and pauses the phone if
-  // playback already started.
+  // Moved by a Play cast to the receiver: a resume still on its way on the
+  // phone stops there, and pauses a phone it already started.
   const resumeSequenceRef = useRef(0);
   useEffect(() => {
     if (!moveReady) {
@@ -1951,10 +1896,17 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // The move is spent here, so the queue a switch carried is too: kept, a later suspend and resume would send it.
       switchCarryRef.current = null;
       loadingCarryRef.current = null;
-      cancelPhoneStart();
+      if (phoneStartRef.current === startSequenceRef.current) {
+        startSequenceRef.current += 1;
+        setState((prev) => ({
+          ...prev,
+          isLoading: false,
+          loadingTrackId: null,
+        }));
+      }
       void castOnReceiver(queue, startIndex, { startSeconds, handOff });
     },
-    [cancelPhoneStart, castOnReceiver],
+    [castOnReceiver],
   );
 
   const playTrack = useCallback(
@@ -2064,7 +2016,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 
   const pause = useCallback(async () => {
     if (!TrackPlayer || !(await playerReadyForControl())) return;
-    await pauseNative();
+    await TrackPlayer.pause();
     setState((prev) => ({ ...prev, isPlaying: false }));
   }, [playerReadyForControl]);
 
@@ -2088,27 +2040,16 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       return;
     }
     if (!TrackPlayer) return;
-    // On the phone, past the receiver's branch above.
-    resumeAudioOwner("music");
     const generation = sessionGenerationRef.current;
     const startSequence = startSequenceRef.current;
     const resumeSequence = resumeSequenceRef.current;
-    const newerPlay = beginNativePlay();
-    const superseded = () =>
-      generation !== sessionGenerationRef.current || newerPlay();
+    // A newer queue start supersedes this resume too, and keeps the player: only a session switch resets it here.
+    const isSwitched = () => generation !== sessionGenerationRef.current;
+    const isCastTaken = () => resumeSequence !== resumeSequenceRef.current;
     const isStale = () =>
-      superseded() ||
-      resumeSequence !== resumeSequenceRef.current ||
+      isSwitched() ||
+      isCastTaken() ||
       startSequence !== startSequenceRef.current;
-    const pauseIfCancelled = async () => {
-      if (
-        !superseded() &&
-        resumeSequence !== resumeSequenceRef.current &&
-        getAudioOwner() !== "audiobook"
-      ) {
-        await TrackPlayer.pause().catch(() => {});
-      }
-    };
     if (!(await playerReadyForControl()) || isStale()) return;
     if (!state.streamUrl && state.currentTrack && api && user?.Id) {
       // Need to load the track first (e.g., after app restart)
@@ -2124,9 +2065,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // Playing what it holds is the resume the tap asked for; a reset would
       // restart the stream it still has. The live track's own url fills
       // streamUrl, which is what marks playback live for the remote commands.
-      const activeTrack = await editNativeQueue<Track | undefined>(() =>
-        TrackPlayer.getActiveTrack(),
-      );
+      const activeTrack = await TrackPlayer.getActiveTrack();
       if (isStale()) return;
       const liveIndex = activeTrack?.id
         ? state.queue.findIndex((t) => t.Id === activeTrack.id)
@@ -2135,7 +2074,10 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         await TrackPlayer.play();
         // The service may have played on after the app went: where it stands is where this start is.
         const { position } = await TrackPlayer.getProgress();
-        if (isStale()) return pauseIfCancelled();
+        if (isStale()) {
+          if (isCastTaken()) await TrackPlayer.pause().catch(() => {});
+          return;
+        }
         // The server has heard of no play of this queue since the restart: this is its start.
         void reportPlaybackStart(
           state.queue[liveIndex],
@@ -2177,37 +2119,24 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       );
       await takeOverFromAudiobook();
       if (isStale()) return;
-      // A second resume must never find just the first track and mistake
-      // it for a queue the service kept playing.
-      const restored = await editNativeQueue(async () => {
-        if (isStale()) return false;
-        loadedOutOfOrderRef.current = false;
-        queueGenerationRef.current += 1;
-        await TrackPlayer.reset();
-        bookPartsOnPlayerRef.current = false;
-        if (isStale()) return false;
-        setMusicNormalizationTrack(track);
-        await TrackPlayer.add(track);
-        // A seek during the waits above moved the saved position.
-        if (!isStale()) await TrackPlayer.seekTo(progressRef.current);
-        if (isStale()) {
-          // The add can land after a session reset. Drop it in this same
-          // turn, before a newer queue can load or a resume can read it.
-          if (getAudioOwner() !== "audiobook") await TrackPlayer.reset();
-          return false;
-        }
-        if (state.queue.length > 1) {
-          loadRemainingTracksInBackground(
-            state.queue,
-            state.queueIndex,
-            preferLocal,
-          );
-        }
-        return true;
-      });
-      if (!restored || isStale()) return;
+      loadedOutOfOrderRef.current = false;
+      // The native queue is dropped: a background load still adding to it stops.
+      queueGenerationRef.current += 1;
+      await TrackPlayer.reset();
+      bookPartsOnPlayerRef.current = false;
+      if (isStale()) return;
+      setMusicNormalizationTrack(track);
+      await TrackPlayer.add(track);
+      // The ref, not the render's state: a seek during the waits above moved
+      // the saved position this call has not seen.
+      await TrackPlayer.seekTo(progressRef.current);
+      if (isCastTaken()) return;
       await TrackPlayer.play();
-      if (isStale()) return pauseIfCancelled();
+      if (isStale()) {
+        if (isSwitched()) await TrackPlayer.reset().catch(() => {});
+        else if (isCastTaken()) await TrackPlayer.pause().catch(() => {});
+        return;
+      }
       setState((prev) => ({
         ...prev,
         streamUrl: result.url,
@@ -2221,15 +2150,27 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         result.sessionId,
         progressRef.current,
       );
+      // The native queue holds this one track: load the rest of the restored
+      // queue behind it, as a fresh start does, or next, previous and the end
+      // of the track find nothing after it.
+      if (state.queue.length > 1) {
+        loadRemainingTracksInBackground(
+          state.queue,
+          state.queueIndex,
+          preferLocal,
+        );
+      }
     } else {
       // A queue that ran out plays its last track again from its start.
-      const played = await playNative(superseded);
-      if (superseded()) return;
+      const played = await playNative();
       // A Pause from the lock screen came meanwhile: the player stays paused, and so does the app, at 0:00 if Play
       // took the track back there first.
       if (played === "rewound") setState((prev) => ({ ...prev, progress: 0 }));
       if (played === "cancelled" || played === "rewound") return;
-      if (isStale()) return pauseIfCancelled();
+      if (isCastTaken()) {
+        await TrackPlayer.pause().catch(() => {});
+        return;
+      }
       setState((prev) => ({
         ...prev,
         isPlaying: true,
@@ -2826,10 +2767,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       // resets the player, so a call that passes the check is ahead of that
       // reset.
       const generation = sessionGenerationRef.current;
-      const resumeSequence = resumeSequenceRef.current;
-      const isStale = () =>
-        generation !== sessionGenerationRef.current ||
-        resumeSequence !== resumeSequenceRef.current;
+      const isStale = () => generation !== sessionGenerationRef.current;
       if (!TrackPlayer || !(await playerReadyForControl()) || isStale()) return;
       if (
         index < 0 ||
@@ -2914,16 +2852,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         }
       }
 
-      if (isStale()) return;
-      if (ended) {
-        const superseded = beginNativePlay();
-        await TrackPlayer.play();
-        if (superseded() || generation !== sessionGenerationRef.current) return;
-        if (resumeSequence !== resumeSequenceRef.current) {
-          if (getAudioOwner() !== "audiobook") await TrackPlayer.pause();
-          return;
-        }
-      }
+      if (ended) await TrackPlayer.play();
 
       // Report stop for the track that was playing. A replay's session has no play session id; a track that ended had
       // its stop there, even if the replay's start landed while Play above was on its way.

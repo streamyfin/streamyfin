@@ -177,9 +177,6 @@ protocol RenderingEngine: AnyObject {
 	func expirePictureInPictureStart()
 	/// Out of the picture in picture window and back into the player, which stays open.
 	func bringPlayerBackFromPictureInPicture()
-	/// Music or a book takes over from a player about to close: it pauses, and leaves the audio session, theirs from
-	/// now on, active.
-	func handAudioOver()
 	#endif
 
 	func setSubtitlePosition(_ position: Int)

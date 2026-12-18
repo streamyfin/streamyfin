@@ -27,12 +27,6 @@ import {
 import { VideoPlayer } from "@/utils/atoms/settings";
 import { markExpectedError } from "@/utils/errors";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
-import {
-  createPauseReportHold,
-  enterVideoSession,
-  onVideoSessionEnter,
-  videoStartHeld,
-} from "@/utils/videoSession";
 
 jest.mock(
   "@/hooks/useNetworkStatus",
@@ -543,54 +537,45 @@ describe("direct player stop report", () => {
     jest.restoreAllMocks();
   });
 
-  test("another player cannot consume the page's pause wait while its stream loads", async () => {
-    const pause = createPauseReportHold();
-    const answer = pause.reportSent();
-    mockStreamHold.held = true;
-    try {
-      await render(<DirectPlayerPage />);
-      await waitFor(() => expect(mockStreamHold.release).toBeDefined());
-      const leave = enterVideoSession();
-      const other = videoStartHeld(0);
-      leave();
-      await other;
-      await act(async () => mockStreamHold.release?.());
-      await screen.findByTestId("mpv-view");
-      expect(startReports()).toHaveLength(0);
-    } finally {
-      await act(async () => answer());
-    }
-    await waitFor(() => expect(startReports()).toHaveLength(1));
-  });
-
-  describe("while the music pause report is outstanding", () => {
-    const pause = createPauseReportHold();
-    let answer = () => {};
+  describe("while the previous episode's Stop is in flight", () => {
+    let answer: () => void;
 
     beforeEach(async () => {
-      const unsubscribe = onVideoSessionEnter(pause.hold);
-      try {
-        await render(<DirectPlayerPage />);
-        await screen.findByTestId("mpv-view");
-        answer = pause.reportSent();
-      } finally {
-        unsubscribe();
-      }
+      const pending = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      api.mock.onPost(/\/Sessions\/Playing/).reply(async (request) => {
+        if (request.url?.endsWith("/Stopped")) await pending;
+        return [204];
+      });
+      await openPlayer();
+      mockParams.itemId = "item-2";
+      mockParams.playbackPosition = "";
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(mockPlayerMounts).toBe(2));
+      expect(stopReports()).toHaveLength(1);
     });
 
-    afterEach(() => answer());
+    afterEach(() => {
+      answer();
+      mockParams.itemId = "item-1";
+      mockParams.playbackPosition = String(RESUME_TICKS);
+      mockParams.mediaSourceId = "source-1";
+    });
 
-    test("holds Start and progress until the pause reaches Jellyfin", async () => {
+    test("saves locally while Start and progress wait", async () => {
       await announcePlaying();
       await tick(1200);
-      expect(mockSaveLocalProgress).toHaveBeenCalled();
-      expect(startReports()).toHaveLength(0);
+      expect(mockSaveLocalProgress).toHaveBeenCalledWith(
+        expect.objectContaining({ ItemId: "item-2" }),
+      );
+      expect(startReports()).toHaveLength(1);
       expect(mockReportProgress).not.toHaveBeenCalled();
 
       await act(async () => answer());
       await waitFor(() => expect(mockReportProgress).toHaveBeenCalled());
-      expect(JSON.parse(startReports()[0].data).PositionTicks).toBe(
-        RESUME_TICKS,
+      expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
+        NEXT_RESUME_TICKS,
       );
     });
 
@@ -599,13 +584,12 @@ describe("direct player stop report", () => {
       await tick(1200);
       await removePlayer();
       await act(async () => answer());
-      expect(stopReports()).toEqual([
-        expect.objectContaining({
-          PlaySessionId: "session-item-1",
-          PositionTicks: 12_000_000_000,
-        }),
-      ]);
-      expect(startReports()).toHaveLength(0);
+      expect(stopReports()).toHaveLength(2);
+      expect(stopReports()[1]).toMatchObject({
+        PlaySessionId: "session-item-2",
+        PositionTicks: 12_000_000_000,
+      });
+      expect(startReports()).toHaveLength(1);
       expect(mockReportProgress).not.toHaveBeenCalled();
     });
 
@@ -616,14 +600,13 @@ describe("direct player stop report", () => {
         await screen.rerender(<DirectPlayerPage />);
         await waitFor(() => expect(mockStreamHold.release).toBeDefined());
         await act(async () => answer());
-        expect(startReports()).toHaveLength(0);
-        expect(stopReports()).toHaveLength(1);
-        expect(stopReports()[0].PositionTicks).toBe(RESUME_TICKS);
+        expect(startReports()).toHaveLength(1);
+        expect(stopReports()).toHaveLength(2);
+        expect(stopReports()[1].PositionTicks).toBe(NEXT_RESUME_TICKS);
       } finally {
-        mockParams.mediaSourceId = "source-1";
         await act(async () => mockStreamHold.release?.());
       }
-      await waitFor(() => expect(startReports()).toHaveLength(1));
+      await waitFor(() => expect(startReports()).toHaveLength(2));
     });
   });
 

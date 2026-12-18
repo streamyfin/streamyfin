@@ -380,14 +380,6 @@ final class NativePlayerSession: PresentedPlayer {
 		guard pipScreen.isAway, UIApplication.shared.applicationState == .active else { return }
 		rendering?.bringPlayerBackFromPictureInPicture()
 	}
-
-	/// The screen can return before JS hears about it. Hand over audio only when closing the player in the same turn.
-	func handAudioOver() -> Bool {
-		guard !isDismissing, pipScreen.isAway, let rendering else { return false }
-		rendering.handAudioOver()
-		dismiss(reason: .closeButton)
-		return true
-	}
 	#endif
 
 	// MARK: - Teardown

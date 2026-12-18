@@ -40,7 +40,6 @@ import {
   NEXT_EPISODE_COUNTDOWN_MS,
   PROGRESS_REPORT_INTERVAL,
   SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
-  VIDEO_START_PAUSE_REPORT_WAIT_MS,
 } from "@/constants/Playback";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useOrientation } from "@/hooks/useOrientation";
@@ -56,7 +55,6 @@ import {
   applyNativePlayerSyncPlayCommand,
   cancelNativePlayerSyncPlayCommands,
   dismissNativePlayer,
-  handNativePlayerAudioOver,
   isNativePlayerModuleAvailable,
   isNativePlayerPresented,
   isNativePlayerSyncPlayAvailable,
@@ -101,7 +99,6 @@ import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
-import { onAudioClaim } from "@/services/audioOwner";
 import {
   type AdaptiveAction,
   AdaptiveAuto,
@@ -219,7 +216,7 @@ import {
 } from "@/utils/syncplay/queueDisplay";
 import { syncPlayLookupKey } from "@/utils/syncplay/queueItems";
 import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
-import { reserveVideoSession, videoStartHeld } from "@/utils/videoSession";
+import { enterVideoSession } from "@/utils/videoSession";
 
 const NEXT_EPISODE_COUNTDOWN_SECONDS = NEXT_EPISODE_COUNTDOWN_MS / 1000;
 
@@ -612,9 +609,7 @@ const NativePlayerProviderInner: React.FC<{
   }, [syncIds, syncPlay.resolveVideos]);
 
   const sessionRef = useRef<NativeSession | null>(null);
-  const videoSessionRef = useRef<ReturnType<typeof reserveVideoSession> | null>(
-    null,
-  );
+  const leaveVideoSessionRef = useRef<(() => void) | null>(null);
   const reportQueue = useRef(new NativePlaybackReportQueue()).current;
   // A measure can end after the provider is gone, its session still in the ref.
   const aliveRef = useRef(true);
@@ -634,10 +629,10 @@ const NativePlayerProviderInner: React.FC<{
       }
       sessionRef.current = session;
       if (session) {
-        videoSessionRef.current ??= reserveVideoSession();
+        leaveVideoSessionRef.current ??= enterVideoSession();
       } else {
-        videoSessionRef.current?.leave();
-        videoSessionRef.current = null;
+        leaveVideoSessionRef.current?.();
+        leaveVideoSessionRef.current = null;
       }
     },
     [retainInBackground],
@@ -651,21 +646,14 @@ const NativePlayerProviderInner: React.FC<{
         reportQueue.closeSession(session);
         if (session.pendingStart) session.pendingStart.cancelled = true;
       }
-      videoSessionRef.current?.leave();
-      videoSessionRef.current = null;
+      leaveVideoSessionRef.current?.();
+      leaveVideoSessionRef.current = null;
       releaseRemoteControlRef.current?.();
       releaseRemoteControlRef.current = null;
     };
   }, [reportQueue]);
   // Counts the player's hand-offs: only the latest closes or resumes the player.
   const handOffCountRef = useRef(0);
-  // iOS can load and report progress before presentation resolves. Whichever
-  // comes first must pause audio once and order its report before the film's.
-  const enterPlayer = useCallback(() => {
-    if (videoSessionRef.current?.enter()) {
-      reportQueue.hold(videoStartHeld(VIDEO_START_PAUSE_REPORT_WAIT_MS));
-    }
-  }, [reportQueue]);
   // Monotonic id per beginSession call: the config build awaits a PlaybackInfo
   // round trip, so overlapping play requests (double-fired next-episode, WS
   // Play mid-swap, fast taps) can interleave — only the newest may commit.
@@ -679,7 +667,7 @@ const NativePlayerProviderInner: React.FC<{
   const nativePipRef = useRef(false);
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
-  const screenAwayRef = useRef<symbol | null>(null);
+  const screenAwayRef = useRef(false);
   // The orientation the player holds: the setting's, or its rotate button's.
   const playerOrientationRef =
     useRef<Settings["defaultVideoOrientation"]>(undefined);
@@ -1718,13 +1706,13 @@ const NativePlayerProviderInner: React.FC<{
           if (currentSettings.defaultVideoOrientation !== undefined) {
             lockOrientation(currentSettings.defaultVideoOrientation);
           }
-          screenAwayRef.current = null;
+          screenAwayRef.current = false;
           setSession(session);
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
         }
       } catch (error) {
-        // onLoad can queue progress behind a pause before presentation fails.
+        // onLoad can queue progress before presentation fails.
         reportQueue.closeSession(session);
         const code = (error as { code?: string } | null)?.code;
         const hostLost = code === "PRESENT_HOST_LOST";
@@ -1805,7 +1793,6 @@ const NativePlayerProviderInner: React.FC<{
       // longer exists, and a false return would send the caller to the JS
       // player for an item the user just closed.
       if (!aliveRef.current || sessionRef.current !== session) return true;
-      enterPlayer();
       session.committed = true;
       setActiveSession({ item: session.item, offline: session.offline });
       if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
@@ -1852,7 +1839,6 @@ const NativePlayerProviderInner: React.FC<{
       buildNextEpisodePayload,
       syncBufferingReporter,
       deliverPendingSubtitles,
-      enterPlayer,
       reportQueue,
       setSession,
     ],
@@ -1903,23 +1889,6 @@ const NativePlayerProviderInner: React.FC<{
       void syncRef.current.stopWatching().catch(() => {});
     await dismissNativePlayer();
   }, []);
-
-  // Music or a book started from a page while the film plays in its window:
-  // native closes only if the screen is still away. Its onDismiss tells
-  // SyncPlay we stopped watching.
-  useEffect(
-    () =>
-      onAudioClaim(async () => {
-        const window = screenAwayRef.current;
-        if (!sessionRef.current || !window) return;
-        const accepted = await handNativePlayerAudioOver();
-        // Native already restored or closed this window. A later PiP close
-        // must leave the restored player and its SyncPlay group alone.
-        if (!accepted && screenAwayRef.current === window)
-          screenAwayRef.current = null;
-      }),
-    [],
-  );
 
   /**
    * Same-item stream re-negotiation (tracks/bitrate), resuming in place.
@@ -2695,7 +2664,6 @@ const NativePlayerProviderInner: React.FC<{
           );
           return;
         }
-        enterPlayer();
         holdInactivity(session.isPlaying);
         if (session.localSubtitle?.active) {
           // The swap's loadfile dropped the sub-added sidecar — re-attach it
@@ -3062,7 +3030,7 @@ const NativePlayerProviderInner: React.FC<{
 
       addNativePlayerListener("onPlayerScreenChange", ({ isShown }) => {
         if (!sessionRef.current) return;
-        screenAwayRef.current = isShown ? null : Symbol();
+        screenAwayRef.current = !isShown;
         // The page turns freely while the player is away, and the player takes
         // its own orientation back with its screen.
         if (!isShown) void unlockOrientation();
@@ -3229,7 +3197,6 @@ const NativePlayerProviderInner: React.FC<{
   }, [
     buildProgressInfo,
     reportNativeProgress,
-    enterPlayer,
     applySubtitleSelection,
     applyLocalSubtitleSelection,
     handleAudioSelection,

@@ -55,20 +55,6 @@ export class NativePlaybackReportQueue {
     this.closedSessions.add(session);
   }
 
-  /**
-   * Keeps every report queued after this behind `wait`: a new film's start
-   * and progress wait for the music's or the book's pause to reach the
-   * server. The caller bounds the wait; a rejection holds no longer.
-   */
-  hold(wait: Promise<unknown>) {
-    this.tail = this.tail
-      .then(() => wait)
-      .then(
-        () => {},
-        () => {},
-      );
-  }
-
   enqueue<T extends object>(
     session: object,
     kind: ReportKind,

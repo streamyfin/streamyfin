@@ -1,7 +1,6 @@
 import { Platform } from "react-native";
 import { MUSIC_RESUME_END_MARGIN_SECONDS } from "@/constants/Music";
 import { getAudioOwner, onAudioOwnerChange } from "@/services/audioOwner";
-import { onVideoSessionEnter } from "@/utils/videoSession";
 
 // The native module does not exist on TV, same guard as MusicPlayerProvider.
 const TrackPlayerModule: typeof import("react-native-track-player") | null =
@@ -19,22 +18,13 @@ export const nativeQueueEnded = async (): Promise<boolean> => {
 
 // Counts the pauses asked for: a Play still reading where the player stands gives way to a Pause pressed meanwhile.
 let pauses = 0;
-onVideoSessionEnter(() => {
-  pauses += 1;
-});
 
-// The lock screen and the app share one player. Only the latest Play can pause
-// itself, even when a book took the player and has already stopped again.
-let playSequence = 0;
+// Counts the times a book took the player: a Play still reading where the player stands gives way to one, even one
+// that stopped since and gave the player up to no one.
+let bookTakeovers = 0;
 onAudioOwnerChange((next) => {
-  if (next === "audiobook") playSequence += 1;
+  if (next === "audiobook") bookTakeovers += 1;
 });
-
-/** Marks a phone Play and returns a check for whether another took its place. */
-export const beginNativePlay = () => {
-  const play = ++playSequence;
-  return () => play !== playSequence;
-};
 
 // iOS can say paused, not ended, once its queue ran out: an end short of the track's duration passes there for a pause
 // from outside (iPhone, 08/12, 89.89 s of 90 s). Its end of the queue still comes, and holds until it plays again.
@@ -60,13 +50,14 @@ export const pauseNative = async (): Promise<void> => {
  * Says whether it went back to the start, or played nothing because a Pause
  * or a book came meanwhile, and whether it went back to the start before.
  */
-export const playNative = async (
-  superseded = beginNativePlay(),
-): Promise<"restarted" | "resumed" | "rewound" | "cancelled"> => {
+export const playNative = async (): Promise<
+  "restarted" | "resumed" | "rewound" | "cancelled"
+> => {
   // No player on TV: nothing plays.
   if (!TrackPlayerModule) return "cancelled";
   const { default: TrackPlayer, State } = TrackPlayerModule;
   const pausesBefore = pauses;
+  const takeoversBefore = bookTakeovers;
   const [{ state }, { position, duration }] = await Promise.all([
     TrackPlayer.getPlaybackState(),
     TrackPlayer.getProgress(),
@@ -76,17 +67,13 @@ export const playNative = async (
     duration - position <= MUSIC_RESUME_END_MARGIN_SECONDS;
   // A book that took the player during a wait has its own queue on it, or
   // emptied it as it stopped: none of music's Play lands there.
-  const replaced = () => superseded() || getAudioOwner() === "audiobook";
-  const givenWay = () => pauses !== pausesBefore || replaced();
+  const givenWay = () =>
+    pauses !== pausesBefore ||
+    bookTakeovers !== takeoversBefore ||
+    getAudioOwner() === "audiobook";
   if (givenWay()) return "cancelled";
   if (restart) await TrackPlayer.seekTo(0);
   if (givenWay()) return restart ? "rewound" : "cancelled";
   await TrackPlayer.play();
-  // PlaybackService can still see a paused player while play() settles.
-  if (replaced()) return "cancelled";
-  if (pauses !== pausesBefore) {
-    await TrackPlayer.pause();
-    return restart ? "rewound" : "cancelled";
-  }
   return restart ? "restarted" : "resumed";
 };

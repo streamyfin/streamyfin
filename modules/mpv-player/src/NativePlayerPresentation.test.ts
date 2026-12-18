@@ -1,30 +1,12 @@
-import {
-  handNativePlayerAudioOver,
-  showNativePlayer,
-} from "./NativePlayerPresentation";
+import { showNativePlayer } from "./NativePlayerPresentation";
 
-const mockModule: { showPlayer?: jest.Mock; handAudioOver?: jest.Mock } = {};
+const mockModule: { showPlayer?: jest.Mock } = {};
 jest.mock("@/modules/mpv-player/src/NativePlayerModule", () => ({
   __esModule: true,
   get NativePlayerNativeModule() {
     return mockModule;
   },
 }));
-
-describe("handNativePlayerAudioOver", () => {
-  afterEach(() => {
-    mockModule.handAudioOver = undefined;
-  });
-
-  it.each([true, false])("returns the iOS decision (%s)", async (accepted) => {
-    mockModule.handAudioOver = jest.fn(async () => accepted);
-    await expect(handNativePlayerAudioOver()).resolves.toBe(accepted);
-  });
-
-  it("declines without native support", async () => {
-    await expect(handNativePlayerAudioOver()).resolves.toBe(false);
-  });
-});
 
 describe("showNativePlayer", () => {
   afterEach(() => {

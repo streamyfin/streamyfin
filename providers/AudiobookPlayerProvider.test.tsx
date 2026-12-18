@@ -2,7 +2,7 @@ import type {
   BaseItemDto,
   DeviceProfile,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Platform, Text } from "react-native";
 import { audioStorageEvents } from "@/providers/AudioStorage";
@@ -19,14 +19,12 @@ import {
 import {
   claimAudioOwner,
   getAudioOwner,
-  onAudioClaim,
   releaseAudioOwner,
 } from "@/services/audioOwner";
 import { resetTrackPlayerSetupForTests } from "@/services/trackPlayerSetup";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
-import { watchVideoStart } from "@/test-utils/videoStart";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
 import { autoRewindSeconds } from "@/utils/audiobooks/sleepTimer";
@@ -56,7 +54,6 @@ const mockNative = {
   failing: new Set<string>(),
   /** Holds the playback state read until it settles. */
   heldState: null as Promise<void> | null,
-  heldRate: null as Promise<void> | null,
   /** The options the player was last given. */
   options: null as { capabilities?: number[] } | null,
 };
@@ -112,10 +109,7 @@ jest.mock(
         setVolume: async () => undefined,
         play: record("play"),
         pause: record("pause"),
-        setRate: async (rate: number) => {
-          await record("setRate")(rate);
-          await mockNative.heldRate;
-        },
+        setRate: record("setRate"),
         seekTo: record("seekTo"),
         updateMetadataForTrack: async () => undefined,
         reset: async () => {
@@ -298,7 +292,6 @@ beforeEach(() => {
   mockNative.calls = [];
   mockNative.failing.clear();
   mockNative.heldState = null;
-  mockNative.heldRate = null;
   mockNative.options = null;
   mockUnavailable.clear();
   mockStreams.held = null;
@@ -567,53 +560,6 @@ describe("playing a book", () => {
 
     expect(player.isPlaying).toBe(false);
   });
-
-  // A film playing out of sight in its picture in picture window lets go, as for a start.
-  test("resuming a paused book says it plays, as a start does", async () => {
-    await mount();
-    await run((p) => p.playBook(bookFromParts([part("p1")])));
-    await run((p) => p.pause());
-    const heard: string[] = [];
-    const stop = onAudioClaim((owner) => heard.push(owner));
-    try {
-      await run((p) => p.play());
-    } finally {
-      stop();
-    }
-
-    expect(player.isPlaying).toBe(true);
-    expect(heard).toEqual(["audiobook"]);
-  });
-
-  // A late rate change used to pause the Play that followed a Pause.
-  test.each(["resume", "book load"])(
-    "a delayed rate change leaves a newer %s playing",
-    async (next) => {
-      await mount();
-      await run((p) => p.playBook(bookFromParts([part("p1")])));
-      await run((p) => p.pause());
-      mockNative.calls = [];
-      let release = () => {};
-      mockNative.heldRate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await run((p) => {
-        void p.play();
-      });
-      expect(mockNative.calls).toEqual(["play", "setRate(1)"]);
-      mockNative.heldRate = null;
-      await run((p) => p.pause());
-      if (next === "resume") await run((p) => p.play());
-      else await run((p) => p.playBook(bookFromParts([part("p2")])));
-
-      await act(async () => release());
-      await settle();
-      expect(player.isPlaying).toBe(true);
-      expect(
-        mockNative.calls.filter((call) => call === "play" || call === "pause"),
-      ).toEqual(["play", "pause", "play"]);
-    },
-  );
 
   test("skipping within the part playing only seeks", async () => {
     const book = bookFromParts([part("p1")]);
@@ -1156,139 +1102,6 @@ describe("sharing the native player with music", () => {
   });
 });
 
-// The server knows one session for the whole app: a film's start report sent
-// before the book's pause was answered left the book listed over the film
-// (Native player, 16/12).
-describe("a video coming on screen", () => {
-  test("a book's unanswered pause does not hold new videos after unmount", async () => {
-    await mount();
-    await run((p) => p.playBook(bookFromParts([part("p1")])));
-    await fire("playback-state", { state: "playing" });
-    let answer = () => {};
-    api.mock.resetHandlers();
-    api.mock.onPost(PROGRESS_URL).replyOnce(
-      () =>
-        new Promise((resolve) => {
-          answer = () => resolve([204]);
-        }),
-    );
-    await run((p) => p.pause());
-    await screen.unmount();
-    const start = watchVideoStart();
-    try {
-      await settle();
-      expect(start.went).toBe(true);
-    } finally {
-      answer();
-      start.leave();
-    }
-  });
-
-  test("leaves a book still loading paused without reporting it over the video", async () => {
-    await mount();
-    let release = () => {};
-    mockStreams.held = new Promise((resolve) => {
-      release = resolve;
-    });
-    await act(async () => {
-      void player.playBook(bookFromParts([part("p1")]));
-    });
-    await settle();
-    expect(player.isLoading).toBe(true);
-    const video = watchVideoStart();
-    try {
-      await act(async () => release());
-      await settle();
-      expect(mockNative.calls).not.toContain("play");
-      expect(player.isLoading).toBe(false);
-      expect(reported(START_URL)).toEqual([]);
-    } finally {
-      video.leave();
-    }
-    await run((p) => p.play());
-    expect(reported(START_URL)).toEqual(["p1"]);
-  });
-
-  test("while the book plays, its start waits for the book's pause to reach the server", async () => {
-    await mount();
-    await run((p) => p.playBook(bookFromParts([part("p1")])));
-    await fire("playback-state", { state: "playing" });
-    let answerPause = () => {};
-    api.mock.resetHandlers();
-    api.mock.onPost(PROGRESS_URL).replyOnce(
-      () =>
-        new Promise((resolve) => {
-          answerPause = () => resolve([204]);
-        }),
-    );
-    api.mock.onPost().reply(204);
-    const start = watchVideoStart();
-    try {
-      // What PlaybackService does as the video enters.
-      await run((p) => p.pause());
-      const told = (api.mock.history.post ?? [])
-        .filter((request) => request.url === PROGRESS_URL)
-        .map((request) => JSON.parse(request.data));
-      expect(told.at(-1)).toMatchObject({ ItemId: "p1", IsPaused: true });
-      expect(start.went).toBe(false);
-
-      await act(async () => answerPause());
-      await settle();
-      expect(start.went).toBe(true);
-    } finally {
-      start.leave();
-    }
-  });
-
-  // A pause of the book before it played again is not the one the video
-  // waits for (review of 2731d4d66).
-  test("its start waits for the book's own pause, not one reported before it played again", async () => {
-    await mount();
-    await run((p) => p.playBook(bookFromParts([part("p1")])));
-    await fire("playback-state", { state: "playing" });
-    const answers: Array<() => void> = [];
-    api.mock.resetHandlers();
-    api.mock
-      .onPost(PROGRESS_URL)
-      .reply((config) =>
-        JSON.parse(config.data).IsPaused
-          ? new Promise((resolve) => answers.push(() => resolve([204])))
-          : [204],
-      );
-    api.mock.onPost().reply(204);
-    await run((p) => p.pause());
-    await run((p) => p.play());
-    await fire("playback-state", { state: "playing" });
-    const start = watchVideoStart();
-    try {
-      await act(async () => answers.shift()?.());
-      await settle();
-      expect(start.went).toBe(false);
-
-      await run((p) => p.pause());
-      await act(async () => answers.shift()?.());
-      await settle();
-      expect(start.went).toBe(true);
-    } finally {
-      start.leave();
-    }
-  });
-
-  test("with the book paused, its start waits for nothing", async () => {
-    await mount();
-    await run((p) => p.playBook(bookFromParts([part("p1")])));
-    await fire("playback-state", { state: "playing" });
-    await run((p) => p.pause());
-    const start = watchVideoStart();
-    try {
-      await settle();
-      expect(start.went).toBe(true);
-    } finally {
-      start.leave();
-    }
-  });
-});
-
 // Found reviewing the D14 fix, which sends the bar through the provider.
 describe("the lock screen's bar", () => {
   test("moves the player when the book it plays is not loaded here", async () => {
@@ -1511,27 +1324,6 @@ describe("resuming where another device listened", () => {
       mockNative.calls = [];
     });
     afterEach(() => now.mockRestore());
-
-    test.each([
-      ["the server", (p: Player) => p.play()],
-      ["a seek", (p: Player) => p.playBook(book, { position: 600 })],
-    ])(
-      "a film's pending pause cannot cancel a newer Play waiting for %s",
-      async (_, resume) => {
-        // Load the service as the native player does to register its video listener.
-        require("@/services/PlaybackService");
-        serverHas("p1", 0, 0);
-        mockNative.active.state = "buffering";
-        const video = watchVideoStart();
-        try {
-          await run(resume);
-          expect(mockNative.calls).not.toContain("pause");
-          expect(player.isPlaying).toBe(true);
-        } finally {
-          video.leave();
-        }
-      },
-    );
 
     // Reported on #2532 by CodeRabbit: a Pause while Play waited for the
     // server was undone by that Play once the server answered.

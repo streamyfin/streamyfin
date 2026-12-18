@@ -61,12 +61,11 @@ describe("iOS audio session", () => {
 
   // A play() or an mpv callback can still arrive once the player has closed.
   // An activation queued behind the teardown would take the session back
-  // with no player left to give it up, and so would one after music or a book
-  // took the audio over from a player about to close. The other reason to skip
-  // a request is an engine without background playback (the subtitle
-  // preview), which never takes the session at all. Any further condition here
-  // is the "already applied" flag again.
-  test("a shutdown, a hand-over or no background playback are the only reasons to skip the session", () => {
+  // with no player left to give it up. The other reason to skip a request is
+  // an engine without background playback (the subtitle preview), which never
+  // takes the session at all. Any further condition here is the "already
+  // applied" flag again.
+  test("a shutdown or no background playback are the only reasons to skip the session", () => {
     expect(engineSource.split("audioSession.activate(")).toHaveLength(2);
 
     const helper = section(
@@ -76,7 +75,7 @@ describe("iOS audio session", () => {
     );
 
     expect(helper).toMatch(
-      /^[^\n]*\{\s*guard !isShutDown, !audioHandedOver else \{ return \}\s*guard backgroundPlayback else \{\s*completion\?\(\)\s*return\s*\}\s*tookMediaSession = true\s*audioSession\.activate\(completion: completion\)\s*$/,
+      /^[^\n]*\{\s*guard !isShutDown else \{ return \}\s*guard backgroundPlayback else \{\s*completion\?\(\)\s*return\s*\}\s*tookMediaSession = true\s*audioSession\.activate\(completion: completion\)\s*$/,
     );
   });
 

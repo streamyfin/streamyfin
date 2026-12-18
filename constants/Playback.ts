@@ -109,17 +109,6 @@ export const NATIVE_PLAYER_CLOSE_WAIT_MS = 2_000;
 export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
 
 /**
- * Longest, in ms, a new native player's reports wait for the pause report of
- * the music or the book that played as it came on screen. The server knows
- * one session for the whole app: a pause heard after the film's start lists
- * the music over the film until the film's next report. The pause reached the
- * server up to 1.8 s after the presentation began on an Android emulator in
- * debug, under 100 ms on an iPad simulator (16/12). Past this, the film's
- * reports go out anyway.
- */
-export const VIDEO_START_PAUSE_REPORT_WAIT_MS = 2_000;
-
-/**
  * Where the subtitle prefetch keeps its files under Paths.cache (emptied for
  * every new player), and how long after a cancelled transfer its staging file
  * is swept once more.

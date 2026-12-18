@@ -215,46 +215,4 @@ describe("NativePlaybackReportQueue", () => {
     });
     expect(signal?.aborted).toBe(false);
   });
-
-  // A new film's reports wait for the pause of the music or the book that
-  // played: the server knows one session for the whole app.
-  test("a hold keeps every report behind it until it settles", async () => {
-    const queue = new NativePlaybackReportQueue();
-    const session = {};
-    const pause = deferred();
-    const received: string[] = [];
-    queue.hold(pause.promise);
-    const progress = queue.enqueue(session, "progress", {}, async () => {
-      received.push("progress");
-    });
-    const start = queue.enqueue(session, "start", {}, async () => {
-      received.push("start");
-    });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(received).toEqual([]);
-
-    pause.resolve();
-    await Promise.all([progress, start]);
-    expect(received).toEqual(["progress", "start"]);
-  });
-
-  test("a hold that fails holds no longer", async () => {
-    const queue = new NativePlaybackReportQueue();
-    const pause = deferred();
-    queue.hold(pause.promise);
-    pause.reject(new Error("offline"));
-
-    await expect(
-      queue.enqueue({}, "start", {}, async () => "sent"),
-    ).resolves.toBeUndefined();
-  });
-
-  test("reports already queued go out before a hold", async () => {
-    const queue = new NativePlaybackReportQueue();
-    const stopped = queue.enqueue({}, "stop", {}, async () => {});
-    queue.hold(new Promise(() => {}));
-
-    await expect(stopped).resolves.toBeUndefined();
-  });
 });
