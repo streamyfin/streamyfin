@@ -7,10 +7,15 @@ import {
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
+  type SortOption,
   sortByAtom,
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
+import {
+  collectionSortOptionsFor,
+  type LibraryKind,
+} from "@/utils/library/libraryFilterSets";
 import { useFilterReset } from "./useFilterReset";
 
 // settings.ts drags in the provider stack and the reset reads none of it.
@@ -23,12 +28,19 @@ const libraryStore = () => {
   return store;
 };
 
-const renderReset = async (store: ReturnType<typeof createStore>) => {
-  const { result } = await renderHook(() => useFilterReset("movies"), {
-    wrapper: ({ children }: { children: React.ReactNode }) => (
-      <JotaiProvider store={store}>{children}</JotaiProvider>
-    ),
-  });
+const renderReset = async (
+  store: ReturnType<typeof createStore>,
+  kind: LibraryKind = "movies",
+  sortOptions?: readonly SortOption[],
+) => {
+  const { result } = await renderHook(
+    () => useFilterReset("movies", kind, sortOptions),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <JotaiProvider store={store}>{children}</JotaiProvider>
+      ),
+    },
+  );
   return result;
 };
 
@@ -83,4 +95,40 @@ test("a reset clears the official ratings and forgets only this library's memory
   expect(store.get(officialRatingFilterAtom)).toEqual([]);
   expect(store.get(officialRatingPreferenceAtom)).toEqual({ shows: ["TV-MA"] });
   expect(result.current.hasActiveFilters).toBe(false);
+});
+
+// A selection saved in another kind of library is not on screen here, so it
+// must not show a reset button nobody can explain.
+test("a hidden filter and an unoffered sort do not light the reset", async () => {
+  const store = libraryStore();
+  store.set(audioLanguageFilterAtom, ["eng"]);
+  store.set(sortByAtom, [SortByOption.DateLastContentAdded]);
+  const result = await renderReset(store, "boxsets");
+
+  expect(result.current.hasActiveFilters).toBe(false);
+});
+
+test("the same selection lights the reset where it is offered", async () => {
+  const store = libraryStore();
+  store.set(audioLanguageFilterAtom, ["eng"]);
+  const result = await renderReset(store, "movies");
+
+  expect(result.current.hasActiveFilters).toBe(true);
+});
+
+// A collection's sort list is wider than its kind's library one, so a sort it
+// offers must count as set, or the reset hides while the list is re-sorted.
+test("a collection's own sort lights the reset, the library list would not", async () => {
+  const store = libraryStore();
+  store.set(sortByAtom, [SortByOption.PremiereDate]);
+
+  const library = await renderReset(store, "movies");
+  expect(library.current.hasActiveFilters).toBe(false);
+
+  const collection = await renderReset(
+    store,
+    "movies",
+    collectionSortOptionsFor("movies"),
+  );
+  expect(collection.current.hasActiveFilters).toBe(true);
 });

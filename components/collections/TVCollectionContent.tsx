@@ -35,13 +35,16 @@ import {
   SortByOption,
   SortOrderOption,
   sortByAtom,
-  sortOptionsFor,
   sortOrderAtom,
   sortOrderOptions,
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
+import {
+  collectionSortOptionsFor,
+  libraryKindFor,
+} from "@/utils/library/libraryFilterSets";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
 const TV_ITEM_GAP = 16;
@@ -82,7 +85,7 @@ export function TVCollectionContent({
   const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
   const [sortBy, setSortBy] = useAtom(sortByAtom);
   const [sortOrder, setSortOrder] = useAtom(sortOrderAtom);
-  const sortOptions = sortOptionsFor(collection?.CollectionType);
+  const sortOptions = collectionSortOptionsFor(libraryKindFor(collection));
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const { hasNextPage, isFetchNextPageError } = pagination;
 

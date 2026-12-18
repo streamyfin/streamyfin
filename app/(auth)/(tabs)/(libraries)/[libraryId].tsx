@@ -72,7 +72,6 @@ import {
   SortOrderOption,
   sortByAtom,
   sortByPreferenceAtom,
-  sortOptionsFor,
   sortOrderAtom,
   sortOrderOptions,
   sortOrderPreferenceAtom,
@@ -93,6 +92,14 @@ import {
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
+  effectiveSelection,
+  filterByOptionsFor,
+  filterGroupsFor,
+  isFilterShown,
+  libraryKindFor,
+  sortOptionsFor,
+} from "@/utils/library/libraryFilterSets";
+import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
   type LibraryItemsFilter,
@@ -104,6 +111,7 @@ import {
   isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
+import { resolveSortKey } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
 
 /** Items per request of the grid; more load as the list is scrolled. */
@@ -150,7 +158,7 @@ const LibraryPage = () => {
   // effect below has written it, so the query waits for that instead of
   // fetching with whatever they held before. Covered by
   // hooks/useLibraryFilters.test.tsx.
-  const ownFilters = useLibraryFilters(libraryId);
+  const heldFilters = useLibraryFilters(libraryId);
   const [sortByPreference, setSortByPreference] = useAtom(sortByPreferenceAtom);
   const [filterByPreference, setFilterByPreference] = useAtom(
     FilterByPreferenceAtom,
@@ -425,7 +433,17 @@ const LibraryPage = () => {
     } as any);
   }, [router, libraryId]);
 
-  const sortOptions = sortOptionsFor(library?.CollectionType);
+  // What the page offers and acts on follows the kind of library. A sort or
+  // filter saved in another kind falls back here without touching the saved
+  // preference, so it is back in a library that offers it.
+  const kind = libraryKindFor(library);
+  const groups = filterGroupsFor(kind);
+  const sortOptions = sortOptionsFor(kind);
+  const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
+  const ownFilters = useMemo(
+    () => heldFilters && effectiveSelection(kind, heldFilters),
+    [kind, heldFilters],
+  );
 
   const navigation = useNavigation();
   useEffect(() => {
@@ -474,7 +492,7 @@ const LibraryPage = () => {
   // depends on. The logic is covered by utils/jellyfin/alphabetJump.test.ts.
   const canJumpToLetter =
     hasFilterBar &&
-    sortBy[0] === SortByOption.SortName &&
+    activeSortBy === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
   // `serial` tells one jump from the next, the same letter again included:
   // that is the way back to the first of its titles, so every jump starts the
@@ -625,7 +643,7 @@ const LibraryPage = () => {
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
 
-  const generalFilters = useFilterOptions();
+  const generalFilters = useFilterOptions(filterByOptionsFor(kind));
   // The two language filters, described once for the mobile chips and the TV
   // buttons. Empty when the filters are not offered.
   const languageFilterEntries = useMemo(
@@ -679,7 +697,7 @@ const LibraryPage = () => {
         data={[
           {
             key: "reset",
-            component: <ResetFiltersButton libraryId={libraryId} />,
+            component: <ResetFiltersButton libraryId={libraryId} kind={kind} />,
           },
           {
             key: "genre",
@@ -792,10 +810,10 @@ const LibraryPage = () => {
                 id={libraryId}
                 // The options depend on the library's type, which can arrive
                 // after the button has cached the list for this id.
-                queryKey={`sortBy:${library?.CollectionType ?? ""}`}
+                queryKey={`sortBy:${kind}`}
                 queryFn={async () => sortOptions.map((s) => s.key)}
                 set={setSortBy}
-                values={sortBy}
+                values={[activeSortBy]}
                 title={t("library.filters.sort_by")}
                 renderItemLabel={(item) =>
                   sortOptions.find((i) => i.key === item)?.value || ""
@@ -826,7 +844,7 @@ const LibraryPage = () => {
               <FilterButton
                 className='mr-1'
                 id={libraryId}
-                queryKey='filters'
+                queryKey={`filters:${kind}`}
                 queryFn={async () => generalFilters.map((s) => s.key)}
                 set={setFilter}
                 values={filterBy}
@@ -837,7 +855,7 @@ const LibraryPage = () => {
               />
             ),
           },
-        ]}
+        ].filter((item) => isFilterShown(groups, item.key))}
         renderItem={({ item }) => item.component}
         keyExtractor={(item) => item.key}
       />
@@ -856,7 +874,7 @@ const LibraryPage = () => {
       selectedOfficialRatings,
       setOfficialRatings,
       languageFilterEntries,
-      sortBy,
+      activeSortBy,
       setSortBy,
       sortOrder,
       setSortOrder,
@@ -865,6 +883,8 @@ const LibraryPage = () => {
       generalFilters,
       sortOptions,
       library?.CollectionType,
+      groups,
+      kind,
     ],
   );
 
