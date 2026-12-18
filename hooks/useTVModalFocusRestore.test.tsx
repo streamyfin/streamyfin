@@ -13,7 +13,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/utils/requestTVFocus", () => ({ requestTVFocus: jest.fn() }));
 
-const opener = { current: {} as never };
+const opener = {} as never;
 const originalOS = Platform.OS;
 const setOS = (os: typeof Platform.OS) =>
   Object.defineProperty(Platform, "OS", { value: os, configurable: true });
@@ -26,7 +26,7 @@ afterEach(() => {
 
 test("does nothing when the screen regains focus without a modal having opened", async () => {
   setOS("android");
-  const { result } = await renderHook(() => useTVModalFocusRestore(opener));
+  const { result } = await renderHook(() => useTVModalFocusRestore());
 
   await act(async () => {
     onScreenFocus();
@@ -43,7 +43,7 @@ test("Android remounts the opener with preferred focus once the screen is focuse
     cb({} as IdleDeadline);
     return 1;
   });
-  const { result } = await renderHook(() => useTVModalFocusRestore(opener));
+  const { result } = await renderHook(() => useTVModalFocusRestore());
 
   await act(async () => result.current.armFocusRestore());
   await act(async () => {
@@ -63,7 +63,7 @@ test("a blur before the idle task runs keeps the restore armed for the next focu
   const cancel = jest
     .spyOn(globalThis, "cancelIdleCallback")
     .mockImplementation(() => {});
-  const { result } = await renderHook(() => useTVModalFocusRestore(opener));
+  const { result } = await renderHook(() => useTVModalFocusRestore());
 
   await act(async () => result.current.armFocusRestore());
   const blur = onScreenFocus();
@@ -87,13 +87,41 @@ test("tvOS asks the existing opener for the focus instead of remounting", async 
     cb(0);
     return 1;
   });
-  const { result } = await renderHook(() => useTVModalFocusRestore(opener));
+  const { result } = await renderHook(() => useTVModalFocusRestore());
 
+  result.current.openerRef(opener);
   await act(async () => result.current.armFocusRestore());
   await act(async () => {
     onScreenFocus();
   });
 
-  expect(requestTVFocus).toHaveBeenCalledWith(opener.current);
+  expect(requestTVFocus).toHaveBeenCalledWith(opener);
+  expect(result.current.focusKey).toBe(0);
+});
+
+test("keeps a ref the caller forwarded to the opener in step", async () => {
+  const forwarded = { current: null as unknown };
+  const { result } = await renderHook(() =>
+    useTVModalFocusRestore(forwarded as never),
+  );
+
+  result.current.openerRef(opener);
+  expect(forwarded.current).toBe(opener);
+
+  result.current.openerRef(null);
+  expect(forwarded.current).toBeNull();
+});
+
+test("a re-render never re-runs the screen-focus callback", async () => {
+  setOS("android");
+  const { result, rerender } = await renderHook(() => useTVModalFocusRestore());
+  const callback = onScreenFocus;
+
+  await act(async () => result.current.armFocusRestore());
+  await rerender({});
+
+  // A new callback would run again while the screen is still focused and remount
+  // the opener as the modal mounts.
+  expect(onScreenFocus).toBe(callback);
   expect(result.current.focusKey).toBe(0);
 });

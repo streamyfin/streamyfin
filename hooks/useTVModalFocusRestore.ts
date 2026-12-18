@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { type RefObject, useCallback, useRef, useState } from "react";
+import { type ForwardedRef, useCallback, useRef, useState } from "react";
 import { Platform, type ViewInstance } from "react-native";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 
@@ -12,13 +12,27 @@ import { requestTVFocus } from "@/utils/requestTVFocus";
  * remounts once the pop has finished and the screen has its focus back. tvOS
  * keeps the imperative request.
  *
- * Call `armFocusRestore` right before pushing the modal route. Put `focusKey`
- * as the React key and `hasTVPreferredFocus` on the opener, and attach
- * `openerRef` to it.
+ * Call `armFocusRestore` right before pushing the modal route, and only for a
+ * press that does push one: an armed opener remounts with the preferred focus
+ * the next time its screen regains the focus. Put `focusKey` as the React key
+ * and `hasTVPreferredFocus` on the opener, and attach `openerRef` to it.
+ * `forwardedRef` is the ref a caller passed to the opener, kept in step, and
+ * must be stable. `hasTVPreferredFocus` stays true after the first restore,
+ * which is safe only because the remount path is Android only: on tvOS the
+ * prop would ask for the focus again on every layout.
  */
 export function useTVModalFocusRestore(
-  openerRef: RefObject<ViewInstance | null>,
+  forwardedRef?: ForwardedRef<ViewInstance>,
 ) {
+  const node = useRef<ViewInstance | null>(null);
+  const openerRef = useCallback(
+    (instance: ViewInstance | null) => {
+      node.current = instance;
+      if (typeof forwardedRef === "function") forwardedRef(instance);
+      else if (forwardedRef) forwardedRef.current = instance;
+    },
+    [forwardedRef],
+  );
   const armed = useRef(false);
   const [focusEpoch, setFocusEpoch] = useState(0);
 
@@ -35,11 +49,11 @@ export function useTVModalFocusRestore(
         return () => cancelIdleCallback(task);
       }
       armed.current = false;
-      const frame = requestAnimationFrame(() =>
-        requestTVFocus(openerRef.current),
-      );
+      const frame = requestAnimationFrame(() => requestTVFocus(node.current));
       return () => cancelAnimationFrame(frame);
-    }, [openerRef]),
+      // The dependencies must stay empty: a changing one re-runs this while the
+      // screen is still focused and remounts the opener as the modal mounts.
+    }, []),
   );
 
   const armFocusRestore = useCallback(() => {
@@ -47,6 +61,7 @@ export function useTVModalFocusRestore(
   }, []);
 
   return {
+    openerRef,
     armFocusRestore,
     focusKey: focusEpoch,
     hasTVPreferredFocus: focusEpoch > 0,

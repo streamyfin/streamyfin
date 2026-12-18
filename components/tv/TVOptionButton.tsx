@@ -3,6 +3,7 @@ import React from "react";
 import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
@@ -18,17 +19,19 @@ export const TVOptionButton = React.forwardRef<
   ViewInstance,
   TVOptionButtonProps
 >(({ label, value, onPress, hasTVPreferredFocus, maxWidth }, ref) => {
+  const opener = useTVModalOpener({ onPress, ref, hasTVPreferredFocus });
   const typography = useScaledTVTypography();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.02, duration: 120 });
 
   return (
     <Pressable
-      ref={ref}
-      onPress={onPress}
+      key={opener.focusKey}
+      ref={opener.ref}
+      onPress={opener.onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      hasTVPreferredFocus={hasTVPreferredFocus}
+      hasTVPreferredFocus={opener.hasTVPreferredFocus}
     >
       <Animated.View style={[animatedStyle]}>
         {focused ? (

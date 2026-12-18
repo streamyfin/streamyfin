@@ -1,12 +1,11 @@
 import { BlurView } from "expo-blur";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
-  type ViewInstance,
   type ViewProps,
 } from "react-native";
 import { Text } from "@/components/common/Text";
@@ -30,9 +29,8 @@ export function TVOverviewText({
   const typography = useScaledTVTypography();
   const { width: windowWidth } = useWindowDimensions();
   const [truncated, setTruncated] = useState(false);
-  const openerRef = useRef<ViewInstance>(null);
-  const { armFocusRestore, focusKey, hasTVPreferredFocus } =
-    useTVModalFocusRestore(openerRef);
+  const { openerRef, armFocusRestore, focusKey, hasTVPreferredFocus } =
+    useTVModalFocusRestore();
 
   const open = () => {
     if (store.get(tvOverviewModalAtom)) return;

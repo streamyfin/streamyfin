@@ -2,6 +2,7 @@ import React from "react";
 import { Animated, Pressable, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
@@ -22,16 +23,19 @@ export const TVFilterButton: React.FC<TVFilterButtonProps> = ({
   disabled = false,
   hasActiveFilter = false,
 }) => {
+  const opener = useTVModalOpener({ onPress, hasTVPreferredFocus });
   const typography = useScaledTVTypography();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.04, duration: 120 });
 
   return (
     <Pressable
-      onPress={onPress}
+      key={opener.focusKey}
+      ref={opener.ref}
+      onPress={opener.onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      hasTVPreferredFocus={hasTVPreferredFocus && !disabled}
+      hasTVPreferredFocus={opener.hasTVPreferredFocus && !disabled}
       disabled={disabled}
       focusable={!disabled}
     >

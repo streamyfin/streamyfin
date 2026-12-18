@@ -1,6 +1,6 @@
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
@@ -71,7 +71,12 @@ function TVTabLayout() {
     return tvTabGroups(watchlists).map((key) => ({ key, label: labels[key] }));
   }, [t, watchlists]);
 
-  const activeTabKey = currentTab ?? "(home)";
+  // A modal route sits outside the tab groups, so no segment names a tab while
+  // one is open. Falling back to Home moved the bar's preferred focus there and
+  // back, taking the focus off the control that opened the modal.
+  const lastTab = useRef<string>("(home)");
+  if (currentTab) lastTab.current = currentTab;
+  const activeTabKey = currentTab ?? lastTab.current;
 
   const handleTabChange = useCallback(
     (key: string) => {
