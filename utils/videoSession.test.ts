@@ -1,6 +1,16 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import {
+  VIDEO_START_PAUSE_REPORT_WAIT_MS as CAP_MS,
+  PLAYBACK_REPORT_TIMEOUT_MS,
+} from "@/constants/Playback";
+import {
+  claimAudioOwner,
+  notePendingAudioPlay,
+  releaseAudioOwner,
+  resumeAudioOwner,
+} from "@/services/audioOwner";
+import {
   appStateRemovalCount,
   emitAppState,
   stubReactNative,
@@ -11,6 +21,7 @@ import {
   holdVideoStart,
   isVideoSessionOpen,
   onVideoSessionEnter,
+  reserveVideoSession,
   useIsVideoSessionOpen,
   videoStartHeld,
 } from "./videoSession";
@@ -85,8 +96,6 @@ describe("the video session", () => {
 // must reach it after the pause of the music or the book that played, or it
 // lists the music again over the film (Native player, 16/12).
 describe("a video's start", () => {
-  const CAP_MS = 2_000;
-
   /** Whether `promise` has settled, once the microtasks queued now have run. */
   const settled = async (promise: Promise<unknown>) => {
     let done = false;
@@ -112,6 +121,7 @@ describe("a video's start", () => {
   });
 
   afterEach(() => {
+    jest.clearAllTimers();
     jest.useRealTimers();
   });
 
@@ -211,6 +221,234 @@ describe("a video's start", () => {
   });
 
   describe("held by a player of music or a book", () => {
+    const originalState = AppState.currentState;
+    afterEach(() => {
+      Object.defineProperty(AppState, "currentState", { value: originalState });
+      stubReactNative();
+    });
+
+    test.each(["before entry", "after entry", "after expiry"])(
+      "a pause sent %s holds overlapping starts only to their own deadlines",
+      async (sent) => {
+        const pause = createPauseReportHold();
+        let answer = sent === "before entry" ? pause.reportSent() : undefined;
+        const enter = () => {
+          const leave = enterVideoSession();
+          if (!answer) pause.hold();
+          return { leave, start: videoStartHeld(CAP_MS) };
+        };
+        const first = enter();
+        if (sent === "after entry") answer = pause.reportSent();
+        jest.advanceTimersByTime(CAP_MS / 2);
+        const second = enter();
+        try {
+          expect(await settled(first.start)).toBe(false);
+          jest.advanceTimersByTime(CAP_MS / 2);
+          expect(await settled(first.start)).toBe(true);
+          first.leave();
+          answer ??= pause.reportSent();
+          expect(await settled(second.start)).toBe(false);
+          const later = enter();
+          later.leave();
+          expect(await settled(later.start)).toBe(true);
+          jest.advanceTimersByTime(CAP_MS / 2);
+          expect(await settled(second.start)).toBe(true);
+          second.leave();
+          expect(jest.getTimerCount()).toBe(0);
+        } finally {
+          answer?.();
+          first.leave();
+          second.leave();
+        }
+      },
+    );
+
+    test("a pause answered after the first deadline releases the overlapping player", async () => {
+      const answer = createPauseReportHold().reportSent();
+      jest.advanceTimersByTime(PLAYBACK_REPORT_TIMEOUT_MS - 1);
+      const leaveFirst = enterVideoSession();
+      const first = videoStartHeld(CAP_MS);
+      jest.advanceTimersByTime(CAP_MS / 2);
+      const leaveSecond = enterVideoSession();
+      const second = videoStartHeld(CAP_MS);
+      try {
+        jest.advanceTimersByTime(CAP_MS / 2);
+        expect(await settled(first)).toBe(true);
+        expect(await settled(second)).toBe(false);
+        answer();
+        expect(await settled(second)).toBe(true);
+        expect(jest.getTimerCount()).toBe(0);
+      } finally {
+        leaveFirst();
+        leaveSecond();
+      }
+    });
+
+    test.each(["already backgrounded", "backgrounded while waiting"])(
+      "an Android start %s consumes the pause even without a timer tick",
+      async (when) => {
+        stubReactNative({ OS: "android" });
+        Object.defineProperty(AppState, "currentState", {
+          value: when === "already backgrounded" ? "background" : "active",
+        });
+        const answer = createPauseReportHold().reportSent();
+        const leave = enterVideoSession();
+        try {
+          const first = videoStartHeld(CAP_MS);
+          if (when === "backgrounded while waiting") emitAppState("background");
+          expect(await settled(first)).toBe(true);
+          leave();
+          Object.defineProperty(AppState, "currentState", { value: "active" });
+          const close = enterVideoSession();
+          const later = videoStartHeld(CAP_MS);
+          close();
+          expect(await settled(later)).toBe(true);
+          expect(jest.getTimerCount()).toBe(0);
+        } finally {
+          answer();
+          leave();
+        }
+      },
+    );
+
+    test.each([
+      "no player",
+      "abandoned presentation",
+      "no timer tick",
+      "no start",
+    ])(
+      "an unanswered pause with %s does not stay registered forever",
+      async (presentation) => {
+        const session =
+          presentation === "abandoned presentation"
+            ? reserveVideoSession()
+            : null;
+        const answer = createPauseReportHold().reportSent();
+        session?.leave();
+        if (presentation === "no start") enterVideoSession()();
+        if (presentation === "no timer tick") {
+          // Android can resume before its suspended timers catch up.
+          jest.setSystemTime(Date.now() + PLAYBACK_REPORT_TIMEOUT_MS);
+        } else jest.advanceTimersByTime(PLAYBACK_REPORT_TIMEOUT_MS);
+        const leave = enterVideoSession();
+        try {
+          expect(await settled(videoStartHeld(CAP_MS))).toBe(true);
+        } finally {
+          answer();
+          leave();
+        }
+      },
+    );
+
+    test.each([
+      ["resume", () => resumeAudioOwner("music")],
+      ["pending Play", notePendingAudioPlay],
+      ["new claim", () => claimAudioOwner("audiobook")],
+      ["release", () => releaseAudioOwner("music")],
+    ] as const)(
+      "a %s retires the unsent pause of the previous playback",
+      async (_, change) => {
+        claimAudioOwner("music");
+        const pause = createPauseReportHold();
+        pause.hold();
+        const first = videoStartHeld(CAP_MS);
+        change();
+        pause.hold();
+        const second = videoStartHeld(CAP_MS);
+        try {
+          expect(await settled(first)).toBe(true);
+          expect(await settled(second)).toBe(false);
+          pause.reportSent()();
+          expect(await settled(second)).toBe(true);
+        } finally {
+          releaseAudioOwner("music");
+          releaseAudioOwner("audiobook");
+        }
+      },
+    );
+
+    test("waits for every outstanding pause of the current playback", async () => {
+      claimAudioOwner("audiobook");
+      const pause = createPauseReportHold();
+      const first = pause.reportSent();
+      const second = pause.reportSent();
+      const leave = enterVideoSession();
+      try {
+        const start = videoStartHeld(CAP_MS);
+        second();
+        expect(await settled(start)).toBe(false);
+        first();
+        expect(await settled(start)).toBe(true);
+      } finally {
+        leave();
+        releaseAudioOwner("audiobook");
+      }
+    });
+
+    test("answering one pause leaves the others tied to their playback", async () => {
+      claimAudioOwner("music");
+      const pause = createPauseReportHold();
+      const first = pause.reportSent();
+      const second = pause.reportSent();
+      first();
+      resumeAudioOwner("music");
+      const leave = enterVideoSession();
+      try {
+        expect(await settled(videoStartHeld(CAP_MS))).toBe(true);
+      } finally {
+        second();
+        leave();
+        releaseAudioOwner("music");
+      }
+    });
+
+    test("a missed pause cannot hide a headset pause after a resume", async () => {
+      claimAudioOwner("music");
+      const pause = createPauseReportHold();
+      pause.hold();
+      const start = videoStartHeld(CAP_MS);
+      jest.advanceTimersByTime(CAP_MS);
+      await start;
+      resumeAudioOwner("music");
+      const answer = pause.reportSent();
+      const leave = enterVideoSession();
+      try {
+        expect(await settled(videoStartHeld(CAP_MS))).toBe(false);
+      } finally {
+        answer();
+        leave();
+        releaseAudioOwner("music");
+      }
+    });
+
+    test("a missing pause event cannot keep renewing the same wait", async () => {
+      const pause = createPauseReportHold();
+      pause.hold();
+      const first = videoStartHeld(CAP_MS);
+      jest.advanceTimersByTime(CAP_MS);
+      await first;
+      pause.hold();
+      try {
+        expect(await settled(videoStartHeld(CAP_MS))).toBe(true);
+      } finally {
+        pause.reportSent()();
+      }
+    });
+
+    test("goes at once if the only outstanding pause predates a resume", async () => {
+      claimAudioOwner("music");
+      const earlier = createPauseReportHold().reportSent();
+      resumeAudioOwner("music");
+      const leave = enterVideoSession();
+      try {
+        expect(await settled(videoStartHeld(CAP_MS))).toBe(true);
+      } finally {
+        earlier();
+        leave();
+        releaseAudioOwner("music");
+      }
+    });
+
     test("waits until that player's pause reached the server", async () => {
       const pause = createPauseReportHold();
       pause.hold();

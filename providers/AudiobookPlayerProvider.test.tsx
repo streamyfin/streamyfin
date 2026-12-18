@@ -2,7 +2,7 @@ import type {
   BaseItemDto,
   DeviceProfile,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, render } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Platform, Text } from "react-native";
 import { audioStorageEvents } from "@/providers/AudioStorage";
@@ -1160,6 +1160,30 @@ describe("sharing the native player with music", () => {
 // before the book's pause was answered left the book listed over the film
 // (Native player, 16/12).
 describe("a video coming on screen", () => {
+  test("a book's unanswered pause does not hold new videos after unmount", async () => {
+    await mount();
+    await run((p) => p.playBook(bookFromParts([part("p1")])));
+    await fire("playback-state", { state: "playing" });
+    let answer = () => {};
+    api.mock.resetHandlers();
+    api.mock.onPost(PROGRESS_URL).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([204]);
+        }),
+    );
+    await run((p) => p.pause());
+    await screen.unmount();
+    const start = watchVideoStart();
+    try {
+      await settle();
+      expect(start.went).toBe(true);
+    } finally {
+      answer();
+      start.leave();
+    }
+  });
+
   test("leaves a book still loading paused without reporting it over the video", async () => {
     await mount();
     let release = () => {};

@@ -219,7 +219,7 @@ import {
 } from "@/utils/syncplay/queueDisplay";
 import { syncPlayLookupKey } from "@/utils/syncplay/queueItems";
 import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
-import { enterVideoSession, videoStartHeld } from "@/utils/videoSession";
+import { reserveVideoSession, videoStartHeld } from "@/utils/videoSession";
 
 const NEXT_EPISODE_COUNTDOWN_SECONDS = NEXT_EPISODE_COUNTDOWN_MS / 1000;
 
@@ -612,6 +612,10 @@ const NativePlayerProviderInner: React.FC<{
   }, [syncIds, syncPlay.resolveVideos]);
 
   const sessionRef = useRef<NativeSession | null>(null);
+  const videoSessionRef = useRef<ReturnType<typeof reserveVideoSession> | null>(
+    null,
+  );
+  const reportQueue = useRef(new NativePlaybackReportQueue()).current;
   // A measure can end after the provider is gone, its session still in the ref.
   const aliveRef = useRef(true);
   // Android can background before present resolves. Hold the socket from
@@ -629,6 +633,12 @@ const NativePlayerProviderInner: React.FC<{
           : null;
       }
       sessionRef.current = session;
+      if (session) {
+        videoSessionRef.current ??= reserveVideoSession();
+      } else {
+        videoSessionRef.current?.leave();
+        videoSessionRef.current = null;
+      }
     },
     [retainInBackground],
   );
@@ -636,13 +646,26 @@ const NativePlayerProviderInner: React.FC<{
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      const session = sessionRef.current;
+      if (session) {
+        reportQueue.closeSession(session);
+        if (session.pendingStart) session.pendingStart.cancelled = true;
+      }
+      videoSessionRef.current?.leave();
+      videoSessionRef.current = null;
       releaseRemoteControlRef.current?.();
       releaseRemoteControlRef.current = null;
     };
-  }, []);
+  }, [reportQueue]);
   // Counts the player's hand-offs: only the latest closes or resumes the player.
   const handOffCountRef = useRef(0);
-  const reportQueue = useRef(new NativePlaybackReportQueue()).current;
+  // iOS can load and report progress before presentation resolves. Whichever
+  // comes first must pause audio once and order its report before the film's.
+  const enterPlayer = useCallback(() => {
+    if (videoSessionRef.current?.enter()) {
+      reportQueue.hold(videoStartHeld(VIDEO_START_PAUSE_REPORT_WAIT_MS));
+    }
+  }, [reportQueue]);
   // Monotonic id per beginSession call: the config build awaits a PlaybackInfo
   // round trip, so overlapping play requests (double-fired next-episode, WS
   // Play mid-swap, fast taps) can interleave — only the newest may commit.
@@ -653,12 +676,6 @@ const NativePlayerProviderInner: React.FC<{
   > | null>(null);
   const activeItem = activeSession?.item ?? null;
   const isActive = activeSession !== null;
-  // The provider's video session, held from a new player's presentation
-  // (beginSession) for as long as a player is presented or active. The music
-  // player reads it to leave a remote's command to the video.
-  const leaveVideoSessionRef = useRef<(() => void) | null>(null);
-  const presentingRef = useRef(0);
-  const [presentationsEnded, setPresentationsEnded] = useState(0);
   const nativePipRef = useRef(false);
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
@@ -1630,7 +1647,6 @@ const NativePlayerProviderInner: React.FC<{
 
       // Into the player on screen (load), or into a new one (present).
       let swapIn = !!(options.replace && previous);
-      let presenting = false;
       try {
         if (swapIn && previous) {
           // Close the OLD server session only now that the new stream is
@@ -1704,22 +1720,12 @@ const NativePlayerProviderInner: React.FC<{
           }
           screenAwayRef.current = null;
           setSession(session);
-          // A new player holds the video session from its presentation on:
-          // the music or the book pauses then, and the film's reports wait
-          // for that pause to reach the server, or it lists the music over
-          // the film (Android, 16/12). Entered here and not from a render:
-          // what plays holds the start in this same pass, before the queue
-          // reads it. A request dropped before this pauses nothing; a player
-          // refused or closed during its presentation leaves it paused, as
-          // the page player a refused one falls back to would.
-          presenting = true;
-          presentingRef.current += 1;
-          leaveVideoSessionRef.current ??= enterVideoSession();
-          reportQueue.hold(videoStartHeld(VIDEO_START_PAUSE_REPORT_WAIT_MS));
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
         }
       } catch (error) {
+        // onLoad can queue progress behind a pause before presentation fails.
+        reportQueue.closeSession(session);
         const code = (error as { code?: string } | null)?.code;
         const hostLost = code === "PRESENT_HOST_LOST";
         const cancelled =
@@ -1789,13 +1795,6 @@ const NativePlayerProviderInner: React.FC<{
           outcome === "player-gone" ||
           outcome === "cancelled"
         );
-      } finally {
-        // Read in the render of setActiveSession below: the session stays held,
-        // or closes there for a player that never came up.
-        if (presenting) {
-          presentingRef.current -= 1;
-          setPresentationsEnded((count) => count + 1);
-        }
       }
 
       session.pendingPresentation = undefined;
@@ -1805,7 +1804,8 @@ const NativePlayerProviderInner: React.FC<{
       // session down: a start report now would describe a player that no
       // longer exists, and a false return would send the caller to the JS
       // player for an item the user just closed.
-      if (sessionRef.current !== session) return true;
+      if (!aliveRef.current || sessionRef.current !== session) return true;
+      enterPlayer();
       session.committed = true;
       setActiveSession({ item: session.item, offline: session.offline });
       if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
@@ -1852,6 +1852,7 @@ const NativePlayerProviderInner: React.FC<{
       buildNextEpisodePayload,
       syncBufferingReporter,
       deliverPendingSubtitles,
+      enterPlayer,
       reportQueue,
       setSession,
     ],
@@ -2694,6 +2695,7 @@ const NativePlayerProviderInner: React.FC<{
           );
           return;
         }
+        enterPlayer();
         holdInactivity(session.isPlaying);
         if (session.localSubtitle?.active) {
           // The swap's loadfile dropped the sub-added sidecar — re-attach it
@@ -3227,6 +3229,7 @@ const NativePlayerProviderInner: React.FC<{
   }, [
     buildProgressInfo,
     reportNativeProgress,
+    enterPlayer,
     applySubtitleSelection,
     applyLocalSubtitleSelection,
     handleAudioSelection,
@@ -3444,25 +3447,6 @@ const NativePlayerProviderInner: React.FC<{
       void dismissNativePlayer();
     }
   }, [user]);
-
-  // One session from the presentation to the player's end, entered once: a
-  // second entry tells the music to pause again, after the film's start.
-  // presentationsEnded reads presentingRef again as each presentation ends.
-  useEffect(() => {
-    if (isActive || presentingRef.current > 0) {
-      leaveVideoSessionRef.current ??= enterVideoSession();
-      return;
-    }
-    leaveVideoSessionRef.current?.();
-    leaveVideoSessionRef.current = null;
-  }, [isActive, presentationsEnded]);
-  useEffect(
-    () => () => {
-      leaveVideoSessionRef.current?.();
-      leaveVideoSessionRef.current = null;
-    },
-    [],
-  );
 
   // BackHandler for Android: hardware back button dismisses presented native player
   useEffect(() => {

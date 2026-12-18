@@ -54,10 +54,7 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
-import {
-  PROGRESS_REPORT_INTERVAL,
-  VIDEO_START_PAUSE_REPORT_WAIT_MS,
-} from "@/constants/Playback";
+import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
@@ -149,7 +146,7 @@ import {
   buildSubtitleStyle,
 } from "@/utils/subtitles/subtitleStyle";
 import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
-import { useVideoSession, videoStartHeld } from "@/utils/videoSession";
+import { useVideoSession } from "@/utils/videoSession";
 import { generateDeviceProfile } from "../../../utils/profiles/native";
 
 // Spec: utils/directPlayer/directPlayerPage.test.tsx. It cannot sit next to
@@ -273,7 +270,8 @@ export default function DirectPlayerPage() {
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
-  useVideoSession();
+  const [reportQueue] = useState(() => new NativePlaybackReportQueue());
+  useVideoSession(reportQueue);
 
   const offline = offlineStr === "true";
 
@@ -340,7 +338,6 @@ export default function DirectPlayerPage() {
   // Mirror the manager instead: it closes over connectivity and the
   // api, and a handler captured while either was different would keep
   // reporting through the stale one for the rest of playback.
-  const [reportQueue] = useState(() => new NativePlaybackReportQueue());
   const managerRef = useRef(playbackManager);
   useEffect(() => {
     managerRef.current = playbackManager;
@@ -819,7 +816,6 @@ export default function DirectPlayerPage() {
     if (!progressInfo) return;
     const pending = { stream, cancelled: false };
     pendingStart.current = pending;
-    reportQueue.hold(videoStartHeld(VIDEO_START_PAUSE_REPORT_WAIT_MS));
     const start = {
       ...progressInfo,
       // This runs once the stream resolves, before MPV has produced a

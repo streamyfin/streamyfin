@@ -21,17 +21,28 @@ let bookOptionsOnPlayer = false;
 const emitter = new EventEmitter<{
   change: (next: AudioOwner, previous: AudioOwner | null) => void;
   claim: (next: AudioOwner) => void;
+  generation: () => void;
 }>();
 
 export const getAudioOwner = (): AudioOwner | null => owner;
 
 export const getAudioPlaybackGeneration = () => playbackGeneration;
 
+const advancePlaybackGeneration = () => {
+  playbackGeneration += 1;
+  emitter.emit("generation");
+};
+
+export const onAudioPlaybackGenerationChange = (listener: () => void) => {
+  emitter.on("generation", listener);
+  return () => {
+    emitter.off("generation", listener);
+  };
+};
+
 // A Play can wait for the server or the native player before it claims audio.
 // Invalidate earlier state reads without handing PiP over early.
-export const notePendingAudioPlay = () => {
-  playbackGeneration += 1;
-};
+export const notePendingAudioPlay = advancePlaybackGeneration;
 
 /** Whether a book's buttons and options are still on the native player. */
 export const hasAudiobookOptions = (): boolean => bookOptionsOnPlayer;
@@ -49,7 +60,7 @@ export const markMusicOptionsRestored = () => {
 export const claimAudioOwner = (next: AudioOwner): AudioOwner | null => {
   const previous = owner;
   owner = next;
-  playbackGeneration += 1;
+  advancePlaybackGeneration();
   if (next === "audiobook") bookOptionsOnPlayer = true;
   if (previous !== next) emitter.emit("change", next, previous);
   emitter.emit("claim", next);
@@ -62,7 +73,7 @@ export const claimAudioOwner = (next: AudioOwner): AudioOwner | null => {
  */
 export const resumeAudioOwner = (current: AudioOwner) => {
   if (owner !== current) return;
-  playbackGeneration += 1;
+  advancePlaybackGeneration();
   emitter.emit("claim", current);
 };
 
@@ -82,7 +93,7 @@ export const onAudioClaim = (listener: (next: AudioOwner) => void) => {
 export const releaseAudioOwner = (current: AudioOwner) => {
   if (owner !== current) return;
   owner = null;
-  playbackGeneration += 1;
+  advancePlaybackGeneration();
 };
 
 export const onAudioOwnerChange = (

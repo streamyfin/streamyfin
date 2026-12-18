@@ -941,6 +941,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // A video that came on screen while a song played: its start report waits
   // for the song's pause to be answered (onVideoSessionEnter below).
   const [pauseReportHold] = useState(createPauseReportHold);
+  useEffect(() => pauseReportHold.clear, [pauseReportHold]);
   // The handling of the queue's end, until its stop went out.
   const queueEndStopRef = useRef<Promise<unknown>>(Promise.resolve());
   // The stop of the track a skip left, until the server answered it.

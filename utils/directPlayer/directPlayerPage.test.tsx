@@ -29,7 +29,9 @@ import { markExpectedError } from "@/utils/errors";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 import {
   createPauseReportHold,
+  enterVideoSession,
   onVideoSessionEnter,
+  videoStartHeld,
 } from "@/utils/videoSession";
 
 jest.mock(
@@ -539,6 +541,26 @@ describe("direct player stop report", () => {
     screen.unmount();
     await waitFor(() => expect(stopReports()).toHaveLength(sessions));
     jest.restoreAllMocks();
+  });
+
+  test("another player cannot consume the page's pause wait while its stream loads", async () => {
+    const pause = createPauseReportHold();
+    const answer = pause.reportSent();
+    mockStreamHold.held = true;
+    try {
+      await render(<DirectPlayerPage />);
+      await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+      const leave = enterVideoSession();
+      const other = videoStartHeld(0);
+      leave();
+      await other;
+      await act(async () => mockStreamHold.release?.());
+      await screen.findByTestId("mpv-view");
+      expect(startReports()).toHaveLength(0);
+    } finally {
+      await act(async () => answer());
+    }
+    await waitFor(() => expect(startReports()).toHaveLength(1));
   });
 
   describe("while the music pause report is outstanding", () => {

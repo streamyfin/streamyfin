@@ -3751,6 +3751,20 @@ describe("MusicPlayerProvider repeat and shuffle", () => {
     await waitFor(() => expect(reports(PROGRESS_URL)).toHaveLength(1));
   });
 
+  test("unmounting releases a video waiting for a song's unsent pause", async () => {
+    await startPlaying();
+    const start = watchVideoStart();
+    try {
+      await settle();
+      expect(start.went).toBe(false);
+      await screen.unmount();
+      await settle();
+      expect(start.went).toBe(true);
+    } finally {
+      start.leave();
+    }
+  });
+
   // The server knows one session for the whole app: a film's start report
   // sent before the song's pause was answered left the song listed over the
   // film (Native player, Android emulator, 16/12).

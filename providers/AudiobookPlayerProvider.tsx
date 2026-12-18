@@ -629,6 +629,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   // A video that came on screen while the book played: its start report
   // waits for the book's pause to be answered (onVideoSessionEnter below).
   const [pauseReportHold] = useState(createPauseReportHold);
+  useEffect(() => pauseReportHold.clear, [pauseReportHold]);
 
   const reportProgress = useCallback(
     async (paused: boolean) => {

@@ -2919,10 +2919,8 @@ describe("remote control in the background", () => {
   });
 });
 
-// Music or a book that plays pauses as a video session opens, and reports
-// that pause to the server (PlaybackService). A session opened only once the
-// player was up came after the film's start report, and the server showed the
-// music for up to 10 s (iPad, Android, 16/12: 10 to 205 ms after the start).
+// PlaybackService pauses music or a book on entry. The player must be usable
+// by then, but its first report must still wait for the audio pause.
 describe("the video session of a player that opens", () => {
   /** What onVideoSessionEnter hears, with the reports sent by then. */
   const hearEntries = () => {
@@ -2933,32 +2931,42 @@ describe("the video session of a player that opens", () => {
     return { heard, stop };
   };
 
-  test("opens as the player is presented, before the film's start report", async () => {
-    await mount();
-    const { heard, stop } = hearEntries();
-    try {
-      mockNative.holdPresentation = true;
-      const request = await start(() => play("item-1"));
-      await settle();
-      expect(mockNative.presented).toHaveLength(1);
-      expect(isVideoSessionOpen()).toBe(true);
-      expect(heard).toEqual(["0 reports"]);
+  test.each(["load", "presentation"])(
+    "reserves remote commands and pauses audio once when %s finishes first",
+    async (first) => {
+      await mount();
+      const { heard, stop } = hearEntries();
+      try {
+        mockNative.holdPresentation = true;
+        const request = await start(() => play("item-1"));
+        await settle();
+        expect(mockNative.presented).toHaveLength(1);
+        expect(isVideoSessionOpen()).toBe(true);
+        expect(heard).toEqual([]);
 
-      await act(async () => {
-        for (const present of mockNative.pendingPresentations.splice(0))
-          present();
-        await request.done;
-      });
-      await settle();
-      expect(serverReports()).toEqual(["start play-session-1"]);
-      // The player's own session took over with no gap: opened twice, the
-      // music would be told to pause after the start.
-      expect(heard).toEqual(["0 reports"]);
-      expect(isVideoSessionOpen()).toBe(true);
-    } finally {
-      stop();
-    }
-  });
+        const load = () =>
+          act(async () =>
+            mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+          );
+        if (first === "load") {
+          await load();
+          expect(heard).toEqual(["0 reports"]);
+        }
+        await act(async () => {
+          for (const present of mockNative.pendingPresentations.splice(0))
+            present();
+          await request.done;
+        });
+        await settle();
+        expect(serverReports()).toEqual(["start play-session-1"]);
+        if (first === "presentation") await load();
+        expect(heard).toEqual(["0 reports"]);
+        expect(isVideoSessionOpen()).toBe(true);
+      } finally {
+        stop();
+      }
+    },
+  );
 
   // No film comes of it: what plays goes on (L116, a film that starts).
   test("opens none for a request dropped before the player is presented", async () => {
@@ -2984,18 +2992,36 @@ describe("the video session of a player that opens", () => {
     }
   });
 
-  test("closes it again when the presentation is called off", async () => {
-    mockNative.presentationCancellation = "PRESENT_CANCELLED";
-    await mount();
+  test.each([
+    "PRESENT_HOST_LOST",
+    "PRESENT_CANCELLED",
+    "PRESENT_STOPPED",
+  ] as const)(
+    "leaves audio playing when Android abandons presentation (%s)",
+    async (cancellation) => {
+      stubReactNative({ OS: "android" });
+      await mount();
+      const { heard, stop } = hearEntries();
+      try {
+        mockNative.holdPresentation = true;
+        const request = await start(() => play("item-1"));
+        await settle();
+        expect(mockNative.pendingPresentations).toHaveLength(1);
+        mockNative.presentationCancellation = cancellation;
+        await act(async () => {
+          for (const finish of mockNative.pendingPresentations.splice(0))
+            finish();
+          await expect(request.done).resolves.toBe(true);
+        });
 
-    await act(async () => {
-      await play("item-1");
-    });
-    await settle();
-
-    expect(mockNative.presented).toHaveLength(1);
-    expect(isVideoSessionOpen()).toBe(false);
-  });
+        expect(heard).toEqual([]);
+        expect(isVideoSessionOpen()).toBe(false);
+        expect(serverReports()).toEqual([]);
+      } finally {
+        stop();
+      }
+    },
+  );
 });
 
 // The server knows one session for the whole app: the music's or the book's
@@ -3021,6 +3047,33 @@ describe("a film's reports and the pause of what played", () => {
     };
   };
 
+  // A headset pause can leave the song already paused when the player enters.
+  test("the film's start waits for a pause sent during presentation", async () => {
+    await mount();
+    claimAudioOwner("music");
+    const pause = createPauseReportHold();
+    try {
+      mockNative.holdPresentation = true;
+      const request = await start(() => play("item-1"));
+      await settle();
+      expect(mockNative.pendingPresentations).toHaveLength(1);
+      const answerPause = pause.reportSent();
+      await act(async () => {
+        for (const present of mockNative.pendingPresentations.splice(0))
+          present();
+        await request.done;
+      });
+      await settle();
+      const beforeAnswer = serverReports();
+      await act(async () => answerPause());
+      await settle();
+      expect(beforeAnswer).toEqual([]);
+      expect(serverReports()).toEqual(["start play-session-1"]);
+    } finally {
+      releaseAudioOwner("music");
+    }
+  });
+
   test("the film's start goes once the pause reached the server", async () => {
     await mount();
     const music = musicPlaying();
@@ -3039,6 +3092,37 @@ describe("a film's reports and the pause of what played", () => {
       music.stop();
     }
   });
+
+  test.each(["unmount", "cancelled presentation"])(
+    "a pause answer after %s cannot publish the abandoned player's reports",
+    async (end) => {
+      const remote = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
+      const view = await mount();
+      const music = musicPlaying();
+      try {
+        mockNative.holdPresentation = true;
+        const request = await start(() => play("item-1"));
+        await act(async () => {
+          mockNative.emit("onLoad", { url: mockNative.presented[0] });
+          mockNative.emit("onPlaybackStateChange", { isPlaying: true });
+          if (end === "cancelled presentation")
+            mockNative.presentationCancellation = "PRESENT_HOST_LOST";
+          for (const finish of mockNative.pendingPresentations.splice(0))
+            finish();
+          await request.done;
+        });
+        if (end === "unmount") await view.unmount();
+        expect(isVideoSessionOpen()).toBe(false);
+        await act(async () => music.reported());
+        await settle();
+        expect(serverReports()).toEqual([]);
+        expect(remote).not.toHaveBeenCalled();
+      } finally {
+        music.stop();
+        remote.mockRestore();
+      }
+    },
+  );
 
   // A close offline skipped Stop but left Start waiting for the music's pause.
   test.each([false, true])(
