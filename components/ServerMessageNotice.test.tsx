@@ -69,6 +69,7 @@ test("shows a message from the server with no player open", async () => {
     "player.message_from_server",
     "Restart at 22:00",
     expect.any(Array),
+    expect.any(Object),
   );
 });
 
@@ -96,7 +97,6 @@ test("waits for the app to come back before showing it", async () => {
   expect(Alert.alert).toHaveBeenCalledTimes(1);
 });
 
-// Only the last message used to be kept.
 test("keeps every message sent while the app was away, oldest first", async () => {
   await render(<ServerMessageNotice />);
   setAppState("background");
@@ -127,6 +127,22 @@ test("shows one message at a time while the app is open", async () => {
   await tapOk();
   expect(Alert.alert).toHaveBeenCalledTimes(2);
   expect(jest.mocked(Alert.alert).mock.calls[1][1]).toBe("second");
+});
+
+// On Android another alert can replace this one, and the queue must not get stuck.
+test("shows a message again after another alert replaced it", async () => {
+  await render(<ServerMessageNotice />);
+
+  await serverSends(message("first"));
+  const options = jest.mocked(Alert.alert).mock.calls[0][3];
+  await act(async () => options?.onDismiss?.());
+  await serverSends(message("second"));
+
+  expect(Alert.alert).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(Alert.alert).mock.calls[1][1]).toBe("first");
+
+  await tapOk();
+  expect(jest.mocked(Alert.alert).mock.calls[2][1]).toBe("second");
 });
 
 test("stops listening once unmounted", async () => {

@@ -31,6 +31,13 @@ export function ServerMessageNotice() {
         latestT.current("player.message_from_server", { message: next.header }),
         next.text,
         [{ text: latestT.current("common.ok"), onPress: showNext }],
+        // Another alert replaced it, which only happens on Android.
+        {
+          onDismiss: () => {
+            queue.unshift(next);
+            showing = false;
+          },
+        },
       );
     };
 
