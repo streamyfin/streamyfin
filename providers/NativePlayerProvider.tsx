@@ -877,7 +877,7 @@ const NativePlayerProviderInner: React.FC<{
       // position of a downloaded item must not wait for a server that has
       // stopped answering.
       saveLocalProgressRef.current(info);
-      // A final position without a Start would put the closed film on the server.
+      // Stop alone carries the closing position without marking the film as playing.
       if (final && session.pendingStart) return Promise.resolve();
       return reportQueue.enqueue(
         session,
@@ -914,10 +914,7 @@ const NativePlayerProviderInner: React.FC<{
     async (session: NativeSession, positionTicks?: number) => {
       reportQueue.closeSession(session);
       // Cancel before checking connectivity. A queued Start can outlive an offline close.
-      if (session.pendingStart) {
-        session.pendingStart.cancelled = true;
-        return;
-      }
+      if (session.pendingStart) session.pendingStart.cancelled = true;
       const currentApi = apiRef.current;
       if (!session.item.Id || !currentApi || !isConnectedRef.current) return;
       // No start report went out for a session that never committed; a stop

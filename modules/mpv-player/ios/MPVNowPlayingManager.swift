@@ -158,15 +158,15 @@ class MPVNowPlayingManager {
         position = 0
         isPlaying = false
         isLive = false
+        applySeekCommandsEnabled()
 
-        // TrackPlayer may already own the shared commands and Now Playing info.
+        // TrackPlayer may already own remote events and Now Playing info.
         guard !audioHandedOver else { return }
         if hadCommands {
             DispatchQueue.main.async {
                 UIApplication.shared.endReceivingRemoteControlEvents()
             }
         }
-        applySeekCommandsEnabled()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         print("[NowPlaying] Cleared")
     }

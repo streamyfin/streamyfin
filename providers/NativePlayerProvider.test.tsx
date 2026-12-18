@@ -2523,6 +2523,11 @@ describe("the video session of a player that opens", () => {
 // and listed the music over the film until its next report (Android emulator,
 // 16/12: 0.4 s and 1.6 s after). The film's reports wait for that pause.
 describe("a film's reports and the pause of what played", () => {
+  const stopPositions = () =>
+    api.mock.history.post
+      .filter((request) => REPORTS[request.url ?? ""] === "stop")
+      .map((request) => JSON.parse(request.data).PositionTicks);
+
   /** Music that plays as a film comes on screen, its pause not yet reported. */
   const musicPlaying = () => {
     const pause = createPauseReportHold();
@@ -2557,7 +2562,7 @@ describe("a film's reports and the pause of what played", () => {
 
   // A close offline skipped Stop but left Start waiting for the music's pause.
   test.each([false, true])(
-    "closing before Start keeps the film off the server (connected at close: %s)",
+    "closing cancels Start and sends Stop only when online (connected: %s)",
     async (connected) => {
       const network = networkStatusModule.useNetworkStatus();
       jest
@@ -2585,7 +2590,10 @@ describe("a film's reports and the pause of what played", () => {
         await act(async () => music.reported());
         await settle();
 
-        expect(serverReports()).toEqual([]);
+        expect(serverReports()).toEqual(
+          connected ? ["stop play-session-1"] : [],
+        );
+        if (connected) expect(stopPositions()).toEqual([600_000_000]);
         expect(remote).not.toHaveBeenCalled();
         expect(local).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -2598,6 +2606,36 @@ describe("a film's reports and the pause of what played", () => {
       }
     },
   );
+
+  test("a close behind in-flight progress cancels Start but reports the new position", async () => {
+    await mount();
+    const heldReports: Array<() => void> = [];
+    mockRemoteProgress.held = heldReports;
+    mockNative.holdPresentation = true;
+    const request = await start(() => play("item-1"));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+    );
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", { isPlaying: true }),
+    );
+    await act(async () => {
+      for (const present of mockNative.pendingPresentations.splice(0))
+        present();
+      await request.done;
+    });
+    await startClosing();
+    finishClosing();
+    expect(heldReports).toHaveLength(1);
+    expect(serverReports()).toEqual([]);
+    mockRemoteProgress.held = null;
+    heldReports[0]();
+    await settle();
+
+    expect(serverReports()).toEqual(["stop play-session-1"]);
+    expect(stopPositions()).toEqual([600_000_000]);
+  });
 
   test("closing after Start went out still sends Stop once the server answers", async () => {
     await mount();
