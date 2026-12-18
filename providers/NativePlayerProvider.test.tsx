@@ -13,6 +13,7 @@ import {
 import { AppState } from "react-native";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
+import type { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { networkStatusModule } from "@/test-utils/appProviders";
 import {
   type CastDoubleState,
@@ -371,19 +372,24 @@ const mockSocketHandlers = new Map<
   (data: unknown, message?: SocketReceipt) => void
 >();
 const mockSocket = {
+  lastMessage: null as ReturnType<typeof useWebSocketContext>["lastMessage"],
   subscribe: (
     type: string,
     handler: (data: unknown, message: SocketReceipt) => void,
   ) => {
-    const deliver = (data: unknown, message = socketReceipt()) =>
+    const deliver = (data: unknown, message = socketReceipt()) => {
+      mockSocket.lastMessage = { MessageType: type, Data: data, ...message };
       handler(data, message);
+    };
     mockSocketHandlers.set(type, deliver);
     return () => {
       if (mockSocketHandlers.get(type) === deliver)
         mockSocketHandlers.delete(type);
     };
   },
-  clearLastMessage: mockNoop,
+  clearLastMessage: () => {
+    mockSocket.lastMessage = null;
+  },
   retainInBackground: () => mockNoop,
 };
 const mockSyncPlay = {
@@ -680,6 +686,7 @@ beforeEach(() => {
   AppState.currentState = "active";
   mockNative.session = null;
   mockNative.listeners.clear();
+  mockSocket.lastMessage = null;
   mockNative.presented = [];
   mockNative.loaded = [];
   mockNative.holdPresentation = false;
@@ -2576,6 +2583,33 @@ describe("a Live TV stream", () => {
 // event reaches JS, so the hold cannot wait for it.
 describe("remote control in the background", () => {
   test.each([
+    ["Playstate", { Command: "Stop" }],
+    ["GeneralCommand", { Name: "Stop" }],
+  ] as const)(
+    "a %s Stop consumed in PiP cannot stop the next JS player",
+    async (type, data) => {
+      await mount();
+      await open("item-1");
+      AppState.currentState = "background";
+      await act(async () => mockSocketHandlers.get(type)?.(data));
+      expect(player.isActive).toBe(false);
+
+      AppState.currentState = "active";
+      const stopPlayback = jest.fn();
+      await renderHook(() =>
+        useWebSocket({
+          offline: false,
+          isPlaying: true,
+          isPlaybackStopped: false,
+          togglePlay: mockNoop,
+          stopPlayback,
+        }),
+      );
+      expect(stopPlayback).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
     "NextTrack",
     "PreviousTrack",
     "SetAudioStreamIndex",
@@ -2767,6 +2801,58 @@ describe("remote control in the background", () => {
       delete mockSettings.subtitlesOnMute;
     }
   });
+
+  test.each(["apply", "revert"])(
+    "retries an automatic subtitle %s dropped during negotiation in PiP",
+    async (action) => {
+      mockSeed.burnedInSubtitleIndex = 3;
+      mockSettings.subtitlesOnMute = true;
+      mockSettings.subtitlesOnMuteAllowRestart = true;
+      const mute = (muted: boolean) =>
+        act(async () =>
+          mockNative.emit("onMuteStateChanged", { muted, positionSec: 5 }),
+        );
+      try {
+        await mount();
+        await open("item-1");
+        if (action === "revert") {
+          mockSeed.subtitleIndex = 3;
+          await mute(true);
+          await settle();
+          await act(async () =>
+            mockNative.emit("onLoad", { url: mockNative.loaded[0] }),
+          );
+        }
+
+        const index = action === "apply" ? 3 : SUBTITLES_OFF;
+        mockSeed.subtitleIndex = index;
+        const loads = mockNative.loaded.length;
+        nativePlayerMock.nativePlayerShowNotice.mockClear();
+        holdNegotiations();
+        await mute(action === "apply");
+        expect(mockNegotiation.waiting).toHaveLength(1);
+        AppState.currentState = "background";
+        await act(async () => emitAppState("background"));
+        await releaseNegotiations();
+        expect(mockNative.loaded).toHaveLength(loads);
+        expect(nativePlayerMock.nativePlayerShowNotice).not.toHaveBeenCalled();
+
+        AppState.currentState = "active";
+        await act(async () => emitAppState("active"));
+        await settle();
+        expect(mockNative.loaded).toHaveLength(loads + 1);
+        expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(index);
+        if (action === "apply") {
+          expect(nativePlayerMock.nativePlayerShowNotice).toHaveBeenCalledWith(
+            "player.auto_subtitles_enabled",
+          );
+        }
+      } finally {
+        delete mockSettings.subtitlesOnMute;
+        delete mockSettings.subtitlesOnMuteAllowRestart;
+      }
+    },
+  );
 
   test("unmuting in PiP turns off automatic subtitles at the current position on return", async () => {
     mockSeed.burnedInSubtitleIndex = 3;

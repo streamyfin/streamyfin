@@ -2252,7 +2252,7 @@ const NativePlayerProviderInner: React.FC<{
    * comes from and how a selection is applied.
    */
   const evaluateAutoSubtitle = useCallback(
-    (session: NativeSession, positionSec = session.positionMs / 1000) => {
+    async (session: NativeSession, positionSec = session.positionMs / 1000) => {
       const settings = settingsRef.current;
       if (!settings?.subtitlesOnMute || AppState.currentState !== "active")
         return;
@@ -2276,11 +2276,11 @@ const NativePlayerProviderInner: React.FC<{
         audioStreams[0]
       )?.Language;
 
-      const { isMuted } = session;
+      const { isMuted, autoSubtitle, autoSubtitleWasMuted } = session;
       const { action, state } = resolveAutoSubtitleAction({
-        state: session.autoSubtitle,
+        state: autoSubtitle,
         isMuted,
-        wasMuted: session.autoSubtitleWasMuted,
+        wasMuted: autoSubtitleWasMuted,
         currentSubtitleIndex,
         currentTrack: findSubtitleTrackIdentity(
           subtitleStreams,
@@ -2300,21 +2300,31 @@ const NativePlayerProviderInner: React.FC<{
       session.autoSubtitle = state;
       session.autoSubtitleWasMuted = isMuted;
 
-      if (action.kind === "apply") {
-        void handleSubtitleSelection(
+      if (action.kind === "apply" || action.kind === "revert") {
+        const index = action.kind === "apply" ? action.index : SUBTITLES_OFF;
+        await handleSubtitleSelection(
           session,
-          action.index,
+          index,
           positionSec,
           !session.offline,
         );
-        void nativePlayerShowNotice(t("player.auto_subtitles_enabled"));
-      } else if (action.kind === "revert") {
-        void handleSubtitleSelection(
-          session,
-          SUBTITLES_OFF,
-          positionSec,
-          !session.offline,
-        );
+        const current = sessionRef.current;
+        if (current?.autoSubtitle !== state) return;
+        // A dropped restart leaves the old stream and track in place. Restore
+        // the mute transition so foregrounding can retry it.
+        if (
+          current === session &&
+          current.currentSubtitleIndex === currentSubtitleIndex
+        ) {
+          session.autoSubtitle = autoSubtitle;
+          session.autoSubtitleWasMuted = autoSubtitleWasMuted;
+        } else if (
+          action.kind === "apply" &&
+          current.currentSubtitleIndex === index &&
+          AppState.currentState === "active"
+        ) {
+          void nativePlayerShowNotice(t("player.auto_subtitles_enabled"));
+        }
       } else if (action.kind === "notice") {
         void nativePlayerShowNotice(
           action.reason === "restart-required"
@@ -2329,7 +2339,7 @@ const NativePlayerProviderInner: React.FC<{
   const handleMuteChanged = useCallback(
     (session: NativeSession, muted: boolean, positionSec: number) => {
       session.isMuted = muted;
-      evaluateAutoSubtitle(session, positionSec);
+      void evaluateAutoSubtitle(session, positionSec);
     },
     [evaluateAutoSubtitle],
   );
@@ -2339,7 +2349,7 @@ const NativePlayerProviderInner: React.FC<{
       onAppForeground(() => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad) return;
-        evaluateAutoSubtitle(session);
+        void evaluateAutoSubtitle(session);
       }),
     [evaluateAutoSubtitle],
   );
@@ -2822,7 +2832,7 @@ const NativePlayerProviderInner: React.FC<{
         // would resolve to notFound and pointlessly re-negotiate the stream.
         // Covers both a player opened muted and a track carried over from the
         // previous episode while the sound stayed off.
-        evaluateAutoSubtitle(session);
+        void evaluateAutoSubtitle(session);
       }),
 
       // NO awaitingLoad gate on these two: they originate from sheet taps,
@@ -3307,7 +3317,11 @@ const NativePlayerProviderInner: React.FC<{
       const session = sessionRef.current;
       // A play still on its way gives way to a Stop sent after it: one waiting for a closing player, and one still
       // negotiating while the Stop closes the player it found.
-      if (command === "Stop") ++playRequestTokenRef.current;
+      if (command === "Stop") {
+        ++playRequestTokenRef.current;
+        // The JS player reads this slot on mount, even after native dismissal.
+        if (session) clearLastMessage();
+      }
       if (!session) return;
 
       if (syncRef.current.enabled) {
@@ -3424,6 +3438,7 @@ const NativePlayerProviderInner: React.FC<{
     };
   }, [
     subscribe,
+    clearLastMessage,
     handleAudioSelection,
     handleSubtitleSelection,
     playAdjacentItem,
