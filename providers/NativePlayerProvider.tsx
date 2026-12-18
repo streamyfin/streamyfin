@@ -515,6 +515,7 @@ const PlayCommandRouteFallback: React.FC<{
   useEffect(
     () =>
       subscribe("Play", (data: unknown) => {
+        if (AppState.currentState === "background") return;
         const req = chooseRemotePlay(data);
         if (!req) return;
         // Someone chose this play, from another client: a new session.
@@ -1869,16 +1870,15 @@ const NativePlayerProviderInner: React.FC<{
   }, []);
 
   // Music or a book started from a page while the film plays in its window:
-  // the new sound takes over, as a book does from music. The audio is handed
-  // over first: it may already play, and the player's teardown would
-  // deactivate the audio session under it.
+  // native closes only if the screen is still away. Its onDismiss tells
+  // SyncPlay we stopped watching.
   useEffect(
     () =>
       onAudioClaim(() => {
         if (!sessionRef.current || !screenAwayRef.current) return;
-        void handNativePlayerAudioOver().then(closePictureInPicture);
+        void handNativePlayerAudioOver();
       }),
-    [closePictureInPicture],
+    [],
   );
 
   /**
@@ -3193,6 +3193,8 @@ const NativePlayerProviderInner: React.FC<{
   useEffect(
     () =>
       subscribe("Play", (data: unknown) => {
+        if (!sessionRef.current && AppState.currentState === "background")
+          return;
         const req = chooseRemotePlay(data);
         if (!req) return;
         if (syncRef.current.enabled && !req.offline) {
@@ -3223,6 +3225,7 @@ const NativePlayerProviderInner: React.FC<{
             if (token !== playRequestTokenRef.current) return;
             // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
+            if (AppState.currentState === "background") return;
             router.push(
               `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
             );

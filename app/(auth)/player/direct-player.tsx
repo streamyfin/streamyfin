@@ -22,6 +22,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   Alert,
+  AppState,
   PixelRatio,
   Platform,
   TouchableOpacity,
@@ -933,9 +934,11 @@ export default function DirectPlayerPage() {
 
   const stop = useCallback(() => {
     // Update URL with final playback position before stopping
-    router.setParams({
-      playbackPosition: getSessionPositionTicks().toString(),
-    });
+    if (AppState.currentState !== "background") {
+      router.setParams({
+        playbackPosition: getSessionPositionTicks().toString(),
+      });
+    }
     reportPlaybackStopped();
     // A remote Stop leaves the page up when there is no screen to go back
     // to: the stream would otherwise stay held until the user leaves it.
@@ -1371,6 +1374,7 @@ export default function DirectPlayerPage() {
 
   useWebSocket({
     isPlaying: isPlaying,
+    isPlaybackStopped,
     togglePlay: togglePlay,
     stopPlayback: stop,
     offline,

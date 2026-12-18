@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { act, render, waitFor } from "@testing-library/react-native";
+import { AppState } from "react-native";
 import { VIDEO_START_PAUSE_REPORT_WAIT_MS } from "@/constants/Playback";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import { claimAudioOwner, releaseAudioOwner } from "@/services/audioOwner";
@@ -1381,6 +1382,20 @@ describe("a remote play the native player declines", () => {
     );
 
   beforeEach(() => (router.push as jest.Mock).mockClear());
+
+  test("does not open the JS player for a background Play", async () => {
+    await mount();
+    mockNegotiation.failing.add("item-2");
+    const state = AppState.currentState;
+    try {
+      AppState.currentState = "background";
+      await remotePlay("item-2");
+      await settle();
+      expect(routedItems()).toEqual([]);
+    } finally {
+      AppState.currentState = state;
+    }
+  });
 
   // The wait is for a player already closing: one still playing refused the
   // item, and closing it a moment later must not open that item.
@@ -2941,23 +2956,48 @@ describe("a player whose screen closed for picture in picture", () => {
     expect(mockSyncPlay.stopWatching).toHaveBeenCalledTimes(1);
   });
 
+  // Native already restored the screen, but onPlayerScreenChange has not reached JS.
+  test("leaves the player and its group alone when native declines the handover", async () => {
+    await mount();
+    await openInWindow();
+    mockSyncPlay.enabled = true;
+    try {
+      await act(async () => {
+        claimAudioOwner("music");
+      });
+      await settle();
+      expect(mockNative.session).not.toBeNull();
+      expect(mockSyncPlay.stopWatching).not.toHaveBeenCalled();
+    } finally {
+      mockSyncPlay.enabled = false;
+      releaseAudioOwner("music");
+    }
+  });
+
   // Music or a book would play over the film: the new sound takes over, as a book does from music.
   test("closes for music or a book that starts, its player's owner or not", async () => {
     const { handNativePlayerAudioOver } = nativePlayerMock;
     handNativePlayerAudioOver.mockClear();
-    // Before the close: the player's teardown would deactivate the audio
-    // session under music that already plays.
     handNativePlayerAudioOver.mockImplementation(async () => {
       expect(mockNative.session).not.toBeNull();
+      mockNative.emit("onDismiss", {
+        positionSec: 60,
+        durationSec: 1800,
+        reason: "closeButton",
+      });
+      finishClosing();
     });
     await mount();
     try {
       await openInWindow();
+      mockSyncPlay.enabled = true;
       await act(async () => {
         claimAudioOwner("music");
       });
       await settle();
       expect(mockNative.session).toBeNull();
+      expect(mockSyncPlay.stopWatching).toHaveBeenCalledTimes(1);
+      mockSyncPlay.enabled = false;
 
       // Music again: the owner does not change.
       await openInWindow();
@@ -2968,6 +3008,7 @@ describe("a player whose screen closed for picture in picture", () => {
       expect(mockNative.session).toBeNull();
       expect(handNativePlayerAudioOver).toHaveBeenCalledTimes(2);
     } finally {
+      mockSyncPlay.enabled = false;
       releaseAudioOwner("music");
       handNativePlayerAudioOver.mockImplementation(async () => undefined);
     }

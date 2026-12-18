@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react-native";
 import type { PropsWithChildren } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import { useWebSocket } from "@/hooks/useWebsockets";
+import { appRouter } from "@/test-utils/stubModules";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
 let mockApi: { basePath: string; accessToken: string } | null;
@@ -9,6 +11,10 @@ const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
 const mockQueryClient = { invalidateQueries: jest.fn() };
 
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
+);
 jest.mock("jotai", () => ({ useAtomValue: () => mockApi }));
 jest.mock("@/providers/JellyfinProvider", () => ({ apiAtom: {} }));
 jest.mock("@/providers/NetworkStatusProvider", () => ({
@@ -210,6 +216,34 @@ test("background without native playback cancels slow retries until foreground",
   expect(TestSocket.instances).toHaveLength(7);
   await act(async () => latestSocket().open());
   expect(view.result.current.isConnected).toBe(true);
+});
+
+test("a background command cannot navigate if the app returns before React handles it", async () => {
+  const view = await renderHook(
+    () => {
+      useWebSocket({
+        isPlaying: true,
+        isPlaybackStopped: false,
+        offline: false,
+        togglePlay: jest.fn(),
+        stopPlayback: jest.fn(),
+      });
+      return useWebSocketContext();
+    },
+    { wrapper },
+  );
+  await transition("background");
+  await act(async () => {
+    latestSocket().onmessage?.({
+      data: JSON.stringify({
+        MessageType: "GeneralCommand",
+        Data: { Name: "GoHome" },
+      }),
+    });
+    AppState.currentState = "active";
+  });
+  expect(appRouter.push).not.toHaveBeenCalled();
+  expect(view.result.current.lastMessage).toBeNull();
 });
 
 test("retained native PiP permits slow recovery, and releasing the lease stops it", async () => {

@@ -381,9 +381,11 @@ final class NativePlayerSession: PresentedPlayer {
 		rendering?.bringPlayerBackFromPictureInPicture()
 	}
 
-	/// Music or a book takes over from the film in the window, before JS closes the player.
+	/// The screen can return before JS hears about it. Hand over audio only when closing the player in the same turn.
 	func handAudioOver() {
+		guard !isDismissing, pipScreen.isAway else { return }
 		rendering?.handAudioOver()
+		dismiss(reason: .closeButton)
 	}
 	#endif
 

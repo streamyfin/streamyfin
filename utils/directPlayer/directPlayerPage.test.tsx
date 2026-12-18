@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react-native";
 import i18next from "i18next";
 import { getDefaultStore } from "jotai";
-import { StyleSheet } from "react-native";
+import { AppState, StyleSheet } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
 import type { Track } from "@/components/video-player/controls/types";
@@ -143,6 +143,7 @@ let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
 /** The commands the page handed the session socket. */
 let mockSocketCommands: {
+  isPlaybackStopped?: boolean;
   volumeUp?: () => Promise<void>;
   volumeDown?: () => Promise<void>;
   stopPlayback?: () => void;
@@ -912,6 +913,21 @@ describe("direct player stop report", () => {
     await waitFor(() => expect(liveStreamReleases()).toContain("live-1"));
 
     expect(liveStreamReleases()).toEqual(["live-1"]);
+  });
+
+  test("a background Stop retires the socket hold without updating the route", async () => {
+    await openPlayer();
+    expect(mockSocketCommands.isPlaybackStopped).toBe(false);
+    mockRouter.setParams.mockClear();
+    const state = AppState.currentState;
+    try {
+      AppState.currentState = "background";
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      expect(mockSocketCommands.isPlaybackStopped).toBe(true);
+      expect(mockRouter.setParams).not.toHaveBeenCalled();
+    } finally {
+      AppState.currentState = state;
+    }
   });
 
   // A remote Stop goes back only when there is a screen to go back to, and

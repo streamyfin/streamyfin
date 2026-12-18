@@ -1,11 +1,15 @@
+import { PlaystateCommand } from "@jellyfin/sdk/lib/generated-client";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 
+const playbackCommands = Object.values(PlaystateCommand);
+
 interface UseWebSocketProps {
   isPlaying: boolean;
+  isPlaybackStopped: boolean;
   togglePlay: () => void;
   stopPlayback: () => void;
   offline: boolean;
@@ -45,6 +49,7 @@ interface UseWebSocketProps {
 
 export const useWebSocket = ({
   isPlaying,
+  isPlaybackStopped,
   togglePlay,
   stopPlayback,
   offline,
@@ -80,15 +85,15 @@ export const useWebSocket = ({
   playTrailers,
 }: UseWebSocketProps) => {
   const router = useRouter();
-  const { lastMessage } = useWebSocketContext();
+  const { lastMessage, clearLastMessage, retainInBackground } =
+    useWebSocketContext();
   const { t } = useTranslation();
-  const { clearLastMessage, retainInBackground } = useWebSocketContext();
 
   // Picture in picture is the background, where the socket closes unless
   // something holds it: a remote Stop, Pause or Play would never arrive.
   useEffect(() => {
-    if (!offline) return retainInBackground();
-  }, [offline, retainInBackground]);
+    if (!offline && !isPlaybackStopped) return retainInBackground();
+  }, [offline, isPlaybackStopped, retainInBackground]);
 
   useEffect(() => {
     if (!lastMessage) return;
@@ -102,8 +107,15 @@ export const useWebSocket = ({
     ) {
       return;
     }
+    clearLastMessage();
+    if (isPlaybackStopped) return;
     const command: string | undefined =
-      lastMessage?.Data?.Command || lastMessage?.Data?.Name;
+      lastMessage.Data?.Command || lastMessage.Data?.Name;
+    const background =
+      lastMessage.receivedInBackground ||
+      AppState.currentState === "background";
+    if (background && !playbackCommands.some((name) => name === command))
+      return;
 
     const args = lastMessage?.Data?.Arguments as
       | Record<string, string>
@@ -115,7 +127,7 @@ export const useWebSocket = ({
     } else if (command === "Stop") {
       console.log("Command ~ Stop");
       stopPlayback();
-      router.canGoBack() && router.back();
+      if (!background && router.canGoBack()) router.back();
     } else if (command === "Pause") {
       console.log("Command ~ Pause");
       if (isPlaying) {
@@ -291,10 +303,10 @@ export const useWebSocket = ({
       const body = args?.Text;
       Alert.alert(t("player.message_from_server", { message: title }), body);
     }
-    clearLastMessage();
   }, [
     lastMessage,
     offline,
+    isPlaybackStopped,
     isPlaying,
     togglePlay,
     stopPlayback,

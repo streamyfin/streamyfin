@@ -100,10 +100,8 @@ export const showNativePlayer = (): Promise<void> =>
   NativePlayerNativeModule?.showPlayer?.() ?? Promise.resolve();
 
 /**
- * Before closing a player for music or a book that starts in the app: it
- * pauses, and its teardown leaves the audio session, which is theirs now,
- * active. iOS only, the one platform whose player closes for picture in
- * picture.
+ * Close the iOS player for music or a book, leaving the audio session
+ * active. If its screen has already returned from PiP, do neither.
  */
 export const handNativePlayerAudioOver = (): Promise<void> =>
   NativePlayerNativeModule?.handAudioOver?.() ?? Promise.resolve();
