@@ -518,8 +518,8 @@ const PlayCommandRouteFallback: React.FC<{
 
   useEffect(
     () =>
-      subscribe("Play", (data: unknown) => {
-        if (!canPlayRemotely()) return;
+      subscribe("Play", (data: unknown, message) => {
+        if (message.receivedInBackground || !canPlayRemotely()) return;
         const req = chooseRemotePlay(data);
         if (!req) return;
         // Someone chose this play, from another client: a new session.
@@ -3247,8 +3247,8 @@ const NativePlayerProviderInner: React.FC<{
   // the JS route when the native player declines.
   useEffect(
     () =>
-      subscribe("Play", (data: unknown) => {
-        if (!canPlayRemotely()) return;
+      subscribe("Play", (data: unknown, message) => {
+        if (message.receivedInBackground || !canPlayRemotely()) return;
         const req = chooseRemotePlay(data);
         if (!req) return;
         if (syncRef.current.enabled && !req.offline) {

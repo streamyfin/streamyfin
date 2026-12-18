@@ -361,13 +361,25 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 const mockUpdateSettings = () => undefined;
 const mockT = (key: string) => key;
 const mockNoop = () => undefined;
+const socketReceipt = () => ({
+  receivedInBackground: AppState.currentState !== "active",
+});
+type SocketReceipt = ReturnType<typeof socketReceipt>;
 /** What the provider listens to on the socket, by message type. */
-const mockSocketHandlers = new Map<string, (data: unknown) => void>();
+const mockSocketHandlers = new Map<
+  string,
+  (data: unknown, message?: SocketReceipt) => void
+>();
 const mockSocket = {
-  subscribe: (type: string, handler: (data: unknown) => void) => {
-    mockSocketHandlers.set(type, handler);
+  subscribe: (
+    type: string,
+    handler: (data: unknown, message: SocketReceipt) => void,
+  ) => {
+    const deliver = (data: unknown, message = socketReceipt()) =>
+      handler(data, message);
+    mockSocketHandlers.set(type, deliver);
     return () => {
-      if (mockSocketHandlers.get(type) === handler)
+      if (mockSocketHandlers.get(type) === deliver)
         mockSocketHandlers.delete(type);
     };
   },
@@ -2318,6 +2330,7 @@ describe("a Live TV stream", () => {
     await mount();
     mockNegotiation.live = true;
     await open("item-1");
+    const state = AppState.currentState;
     const releaseStops = holdStopReports();
     try {
       await act(async () =>
@@ -2329,10 +2342,14 @@ describe("a Live TV stream", () => {
         "start play-session-1",
         "stop play-session-1",
       ]);
-    } finally {
+      AppState.currentState = "background";
+      await act(async () => emitAppState("background"));
       await releaseStops();
+      expect(AppState.currentState).toBe("background");
+      expect(serverReports().at(-1)).toBe("start play-session-2");
+    } finally {
+      AppState.currentState = state;
     }
-    expect(serverReports().at(-1)).toBe("start play-session-2");
   });
 
   // The second pick swaps the channel out while the first still waits for
@@ -2613,6 +2630,31 @@ describe("remote control in the background", () => {
       }
     },
   );
+
+  test("a Play received in the background cannot replace the item after foregrounding", async () => {
+    const state = AppState.currentState;
+    const data = { ItemIds: ["item-2"] };
+    const deliver = (message: SocketReceipt) =>
+      act(async () => mockSocketHandlers.get("Play")?.(data, message));
+    try {
+      await mount();
+      await open("item-1");
+      AppState.currentState = "background";
+      const backgroundPlay = socketReceipt();
+      AppState.currentState = "active";
+      await deliver(backgroundPlay);
+      await settle();
+      expect(mockNegotiation.count).toBe(1);
+      expect(mockNative.loaded).toEqual([]);
+      expect(serverReports()).toEqual(["start play-session-1"]);
+
+      await deliver(socketReceipt());
+      await settle();
+      expect(mockNative.loaded).toEqual([expect.stringContaining("/item-2/")]);
+    } finally {
+      AppState.currentState = state;
+    }
+  });
 
   test.each(["arrival", "negotiation"])(
     "ignores a Play in the background at %s but still accepts transport",
@@ -3212,14 +3254,18 @@ describe("a player whose screen closed for picture in picture", () => {
   test("comes back for another film played from a page, once it is loaded", async () => {
     await mount();
     await openInWindow();
-    showNativePlayer.mockImplementationOnce(async () => {
-      expect(mockNative.loaded).toEqual([
-        expect.stringContaining("/Videos/item-3/"),
-      ]);
-    });
+    const load = Promise.withResolvers<void>();
+    const swap = jest
+      .spyOn(nativePlayerMock, "loadNativePlayerStream")
+      .mockReturnValueOnce(load.promise);
+    const pending = await start(() => play("item-3"));
+    await settle();
+    expect(swap.mock.calls[0][0].stream.url).toContain("/Videos/item-3/");
+    expect(showNativePlayer).not.toHaveBeenCalled();
 
     await act(async () => {
-      await expect(play("item-3")).resolves.toBe(true);
+      load.resolve();
+      await expect(pending.done).resolves.toBe(true);
     });
 
     expect(mockNative.presented).toHaveLength(1);
@@ -3326,8 +3372,13 @@ describe("a player whose screen closed for picture in picture", () => {
   test("a background PiP dismissal preserves the suspended member's return", async () => {
     await mount();
     await openInWindow();
+    const state = AppState.currentState;
     mockSyncPlay.enabled = true;
+    mockSyncPlay.watching = true;
     try {
+      AppState.currentState = "background";
+      await act(async () => emitAppState("background"));
+      expect(mockSyncPlay.suspendGroup).not.toHaveBeenCalled();
       await act(async () => {
         mockNative.emit("onPictureInPictureChange", { isActive: false });
         mockNative.emit("onSyncPlayAction", { action: "suspend" });
@@ -3342,6 +3393,8 @@ describe("a player whose screen closed for picture in picture", () => {
       expect(mockSyncPlay.stopWatching).not.toHaveBeenCalled();
       expect(player.isActive).toBe(false);
     } finally {
+      AppState.currentState = state;
+      mockSyncPlay.watching = false;
       mockSyncPlay.enabled = false;
     }
   });

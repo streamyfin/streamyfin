@@ -311,7 +311,14 @@ export class SyncPlayController {
       this.leaveOwed = true;
       return;
     }
-    await this.sendLeave();
+    try {
+      await this.sendLeave();
+    } catch (error) {
+      // PiP can keep the socket connected for the rest of the movie. Retry
+      // once now so the group need not wait for our return to the app.
+      if (this.connected && !this.disposed) await this.settleLeave();
+      if (this.leaveOwed) throw error;
+    }
   };
 
   /** Call when the app is in front and connected again. */

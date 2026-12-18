@@ -61,6 +61,7 @@ const USER_DATA_CHANGE_QUERY_KEYS = [
 interface WebSocketMessage {
   MessageType: string;
   Data: any;
+  receivedInBackground: boolean;
   // Add other fields as needed
 }
 
@@ -82,7 +83,7 @@ interface WebSocketContextType {
    * message, so bursts arriving in the same tick are coalesced and lost. Kept
    * for `useWebsockets` (GeneralCommand handling) until it is migrated.
    */
-  lastMessage: (WebSocketMessage & { receivedInBackground: boolean }) | null;
+  lastMessage: WebSocketMessage | null;
   /**
    * Subscribe to a given message type. The handler is called synchronously for
    * every matching message (no coalescing, unlike `lastMessage`). Returns an
@@ -303,15 +304,15 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     newWebSocket.onmessage = (e) => {
       if (!socketLifecycle.isCurrent(newWebSocket)) return;
       try {
-        const message = JSON.parse(e.data);
+        const message: WebSocketMessage = {
+          ...JSON.parse(e.data),
+          receivedInBackground: AppState.currentState !== "active",
+        };
         // Native PiP/backgrounding can suspend JS interval timers. Respond
         // in the message handler rather than wait for the next heartbeat.
         socketLifecycle.respondToKeepAlive(newWebSocket, message.MessageType);
         // The app may foreground before useWebsockets runs its effect.
-        setLastMessage({
-          ...message,
-          receivedInBackground: AppState.currentState !== "active",
-        });
+        setLastMessage(message);
         // Pub/sub: deliver to every subscriber without coalescing.
         dispatchMessage(message);
       } catch (error) {

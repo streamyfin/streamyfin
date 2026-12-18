@@ -1060,13 +1060,31 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(joinedAgain()).toBe(1);
     });
 
+    test("a background queue restart retries a failed leave before the app returns", async () => {
+      await join();
+      queue();
+      await ready();
+      transport.leaveGroup.mockRejectedValueOnce(new Error("timeout"));
+      launch.mockImplementationOnce(async () => {
+        void controller.suspendGroup().catch(() => {});
+      });
+      queue(0, "movie-2", "playlist-2");
+      await settle();
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
+      expect(controller.getSnapshot().group).toBeNull();
+      await controller.resumeGroup();
+      expect(joinedAgain()).toBe(2);
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
+    });
+
     test("the leave still owed goes out before the rejoin", async () => {
       await join();
-      transport.leaveGroup.mockRejectedValueOnce(new Error("offline"));
-      await controller.suspendGroup().catch(() => {});
+      transport.leaveGroup.mockRejectedValue(new Error("offline"));
+      await expect(controller.suspendGroup()).rejects.toThrow("offline");
+      transport.leaveGroup.mockResolvedValue(undefined);
       await controller.resumeGroup();
-      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
-      expect(transport.leaveGroup.mock.invocationCallOrder[1]).toBeLessThan(
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(3);
+      expect(transport.leaveGroup.mock.invocationCallOrder[2]).toBeLessThan(
         transport.joinGroup.mock.invocationCallOrder[1],
       );
     });

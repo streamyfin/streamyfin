@@ -218,6 +218,29 @@ test("background without native playback cancels slow retries until foreground",
   expect(view.result.current.isConnected).toBe(true);
 });
 
+test("Play subscribers receive the app state recorded at receipt", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  const release = view.result.current.retainInBackground();
+  const handler = jest.fn();
+  view.result.current.subscribe("Play", handler);
+  const data = { ItemIds: ["item-2"] };
+  try {
+    await transition("background");
+    await act(async () => {
+      latestSocket().onmessage?.({
+        data: JSON.stringify({ MessageType: "Play", Data: data }),
+      });
+    });
+  } finally {
+    await transition("active");
+    release();
+  }
+  expect(handler).toHaveBeenCalledWith(
+    data,
+    expect.objectContaining({ receivedInBackground: true }),
+  );
+});
+
 test.each(["inactive", "background"] as const)(
   "a command received while %s cannot navigate if the app returns before React handles it",
   async (state) => {
