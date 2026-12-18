@@ -84,6 +84,8 @@ export const buildRemoteTrackMenus = (params: {
     downloadedItem: null,
     offLabel: buildNativePlayerStrings(t).off ?? "None",
     originalLabel: t("common.original_audio"),
+    burnedInLabel: (subtitle) =>
+      t("player.menu.subtitle_burned_in", { subtitle }),
     qualityLabel: (bitrate) => bitrateLabel(t, bitrate),
     bitrateValue: params.bitrateValue ?? AUTO_BITRATE_VALUE,
     trackTags: trackTagLabels(t),

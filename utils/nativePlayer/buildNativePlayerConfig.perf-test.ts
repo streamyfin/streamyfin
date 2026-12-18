@@ -152,6 +152,7 @@ test("native player config for a track-heavy movie", async () => {
           getDownloadedItemById: () => undefined,
           strings,
           originalLabel: "Original",
+          burnedInLabel: (subtitle: string) => subtitle,
           trackTags: {
             forced: "Forced",
             default: "Default",
