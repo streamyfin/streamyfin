@@ -590,6 +590,7 @@ export async function buildNativePlayerConfig(params: {
         player: engine,
         audioMode: settings.audioTranscodeMode,
       }),
+      player: engine,
     });
     if (!res?.url || !res.mediaSource || !res.sessionId) return null;
     stream = {

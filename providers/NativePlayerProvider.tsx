@@ -972,6 +972,7 @@ const NativePlayerProviderInner: React.FC<{
             player: getActivePlayerType(currentSettings),
             audioMode: currentSettings?.audioTranscodeMode,
           }),
+          player: getActivePlayerType(currentSettings),
         }).then((complete) => {
           // A sidecar is still off disk: the next payload push tries again.
           if (!complete) warmedSubtitleItemIdsRef.current.delete(nextId);
