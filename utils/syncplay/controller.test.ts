@@ -1077,6 +1077,23 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
     });
 
+    test.each(["dispose", "disconnect"])(
+      "does not retry a failed suspension after %s while Leave settles",
+      async (event) => {
+        await join();
+        transport.leaveGroup.mockRejectedValueOnce(new Error("timeout"));
+        const suspended = controller.suspendGroup();
+        // Let the failed request reach the retry, which waits for the first Leave.
+        await Promise.resolve();
+        await Promise.resolve();
+        if (event === "dispose") controller.dispose();
+        else controller.setConnected(false);
+
+        await expect(suspended).rejects.toThrow("timeout");
+        expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+      },
+    );
+
     test("the leave still owed goes out before the rejoin", async () => {
       await join();
       transport.leaveGroup.mockRejectedValue(new Error("offline"));

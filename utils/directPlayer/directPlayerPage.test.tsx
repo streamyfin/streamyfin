@@ -488,7 +488,10 @@ beforeEach(() => {
 });
 
 describe("direct player stop report", () => {
+  let extraStopAttempts: string[];
+
   beforeEach(() => {
+    extraStopAttempts = [];
     // The page logs each stream fetch it skips while the item is loading.
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockPlayerProps = null;
@@ -526,14 +529,16 @@ describe("direct player stop report", () => {
   afterEach(async () => {
     // Unmounting sends the stop report for a player the test did not leave.
     // Wait for it here, or it lands in the next test's request history.
-    const sessions = new Set([
-      ...startReports().map(
-        (request) => JSON.parse(request.data).PlaySessionId,
-      ),
-      ...stopReports().map((report) => report.PlaySessionId),
-    ]).size;
-    screen.unmount();
-    await waitFor(() => expect(stopReports()).toHaveLength(sessions));
+    const sessions = new Set(
+      startReports().map((request) => JSON.parse(request.data).PlaySessionId),
+    );
+    await screen.unmount();
+    await waitFor(() =>
+      expect(stopReports().map((report) => report.PlaySessionId)).toEqual([
+        ...sessions,
+        ...extraStopAttempts,
+      ]),
+    );
     jest.restoreAllMocks();
   });
 
@@ -580,6 +585,7 @@ describe("direct player stop report", () => {
     });
 
     test("cancels Start but sends the closing position once", async () => {
+      extraStopAttempts.push("session-item-2");
       await announcePlaying();
       await tick(1200);
       await removePlayer();
@@ -591,6 +597,30 @@ describe("direct player stop report", () => {
       });
       expect(startReports()).toHaveLength(1);
       expect(mockReportProgress).not.toHaveBeenCalled();
+    });
+
+    test("an Android background Stop does not wait for the previous episode's Stop", async () => {
+      extraStopAttempts.push("session-item-2");
+      stubReactNative({ OS: "android" });
+      try {
+        await announcePlaying();
+        await tick(1200);
+        AppState.currentState = "background";
+        await act(async () => mockSocketCommands.stopPlayback?.());
+        expect(
+          api.mock.history.post.find((request) =>
+            request.url?.endsWith("/Stopped"),
+          )?.signal?.aborted,
+        ).toBe(true);
+        expect(stopReports()[1]).toMatchObject({
+          PlaySessionId: "session-item-2",
+          PositionTicks: 12_000_000_000,
+        });
+        expect(startReports()).toHaveLength(1);
+      } finally {
+        stubReactNative();
+        AppState.currentState = "active";
+      }
     });
 
     test("cancels the old Start while a new source is still loading", async () => {
@@ -629,14 +659,36 @@ describe("direct player stop report", () => {
     }
   });
 
-  test("an immediate Stop waits for a Start already on the wire", async () => {
+  const holdStart = (stopStatus: () => number) => {
     let answer!: () => void;
     api.mock.onPost(/\/Sessions\/Playing/).reply((request) => {
-      if (request.url?.endsWith("/Stopped")) return [204];
+      if (request.url?.endsWith("/Stopped")) return [stopStatus()];
       return new Promise((resolve) => {
         answer = () => resolve([204]);
       });
     });
+    return () => answer();
+  };
+
+  test("unmount retries a failed Stop queued behind Start at the same position", async () => {
+    extraStopAttempts.push("session-item-1");
+    let attempts = 0;
+    const answer = holdStart(() => (++attempts === 1 ? 500 : 204));
+    await openPlayer();
+    await tick(1200);
+    await removePlayer();
+    await screen.unmount();
+    expect(stopReports()).toHaveLength(0);
+    await act(async () => answer());
+    const expected = expect.objectContaining({
+      PlaySessionId: "session-item-1",
+      PositionTicks: 12_000_000_000,
+    });
+    expect(stopReports()).toEqual([expected, expected]);
+  });
+
+  test("an immediate Stop waits for a Start already on the wire", async () => {
+    const answer = holdStart(() => 204);
     await openPlayer();
     try {
       await announcePlaying();
@@ -970,17 +1022,48 @@ describe("direct player stop report", () => {
     },
   );
 
-  test("a decoder failure in PiP does not open an alert", async () => {
-    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-    jest.spyOn(console, "error").mockImplementation(() => {});
-    await openPlayer();
-    AppState.currentState = "background";
-    await act(async () =>
+  const failDecoder = () =>
+    act(async () =>
       mockPlayerProps?.onError?.({
         nativeEvent: { error: "decode failed" },
       } as Parameters<NonNullable<MpvPlayerViewProps["onError"]>>[0]),
     );
+
+  test("shows a foreground decoder failure before the replacement stream starts", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await openPlayer();
+    await announcePlaying();
+    mockParams.bitrateValue = "8000000";
+    try {
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(mockPlayerMounts).toBe(2));
+      await failDecoder();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("player.error")).toBeTruthy();
+    } finally {
+      mockParams.bitrateValue = "";
+    }
+  });
+
+  test("a decoder failure before playback in PiP leaves a way out on return", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await openPlayer();
+    AppState.currentState = "background";
+    await failDecoder();
     expect(alert).not.toHaveBeenCalled();
+    AppState.currentState = "active";
+    expect(screen.getByText("player.error")).toBeTruthy();
+    expect(screen.getByLabelText("common.close")).toBeTruthy();
+    mockParams.bitrateValue = "8000000";
+    try {
+      await screen.rerender(<DirectPlayerPage />);
+      await screen.findByTestId("mpv-view");
+      expect(screen.queryByText("player.error")).toBeNull();
+    } finally {
+      mockParams.bitrateValue = "";
+    }
   });
 
   test("automatic subtitles after a mute cannot replace the route while inactive", async () => {

@@ -151,7 +151,11 @@ export const usePlayMedia = () => {
       if (isCurrent?.() === false) return false;
 
       // A native player left in its picture in picture window gives way.
-      if (isNativePlayerPresented()) await closePictureInPicture();
+      if (isNativePlayerPresented()) {
+        await closePictureInPicture();
+        if (request !== latestPlayRequest) return true;
+        if (isCurrent?.() === false) return false;
+      }
 
       // Never stack the JS route under a still-presented native player (a
       // failed in-place swap keeps the old native session on screen). From

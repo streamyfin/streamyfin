@@ -231,6 +231,46 @@ describe("usePlayMedia", () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
   });
 
+  test("a newer play wins while the picture in picture window closes", async () => {
+    mockNativePlayerPresented = true;
+    const { result } = await renderHook(() => usePlayMedia());
+    mockClosePictureInPicture.mockImplementationOnce(async () => {
+      mockNativePlayerPresented = false;
+      await result.current({ itemId: "movie-2", offline: false });
+    });
+
+    await act(async () => {
+      expect(await result.current({ itemId: "movie-1", offline: false })).toBe(
+        true,
+      );
+    });
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith(
+      expect.stringContaining("itemId=movie-2"),
+    );
+  });
+
+  test("leaving a live channel while PiP closes cancels navigation", async () => {
+    mockNativePlayerPresented = true;
+    let closed!: () => void;
+    mockClosePictureInPicture.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          closed = resolve;
+        }),
+    );
+    const { result, unmount } = await renderHook(() => usePlayMedia());
+    const playing = result.current(
+      { itemId: "channel-1", offline: false },
+      { item: { Id: "channel-1", Type: "TvChannel" } },
+    );
+    await unmount();
+    mockNativePlayerPresented = false;
+    closed();
+    await expect(playing).resolves.toBe(false);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
   test("a native decline still opens the JS route", async () => {
     mockNativeChromeActive = true;
 

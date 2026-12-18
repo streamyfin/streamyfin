@@ -430,7 +430,13 @@ export class SyncPlayController {
     // the join would wait for only one of them.
     this.settling ??= (async () => {
       await this.leaving;
-      if (this.leaveOwed && !this.snapshot.group && !this.expectedGroupId)
+      if (
+        this.leaveOwed &&
+        this.connected &&
+        !this.disposed &&
+        !this.snapshot.group &&
+        !this.expectedGroupId
+      )
         await this.sendLeave().catch(() => {});
     })().finally(() => {
       this.settling = null;

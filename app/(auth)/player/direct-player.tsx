@@ -658,6 +658,7 @@ export default function DirectPlayerPage() {
       // A remote Stop can end playback with the page still up, when there is
       // no screen to go back to: a stopped page negotiates nothing more.
       if (isPlaybackStoppedRef.current) return null;
+      setHasPlaybackStarted(false);
       setStreamStatus({ isLoading: true, isError: false });
       try {
         // Don't attempt to fetch stream data if item is not available
@@ -866,7 +867,7 @@ export default function DirectPlayerPage() {
 
   // Key of the last "stopped" report, to dedupe the double teardown. The
   // PlaySessionId when there is one, the item id otherwise (see stopKey below).
-  const reportedStopKeyRef = useRef<string | null>(null);
+  const reportedStopRef = useRef<{ key: string; retry: boolean } | null>(null);
 
   const reportPlaybackStopped = useCallback(async () => {
     if (stream) reportQueue.closeSession(stream);
@@ -881,16 +882,21 @@ export default function DirectPlayerPage() {
     // item switches and the next session must report again. Downloaded items
     // have no PlaySessionId, so fall back to the item id.
     const stopKey = stream.sessionId || item.Id;
-    if (reportedStopKeyRef.current === stopKey) return;
-    reportedStopKeyRef.current = stopKey;
-    const currentTimeInTicks = getSessionPositionTicks();
-    // Android suspends the queue's timeout in the background. Cancel the
-    // outstanding Start or progress before sending this session's Stop.
-    if (Platform.OS === "android" && AppState.currentState === "background") {
-      reportQueue.cancelInFlight(stream);
+    if (reportedStopRef.current?.key === stopKey) {
+      // Unmount can precede even the first POST while it waits for Start.
+      reportedStopRef.current.retry = true;
+      return;
     }
-    try {
-      await reportQueue.enqueue(
+    const stop = { key: stopKey, retry: false };
+    reportedStopRef.current = stop;
+    const currentTimeInTicks = getSessionPositionTicks();
+    // Android suspends the queue's timeout in the background. Even the
+    // previous episode's unanswered Stop can hold this position back.
+    if (Platform.OS === "android" && AppState.currentState === "background") {
+      reportQueue.cancelInFlight();
+    }
+    const send = () =>
+      reportQueue.enqueue(
         stream,
         "stop",
         {
@@ -909,13 +915,18 @@ export default function DirectPlayerPage() {
             { signal },
           ),
       );
+    try {
+      await send().catch((error) => {
+        if (!stop.retry || reportedStopRef.current !== stop) throw error;
+        return send();
+      });
     } catch (error) {
       // Un-mark the session so a later teardown path can retry: e.g. a failed
       // report from a WebSocket remote-stop (player still mounted) must not
       // suppress the report when the user then navigates away. Callers are
       // fire-and-forget, so swallow instead of rethrowing unhandled.
-      if (reportedStopKeyRef.current === stopKey) {
-        reportedStopKeyRef.current = null;
+      if (reportedStopRef.current === stop) {
+        reportedStopRef.current = null;
       }
       writeToLog(
         "ERROR",
@@ -2111,6 +2122,11 @@ export default function DirectPlayerPage() {
                 onLoad={() => setIsVideoLoaded(true)}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {
                   console.error("Video Error:", e.nativeEvent);
+                  if (
+                    !hasPlaybackStarted &&
+                    releasedStreamRef.current !== stream
+                  )
+                    setStreamStatus({ isLoading: false, isError: true });
                   if (AppState.currentState === "active")
                     Alert.alert(
                       t("player.error"),
