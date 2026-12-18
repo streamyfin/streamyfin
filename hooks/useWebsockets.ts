@@ -1,6 +1,5 @@
 import { useEffect } from "react";
-import { useTranslation } from "react-i18next";
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 
@@ -81,7 +80,6 @@ export const useWebSocket = ({
 }: UseWebSocketProps) => {
   const router = useRouter();
   const { lastMessage } = useWebSocketContext();
-  const { t } = useTranslation();
   const { clearLastMessage } = useWebSocketContext();
 
   useEffect(() => {
@@ -279,11 +277,6 @@ export const useWebSocket = ({
       if (itemId) {
         playTrailers?.(itemId);
       }
-    } else if (command === "DisplayMessage") {
-      console.log("Command ~ DisplayMessage");
-      const title = args?.Header;
-      const body = args?.Text;
-      Alert.alert(t("player.message_from_server", { message: title }), body);
     }
     clearLastMessage();
   }, [
@@ -323,7 +316,6 @@ export const useWebSocket = ({
     sendKey,
     playMediaSource,
     playTrailers,
-    t,
     clearLastMessage,
   ]);
 };
