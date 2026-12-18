@@ -640,11 +640,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun updateSubtitleSearch(state: SubtitleSearchStateRecord) {
-        subtitleSearchStatus = state.status
-        subtitleSearchResults = state.results
-        subtitleSearchError = state.errorMessage
-        if (state.status == "applied" || state.status == "idle" || state.status == "error") {
-            downloadingResultId = null
+        if (state.status != "downloading") downloadingResultId = null
+        if (state.status == "applied") {
+            closeSubtitleSearch()
+            subtitleSearchStatus = "idle"
+            subtitleSearchResults = emptyList()
+            subtitleSearchError = null
+        } else {
+            subtitleSearchStatus = state.status
+            subtitleSearchResults = state.results
+            subtitleSearchError = state.errorMessage
         }
     }
 
@@ -1058,6 +1063,19 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     /** What the technical info overlay shows: empty for an engine without a screen. */
     fun technicalInfo(): Map<String, Any> = technicalInfoOf(engine)
+
+    /** The panel's lines when JS writes them (capabilities.technicalInfoFromJs): what the TV plays. */
+    var technicalLines by mutableStateOf<List<Pair<String, String>>>(emptyList())
+
+    /**
+     * The panel opened or closed: JS writes its lines while it is open, from the first. Emptied both ways: lines JS
+     * sent before it heard of a close land on the closed panel.
+     */
+    fun technicalInfoShown(shown: Boolean) {
+        if (!capabilities.technicalInfoFromJs) return
+        technicalLines = emptyList()
+        emit?.invoke(if (shown) "onTechnicalInfoRequested" else "onTechnicalInfoClosed", emptyMap())
+    }
 
     fun updateSubtitleGeometry(width: Int, height: Int) {
         subtitleSurfaceWidth = width
@@ -1504,7 +1522,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun openSubtitleSearch() {
         showSubtitleSearch = true
-        emit?.invoke("onSubtitleSearchRequested", mapOf("language" to subtitleSearchLanguage))
+        searchSubtitles(subtitleSearchLanguage)
         scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
     }
 
@@ -1514,13 +1532,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun searchSubtitles(language: String) {
+        if (downloadingResultId != null) return
         subtitleSearchLanguage = language
         subtitleSearchStatus = "searching"
         emit?.invoke("onSubtitleSearchRequested", mapOf("language" to language))
     }
 
     fun downloadSubtitle(resultId: String) {
+        if (downloadingResultId != null) return
         downloadingResultId = resultId
+        subtitleSearchError = null
         subtitleSearchStatus = "downloading"
         emit?.invoke("onSubtitleDownloadRequested", mapOf(
             "resultId" to resultId,
@@ -1715,6 +1736,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val orig = this
         return TrackMenuItemRecord().apply {
             label = orig.label
+            detail = orig.detail
             jellyfinIndex = orig.jellyfinIndex
             this.selected = selected
             requiresReload = orig.requiresReload

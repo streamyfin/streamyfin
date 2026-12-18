@@ -761,6 +761,9 @@
     "none": "None",
     "track": "Track",
     "original_audio": "Original",
+    "track_forced": "Forced",
+    "track_default": "Default",
+    "track_external": "External",
     "cancel": "Cancel",
     "stop": "Stop",
     "open_menu": "Open menu",
@@ -925,6 +928,13 @@
       "transcode_progress": "Transcoded: {{percent}}%",
       "transcode_speed": "Transcode speed: {{fps}} fps",
       "transcode_hardware": "Hardware acceleration: {{type}}",
+      "play_method": "Play method",
+      "container": "Container",
+      "video_codec": "Video codec",
+      "audio_codec": "Audio codec",
+      "stream_bitrate": "Bitrate",
+      "resolution": "Resolution",
+      "transcode_reasons": "Transcode reasons",
       "loading": "Loading..."
     },
     "mpv_player_title": "MPV player",
@@ -1304,7 +1314,7 @@
       "network": "The connection to this device was lost",
       "failed": "The connection failed",
       "airplay": "AirPlay…",
-      "airplay_caption": "System picker"
+      "airplay_caption": "Sound only for videos. Use Screen Mirroring for the picture."
     }
   },
   "not_found": {

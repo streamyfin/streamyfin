@@ -22,6 +22,58 @@ class PlayerViewModelRemoteTest {
         }
 
     @Test
+    fun aFailedSubtitleDownloadKeepsTheResultsAndAllowsRetry() {
+        val viewModel = remoteViewModel(RemoteOnlyEngine())
+        viewModel.openSubtitleSearch()
+        viewModel.downloadSubtitle("first")
+        val result = SubtitleSearchResultRecord().apply { id = "first" }
+        viewModel.updateSubtitleSearch(SubtitleSearchStateRecord().apply {
+            status = "results"
+            results = listOf(result)
+            errorMessage = "Download failed"
+        })
+
+        assertTrue(viewModel.showSubtitleSearch)
+        assertNull(viewModel.downloadingResultId)
+        assertEquals(listOf(result), viewModel.subtitleSearchResults)
+        assertEquals("Download failed", viewModel.subtitleSearchError)
+        viewModel.downloadSubtitle("first")
+        assertEquals("first", viewModel.downloadingResultId)
+        assertNull(viewModel.subtitleSearchError)
+    }
+
+    @Test
+    fun applyingASubtitleClosesAndResetsSearch() {
+        val viewModel = remoteViewModel(RemoteOnlyEngine())
+        viewModel.openSubtitleSearch()
+        viewModel.downloadSubtitle("first")
+        viewModel.updateSubtitleSearch(SubtitleSearchStateRecord().apply { status = "applied" })
+
+        assertFalse(viewModel.showSubtitleSearch)
+        assertEquals("idle", viewModel.subtitleSearchStatus)
+        assertTrue(viewModel.subtitleSearchResults.isEmpty())
+        assertNull(viewModel.downloadingResultId)
+    }
+
+    @Test
+    fun aSubtitleDownloadBlocksAnotherDownloadAndSearchEvenAfterReopening() {
+        val viewModel = remoteViewModel(RemoteOnlyEngine())
+        val events = mutableListOf<String>()
+        viewModel.emit = { name, _ -> events += name }
+        viewModel.openSubtitleSearch()
+        viewModel.downloadSubtitle("first")
+        viewModel.updateSubtitleSearch(SubtitleSearchStateRecord().apply { status = "downloading" })
+        viewModel.closeSubtitleSearch()
+        viewModel.openSubtitleSearch()
+        viewModel.searchSubtitles("fra")
+        viewModel.downloadSubtitle("second")
+
+        assertEquals("first", viewModel.downloadingResultId)
+        assertEquals("downloading", viewModel.subtitleSearchStatus)
+        assertEquals(listOf("onSubtitleSearchRequested", "onSubtitleDownloadRequested"), events)
+    }
+
+    @Test
     fun remoteControlsNeverHide() {
         val viewModel = remoteViewModel(RemoteOnlyEngine())
         // Loaded and playing: what lets a local chrome hide its controls.
