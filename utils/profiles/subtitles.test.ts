@@ -55,18 +55,25 @@ describe("getSubtitleProfiles", () => {
     ]);
   });
 
-  it("delivers text subtitles externally and burns image ones in for target download", () => {
+  it("delivers text and PGS subtitles externally and burns the other image ones in for target download", () => {
     const profiles = getSubtitleProfiles({ target: "download" });
     expect(profiles.length).toBe(25);
 
     // Text formats come down as sidecar files the offline player can switch.
     expect(profiles).toContainEqual({ Format: "srt", Method: "External" });
     expect(profiles).toContainEqual({ Format: "ass", Method: "External" });
-    // Image formats have no external path, so the server burns them in.
-    expect(profiles).toContainEqual({ Format: "pgs", Method: "Encode" });
+    // PGS comes down as a .sup file, so every PGS track survives a transcoded
+    // download instead of only the one burned into the video.
+    expect(profiles).toContainEqual({ Format: "pgssub", Method: "External" });
+    expect(profiles).toContainEqual({ Format: "pgs", Method: "External" });
+    expect(
+      profiles.filter((p) => p.Format?.startsWith("pgs")).map((p) => p.Method),
+    ).toEqual(["External", "External"]);
+    // The other image formats have no external path before Jellyfin 12, so the
+    // server burns them in.
     expect(profiles).toContainEqual({ Format: "vobsub", Method: "Encode" });
     expect(profiles).toContainEqual({ Format: "xsub", Method: "Encode" });
-    expect(profiles.filter((p) => p.Method === "Encode").length).toBe(7);
+    expect(profiles.filter((p) => p.Method === "Encode").length).toBe(5);
   });
 
   it("returns empty array for target music", () => {

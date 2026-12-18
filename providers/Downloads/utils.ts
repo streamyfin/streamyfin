@@ -63,7 +63,11 @@ export function subtitleFileName(
   item: BaseItemDto,
   stream: MediaStream,
 ): string {
-  const extension = safeNamePart(stream.Codec || "srt");
+  // Jellyfin's PGS codec name is not a file extension; .sup is the one
+  // ffmpeg, and so mpv, opens a PGS file by.
+  const extension = stream.Codec?.toLowerCase().includes("pgs")
+    ? "sup"
+    : safeNamePart(stream.Codec || "srt");
   return `${generateFilename(item)}${DOWNLOAD_SUBTITLE_INFIX}${safeNamePart(stream.Index)}.${extension}`;
 }
 
