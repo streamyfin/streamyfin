@@ -149,3 +149,16 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
   // never goes stale by itself.
   ["similarItems"],
 ];
+
+/**
+ * How long, in ms, a Play press may take before the button shows it is starting. Auto quality's speed test, the
+ * server's PlaybackInfo and the player's present take from a tenth of a second to several seconds; a start under
+ * this looks the same as before.
+ */
+export const PLAY_STARTING_DELAY = 250;
+
+/** How dim the Play button is while its press is starting. */
+export const PLAY_STARTING_OPACITY = 0.6;
+
+/** How long, in ms, the light band takes to cross the Play button and come back while its press is starting. */
+export const PLAY_STARTING_SWEEP_DURATION = 1400;

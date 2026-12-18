@@ -1,0 +1,55 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
+import { useItemQueryOptions } from "@/hooks/useItemQuery";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
+
+/**
+ * What an item page hands the player on Play. The page's full query carries what the player reads (MediaSources,
+ * MediaStreams, Chapters, Trickplay), so the player takes that item instead of fetching it a second time. A
+ * version's resume point is against its own runtime.
+ *
+ * `handoffItem` is the full item once the query answered, else the page's partial one. `loadCompleteItem` is for
+ * a Play before that: it waits for the same query, whose key and function are the page's own, so a request in
+ * flight is shared, not repeated.
+ */
+export const useCompleteItemHandoff = (
+  item: BaseItemDto | null | undefined,
+  itemWithSources: BaseItemDto | null | undefined,
+  versionItem: BaseItemDto | null | undefined,
+  isOffline: boolean,
+) => {
+  const withVersion = useCallback(
+    (base: BaseItemDto): BaseItemDto =>
+      versionItem && versionItem !== item
+        ? {
+            ...base,
+            RunTimeTicks: getPlayingRunTimeTicks(base, versionItem),
+            UserData: versionItem.UserData,
+          }
+        : base,
+    [item, versionItem],
+  );
+  const playBaseItem = itemWithSources ?? item;
+  const handoffItem = useMemo(
+    () => (playBaseItem ? withVersion(playBaseItem) : playBaseItem),
+    [playBaseItem, withVersion],
+  );
+
+  const queryClient = useQueryClient();
+  const fullItemQuery = useItemQueryOptions(
+    item?.Id,
+    isOffline,
+    undefined,
+    [],
+    {
+      gcTime: 0,
+    },
+  );
+  const loadCompleteItem = useCallback(async () => {
+    const full = await queryClient.fetchQuery(fullItemQuery);
+    return full ? withVersion(full) : null;
+  }, [queryClient, fullItemQuery, withVersion]);
+
+  return { handoffItem, loadCompleteItem };
+};

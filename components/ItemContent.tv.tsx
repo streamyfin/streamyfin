@@ -60,6 +60,7 @@ import {
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useItemCollections } from "@/hooks/useItemCollections";
@@ -77,6 +78,7 @@ import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { bitrateLabel, toBitrateRequest } from "@/utils/bitrate";
+import { choosePlay, currentPlayChoice } from "@/utils/cast/playTarget";
 import {
   getItemImageUrl,
   getRelatedPosterUrl,
@@ -84,6 +86,7 @@ import {
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
+import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { scaleSize } from "@/utils/scaleSize";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
 import { savedSubtitleFiles } from "@/utils/subtitles/savedSubtitles";
@@ -236,46 +239,89 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     ]);
 
     const playMedia = usePlayMedia();
+    // Play hands the player the page's complete item, waiting for it when it has not arrived.
+    const { handoffItem, loadCompleteItem } = useCompleteItemHandoff(
+      item,
+      itemWithSources,
+      versionItem,
+      isOffline,
+    );
+    // True while a Play waits for that item. A press meanwhile is dropped, not the button disabled, which would
+    // hand its focus to a neighbour; the page shows nothing different on TV.
+    const playWaiting = useRef(false);
+    // True while the page is mounted: a Play that waited for the item drops once the user has left.
+    const pageOpen = useRef(true);
+    useEffect(() => {
+      pageOpen.current = true;
+      return () => {
+        pageOpen.current = false;
+      };
+    }, []);
 
     const navigateToPlayer = useCallback(
-      (playbackPosition: string) => {
-        if (!item || !selectedOptions) return;
+      async (playbackPosition: string) => {
+        if (!item || !selectedOptions || playWaiting.current) return;
 
         // The chooser clears the shuffle queue, resets the auto-play chain
         // and routes to the native player (default on tvOS 26+) or the JS
         // route.
         const positionTicks = Number(playbackPosition);
-        void playMedia(
-          {
-            itemId: item.Id!,
-            audioIndex: selectedOptions.audioIndex,
-            subtitleIndex: selectedOptions.subtitleIndex,
-            subtitlePath: selectedOptions.subtitlePath,
-            mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
-            bitrateValue: toBitrateRequest(selectedOptions.bitrate),
-            offline: isOffline,
-            playbackPositionTicks: Number.isFinite(positionTicks)
-              ? positionTicks
-              : 0,
-          },
-          { item },
-        );
+        choosePlay();
+        const choice = currentPlayChoice();
+        playWaiting.current = true;
+        try {
+          await playWithCompleteItem(
+            playMedia,
+            {
+              itemId: item.Id!,
+              audioIndex: selectedOptions.audioIndex,
+              subtitleIndex: selectedOptions.subtitleIndex,
+              subtitlePath: selectedOptions.subtitlePath,
+              mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
+              bitrateValue: toBitrateRequest(selectedOptions.bitrate),
+              offline: isOffline,
+              playbackPositionTicks: Number.isFinite(positionTicks)
+                ? positionTicks
+                : 0,
+            },
+            {
+              item: handoffItem ?? item,
+              itemIsComplete: !!itemWithSources,
+              loadCompleteItem,
+            },
+            choice,
+            () => pageOpen.current,
+          );
+        } finally {
+          playWaiting.current = false;
+        }
       },
-      [item, selectedOptions, isOffline, playMedia],
+      [
+        item,
+        selectedOptions,
+        isOffline,
+        playMedia,
+        handoffItem,
+        itemWithSources,
+        loadCompleteItem,
+      ],
     );
 
     const handlePlay = () => {
       // While the selected version's own resume point is on its way, the one
       // in hand is the primary version's. The press is dropped rather than
       // the button disabled, which would hand its focus to a neighbour.
-      if (!item || !selectedOptions || isVersionPending) return;
+      if (!item || !selectedOptions || isVersionPending || playWaiting.current)
+        return;
 
       const hasPlaybackProgress = (userData?.PlaybackPositionTicks ?? 0) > 0;
 
       // With the resume dialog turned off in settings, an in-progress item
       // resumes right away instead of asking resume-or-restart.
       if (hasPlaybackProgress && !settings.showResumeDialog) {
-        navigateToPlayer(userData?.PlaybackPositionTicks?.toString() ?? "0");
+        void navigateToPlayer(
+          userData?.PlaybackPositionTicks?.toString() ?? "0",
+        );
         return;
       }
 
@@ -290,14 +336,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             },
             {
               text: t("item_card.play_from_start"),
-              onPress: () => navigateToPlayer("0"),
+              onPress: () => void navigateToPlayer("0"),
             },
             {
               text: t("item_card.continue_from", {
                 time: formatDuration(userData?.PlaybackPositionTicks),
               }),
               onPress: () =>
-                navigateToPlayer(
+                void navigateToPlayer(
                   userData?.PlaybackPositionTicks?.toString() ?? "0",
                 ),
               isPreferred: true,
@@ -305,7 +351,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           ],
         );
       } else {
-        navigateToPlayer("0");
+        void navigateToPlayer("0");
       }
     };
 

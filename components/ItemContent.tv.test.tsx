@@ -1,0 +1,182 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { ItemContentTV } from "@/components/ItemContent.tv";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
+import { choosePlay } from "@/utils/cast/playTarget";
+
+// The same doubles as the page's perf scenario: decoding, the providers and
+// the sheets are native or heavy, and none of them is under test.
+jest.mock(
+  "@/components/common/ServerImage",
+  () => jest.requireActual("@/test-utils/serverImage").serverImageModule,
+);
+jest.mock(
+  "@/providers/DownloadProvider",
+  () => jest.requireActual("@/test-utils/appProviders").downloadModule,
+);
+jest.mock(
+  "@/providers/GlobalModalProvider",
+  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
+);
+jest.mock(
+  "@/providers/NetworkStatusProvider",
+  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
+);
+jest.mock(
+  "@/hooks/useNetworkStatus",
+  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
+);
+jest.mock(
+  "@/providers/JellyfinProvider",
+  () =>
+    jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
+);
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
+jest.mock("@/modules/mpv-player", () => ({
+  isNativePlayerPresented: () => false,
+}));
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ enabled: false, playlist: [] }),
+}));
+jest.mock("@/hooks/useTVThemeMusic", () => ({
+  useTVThemeMusic: () => {},
+}));
+jest.mock(
+  "react-native-drax",
+  () => jest.requireActual("@/test-utils/drax").draxModule,
+);
+jest.mock("react-native-image-colors", () => ({
+  getColors: async () => ({
+    platform: "ios",
+    detail: "#765432",
+    primary: "#abcdef",
+  }),
+}));
+
+// What the player is asked to play, and with which item.
+const mockPlayMedia = jest.fn(async (..._args: unknown[]) => true);
+jest.mock("@/hooks/usePlayMedia", () => ({
+  usePlayMedia: () => mockPlayMedia,
+}));
+// What the page's own item query answers when Play asks for it.
+let mockLoadFullItem: () => Promise<BaseItemDto | null> = async () => null;
+jest.mock("@/hooks/useItemQuery", () => ({
+  useItemQueryOptions: () => ({
+    queryKey: ["item", "movie-1", "all"],
+    queryFn: () => mockLoadFullItem(),
+  }),
+}));
+jest.mock("@/hooks/useVersionItem", () => ({
+  useVersionItemState: (item: BaseItemDto) => ({
+    versionItem: item,
+    isPending: false,
+  }),
+}));
+
+const movie: BaseItemDto = {
+  Id: "movie-1",
+  Name: "The Movie",
+  Type: "Movie",
+  RunTimeTicks: 100,
+  UserData: { Key: "x" },
+};
+const movieWithSources: BaseItemDto = {
+  ...movie,
+  MediaSources: [{ Id: "movie-1" }],
+  Chapters: [{ Name: "One", StartPositionTicks: 0 }],
+};
+
+const renderPage = async (itemWithSources?: BaseItemDto) => {
+  const { Wrapper } = createPerfWrapper();
+  await render(
+    <ItemContentTV item={movie} itemWithSources={itemWithSources} />,
+    { wrapper: Wrapper },
+  );
+  await screen.findByText("The Movie");
+};
+
+const pressPlay = async () => {
+  await act(async () => {
+    await fireEvent.press(screen.getByText("common.play"));
+  });
+};
+
+const playOptions = () => mockPlayMedia.mock.calls.map((call) => call[1]);
+
+beforeEach(() => {
+  mockPlayMedia.mockClear();
+  mockLoadFullItem = async () => movieWithSources;
+});
+
+test("hands the player the complete item once the page's full query has loaded", async () => {
+  await renderPage(movieWithSources);
+  await pressPlay();
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(playOptions()[0]).toMatchObject({
+    item: { Id: "movie-1", MediaSources: movieWithSources.MediaSources },
+    itemIsComplete: true,
+  });
+});
+
+test("waits for the page's full query when Play comes first, then plays with that item", async () => {
+  let arrive: (item: BaseItemDto) => void = () => {};
+  mockLoadFullItem = () => new Promise((resolve) => (arrive = resolve));
+  await renderPage(undefined);
+
+  await pressPlay();
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+  // A second press while waiting changes nothing: one play, one request.
+  await pressPlay();
+
+  await act(async () => {
+    arrive(movieWithSources);
+  });
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(playOptions()[0]).toMatchObject({
+    item: { Chapters: movieWithSources.Chapters },
+    itemIsComplete: true,
+  });
+});
+
+test("plays without the item when the wait fails, and leaves it to the player", async () => {
+  mockLoadFullItem = async () => {
+    throw new Error("offline");
+  };
+  await renderPage(undefined);
+  await pressPlay();
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(playOptions()[0]).toEqual({ item: movie });
+});
+
+test("drops a Play that waited once a newer play choice took over", async () => {
+  let arrive: (item: BaseItemDto) => void = () => {};
+  mockLoadFullItem = () => new Promise((resolve) => (arrive = resolve));
+  await renderPage(undefined);
+  await pressPlay();
+  choosePlay();
+  await act(async () => {
+    arrive(movieWithSources);
+  });
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
+test("drops a Play that waited once the page has closed", async () => {
+  let arrive: (item: BaseItemDto) => void = () => {};
+  mockLoadFullItem = () => new Promise((resolve) => (arrive = resolve));
+  const { Wrapper } = createPerfWrapper();
+  const { unmount } = await render(<ItemContentTV item={movie} />, {
+    wrapper: Wrapper,
+  });
+  await screen.findByText("The Movie");
+  await pressPlay();
+  await act(async () => unmount());
+  await act(async () => {
+    arrive(movieWithSources);
+    // Past the query's own promise hops, so a late play would have landed.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});
