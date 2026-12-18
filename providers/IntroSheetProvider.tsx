@@ -5,7 +5,14 @@ import React, {
   useContext,
   useRef,
 } from "react";
-import { IntroSheet, type IntroSheetRef } from "@/components/IntroSheet";
+import { Platform } from "react-native";
+import type { IntroSheetRef } from "@/components/IntroSheet";
+
+// The intro is a mobile BottomSheetModal: on TV neither the module nor the
+// component is loaded, and useIntroSheet gets no-ops instead of a throw.
+const IntroSheet = Platform.isTV
+  ? null
+  : require("@/components/IntroSheet").IntroSheet;
 
 interface IntroSheetContextType {
   showIntro: () => void;
@@ -24,11 +31,29 @@ export const useIntroSheet = () => {
   return context;
 };
 
+const TV_VALUE: IntroSheetContextType = {
+  showIntro: () => {},
+  hideIntro: () => {},
+};
+
 interface IntroSheetProviderProps {
   children: ReactNode;
 }
 
 export const IntroSheetProvider: React.FC<IntroSheetProviderProps> = ({
+  children,
+}) => {
+  if (Platform.isTV || !IntroSheet) {
+    return (
+      <IntroSheetContext.Provider value={TV_VALUE}>
+        {children}
+      </IntroSheetContext.Provider>
+    );
+  }
+  return <IntroSheetProviderMobile>{children}</IntroSheetProviderMobile>;
+};
+
+const IntroSheetProviderMobile: React.FC<IntroSheetProviderProps> = ({
   children,
 }) => {
   const sheetRef = useRef<IntroSheetRef>(null);

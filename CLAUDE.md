@@ -288,24 +288,25 @@ provider below depends on the ones above it.
 PersistQueryClientProvider
   JellyfinProvider          auth, api
     InactivityProvider
-      WifiSsidProvider
-        ServerUrlProvider
+      WifiSsidProvider        TV: pass-through (no-ops)
+        ServerUrlProvider     TV: pass-through (no-ops)
           NetworkStatusProvider
             PlaySettingsProvider
               LogProvider
                 WebSocketProvider
                   SyncPlayProvider          group playback, needs the socket
-                    DownloadProvider
+                    DownloadProvider        TV: skipped (useDownload stubs on TV)
                       NativePlayerProvider
                         MusicPlayerProvider
                           AudiobookPlayerProvider   shares the track player with music
-                            GlobalModalProvider
-                              BottomSheetModalProvider
-                                IntroSheetProvider
+                            GlobalModalProvider     TV: pass-through (no-ops)
+                              BottomSheetModalProvider  all platforms (closed sheets mount on TV)
+                                IntroSheetProvider      TV: pass-through (no-ops)
                                   ThemeProvider
 ```
 
-`JotaiProvider` and `ActionSheetProvider` wrap the tree higher up, at the root layout.
+`JotaiProvider` and `ActionSheetProvider` wrap the tree higher up, at the root layout;
+`ActionSheetProvider` is not mounted on TV.
 
 **Native modules** in `modules/`: `mpv-player` (the native player and the Cast support, iOS and Android),
 `exoplayer-player`, `background-downloader`, `hero-carousel`, `notification-settings-link`
