@@ -1,0 +1,26 @@
+diff --git a/ios/Utilities/SceneGeometry.swift b/ios/Utilities/SceneGeometry.swift
+index 3cb0cfe..f0b8d2b 100644
+--- a/ios/Utilities/SceneGeometry.swift
++++ b/ios/Utilities/SceneGeometry.swift
+@@ -29,8 +29,20 @@ public enum SceneGeometry {
+       ?? scenes.first { $0.activationState == .foregroundInactive }
+   }
+ 
++  /// The app's own scenes. An external display's scene holds no app interface (Streamyfin puts
++  /// only the video there, and iOS 26 and earlier keep it connected whenever a display is plugged
++  /// in), so a lookup that starts from no view must not land on it: `keyWindow()` would answer
++  /// nil and expo-screen-orientation would lose its root view controller.
+   private static func windowScenes() -> [UIWindowScene] {
+-    return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
++    return UIApplication.shared.connectedScenes
++      .compactMap { $0 as? UIWindowScene }
++      .filter { !isExternalDisplay($0) }
++  }
++
++  private static func isExternalDisplay(_ scene: UIWindowScene) -> Bool {
++    let role = scene.session.role.rawValue
++    return role == "UIWindowSceneSessionRoleExternalDisplayNonInteractive"
++      || role == "UIWindowSceneSessionRoleExternalDisplay"
+   }
+ 
+   public static func keyWindow(for view: UIView? = nil) -> UIWindow? {
