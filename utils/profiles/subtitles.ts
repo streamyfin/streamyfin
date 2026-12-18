@@ -53,7 +53,33 @@ const TEXT_EXTERNAL_FORMATS: readonly string[] = TEXT_BASED_FORMATS.filter(
   (format) => format !== "webvtt",
 );
 
+// Text subtitles Media3 reads from a Matroska file (S_TEXT). Without Embed the
+// server extracts each one as a sidecar, which reads the whole file before the
+// first byte is sent. Transcoding to HLS skips Embed, so the External entries
+// still serve that case and real sidecar files.
+// Not WebM: Media3's Matroska reader skips its WebVTT codec (D_WEBVTT).
+// Not MP4/MOV: the server reports QuickTime "text" tracks as mov_text, like
+// tx3g, but Media3 does not expose them, and the server can pick any Embed text
+// format for a convertible track. shortcut: mp4 tx3g stays a sidecar, add the
+// container back once the server tells the two sample entries apart.
+const EXOPLAYER_EMBEDDED_TEXT_CONTAINERS = "mkv";
+const EXOPLAYER_EMBEDDED_TEXT_FORMATS = [
+  "subrip",
+  "srt",
+  "ass",
+  "ssa",
+  "webvtt",
+  "vtt",
+] as const;
+
 const EXOPLAYER_SUBTITLE_PROFILES: SubtitleProfile[] = [
+  ...EXOPLAYER_EMBEDDED_TEXT_FORMATS.map(
+    (Format): SubtitleProfile => ({
+      Format,
+      Method: "Embed",
+      Container: EXOPLAYER_EMBEDDED_TEXT_CONTAINERS,
+    }),
+  ),
   { Format: "srt", Method: "External" },
   { Format: "vtt", Method: "External" },
   { Format: "ttml", Method: "External" },
