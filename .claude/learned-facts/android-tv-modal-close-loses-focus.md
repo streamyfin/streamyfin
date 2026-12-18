@@ -2,7 +2,7 @@
 
 **Date**: 2026-10-09
 **Category**: tv
-**Key files**: `components/library/TVLibraryToolbar.tsx`, `components/library/TVLibrarySheet.tsx`
+**Key files**: `hooks/useTVModalFocusRestore.ts`, `hooks/useTVModalOpener.ts`, `utils/tvModalOpener.ts`, `components/library/TVLibraryToolbar.tsx`
 
 ## Detail
 
@@ -12,21 +12,26 @@ is focused. Select does nothing, and the next Back acts on the page below, so
 it leaves the screen. Seen with a real D-pad (`adb shell input keyevent`) on
 the library sheets; tvOS was only driven without a remote and is unverified.
 
-The page asks for the focus itself: the sheet's `onClose` sets a focus request
-and the toolbar calls `requestTVFocus()` on the opening button after 300 ms.
+Android refuses `requestTVFocus()` on the opener after a route pop, and
+`hasTVPreferredFocus` is honored only at mount, where it pulls the focus
+natively. So the opener remounts (a `key` bump) once its screen has the focus
+back. A control that opens a modal route gets this through
+`hooks/useTVModalOpener.ts` (props for a `Pressable`) or
+`hooks/useTVModalFocusRestore.ts` (an opener that pushes the route itself).
+The rules are in `docs/conventions/tv.md`.
 
-That recipe is not universal. On the Seerr page (`TVSeerrPage.tsx`), 30
-`requestTVFocus()` calls spread over ~500 ms after the modal unmounted were
-all refused — verified with a real D-pad on a Shield. What worked there:
-watch the modal's atom for the open→closed transition, gate on the screen's
-focus, then bump a `key` to remount the action row; `hasTVPreferredFocus` is
-honored at mount and pulls the focus natively. `hooks/useTVModalFocusRestore.ts` packages that remount for an opener that is
-its own control (the overview dialog uses it); migrate other openers to it
-instead of copying the Seerr effect. Two timing traps found on the
-way: a refocus flag set when the modal is *pushed* is consumed while the
-page is still focused, before the modal even mounts; and a modal's `close()`
-nulls its atom before `router.back()`, while its focus trap is still
-mounted — the screen-focus gate is what keeps the remount from racing it.
+Two call sites keep their own variant: the library toolbar asks with
+`requestTVFocus()` after 300 ms, and the Seerr page watches the modal's atom
+for the open to closed transition and bumps a `key` on its action row. Do not
+copy either. On the Seerr page, 30 `requestTVFocus()` calls spread over
+~500 ms after the modal unmounted were all refused, verified with a real
+D-pad on a Shield.
+
+Two timing traps explain the hook: a refocus flag set when the modal is
+*pushed* is consumed while the page is still focused, before the modal even
+mounts; and a modal's `close()` nulls its atom before `router.back()`, while
+its focus trap is still mounted. The screen-focus gate keeps the remount from
+racing it.
 
 Two more Android TV traps from the same work:
 

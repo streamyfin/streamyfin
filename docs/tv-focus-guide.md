@@ -194,7 +194,7 @@ const MyScreen: React.FC = () => {
 ### Key Rules for Bidirectional Navigation
 
 1. **Stack both focus guides together** - Place them adjacent to each other, above the destination list
-2. **Do NOT use `hasTVPreferredFocus` on focus guide destinations** - This causes focus flickering
+2. **Do NOT use `hasTVPreferredFocus` on focus guide destinations** - This causes focus flickering. A `useTVModalOpener` control keeps it after its first restore on Android, so it must not be a destination
 3. **Use ScrollView instead of FlatList** - More reliable focus behavior
 4. **Use `useState` for refs, not `useRef`** - Triggers re-renders when refs are set
 

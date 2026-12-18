@@ -60,6 +60,7 @@ Create a hook that sets the atom and navigates to the modal:
 import { useSetAtom } from "jotai";
 import useRouter from "@/hooks/useAppRouter";
 import { tvExampleModalAtom, TVExampleModalData } from "@/utils/atoms/tvExampleModal";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 export const useTVExampleModal = () => {
   const router = useRouter();
@@ -67,6 +68,9 @@ export const useTVExampleModal = () => {
 
   const openModal = (data: TVExampleModalData) => {
     setModalData(data);
+    // Arms the control whose press is running, so closing the modal hands the
+    // focus back to it.
+    armPressedOpener();
     router.push("/tv-example-modal");
   };
 
@@ -183,14 +187,21 @@ Add the modal route to `app/_layout.tsx`:
 
 ```typescript
 // In any component
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVExampleModal } from "@/hooks/useTVExampleModal";
 
 const MyComponent = () => {
   const { openModal } = useTVExampleModal();
+  const opener = useTVModalOpener({
+    onPress: () => openModal({ itemId: "123", title: "Example" }),
+  });
 
   return (
     <Pressable
-      onPress={() => openModal({ itemId: "123", title: "Example" })}
+      key={opener.focusKey}
+      ref={opener.ref}
+      hasTVPreferredFocus={opener.hasTVPreferredFocus}
+      onPress={opener.onPress}
     >
       <Text>Open Modal</Text>
     </Pressable>
@@ -200,7 +211,7 @@ const MyComponent = () => {
 
 ### Reference Implementation
 
-See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete working example.
+See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete modal page. It predates the focus restore and arms no opener. For the opener side, see `useTVOptionModal` + `components/tv/TVOptionButton.tsx`.
 
 ---
 
@@ -379,8 +390,9 @@ const openerRef = useRef<ViewInstance>(null);
 />
 
 // 4. When the overlay closes, hand the focus back to what opened it: the
-// overlay took the focus with it. A tab root may not use hasTVPreferredFocus
-// for this (docs/conventions/tv.md).
+// overlay took the focus with it. An inline overlay pops no route, so the
+// screen never refocuses and the remount hooks never fire; ask with
+// requestTVFocus instead.
 const wasOpen = useRef(false);
 useEffect(() => {
   if (wasOpen.current && !isModalOpen) requestTVFocus(openerRef.current);
@@ -430,6 +442,7 @@ import { TVFocusGuideView } from "react-native";
 | No `hasTVPreferredFocus` in modal | Focus stuck on background | Set preferred focus on first modal element |
 | Missing `presentation: "transparentModal"` | Modal not transparent | Add to Stack.Screen options |
 | Not clearing atom on unmount | Stale data on reopen | Clear in useEffect cleanup |
+| Opening a modal route from a control that does not restore its focus | Android TV leaves the focus on the tab bar or nowhere after Back | Use `useTVModalOpener`, or call `armFocusRestore` before a push made after an `await` |
 | Closing from a press handler without a guard | One remote select can fire twice on Android TV and pop the screen under the modal as well | Close through `createSubmission` (`utils/submission.ts`): `if (!submission.dismiss()) return;`, as in Step 3 |
 
 ---
