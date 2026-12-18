@@ -20,26 +20,30 @@ export function ServerMessageNotice() {
   }, [t]);
 
   useEffect(() => {
-    const show = ({ header, text }: ServerMessage) =>
+    // One alert at a time, oldest first, so none is lost.
+    const queue: ServerMessage[] = [];
+    let showing = false;
+    const showNext = () => {
+      const next = queue.shift();
+      showing = next !== undefined;
+      if (!next) return;
       Alert.alert(
-        latestT.current("player.message_from_server", { message: header }),
-        text,
+        latestT.current("player.message_from_server", { message: next.header }),
+        next.text,
+        [{ text: latestT.current("common.ok"), onPress: showNext }],
       );
+    };
 
-    let waiting: ServerMessage | null = null;
     const unsubscribe = subscribe("GeneralCommand", (data) => {
       if (data?.Name !== "DisplayMessage") return;
-      const message = {
+      queue.push({
         header: data.Arguments?.Header,
         text: data.Arguments?.Text,
-      };
-      if (AppState.currentState === "active") show(message);
-      else waiting = message;
+      });
+      if (!showing && AppState.currentState === "active") showNext();
     });
     const stopWaiting = onAppForeground(() => {
-      const message = waiting;
-      waiting = null;
-      if (message) show(message);
+      if (!showing) showNext();
     });
     return () => {
       unsubscribe();

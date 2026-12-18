@@ -27,6 +27,16 @@ const displayMessage = {
   Arguments: { Header: "Maintenance", Text: "Restart at 22:00" },
 };
 
+const message = (header: string) => ({
+  Name: "DisplayMessage",
+  Arguments: { Header: header, Text: header },
+});
+
+const tapOk = async () => {
+  const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)?.[2];
+  await act(async () => buttons?.[0]?.onPress?.());
+};
+
 const setAppState = (state: string) =>
   Object.defineProperty(AppState, "currentState", {
     value: state,
@@ -58,6 +68,7 @@ test("shows a message from the server with no player open", async () => {
   expect(Alert.alert).toHaveBeenCalledWith(
     "player.message_from_server",
     "Restart at 22:00",
+    expect.any(Array),
   );
 });
 
@@ -83,6 +94,39 @@ test("waits for the app to come back before showing it", async () => {
 
   await act(async () => emitAppState("active"));
   expect(Alert.alert).toHaveBeenCalledTimes(1);
+});
+
+// Only the last message used to be kept.
+test("keeps every message sent while the app was away, oldest first", async () => {
+  await render(<ServerMessageNotice />);
+  setAppState("background");
+
+  await serverSends(message("first"));
+  await serverSends(message("second"));
+  setAppState("active");
+  await act(async () => emitAppState("active"));
+
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(Alert.alert).mock.calls[0][1]).toBe("first");
+
+  await tapOk();
+  expect(Alert.alert).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(Alert.alert).mock.calls[1][1]).toBe("second");
+
+  await tapOk();
+  expect(Alert.alert).toHaveBeenCalledTimes(2);
+});
+
+test("shows one message at a time while the app is open", async () => {
+  await render(<ServerMessageNotice />);
+
+  await serverSends(message("first"));
+  await serverSends(message("second"));
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+
+  await tapOk();
+  expect(Alert.alert).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(Alert.alert).mock.calls[1][1]).toBe("second");
 });
 
 test("stops listening once unmounted", async () => {
