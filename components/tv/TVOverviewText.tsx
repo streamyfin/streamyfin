@@ -1,6 +1,5 @@
 import { BlurView } from "expo-blur";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Pressable,
@@ -14,8 +13,8 @@ import { Text } from "@/components/common/Text";
 import { TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO } from "@/constants/TVDetailLayout";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useTVModalFocusRestore } from "@/hooks/useTVModalFocusRestore";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
-import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
 
@@ -32,23 +31,13 @@ export function TVOverviewText({
   const { width: windowWidth } = useWindowDimensions();
   const [truncated, setTruncated] = useState(false);
   const openerRef = useRef<ViewInstance>(null);
-  const restoreFocus = useRef(false);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!restoreFocus.current) return;
-      restoreFocus.current = false;
-      const frame = requestAnimationFrame(() =>
-        requestTVFocus(openerRef.current),
-      );
-      return () => cancelAnimationFrame(frame);
-    }, []),
-  );
+  const { armFocusRestore, focusKey, hasTVPreferredFocus } =
+    useTVModalFocusRestore(openerRef);
 
   const open = () => {
     if (store.get(tvOverviewModalAtom)) return;
     store.set(tvOverviewModalAtom, text);
-    restoreFocus.current = true;
+    armFocusRestore();
     router.push("/(auth)/tv-overview-modal");
   };
 
@@ -72,7 +61,9 @@ export function TVOverviewText({
         style={{ borderRadius: scaleSize(8), overflow: "hidden" }}
       >
         <Pressable
+          key={focusKey}
           ref={openerRef}
+          hasTVPreferredFocus={hasTVPreferredFocus}
           accessibilityRole={truncated ? "button" : undefined}
           focusable={truncated}
           onPress={truncated ? open : undefined}

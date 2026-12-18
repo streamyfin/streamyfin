@@ -20,7 +20,9 @@ That recipe is not universal. On the Seerr page (`TVSeerrPage.tsx`), 30
 all refused — verified with a real D-pad on a Shield. What worked there:
 watch the modal's atom for the open→closed transition, gate on the screen's
 focus, then bump a `key` to remount the action row; `hasTVPreferredFocus` is
-honored at mount and pulls the focus natively. Two timing traps found on the
+honored at mount and pulls the focus natively. `hooks/useTVModalFocusRestore.ts` packages that remount for an opener that is
+its own control (the overview dialog uses it); migrate other openers to it
+instead of copying the Seerr effect. Two timing traps found on the
 way: a refocus flag set when the modal is *pushed* is consumed while the
 page is still focused, before the modal even mounts; and a modal's `close()`
 nulls its atom before `router.back()`, while its focus trap is still
