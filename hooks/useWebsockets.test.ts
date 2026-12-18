@@ -47,6 +47,145 @@ beforeEach(() => {
   stubReactNative({ isTV: false });
 });
 
+const transport = [
+  "PlayPause",
+  "Pause",
+  "Unpause",
+  "Stop",
+  "Seek",
+  "Rewind",
+  "FastForward",
+  "VolumeUp",
+  "VolumeDown",
+  "ToggleMute",
+  "SetVolume",
+];
+const foreground = [
+  "NextTrack",
+  "PreviousTrack",
+  "Back",
+  "GoHome",
+  "GoToSettings",
+  "ToggleOsd",
+  "ToggleFullscreen",
+  "SetAudioStreamIndex",
+  "SetSubtitleStreamIndex",
+  "MoveUp",
+  "MoveDown",
+  "MoveLeft",
+  "MoveRight",
+  "Select",
+  "PageUp",
+  "PageDown",
+  "SetRepeatMode",
+  "SetShuffleMode",
+  "TogglePictureInPicture",
+  "TakeScreenshot",
+  "SendString",
+  "SendKey",
+  "PlayMediaSource",
+  "PlayTrailers",
+  "DisplayMessage",
+];
+
+// Supply even the optional handlers the page leaves unwired. A new command
+// must opt into background transport before it can reach any callback.
+test.each([...transport, ...foreground])(
+  "%s obeys the player command policy",
+  async (Name) => {
+    const run = jest.fn();
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(run);
+    const commands = {
+      ...props,
+      isPlaying: Name !== "Unpause",
+      togglePlay: run,
+      stopPlayback: run,
+      seekPlayback: run,
+      nextTrack: run,
+      previousTrack: run,
+      rewindPlayback: run,
+      fastForwardPlayback: run,
+      volumeUp: run,
+      volumeDown: run,
+      toggleMute: run,
+      toggleOsd: run,
+      toggleFullscreen: run,
+      setAudioStreamIndex: run,
+      setSubtitleStreamIndex: run,
+      moveUp: run,
+      moveDown: run,
+      moveLeft: run,
+      moveRight: run,
+      select: run,
+      pageUp: run,
+      pageDown: run,
+      setVolume: run,
+      setRepeatMode: run,
+      setShuffleMode: run,
+      togglePictureInPicture: run,
+      takeScreenshot: run,
+      sendString: run,
+      sendKey: run,
+      playMediaSource: run,
+      playTrailers: run,
+      goHome: run,
+      goToSettings: run,
+    } satisfies Required<Parameters<typeof useWebSocket>[0]>;
+    try {
+      for (const state of [
+        "active",
+        "inactive",
+        "background",
+        "offline",
+      ] as const) {
+        AppState.currentState = state === "offline" ? "active" : state;
+        mockMessage = {
+          MessageType: "GeneralCommand",
+          Data: {
+            Name,
+            Arguments: {
+              Index: "2",
+              Volume: "25",
+              SeekPositionTicks: "10",
+              Mode: "on",
+              Key: "a",
+              Text: "text",
+              ItemIds: "item",
+              ItemId: "item",
+            },
+          },
+        };
+        const view = await renderHook(() =>
+          useWebSocket({ ...commands, offline: state === "offline" }),
+        );
+        const allowed =
+          state === "active" ||
+          (state !== "offline" && transport.includes(Name));
+        expect(run).toHaveBeenCalledTimes(allowed && Name !== "Back" ? 1 : 0);
+        expect(mockRouter.back).toHaveBeenCalledTimes(
+          state === "active" && ["Back", "Stop"].includes(Name) ? 1 : 0,
+        );
+        expect(mockRouter.push).not.toHaveBeenCalled();
+        await view.unmount();
+        run.mockClear();
+        mockRouter.back.mockClear();
+      }
+    } finally {
+      alert.mockRestore();
+    }
+  },
+);
+
+test("a command received during a download cannot replay on an online player", async () => {
+  mockMessage = { MessageType: "Playstate", Data: { Command: "Stop" } };
+  const view = await renderHook(
+    (offline: boolean) => useWebSocket({ ...props, offline }),
+    { initialProps: true },
+  );
+  await view.rerender(false);
+  expect(props.stopPlayback).not.toHaveBeenCalled();
+});
+
 test.each(["Pause", "Unpause", "Seek", "Stop"])(
   "leaves SyncPlay %s commands to the scheduled coordinator",
   async (Command) => {
@@ -77,14 +216,17 @@ test("a foreground Stop still returns to the previous page", async () => {
   expect(mockRouter.back).toHaveBeenCalledTimes(1);
 });
 
-test("ordinary Playstate seek reads the flat payload", async () => {
-  mockMessage = {
-    MessageType: "Playstate",
-    Data: { Command: "Seek", SeekPositionTicks: 420000000 },
-  };
-  await renderHook(() => useWebSocket(props));
-  expect(props.seekPlayback).toHaveBeenCalledWith(420000000);
-});
+test.each([0, 420000000])(
+  "ordinary Playstate seek reads %i ticks from the flat payload",
+  async (SeekPositionTicks) => {
+    mockMessage = {
+      MessageType: "Playstate",
+      Data: { Command: "Seek", SeekPositionTicks },
+    };
+    await renderHook(() => useWebSocket(props));
+    expect(props.seekPlayback).toHaveBeenCalledWith(SeekPositionTicks);
+  },
+);
 
 describe("GoToSettings", () => {
   test("opens the settings page in More on a phone", async () => {

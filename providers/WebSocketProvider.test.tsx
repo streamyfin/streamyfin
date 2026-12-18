@@ -218,33 +218,36 @@ test("background without native playback cancels slow retries until foreground",
   expect(view.result.current.isConnected).toBe(true);
 });
 
-test("a background command cannot navigate if the app returns before React handles it", async () => {
-  const view = await renderHook(
-    () => {
-      useWebSocket({
-        isPlaying: true,
-        isPlaybackStopped: false,
-        offline: false,
-        togglePlay: jest.fn(),
-        stopPlayback: jest.fn(),
+test.each(["inactive", "background"] as const)(
+  "a command received while %s cannot navigate if the app returns before React handles it",
+  async (state) => {
+    const view = await renderHook(
+      () => {
+        useWebSocket({
+          isPlaying: true,
+          isPlaybackStopped: false,
+          offline: false,
+          togglePlay: jest.fn(),
+          stopPlayback: jest.fn(),
+        });
+        return useWebSocketContext();
+      },
+      { wrapper },
+    );
+    await transition(state);
+    await act(async () => {
+      latestSocket().onmessage?.({
+        data: JSON.stringify({
+          MessageType: "GeneralCommand",
+          Data: { Name: "GoHome" },
+        }),
       });
-      return useWebSocketContext();
-    },
-    { wrapper },
-  );
-  await transition("background");
-  await act(async () => {
-    latestSocket().onmessage?.({
-      data: JSON.stringify({
-        MessageType: "GeneralCommand",
-        Data: { Name: "GoHome" },
-      }),
+      AppState.currentState = "active";
     });
-    AppState.currentState = "active";
-  });
-  expect(appRouter.push).not.toHaveBeenCalled();
-  expect(view.result.current.lastMessage).toBeNull();
-});
+    expect(appRouter.push).not.toHaveBeenCalled();
+    expect(view.result.current.lastMessage).toBeNull();
+  },
+);
 
 test("retained native PiP permits slow recovery, and releasing the lease stops it", async () => {
   const view = await renderHook(useWebSocketContext, { wrapper });

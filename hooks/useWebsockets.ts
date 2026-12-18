@@ -1,11 +1,12 @@
-import { PlaystateCommand } from "@jellyfin/sdk/lib/generated-client";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AppState, Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
-
-const playbackCommands = Object.values(PlaystateCommand);
+import {
+  blockRemotePlayForDownload,
+  canHandleRemoteCommand,
+} from "@/utils/directPlayer/remoteCommands";
 
 interface UseWebSocketProps {
   isPlaying: boolean;
@@ -92,7 +93,8 @@ export const useWebSocket = ({
   // Picture in picture is the background, where the socket closes unless
   // something holds it: a remote Stop, Pause or Play would never arrive.
   useEffect(() => {
-    if (!offline && !isPlaybackStopped) return retainInBackground();
+    if (!isPlaybackStopped)
+      return offline ? blockRemotePlayForDownload() : retainInBackground();
   }, [offline, isPlaybackStopped, retainInBackground]);
 
   const dismissOnReturn = useRef(false);
@@ -107,7 +109,6 @@ export const useWebSocket = ({
 
   useEffect(() => {
     if (!lastMessage) return;
-    if (offline) return;
 
     // SyncPlay commands are scheduled by its coordinator. Handling them as
     // ordinary remote commands would echo pause/seek back into the group.
@@ -118,13 +119,13 @@ export const useWebSocket = ({
       return;
     }
     clearLastMessage();
-    if (isPlaybackStopped) return;
+    if (offline || isPlaybackStopped) return;
     const command: string | undefined =
       lastMessage.Data?.Command || lastMessage.Data?.Name;
-    const background =
-      lastMessage.receivedInBackground ||
-      AppState.currentState === "background";
-    if (background && !playbackCommands.some((name) => name === command))
+    if (
+      !command ||
+      !canHandleRemoteCommand(command, lastMessage.receivedInBackground)
+    )
       return;
 
     const args = lastMessage?.Data?.Arguments as
@@ -165,7 +166,7 @@ export const useWebSocket = ({
       const positionStr =
         args?.SeekPositionTicks ?? lastMessage.Data?.SeekPositionTicks;
       console.log("Command ~ Seek", { positionStr });
-      if (positionStr) {
+      if (positionStr != null) {
         const position = Number.parseInt(positionStr, 10);
         if (!Number.isNaN(position)) {
           seekPlayback?.(position);

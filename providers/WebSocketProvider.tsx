@@ -310,7 +310,7 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         // The app may foreground before useWebsockets runs its effect.
         setLastMessage({
           ...message,
-          receivedInBackground: AppState.currentState === "background",
+          receivedInBackground: AppState.currentState !== "active",
         });
         // Pub/sub: deliver to every subscriber without coalescing.
         dispatchMessage(message);

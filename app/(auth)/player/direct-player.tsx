@@ -148,7 +148,7 @@ import {
   applySubtitleStyle,
   buildSubtitleStyle,
 } from "@/utils/subtitles/subtitleStyle";
-import { msToTicks, ticksToSeconds } from "@/utils/time";
+import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
 import { useVideoSession, videoStartHeld } from "@/utils/videoSession";
 import { generateDeviceProfile } from "../../../utils/profiles/native";
 
@@ -752,10 +752,11 @@ export default function DirectPlayerPage() {
               hasMediaSource: !!mediaSource,
               hasUrl: !!url,
             });
-            Alert.alert(
-              t("player.error"),
-              t("player.failed_to_get_stream_url"),
-            );
+            if (AppState.currentState === "active")
+              Alert.alert(
+                t("player.error"),
+                t("player.failed_to_get_stream_url"),
+              );
             setStreamStatus({ isLoading: false, isError: true });
             return null;
           }
@@ -772,7 +773,7 @@ export default function DirectPlayerPage() {
           player: getActivePlayerType(settings),
           offline,
         });
-        if (isExpectedError(error)) {
+        if (AppState.currentState === "active" && isExpectedError(error)) {
           // The server itself declined to produce a stream (NoCompatibleStream
           // and friends), or the item has none to give (a Book or a Season
           // that got here through a deep link or a remote Play command): say
@@ -938,7 +939,7 @@ export default function DirectPlayerPage() {
 
   const stop = useCallback(() => {
     // Update URL with final playback position before stopping
-    if (AppState.currentState !== "background") {
+    if (AppState.currentState === "active") {
       router.setParams({
         playbackPosition: getSessionPositionTicks().toString(),
       });
@@ -1376,18 +1377,6 @@ export default function DirectPlayerPage() {
     [remoteVolume],
   );
 
-  useWebSocket({
-    isPlaying: isPlaying,
-    isPlaybackStopped,
-    togglePlay: togglePlay,
-    stopPlayback: stop,
-    offline,
-    toggleMute: toggleMuteCb,
-    volumeUp: volumeUpCb,
-    volumeDown: volumeDownCb,
-    setVolume: setVolumeCb,
-  });
-
   /** Playback state handler for MPV */
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
@@ -1469,6 +1458,21 @@ export default function DirectPlayerPage() {
     },
     [stream, hasLivePosition, progress],
   );
+
+  useWebSocket({
+    isPlaying: isPlaying,
+    isPlaybackStopped,
+    togglePlay: togglePlay,
+    stopPlayback: stop,
+    offline,
+    seekPlayback: (ticks) => {
+      if (!isLiveTvItem(item)) seek(ticksToMs(ticks));
+    },
+    toggleMute: toggleMuteCb,
+    volumeUp: volumeUpCb,
+    volumeDown: volumeDownCb,
+    setVolume: setVolumeCb,
+  });
 
   // TV audio track change handler
   const handleAudioIndexChange = useCallback(
@@ -1597,6 +1601,8 @@ export default function DirectPlayerPage() {
       audioIndex?: string;
       bitrateValue?: string;
     }) => {
+      // A remote mute can trigger automatic subtitles after the app leaves.
+      if (AppState.currentState !== "active") return;
       const queryParams = new URLSearchParams({
         itemId: item?.Id ?? "",
         audioIndex: params.audioIndex ?? String(currentAudioIndex ?? ""),
@@ -2109,10 +2115,11 @@ export default function DirectPlayerPage() {
                 onLoad={() => setIsVideoLoaded(true)}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {
                   console.error("Video Error:", e.nativeEvent);
-                  Alert.alert(
-                    t("player.error"),
-                    t("player.an_error_occurred_while_playing_the_video"),
-                  );
+                  if (AppState.currentState === "active")
+                    Alert.alert(
+                      t("player.error"),
+                      t("player.an_error_occurred_while_playing_the_video"),
+                    );
                   // Attach the negotiation and decode facts that make a
                   // player error diagnosable; the native probe is
                   // best-effort and must never block or swallow the error
