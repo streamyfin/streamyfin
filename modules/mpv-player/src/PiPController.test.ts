@@ -107,3 +107,105 @@ describe("iOS automatic PiP lifecycle", () => {
     );
   });
 });
+
+// AVKit never stops a sample-buffer PiP on its own: back in the app, the
+// player sat behind "This video is playing in picture in picture" until the
+// window's own button was found.
+describe("iOS return to the app", () => {
+  const foregroundHandler = methodSection(
+    "@objc private func handleWillEnterForeground()",
+    "\n\t}",
+  );
+  const activeHandler = methodSection(
+    "@objc private func handleDidBecomeActive()",
+    "\n\t}",
+  );
+  const bringBack = methodSection(
+    "func bringPlayerBackFromPictureInPicture()",
+    "\n\t}",
+  );
+  const didStop = methodSection("didStopPictureInPicture: Bool) {", "\n\t}");
+
+  test("brings the player back out of its window", () => {
+    expect(engineSource).toMatch(
+      /selector: #selector\(handleWillEnterForeground\),\s*name: UIApplication\.willEnterForegroundNotification/,
+    );
+    expect(activeHandler).toContain("bringPlayerBackFromPictureInPicture()");
+    expect(bringBack).toContain("stopPictureInPicture()");
+  });
+
+  // On an iPhone, a stop asked for on willEnterForeground never reached AVKit:
+  // no "will stop", the window stayed over the app. The app is still in the
+  // background there, so the stop waits for it to be active.
+  test("stops it once the app is active, not on the way back", () => {
+    expect(foregroundHandler).not.toContain("stopPictureInPicture()");
+    expect(foregroundHandler).toContain("isReturningFromBackground = true");
+    expect(activeHandler).toMatch(
+      /isReturningFromBackground[\s\S]*bringPlayerBackFromPictureInPicture\(\)/,
+    );
+  });
+
+  // Control Center or an alert makes the app inactive without leaving it:
+  // an in-app PiP must survive them.
+  test("only after a return from the background", () => {
+    expect(activeHandler).toMatch(
+      /isReturningFromBackground = false[\s\S]*else if returning[\s\S]*bringPlayerBackFromPictureInPicture\(\)/,
+    );
+  });
+
+  // Coming back is a restore, not a close: a SyncPlay member stays in its group.
+  test("stops it as a restore", () => {
+    expect(bringBack).toMatch(
+      /pictureInPictureStopIsRestore = true[\s\S]*stopPictureInPicture\(\)/,
+    );
+  });
+
+  // The native player closes its screen while the window plays over the app:
+  // the video needs it back first, to have a place to come back to. Without
+  // one the window stays, rather than leave a sound with no player.
+  test("stops it once the player's screen is there", () => {
+    expect(bringBack).toMatch(
+      /askHostForScreen \{[\s\S]*guard let self, isThere[\s\S]*pictureInPictureStopIsRestore = true[\s\S]*stopPictureInPicture\(\)/,
+    );
+  });
+
+  // AVKit waits for the answer, and closes the window on a no.
+  test("answers the window's own button once the player's screen is there", () => {
+    const restore = methodSection(
+      "restoreUserInterfaceForPictureInPictureStop completionHandler: @escaping (Bool) -> Void) {",
+      "\n\t}",
+    );
+    expect(restore).toMatch(
+      /pictureInPictureStopIsRestore = true[\s\S]*askHostForScreen \{[\s\S]*if !isThere \{[^}]*pictureInPictureStopIsRestore = false[\s\S]*completionHandler\(isThere\)/,
+    );
+  });
+
+  // A host that was never asked keeps its screen: the JS player's view.
+  test("asks the host for its screen, there at once without a host", () => {
+    const ask = methodSection("private func askHostForScreen(", "\n\t}");
+    expect(ask).toMatch(
+      /guard let delegate else \{ return completion\(true\) \}\s*delegate\.engine\(self, needsScreen: completion\)/,
+    );
+  });
+
+  // A stop AVKit never started leaves the restore mark up. Leaving the app
+  // again drops it, or a later close of the window would read as a restore
+  // and keep a SyncPlay member in its group.
+  test("drops a restore AVKit never started once the app leaves", () => {
+    const resignHandler = methodSection(
+      "@objc private func handleWillResignActive()",
+      "\n\t}",
+    );
+    expect(resignHandler).toMatch(
+      /if !isPictureInPictureStopping \{\s*pictureInPictureStopIsRestore = false/,
+    );
+  });
+
+  // handleDidBecomeActive leaves the subtitles alone while the window is up,
+  // so a restore that ends after it must put them back itself.
+  test("puts the subtitles back when the window closes into the app", () => {
+    expect(didStop).toMatch(
+      /if pictureInPictureStopIsRestore \{\s*renderer\?\.restoreSubtitlesAfterForeground\(\)[\s\S]*pictureInPictureStopIsRestore = false/,
+    );
+  });
+});

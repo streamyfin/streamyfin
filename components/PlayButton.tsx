@@ -29,6 +29,7 @@ import {
 import { getDownloadedItemById } from "@/providers/Downloads/database";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
@@ -89,6 +90,7 @@ export const PlayButton: React.FC<Props> = ({
   const { settings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
   const playMedia = usePlayMedia();
+  const { returnToPlayer, closePictureInPicture } = useNativePlayer();
   const { enabled: inSyncPlayGroup } = useSyncPlay();
   const store = useStore();
   // The press waiting for a connection: one at a time, dropped with the button.
@@ -157,6 +159,8 @@ export const PlayButton: React.FC<Props> = ({
           audioIndex: selectedOptions.audioIndex,
           subtitleIndex: selectedOptions.subtitleIndex,
         };
+        // A film left in its picture in picture window would play on beside the TV.
+        await closePictureInPicture();
         if (remotePlayerRouted()) {
           // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
           // screen that could not open is said here.
@@ -177,7 +181,7 @@ export const PlayButton: React.FC<Props> = ({
         sending.current = false;
       }
     },
-    [api, user, store, item, selectedOptions, t],
+    [api, user, store, item, selectedOptions, closePictureInPicture, t],
   );
 
   // One Play action: the target when one is connected, this device otherwise or
@@ -373,15 +377,22 @@ export const PlayButton: React.FC<Props> = ({
       if (!item) return;
 
       lightHapticFeedback();
+      const { where } = resolvePlay({ target, offline: isOffline, longPress });
 
       // Loading it again restarted it from the saved position, behind the TV, with no remote (iPhone simulator, 15/11).
       if (
         receiverPlaysItem &&
-        resolvePlay({ target, offline: isOffline, longPress }).where ===
-          "target" &&
+        where === "target" &&
         target.target?.kind === "cast"
       ) {
         showExpandedControls();
+        return;
+      }
+
+      // The film of the picture in picture window is already playing: loaded again, it would start over from the
+      // position this page has.
+      if (where === "here" && returnToPlayer(item.Id)) {
+        dropReceiverPress();
         return;
       }
 
@@ -426,6 +437,8 @@ export const PlayButton: React.FC<Props> = ({
       receiverPlaysItem,
       target,
       isOffline,
+      returnToPlayer,
+      dropReceiverPress,
       startPlayback,
       t,
       settings.showResumeDialog,
