@@ -11,7 +11,11 @@ import {
   handleAudiobookRemoteStop,
   handleAudiobookTrackChanged,
 } from "@/services/AudiobookPlayback";
-import { getAudioOwner } from "@/services/audioOwner";
+import {
+  getAudioOwner,
+  getAudioPlaybackGeneration,
+  notePendingAudioPlay,
+} from "@/services/audioOwner";
 import {
   applyMusicNormalization,
   setMusicNormalizationTrack,
@@ -21,7 +25,7 @@ import {
   pauseNative,
   playNative,
 } from "@/utils/music/nativePlay";
-import { isVideoSessionOpen, onVideoSessionEnter } from "@/utils/videoSession";
+import { onVideoSessionEnter } from "@/utils/videoSession";
 
 // A spec's double of the module may not carry the enum.
 const PLAYING = State?.Playing ?? "playing";
@@ -37,20 +41,22 @@ const pauseOwner = () =>
 // does: the two would play together, and the mini player, hidden while the
 // video is on screen, resumes it after. A paused player is left alone: a
 // book's Pause reports to the server, and would put it in place of the video.
-// A video already gone once the state is read pauses nothing.
-onVideoSessionEnter(() => {
+// The read belongs to this video and the audio that played as it entered.
+onVideoSessionEnter((isOpen) => {
+  const generation = getAudioPlaybackGeneration();
   TrackPlayer.getPlaybackState()
     .then(({ state }) => {
-      if (!isVideoSessionOpen()) return;
+      if (!isOpen() || generation !== getAudioPlaybackGeneration()) return;
       if (state === PLAYING || STALLED.includes(state)) return pauseOwner();
     })
     .catch(() => {});
 });
 
 export const PlaybackService = async () => {
-  TrackPlayer.addEventListener(Event.RemotePlay, () =>
-    playingBook() ? handleAudiobookRemotePlay() : playNative(),
-  );
+  TrackPlayer.addEventListener(Event.RemotePlay, () => {
+    notePendingAudioPlay();
+    return playingBook() ? handleAudiobookRemotePlay() : playNative();
+  });
 
   TrackPlayer.addEventListener(Event.RemotePause, pauseOwner);
 

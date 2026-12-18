@@ -6,7 +6,8 @@ import { AppState, type NativeEventSubscription, Platform } from "react-native";
 // the other, and the first to leave must not clear it for both.
 let openSessions = 0;
 const listeners = new Set<() => void>();
-const enterListeners = new Set<() => void>();
+type EnterListener = (isOpen: () => boolean) => void;
+const enterListeners = new Set<EnterListener>();
 // What a video's start report waits for: the pause report of the music or the
 // book that played as it entered. The server knows one session for the whole
 // app, and a pause heard after the film's start put the music back over it.
@@ -23,8 +24,9 @@ const changed = () => {
 export const enterVideoSession = (): (() => void) => {
   openSessions += 1;
   changed();
-  for (const listener of enterListeners) listener();
   let left = false;
+  const isOpen = () => !left;
+  for (const listener of enterListeners) listener(isOpen);
   return () => {
     if (left) return;
     left = true;
@@ -52,8 +54,8 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-/** Hears each video player that comes on screen. */
-export const onVideoSessionEnter = (listener: () => void) => {
+/** Hears each video player and can check whether that player is still open. */
+export const onVideoSessionEnter = (listener: EnterListener) => {
   enterListeners.add(listener);
   return () => {
     enterListeners.delete(listener);

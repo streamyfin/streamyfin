@@ -36,8 +36,9 @@ jest.mock(
     __esModule: true,
     default: {
       getPlaybackState: async () => {
+        const { state } = mockPlayer;
         await mockPlayer.hold;
-        return { state: mockPlayer.state };
+        return { state };
       },
       getProgress: async () => ({
         position: mockPlayer.position,
@@ -93,6 +94,7 @@ import {
   type AudioOwner,
   claimAudioOwner,
   releaseAudioOwner,
+  resumeAudioOwner,
 } from "@/services/audioOwner";
 import { PlaybackService } from "@/services/PlaybackService";
 import { enterVideoSession } from "@/utils/videoSession";
@@ -363,6 +365,53 @@ test("a film closed before the player's state is read pauses nothing", async () 
   enterVideoSession()();
   release();
   await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(mockPlayer.calls).toEqual([]);
+});
+
+// #2584: the state belongs to the queue that played when the film entered.
+// Even the same owner can start a new queue or resume before the read returns.
+test.each([
+  ["a book takes over", bookTakesThePlayer],
+  ["music replaces its queue", () => claimAudioOwner("music")],
+  ["music resumes", () => resumeAudioOwner("music")],
+  ["music gives up the player", () => releaseAudioOwner("music")],
+])("a film's pending pause expires when %s", async (_, change) => {
+  const handlers = bookHandlers();
+  setAudiobookRemoteHandlers(handlers);
+  claimAudioOwner("music");
+  mockPlayer.state = "playing";
+
+  const leave = enterVideoSession();
+  change();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  leave();
+
+  expect(handlers.pause).not.toHaveBeenCalled();
+  expect(mockPlayer.calls).toEqual([]);
+});
+
+test("a film's pending pause leaves a newer lock screen Play alone", async () => {
+  await PlaybackService();
+  claimAudioOwner("music");
+  mockPlayer.state = "playing";
+
+  const leave = enterVideoSession();
+  mockPlayer.state = "paused";
+  await mockListeners["remote-play"]();
+  leave();
+
+  expect(mockPlayer.calls).toEqual(["play"]);
+});
+
+test("a successor film cannot pause a song using the first film's state", async () => {
+  claimAudioOwner("music");
+  mockPlayer.state = "playing";
+  enterVideoSession()();
+  mockPlayer.state = "paused";
+  const leave = enterVideoSession();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  leave();
 
   expect(mockPlayer.calls).toEqual([]);
 });

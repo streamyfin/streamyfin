@@ -1488,6 +1488,27 @@ describe("resuming where another device listened", () => {
     });
     afterEach(() => now.mockRestore());
 
+    test.each([
+      ["the server", (p: Player) => p.play()],
+      ["a seek", (p: Player) => p.playBook(book, { position: 600 })],
+    ])(
+      "a film's pending pause cannot cancel a newer Play waiting for %s",
+      async (_, resume) => {
+        // Load the service as the native player does to register its video listener.
+        require("@/services/PlaybackService");
+        serverHas("p1", 0, 0);
+        mockNative.active.state = "buffering";
+        const video = watchVideoStart();
+        try {
+          await run(resume);
+          expect(mockNative.calls).not.toContain("pause");
+          expect(player.isPlaying).toBe(true);
+        } finally {
+          video.leave();
+        }
+      },
+    );
+
     // Reported on #2532 by CodeRabbit: a Pause while Play waited for the
     // server was undone by that Play once the server answered.
     test.each([

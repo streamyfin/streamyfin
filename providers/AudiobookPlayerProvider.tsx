@@ -58,6 +58,7 @@ import {
 import {
   claimAudioOwner,
   getAudioOwner,
+  notePendingAudioPlay,
   onAudioOwnerChange,
   releaseAudioOwner,
   resumeAudioOwner,
@@ -1269,6 +1270,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
   const play = useCallback(async () => {
     const book = bookRef.current;
     if (!book || !TrackPlayer) return;
+    if (ownsPlayer()) notePendingAudioPlay();
     const intent = playIntentRef.current;
     const autoRewind = settingsRef.current?.audiobookAutoRewind !== false;
 
@@ -1377,6 +1379,7 @@ const MobileAudiobookPlayerProvider: React.FC<Props> = ({ children }) => {
       const sameBook = current?.id === book.id;
 
       if (sameBook && liveRef.current && ownsPlayer()) {
+        if (!playingRef.current) notePendingAudioPlay();
         const intent = playIntentRef.current;
         if (options.position !== undefined) await seekTo(options.position);
         else if (options.fromStart) await seekTo(0);
