@@ -190,6 +190,7 @@ import {
 } from "@/utils/nativePlayer/syncPlay";
 import { NativeSyncPlayBufferingReporter } from "@/utils/nativePlayer/syncPlayBuffering";
 import { warmUpcomingSubtitles } from "@/utils/nativePlayer/warmUpcomingSubtitles";
+import { onAppForeground } from "@/utils/onAppForeground";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import {
   fetchAndParseSegments,
@@ -914,7 +915,8 @@ const NativePlayerProviderInner: React.FC<{
       // position of a downloaded item must not wait for a server that has
       // stopped answering.
       saveLocalProgressRef.current(info);
-      // Stop alone carries the closing position without marking the film as playing.
+      // Let Stop carry the closing position unless it fails. Progress can
+      // mark a film as playing even when its Start was cancelled.
       if (final && session.pendingStart) return Promise.resolve();
       return reportQueue.enqueue(
         session,
@@ -948,7 +950,7 @@ const NativePlayerProviderInner: React.FC<{
   );
 
   const reportPlaybackStopped = useCallback(
-    async (session: NativeSession, positionTicks?: number) => {
+    async (session: NativeSession, finalProgress?: PlaybackProgressInfo) => {
       reportQueue.closeSession(session);
       // Cancel before checking connectivity. A queued Start can outlive an offline close.
       if (session.pendingStart) session.pendingStart.cancelled = true;
@@ -965,7 +967,8 @@ const NativePlayerProviderInner: React.FC<{
       const playbackStopInfo = {
         ItemId: session.item.Id,
         MediaSourceId: session.mediaSourceId,
-        PositionTicks: positionTicks ?? msToTicks(session.positionMs),
+        PositionTicks:
+          finalProgress?.PositionTicks ?? msToTicks(session.positionMs),
         PlaySessionId: session.stream.sessionId || undefined,
         // No LiveStreamId: releaseLiveStream gives the session's reference
         // back after every stop report. Named here, the stream is released
@@ -974,7 +977,7 @@ const NativePlayerProviderInner: React.FC<{
       };
       const playstate = getSessionApi(currentApi);
       try {
-        await reportQueue.enqueue(
+        const stopped = reportQueue.enqueue(
           session,
           "stop",
           playbackStopInfo,
@@ -984,6 +987,18 @@ const NativePlayerProviderInner: React.FC<{
               { signal },
             ),
         );
+        if (session.pendingStart && finalProgress) {
+          // Reserve the fallback before yielding so a newer Start cannot
+          // overtake it, even if Stop times out.
+          const reportProgress = reportRemoteProgressRef.current;
+          await reportQueue.enqueue(
+            session,
+            "final-progress",
+            finalProgress,
+            (info, signal) => stopped.catch(() => reportProgress(info, signal)),
+          );
+        }
+        await stopped;
       } catch (error) {
         // Un-mark so a later teardown path can retry.
         if (session.reportedStopKey === stopKey) {
@@ -2003,14 +2018,13 @@ const NativePlayerProviderInner: React.FC<{
       const positionMs = resolveTeardownReport(session, finalPositionSec);
       if (positionMs !== null) {
         session.positionMs = positionMs;
-        const positionTicks = msToTicks(positionMs);
         // Final progress write first: it also lands in the downloads DB for
         // offline items (5%/90% thresholds), then close the server session.
         const info = buildProgressInfo(session);
         // Enqueue both before yielding: a newly presented session must not
         // start on the server before this outgoing session's Stop arrives.
         const finalProgress = reportNativeProgress(session, info, true);
-        const stopped = reportPlaybackStopped(session, positionTicks);
+        const stopped = reportPlaybackStopped(session, info);
         try {
           await finalProgress;
         } catch {}
@@ -2238,7 +2252,7 @@ const NativePlayerProviderInner: React.FC<{
    * comes from and how a selection is applied.
    */
   const evaluateAutoSubtitle = useCallback(
-    (session: NativeSession, isMuted: boolean, positionSec: number) => {
+    (session: NativeSession, positionSec = session.positionMs / 1000) => {
       const settings = settingsRef.current;
       if (!settings?.subtitlesOnMute || AppState.currentState !== "active")
         return;
@@ -2262,6 +2276,7 @@ const NativePlayerProviderInner: React.FC<{
         audioStreams[0]
       )?.Language;
 
+      const { isMuted } = session;
       const { action, state } = resolveAutoSubtitleAction({
         state: session.autoSubtitle,
         isMuted,
@@ -2314,8 +2329,18 @@ const NativePlayerProviderInner: React.FC<{
   const handleMuteChanged = useCallback(
     (session: NativeSession, muted: boolean, positionSec: number) => {
       session.isMuted = muted;
-      evaluateAutoSubtitle(session, muted, positionSec);
+      evaluateAutoSubtitle(session, positionSec);
     },
+    [evaluateAutoSubtitle],
+  );
+
+  useEffect(
+    () =>
+      onAppForeground(() => {
+        const session = sessionRef.current;
+        if (!session || session.awaitingLoad) return;
+        evaluateAutoSubtitle(session);
+      }),
     [evaluateAutoSubtitle],
   );
 
@@ -2797,11 +2822,7 @@ const NativePlayerProviderInner: React.FC<{
         // would resolve to notFound and pointlessly re-negotiate the stream.
         // Covers both a player opened muted and a track carried over from the
         // previous episode while the sound stayed off.
-        evaluateAutoSubtitle(
-          session,
-          session.isMuted,
-          session.positionMs / 1000,
-        );
+        evaluateAutoSubtitle(session);
       }),
 
       // NO awaitingLoad gate on these two: they originate from sheet taps,

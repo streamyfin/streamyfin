@@ -23,7 +23,7 @@ import {
 } from "@/test-utils/cast";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import {
@@ -175,7 +175,7 @@ const mockNegotiation = {
   count: 0,
   /** What each build was asked for, in order. */
   params: [] as Array<{
-    req: { subtitleIndex?: number };
+    req: { subtitleIndex?: number; playbackPositionTicks?: number };
     maxStreamingBitrate?: { value?: number };
     linkInUse?: boolean;
   }>,
@@ -339,6 +339,7 @@ const mockPlayback = {
 };
 const mockSettings: {
   subtitlesOnMute?: boolean;
+  subtitlesOnMuteAllowRestart?: boolean;
   autoBitrateAdapt?: boolean;
   autoPlayNextEpisode?: boolean;
   defaultVideoOrientation?: number;
@@ -2725,6 +2726,56 @@ describe("remote control in the background", () => {
     }
   });
 
+  test("unmuting in PiP turns off automatic subtitles at the current position on return", async () => {
+    mockSeed.burnedInSubtitleIndex = 3;
+    mockSettings.subtitlesOnMute = true;
+    mockSettings.subtitlesOnMuteAllowRestart = true;
+    try {
+      await mount();
+      await open("item-1");
+      mockSeed.subtitleIndex = 3;
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted: true, positionSec: 5 }),
+      );
+      await settle();
+      expect(mockNegotiation.params[1].req.subtitleIndex).toBe(3);
+      await act(async () => {
+        mockNative.emit("onLoad", { url: mockNative.loaded[0] });
+        mockNative.emit("onTracksReady", {});
+        mockNative.emit("onPictureInPictureChange", { isActive: true });
+      });
+
+      mockSeed.subtitleIndex = SUBTITLES_OFF;
+      AppState.currentState = "background";
+      emitAppState("background");
+      await act(async () => {
+        mockNative.emit("onMuteStateChanged", {
+          muted: false,
+          positionSec: 10,
+        });
+        mockNative.emit("onProgress", {
+          position: 15,
+          duration: 1800,
+          progress: 0,
+          cacheSeconds: 0,
+        });
+      });
+      expect(mockNegotiation.params).toHaveLength(2);
+
+      AppState.currentState = "active";
+      await act(async () => emitAppState("active"));
+      await settle();
+      expect(mockNegotiation.params).toHaveLength(3);
+      expect(mockNegotiation.params[2].req).toMatchObject({
+        subtitleIndex: SUBTITLES_OFF,
+        playbackPositionTicks: 150_000_000,
+      });
+    } finally {
+      delete mockSettings.subtitlesOnMute;
+      delete mockSettings.subtitlesOnMuteAllowRestart;
+    }
+  });
+
   test("a late subtitle lookup cannot start a stream negotiation in PiP", async () => {
     const progress = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
     await mount();
@@ -3013,6 +3064,41 @@ describe("closing with playback reports in flight", () => {
       );
     },
   );
+
+  test("a failed Stop after cancelling Start saves progress before the next Start", async () => {
+    const remote = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
+    await mount();
+    const release = await holdPreviousProgress();
+    api.mock.resetHandlers();
+    api.mock.onPost(/\/Sessions\/Playing\/Stopped$/).replyOnce(200, {});
+    api.mock.onPost(/\/Sessions\/Playing\/Stopped$/).replyOnce(500, {});
+    api.mock.onAny().reply(200, {});
+    const held: Array<() => void> = [];
+    mockRemoteProgress.held = held;
+    try {
+      await open("item-1");
+      await startClosing();
+      finishClosing();
+      await open("item-3");
+      release();
+      await settle();
+      expect(remote.mock.calls.at(-1)?.[0]).toMatchObject({
+        ItemId: "item-1",
+        PlaySessionId: "play-session-2",
+        PositionTicks: 600_000_000,
+      });
+      expect(serverReports()).toEqual([
+        "start play-session-1",
+        "stop play-session-1",
+        "stop play-session-2",
+      ]);
+    } finally {
+      mockRemoteProgress.held = null;
+      for (const finish of held) finish();
+      await settle();
+    }
+    expect(serverReports().at(-1)).toBe("start play-session-3");
+  });
 
   test("a close behind in-flight progress cancels Start but reports the new position", async () => {
     await mount();
