@@ -128,11 +128,17 @@ extension TransportEngine {
 	func setNowPlayingMetadata(_ metadata: [String: String]) { setNowPlayingMetadata(metadata, artworkHeaders: nil) }
 }
 
+extension RenderingEngine {
+	var displayLayerOpacity: Float { 1 }
+}
+
 /// The face of an engine that draws on this device: the display layer, picture in
 /// picture, background playback, zoom, subtitle rendering and the technical readout.
 /// A remote target has none of it, and the chrome in remote mode never asks for it.
 protocol RenderingEngine: AnyObject {
 	var displayLayer: AVSampleBufferDisplayLayer { get }
+	/// The opacity a host's layout gives the display layer; below 1 while the engine keeps it aside.
+	var displayLayerOpacity: Float { get }
 	/// Off for a host that only shows a clip: the engine then takes no audio session and
 	/// offers no lock screen controls nor automatic picture in picture.
 	var backgroundPlayback: Bool { get set }

@@ -71,7 +71,7 @@ class MpvPlayerView: ExpoView {
 		engine.displayLayer.frame = videoContainer.bounds
 		engine.displayLayer.contentsScale = contentScaleFactor
 		engine.displayLayer.isHidden = false
-		engine.displayLayer.opacity = 1.0
+		engine.displayLayer.opacity = engine.displayLayerOpacity
 		engine.syncSubtitleLayerFrame()
 		CATransaction.commit()
 	}

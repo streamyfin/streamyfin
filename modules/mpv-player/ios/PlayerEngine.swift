@@ -57,6 +57,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// the app can be in the background before the window is up.
 	private(set) var isPictureInPictureStarting = false
 	#if os(iOS)
+	/// The video's return from picture in picture, see `PictureInPictureHandoff`.
+	private var pictureInPictureHandoff: PictureInPictureHandoff?
+	private var pictureInPictureHandoffLink: CADisplayLink?
+	private var pictureInPictureHandoffPhase = PictureInPictureHandoff.Phase.waiting
 	private var isPictureInPictureHostVisible = false
 	private var hasRenderedFirstFrame = false
 	private var pictureInPictureAutoStartEnabled = false
@@ -409,6 +413,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	func shutdown() {
 		guard !isShutDown else { return }
 		isShutDown = true
+		#if os(iOS)
+		if pictureInPictureHandoffLink != nil { finishPictureInPictureHandoff() }
+		#endif
 		setPictureInPictureAutoStartEnabled(false)
 		pipController?.stopPictureInPicture()
 		pipController = nil
@@ -867,6 +874,11 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 
 	func pipController(_ controller: PiPController, willStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: will stop", type: "Info")
+		#if os(iOS)
+		if pictureInPictureStopIsRestore {
+			startPictureInPictureHandoff()
+		}
+		#endif
 		isPictureInPictureStopping = true
 		// Sync timebase before returning from PiP
 		renderer?.syncTimebase()
@@ -874,6 +886,9 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 
 	func pipController(_ controller: PiPController, didStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did stop", type: "Info")
+		#if os(iOS)
+		pictureInPictureHandoff?.didStop(at: CACurrentMediaTime())
+		#endif
 		isPictureInPictureStarting = false
 		// Ensure timebase is synced after PiP ends
 		renderer?.syncTimebase()
@@ -897,7 +912,78 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		completionHandler(true)
 	}
 
+	/// What the host's layout sets as the display layer's opacity: 0 while a picture in
+	/// picture handoff keeps the layer aside.
+	var displayLayerOpacity: Float {
+		#if os(iOS)
+		return pictureInPictureHandoffPhase.keepsLayerAside ? 0 : 1
+		#else
+		return 1
+		#endif
+	}
+
 	#if os(iOS)
+	/// Main thread. WebKit's return from picture in picture, with our own layers: AVKit
+	/// leaves the display layer with its placeholder, then black, then fades the video in
+	/// over that black. The layer steps aside and its container shows the frame on display,
+	/// refreshed every screen refresh so it keeps moving; the layer comes back once the
+	/// video is back and faded in. Needs iOS 17.4 for the frame on display; older systems
+	/// keep AVKit's own return.
+	private func startPictureInPictureHandoff() {
+		guard #available(iOS 17.4, *), pictureInPictureHandoffLink == nil,
+			displayLayer.superlayer != nil else { return }
+		pictureInPictureHandoff = PictureInPictureHandoff(willStopAt: CACurrentMediaTime())
+		pictureInPictureHandoffPhase = .waiting
+		// The link holds the engine until the handoff finishes, at most
+		// `PictureInPictureHandoff.backstop` after the frame took the place.
+		let link = CADisplayLink(target: self, selector: #selector(pictureInPictureHandoffTick))
+		link.add(to: .main, forMode: .common)
+		pictureInPictureHandoffLink = link
+	}
+
+	@objc private func pictureInPictureHandoffTick() {
+		guard let handoff = pictureInPictureHandoff else {
+			finishPictureInPictureHandoff()
+			return
+		}
+		let phase = handoff.phase(at: CACurrentMediaTime())
+		if phase == .finished {
+			finishPictureInPictureHandoff()
+			return
+		}
+		guard phase != .waiting, #available(iOS 17.4, *), let container = displayLayer.superlayer else { return }
+		let frame = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
+		// With no frame to show, the layer stays as AVKit has it and the next tick tries again.
+		if pictureInPictureHandoffPhase == .waiting && frame == nil { return }
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		// The zoom preference, not the layer's gravity: PiP holds the layer at fit until did stop.
+		container.contentsGravity = _isZoomedToFill ? .resizeAspectFill : .resizeAspect
+		if pictureInPictureHandoffPhase == .waiting {
+			displayLayer.backgroundColor = nil
+		}
+		// The host's layout reads `displayLayerOpacity`, so it cannot show the layer meanwhile.
+		displayLayer.opacity = phase.keepsLayerAside ? 0 : 1
+		if let frame {
+			container.contents = frame
+		}
+		CATransaction.commit()
+		pictureInPictureHandoffPhase = phase
+	}
+
+	private func finishPictureInPictureHandoff() {
+		pictureInPictureHandoffLink?.invalidate()
+		pictureInPictureHandoffLink = nil
+		pictureInPictureHandoff = nil
+		pictureInPictureHandoffPhase = .waiting
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		displayLayer.opacity = 1
+		displayLayer.backgroundColor = UIColor.black.cgColor
+		displayLayer.superlayer?.contents = nil
+		CATransaction.commit()
+	}
+
 	func pipController(_ controller: PiPController, didChangeVisibility visible: Bool) {
 		guard controller === pipController else { return }
 		if visible {
