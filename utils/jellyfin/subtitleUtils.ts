@@ -580,24 +580,24 @@ export const resolveSubtitleTrack = (params: {
   // the stream instead of hunting for a track that cannot exist.
   if (isBurnedInSubtitle(target)) return { kind: "burnedIn" };
 
-  // An HLS-delivered caption is a rendition inside the stream. It has no
-  // DeliveryUrl, so there is nothing to identify it by on the external path,
-  // and an engine that opens the rendition through its own demuxer may list
-  // it as embedded or as external. Match it by language across both lists
-  // before either path gets a chance to give up on it.
+  // An HLS rendition can appear as external without a DeliveryUrl.
+  // Keep title-only matches in contention and let the embedded path
+  // resolve ties when the full track list is ambiguous.
   if (target.DeliveryMethod === HLS_DELIVERY) {
-    const byLanguage = closestLanguageMatches(
-      // Same title rule as the identity path: a track whose title conflicts
-      // with the target's must not win here just because its language tag is
-      // closer (e.g. a Forced track over the Full one).
-      playerTracks.filter(
-        (t) => !t.title || !target.Title || eq(t.title, target.Title),
-      ),
-      target.Language,
-      (t) => t.language,
+    // Only exclude external tracks identified as separately loaded files.
+    const sidecarUrls = getExpectedExternalUrl
+      ? subtitleStreams.filter(isExternalSubtitle).map(getExpectedExternalUrl)
+      : [];
+    const candidates = playerTracks.filter(
+      (track) =>
+        !track.external ||
+        !sidecarUrls.some((url) =>
+          externalFilenameMatches(track.externalFilename, url),
+        ),
     );
-    if (byLanguage.length === 1) {
-      return { kind: "select", trackId: byLanguage[0].id };
+    const matches = embeddedIdentityTracks(candidates, target);
+    if (matches.length === 1) {
+      return { kind: "select", trackId: matches[0].id };
     }
   }
 
