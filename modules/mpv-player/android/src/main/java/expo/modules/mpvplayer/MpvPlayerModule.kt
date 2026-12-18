@@ -51,6 +51,7 @@ class MpvPlayerModule : Module() {
                     headers = source["headers"] as? Map<String, String>,
                     externalSubtitles = source["externalSubtitles"] as? List<String>,
                     startPosition = (source["startPosition"] as? Number)?.toDouble(),
+                    isLive = (source["isLive"] as? Boolean) ?: false,
                     autoplay = (source["autoplay"] as? Boolean) ?: true,
                     initialSubtitleId = (source["initialSubtitleId"] as? Number)?.toInt(),
                     initialAudioId = (source["initialAudioId"] as? Number)?.toInt(),
@@ -62,7 +63,7 @@ class MpvPlayerModule : Module() {
                     demuxerMaxBackBytes = (cacheConfig?.get("maxBackBytes") as? Number)?.toInt()
                 )
                 
-                view.loadVideo(config)
+                view.setPendingSource(config)
             }
 
             // Now Playing metadata for the media notification and lock screen.
@@ -77,6 +78,15 @@ class MpvPlayerModule : Module() {
             // screen only (MpvPlayerView.setBackgroundPlayback).
             Prop("backgroundPlayback") { view: MpvPlayerView, enabled: Boolean? ->
                 view.setBackgroundPlayback(enabled == true)
+            }
+
+            // The subtitle preview: gives mpv up to a player (MpvPlayerView.setPreview).
+            Prop("preview") { view: MpvPlayerView, enabled: Boolean? ->
+                view.setPreview(enabled == true)
+            }
+
+            OnViewDidUpdateProps { view: MpvPlayerView ->
+                view.flushPendingSource()
             }
 
             // Live TV: no seek from the media session or the notification.

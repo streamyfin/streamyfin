@@ -1,6 +1,6 @@
 import { Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NotificationsSettings } from "@/components/settings/notifications/NotificationsSettings";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 export default function NotificationsSettingsPage() {
   const insets = useSafeAreaInsets();

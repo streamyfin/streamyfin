@@ -316,3 +316,27 @@ export const effectiveSelection = <
     ? pruned
     : { ...pruned, sortBy: [sortBy] };
 };
+
+// The filter group each phone chip and TV sheet group belongs to, for hiding
+// the ones the kind of library does not offer. Sort and reset belong to none.
+const GROUP_OF_KEY: Record<string, FilterGroupKey> = {
+  genre: "genres",
+  genres: "genres",
+  year: "years",
+  years: "years",
+  tags: "tags",
+  officialRatings: "officialRatings",
+  audioLanguageFilter: "audioLanguages",
+  subtitleLanguageFilter: "subtitleLanguages",
+  filterOptions: "filterBy",
+  filterBy: "filterBy",
+};
+
+/** Whether the chip or sheet group named `key` is offered by `groups`. */
+export const isFilterShown = (
+  groups: readonly FilterGroupKey[],
+  key: string,
+): boolean => {
+  const group = GROUP_OF_KEY[key];
+  return !group || groups.includes(group);
+};
