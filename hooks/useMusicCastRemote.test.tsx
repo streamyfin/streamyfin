@@ -2,6 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { RECEIVER_NEXT_ITEM_WAIT_MS } from "@/constants/Cast";
 import {
+  CAST_DOUBLE_DEVICE_ID,
   type CastDoubleState,
   createCastDoubleState,
   emitCastEvent,
@@ -544,6 +545,26 @@ describe("an idle receiver going on with the queue", () => {
 
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage.mock.calls[0][2]).toBe(mockCast.session?.id);
+  });
+
+  // The receiver takes the Cast device's id as its DeviceId, for music as for video: one device per TV on the server.
+  test("a command carries the Cast device's id", async () => {
+    const result = await castAlbumAt(1);
+    await receiverStatus("b", "ps-1", "playing", 30);
+    const before = mockCast.sent.length;
+
+    await act(async () => {
+      await result.current.next();
+    });
+
+    expect(
+      mockCast.sent.slice(before).map((entry) => JSON.parse(entry.message)),
+    ).toEqual([
+      expect.objectContaining({
+        command: "NextTrack",
+        receiverId: CAST_DOUBLE_DEVICE_ID,
+      }),
+    ]);
   });
 
   test("sends neither Next nor Previous while the receiver moves on", async () => {

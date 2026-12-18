@@ -45,8 +45,10 @@ enum PlayerConstants {
 	/// The segment skip's band across the bottom of the remote artwork, at least this tall.
 	/// Android: REMOTE_SKIP_BANNER_HEIGHT_DP.
 	static let remoteSkipBannerHeight: Double = 44
-	/// The Play here pill under a failed send and the Continue one under the next episode, at least the small
-	/// button's height: white at this opacity over the tint. Android: REMOTE_PLAY_HERE_FILL_ALPHA.
+	/// Play here's band wraps to this many lines: whole at the largest text sizes. Android: REMOTE_PLAY_HERE_MAX_LINES.
+	static let remotePlayHereMaxLines = 2
+	/// The Continue pill under the next episode, at least the small button's height: white at this opacity over
+	/// the tint. Android: REMOTE_PLAY_HERE_FILL_ALPHA.
 	static let remotePlayHereFillOpacity: Double = 0.18
 	/// The next episode's card at the end of the list the TV got: its 16:9 image is this wide.
 	/// Android: REMOTE_NEXT_UP_IMAGE_WIDTH_DP.
@@ -68,7 +70,8 @@ enum PlayerConstants {
 	/// What the rest of the screen takes upright: the part that keeps its size (buttons, the bar's track, gaps) and
 	/// the text, counted one line each at the font scale asked for. Measured at the probe on an iPhone 17 with every
 	/// slot filled (RemoteLayoutTests.theUprightChromeMatchesTheMeasuredScreen).
-	static let remotePortraitFixed: Double = 305
+	/// Then +16 for the transport's two wider gaps (remoteTransportSlotGap, 09/12), fixed in points.
+	static let remotePortraitFixed: Double = 321
 	static let remotePortraitText: Double = 73
 	/// The remote transport (RemoteTransport): the chrome's three button sizes, and the gap between them,
 	/// narrower upright so five buttons fit a phone's width. Android: REMOTE_BUTTON_*_DP, REMOTE_TRANSPORT_GAP_*_DP.
@@ -77,6 +80,15 @@ enum PlayerConstants {
 	static let remoteButtonPlay: Double = 68
 	static let remoteTransportGapPortrait: Double = 20
 	static let remoteTransportGap: Double = 28
+	/// The remote screen's column: the gap between two slots, and the wider one above and below the transport, which
+	/// keeps the pause and skip buttons a little apart from the bar's times and the TV's row (Gauvain, 09/12).
+	/// Android: REMOTE_SLOT_GAP_DP, REMOTE_TRANSPORT_SLOT_GAP_DP.
+	static let remoteSlotGap: Double = 16
+	static let remoteTransportSlotGap: Double = 24
+	/// The trickplay bubble's height over the bar: the local player's, and the remote screen's, a little larger
+	/// (Gauvain, 09/12). Android: TRICKPLAY_BUBBLE_HEIGHT_DP, REMOTE_TRICKPLAY_BUBBLE_HEIGHT_DP.
+	static let trickplayBubbleHeight: Double = 84
+	static let remoteTrickplayBubbleHeight: Double = 100
 	/// What is active or connected on the remote screen (the TV's name, subtitles on, the current episode, the
 	/// chosen track), 0xRRGGBB: a light violet, 6:1 on the screen's darkest tones where the app's violet gives 2.2.
 	/// Android: REMOTE_ACTIVE_COLOR.

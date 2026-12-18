@@ -55,6 +55,11 @@ android {
       def nativeFixtures = file("../../../tests/native/Fixtures")
       inputs.dir(nativeFixtures).withPropertyName("nativeSubtitleFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
       systemProperty "nativeSubtitleFixtures", nativeFixtures.absolutePath
+      // The module's Cast receiver strings, read as a file: Robolectric runs this module without its resources,
+      // since reading them means reading the merged manifest, whose minSdk refuses the tests pinned below it.
+      def castStrings = file("src/main/res/values/cast.xml")
+      inputs.file(castStrings).withPropertyName("castReceiverStrings").withPathSensitivity(PathSensitivity.RELATIVE)
+      systemProperty "castReceiverStrings", castStrings.absolutePath
       // What the build asked for, so FakeCastDevicesWiringTest can check BuildConfig against it.
       systemProperty "streamyfinFakeCastDevices", fakeCastDevices.toString()
     }
@@ -104,9 +109,8 @@ dependencies {
   // plugin 9.1; raise it together with compileSdk. Linked on Android TV too, where the
   // module answers isAvailable() false and never touches it.
   implementation 'com.google.android.gms:play-services-cast-framework:22.3.1'
-  // The SDK's dialogs, button and expanded controls build on these; declared here so the
-  // module sees their classes and resources (R classes are not transitive).
-  implementation 'androidx.appcompat:appcompat:1.7.0'
+  // Discovery and the receiver's volume go through MediaRouter; declared here so the module
+  // sees its classes (R classes are not transitive).
   implementation 'androidx.mediarouter:mediarouter:1.7.0'
 
   testImplementation 'junit:junit:4.13.2'
