@@ -25,6 +25,7 @@ class StreamConfigRecord : Record {
     @Field var videoWidth: Int? = null
     @Field var videoHeight: Int? = null
     @Field var contentFrameRate: Double? = null
+    @Field var audioOnlyWhenHidden: Boolean = false
     /** A Live TV channel: no seek is offered and the chrome shows LIVE. */
     @Field var isLive: Boolean = false
 
@@ -43,6 +44,7 @@ class StreamConfigRecord : Record {
             demuxerMaxBytes = cacheConfig?.maxBytes,
             demuxerMaxBackBytes = cacheConfig?.maxBackBytes,
             contentFrameRate = contentFrameRate,
+            audioOnlyWhenHidden = audioOnlyWhenHidden,
             isLive = isLive
         )
     }

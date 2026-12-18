@@ -386,6 +386,10 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         if (loaded != null && loaded.url == config.url &&
             loaded.loop == config.loop && loaded.isLive == config.isLive
         ) {
+            // The same file: only what applies while it plays is passed on,
+            // and kept with it, so a reload of this config has it too.
+            loadedConfig = loaded.copy(audioOnlyWhenHidden = config.audioOnlyWhenHidden)
+            renderer?.setAudioOnlyWhenHidden(config.audioOnlyWhenHidden)
             return
         }
 

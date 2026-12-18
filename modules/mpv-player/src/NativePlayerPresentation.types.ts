@@ -41,6 +41,8 @@ export type NativePlayerStreamConfig = {
    * 60Hz panel and judders. Ignored by iOS.
    */
   contentFrameRate?: number;
+  /** Stop decoding video while the screen is off or the app hidden (Android only). */
+  audioOnlyWhenHidden?: boolean;
   /**
    * A Live TV channel: the stream has no start, no end and no resume point.
    * The player offers no seek for it, from the screen, the remote, a headset,
