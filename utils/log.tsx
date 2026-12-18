@@ -10,8 +10,13 @@ import {
   useMemo,
   useState,
 } from "react";
-import { UNRENDERABLE_LOG_VALUE } from "@/constants/Logs";
+import {
+  MAX_SYSTEM_LOG_LINE_BYTES,
+  SYSTEM_LOG_CUT_MARKER,
+  UNRENDERABLE_LOG_VALUE,
+} from "@/constants/Logs";
 import { MAX_SESSION_REPORT_KEYS } from "@/constants/Sentry";
+import { write as writeSystemLogLine } from "@/modules/system-log";
 import { describeErrorForLog } from "./describeErrorForLog";
 import {
   describeHttpError,
@@ -25,7 +30,12 @@ import {
   markErrorReported,
 } from "./errors";
 import { admitHttpFailure } from "./httpFailureGate";
-import { type LogLevel, readFromLog, storeLogEntry } from "./logStorage";
+import {
+  type LogEntry,
+  type LogLevel,
+  readFromLog,
+  storeLogEntry,
+} from "./logStorage";
 
 export type { LogLevel };
 export { readFromLog };
@@ -66,9 +76,81 @@ function useLogProvider() {
   return useMemo(() => ({ logs, watch }), [logs, watch]);
 }
 
-// Mirror app logs into Sentry as breadcrumbs so crash reports carry the log
-// trail leading up to them. `data` stays local: it can hold raw URLs and
-// payloads the URL scrubber wouldn't reach (hosts without a scheme, tokens).
+// Catch blocks pass whatever they caught as the message and the stored entry
+// keeps it as it is, so an object would print as [object Object]; JSON shows
+// what the in-app log shows. This runs inside those catch blocks: it cannot
+// throw.
+const systemLogMessage = (message: unknown): string => {
+  if (typeof message === "string") {
+    return message;
+  }
+  try {
+    return JSON.stringify(message) ?? UNRENDERABLE_LOG_VALUE;
+  } catch {
+    return UNRENDERABLE_LOG_VALUE;
+  }
+};
+
+// What the code point takes in UTF-8. A lone surrogate counts 3, as the
+// replacement character it is encoded as.
+const utf8Size = (codePoint: number): number => {
+  if (codePoint < 0x80) return 1;
+  if (codePoint < 0x800) return 2;
+  if (codePoint < 0x10000) return 3;
+  return 4;
+};
+
+// Unified logging counts bytes, so the limit does too. A line past it is cut
+// at a code point boundary, never inside a surrogate pair, so that the kept
+// text and the marker fit. Counted by hand: Hermes may lack TextEncoder.
+const cutToSystemLogBytes = (line: string): string => {
+  let bytes = 0;
+  for (const char of line) {
+    bytes += utf8Size(char.codePointAt(0) ?? 0);
+  }
+  if (bytes <= MAX_SYSTEM_LOG_LINE_BYTES) {
+    return line;
+  }
+
+  let budget = MAX_SYSTEM_LOG_LINE_BYTES;
+  for (const char of SYSTEM_LOG_CUT_MARKER) {
+    budget -= utf8Size(char.codePointAt(0) ?? 0);
+  }
+  let end = 0;
+  for (const char of line) {
+    budget -= utf8Size(char.codePointAt(0) ?? 0);
+    if (budget < 0) break;
+    end += char.length;
+  }
+  return line.slice(0, end) + SYSTEM_LOG_CUT_MARKER;
+};
+
+// The stored entry, already redacted, as one line: what a developer reads in
+// Xcode, Console or logcat. A longer line is cut with a marker, not split.
+const formatSystemLogLine = (entry: LogEntry): string => {
+  const message = systemLogMessage(entry.message);
+  const line =
+    entry.data === undefined
+      ? `[${entry.level}] ${message}`
+      : `[${entry.level}] ${message} ${JSON.stringify(entry.data)}`;
+  return cutToSystemLogBytes(line);
+};
+
+// The logging path is often inside a catch block: this must never throw.
+const writeSystemLog = (entry: LogEntry) => {
+  try {
+    writeSystemLogLine(entry.level, formatSystemLogLine(entry));
+  } catch {
+    // The system log is a convenience sink; the stored log is the record.
+  }
+};
+
+// The app log goes to three sinks: MMKV (what Settings → Logs shows), the
+// operating system's log (unified logging, logcat: the same redacted text, with
+// no capacity limit, so a device log collected afterwards has every line), and
+// Sentry as breadcrumbs so crash reports carry the log trail leading up to
+// them. The Sentry `data` stays local: it can hold raw URLs and payloads the
+// URL scrubber wouldn't reach (hosts without a scheme, tokens).
 const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
   Sentry.addBreadcrumb({
     category: "app.log",
@@ -76,7 +158,7 @@ const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
     message,
   });
 
-  storeLogEntry(level, message, data);
+  writeSystemLog(storeLogEntry(level, message, data));
 };
 
 // Sentry capture is always explicit (logAndCaptureError), never a side

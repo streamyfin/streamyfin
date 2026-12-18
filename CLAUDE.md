@@ -309,7 +309,7 @@ PersistQueryClientProvider
 
 **Native modules** in `modules/`: `mpv-player` (the native player and the Cast support, iOS and Android),
 `exoplayer-player`, `background-downloader`, `hero-carousel`, `notification-settings-link`
-(the iOS Settings link to the Notifications screen), `system-volume`, `top-shelf-cache`,
+(the iOS Settings link to the Notifications screen), `system-log` (the app log in the OS log), `system-volume`, `top-shelf-cache`,
 `tv-recommendations`, `tv-search`, `tv-user-profile`, `wifi-ssid`.
 
 **Path aliases**: `@/` maps to the repo root.
