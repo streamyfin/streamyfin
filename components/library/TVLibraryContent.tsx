@@ -42,6 +42,7 @@ import type { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import type { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useTextSort } from "@/hooks/useTextSort";
 import {
   type TVGridPagination,
   useTVGridPaging,
@@ -190,6 +191,7 @@ export function TVLibraryContent({
   const { showItemActions } = useTVItemActionModal();
 
   // TV Filter queries
+  const sortNames = useTextSort();
   const { data: tvGenreOptions } = useQuery({
     queryKey: ["filters", "Genres", "tvGenreFilter", libraryId],
     queryFn: async () => {
@@ -200,6 +202,7 @@ export function TVLibraryContent({
       });
       return response.data.Genres || [];
     },
+    select: sortNames,
     enabled: !!api && !!user?.Id && !!libraryId,
   });
 
@@ -226,6 +229,7 @@ export function TVLibraryContent({
       });
       return response.data.Tags || [];
     },
+    select: sortNames,
     enabled: !!api && !!user?.Id && !!libraryId,
   });
 

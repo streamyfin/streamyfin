@@ -52,6 +52,7 @@ import { useOrientation } from "@/hooks/useOrientation";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
+import { useTextSort } from "@/hooks/useTextSort";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   audioLanguageFilterAtom,
@@ -178,6 +179,7 @@ const LibraryPage = () => {
   useRefreshLibraryOnFocus();
 
   const { t } = useTranslation();
+  const sortNames = useTextSort();
   const router = useRouter();
 
   // The "See All" params describe how to open the screen, not a state to hold:
@@ -698,6 +700,7 @@ const LibraryPage = () => {
                   });
                   return response.data.Genres || [];
                 }}
+                select={sortNames}
                 set={setGenres}
                 values={selectedGenres}
                 title={t("library.filters.genres")}
@@ -746,6 +749,7 @@ const LibraryPage = () => {
                   });
                   return response.data.Tags || [];
                 }}
+                select={sortNames}
                 set={setTags}
                 values={selectedTags}
                 title={t("library.filters.tags")}
@@ -846,6 +850,7 @@ const LibraryPage = () => {
       libraryId,
       api,
       user?.Id,
+      sortNames,
       selectedGenres,
       setGenres,
       selectedYears,

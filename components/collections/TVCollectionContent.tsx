@@ -23,6 +23,7 @@ import { getTVContentTop, TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useTextSort } from "@/hooks/useTextSort";
 import {
   type TVGridPagination,
   useTVGridPaging,
@@ -87,6 +88,7 @@ export function TVCollectionContent({
   const { hasNextPage, isFetchNextPageError } = pagination;
 
   // TV Filter queries
+  const sortNames = useTextSort();
   const { data: tvGenreOptions } = useQuery({
     queryKey: ["filters", "Genres", "tvGenreFilter", collectionId],
     queryFn: async () => {
@@ -97,6 +99,7 @@ export function TVCollectionContent({
       });
       return response.data.Genres || [];
     },
+    select: sortNames,
     enabled: !!api && !!user?.Id && !!collectionId,
   });
 
@@ -123,6 +126,7 @@ export function TVCollectionContent({
       });
       return response.data.Tags || [];
     },
+    select: sortNames,
     enabled: !!api && !!user?.Id && !!collectionId,
   });
 

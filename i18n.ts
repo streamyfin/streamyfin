@@ -3,6 +3,8 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { readStoredAppLanguage } from "./utils/storedSettings";
 
+// Not sorted here: the language pickers show it in the order of the app's
+// language, and the plugin's settings generator reads this list as written.
 const _APP_LANGUAGES = [
   { label: "Catalan", value: "ca" },
   { label: "Čeština", value: "cs" },
@@ -38,7 +40,7 @@ const _APP_LANGUAGES = [
   { label: "简体中文", value: "zh-CN" },
   { label: "繁體中文", value: "zh-TW" },
   { label: "Tiếng Việt", value: "vi" },
-].sort((a, b) => a.label.localeCompare(b.label));
+];
 
 export const APP_LANGUAGES = _APP_LANGUAGES;
 

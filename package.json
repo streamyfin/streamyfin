@@ -49,6 +49,7 @@
     "@expo/vector-icons": "^15.1.1",
     "@gorhom/bottom-sheet": "5.2.14",
     "@jellyfin/sdk": "1.0.2",
+    "@phensley/locale": "^1.16.0",
     "@react-native-community/netinfo": "12.0.1",
     "@react-navigation/native": "7.5.3",
     "@sentry/react-native": "^8.33.0",
