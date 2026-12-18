@@ -30,13 +30,22 @@ final class PlayerAudioSession {
 
 	// AVAudioSession is iOS and tvOS only; the standalone checks build this file on macOS for its queues.
 	#if !os(macOS)
+	// The movie mode turns on signal processing that all but cancels the volume
+	// on wired headphones: the system volume moves and the sound hardly does
+	// (EarPods, iOS 27.2.1). tvOS was not tested and keeps it.
+	#if os(tvOS)
+	private static let mode: AVAudioSession.Mode = .moviePlayback
+	#else
+	private static let mode: AVAudioSession.Mode = .default
+	#endif
+
 	/// Applies the playback category and activates the session. `completion`
 	/// runs on the main thread afterwards, whether or not the session took it.
 	func activate(completion: (() -> Void)? = nil) {
 		queue.async {
 			let session = AVAudioSession.sharedInstance()
 			do {
-				try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormAudio, options: [])
+				try session.setCategory(.playback, mode: Self.mode, policy: .longFormAudio, options: [])
 				try session.setActive(true)
 			} catch {
 				print("Failed to configure audio session: \(error)")
