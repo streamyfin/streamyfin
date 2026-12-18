@@ -1188,23 +1188,7 @@ final class MPVLayerRenderer {
             }
             let subtitleURLs = pendingExternalSubtitles
             pendingExternalSubtitles.removeAll()
-            let generation = activeLoadGeneration
-            addSubtitleFiles(subtitleURLs[...], flag: "auto", selectionGeneration: nil, on: handle) { [weak self] in
-                guard let self else { return }
-                // An initial external track may have been unavailable until its file arrived.
-                if let subId = self.pendingInitialSubtitleId {
-                    self.applySubtitleTrack(subId)
-                    self.pendingInitialSubtitleId = nil
-                }
-                if self.pendingInitialSubtitlesGeneration == generation {
-                    self.pendingInitialSubtitlesGeneration = nil
-                }
-                // JS reapplies its identity selection after the disable and after sidecars arrive.
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.requestedLoadGeneration == generation else { return }
-                    self.delegate?.renderer(self, didBecomeTracksReady: true, loadGeneration: generation)
-                }
-            }
+            addInitialSubtitleFiles(subtitleURLs[...], generation: activeLoadGeneration, on: handle)
             if !isReadyToSeek {
                 isReadyToSeek = true
                 DispatchQueue.main.async { [weak self] in
@@ -1880,8 +1864,11 @@ final class MPVLayerRenderer {
     private func subtitleDownloadSession() -> URLSession {
         if let subtitleSession { return subtitleSession }
         let configuration = URLSessionConfiguration.ephemeral
+        // 15 s without data fails a stalled download. The whole download gets far longer: a typeset
+        // ASS track can be several megabytes, which on a slow connection (the reason to lower the
+        // quality) takes minutes. A new load or stop cancels the session anyway.
         configuration.timeoutIntervalForRequest = 15
-        configuration.timeoutIntervalForResource = 30
+        configuration.timeoutIntervalForResource = 600
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
@@ -1904,6 +1891,34 @@ final class MPVLayerRenderer {
             let downloadDir = URL(fileURLWithPath: localPath).deletingLastPathComponent()
             try? FileManager.default.removeItem(at: downloadDir)
             Logger.shared.log("mpv rejected downloaded external subtitle (\(status))", type: "Warn")
+        }
+    }
+
+    /// Adds a load's sidecars one at a time and reports the tracks after each, so the subtitle the
+    /// session shows appears once its own file is in, not once every sidecar is. The order is kept:
+    /// while they arrive the loaded sidecars stay the first ones of the list, which keeps JS's
+    /// fallback of matching a sidecar by its position among them correct.
+    private func addInitialSubtitleFiles(_ urls: ArraySlice<String>, generation: UInt, on handle: OpaquePointer) {
+        addSubtitleFiles(urls.prefix(1), flag: "auto", selectionGeneration: nil, on: handle) { [weak self] in
+            guard let self else { return }
+            let rest = urls.dropFirst()
+            if rest.isEmpty {
+                // An initial external track may have been unavailable until its file arrived.
+                if let subId = self.pendingInitialSubtitleId {
+                    self.applySubtitleTrack(subId)
+                    self.pendingInitialSubtitleId = nil
+                }
+                if self.pendingInitialSubtitlesGeneration == generation {
+                    self.pendingInitialSubtitlesGeneration = nil
+                }
+            }
+            // JS reapplies its identity selection after the disable and after each sidecar arrives.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.requestedLoadGeneration == generation else { return }
+                self.delegate?.renderer(self, didBecomeTracksReady: true, loadGeneration: generation)
+            }
+            guard !rest.isEmpty, let handle = self.mpv else { return }
+            self.addInitialSubtitleFiles(rest, generation: generation, on: handle)
         }
     }
 
