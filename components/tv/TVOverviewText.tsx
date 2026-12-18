@@ -1,5 +1,5 @@
 import { BlurView } from "expo-blur";
-import { useFocusEffect, useIsFocused } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -28,7 +28,6 @@ export function TVOverviewText({
 }: ViewProps & { text: string }) {
   const { t } = useTranslation();
   const router = useRouter();
-  const isScreenFocused = useIsFocused();
   const typography = useScaledTVTypography();
   const { width: windowWidth } = useWindowDimensions();
   const [truncated, setTruncated] = useState(false);
@@ -75,8 +74,7 @@ export function TVOverviewText({
         <Pressable
           ref={openerRef}
           accessibilityRole={truncated ? "button" : undefined}
-          disabled={truncated && !isScreenFocused}
-          focusable={truncated && isScreenFocused}
+          focusable={truncated}
           onPress={truncated ? open : undefined}
           style={({ focused }) => ({
             padding: scaleSize(16),

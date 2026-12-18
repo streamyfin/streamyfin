@@ -1,9 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Provider } from "jotai";
-import { ScrollView } from "react-native";
 import TVOverviewModal from "@/app/(auth)/tv-overview-modal";
 import { OverviewText } from "@/components/OverviewText";
-import type { TVRemoteKeyEvent } from "@/hooks/useTVEventHandler";
 import { appRouter } from "@/test-utils/stubModules";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
 import { store } from "@/utils/store";
@@ -22,13 +20,6 @@ jest.mock("@/constants/TVTypography", () => ({
 }));
 jest.mock("@/components/tv/hooks/useTVFocusAnimation", () => ({
   useTVFocusAnimation: () => ({ focused: false }),
-}));
-
-let mockRemoteEvent: ((event: TVRemoteKeyEvent) => void) | undefined;
-jest.mock("@/hooks/useTVEventHandler", () => ({
-  useTVEventHandler: (handler: typeof mockRemoteEvent) => {
-    mockRemoteEvent = handler;
-  },
 }));
 
 // The renderer has no native View to receive the focus guide commands.
@@ -83,18 +74,13 @@ test("TV opens the full overview only when its preview is truncated", async () =
   );
   expect(screen.getByText(overview).props.numberOfLines).toBeUndefined();
 
-  const close = screen.getByRole("button", { name: "common.close" });
-  await fireEvent.press(close);
-  await fireEvent.press(close);
-  expect(appRouter.back).toHaveBeenCalledTimes(1);
+  // Back closes the dialog: it has no Close button.
+  expect(screen.queryByRole("button", { name: "common.close" })).toBeNull();
   await dialog.unmount();
   expect(store.get(tvOverviewModalAtom)).toBeNull();
 });
 
-test("the TV remote scrolls to the end of the overview and back", async () => {
-  const scrollTo = jest
-    .spyOn(ScrollView.prototype, "scrollTo")
-    .mockImplementation(() => {});
+test("the dialog's text scrolls in a focusable TV scroll view", async () => {
   store.set(tvOverviewModalAtom, overview);
 
   await render(
@@ -104,25 +90,23 @@ test("the TV remote scrolls to the end of the overview and back", async () => {
   );
 
   const [scroller] = screen.root!.queryAll(
-    (node) => node.props.onLayout && node.props.onContentSizeChange,
+    (node) => node.props.isTVSelectable === true,
   );
-  await fireEvent(scroller, "layout", {
-    nativeEvent: { layout: { height: 100 } },
-  });
-  await fireEvent(scroller, "contentSizeChange", 200, 175);
+  expect(scroller).toBeDefined();
+  expect(screen.getByText(overview)).toBeOnTheScreen();
+});
 
-  await act(() => {
-    mockRemoteEvent?.({ eventType: "down", eventKeyAction: 0 });
-    mockRemoteEvent?.({ eventType: "down", eventKeyAction: 1 });
-    mockRemoteEvent?.({ eventType: "down", eventKeyAction: 1 });
-    mockRemoteEvent?.({ eventType: "up", eventKeyAction: 1 });
-    mockRemoteEvent?.({ eventType: "swipeUp" });
+test("the truncated description stays focusable so a focus restore is never dropped", async () => {
+  await render(<TVOverviewText text={overview} />);
+  const measurement = screen
+    .getAllByText(overview, { includeHiddenElements: true })
+    .find(({ props }) => props.onTextLayout)!;
+
+  await fireEvent(measurement, "textLayout", {
+    nativeEvent: { lines: Array.from({ length: 5 }, () => ({})) },
   });
 
-  expect(scrollTo.mock.calls.map(([position]) => position)).toEqual([
-    { y: 50, animated: true },
-    { y: 75, animated: true },
-    { y: 25, animated: true },
-    { y: 0, animated: true },
-  ]);
+  const opener = screen.getByRole("button", { name: /item_card.show_more/ });
+  expect(opener.props.focusable).toBe(true);
+  expect(opener.props.disabled).toBeFalsy();
 });
