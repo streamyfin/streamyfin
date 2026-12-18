@@ -154,6 +154,8 @@ the press so an early activation shows the validation error instead.
 // The PIN save button is focusable at every length. The complete PIN alone
 // flips its preferred focus, and the press guard rejects a short PIN.
 <TVSaveButton
+  label={t("save_account.save_button")}
+  disabled={pinCode.length !== 4}
   hasTVPreferredFocus={pinCode.length === 4}
   onPress={() => (pinCode.length === 4 ? save() : showError())}
 />
