@@ -349,6 +349,19 @@ test("mounts the playlist options sheet behind a video playlist's More button", 
   ).toBeTruthy();
 });
 
+test("offers no sort order on a playlist that keeps its own order", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
+  expect(await screen.findByText("library.filters.sort_by")).toBeTruthy();
+  expect(screen.queryByText("library.filters.sort_order")).toBeNull();
+});
+
+test("offers the sort order on an ordinary library", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID);
+  expect(await screen.findByText("library.filters.sort_order")).toBeTruthy();
+});
+
 test("mounts no playlist options sheet on an ordinary library", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   await renderLibrary(LIBRARY_ID);

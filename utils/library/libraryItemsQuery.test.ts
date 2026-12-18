@@ -6,6 +6,7 @@ import {
   buildLibraryQueueQuery,
   getLibraryItemTypes,
   isQueueableLibrary,
+  keepsPlaylistOrder,
   type LibraryItemsFilter,
   serverSortBy,
 } from "./libraryItemsQuery";
@@ -208,4 +209,13 @@ describe("library items query", () => {
       );
     },
   );
+});
+
+describe("keepsPlaylistOrder", () => {
+  test("is the playlist's Default sort and nothing else", () => {
+    expect(keepsPlaylistOrder(true, "Default")).toBe(true);
+    expect(keepsPlaylistOrder(true, "SortName")).toBe(false);
+    expect(keepsPlaylistOrder(false, "Default")).toBe(false);
+    expect(keepsPlaylistOrder(undefined, "Default")).toBe(false);
+  });
 });

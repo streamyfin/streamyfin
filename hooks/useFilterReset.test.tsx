@@ -7,7 +7,9 @@ import {
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
+  SortOrderOption,
   sortByAtom,
+  sortOrderAtom,
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
@@ -108,6 +110,23 @@ describe("a playlist's baseline sort", () => {
 
   test("a library baseline still counts Default as a changed sort", async () => {
     const result = await renderReset(playlistStore());
+    expect(result.current.hasActiveFilters).toBe(true);
+  });
+
+  // Default sends no sort order, so a Descending saved earlier changes nothing
+  // there and must not light the reset up.
+  test("ignores a saved Descending while the playlist sits on Default", async () => {
+    const store = playlistStore();
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    const result = await renderReset(store, SortByOption.Default);
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
+
+  test("counts Descending again once the playlist is sorted by name", async () => {
+    const store = playlistStore();
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    const result = await renderReset(store, SortByOption.Default);
+    await act(async () => store.set(sortByAtom, [SortByOption.SortName]));
     expect(result.current.hasActiveFilters).toBe(true);
   });
 

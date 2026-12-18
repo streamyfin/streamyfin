@@ -22,6 +22,7 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
+import { keepsPlaylistOrder } from "@/utils/library/libraryItemsQuery";
 
 /**
  * Single source of truth for the library filter bar's reset action and its
@@ -67,6 +68,12 @@ export const useFilterReset = (
     subtitleLanguagePreferenceAtom,
   );
 
+  // A playlist on Default keeps its own order and sends no sort order, so a
+  // Descending saved earlier has no effect there and is not an active sort.
+  const orderIgnored =
+    defaultSortBy === SortByOption.Default &&
+    keepsPlaylistOrder(true, sortBy[0]);
+
   // The default sort / Ascending is the baseline a library opens with (the mount-effect
   // fallback), so any other value counts as an active, resettable sort.
   const hasActiveFilters =
@@ -78,7 +85,7 @@ export const useFilterReset = (
     selectedSubtitleLanguages.length > 0 ||
     filterBy.length > 0 ||
     sortBy[0] !== defaultSortBy ||
-    sortOrder[0] !== SortOrderOption.Ascending;
+    (!orderIgnored && sortOrder[0] !== SortOrderOption.Ascending);
 
   const resetAllFilters = useCallback(() => {
     setSelectedGenres([]);

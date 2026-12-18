@@ -102,6 +102,7 @@ import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
+  keepsPlaylistOrder,
   type LibraryItemsFilter,
   libraryLanguageOptions,
 } from "@/utils/library/libraryItemsQuery";
@@ -421,6 +422,8 @@ const LibraryPage = () => {
   // shared, so it is only touched while this screen owns them.
   const isPlaylistPage = library?.Type === "Playlist";
   const defaultSortBy = defaultSortFor(isPlaylistPage);
+  // Default keeps the playlist's own order, which has no direction to pick.
+  const playlistKeepsOrder = keepsPlaylistOrder(isPlaylistPage, sortBy[0]);
   useEffect(() => {
     defaultSortRef.current = defaultSortBy;
     if (
@@ -929,7 +932,7 @@ const LibraryPage = () => {
               />
             ),
           },
-        ]}
+        ].filter((item) => item.key !== "sortOrder" || !playlistKeepsOrder)}
         renderItem={({ item }) => item.component}
         keyExtractor={(item) => item.key}
       />
@@ -957,6 +960,7 @@ const LibraryPage = () => {
       generalFilters,
       sortOptions,
       library?.CollectionType,
+      playlistKeepsOrder,
     ],
   );
 

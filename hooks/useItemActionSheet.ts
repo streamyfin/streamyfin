@@ -45,7 +45,12 @@ export function useItemActionSheet(
   const { deleteFile } = useDownload();
 
   return useCallback((): Promise<void> => {
-    if (!item.Type || !ACTION_SHEET_ITEM_TYPES.has(item.Type)) {
+    // A playlist entry can always be removed, whatever its type: a video
+    // playlist holds music videos, which the played actions do not list.
+    if (
+      !onRemoveFromPlaylist &&
+      (!item.Type || !ACTION_SHEET_ITEM_TYPES.has(item.Type))
+    ) {
       return Promise.resolve();
     }
 
