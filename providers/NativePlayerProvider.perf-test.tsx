@@ -3,6 +3,7 @@ import { act, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
 import { measureRenders } from "reassure";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
@@ -328,7 +329,7 @@ describe("NativePlayerProvider Performance", () => {
           expect(mockSaveLocalPlaybackProgress).toHaveBeenCalledWith(
             expect.objectContaining({
               ItemId: "item-1",
-              PositionTicks: 10_000_000,
+              PositionTicks: JELLYFIN_TICKS_PER_SECOND,
             }),
           );
           for (let i = 2; i <= PROGRESS_TICKS; i++) {

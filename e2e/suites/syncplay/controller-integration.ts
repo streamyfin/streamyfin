@@ -18,6 +18,10 @@ import {
   getSystemApi,
   getUserApi,
 } from "@jellyfin/sdk/lib/utils/api";
+import {
+  JELLYFIN_TICKS_PER_MS,
+  JELLYFIN_TICKS_PER_SECOND,
+} from "@/constants/Jellyfin";
 import { SyncPlayController } from "../../../utils/syncplay/controller";
 import { createSyncPlayTransport } from "../../../utils/syncplay/transport";
 import type {
@@ -195,7 +199,9 @@ class Client {
       ...this.state,
       positionTicks:
         this.state.positionTicks +
-        (this.state.isPlaying ? (Date.now() - this.positionAt) * 10_000 : 0),
+        (this.state.isPlaying
+          ? (Date.now() - this.positionAt) * JELLYFIN_TICKS_PER_MS
+          : 0),
     };
   }
 
@@ -341,9 +347,10 @@ try {
     host: host.getState().positionTicks,
     guest: guest.getState().positionTicks,
   });
+  const positionToleranceTicks = JELLYFIN_TICKS_PER_SECOND / 2;
   const synced = () =>
     Math.abs(host.getState().positionTicks - guest.getState().positionTicks) <
-    5_000_000;
+    positionToleranceTicks;
   await step("queue/ready/scheduled unpause in both clients", async () => {
     await host.controller.playItems(
       mediaItems.slice(0, 2).map((item) => item.id),
@@ -367,11 +374,14 @@ try {
   await step(
     "guest seek while paused preserves paused group state",
     async () => {
-      await guest.controller.requestSeek(200_000_000);
+      const seekTargetTicks = 20 * JELLYFIN_TICKS_PER_SECOND;
+      await guest.controller.requestSeek(seekTargetTicks);
       await waitFor(
         () =>
-          Math.abs(host.getState().positionTicks - 200_000_000) < 5_000_000 &&
-          Math.abs(guest.getState().positionTicks - 200_000_000) < 5_000_000 &&
+          Math.abs(host.getState().positionTicks - seekTargetTicks) <
+            positionToleranceTicks &&
+          Math.abs(guest.getState().positionTicks - seekTargetTicks) <
+            positionToleranceTicks &&
           host.snapshot.groupState === "Paused",
         "paused seek target",
       );
@@ -392,13 +402,14 @@ try {
     return positions();
   });
   await step("host seek while playing resumes both after Ready", async () => {
-    await host.controller.requestSeek(500_000_000);
+    const seekTargetTicks = 50 * JELLYFIN_TICKS_PER_SECOND;
+    await host.controller.requestSeek(seekTargetTicks);
     await waitFor(
       () =>
         host.state.isPlaying &&
         guest.state.isPlaying &&
-        host.getState().positionTicks >= 500_000_000 &&
-        guest.getState().positionTicks >= 500_000_000,
+        host.getState().positionTicks >= seekTargetTicks &&
+        guest.getState().positionTicks >= seekTargetTicks,
       "playing seek target",
     );
     check(synced(), "Playing seek positions differ");
@@ -698,12 +709,13 @@ try {
   const end = (member: Client) => {
     member.state = {
       ...member.getState(),
-      positionTicks: 1_200_000_000,
+      positionTicks: 120 * JELLYFIN_TICKS_PER_SECOND,
       isPlaying: false,
     };
     member.positionAt = Date.now();
     member.controller.notifyEnded();
   };
+  const restartWindowTicks = 3 * JELLYFIN_TICKS_PER_SECOND;
   await step("repeat-one natural EOF restarts same playlist item", async () => {
     await host.controller.setRepeatMode("RepeatOne");
     await waitFor(
@@ -716,8 +728,8 @@ try {
       () =>
         host.state.isPlaying &&
         guest.state.isPlaying &&
-        host.getState().positionTicks < 30_000_000 &&
-        guest.getState().positionTicks < 30_000_000,
+        host.getState().positionTicks < restartWindowTicks &&
+        guest.getState().positionTicks < restartWindowTicks,
       "repeat-one EOF restarted",
     );
     check(
@@ -733,8 +745,8 @@ try {
       () =>
         host.state.isPlaying &&
         guest.state.isPlaying &&
-        host.getState().positionTicks < 30_000_000 &&
-        guest.getState().positionTicks < 30_000_000,
+        host.getState().positionTicks < restartWindowTicks &&
+        guest.getState().positionTicks < restartWindowTicks,
       "repeat-one second EOF restarted",
     );
     check(current() === before, "Second repeat-one EOF advanced media");
@@ -744,11 +756,12 @@ try {
     "repeat-one explicit Next and Previous restart same item",
     async () => {
       const before = current();
-      await host.controller.requestSeek(300_000_000);
+      const seekTargetTicks = 30 * JELLYFIN_TICKS_PER_SECOND;
+      await host.controller.requestSeek(seekTargetTicks);
       await waitFor(
         () =>
-          host.getState().positionTicks >= 300_000_000 &&
-          guest.getState().positionTicks >= 300_000_000,
+          host.getState().positionTicks >= seekTargetTicks &&
+          guest.getState().positionTicks >= seekTargetTicks,
         "seek before repeated Next",
       );
       await guest.controller.requestNext();
@@ -756,15 +769,15 @@ try {
         () =>
           host.state.isPlaying &&
           guest.state.isPlaying &&
-          host.getState().positionTicks < 30_000_000 &&
-          guest.getState().positionTicks < 30_000_000,
+          host.getState().positionTicks < restartWindowTicks &&
+          guest.getState().positionTicks < restartWindowTicks,
         "repeat-one explicit Next restart",
       );
-      await guest.controller.requestSeek(300_000_000);
+      await guest.controller.requestSeek(seekTargetTicks);
       await waitFor(
         () =>
-          host.getState().positionTicks >= 300_000_000 &&
-          guest.getState().positionTicks >= 300_000_000,
+          host.getState().positionTicks >= seekTargetTicks &&
+          guest.getState().positionTicks >= seekTargetTicks,
         "seek before repeated Previous",
       );
       await host.controller.requestPrevious();
@@ -772,8 +785,8 @@ try {
         () =>
           host.state.isPlaying &&
           guest.state.isPlaying &&
-          host.getState().positionTicks < 30_000_000 &&
-          guest.getState().positionTicks < 30_000_000,
+          host.getState().positionTicks < restartWindowTicks &&
+          guest.getState().positionTicks < restartWindowTicks,
         "repeat-one explicit Previous restart",
       );
       check(
