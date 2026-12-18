@@ -42,7 +42,12 @@ const mockRequestTVFocus = jest.fn();
 const mockSavedLogin = jest.fn();
 const mockPasswordLogin = jest.fn();
 
-jest.mock("expo-router", () => ({ useIsFocused: () => mockFocused }));
+// useFocusEffect is the option buttons' focus restore, which these specs do not
+// exercise, so it never runs.
+jest.mock("expo-router", () => ({
+  useIsFocused: () => mockFocused,
+  useFocusEffect: () => undefined,
+}));
 jest.mock("@/utils/requestTVFocus", () => ({
   requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
 }));

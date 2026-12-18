@@ -118,7 +118,7 @@ the press and calls `armFocusRestore` directly.
   `.claude/learned-facts/tv-nav-bar-falls-back-to-home-under-modal.md`.
 - These call sites keep their own variant, so don't add a second mechanism to them:
   `TVSeriesPage`, `TVSeerrPage`, `TVLibraryToolbar`, `Controls.tv.tsx`,
-  `TVSyncPlayButton` and the Switch user overlay in `settings.tv.tsx`.
+  `TVSyncPlayButton` and the Switch user row in `settings.tv.tsx`.
 
 ## Lists and focus flicker between zones
 
