@@ -78,6 +78,13 @@ data class VideoLoadConfig(
  * CaptionStyleCompat. PiP methods are no-ops (TV doesn't use PiP).
  */
 class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+    // React Native does not lay out a native view again when one of its children
+    // calls requestLayout(). Without this, the size updateVideoSurfaceLayout()
+    // sets once the video size is known is never applied: the surface keeps the
+    // full view size and wide films are stretched to it.
+    // A getter, not a stored value: requestLayout() already runs while the
+    // superclass constructor does, before this class's fields are initialised.
+    override val shouldUseAndroidLayout: Boolean get() = true
 
     companion object {
         private const val TAG = "ExoPlayerView"
