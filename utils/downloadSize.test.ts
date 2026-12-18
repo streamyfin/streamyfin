@@ -1,6 +1,8 @@
 import {
   estimateDownloadActivitySize,
   estimateTranscodeSize,
+  expectedDownloadSize,
+  isTruncatedDownload,
 } from "./downloadSize";
 
 // One hour, in ticks.
@@ -70,5 +72,45 @@ describe("download Live Activity totals", () => {
         HOUR,
       ),
     ).toBe(sizeAt(2_000_000));
+  });
+});
+
+describe("expectedDownloadSize", () => {
+  test("uses the source's real size for a direct download", () => {
+    expect(expectedDownloadSize({ Size: 123_456_789 })).toBe(123_456_789);
+  });
+
+  test("a transcoded download has no size expectation, even with a Size", () => {
+    expect(
+      expectedDownloadSize({
+        Size: 10_000_000_000,
+        TranscodingUrl: "/Videos/item/stream.mp4",
+      }),
+    ).toBeUndefined();
+  });
+
+  test("gives up without a size", () => {
+    expect(expectedDownloadSize({})).toBeUndefined();
+    expect(expectedDownloadSize({ Size: 0 })).toBeUndefined();
+  });
+});
+
+describe("isTruncatedDownload", () => {
+  const expected = 1_000_000_000;
+
+  test("a header-only file against an exact expectation is truncated", () => {
+    expect(isTruncatedDownload(2048, expected)).toBe(true);
+    expect(isTruncatedDownload(499_000_000, expected)).toBe(true);
+  });
+
+  test("a file at or above half an exact expectation stands", () => {
+    expect(isTruncatedDownload(500_000_000, expected)).toBe(false);
+    expect(isTruncatedDownload(1_100_000_000, expected)).toBe(false);
+  });
+
+  test("without an expectation there is nothing to judge by", () => {
+    expect(isTruncatedDownload(0, undefined)).toBe(false);
+    expect(isTruncatedDownload(2048, undefined)).toBe(false);
+    expect(isTruncatedDownload(2048, 0)).toBe(false);
   });
 });
