@@ -3,7 +3,7 @@
 **Date**: 2026-12-15
 **Category**: tv
 **Key files**: `components/login/TVSaveAccountModal.tsx`,
-`components/login/TVSyncPlaySheet.tsx`
+`components/syncplay/TVSyncPlaySheet.tsx`
 
 ## Detail
 
