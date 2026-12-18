@@ -47,6 +47,7 @@ import {
   TVLibraryContent,
   TVLibraryNotFound,
 } from "@/components/library/TVLibraryContent";
+import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
@@ -971,7 +972,7 @@ const LibraryPage = () => {
   const canQueue =
     hasFilterBar && !!library && isQueueableLibrary(library.CollectionType);
   const isEmpty = flatData.length === 0;
-  const [_playlistOptionsOpen, setPlaylistOptionsOpen] = useState(false);
+  const [playlistOptionsOpen, setPlaylistOptionsOpen] = useState(false);
   // The header has one right-hand slot, so everything that goes there is set
   // in one place. A show library gets Upcoming and is never queueable, so the
   // two do not compete. TV has no header: its buttons sit by the filter bar.
@@ -1143,6 +1144,13 @@ const LibraryPage = () => {
         />
       )}
       {grid.actionSheet}
+      {isPlaylistPage && (
+        <PlaylistOptionsSheet
+          open={playlistOptionsOpen}
+          setOpen={setPlaylistOptionsOpen}
+          playlist={library ?? null}
+        />
+      )}
     </>
   );
 };
