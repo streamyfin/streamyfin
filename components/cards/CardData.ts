@@ -221,6 +221,36 @@ type BuildOptions = {
 };
 
 /**
+ * A card's id is its item's id, except for a repeated item (a video listed
+ * twice in a playlist): the nth repeat is `<id>#<n>`, so every card in a list
+ * has its own key and a long press can tell the entries apart. Jellyfin ids
+ * are hex, so the separator never occurs in one.
+ */
+export const cardIdFor = (itemId: string, ordinal: number): string =>
+  ordinal === 0 ? itemId : `${itemId}#${ordinal}`;
+
+/**
+ * The item a card id stands for, with how many entries of the same item come
+ * before it in the list.
+ */
+export const findItemByCardId = (
+  items: readonly BaseItemDto[] | undefined,
+  cardId: string,
+): { item: BaseItemDto; ordinal: number } | undefined => {
+  if (!items) return undefined;
+  const separator = cardId.lastIndexOf("#");
+  const wanted = separator < 0 ? 0 : Number(cardId.slice(separator + 1));
+  const id = separator < 0 ? cardId : cardId.slice(0, separator);
+  let seen = 0;
+  for (const item of items) {
+    if (item.Id !== id) continue;
+    if (seen === wanted) return { item, ordinal: seen };
+    seen += 1;
+  }
+  return undefined;
+};
+
+/**
  * `BaseItemDto` → card. The one place the labels, image selection and badge
  * rules live, so every row says the same thing about the same item.
  */
@@ -241,8 +271,12 @@ export function buildItemCards(
   const imageWidth = cardImageWidth(cardWidth ?? layout.cardWidth);
   const imageHeight = imageWidth / layout.aspectRatio;
 
+  const seen = new Map<string, number>();
+
   return items.flatMap((item) => {
     if (!item.Id) return [];
+    const ordinal = seen.get(item.Id) ?? 0;
+    seen.set(item.Id, ordinal + 1);
 
     const parentFirstText = showParentTitle ? latestCardText(item) : null;
     const title = parentFirstText?.title ?? item.Name ?? "";
@@ -276,7 +310,7 @@ export function buildItemCards(
 
     return [
       {
-        id: item.Id,
+        id: cardIdFor(item.Id, ordinal),
         title,
         subtitle,
         imageUrl,

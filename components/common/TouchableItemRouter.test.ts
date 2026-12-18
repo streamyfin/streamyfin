@@ -34,3 +34,42 @@ describe("a studio's route", () => {
     });
   });
 });
+
+describe("a playlist's route on a phone", () => {
+  // #2607: every playlist opened the music playlist screen, whose Play queues
+  // audio streams, so a playlist of movies played as sound with no picture.
+  test("opens a video playlist as a grid, which plays it in the video player", () => {
+    expect(
+      getItemNavigation(
+        { Id: "playlist-1", Type: "Playlist", MediaType: "Video" },
+        "(search)",
+      ),
+    ).toEqual({
+      pathname: "/[libraryId]",
+      params: { libraryId: "playlist-1" },
+    });
+  });
+
+  test("keeps an audio playlist on the music playlist screen", () => {
+    expect(
+      getItemNavigation(
+        { Id: "playlist-2", Type: "Playlist", MediaType: "Audio" },
+        "(search)",
+      ),
+    ).toEqual({
+      pathname: "/music/playlist/[playlistId]",
+      params: { playlistId: "playlist-2" },
+    });
+  });
+
+  // A list response that leaves MediaType out has always opened the music
+  // screen, and nothing says it is video.
+  test("keeps a playlist with no media type on the music playlist screen", () => {
+    expect(
+      getItemNavigation({ Id: "playlist-3", Type: "Playlist" }, "(search)"),
+    ).toEqual({
+      pathname: "/music/playlist/[playlistId]",
+      params: { playlistId: "playlist-3" },
+    });
+  });
+});

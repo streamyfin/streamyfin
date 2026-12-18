@@ -152,6 +152,17 @@ jest.mock("@/components/common/TouchableItemRouter", () => ({
 jest.mock("@/components/common/HeaderButton", () => ({
   HeaderButton: () => null,
 }));
+// A marker is enough: the sheet's own behaviour has its own tests.
+jest.mock("@/components/music/PlaylistOptionsSheet", () => ({
+  PlaylistOptionsSheet: ({
+    playlist,
+  }: {
+    playlist: { Id?: string } | null;
+  }) => {
+    const { Text } = require("react-native");
+    return <Text>{`playlist-options:${playlist?.Id}`}</Text>;
+  },
+}));
 jest.mock("@/components/filters/ResetFiltersButton", () => ({
   ResetFiltersButton: () => null,
 }));
@@ -186,17 +197,19 @@ const VALIDATION_PROBLEM = {
   errors: { itemId: ["The value is not valid."] },
 };
 
+type LibraryKind = { Type: string; CollectionType?: string };
+
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
   pageSize = 36,
+  kind: LibraryKind = { Type: "CollectionFolder", CollectionType: "movies" },
 ) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, { Genres: [], Years: [] });
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
     Id: LIBRARY_ID,
     Name: "Films",
-    Type: "CollectionFolder",
-    CollectionType: "movies",
+    ...kind,
   });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
@@ -218,9 +231,10 @@ const renderLibrary = async (
   libraryId: unknown,
   items: { Id: string; Name: string }[] = [],
   pageSize?: number,
+  kind?: LibraryKind,
 ) => {
   mockParams.current = { libraryId };
-  const api = libraryServer(items, pageSize);
+  const api = libraryServer(items, pageSize, kind);
   const errors: Error[] = [];
   // No retry, and nothing collected: either keeps Jest from exiting.
   const client = new QueryClient({
@@ -325,6 +339,34 @@ test("renders the phone filter header without mounting TV sheets", async () => {
   expect(await screen.findByText("library.filters.genres")).toBeTruthy();
   expect(useTVLibrarySheet).not.toHaveBeenCalled();
   expect(useTVItemActionModal).not.toHaveBeenCalled();
+});
+
+test("mounts the playlist options sheet behind a video playlist's More button", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
+  expect(
+    await screen.findByText(`playlist-options:${LIBRARY_ID}`),
+  ).toBeTruthy();
+});
+
+test("offers no sort order on a playlist that keeps its own order", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
+  expect(await screen.findByText("library.filters.sort_by")).toBeTruthy();
+  expect(screen.queryByText("library.filters.sort_order")).toBeNull();
+});
+
+test("offers the sort order on an ordinary library", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID);
+  expect(await screen.findByText("library.filters.sort_order")).toBeTruthy();
+});
+
+test("mounts no playlist options sheet on an ordinary library", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID);
+  expect(await screen.findByText("library.filters.genres")).toBeTruthy();
+  expect(screen.queryByText(/playlist-options:/)).toBeNull();
 });
 
 test.each(["ios", "android"] as const)(

@@ -2,7 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { PixelRatio } from "react-native";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { buildItemCards } from "./CardData";
+import { buildItemCards, findItemByCardId } from "./CardData";
 
 stubReactNative();
 
@@ -274,5 +274,30 @@ describe("buildItemCards live badge", () => {
   test("leaves anything that is not a program alone", () => {
     expect(liveOf({ Type: "Recording", IsLive: true })).toBe(false);
     expect(liveOf({ Type: "Movie", IsLive: true })).toBe(false);
+  });
+});
+
+describe("cards for a video listed twice", () => {
+  const first: BaseItemDto = { Id: "x", Type: "Movie", Name: "X first" };
+  const other: BaseItemDto = { Id: "y", Type: "Movie", Name: "Y" };
+  const second: BaseItemDto = { Id: "x", Type: "Movie", Name: "X second" };
+  const items = [first, other, second];
+
+  test("gives each listing a card id of its own", () => {
+    const ids = buildItemCards(items, { api, kind: "portrait" }).map(
+      (card) => card.id,
+    );
+    expect(ids).toEqual(["x", "y", "x#1"]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("resolves a card id to the listing it was made for", () => {
+    expect(findItemByCardId(items, "x")).toEqual({ item: first, ordinal: 0 });
+    expect(findItemByCardId(items, "x#1")).toEqual({
+      item: second,
+      ordinal: 1,
+    });
+    expect(findItemByCardId(items, "y")).toEqual({ item: other, ordinal: 0 });
+    expect(findItemByCardId(items, "x#2")).toBeUndefined();
   });
 });
