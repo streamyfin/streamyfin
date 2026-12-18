@@ -10,6 +10,7 @@ import {
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
+  type SortOption,
   SortOrderOption,
   sortByAtom,
   sortByPreferenceAtom,
@@ -38,7 +39,12 @@ import {
  * otherwise the stored preference resurfaces when the screen's focus effect
  * re-applies it the next time the screen gains focus.
  */
-export const useFilterReset = (libraryId: string, kind: LibraryKind) => {
+export const useFilterReset = (
+  libraryId: string,
+  kind: LibraryKind,
+  // A collection offers its own sort list, wider than its kind's library one.
+  sortOptions?: readonly SortOption[],
+) => {
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedOfficialRatings, setSelectedOfficialRatings] = useAtom(
     officialRatingFilterAtom,
@@ -70,16 +76,20 @@ export const useFilterReset = (libraryId: string, kind: LibraryKind) => {
   // fallback), so any other value counts as an active, resettable sort. What
   // this kind hides, or a sort it does not offer, is not on screen and cannot
   // light the button; the reset still forgets it.
-  const shown = effectiveSelection(kind, {
-    genres: selectedGenres,
-    officialRatings: selectedOfficialRatings,
-    years: selectedYears,
-    tags: selectedTags,
-    audioLanguages: selectedAudioLanguages,
-    subtitleLanguages: selectedSubtitleLanguages,
-    filterBy,
-    sortBy,
-  });
+  const shown = effectiveSelection(
+    kind,
+    {
+      genres: selectedGenres,
+      officialRatings: selectedOfficialRatings,
+      years: selectedYears,
+      tags: selectedTags,
+      audioLanguages: selectedAudioLanguages,
+      subtitleLanguages: selectedSubtitleLanguages,
+      filterBy,
+      sortBy,
+    },
+    sortOptions,
+  );
   const hasActiveFilters =
     shown.genres.length > 0 ||
     shown.officialRatings.length > 0 ||

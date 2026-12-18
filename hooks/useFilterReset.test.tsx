@@ -7,11 +7,15 @@ import {
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
+  type SortOption,
   sortByAtom,
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
-import type { LibraryKind } from "@/utils/library/libraryFilterSets";
+import {
+  collectionSortOptionsFor,
+  type LibraryKind,
+} from "@/utils/library/libraryFilterSets";
 import { useFilterReset } from "./useFilterReset";
 
 // settings.ts drags in the provider stack and the reset reads none of it.
@@ -27,12 +31,16 @@ const libraryStore = () => {
 const renderReset = async (
   store: ReturnType<typeof createStore>,
   kind: LibraryKind = "movies",
+  sortOptions?: readonly SortOption[],
 ) => {
-  const { result } = await renderHook(() => useFilterReset("movies", kind), {
-    wrapper: ({ children }: { children: React.ReactNode }) => (
-      <JotaiProvider store={store}>{children}</JotaiProvider>
-    ),
-  });
+  const { result } = await renderHook(
+    () => useFilterReset("movies", kind, sortOptions),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <JotaiProvider store={store}>{children}</JotaiProvider>
+      ),
+    },
+  );
   return result;
 };
 
@@ -106,4 +114,21 @@ test("the same selection lights the reset where it is offered", async () => {
   const result = await renderReset(store, "movies");
 
   expect(result.current.hasActiveFilters).toBe(true);
+});
+
+// A collection's sort list is wider than its kind's library one, so a sort it
+// offers must count as set, or the reset hides while the list is re-sorted.
+test("a collection's own sort lights the reset, the library list would not", async () => {
+  const store = libraryStore();
+  store.set(sortByAtom, [SortByOption.PremiereDate]);
+
+  const library = await renderReset(store, "movies");
+  expect(library.current.hasActiveFilters).toBe(false);
+
+  const collection = await renderReset(
+    store,
+    "movies",
+    collectionSortOptionsFor("movies"),
+  );
+  expect(collection.current.hasActiveFilters).toBe(true);
 });

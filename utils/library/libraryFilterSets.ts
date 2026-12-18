@@ -309,9 +309,10 @@ export const effectiveSelection = <
 >(
   kind: LibraryKind,
   selection: T,
+  sortOptions: readonly SortOption[] = sortOptionsFor(kind),
 ): T => {
   const pruned = pruneFilters(kind, selection);
-  const sortBy = resolveSortKey(selection.sortBy[0], sortOptionsFor(kind));
+  const sortBy = resolveSortKey(selection.sortBy[0], sortOptions);
   return sortBy === selection.sortBy[0]
     ? pruned
     : { ...pruned, sortBy: [sortBy] };

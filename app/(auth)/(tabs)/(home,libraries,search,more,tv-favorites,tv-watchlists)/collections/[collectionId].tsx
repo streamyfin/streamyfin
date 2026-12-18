@@ -252,7 +252,11 @@ const page: React.FC = () => {
           {
             key: "reset",
             component: (
-              <ResetFiltersButton libraryId={collectionId} kind={kind} />
+              <ResetFiltersButton
+                libraryId={collectionId}
+                kind={kind}
+                sortOptions={sortOptions}
+              />
             ),
           },
           {
