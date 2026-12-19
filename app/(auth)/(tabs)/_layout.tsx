@@ -1,14 +1,16 @@
-import { Redirect, Stack, useSegments } from "expo-router";
+import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
 import { RouteErrorBoundary } from "@/components/RouteErrorBoundary";
+import { TabsIndexGate } from "@/components/TabsIndexGate";
 import type { TVNavBarTab } from "@/components/tv/TVNavBar";
 import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
+import { NativeTabContentContext } from "@/hooks/useSafeAreaInsets";
 import {
   isAtTabRoot,
   isTabRoute,
@@ -46,8 +48,6 @@ export const unstable_settings = {
   // Covered by components/RouteErrorBoundary.test.tsx.
   screenErrorBoundary: RouteErrorBoundary,
 };
-
-const IS_ANDROID_TV = Platform.isTV && Platform.OS === "android";
 
 function TVTabLayout() {
   const { t } = useTranslation();
@@ -117,24 +117,18 @@ function TVTabLayout() {
   );
 }
 
-export default function TabLayout() {
-  const { t } = useTranslation();
-  const segments = useSegments();
-
-  // Must be called before any conditional return (rules of hooks)
+// Keeps the Menu key's interception in step with the route. It reads the
+// segments, which change on every navigation, so it is a component of its own
+// and the layout above it does not re-render with them.
+function TVHomeBackHandler() {
   useTVHomeBackHandler();
+  return null;
+}
+
+function NativeTabsLayout() {
+  const { t } = useTranslation();
   const { settings } = useSettings();
   const watchlists = showsWatchlists(settings);
-
-  // "/" lands on this group's index route, and native tabs render only their
-  // tabs: the app launched on a black screen. Send it to Home from here.
-  if (segments.at(-1) === "(tabs)") {
-    return <Redirect href='/(auth)/(tabs)/(home)' />;
-  }
-
-  if (IS_ANDROID_TV) {
-    return <TVTabLayout />;
-  }
 
   return (
     <View style={{ flex: 1 }}>
@@ -142,7 +136,7 @@ export default function TabLayout() {
       <NativeTabs
         sidebarAdaptable={false}
         backgroundColor='#121212'
-        tintColor={Platform.isTV ? "#FFFFFF" : Colors.primary}
+        tintColor={Platform.isTV ? undefined : Colors.primary}
         indicatorColor='#392c3b'
       >
         <NativeTabs.Trigger
@@ -238,5 +232,22 @@ export default function TabLayout() {
       <MiniPlayerBar />
       <MusicPlaybackEngine />
     </View>
+  );
+}
+
+// Covered by components/TabsIndexGate.test.tsx and components/TabsIndexGate.perf-test.tsx.
+export default function TabLayout() {
+  const isAndroidTV = Platform.isTV && Platform.OS === "android";
+  return (
+    <TabsIndexGate>
+      <TVHomeBackHandler />
+      {isAndroidTV ? (
+        <TVTabLayout />
+      ) : (
+        <NativeTabContentContext.Provider value>
+          <NativeTabsLayout />
+        </NativeTabContentContext.Provider>
+      )}
+    </TabsIndexGate>
   );
 }
