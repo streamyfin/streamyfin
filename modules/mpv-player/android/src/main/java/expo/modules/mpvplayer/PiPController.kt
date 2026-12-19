@@ -21,6 +21,8 @@ import android.util.Rational
 import android.view.View
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
+import expo.modules.mpvplayer.nativeplayer.MAX_PIP_ASPECT
+import expo.modules.mpvplayer.nativeplayer.PendingPictureInPictureExit
 
 class PiPController(private val context: Context, private val appContext: AppContext? = null) {
 
@@ -126,6 +128,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
                 return
             }
 
+            PendingPictureInPictureExit.cancel(activity)
             isInPiPMode = true
             pipEntryNotified = true
             delegate?.onPictureInPictureModeChanged(true)
@@ -198,6 +201,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
             if (activity != null) {
                 try {
                     activity.setPictureInPictureParams(buildPiPParams())
+                    if (autoEnterEnabled) PendingPictureInPictureExit.cancel(activity)
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to update PiP params: ${e.message}")
                 }
@@ -238,11 +242,11 @@ class PiPController(private val context: Context, private val appContext: AppCon
 
         val displayAspectRatio = Rational(viewWidth.coerceAtLeast(1), viewHeight.coerceAtLeast(1))
 
-        // Video aspect ratio with 2.39:1 clamping
+        // Video aspect ratio, held to the widest and tallest Android allows
         val aspectRatio = if (videoWidth > 0 && videoHeight > 0) {
             Rational(
-                videoWidth.coerceAtMost((videoHeight * 2.39f).toInt()),
-                videoHeight.coerceAtMost((videoWidth * 2.39f).toInt())
+                videoWidth.coerceAtMost((videoHeight * MAX_PIP_ASPECT).toInt()),
+                videoHeight.coerceAtMost((videoWidth * MAX_PIP_ASPECT).toInt())
             )
         } else {
             Rational(DEFAULT_ASPECT_WIDTH, DEFAULT_ASPECT_HEIGHT)

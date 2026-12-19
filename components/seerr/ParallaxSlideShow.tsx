@@ -8,9 +8,9 @@ import {
   useState,
 } from "react";
 import { Animated, View, type ViewProps } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { GridSkeleton } from "./GridSkeleton";
 
 const ANIMATION_ENTER = 250;

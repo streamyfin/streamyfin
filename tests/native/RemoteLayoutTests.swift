@@ -1,0 +1,295 @@
+import Foundation
+
+// The remote screen picks its layout from the window's size class, never from the device model, and the
+// artwork gives up its height before any text or control is cut. Same cases as Android's RemoteLayoutTest.
+@main
+enum RemoteLayoutTests {
+	static var cases = 0
+
+	static func check(_ ok: Bool, _ what: String) {
+		cases += 1
+		precondition(ok, what)
+	}
+
+	static func aTallNarrowScreenTakesThePortraitLayout() {
+		check(RemoteLayout.of(width: 390, height: 844) == .portrait, "aTallNarrowScreenTakesThePortraitLayout")
+	}
+
+	static func aShortScreenTakesTheLandscapeLayout() {
+		check(RemoteLayout.of(width: 844, height: 390) == .landscape, "aShortScreenTakesTheLandscapeLayout")
+		// A short window stays landscape however wide it is: a tablet's split view at the bottom.
+		check(RemoteLayout.of(width: 1180, height: 400) == .landscape, "aShortScreenTakesTheLandscapeLayout: wide and short")
+	}
+
+	// Wide only when wider than tall: a tablet held upright takes the phone's layout, the artwork above the controls.
+	static func aWideScreenPutsTheArtworkBesideTheControls() {
+		check(RemoteLayout.of(width: 1180, height: 820) == .wide, "aWideScreenPutsTheArtworkBesideTheControls: couched")
+		check(RemoteLayout.of(width: 820, height: 1180) == .portrait, "aWideScreenPutsTheArtworkBesideTheControls: upright")
+	}
+
+	// Unfolded, a phone held upright keeps the phone's layout; on its side, it is wide.
+	static func aFoldedThenUnfoldedPhoneChangesLayout() {
+		check(RemoteLayout.of(width: 360, height: 800) == .portrait, "aFoldedThenUnfoldedPhoneChangesLayout: folded")
+		check(RemoteLayout.of(width: 673, height: 841) == .portrait, "aFoldedThenUnfoldedPhoneChangesLayout: unfolded upright")
+		check(RemoteLayout.of(width: 841, height: 673) == .wide, "aFoldedThenUnfoldedPhoneChangesLayout: unfolded on its side")
+		check(RemoteLayout.of(width: 360, height: 800) == .portrait, "aFoldedThenUnfoldedPhoneChangesLayout: folded again")
+	}
+
+	// Couched, a narrow window would leave the controls beside the artwork less width than they need.
+	static func aShortNarrowWindowStandsUpright() {
+		check(RemoteLayout.of(width: 360, height: 400) == .portrait, "aShortNarrowWindowStandsUpright: 360")
+		check(RemoteLayout.of(width: PlayerConstants.remoteCouchedMinWidth - 1, height: 400) == .portrait,
+		      "aShortNarrowWindowStandsUpright: under the minimum")
+		check(RemoteLayout.of(width: PlayerConstants.remoteCouchedMinWidth, height: 400) == .landscape,
+		      "aShortNarrowWindowStandsUpright: at the minimum")
+		// The narrowest phone held sideways is still couched.
+		check(RemoteLayout.of(width: 667, height: 375) == .landscape, "aShortNarrowWindowStandsUpright: phone sideways")
+	}
+
+	static func theCouchedColumnHoldsTheTransport() {
+		let width = PlayerConstants.remoteCouchedMinWidth
+		// Couched, the column is the other of the two equal halves.
+		let column = RemoteMetrics.besideWidth(layout: .landscape, width: width) ?? 0
+		let t = RemoteTransport.of(.landscape)
+		let buttons = 2 * t.side + 2 * t.seek + t.play
+		check(column >= buttons, "theCouchedColumnHoldsTheTransport: column \(column) under the buttons \(buttons)")
+	}
+
+	static func aNarrowSplitViewOnATabletIsPortrait() {
+		check(RemoteLayout.of(width: 400, height: 1024) == .portrait, "aNarrowSplitViewOnATabletIsPortrait")
+	}
+
+	static func theArtworkShrinksBeforeAnythingIsCut() {
+		let normal = RemoteMetrics.artworkHeight(layout: .portrait, width: 360, height: 640, fontScale: 1)
+		let large = RemoteMetrics.artworkHeight(layout: .portrait, width: 360, height: 640, fontScale: 2)
+		check(large < normal, "theArtworkShrinksBeforeAnythingIsCut: \(large) at 2.0 is not under \(normal) at 1.0")
+		// Above its minimum, the artwork leaves room for everything else: the column does not scroll.
+		for (scale, artwork) in [(1.0, normal), (2.0, large)] {
+			check(artwork > PlayerConstants.remoteArtworkMin, "theArtworkShrinksBeforeAnythingIsCut: above minimum")
+			let rest = RemoteMetrics.chromeHeight(layout: .portrait, fontScale: scale)
+			check(artwork + rest <= 640, "theArtworkShrinksBeforeAnythingIsCut: \(artwork) + \(rest) overflows at \(scale)")
+		}
+	}
+
+	// Measured at the probe on an iPhone 17, default text size, every slot filled: header 44, five gaps of 16, titles
+	// 48 (title 26, subtitle 18, 4 between), bar block 94 (chapter 14, times 15, the rest the track's touch area),
+	// transport 68, bottom row 44. The four text lines (73) are the part that grows with the text size.
+	static func theUprightChromeMatchesTheMeasuredScreen() {
+		let one = RemoteMetrics.chromeHeight(layout: .portrait, fontScale: 1)
+		let two = RemoteMetrics.chromeHeight(layout: .portrait, fontScale: 2)
+		check(one == 378, "theUprightChromeMatchesTheMeasuredScreen: \(one), measured 378")
+		check(two - one == 73, "theUprightChromeMatchesTheMeasuredScreen: text \(two - one), measured 73")
+	}
+
+	static func theArtworkNeverGoesUnderItsMinimum() {
+		let min = PlayerConstants.remoteArtworkMin
+		check(RemoteMetrics.artworkHeight(layout: .portrait, width: 320, height: 480, fontScale: 3) == min, "minimum: portrait")
+		check(RemoteMetrics.artworkHeight(layout: .wide, width: 600, height: 120, fontScale: 1) == min, "minimum: wide")
+		// Nor over its maximum, on the largest tablet.
+		let max = PlayerConstants.remoteArtworkMax
+		check(RemoteMetrics.artworkHeight(layout: .wide, width: 1366, height: 1024, fontScale: 1) == max, "maximum: wide")
+		check(RemoteMetrics.artworkHeight(layout: .portrait, width: 480, height: 1600, fontScale: 1) == 432, "maximum: portrait")
+	}
+
+	// Upright, a tablet's artwork grows with its screen as a phone's does: on the iPad Air 11 (820 x 1136 under the
+	// bars) it stopped at 420, 34 % of the width over 365 pt of nothing; it now takes 90 % of the width, the share the
+	// widest phone's margins leave it (392 of 440). Every phone keeps its size, and the wide layout its maximum.
+	static func uprightTheArtworkGrowsWithTheScreen() {
+		let ipad = RemoteMetrics.artworkHeight(layout: .portrait, width: 820, height: 1136, fontScale: 1)
+		check(abs(ipad - 738) < 1e-9, "uprightTheArtworkGrowsWithTheScreen: iPad Air upright \(ipad), not 738")
+		let ipadPro = RemoteMetrics.artworkHeight(layout: .portrait, width: 1032, height: 1332, fontScale: 1)
+		check(abs(ipadPro - 928.8) < 1e-9, "uprightTheArtworkGrowsWithTheScreen: iPad Pro 13 upright \(ipadPro), not 928.8")
+		for (width, height, side) in [(375.0, 647.0, 269.0), (402, 778, 354), (440, 830, 392)] {
+			let phone = RemoteMetrics.artworkHeight(layout: .portrait, width: width, height: height, fontScale: 1)
+			check(phone == side, "uprightTheArtworkGrowsWithTheScreen: phone \(width) is \(phone), was \(side)")
+		}
+		let couched = RemoteMetrics.artworkHeight(layout: .wide, width: 1180, height: 776, fontScale: 1)
+		check(couched == PlayerConstants.remoteArtworkMax, "uprightTheArtworkGrowsWithTheScreen: iPad couched \(couched)")
+	}
+
+	static func theArtworkIsNeverWiderThanItsColumn() {
+		let portrait = RemoteMetrics.artworkHeight(layout: .portrait, width: 360, height: 1200, fontScale: 1)
+		check(portrait == 360 - 2 * PlayerConstants.remoteHorizontalPadding, "theArtworkIsNeverWiderThanItsColumn: portrait")
+		let wide = RemoteMetrics.artworkHeight(layout: .wide, width: 673, height: 841, fontScale: 1)
+		check(wide <= 673 * PlayerConstants.remoteWideArtworkFraction, "theArtworkIsNeverWiderThanItsColumn: wide")
+	}
+
+	// Its box is the share of the screen's width the artwork is sized against, whatever the column beside it takes.
+	static func theWideArtworkGetsItsShareOfTheWholeWidth() {
+		for width in [673.0, 800, 1280] {
+			let box = RemoteMetrics.besideWidth(layout: .wide, width: width)
+			check(box == width * PlayerConstants.remoteWideArtworkFraction, "theWideArtworkGetsItsShareOfTheWholeWidth: \(String(describing: box)) at \(width)")
+			let artwork = RemoteMetrics.artworkHeight(layout: .wide, width: width, height: 800, fontScale: 1)
+			check(artwork <= (box ?? 0), "theWideArtworkGetsItsShareOfTheWholeWidth: \(artwork) does not fit at \(width)")
+		}
+		// Upright, nothing stands beside the column.
+		check(RemoteMetrics.besideWidth(layout: .portrait, width: 390) == nil, "theWideArtworkGetsItsShareOfTheWholeWidth: upright")
+	}
+
+	// Wide, the artwork is centered in its share of the width. Sized to the whole share, it touched the titles beside it
+	// on a tablet upright or an unfolded phone; it keeps the side margin on each side of its box.
+	static func theWideArtworkKeepsAMarginBesideTheColumn() {
+		for width in [673.0, 800, 841] {
+			let box = RemoteMetrics.besideWidth(layout: .wide, width: width) ?? 0
+			let artwork = RemoteMetrics.artworkHeight(layout: .wide, width: width, height: 1280, fontScale: 1)
+			let margin = (box - artwork) / 2
+			check(margin >= PlayerConstants.remoteHorizontalPadding, "theWideArtworkKeepsAMarginBesideTheColumn: \(margin) at \(width)")
+		}
+	}
+
+	// Five buttons and their gaps (340 upright) are wider than the column of a 375pt iPhone (327) or a 360dp phone
+	// (312): the gap gives way, never a button. Wide from 600, the column is 0.55w - 48, 282 there, under the 372 the
+	// 28 gap asks for.
+	static func theTransportGapGivesWayOnANarrowColumn() {
+		let upright = RemoteTransport.of(.portrait)
+		let five = 2 * upright.side + 2 * upright.seek + upright.play
+		check(abs(upright.fittingGap(width: 312, buttons: five, count: 5) - 13) < 1e-9, "theTransportGapGivesWayOnANarrowColumn: 312")
+		check(abs(RemoteTransport.of(.wide).fittingGap(width: 282, buttons: five, count: 5) - 5.5) < 1e-9, "theTransportGapGivesWayOnANarrowColumn: wide")
+		// With room, the design's gap; never below zero; one button has no gap to fit.
+		check(upright.fittingGap(width: 363, buttons: five, count: 5) == PlayerConstants.remoteTransportGapPortrait, "theTransportGapGivesWayOnANarrowColumn: room")
+		check(upright.fittingGap(width: 200, buttons: five, count: 5) == 0, "theTransportGapGivesWayOnANarrowColumn: floor")
+		check(upright.fittingGap(width: 10, buttons: upright.play, count: 1) == upright.gap, "theTransportGapGivesWayOnANarrowColumn: one")
+	}
+
+	static func aTintFromJsGivesTheScreenItsColors() {
+		let colors = RemoteColors.of(top: "#1F3340", bottom: "#0e1a21", accent: "#C9A7FB")
+		check(colors == RemoteColors(top: 0x1F3340, bottom: 0x0E1A21, accent: 0xC9A7FB), "aTintFromJsGivesTheScreenItsColors: \(colors)")
+	}
+
+	static func aMissingOrUnreadableTintFallsBackToTheNeutral() {
+		let neutral = RemoteColors(
+			top: PlayerConstants.remoteTintNeutralTop,
+			bottom: PlayerConstants.remoteTintNeutralBottom,
+			accent: PlayerConstants.remoteActiveColor
+		)
+		check(RemoteColors.of(top: nil, bottom: nil, accent: nil) == neutral, "aMissingOrUnreadableTintFallsBackToTheNeutral: nil")
+		// Half a background is no background: both stops fall back together.
+		let half = RemoteColors.of(top: "#1F3340", bottom: "teal", accent: "#112233")
+		check(half == RemoteColors(top: neutral.top, bottom: neutral.bottom, accent: 0x112233), "aMissingOrUnreadableTintFallsBackToTheNeutral: half")
+		check(RemoteColors.of(top: "#fff", bottom: "+12345", accent: "#C9A7FB00") == neutral, "aMissingOrUnreadableTintFallsBackToTheNeutral: unreadable")
+	}
+
+	static func theArtworkRequestCarriesTheCustomHeaders() {
+		let server = ["X-Proxy-Auth": "server"]
+		let own = ["X-Proxy-Auth": "own"]
+		check(RemoteImageHeaders.of(own: own, server: server) == own, "theArtworkRequestCarriesTheCustomHeaders: own first")
+		check(RemoteImageHeaders.of(own: nil, server: server) == server, "theArtworkRequestCarriesTheCustomHeaders: server")
+		// An empty map is no headers, as on Android: the server's still apply.
+		check(RemoteImageHeaders.of(own: [:], server: server) == server, "theArtworkRequestCarriesTheCustomHeaders: empty own")
+		check(RemoteImageHeaders.of(own: nil, server: [:]) == nil, "theArtworkRequestCarriesTheCustomHeaders: none")
+	}
+
+	static func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
+
+	// Couched (validated by Gauvain on the 19/11 captures): two equal halves between the side margins and the
+	// gutter, the image in its own shape, as large as its half and the band under the top bar leave it (an inset
+	// above and below). Android's numbers, measured on the Medium_Phone emulator lying down, 914 x 363 within the
+	// system bars.
+	static func couchedTheImageTakesItsShapeInTheLeftHalf() {
+		let name = "couchedTheImageTakesItsShapeInTheLeftHalf"
+		check(RemoteMetrics.besideWidth(layout: .landscape, width: 914) == 421, "\(name): half")
+		let cases: [(Double?, RemoteBox)] = [
+			// An episode's wide image is as wide as its half.
+			(16.0 / 9.0, RemoteBox(width: 421, height: 421.0 * 9 / 16)),
+			// A poster is as tall as the band leaves: 363 - 44 - 2 x 16.
+			(2.0 / 3.0, RemoteBox(width: 287.0 * 2 / 3, height: 287)),
+			// No shape known, another server's media: the square the artwork always had.
+			(nil, RemoteBox(width: 287, height: 287)),
+		]
+		for (ratio, expected) in cases {
+			let box = RemoteMetrics.artworkBox(layout: .landscape, width: 914, height: 363, fontScale: 1, aspectRatio: ratio)
+			check(near(box.width, expected.width), "\(name): width \(box.width) at \(String(describing: ratio))")
+			check(near(box.height, expected.height), "\(name): height \(box.height) at \(String(describing: ratio))")
+		}
+		// A small phone, 640 x 360: halves of 284.
+		let small = RemoteMetrics.artworkBox(layout: .landscape, width: 640, height: 360, fontScale: 1, aspectRatio: 16.0 / 9.0)
+		check(near(small.width, 284), "\(name): small phone \(small.width)")
+	}
+
+	// Couched, the band is what the top bar leaves as it is measured: at an accessibility size the TV button outgrows
+	// the 44 of the other buttons, and a fixed 44 pushed the image past its band (review of the 19/11). Before the
+	// first measure, the 44 of its buttons. Twin: couchedTheBandIsWhatTheMeasuredTopBarLeaves in RemoteLayoutTest.kt.
+	static func couchedTheBandIsWhatTheMeasuredTopBarLeaves() {
+		let name = "couchedTheBandIsWhatTheMeasuredTopBarLeaves"
+		let measured = RemoteMetrics.artworkBox(
+			layout: .landscape, width: 914, height: 363, fontScale: 2, aspectRatio: 2.0 / 3.0, topBarHeight: 60
+		)
+		check(measured.height == 271, "\(name): \(measured.height), not 363 - 60 - 2 x 16")
+		let unmeasured = RemoteMetrics.artworkBox(
+			layout: .landscape, width: 914, height: 363, fontScale: 2, aspectRatio: 2.0 / 3.0, topBarHeight: nil
+		)
+		check(unmeasured.height == 287, "\(name): \(unmeasured.height) before the first measure")
+	}
+
+	// The compact technical info card is Android's: as wide at most, the label taking the same share of a line.
+	// Twin: theCardKeepsTheSizesTheIphoneMirrors in TechInfoRowTest.kt asserts the same two numbers.
+	static func theTechnicalInfoCardIsAndroids() {
+		check(PlayerConstants.remoteTechnicalInfoMaxWidth == 320, "theTechnicalInfoCardIsAndroids: width")
+		check(PlayerConstants.remoteTechnicalInfoLabelShare == 0.4, "theTechnicalInfoCardIsAndroids: label share")
+	}
+
+	// Couched, the text stands beside the image, not above or below it: a larger font leaves the image as it is (the
+	// column scrolls instead). A shape that cannot be one is the square too.
+	static func couchedTheImageIgnoresTheFontScaleAndAShapeThatIsNone() {
+		let name = "couchedTheImageIgnoresTheFontScaleAndAShapeThatIsNone"
+		let one = RemoteMetrics.artworkBox(layout: .landscape, width: 914, height: 363, fontScale: 1, aspectRatio: 2.0 / 3.0)
+		let two = RemoteMetrics.artworkBox(layout: .landscape, width: 914, height: 363, fontScale: 2, aspectRatio: 2.0 / 3.0)
+		check(one == two, "\(name): \(two) at 2.0 is not \(one)")
+		let square = RemoteMetrics.artworkBox(layout: .landscape, width: 914, height: 363, fontScale: 1, aspectRatio: nil)
+		for bad in [0.0, -1, .nan, .infinity] {
+			let box = RemoteMetrics.artworkBox(layout: .landscape, width: 914, height: 363, fontScale: 1, aspectRatio: bad)
+			check(box == square, "\(name): shape \(bad) gives \(box)")
+		}
+	}
+
+	// Upright and wide, the artwork keeps its square, whatever the image's shape: those layouts are unchanged.
+	static func uprightAndWideTheArtworkStaysASquare() {
+		for (layout, w, h) in [(RemoteLayout.portrait, 390.0, 844.0), (.wide, 1180, 820)] {
+			let side = RemoteMetrics.artworkHeight(layout: layout, width: w, height: h, fontScale: 1)
+			let box = RemoteMetrics.artworkBox(layout: layout, width: w, height: h, fontScale: 1, aspectRatio: 16.0 / 9.0)
+			check(box == RemoteBox(width: side, height: side), "uprightAndWideTheArtworkStaysASquare: \(layout) \(box)")
+		}
+	}
+
+	// The top bar's ink meets the margins, as measured on a couched iPhone 17 (19/11): the chevron's 44 box has 12.33
+	// of air on its left, the dots of "more" 12.67 on their right; SF Symbols are not Android's icons, so these are
+	// iOS's own. A track button's 22 icon keeps 11, not measured yet; the TV button's pill ends at its box.
+	static func couchedTheTopBarsInkMeetsTheMargins() {
+		let name = "couchedTheTopBarsInkMeetsTheMargins"
+		check(RemoteMetrics.topBarInkInsets(end: .more) == (12.33, 12.67), "\(name): more")
+		check(RemoteMetrics.topBarInkInsets(end: .trackButton) == (12.33, 11), "\(name): track button")
+		check(RemoteMetrics.topBarInkInsets(end: .target) == (12.33, 0), "\(name): TV")
+		// What ends the bar: "more" when it has a menu, else the last track button, else the TV.
+		check(RemoteTopBarEnd.of(showsMore: true, trackButtons: 3) == .more, "\(name): ends on more")
+		check(RemoteTopBarEnd.of(showsMore: false, trackButtons: 1) == .trackButton, "\(name): ends on a track button")
+		check(RemoteTopBarEnd.of(showsMore: false, trackButtons: 0) == .target, "\(name): ends on the TV")
+	}
+
+	static func main() {
+		theArtworkRequestCarriesTheCustomHeaders()
+		aTallNarrowScreenTakesThePortraitLayout()
+		aShortScreenTakesTheLandscapeLayout()
+		aWideScreenPutsTheArtworkBesideTheControls()
+		aFoldedThenUnfoldedPhoneChangesLayout()
+		aShortNarrowWindowStandsUpright()
+		theCouchedColumnHoldsTheTransport()
+		aNarrowSplitViewOnATabletIsPortrait()
+		theArtworkShrinksBeforeAnythingIsCut()
+		theUprightChromeMatchesTheMeasuredScreen()
+		theArtworkNeverGoesUnderItsMinimum()
+		uprightTheArtworkGrowsWithTheScreen()
+		theArtworkIsNeverWiderThanItsColumn()
+		theWideArtworkGetsItsShareOfTheWholeWidth()
+		theWideArtworkKeepsAMarginBesideTheColumn()
+		theTransportGapGivesWayOnANarrowColumn()
+		couchedTheImageTakesItsShapeInTheLeftHalf()
+		couchedTheImageIgnoresTheFontScaleAndAShapeThatIsNone()
+		couchedTheBandIsWhatTheMeasuredTopBarLeaves()
+		theTechnicalInfoCardIsAndroids()
+		uprightAndWideTheArtworkStaysASquare()
+		couchedTheTopBarsInkMeetsTheMargins()
+		aTintFromJsGivesTheScreenItsColors()
+		aMissingOrUnreadableTintFallsBackToTheNeutral()
+		print("PASS: remote layout (\(cases) cases)")
+	}
+}

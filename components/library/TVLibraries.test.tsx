@@ -1,11 +1,25 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { Platform } from "react-native";
+import { TVPadding } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { logAndCaptureError } from "@/utils/log";
+import { scaleSize } from "@/utils/scaleSize";
 import { TVLibraries } from "./TVLibraries";
 
+let mockTopInset = 20;
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: mockTopInset,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  }),
+}));
 jest.mock("@/providers/JellyfinProvider", () =>
   jest
     .requireActual("@/test-utils/jellyfinProvider")
@@ -53,11 +67,33 @@ const renderLibraries = async (
         <TVLibraries />
       </JotaiProvider>
     </QueryClientProvider>,
+    { wrapper: UnderNativeTabs },
   );
   return api;
 };
 
 describe("TVLibraries", () => {
+  afterEach(() => {
+    mockTopInset = 20;
+    jest.restoreAllMocks();
+  });
+
+  test.each([20, scaleSize(TVOS_TAB_BAR_TOP_INSET)])(
+    "places the Apple TV library list at the settled position with an inset of %i",
+    async (topInset) => {
+      jest.replaceProperty(Platform, "OS", "ios");
+      jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+      mockTopInset = topInset;
+      await renderLibraries([MOVIES]);
+      await screen.findByText("12 library.item_types.movies");
+
+      expect(screen.root).toHaveStyle({
+        paddingTop:
+          scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TVPadding.vertical),
+      });
+    },
+  );
+
   // Channels are not children of the Live TV view: counting its items gives 0.
   test("counts the channels of the Live TV view", async () => {
     const api = await renderLibraries([LIVE_TV]);

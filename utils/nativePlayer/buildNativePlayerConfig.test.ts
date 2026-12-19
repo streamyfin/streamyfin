@@ -7,9 +7,13 @@ import i18next from "i18next";
 import type { NativePlayerStrings } from "@/modules/mpv-player";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
+import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
-import { buildNativePlayerConfig } from "./buildNativePlayerConfig";
+import {
+  buildNativePlayerConfig,
+  buildNativePlayerStrings,
+} from "./buildNativePlayerConfig";
 
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
@@ -61,6 +65,7 @@ const streamHeaders = async (stream: {
   url: string;
   requiredHttpHeaders?: Record<string, string>;
   remote?: boolean;
+  transcodingUrl?: string;
 }) => {
   jest.mocked(getStreamUrl).mockResolvedValue({
     url: stream.url,
@@ -69,6 +74,7 @@ const streamHeaders = async (stream: {
       Id: "source-1",
       MediaStreams: [],
       ...(stream.remote ? { IsRemote: true, Protocol: "Http" } : {}),
+      TranscodingUrl: stream.transcodingUrl,
     },
     requiredHttpHeaders: stream.requiredHttpHeaders,
   } as Awaited<ReturnType<typeof getStreamUrl>>);
@@ -84,6 +90,7 @@ const streamHeaders = async (stream: {
     getDownloadedItemById: () => undefined,
     strings: {} as NativePlayerStrings,
     originalLabel: "Original",
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) =>
       bitrate.key === "Auto" ? "Auto" : bitrate.key,
     item,
@@ -129,13 +136,36 @@ describe("the native player's stream headers", () => {
     });
   });
 
-  test("keep a header the media source requires instead", async () => {
+  // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
+  // with it; sent to the server, it reads as a browser to a proxy in front.
+  test("leave out what the source requires when the server serves the stream", async () => {
     expect(
       await streamHeaders({
         url: `${SERVER}/Videos/1/stream.mkv`,
-        requiredHttpHeaders: { "Accept-Language": "ja" },
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
       }),
-    ).toMatchObject({ "Accept-Language": "ja" });
+    ).not.toHaveProperty("User-Agent");
+  });
+
+  test("carry what the source requires to a remote stream", async () => {
+    expect(
+      await streamHeaders({
+        url: "https://cdn.example/live.m3u8",
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
+        remote: true,
+      }),
+    ).toEqual({ "User-Agent": "Mozilla/5.0" });
+  });
+
+  test("leave out what a remote source requires when the server transcodes it", async () => {
+    expect(
+      await streamHeaders({
+        url: `${SERVER}/videos/1/master.m3u8`,
+        requiredHttpHeaders: { "User-Agent": "Mozilla/5.0" },
+        remote: true,
+        transcodingUrl: "/videos/1/master.m3u8",
+      }),
+    ).not.toHaveProperty("User-Agent");
   });
 
   test("say nothing about the language to a remote stream", async () => {
@@ -171,6 +201,7 @@ describe("the native player's video output driver", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -201,6 +232,7 @@ describe("the native player's exit confirmation", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -251,6 +283,7 @@ describe("the native player's quality", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Automatique" : bitrate.key,
       item: played,
@@ -412,6 +445,7 @@ describe("the native player's quality, when the request names none", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -481,6 +515,7 @@ describe("the native player's swipe gestures", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -571,6 +606,7 @@ describe("external sidecar subtitles", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -654,6 +690,7 @@ describe("the native player's Cast button", () => {
       getDownloadedItemById: () => downloaded as never,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -681,5 +718,51 @@ describe("the native player's Cast button", () => {
     mockCastAvailable = false;
 
     expect((await castButton())?.allowCast).toBe(false);
+  });
+});
+
+describe("the native player's playback position bar", () => {
+  test("has a name for TalkBack and VoiceOver", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    expect(buildNativePlayerStrings(english.t).playbackPosition).toBe(
+      "Playback position",
+    );
+  });
+});
+
+describe("the remote player's TV button", () => {
+  test("says the session is coming back while it reconnects", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    expect(buildNativePlayerStrings(english.t).reconnecting).toBe(
+      "Reconnecting",
+    );
+  });
+});
+
+// The remote screen's play button shows a loading ring while the TV buffers, with no image to take a name
+// from: VoiceOver reads these instead.
+describe("the native player's play button", () => {
+  test("has a name for each action, whatever it shows", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    const strings = buildNativePlayerStrings(english.t);
+    expect([strings.play, strings.pause]).toEqual(["Play", "Pause"]);
   });
 });

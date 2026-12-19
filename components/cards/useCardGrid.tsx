@@ -1,7 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback, useMemo } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { Card } from "./Card";
 import { CARD_LAYOUTS, type CardData, type CardKind } from "./CardData";
 import { useItemCardBehavior } from "./useItemCardBehavior";
