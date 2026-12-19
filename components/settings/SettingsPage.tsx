@@ -1,9 +1,9 @@
 import { type ComponentType, Fragment, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import {

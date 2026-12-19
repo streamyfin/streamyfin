@@ -3,12 +3,18 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
-import { RECEIVER_LOAD_TIMEOUT_MS } from "@/constants/Cast";
+import {
+  CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_LOAD_TIMEOUT_MS,
+} from "@/constants/Cast";
 import {
   type CastClient,
+  type CastSessionInfo,
   castClientFor,
   currentCastSession,
+  onCastSessionEvent,
   type RemoteTarget,
+  remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { liveTvBitrateRequest } from "@/utils/bitrate";
@@ -38,7 +44,8 @@ export interface ReceiverPlay {
 
 /** How a send went; whatever did not start carries the sentence to show. */
 export type SendResult =
-  | { status: "loaded" }
+  // The session the load went to: a TV that just connected had none when the send began.
+  | { status: "loaded"; session: CastSessionInfo }
   | { status: "superseded" }
   | { status: "notStarted"; message: string }
   | { status: "failed"; message: string };
@@ -98,6 +105,32 @@ const followLoad = async (
 };
 
 /**
+ * The session of `remote` when the target already says it connected, read again at the next session event or at the
+ * end of the wait. iOS can tell JS a TV connected before the module holds its session (two SDK listeners, the
+ * target's first): the session comes with its "started" (way back of a failed Change, 05/12).
+ */
+const sessionOnceStarted = async (remote: RemoteTarget) => {
+  const onRemote = () => {
+    const target = remoteTarget();
+    return target.state === "connected" && target.target?.id === remote.id;
+  };
+  if (!onRemote()) return null;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+    const subscription = onCastSessionEvent(done);
+    const timer = setTimeout(done, CAST_CONNECTED_SESSION_WAIT_MS);
+  });
+  // Any session event ends the wait: another TV taken meanwhile is not the one this send was for.
+  const session = currentCastSession();
+  const sameTv = (session?.device?.deviceId ?? remote.id) === remote.id;
+  return onRemote() && sameTv ? session : null;
+};
+
+/**
  * Sends an item to the connected receiver at a position, as the item page's Play does and the player's hand-off.
  * The official Jellyfin receiver negotiates playback on its own: it is handed the item and the chosen streams and
  * runs PlaybackInfo itself, which opens a real Jellyfin session. Nothing is sent once `isStale` says the caller moved
@@ -112,7 +145,7 @@ export const sendToReceiver = async (
   try {
     // Read now: a press that waited for the connection holds an older render. The read can throw on Android once the
     // module lost its React context, which the catch below reports like a failed load.
-    const session = currentCastSession();
+    const session = currentCastSession() ?? (await sessionOnceStarted(remote));
     const client = session ? castClientFor(session) : null;
     if (!session || !client) {
       return { status: "failed", message: deps.t("cast.output.failed") };
@@ -170,7 +203,7 @@ export const sendToReceiver = async (
     if (outcome.status !== "loaded") return { status: "superseded" };
     // Not waited for: the hand-off closes the player at this answer, which a status read that hangs must not hold.
     void followLoad(client, request, receiverName, deps.userId);
-    return { status: "loaded" };
+    return { status: "loaded", session };
   } catch (e) {
     logAndCaptureError("Chromecast playback failed", e);
     return {

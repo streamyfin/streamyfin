@@ -18,7 +18,7 @@ Analyze the current conversation to extract useful facts that should be remember
    - Create a new file in `.claude/learned-facts/[kebab-case-name].md` using the template below
    - Append a new entry to the appropriate category in the **Learned Facts Index** section of `CLAUDE.md`
 4. Skip facts that duplicate existing entries
-5. If a new category is needed, add it to the index in `CLAUDE.md`
+5. If a new category is needed, add it to the index in `CLAUDE.md` and to the `Sections:` line of the lens that covers it in `.claude/skills/review-pr/references/lenses.md`. `CLAUDE.test.ts` fails on a category no lens names.
 
 ## Fact File Template
 
@@ -44,7 +44,8 @@ Append to the appropriate category in the Learned Facts Index section of `CLAUDE
 - `kebab-case-name` | Brief one-line summary of the fact
 ```
 
-Categories: Navigation, UI/Headers, State/Data, Native Modules, TV Platform
+Categories: Navigation, UI and headers, State and data, Playback and native player, Cast,
+Background and lifecycle, Native iOS and Android, TV platform, Build and tooling
 
 ## Example
 
@@ -63,7 +64,7 @@ Use Jotai atoms for global state, NOT React Context. Atoms are defined in `utils
 
 Index entry in `CLAUDE.md`:
 ```
-State/Data:
+State and data:
 - `state-management-pattern` | Use Jotai atoms for global state, not React Context
 ```
 

@@ -29,7 +29,6 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import {
   TVControlButton,
@@ -42,6 +41,7 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useMediaSegments } from "@/hooks/useMediaSegments";
 import { usePlaybackManager } from "@/hooks/usePlaybackManager";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import type { SegmentType } from "@/hooks/useSegmentSkipper";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { useTrickplay } from "@/hooks/useTrickplay";
@@ -120,7 +120,7 @@ interface Props {
   >;
   addSubtitleFile?: (path: string) => void;
   subtitleDelay?: number;
-  onSubtitleDelayChange?: (seconds: number) => void;
+  onSubtitleDelayChange?: (seconds: number) => void | Promise<void>;
   showTechnicalInfo?: boolean;
   onToggleTechnicalInfo?: () => void;
   getTechnicalInfo?: () => Promise<TechnicalInfo>;
@@ -698,40 +698,22 @@ export const Controls: FC<Props> = ({
 
   const handleOpenSubtitleSheet = useCallback(() => {
     setLastOpenedModal("subtitle");
-    // Filter out the "Disable" option from VideoContext tracks since the modal adds its own "None" option.
-    // Wrap each setTrack so selecting a subtitle ALSO updates the player's live
-    // index via onSubtitleIndexChange. The modal is a separate route, so the
-    // VideoContext router.setParams inside setTrack targets the modal — not the
-    // player — leaving currentSubtitleIndex stale. Without this sync, the next
-    // episode carries the previously-shown subtitle instead of the one the user
-    // just picked. (The audio sheet already uses onAudioIndexChange directly.)
-    const tracksWithoutDisable = (videoContextSubtitleTracks ?? [])
-      .filter((track) => track.index !== -1)
-      .map((track) => ({
-        ...track,
-        setTrack: () => {
-          track.setTrack();
-          onSubtitleIndexChange?.(track.index);
-        },
-      }));
+    const tracks = videoContextSubtitleTracks ?? [];
+    // The modal renders its own "None" row.
+    const disableTrack = tracks.find((track) => track.index === SUBTITLES_OFF);
     showSubtitleModal({
       item,
       mediaSourceId: mediaSource?.Id,
-      subtitleTracks: tracksWithoutDisable,
+      subtitleTracks: tracks.filter((track) => track.index !== SUBTITLES_OFF),
       currentSubtitleIndex: subtitleIndex ?? -1,
       subtitleDelay,
       onSubtitleDelayChange,
       // In-player selection can navigate (replacePlayer for burn-in switches);
       // apply it after the modal route is dismissed so it isn't swallowed.
       deferApplyUntilDismissed: true,
-      onDisableSubtitles: () => {
-        // Find and call the "Disable" track's setTrack from VideoContext
-        const disableTrack = videoContextSubtitleTracks?.find(
-          (t) => t.index === -1,
-        );
-        disableTrack?.setTrack();
-        onSubtitleIndexChange?.(-1);
-      },
+      onDisableSubtitles:
+        disableTrack?.setTrack ??
+        (() => onSubtitleIndexChange?.(SUBTITLES_OFF)),
       onLocalSubtitleDownloaded: handleLocalSubtitleDownloaded,
       refreshSubtitleTracks: onRefreshSubtitleTracks
         ? refreshSubtitleTracks

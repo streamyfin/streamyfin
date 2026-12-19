@@ -44,3 +44,46 @@ test.each([
   await render(<MacAirPlayButton />);
   expect(screen.queryByTestId("route-picker")).toBeNull();
 });
+
+// A book plays on the phone only: the output sheet's Cast receivers would
+// connect a session that does not play it, so the book player shows AirPlay
+// alone, on an iPhone as on the Mac.
+test("shows the system AirPlay picker on an iPhone for the book player", async () => {
+  onPlatform("ios", false, false);
+  await render(<MacAirPlayButton onPhone />);
+  expect(screen.getByTestId("route-picker")).toBeTruthy();
+});
+
+test.each([
+  ["an Apple TV", "ios", true],
+  ["Android", "android", false],
+] as const)(
+  "shows nothing on %s for the book player",
+  async (_label, OS, isTV) => {
+    onPlatform(OS, isTV, false);
+    await render(<MacAirPlayButton onPhone />);
+    expect(screen.queryByTestId("route-picker")).toBeNull();
+  },
+);
+
+// The book player's row draws 22 pt glyphs: the music player's 2.8 scale there
+// drew the AirPlay glyph about twice the size of its neighbours.
+test("draws the picker at the size and colours a row of controls asks for", async () => {
+  onPlatform("ios", false, true);
+  await render(
+    <MacAirPlayButton
+      size={22}
+      scale={1.6}
+      tintColor='#ffffff'
+      activeTintColor='#a78bfa'
+    />,
+  );
+  expect(screen.getByTestId("route-picker").props).toMatchObject({
+    style: { width: 22, height: 22 },
+    tintColor: "#ffffff",
+    activeTintColor: "#a78bfa",
+  });
+  expect(screen.toJSON()).toMatchObject({
+    props: { style: { transform: [{ scale: 1.6 }] } },
+  });
+});

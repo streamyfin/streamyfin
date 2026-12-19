@@ -13,6 +13,9 @@ struct CastMediaSnapshot {
   var customData: [String: Any]?
   var streamDuration: TimeInterval
   var hasTextTracks: Bool
+  /// The Cast metadata's title and first image: all another app's media says of itself.
+  var title: String?
+  var imageUrl: String?
 }
 
 protocol CastMediaListener: AnyObject {
@@ -49,12 +52,6 @@ protocol CastSessionListener: AnyObject {
 protocol CastSessionSource: AnyObject {
   var current: CastSessionPort? { get }
   var listener: CastSessionListener? { get set }
-}
-
-/// How a load ended: settled by what the receiver reported, or never sent.
-enum CastLoadResult {
-  case settled(ReceiverLoadOutcome)
-  case notSent(String)
 }
 
 /// Told when the engine loses its session; the error is nil for an end the user asked for.

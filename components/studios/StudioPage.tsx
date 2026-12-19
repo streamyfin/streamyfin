@@ -3,10 +3,10 @@ import { useNavigation } from "expo-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useStudioItems } from "@/hooks/useStudioItems";
 
 const COLUMNS = 3;

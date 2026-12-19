@@ -37,7 +37,7 @@ const displayedKeys = (Object.keys(SETTINGS_REGISTRY) as SettingKey[]).filter(
 );
 
 describe("the settings layout", () => {
-  it("lays out four sections of sixteen pages, then the account", () => {
+  it("lays out four sections of seventeen pages, then the account", () => {
     expect(SETTINGS_LAYOUT.sections.map((section) => section.id)).toEqual([
       "video-audio",
       "personalization",
@@ -51,6 +51,7 @@ describe("the settings layout", () => {
       "audio-subtitles",
       "segment-skip",
       "music",
+      "audiobooks",
       "home",
       "interface",
       "notifications",
@@ -108,6 +109,7 @@ describe("the settings layout", () => {
     ["audio-subtitles", 20, 20],
     ["segment-skip", 5, 5],
     ["music", 5, 0],
+    ["audiobooks", 5, 0],
     ["home", 6, 5],
     ["interface", 5, 6],
     ["notifications", 0, 0],
@@ -124,14 +126,14 @@ describe("the settings layout", () => {
     expect(keysOn(page, TV).size).toBe(tv);
   });
 
-  it("shows 85 settings on a phone and 68 on a TV", () => {
+  it("shows 90 settings on a phone and 68 on a TV", () => {
     const count = (family: readonly PlatformFamily[]) =>
       new Set(allPages.flatMap((page) => [...keysOn(page.id, family)])).size;
-    expect(count(PHONE)).toBe(85);
+    expect(count(PHONE)).toBe(90);
     expect(count(TV)).toBe(68);
   });
 
-  // Twelve of the sixteen pages, then the account.
+  // Twelve of the seventeen pages, then the account.
   it("keeps a page off a platform where it has nothing to show", () => {
     expect(pagesFor("tvos").map((page) => page.id)).toEqual([
       "playback",

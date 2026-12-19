@@ -552,6 +552,7 @@ export default function TVSubtitleModal() {
   const [subtitleDelay, setSubtitleDelay] = useState(
     modalState?.subtitleDelay ?? 0,
   );
+  const subtitleDelayRef = useRef(subtitleDelay);
   const [selectedLanguage, setSelectedLanguage] = useState("eng");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [hasSearchedThisSession, setHasSearchedThisSession] = useState(false);
@@ -563,7 +564,7 @@ export default function TVSubtitleModal() {
   const sheetTranslateY = useRef(new Animated.Value(300)).current;
   // Android TV can deliver one remote select twice in the same JS batch
   // (react-native-tvos#110/#138, see useAppRouter): the sheet closes once and
-  // runs one download at a time.
+  // starts one download at a time.
   const submission = useRef(createSubmission()).current;
 
   const {
@@ -1071,8 +1072,11 @@ export default function TVSubtitleModal() {
                           `${value > 0 ? "+" : ""}${Number(value.toFixed(2))} s`
                         }
                         onChange={(value) => {
+                          // Duplicate presses from the same render propose the same value.
+                          if (subtitleDelayRef.current === value) return;
+                          subtitleDelayRef.current = value;
                           setSubtitleDelay(value);
-                          modalState.onSubtitleDelayChange?.(value);
+                          void modalState.onSubtitleDelayChange?.(value);
                         }}
                       />
                       <Text
