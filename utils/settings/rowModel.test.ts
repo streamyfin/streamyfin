@@ -475,6 +475,14 @@ describe("the reference a row resets to", () => {
       NO_REMOTE_QUALITY,
       false,
     ],
+    // Crash reports are the user's consent: a reset never sets the admin's unlocked choice (S48).
+    [
+      "the app's own, for the crash reports the plugin only locks",
+      "sentryEnabled",
+      { plugin: { sentryEnabled: offered(false) } },
+      true,
+      false,
+    ],
   ])("is %s", (_label, key, scene, reference, changed) => {
     const row = rowOf(key, scene);
 

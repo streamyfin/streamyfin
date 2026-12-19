@@ -144,7 +144,7 @@ const sameValue = (a: unknown, b: unknown): boolean => {
  * The server's free default when it gives one, otherwise the app's. A secret
  * resets to empty. A key the plugin does not declare has no default of its
  * own there, nor one the app applies only locked: what the plugin sends
- * unlocked is ignored (`remotePlaybackQuality`).
+ * unlocked is ignored (`remotePlaybackQuality`, `sentryEnabled`).
  */
 const referenceFor = <K extends SettingKey>(
   key: K,

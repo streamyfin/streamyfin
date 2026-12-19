@@ -1362,6 +1362,10 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     platforms: EVERYWHERE,
     scope: "device",
     lockable: true,
+    plugin: {
+      onlyLocked:
+        "Crash reports are the user's consent: only the user or an admin lock changes it",
+    },
   },
 
   // Account
