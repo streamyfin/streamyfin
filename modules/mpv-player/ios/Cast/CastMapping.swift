@@ -79,6 +79,15 @@ enum CastMapping {
     return "\(error.domain) \(error.code): \(error.localizedDescription)"
   }
 
+  /// What a status request answers JS. Nil says the receiver has no media, which only an answer on the client the
+  /// session holds now can say. Unanswered (a timeout, a failure, a resume that handed the session a new client), the
+  /// record held goes as not fresh, and with none held, only that.
+  static func requestedStatus(_ record: [String: Any?]?, answered: Bool) -> [String: Any?]? {
+    guard var record else { return answered ? nil : ["fresh": false] }
+    record["fresh"] = answered
+    return record
+  }
+
   /// The receiver id the config plugin wrote to the Info.plist, Jellyfin's receiver by default.
   static func receiverAppId(fromInfoPlist info: [String: Any]) -> String {
     guard let id = info[receiverAppIdKey] as? String, !id.isEmpty else { return defaultReceiverAppId }

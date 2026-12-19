@@ -38,9 +38,14 @@ export const SENSITIVE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set([
  * Nor the secrets: the settings belong to the device, so a seeded key stayed
  * for every account signed in after the one it was served to. They apply at
  * read time instead, while the plugin serves them to whoever is signed in.
+ *
+ * Nor the remote quality: it also holds the receivers this device met and
+ * their own qualities, which a seed written over it dropped. It applies only
+ * when the admin locks it.
  */
 const NEVER_SEED_KEYS: ReadonlySet<keyof Settings> = new Set([
   "sentryEnabled",
+  "remotePlaybackQuality",
   ...SENSITIVE_SETTING_KEYS,
 ]);
 

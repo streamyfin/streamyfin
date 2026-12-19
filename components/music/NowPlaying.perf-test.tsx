@@ -25,15 +25,12 @@ jest.mock(
   "react-native-drax",
   () => jest.requireActual("@/test-utils/drax").draxModule,
 );
-// Native surfaces the screen draws controls over: the slider track, the
-// AirPlay route picker, and the device volume.
+// Native surfaces the screen draws controls over: the slider track and the
+// device volume.
 jest.mock(
   "react-native-awesome-slider",
   () => jest.requireActual("@/test-utils/playerControlsNative").sliderModule,
 );
-jest.mock("@douglowder/expo-av-route-picker-view", () => ({
-  ExpoAvRoutePickerView: () => null,
-}));
 jest.mock("@/modules/system-volume", () => ({
   isSystemVolumeAvailable: () => false,
   getSystemVolumeAsync: async () => 0.5,

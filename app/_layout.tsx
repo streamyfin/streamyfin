@@ -20,9 +20,11 @@ import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
+import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { enableTVMenuKeyInterception } from "@/hooks/useTVBackHandler";
 import i18n from "@/i18n";
+import { AudiobookPlayerProvider } from "@/providers/AudiobookPlayerProvider";
 import { DownloadProvider } from "@/providers/DownloadProvider";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { InactivityProvider } from "@/providers/InactivityProvider";
@@ -41,6 +43,7 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
+import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { responseRoute } from "@/utils/notificationRoute";
@@ -62,12 +65,19 @@ const JellyfinCastSwitchCarry = Platform.isTV
 const RemoteTargetMemory = Platform.isTV
   ? null
   : require("@/components/cast/RemoteTargetMemory").RemoteTargetMemory;
+const RemotePlayerController = Platform.isTV
+  ? null
+  : require("@/components/cast/RemotePlayerController").RemotePlayerController;
 const OutputPickerActions = Platform.isTV
   ? null
   : require("@/components/cast/OutputPickerActions").OutputPickerActions;
 const CastFailureNotice = Platform.isTV
   ? null
   : require("@/components/cast/CastFailureNotice").CastFailureNotice;
+const isAndroidTV = Platform.isTV && Platform.OS === "android";
+const TVLaunchCover = isAndroidTV
+  ? require("@/components/tv/TVLaunchCover").TVLaunchCover
+  : null;
 
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import { getLocales } from "expo-localization";
@@ -232,7 +242,14 @@ function RootLayout() {
   Appearance.setColorScheme("dark");
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView
+      style={{
+        flex: 1,
+        // Keep the root view opaque on Android TV so the native launch logo in
+        // DecorView's windowBackground can never peek through after dismissal.
+        ...(isAndroidTV && { backgroundColor: TV_LAUNCH_BACKGROUND_COLOR }),
+      }}
+    >
       <JotaiProvider store={jotaiStore}>
         <ActionSheetProvider>
           <I18nextProvider i18n={i18n}>
@@ -241,6 +258,7 @@ function RootLayout() {
             <Layout />
           </I18nextProvider>
         </ActionSheetProvider>
+        {TVLaunchCover && <TVLaunchCover />}
       </JotaiProvider>
     </GestureHandlerRootView>
   );
@@ -350,177 +368,186 @@ function Layout() {
                           <NativePlayerProvider>
                             <SyncPlayPlaybackBridge />
                             <MusicPlayerProvider>
-                              <GlobalModalProvider>
-                                <BottomSheetModalProvider>
-                                  <IntroSheetProvider>
-                                    <ThemeProvider value={DarkTheme}>
-                                      <SystemBars
-                                        style='light'
-                                        hidden={false}
-                                      />
-                                      {JellyfinCastStopReporter && (
-                                        <JellyfinCastStopReporter />
-                                      )}
-                                      {JellyfinCastSwitchCarry && (
-                                        <JellyfinCastSwitchCarry />
-                                      )}
-                                      {RemoteTargetMemory && (
-                                        <RemoteTargetMemory />
-                                      )}
-                                      {OutputPickerActions && (
-                                        <OutputPickerActions />
-                                      )}
-                                      {CastFailureNotice && (
-                                        <CastFailureNotice />
-                                      )}
-                                      <Stack>
-                                        <Stack.Screen
-                                          name='(auth)/(tabs)'
-                                          options={{
-                                            headerShown: false,
-                                            title: "",
-                                            header: () => null,
-                                          }}
+                              <AudiobookPlayerProvider>
+                                <GlobalModalProvider>
+                                  <BottomSheetModalProvider>
+                                    <IntroSheetProvider>
+                                      <ThemeProvider value={DarkTheme}>
+                                        <SystemBars
+                                          style='light'
+                                          hidden={false}
                                         />
-                                        <Stack.Screen
-                                          name='(auth)/player'
-                                          options={{
-                                            headerShown: false,
-                                            title: "",
-                                            header: () => null,
+                                        {JellyfinCastStopReporter && (
+                                          <JellyfinCastStopReporter />
+                                        )}
+                                        {JellyfinCastSwitchCarry && (
+                                          <JellyfinCastSwitchCarry />
+                                        )}
+                                        {RemoteTargetMemory && (
+                                          <RemoteTargetMemory />
+                                        )}
+                                        {RemotePlayerController && (
+                                          <RemotePlayerController />
+                                        )}
+                                        {OutputPickerActions && (
+                                          <OutputPickerActions />
+                                        )}
+                                        {CastFailureNotice && (
+                                          <CastFailureNotice />
+                                        )}
+                                        <Stack>
+                                          <Stack.Screen
+                                            name='(auth)/(tabs)'
+                                            options={{
+                                              headerShown: false,
+                                              title: "",
+                                              header: () => null,
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/player'
+                                            options={playerRouteOptions()}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/now-playing'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "modal",
+                                              gestureEnabled: true,
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/audiobook-player'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "modal",
+                                              gestureEnabled: true,
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='login'
+                                            options={{
+                                              headerShown: true,
+                                              title: "",
+                                              headerTransparent:
+                                                Platform.OS === "ios",
+                                            }}
+                                          />
+                                          <Stack.Screen name='+not-found' />
+                                          <Stack.Screen
+                                            name='(auth)/tv-syncplay-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-option-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-library-sheet-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-subtitle-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-request-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-season-select-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-issue-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-series-season-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='tv-account-action-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='tv-account-select-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-user-switch-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                        </Stack>
+                                        <Toaster
+                                          duration={4000}
+                                          toastOptions={{
+                                            style: {
+                                              backgroundColor: "#262626",
+                                              borderColor: "#363639",
+                                              borderWidth: 1,
+                                            },
+                                            titleStyle: {
+                                              color: "white",
+                                            },
                                           }}
+                                          closeButton
                                         />
-                                        <Stack.Screen
-                                          name='(auth)/now-playing'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "modal",
-                                            gestureEnabled: true,
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='login'
-                                          options={{
-                                            headerShown: true,
-                                            title: "",
-                                            headerTransparent:
-                                              Platform.OS === "ios",
-                                          }}
-                                        />
-                                        <Stack.Screen name='+not-found' />
-                                        <Stack.Screen
-                                          name='(auth)/tv-syncplay-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-option-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-library-sheet-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-subtitle-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-request-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-season-select-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-issue-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-series-season-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='tv-account-action-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='tv-account-select-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                        <Stack.Screen
-                                          name='(auth)/tv-user-switch-modal'
-                                          options={{
-                                            headerShown: false,
-                                            presentation: "transparentModal",
-                                            animation: "fade",
-                                          }}
-                                        />
-                                      </Stack>
-                                      <Toaster
-                                        duration={4000}
-                                        toastOptions={{
-                                          style: {
-                                            backgroundColor: "#262626",
-                                            borderColor: "#363639",
-                                            borderWidth: 1,
-                                          },
-                                          titleStyle: {
-                                            color: "white",
-                                          },
-                                        }}
-                                        closeButton
-                                      />
-                                      {!Platform.isTV && <GlobalModal />}
-                                      {!Platform.isTV && (
-                                        <PendingAccountSaveModal />
-                                      )}
-                                      <SeerrAutoLogin />
-                                      <OfflineProgressSync />
-                                    </ThemeProvider>
-                                  </IntroSheetProvider>
-                                </BottomSheetModalProvider>
-                              </GlobalModalProvider>
+                                        {!Platform.isTV && <GlobalModal />}
+                                        {!Platform.isTV && (
+                                          <PendingAccountSaveModal />
+                                        )}
+                                        <SeerrAutoLogin />
+                                        <OfflineProgressSync />
+                                      </ThemeProvider>
+                                    </IntroSheetProvider>
+                                  </BottomSheetModalProvider>
+                                </GlobalModalProvider>
+                              </AudiobookPlayerProvider>
                             </MusicPlayerProvider>
                           </NativePlayerProvider>
                         </DownloadProvider>

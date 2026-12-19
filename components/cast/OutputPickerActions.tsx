@@ -1,3 +1,4 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useStore } from "jotai";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,6 +7,7 @@ import {
   RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
   RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
+import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   castClientFor,
@@ -20,9 +22,12 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
 import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
+import { remotePlayerRouted } from "@/utils/cast/remotePlayerGate";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { isNotFound } from "@/utils/pluginReads";
+import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 
 type Store = ReturnType<typeof useStore>;
 type PlayMedia = ReturnType<typeof usePlayMedia>;
@@ -47,6 +52,29 @@ const within = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
     );
     promise.then(resolve, reject).finally(() => clearTimeout(timer));
   });
+
+/**
+ * Stops the receiver, then plays its video here from `from`, unless the tap went stale while the stop took its
+ * moment (a later choice, another account, a group joined). Continue here's last step, and the remote player's Play
+ * here. Resolves with whether the video plays here, and with nothing when the tap went stale.
+ */
+export const stopAndPlayHere = async (
+  { store, playMedia }: { store: Pick<Store, "get">; playMedia: PlayMedia },
+  from: Omit<PlayRequest, "offline">,
+  item: BaseItemDto,
+  goneStale: () => boolean,
+): Promise<boolean | undefined> => {
+  await disconnectRemoteTarget({ stopPlayback: true });
+  if (goneStale()) return undefined;
+  return playMedia(
+    {
+      ...from,
+      bitrateValue: store.get(effectiveSettingsAtom).defaultBitrate?.value,
+      offline: false,
+    },
+    { item, itemIsComplete: true },
+  );
+};
 
 /**
  * This device chosen while the receiver plays (Continue here). The receiver forgets its item once stopped, so it is
@@ -116,34 +144,37 @@ const continueReceiverHere = async (
     staysThere();
     throw error;
   });
-  // The receiver played on during the lookup: the estimate from the answer just had says where it is now.
-  const latest = await client.getMediaStatus().catch(() => "failed" as const);
+  // The receiver played on during the lookup: the estimate from the answer just had says where it is now. A resume
+  // meanwhile hands the session a new client that holds no status yet: with none held, the receiver is asked again.
+  const latest = await client
+    .getMediaStatus()
+    .then(
+      (held) => held ?? client.requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS),
+    )
+    .catch(() => "failed" as const);
   if (outdated()) return;
   if (inGroup() || !item || item.MediaType === "Audio") return stopReceiver();
-  // A read that failed says nothing new: it goes on from the answer. No status held is read as when it is asked
-  // first. Media gone by then (ended, stopped) only stops it, and another item is not the one looked up: that one
-  // plays on there.
+  // A read that failed says nothing new: it goes on from the answer. Asked again, unanswered or answered with none,
+  // it is read as when it is asked first. Media gone by then (ended, stopped) only stops it, and another item is not
+  // the one looked up: that one plays on there.
   if (latest === null) return answeredNone();
+  if (latest !== "failed" && latest.fresh === false) return staysThere();
   const from = latest === "failed" ? request : playRequestFromReceiver(latest);
   if (!from) return stopReceiver();
   if (from.itemId !== request.itemId) return staysThere();
-  await stopReceiver();
-  // The stop takes a moment: a later choice, another account or a group joined by then gets nothing played here.
-  if (tapGoneStale() || inGroup()) return;
-  const plays = await playMedia(
-    {
-      ...from,
-      bitrateValue: store.get(effectiveSettingsAtom).defaultBitrate?.value,
-      offline: false,
-    },
-    { item, itemIsComplete: true },
+  const plays = await stopAndPlayHere(
+    { store, playMedia },
+    from,
+    item,
+    () => tapGoneStale() || inGroup(),
   );
   // Nothing plays here after all (a native player still presented): the receiver is stopped, so the user is told.
-  if (!plays) stoppedThere();
+  if (plays === false) stoppedThere();
 };
 
 /**
- * Answers the output sheet's actions for the whole app, mounted once: its remote opens the Cast expanded controls,
+ * Answers the output sheet's actions for the whole app, mounted once: its remote opens the remote player on what the
+ * TV plays (the Cast expanded controls while the remote player's gate is closed),
  * and this device chosen while the receiver plays continues the receiver's video here. At the root, its plays go
  * through no screen that could lose the focus meanwhile, and no Cast button holds a player. Renders nothing.
  * Its usePlayMedia holds useAppRouter at the root, which native-bottom-tabs-userouter-conflict warns about: expo-router
@@ -155,18 +186,47 @@ export function OutputPickerActions() {
   const store = useStore();
   const playMedia = usePlayMedia();
   const syncPlay = useSyncPlay();
+  const router = useRouter();
   // Read when the sheet answers: a group joined while it was open (a SyncPlay rejoin) counts then. Set at the
   // commit, so an answer arriving before the passive effects already reads it.
-  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t });
+  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t, router });
   useLayoutEffect(() => {
-    latest.current = { playMedia, inGroup: syncPlay.enabled, t };
-  }, [playMedia, syncPlay.enabled, t]);
+    latest.current = { playMedia, inGroup: syncPlay.enabled, t, router };
+  }, [playMedia, syncPlay.enabled, t, router]);
   // One Continue here at a time: a second tap while one runs would open a second player.
   const continuing = useRef(false);
+  // One Remote at a time: a second answer while the first opens would be refused natively and reported.
+  const opening = useRef(false);
 
   useEffect(() => {
     const subscription = onOutputPickerAction((action) => {
       if (action === "remote") {
+        const target = remoteTarget().target;
+        const api = store.get(apiAtom);
+        const userId = store.get(userAtom)?.Id;
+        if (remotePlayerRouted() && target?.kind === "cast" && api && userId) {
+          if (opening.current) return;
+          opening.current = true;
+          openRemotePlayer(
+            {
+              api,
+              userId,
+              store,
+              t: latest.current.t,
+              // The route the music mini player opens.
+              openMusicPlayer: () =>
+                latest.current.router.push("/(auth)/now-playing"),
+            },
+            target,
+          )
+            .catch((error) => {
+              logAndCaptureError("The remote player failed to open", error);
+            })
+            .finally(() => {
+              opening.current = false;
+            });
+          return;
+        }
         showExpandedControls().catch((error) => {
           logAndCaptureError(
             "The Cast expanded controls failed to open",
