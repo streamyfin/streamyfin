@@ -56,7 +56,13 @@ export type JellyfinCastCommand =
   | "DisplayContent"
   | "Identify"
   // Asks what the receiver can do: see receiverCapabilities.ts.
-  | "GetCapabilities";
+  | "GetCapabilities"
+  // The queue the receiver holds, and edits of it made on a version of it:
+  // see receiverQueue.ts.
+  | "GetQueue"
+  | "QueueInsertNext"
+  | "QueueRemove"
+  | "QueueMove";
 
 /**
  * The receiver only reads Id/Name/Type/MediaType/IsFolder off the items it is
@@ -64,7 +70,7 @@ export type JellyfinCastCommand =
  * whole BaseItemDto objects would blow past the 64 KB Cast message limit on a
  * long queue.
  */
-const slimItem = (item: BaseItemDto) => ({
+export const slimItem = (item: BaseItemDto) => ({
   Id: item.Id,
   Name: item.Name,
   Type: item.Type,

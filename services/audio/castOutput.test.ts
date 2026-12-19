@@ -831,9 +831,9 @@ describe("what the receiver can do", () => {
     expect(loads).toHaveLength(2);
   });
 
-  // The output sends none of their commands yet: on the receiver's word alone,
-  // the screens would show controls that do nothing on the TV.
-  test("turns on no feature, whatever the receiver answers", async () => {
+  // The output sends the queue edits only: on the receiver's word alone, the
+  // screens would show other controls that do nothing on the TV.
+  test("turns on the queue edits it announces, and no other feature", async () => {
     const output = makeOutput();
     await startOn(output, entries("a"));
     receiveOnChannel(mockCast, lastCastChannel(mockCast), {
@@ -853,8 +853,206 @@ describe("what the receiver can do", () => {
     expect(receiverCapabilities().features).toHaveProperty("queueEdit");
     expect(output.features()).toEqual({
       rate: null,
-      queueEdit: false,
+      queueEdit: true,
       sleepTimer: false,
     });
+  });
+});
+
+describe("the queue on a TV that edits it", () => {
+  const announce = (features: Record<string, unknown> = { queueEdit: {} }) =>
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { features, protocol: 1, version: "1a2b3c4" },
+      type: "capabilities",
+    });
+  const publish = async (version: number, index: number, ids: string[]) => {
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { version, index, items: ids.map((id) => ({ id })) },
+      type: "queue",
+    });
+    await flush();
+  };
+  const refuse = (version: number, reason: "stale" | "range") =>
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { version, reason },
+      type: "queueRejected",
+    });
+  const queueCommands = () =>
+    sentCommands().filter(
+      (sent) => sent.command.startsWith("Queue") || sent.command === "PlayLast",
+    );
+  const ids = (list: SessionEntry[]) => list.map((entry) => entry.item.Id);
+
+  test("an edit goes out with the version last published", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b", "c");
+    await startOn(output, queue);
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(5, 0, ["a", "b", "c"]);
+
+    await output.setUpcoming([queue[2]]);
+    await flush();
+    expect(queueCommands().map((sent) => [sent.command, sent.options])).toEqual(
+      [["QueueRemove", { index: 1, id: "b", baseVersion: 5 }]],
+    );
+
+    // One edit at a time: the next waits for the queue it was computed on.
+    const [added] = entries("n");
+    await output.setUpcoming([added, queue[2]]);
+    await flush();
+    expect(queueCommands()).toHaveLength(1);
+    await publish(6, 0, ["a", "c"]);
+    expect(queueCommands().map((sent) => [sent.command, sent.options])).toEqual(
+      [
+        ["QueueRemove", { index: 1, id: "b", baseVersion: 5 }],
+        [
+          "QueueInsertNext",
+          {
+            items: [
+              {
+                Id: "n",
+                Name: "n",
+                Type: undefined,
+                MediaType: undefined,
+                IsFolder: false,
+              },
+            ],
+            baseVersion: 6,
+          },
+        ],
+      ],
+    );
+  });
+
+  test("a refused edit rereads the queue and the session follows the TV", async () => {
+    const output = makeOutput();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries("music", [track("a"), track("b"), track("c")], {
+      index: 0,
+    });
+    await flush();
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(1, 0, ["a", "b", "c"]);
+    expect(session.getSnapshot().features.queueEdit).toBe(true);
+
+    session.removeAt(1);
+    await flush();
+    expect(queueCommands().map((sent) => sent.command)).toEqual([
+      "QueueRemove",
+    ]);
+    // Another phone moved c first: the receiver refuses the edit made on the
+    // queue before, and publishes its own.
+    refuse(2, "stale");
+    await publish(2, 0, ["a", "c", "b"]);
+
+    expect(ids(session.getSnapshot().entries)).toEqual(["a", "c", "b"]);
+    expect(session.getSnapshot().index).toBe(0);
+    // The session's queue is the TV's: nothing more to send.
+    expect(queueCommands()).toHaveLength(1);
+  });
+
+  test("an item another sender added is fetched and shown", async () => {
+    const fetched: string[][] = [];
+    const output = createCastOutput({
+      session: () => castAccount,
+      load: async () => ({ status: "loaded" }),
+      fetchItems: async (_account, wanted) => {
+        fetched.push(wanted);
+        return wanted.map((id) => track(id));
+      },
+    });
+    made.push(output);
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+    await flush();
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(1, 0, ["a", "b"]);
+    await publish(2, 0, ["a", "x", "b"]);
+
+    expect(fetched).toEqual([["x"]]);
+    expect(ids(session.getSnapshot().entries)).toEqual(["a", "x", "b"]);
+    expect(queueCommands()).toEqual([]);
+  });
+
+  test("the session index follows the published index", async () => {
+    const output = makeOutput();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries("music", [track("a"), track("b"), track("c")], {
+      index: 1,
+    });
+    await flush();
+    announce();
+    await receiverStatus("b", "ps-1", "playing", 10);
+    await publish(1, 1, ["a", "b", "c"]);
+    // Another phone removed the track before the one playing.
+    await publish(2, 0, ["b", "c"]);
+
+    expect(ids(session.getSnapshot().entries)).toEqual(["b", "c"]);
+    expect(session.getSnapshot().index).toBe(0);
+    expect(session.getSnapshot().state).toBe("playing");
+  });
+
+  test("without the feature the queue cannot be edited, as today", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b", "c");
+    await startOn(output, queue);
+    announce({});
+    await receiverStatus("a", "ps-1", "playing", 10);
+    const [added] = entries("n");
+
+    await output.setUpcoming([queue[2], added]);
+    await flush();
+
+    expect(output.features().queueEdit).toBe(false);
+    // b stays on the TV; the track added goes at its end, as before.
+    expect(queueCommands().map((sent) => sent.command)).toEqual(["PlayLast"]);
+    expect(sentCommands().some((sent) => sent.command === "GetQueue")).toBe(
+      false,
+    );
+  });
+
+  // A receiver started again counts its versions from the start.
+  test("a new Cast session reads the queue from its first version", async () => {
+    const output = makeOutput();
+    const first = entries("a", "b");
+    await startOn(output, first);
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(7, 0, ["a", "b"]);
+    await output.stop();
+
+    sessions += 1;
+    setCastSession(mockCast, `session-${sessions}`);
+    const queue = entries("c", "d", "e");
+    await startOn(output, queue);
+    announce();
+    await receiverStatus("c", "ps-2", "playing", 10);
+    await publish(1, 0, ["c", "d", "e"]);
+    await output.setUpcoming([queue[2]]);
+    await flush();
+
+    expect(queueCommands().map((sent) => [sent.command, sent.options])).toEqual(
+      [["QueueRemove", { index: 1, id: "d", baseVersion: 1 }]],
+    );
+  });
+
+  test("repeat one leaves what follows on the TV for when it is turned off", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b");
+    await startOn(output, queue);
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(3, 0, ["a", "b"]);
+
+    await output.setUpcoming([queue[0], queue[0]]);
+    await flush();
+
+    expect(queueCommands()).toEqual([]);
   });
 });

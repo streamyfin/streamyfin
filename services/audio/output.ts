@@ -82,7 +82,15 @@ export type OutputEvent =
       key: string | null;
       positionSeconds: number;
       playing?: boolean;
-    };
+    }
+  /**
+   * An output that holds the queue itself (the TV) holds another one than the
+   * session sent: another sender edited it, or it refused an edit. The session
+   * takes it as it is, `index` being the entry playing.
+   */
+  | { type: "queue"; entries: SessionEntry[]; index: number }
+  /** What `features()` returns changed. */
+  | { type: "features" };
 
 export interface OutputStart {
   /** What the queue holds: an output that cannot play books yet gives them back. */

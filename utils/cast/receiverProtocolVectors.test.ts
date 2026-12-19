@@ -32,6 +32,14 @@ import {
   toReceiverDeviceName,
 } from "./jellyfinReceiver";
 import { requestReceiverCapabilities } from "./receiverCapabilities";
+import {
+  parseReceiverQueue,
+  parseReceiverQueueRejection,
+  planReceiverQueueEdits,
+  type ReceiverQueueEdit,
+  requestReceiverQueue,
+  sendReceiverQueueEdit,
+} from "./receiverQueue";
 
 const mockCast = createCastDoubleState();
 jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
@@ -298,5 +306,87 @@ describe("capabilities.json", () => {
       );
     }
     expect(await answer).toEqual(vector.expected);
+  });
+});
+
+describe("queue-edit.json", () => {
+  const file = vectors("queue-edit.json");
+  const castSession = () =>
+    sessionFrom(vectors("play-now.json").cases[0].session);
+  const editOf = (request: Vector): ReceiverQueueEdit => {
+    const { baseVersion: _base, ...options } = request.options;
+    return { command: request.command, options } as ReceiverQueueEdit;
+  };
+  // The cases a sender plans itself: an edit after the item playing. The
+  // others pin the receiver's own checks, which a sender never asks for.
+  const PLANNED = [
+    "insert next lands after the current item",
+    "the same item twice is removed at the index given",
+  ];
+
+  test.each(table(file.cases))(
+    "%s: what a sender sends",
+    async (_n, vector) => {
+      const { request } = vector.input;
+      const sent =
+        request.command === "GetQueue"
+          ? await requestReceiverQueue(castSession())
+          : await sendReceiverQueueEdit(
+              castSession(),
+              editOf(request),
+              request.options.baseVersion,
+            );
+      expect(sent).toBe(true);
+      const [message] = sentOn(lastCastChannel(mockCast)) as Array<
+        Record<string, unknown>
+      >;
+      expect({ command: message.command, options: message.options }).toEqual(
+        request,
+      );
+    },
+  );
+
+  test.each(table(file.cases))("%s: what a sender reads", (_n, vector) => {
+    const read = (data: Vector) => ({
+      version: data.version,
+      index: data.index,
+      ids: data.items.map((item: { id: string }) => item.id),
+    });
+    expect(
+      parseReceiverQueue({ type: "queue", data: vector.input.queue }),
+    ).toEqual(read(vector.input.queue));
+    for (const message of vector.expected) {
+      if (message.type === "queue") {
+        expect(parseReceiverQueue(message)).toEqual(read(message.data));
+      } else {
+        expect(parseReceiverQueueRejection(message)).toEqual(message.data);
+      }
+    }
+  });
+
+  test.each(PLANNED)("%s: what a sender plans", (name) => {
+    const vector = file.cases.find((c: Vector) => c.name === name);
+    const { queue, request } = vector.input;
+    const published = vector.expected[0].data;
+    const held = queue.items.map((item: { id: string }, at: number) => ({
+      key: `held-${at}`,
+      item: { Id: item.id },
+    }));
+    // What follows the item playing once the edit is applied, as entries:
+    // a held one for each id still there, in order, a new one otherwise.
+    const pool = held.slice(queue.index + 1);
+    const wanted = published.items
+      .slice(published.index + 1)
+      .map((item: { id: string }, at: number) => {
+        const found = pool.findIndex(
+          (entry: { item: { Id: string } }) => entry.item.Id === item.id,
+        );
+        return found < 0
+          ? { key: `new-${at}`, item: request.options.items[at] }
+          : pool.splice(found, 1)[0];
+      });
+    expect(planReceiverQueueEdits(held, queue.index, wanted).edits).toEqual([
+      editOf(request),
+    ]);
   });
 });
