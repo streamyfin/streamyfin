@@ -90,3 +90,42 @@ export const emitAudioEvent = <K extends keyof AudioNativeEvents>(
     (listener as (value: typeof payload) => void)(payload);
   }
 };
+
+/** The id of the track the engine was last told to load, which its events name; null before any load. */
+export const loadedTrackId = (state: AudioDoubleState): string | null => {
+  const load = state.calls.filter((call) => call.name === "load").at(-1);
+  return (load?.args[0] as { id: string } | undefined)?.id ?? null;
+};
+
+/** The engine plays its loaded track from `positionSeconds`, as its state event says. */
+export const emitPlaying = (
+  state: AudioDoubleState,
+  positionSeconds = 0,
+  durationSeconds = 180,
+) => {
+  const trackId = loadedTrackId(state);
+  if (!trackId) throw new Error("emitPlaying: no track was loaded");
+  emitAudioEvent(state, "onAudioState", {
+    trackId,
+    state: "playing",
+    playWhenReady: true,
+    positionSeconds,
+    durationSeconds,
+    cause: "app",
+  });
+};
+
+/** One progress event of the loaded track. */
+export const emitProgress = (
+  state: AudioDoubleState,
+  positionSeconds: number,
+  durationSeconds = 180,
+) => {
+  const trackId = loadedTrackId(state);
+  if (!trackId) throw new Error("emitProgress: no track was loaded");
+  emitAudioEvent(state, "onAudioProgress", {
+    trackId,
+    positionSeconds,
+    durationSeconds,
+  });
+};

@@ -8,17 +8,32 @@ import {
   MusicPlayerProvider,
   useMusicPlayer,
 } from "@/providers/MusicPlayerProvider";
+import { audioSession } from "@/services/audio/AudioSession";
+import {
+  type AudioDoubleState,
+  emitPlaying,
+  emitProgress,
+} from "@/test-utils/audioEngine";
 import { makeItems } from "@/test-utils/baseItems";
 import { createCastDoubleState } from "@/test-utils/cast";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
-import { storage } from "@/utils/mmkv";
 
-jest.mock(
-  "react-native-track-player",
-  () => jest.requireActual("@/test-utils/trackPlayer").pollingTrackPlayerModule,
-  { virtual: true },
-);
+// The phone's audio engine is native: the double records what it is told and
+// lets the scenario play the engine's events. Built in the factory: the app's
+// one session asks for it as it loads, before this file's own lines run.
+jest.mock("@/modules/mpv-player/src/audio/AudioModule", () => {
+  const engine = jest.requireActual("@/test-utils/audioEngine");
+  const state = engine.createAudioDoubleState();
+  return {
+    __esModule: true,
+    AudioNative: engine.audioDoubleModule(() => state),
+    mockAudio: state,
+  };
+});
+const { mockAudio } = jest.requireMock(
+  "@/modules/mpv-player/src/audio/AudioModule",
+) as { mockAudio: AudioDoubleState };
 // A drag needs gestures and layout Jest does not have; the double keeps what
 // the queue observes of drax.
 jest.mock(
@@ -55,6 +70,11 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ enabled: false }),
 }));
+// The sleep timer's menu presents through the app's modal host.
+jest.mock(
+  "@/providers/GlobalModalProvider",
+  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
+);
 jest.mock(
   "@/providers/NetworkStatusProvider",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
@@ -105,12 +125,12 @@ const Screen = () => (
   </MusicPlayerProvider>
 );
 
-const seedQueue = () => {
+// The session outlives a render: each run starts from a stopped one.
+const resetRun = async () => {
   resetPerfRunState();
-  storage.set("music_player_queue_owner", ":user-1");
-  storage.set("music_player_queue", JSON.stringify(queue));
-  storage.set("music_player_queue_index", "0");
-  storage.set("music_player_progress", "0");
+  await audioSession.stop();
+  // The session's output keeps its listeners for the life of the app.
+  mockAudio.calls.length = 0;
 };
 
 const flush = async (ms = 50) => {
@@ -125,30 +145,25 @@ describe("Now Playing Performance", () => {
 
     await measureRenders(<Screen />, {
       wrapper: Wrapper,
-      beforeEach: seedQueue,
+      beforeEach: resetRun,
       scenario: async () => {
-        // The stored queue restores asynchronously through the engine.
-        await flush(500);
-        if (!player?.currentTrack) throw new Error("queue did not restore");
+        await act(async () => player?.playQueue(queue, 0));
+        await flush();
+        if (!player?.currentTrack) throw new Error("the queue did not start");
 
-        // A few seconds of playback: each tick re-renders the time labels
-        // and writes the slider's shared values.
-        await act(async () => {
-          player?.setIsPlaying(true);
-        });
+        // A few seconds of playback: each engine tick re-renders the time
+        // labels and writes the slider's shared values.
+        await act(async () => emitPlaying(mockAudio));
         for (let second = 1; second <= 15; second++) {
-          await act(async () => {
-            player?.setProgress(second);
-          });
+          await act(async () => emitProgress(mockAudio, second));
         }
 
-        // Jump around the queue: each advance loads the track and rebuilds
-        // the rows' past/current styling.
+        // Jump around the queue: each jump loads the track and rebuilds the
+        // rows' past/current styling.
         for (const index of [12, 47, 88]) {
-          await act(async () => {
-            await player?.jumpToIndex(index);
-          });
+          await act(async () => player?.jumpToIndex(index));
           await flush(100);
+          await act(async () => emitPlaying(mockAudio));
         }
 
         // The queue view lays out the list behind the player, windowed by

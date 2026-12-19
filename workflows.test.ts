@@ -367,7 +367,7 @@ describe("e2e-tier1-android.yml", () => {
       ],
       [
         "the receiver constants",
-        "hooks/useMusicCast.ts",
+        "services/audio/castOutput.ts",
         'import { RECEIVER_LOAD_TIMEOUT_MS } from "@/constants/Cast";',
       ],
       [

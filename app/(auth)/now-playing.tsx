@@ -347,7 +347,7 @@ interface PlayerViewProps {
   isFavorite: boolean | undefined;
   onToggleFavorite: () => void;
   onOptionsPress: () => void;
-  /** Null where the player has no sleep timer for music (the old player). */
+  /** Null where the player has no sleep timer for music. */
   sleepTimer: SleepTimer | null;
   onSelectSleepTimer: (timer: SleepTimer) => void;
 }

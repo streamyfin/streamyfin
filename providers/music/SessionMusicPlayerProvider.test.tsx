@@ -80,7 +80,6 @@ jest.mock("@/services/audio/musicContent", () => {
       builtFor = mockSession.current;
       content = actual.createMusicContent({
         session: mockSession.current.session,
-        stopOldBook: async () => {},
       });
     }
     return content;
@@ -212,7 +211,6 @@ beforeEach(() => {
 describe("SessionMusicPlayerProvider", () => {
   it("a start plays at once, with no player to set up first", async () => {
     const { result } = await render();
-    expect(result.current.isPlayerReady).toBe(true);
     await act(async () => result.current.playQueue(items("a", "b"), 1));
     await flush();
     expect(test$().output.argsOf("start")).toHaveLength(1);
