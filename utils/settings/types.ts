@@ -38,6 +38,7 @@ export type PageId =
   | "audio-subtitles"
   | "segment-skip"
   | "music"
+  | "audiobooks"
   | "home"
   | "interface"
   | "notifications"
