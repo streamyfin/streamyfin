@@ -428,6 +428,37 @@ describe("reportOrphanedReceiverStop", () => {
     },
   );
 
+  // The looks after a stop take 20 s: told once they were done, each stop reached the app's log 20 s after the
+  // server's line, which nothing then seemed to follow (Android bench, 06/12). Each stop is told as it goes through.
+  test.each([
+    [
+      "a closed receiver",
+      true,
+      [
+        ["first", 1],
+        ["again", 2],
+        ["last", 3],
+      ],
+    ],
+    ["a connection loss", false, [["first", 2]]],
+  ])(
+    "tells each stop of %s as it goes through, before the next look",
+    async (_, receiverClosed, told) => {
+      const api = makeApi();
+      api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+      const stops: [string, number][] = [];
+      const onStop = (which: string) =>
+        stops.push([which, api.mock.history.get.length]);
+
+      expect(
+        await reportOrphanedReceiverStop(
+          ended(api, { receiverClosed, onStop }),
+        ),
+      ).toBe(true);
+      expect(stops).toEqual(told);
+    },
+  );
+
   // C-lent bis (iOS bench, 03/12): the late report finished after the recheck, which found nothing to stop, and the
   // server played the session on by itself. A session found a window later is stopped once it stays silent one more.
   test.each([

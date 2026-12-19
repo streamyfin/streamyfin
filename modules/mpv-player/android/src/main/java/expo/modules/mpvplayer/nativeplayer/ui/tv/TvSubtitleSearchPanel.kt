@@ -62,6 +62,7 @@ fun TvSubtitleSearchPanel(
 
     val results = viewModel.subtitleSearchResults
     val status = viewModel.subtitleSearchStatus
+    val downloading = viewModel.downloadingResultId != null
 
     LaunchedEffect(results.size) {
         if (results.isNotEmpty()) {
@@ -107,6 +108,7 @@ fun TvSubtitleSearchPanel(
                 )
 
                 Button(
+                    enabled = !downloading,
                     onClick = { showLanguagePicker = !showLanguagePicker },
                     modifier = Modifier.focusRequester(langFocusRequester)
                 ) {
@@ -149,6 +151,7 @@ fun TvSubtitleSearchPanel(
                         }
 
                         ListItem(
+                            enabled = !downloading,
                             selected = isSelected,
                             onClick = {
                                 showLanguagePicker = false
@@ -224,6 +227,9 @@ fun TvSubtitleSearchPanel(
                         }
                     }
                     else -> {
+                        viewModel.subtitleSearchError?.let { message ->
+                            Text(text = message, color = Color(0xFFFFCC00), fontSize = 18.sp)
+                        }
                         if (results.isEmpty()) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -245,7 +251,7 @@ fun TvSubtitleSearchPanel(
                                     TvSubtitleResultRow(
                                         result = result,
                                         isDownloading = viewModel.downloadingResultId == result.id,
-                                        downloadDisabled = viewModel.downloadingResultId != null,
+                                        downloadDisabled = downloading,
                                         onClick = { viewModel.downloadSubtitle(result.id) },
                                         modifier = if (index == 0) Modifier.focusRequester(firstResultFocusRequester) else Modifier
                                     )
