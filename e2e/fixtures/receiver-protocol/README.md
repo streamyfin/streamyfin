@@ -27,6 +27,7 @@ the Python bench sender and the native engines cannot drift apart:
 | `phases.json` | The phase the remote player shows (`none`, `loading`, `playing`, `paused`, `between`, `stopped`, `ended`), from the media status (player state and idle reason in the Cast mapping's names, whether it still carries media) and what the engine holds (a load or reload on its way, the wait for the next item after an end, a list it cast) | JUnit, Swift |
 | `capabilities.json` | What our receiver says it can do: the `GetCapabilities` request, its `capabilities` answer on the bus (`version`, `protocol`, one key of `features` per function), and what a sender reads off it. An answer from a receiver that does not know the command, or no answer within `timeoutMs`, means no feature | Jest, Python; the receiver (`streamyfin/streamyfin-cast`) replays the answers it sends from its copy in `src/__tests__/fixtures/` |
 | `queue-edit.json` | The queue our receiver publishes (`queue`: its `version`, the `index` of the item that plays, one `{ id }` per item) after every change and in answer to `GetQueue`; its three edits, `QueueInsertNext`, `QueueRemove` and `QueueMove`, each sent with the `baseVersion` it was computed on; and their refusal (`queueRejected`, `stale` or `range`), always followed by the queue as it is | Jest, Python; the receiver replays it from its copy in `src/__tests__/fixtures/` |
+| `sleep-timer.json` | The sleep timer our receiver keeps itself: `SetSleepTimer` in its four forms (`duration` with its `seconds`, `endOfItem`, `position` with its `positionSeconds`, `off`), what the TV does with it over the steps of a case, the `sleepTimer` messages it sends (`mode`, `remainingSeconds`, `expired`), where it stops the item as Stop does, and whether the end of an item loads the next one | Jest, Python; the receiver replays it from its copy in `src/__tests__/fixtures/` |
 
 A container is an item whose `Type` is `Playlist`, `MusicArtist` or `MusicGenre`, or any
 item with `IsFolder` true. Handed one first, the receiver plays children it picks itself
@@ -55,6 +56,18 @@ item that plays stays the one that plays, and every refusal is followed by the q
 sender to follow it. `PlayNext` and `PlayLast` keep their meaning: both append, and both change
 the version.
 
+In `sleep-timer.json`, every case starts with the first of `items` loaded at 0, paused. A step
+`play` or `pause` lets that many seconds go by, playing or not; `end` takes the item playing to its
+end; `request` is another command a sender sends. The time a duration counts is time played: a
+pause or the load of the next item stops the clock, and the timer goes on over the next item. A
+`position` stops the item playing when it was set as its position reaches it, and ends with that
+item. The receiver sends `sleepTimer` to every sender on every change, at the end with `expired`
+true, and after each answer to `GetCapabilities` while a timer runs; `messages` lists those, in
+order, and leaves the `capabilities` answer out. `stop` is where the receiver stops the item as
+Stop does (a stop report at the position, then rest), null when it does not; `next` says whether
+the end of the item loads the next one, null in a case where no item ends. `remainingSeconds` is
+null for every mode but `duration`.
+
 An `error` whose message starts with `Unknown command: ` is the receiver's answer to a
 command it does not know. It never fails a load, as every receiver knows PlayNow: a
 receiver older than a command answers it so while the load sent after it is on its way
@@ -64,8 +77,8 @@ The Android Cast engine replays `load-outcomes.json` and `media-position.json` t
 own timer, media channel and receiver bus (`CastEngineVectorsTest.kt`, next to
 `CastEngine.kt`), so the engine settles a load and reads a position as the readers do.
 
-The native readers replay every case of every file but `capabilities.json` and
-`queue-edit.json`, which only the senders read: JUnit
+The native readers replay every case of every file but `capabilities.json`,
+`queue-edit.json` and `sleep-timer.json`, which only the senders read: JUnit
 (`modules/mpv-player/android/src/test/java/expo/modules/mpvplayer/cast/receiver/ReceiverProtocolVectorsTest.kt`,
 on Kotlin's `ReceiverProtocol`) and the Swift check (`scripts/ios/test-receiver-protocol.sh`,
 on `modules/mpv-player/ios/Cast/ReceiverProtocol.swift`).
