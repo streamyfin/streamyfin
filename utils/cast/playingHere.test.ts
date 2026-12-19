@@ -1,44 +1,84 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  AudioSession,
+  createAudioSession,
+} from "@/services/audio/AudioSession";
+import {
+  type FakeAudioOutput,
+  fakeAudioOutput,
+} from "@/test-utils/fakeAudioOutput";
 import { musicPlayingHere } from "./playingHere";
 
-const mockPlayer = {
-  state: "playing",
-  track: { title: "Bonus 1" } as { title?: string } | undefined,
-  fails: false,
+// The app's one session, built over a fake output so a test plays its part.
+jest.mock("@/services/audio/AudioSession", () => {
+  const actual = jest.requireActual("@/services/audio/AudioSession");
+  const { fakeAudioOutput } = jest.requireActual(
+    "@/test-utils/fakeAudioOutput",
+  );
+  const output = fakeAudioOutput();
+  const session = (actual.createAudioSession as typeof createAudioSession)({
+    output,
+    send: async () => {},
+  });
+  return { ...actual, audioSession: session, mockOutput: output };
+});
+
+const { audioSession, mockOutput } = jest.requireMock(
+  "@/services/audio/AudioSession",
+) as { audioSession: AudioSession; mockOutput: FakeAudioOutput };
+
+const tracks: BaseItemDto[] = [
+  { Id: "a", Name: "Bonus 1", Type: "Audio" },
+  { Id: "b", Name: "Bonus 2", Type: "Audio" },
+];
+
+const reportState = (state: "playing" | "paused", playWhenReady: boolean) => {
+  const snapshot = audioSession.getSnapshot();
+  mockOutput.emit({
+    type: "state",
+    key: snapshot.entries[snapshot.index].key,
+    state,
+    playWhenReady,
+    positionSeconds: 3,
+    durationSeconds: 150,
+    cause: "app",
+  });
 };
-// Installed from GitHub without its built lib/: nothing for Jest to resolve, so virtual.
-jest.mock(
-  "react-native-track-player",
-  () => ({
-    __esModule: true,
-    State: { Playing: "playing", Paused: "paused" },
-    default: {
-      getPlaybackState: async () => {
-        if (mockPlayer.fails) throw new Error("The player is not initialized");
-        return { state: mockPlayer.state };
-      },
-      getActiveTrack: async () => mockPlayer.track,
-    },
-  }),
-  { virtual: true },
-);
 
-beforeEach(() => {
-  mockPlayer.state = "playing";
-  mockPlayer.track = { title: "Bonus 1" };
-  mockPlayer.fails = false;
+afterEach(async () => {
+  await audioSession.stop();
 });
 
-test("names the track the music player plays", async () => {
-  await expect(musicPlayingHere()).resolves.toBe("Bonus 1");
-});
-
-test("names nothing for a paused track", async () => {
-  mockPlayer.state = "paused";
+test("names nothing before anything played", async () => {
   await expect(musicPlayingHere()).resolves.toBeNull();
 });
 
-// Before the music player has ever started, the player answers with an error.
-test("names nothing before the player is set up", async () => {
-  mockPlayer.fails = true;
+test("names the track the session plays on the phone", async () => {
+  await audioSession.playEntries("music", tracks, { index: 1, play: true });
+  reportState("playing", true);
+  await expect(musicPlayingHere()).resolves.toBe("Bonus 2");
+});
+
+test("names nothing for a paused track", async () => {
+  await audioSession.playEntries("music", tracks, { index: 0, play: true });
+  reportState("paused", false);
+  await expect(musicPlayingHere()).resolves.toBeNull();
+});
+
+// The row stands for this device: what plays on the TV is not playing here.
+test("names nothing while the session plays on a TV", async () => {
+  await audioSession.playEntries("music", tracks, { index: 0, play: true });
+  reportState("playing", true);
+  const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+  await audioSession.setOutput(tv);
+  tv.emit({
+    type: "state",
+    key: audioSession.getSnapshot().entries[0].key,
+    state: "playing",
+    playWhenReady: true,
+    positionSeconds: 3,
+    durationSeconds: 150,
+    cause: "app",
+  });
   await expect(musicPlayingHere()).resolves.toBeNull();
 });

@@ -1,14 +1,5 @@
-import { stubReactNative } from "@/test-utils/reactNative";
-
-// Stub react-native at the module boundary — pulled in transitively via the
-// track player device profile.
-stubReactNative();
-jest.mock(
-  "expo",
-  () => jest.requireActual("@/test-utils/stubModules").expoWithoutNativeModule,
-);
-
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { generateAudioProfile } from "@/utils/profiles/audio";
 import { getAudioStreamUrl } from "./getAudioStreamUrl";
 
 describe("getAudioStreamUrl", () => {
@@ -22,6 +13,20 @@ describe("getAudioStreamUrl", () => {
 
     const url = new URL(result!.url);
     expect(url.searchParams.get("ApiKey")).toBe("SECRET_TOKEN");
+  });
+
+  // A download made without a profile (a track's, an album's, a book's) plays
+  // through the audio engine: the server is asked what the engine reads.
+  test("asks the server with the audio engine's profile when given none", async () => {
+    const api = makeApi({
+      PlaySessionId: "session-1",
+      MediaSources: [{ Id: "media-1", Container: "ogg" }],
+    });
+
+    await getAudioStreamUrl(api, "user-1", "item-1");
+
+    const asked = JSON.parse(api.mock.history.post[0].data);
+    expect(asked.DeviceProfile).toEqual(generateAudioProfile());
   });
 
   test("asks the server with the device profile it is given", async () => {

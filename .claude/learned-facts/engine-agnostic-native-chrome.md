@@ -18,7 +18,7 @@ that picks the Jellyfin device profile. Consequences:
   resolver — it also renders on native-decline paths (a present failure)
   where the engine choice still applies.
 - ExoPlayerEngine is the Media3 engine (media3 deps live in mpv-player's
-  build.gradle, pinned to react-native-track-player's media3Version). All its
+  build.gradle, on the release plugins/withExcludeMedia3Dash.ts aligns). All its
   Player access must happen on the main looper — the module's propsHandler
   reads track lists / technical info from cached snapshots, and setters post.
 - mpv-only engine calls (volume boost, dialogue boost, mono downmix,

@@ -21,7 +21,6 @@ const dependencies = {
   "expo-brightness": disableForTV("expo-brightness"),
   "expo-screen-orientation": disableForTV("expo-screen-orientation"),
   "react-native-pager-view": disableForTV("react-native-pager-view"),
-  "react-native-track-player": disableForTV("react-native-track-player"),
   "expo-location": disableForTV("expo-location"),
 };
 

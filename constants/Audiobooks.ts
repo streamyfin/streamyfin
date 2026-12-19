@@ -1,8 +1,8 @@
 import type { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
 
 /**
- * Audiobook player policy. The player runs on the same native audio player as
- * music (react-native-track-player), see providers/AudiobookPlayerProvider.tsx.
+ * Audiobook player policy. Books play through the audio session, as music
+ * does, see services/audio/bookContent.ts.
  */
 
 /** The skip back intervals the settings offer, in seconds. */

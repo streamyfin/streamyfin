@@ -42,8 +42,8 @@ export const AUDIO_UPCOMING_LIMIT = 20;
 export const AUDIO_RESTART_NEAR_END_SECONDS = 1;
 
 /**
- * The music modes the user last chose, kept across queues and launches. The
- * old player's keys: opening or closing the development gate keeps them.
+ * The music modes the user last chose, kept across queues and launches, under
+ * the keys the old player used: the modes chosen before the session stay.
  */
 export const MUSIC_REPEAT_STORAGE_KEY = "music_player_repeat_mode";
 export const MUSIC_SHUFFLE_STORAGE_KEY = "music_player_shuffle_enabled";

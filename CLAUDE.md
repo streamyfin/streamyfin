@@ -88,7 +88,6 @@ Playback and native player:
 - `mpv-view-first-progress-tick-is-zero` | the MPV renderer emits its position cache once the duration is known; load() seeds it from startPosition, and JS player reports read resolveSessionPositionTicks, never progress.get()
 - `native-player-presented-after-dismiss` | iOS keeps the player session until the cross-dissolve ends, so present() right after onDismiss is refused; a new player waits for the closing one, and a swap whose player closed is dropped unless its stream ended and another item was asked for
 - `mpv-surface-loss-drops-video-track-and-seeks` | a detached surface fails mpv's VO, the video track is dropped and the refresh seek can restart at byte 0 of an unindexed MKV (20 s+ stall at 2h in); detachSurface attaches an offscreen ImageReader sink instead, on Android 10 and later only
-- `track-player-queue-is-not-the-app-queue` | the native music queue only holds the tracks loaded so far, so a state queue index does not address it; on iOS `add` past the end rejects with the same message as `skip`
 
 Cast:
 - `cast-discovery-needs-no-mounted-button` | Android Cast discovery is a MediaRouter callback in the target port with CALLBACK_FLAG_REQUEST_DISCOVERY and CALLBACK_FLAG_PERFORM_ACTIVE_SCAN, run while a hub owner asks (app, sheet, probe); no hidden MediaRouteButton, which the library needed
@@ -144,8 +143,8 @@ Build and tooling:
 
 Streamyfin is a cross platform Jellyfin client built with Expo and React Native. It runs
 on iOS, Android, Apple TV and Android TV, with offline downloads, Chromecast and
-Seerr integration. Music and audiobooks play through `react-native-track-player` on
-phones; `services/audioOwner.ts` decides which of the two holds it.
+Seerr integration. Music and audiobooks play through the audio session in
+`services/audio/` on phones, over the native player's audio engine; the TV has none.
 
 ## Commands
 
@@ -205,7 +204,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 | `utils/` | Utilities, including the Jotai atoms in `utils/atoms/` |
 | `constants/` | Shared and tunable values, see the constants convention |
 | `modules/` | Local native modules |
-| `services/` | Long lived services (playback) |
+| `services/` | Long lived services: the audio session in `services/audio/` |
 | `packages/` | Local shims resolved by Metro |
 | `targets/` | Extra native targets (top shelf, download activity) |
 | `plugins/` | Expo config plugins |
@@ -280,6 +279,14 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   `@/providers/OfflineModeProvider`.
 - `useOfflineMode()` reports whether the current context is offline.
 - `useAppRouter` injects `offline=true` when navigating inside an offline context.
+
+**Audio**
+- Music and audiobooks share one session outside React, `services/audio/AudioSession.ts`:
+  it owns the queue, the reports to the server and the session restored at launch.
+- It plays on an output, the phone's mpv engine (`services/audio/phoneOutput.ts`) or a
+  Cast receiver (`services/audio/castOutput.ts`); `services/audio/outputSwitch.ts` moves it.
+- `services/audio/musicContent.ts` and `services/audio/bookContent.ts` keep each kind's
+  rules; `providers/music/` and `providers/audiobooks/` only map the session to the screens.
 
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.
