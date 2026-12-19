@@ -200,19 +200,6 @@ export const SETTINGS_LAYOUT: {
               titleKey: "syncplay.title",
               rows: ["syncPlayIgnoreWait"],
             },
-            {
-              id: "audiobooks",
-              titleKey: "audiobooks.title",
-              descriptionKey: "audiobooks.settings.playback_description",
-              rows: [
-                "audiobookSkipBackSeconds",
-                "audiobookSkipForwardSeconds",
-                "audiobookPlaybackRate",
-                "audiobookAutoRewind",
-                "audiobookCacheNextPart",
-                "audiobook-downloads",
-              ],
-            },
           ],
         },
         {
@@ -344,6 +331,29 @@ export const SETTINGS_LAYOUT: {
                 "audioLookaheadCount",
                 "audioMaxCacheSizeMB",
               ],
+            },
+          ],
+        },
+        {
+          id: "audiobooks",
+          titleKey: "audiobooks.title",
+          groups: [
+            {
+              id: "playback",
+              titleKey: "audiobooks.settings.playback_title",
+              descriptionKey: "audiobooks.settings.playback_description",
+              rows: [
+                "audiobookSkipBackSeconds",
+                "audiobookSkipForwardSeconds",
+                "audiobookPlaybackRate",
+                "audiobookAutoRewind",
+              ],
+            },
+            {
+              id: "storage",
+              titleKey: "audiobooks.settings.storage_title",
+              descriptionKey: "audiobooks.settings.storage_description",
+              rows: ["audiobookCacheNextPart", "audiobook-downloads"],
             },
           ],
         },

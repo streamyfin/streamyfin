@@ -10,7 +10,8 @@
         "quality",
         "audio-subtitles",
         "segment-skip",
-        "music"
+        "music",
+        "audiobooks"
       ]
     },
     {
@@ -83,18 +84,6 @@
           "description": null,
           "settings": [
             "syncPlayIgnoreWait"
-          ]
-        },
-        {
-          "id": "audiobooks",
-          "title": "Audiobooks",
-          "description": "The skip buttons also set what the lock screen and headphones skip.",
-          "settings": [
-            "audiobookSkipBackSeconds",
-            "audiobookSkipForwardSeconds",
-            "audiobookPlaybackRate",
-            "audiobookAutoRewind",
-            "audiobookCacheNextPart"
           ]
         }
       ]
@@ -261,6 +250,32 @@
             "audioLookaheadEnabled",
             "audioLookaheadCount",
             "audioMaxCacheSizeMB"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "audiobooks",
+      "section": "video-audio",
+      "title": "Audiobooks",
+      "groups": [
+        {
+          "id": "playback",
+          "title": "Playback",
+          "description": "The skip buttons also set what the lock screen and headphones skip.",
+          "settings": [
+            "audiobookSkipBackSeconds",
+            "audiobookSkipForwardSeconds",
+            "audiobookPlaybackRate",
+            "audiobookAutoRewind"
+          ]
+        },
+        {
+          "id": "storage",
+          "title": "Downloads and cache",
+          "description": "The next part of a book in several files is fetched ahead into the audio cache shared with music.",
+          "settings": [
+            "audiobookCacheNextPart"
           ]
         }
       ]
@@ -768,8 +783,8 @@
       "secret": false,
       "title": "Rewind on resume",
       "description": "Goes back a few seconds after a pause, more the longer it was.",
-      "page": "playback",
-      "group": "audiobooks",
+      "page": "audiobooks",
+      "group": "playback",
       "platforms": {
         "ios": true,
         "android": true,
@@ -803,9 +818,9 @@
       "notDeclaredReason": null,
       "secret": false,
       "title": "Cache the next part",
-      "description": "The next part of a book in several files is fetched ahead into the audio cache shared with music.",
-      "page": "playback",
-      "group": "audiobooks",
+      "description": null,
+      "page": "audiobooks",
+      "group": "storage",
       "platforms": {
         "ios": true,
         "android": true,
@@ -855,8 +870,8 @@
       "secret": false,
       "title": "Playback speed",
       "description": null,
-      "page": "playback",
-      "group": "audiobooks",
+      "page": "audiobooks",
+      "group": "playback",
       "platforms": {
         "ios": true,
         "android": true,
@@ -957,8 +972,8 @@
       "secret": false,
       "title": "Skip back",
       "description": null,
-      "page": "playback",
-      "group": "audiobooks",
+      "page": "audiobooks",
+      "group": "playback",
       "platforms": {
         "ios": true,
         "android": true,
@@ -1027,8 +1042,8 @@
       "secret": false,
       "title": "Skip forward",
       "description": null,
-      "page": "playback",
-      "group": "audiobooks",
+      "page": "audiobooks",
+      "group": "playback",
       "platforms": {
         "ios": true,
         "android": true,
