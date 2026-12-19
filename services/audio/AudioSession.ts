@@ -866,11 +866,24 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         // The TV owns the queue it plays: the session shows it as it is, as
         // long as it plays the entry the session plays.
         if (started && event.entries[event.index]?.key === currentKey()) {
+          // The TV holds a window of a long queue: around it, the session's
+          // entries stay.
+          const held = new Set([
+            ...event.replaced,
+            ...event.entries.map((entry) => entry.key),
+          ]);
+          const first = queue.entries.findIndex((entry) => held.has(entry.key));
+          const last = queue.entries.findLastIndex((entry) =>
+            held.has(entry.key),
+          );
+          const before = queue.entries.slice(0, Math.max(first, 0));
+          const after = last < 0 ? [] : queue.entries.slice(last + 1);
+          const entries = [...before, ...event.entries, ...after];
           edit({
             ...queue,
-            entries: event.entries,
-            original: event.entries,
-            index: event.index,
+            entries,
+            original: entries,
+            index: before.length + event.index,
           });
         }
         break;

@@ -979,6 +979,61 @@ describe("the queue on a TV that edits it", () => {
     expect(queueCommands()).toEqual([]);
   });
 
+  test("a queue published while items are fetched is followed after them", async () => {
+    const answers: Array<(items: BaseItemDto[]) => void> = [];
+    const output = createCastOutput({
+      session: () => castAccount,
+      load: async () => ({ status: "loaded" }),
+      fetchItems: (_account, wanted) =>
+        new Promise((resolve) => {
+          answers.push(() => resolve(wanted.map((id) => track(id))));
+        }),
+    });
+    made.push(output);
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+    await flush();
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(1, 0, ["a", "b"]);
+    await publish(2, 0, ["a", "x", "b"]);
+    // Another phone removes b while x is fetched.
+    await publish(3, 0, ["a", "x"]);
+    answers[0]([]);
+    await flush();
+
+    expect(ids(session.getSnapshot().entries)).toEqual(["a", "x"]);
+  });
+
+  // The TV holds a window of a long queue: the rest stays the session's.
+  test("following the TV keeps what the TV does not hold", async () => {
+    const output = makeOutput(3);
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries(
+      "music",
+      ["a", "b", "c", "d", "e", "f"].map((id) => track(id)),
+      { index: 0 },
+    );
+    await flush();
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(1, 0, ["a", "b", "c"]);
+    // d, the third upcoming entry, goes at the TV's end.
+    await publish(2, 0, ["a", "b", "c", "d"]);
+    // Another phone removed b.
+    await publish(3, 0, ["a", "c", "d"]);
+
+    expect(ids(session.getSnapshot().entries)).toEqual([
+      "a",
+      "c",
+      "d",
+      "e",
+      "f",
+    ]);
+  });
+
   test("the session index follows the published index", async () => {
     const output = makeOutput();
     const session = createAudioSession({ output, send: async () => {} });

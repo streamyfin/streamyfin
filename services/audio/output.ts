@@ -86,9 +86,15 @@ export type OutputEvent =
   /**
    * An output that holds the queue itself (the TV) holds another one than the
    * session sent: another sender edited it, or it refused an edit. The session
-   * takes it as it is, `index` being the entry playing.
+   * takes it as it is in place of the entries the output held (`replaced`,
+   * keys), `index` being the entry playing; what the TV never held stays.
    */
-  | { type: "queue"; entries: SessionEntry[]; index: number }
+  | {
+      type: "queue";
+      entries: SessionEntry[];
+      index: number;
+      replaced: string[];
+    }
   /** What `features()` returns changed. */
   | { type: "features" };
 

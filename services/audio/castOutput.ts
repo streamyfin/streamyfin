@@ -252,6 +252,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** A queue of the receiver being followed (items fetched): no edit meanwhile. */
   let following = false;
   let followGeneration = 0;
+  /** Items another sender put on the TV, read from the server once per load. */
+  const fetchedItems = new Map<string, BaseItemDto>();
   /** The version whose items could not be fetched: nothing is edited on it. */
   let unfollowed: number | null = null;
   let keyCount = 0;
@@ -301,6 +303,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     askedQueue = false;
     following = false;
     followGeneration += 1;
+    fetchedItems.clear();
   };
 
   const detach = () => {
@@ -516,9 +519,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     });
     const unknown = [
       ...new Set(slots.filter((slot) => typeof slot === "string")),
-    ];
+    ].filter((id) => !fetchedItems.has(id));
     const gen = ++followGeneration;
-    let items = new Map<string, BaseItemDto>();
     if (unknown.length > 0) {
       const account = deps.session();
       if (!account) return;
@@ -528,7 +530,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           account,
           unknown,
         );
-        items = new Map(found.map((item) => [item.Id ?? "", item]));
+        for (const item of found) {
+          if (item.Id) fetchedItems.set(item.Id, item);
+        }
       } catch (error) {
         logAndCaptureError("Cast music queue items failed", error);
         if (gen === followGeneration) unfollowed = queue.version;
@@ -537,13 +541,18 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         if (gen === followGeneration) following = false;
       }
       if (gen !== followGeneration || !active) return;
+      // The TV published again meanwhile: that queue is the one to follow.
+      if (published !== queue) {
+        void syncQueue();
+        return;
+      }
     }
     // An item the server no longer has stays on the TV until the next edit
     // removes it: the session never shows it.
     const gone = new Set<SessionEntry>();
     const held = slots.map((slot) => {
       if (typeof slot !== "string") return slot;
-      const item = items.get(slot);
+      const item = fetchedItems.get(slot);
       const entry = {
         key: `${keyPrefix}-${keyCount++}`,
         item: item ?? { Id: slot },
@@ -552,10 +561,16 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return entry;
     });
     const shown = held.filter((entry) => !gone.has(entry));
+    const replaced = [...receiverQueue, ...confirmed].map((entry) => entry.key);
     receiverQueue = held;
     confirmed = held;
     at = queue.index;
-    emit({ type: "queue", entries: shown, index: shown.indexOf(current) });
+    emit({
+      type: "queue",
+      entries: shown,
+      index: shown.indexOf(current),
+      replaced,
+    });
   };
 
   /** What the receiver published since the last load: follow it, or send the next edit. */
