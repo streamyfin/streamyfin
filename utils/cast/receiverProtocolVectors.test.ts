@@ -31,7 +31,11 @@ import {
   subscribeToJellyfinReceiverMessages,
   toReceiverDeviceName,
 } from "./jellyfinReceiver";
-import { requestReceiverCapabilities } from "./receiverCapabilities";
+import {
+  parseReceiverCapabilities,
+  receiverRateWithin,
+  requestReceiverCapabilities,
+} from "./receiverCapabilities";
 import {
   parseReceiverQueue,
   parseReceiverQueueRejection,
@@ -451,5 +455,51 @@ describe("sleep-timer.json", () => {
     for (const message of vector.expected.messages) {
       expect(parseReceiverSleepTimer(message)).toEqual(message.data);
     }
+  });
+});
+
+describe("playback-rate.json", () => {
+  const file = vectors("playback-rate.json");
+  const castSession = () =>
+    sessionFrom(vectors("play-now.json").cases[0].session);
+  // The range the receiver announces for the media every case plays but the live one.
+  const range = file.cases.find((vector: Vector) => vector.expected.feature)
+    .expected.feature;
+
+  test.each(table(file.cases))(
+    "%s: what a sender sends",
+    async (_n, vector) => {
+      const { request } = vector.input;
+      expect(
+        await sendJellyfinCastCommand(
+          request.command,
+          castSession(),
+          request.options,
+        ),
+      ).toBe(true);
+      const sent = sentOn(lastCastChannel(mockCast)) as Array<
+        Record<string, unknown>
+      >;
+      const message = sent[sent.length - 1];
+      expect({ command: message.command, options: message.options }).toEqual(
+        request,
+      );
+    },
+  );
+
+  test.each(table(file.cases))("%s: what a sender reads", (_n, vector) => {
+    if ("playbackRate" in vector.expected) {
+      // The sender sends a rate within the range itself: the TV plays what it expects.
+      expect(receiverRateWithin(vector.input.request.options.rate, range)).toBe(
+        vector.expected.playbackRate,
+      );
+      return;
+    }
+    const { feature } = vector.expected;
+    const answer = parseReceiverCapabilities({
+      data: { features: feature ? { playbackRate: feature } : {} },
+      type: "capabilities",
+    });
+    expect(answer?.features.playbackRate ?? null).toEqual(feature);
   });
 });

@@ -20,7 +20,10 @@ import {
 export const AudiobookSpeedMenu: React.FC<{
   rate: number;
   onSelect: (rate: number) => void;
-  /** The speeds the output can play; all of them when left out. */
+  /**
+   * The speeds the output can play; all of them when left out. Null for an
+   * output that plays one speed only (a TV that does not set it): no menu.
+   */
   range?: { min: number; max: number } | null;
 }> = ({ rate, onSelect, range }) => {
   const { t } = useTranslation();
@@ -40,6 +43,8 @@ export const AudiobookSpeedMenu: React.FC<{
     ],
     [rate, onSelect, range],
   );
+
+  if (range === null) return null;
 
   return (
     <PlatformDropdown

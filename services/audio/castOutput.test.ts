@@ -17,12 +17,16 @@ import {
   receiveOnChannel,
   setCastSession,
 } from "@/test-utils/cast";
+import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import type {
   JellyfinCastSession,
   ReceiverLoadOutcome,
 } from "@/utils/cast/jellyfinReceiver";
-import { receiverCapabilities } from "@/utils/cast/receiverCapabilities";
+import {
+  receiverCapabilities,
+  requestReceiverCapabilities,
+} from "@/utils/cast/receiverCapabilities";
 import { createAudioSession } from "./AudioSession";
 import { createCastOutput } from "./castOutput";
 import type { AudioOutput, OutputEvent, SessionEntry } from "./output";
@@ -67,6 +71,8 @@ let loads: {
   startPositionTicks?: number;
 }[];
 let loadAnswer: ReceiverLoadOutcome;
+/** How many messages had gone to the TV when each load went out. */
+let sentAtLoad: number[];
 let notStarted: ReceiverLoadOutcome[];
 let revealed: number;
 let kept: number;
@@ -81,6 +87,7 @@ beforeEach(() => {
   }
   castAccount = { api: apiA, userId: "user-a" };
   loads = [];
+  sentAtLoad = [];
   loadAnswer = { status: "loaded" };
   notStarted = [];
   revealed = 0;
@@ -105,6 +112,7 @@ const makeOutput = (maxItems?: number) => {
     session: () => castAccount,
     maxItems,
     load: async (_client, _session, request) => {
+      sentAtLoad.push(mockCast.sent.length);
       loads.push({
         items: request.items.map((item) => item.Id),
         startIndex: request.startIndex ?? 0,
@@ -959,10 +967,10 @@ describe("what the receiver can do", () => {
     expect(loads).toHaveLength(2);
   });
 
-  // The output sends the queue edits and the sleep timer only: on the
-  // receiver's word alone, the screens would show other controls that do
+  // The output sends the queue edits, the sleep timer and the speed only: on
+  // the receiver's word alone, the screens would show other controls that do
   // nothing on the TV.
-  test("turns on the queue edits and the sleep timer it announces, and no other feature", async () => {
+  test("turns on the queue edits, the sleep timer and the speed range it announces", async () => {
     const output = makeOutput();
     await startOn(output, entries("a"));
     receiveOnChannel(mockCast, lastCastChannel(mockCast), {
@@ -981,10 +989,22 @@ describe("what the receiver can do", () => {
 
     expect(receiverCapabilities().features).toHaveProperty("queueEdit");
     expect(output.features()).toEqual({
-      rate: null,
+      rate: { min: 0.5, max: 2 },
       queueEdit: true,
       sleepTimer: true,
     });
+  });
+
+  // A live stream on the TV, or a receiver from before the speed: one speed only.
+  test("offers no speed when the receiver leaves it out", async () => {
+    const output = makeOutput();
+    await startOn(output, entries("a"));
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { features: { sleepTimer: {} }, protocol: 1, version: "1a2b3c4" },
+      type: "capabilities",
+    });
+
+    expect(output.features().rate).toBeNull();
   });
 });
 
@@ -1515,5 +1535,227 @@ describe("the sleep timer on a TV that keeps it", () => {
     await session.play();
     await flush();
     expect(timerCommands()).toEqual([]);
+  });
+});
+
+describe("the playback speed on a TV that sets it", () => {
+  const announce = (
+    features: Record<string, unknown> = { playbackRate: { max: 2, min: 0.5 } },
+  ) =>
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { features, protocol: 1, version: "1a2b3c4" },
+      type: "capabilities",
+    });
+  /** The TV answered before the queue goes: a second cast in the same Cast session. */
+  const announcedFirst = async (features?: Record<string, unknown>) => {
+    const asking = requestReceiverCapabilities({
+      api: apiA,
+      userId: "user-a",
+    });
+    await flush();
+    announce(features);
+    await asking;
+  };
+  const rateCommands = () =>
+    allSent()
+      .filter((sent) => sent.command === "SetPlaybackRate")
+      .map((sent) => sent.options);
+  /** The receiver's status of an item it plays at `rate`. */
+  const playingAt = (
+    itemId: string,
+    playSessionId: string,
+    rate: number,
+    streamPosition = 0,
+    playerState = "playing",
+  ) =>
+    rawStatus({
+      playerState,
+      currentItemId: 1,
+      streamPosition,
+      playbackRate: rate,
+      volume: 1,
+      isMuted: false,
+      mediaInfo: { customData: { itemId, playSessionId } },
+      customData: null,
+    });
+  const bookOnTv = async (rate: number, announced: "first" | "late" | null) => {
+    const output = makeOutput();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    if (announced === "first") await announcedFirst();
+    await session.playEntries("book", [track("p1"), track("p2")], {
+      index: 0,
+      rate,
+    });
+    await flush();
+    if (announced === "late") announce();
+    await flush();
+    return { output, session };
+  };
+
+  test.each([
+    ["announced before the load", "first"],
+    ["announced once the load went", "late"],
+  ] as const)(
+    "a book sent to the TV at 1.5 plays at 1.5 there: %s",
+    async (_name, announced) => {
+      jest.useFakeTimers();
+      const { session } = await bookOnTv(1.5, announced);
+      // The TV starts a new queue at 1: a status of it from before the rate
+      // landed does not take the book down to 1.
+      await playingAt("p1", "ps-1", 1, 10);
+      expect(session.getSnapshot().rate).toBe(1.5);
+
+      expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+      // After the load: sent before, the new queue would start over at 1.
+      const sentAt = allSent().findIndex(
+        (sent) => sent.command === "SetPlaybackRate",
+      );
+      expect(sentAt).toBeGreaterThanOrEqual(sentAtLoad[0]);
+
+      await playingAt("p1", "ps-1", 1.5, 10);
+      jest.advanceTimersByTime(10_000);
+      await flush();
+      expect(session.getSnapshot().rate).toBe(1.5);
+      expect(session.getPosition()).toBeCloseTo(25, 0);
+    },
+  );
+
+  test("the speed shown holds while the TV loads the next part", async () => {
+    const { session } = await bookOnTv(1.5, "first");
+    await playingAt("p1", "ps-1", 1.5, 290);
+    await playingAt("p2", "ps-2", 1, 0, "loading");
+    expect(session.getSnapshot().rate).toBe(1.5);
+    await playingAt("p2", "ps-2", 1.5, 0);
+    expect(session.getSnapshot().rate).toBe(1.5);
+    expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+  });
+
+  test("a speed the TV cannot play goes to it within its range", async () => {
+    const { session } = await bookOnTv(1, "first");
+    await playingAt("p1", "ps-1", 1);
+    await session.setRate(3);
+    await flush();
+    expect(rateCommands()).toEqual([{ rate: 2 }]);
+  });
+
+  test("a TV without the speed gets no rate, and the book shows the speed the TV plays", async () => {
+    const { output, session } = await bookOnTv(1.5, null);
+    announce({ sleepTimer: {} });
+    await flush();
+    await playingAt("p1", "ps-1", 1);
+    expect(output.features().rate).toBeNull();
+    expect(rateCommands()).toEqual([]);
+    expect(session.getSnapshot().rate).toBe(1);
+  });
+
+  test("each queue sent to the TV gets the speed again, a skip in it does not", async () => {
+    const { output } = await bookOnTv(1.5, "first");
+    await playingAt("p1", "ps-1", 1.5);
+    const parts = [
+      { key: "x1", item: track("p1") },
+      { key: "x2", item: track("p2") },
+    ];
+    // A chapter further in the part: a new queue, at its place.
+    await output.start({
+      kind: "book",
+      previous: [],
+      current: parts[0],
+      upcoming: [parts[1]],
+      startSeconds: 40,
+      play: true,
+      rate: 1.5,
+    });
+    await flush();
+    expect(loads).toHaveLength(2);
+    expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.5 }]);
+
+    await playingAt("p1", "ps-2", 1.5, 40);
+    // The next part from its start: the TV moves in the queue it holds.
+    await output.start({
+      kind: "book",
+      previous: [parts[0]],
+      current: parts[1],
+      upcoming: [],
+      startSeconds: 0,
+      play: true,
+      rate: 1.5,
+    });
+    await flush();
+    expect(sentCommands().map((sent) => sent.command)).toContain("NextTrack");
+    expect(loads).toHaveLength(2);
+    expect(rateCommands()).toHaveLength(2);
+  });
+
+  test("a speed set while another sender holds the TV goes with the next play", async () => {
+    const { session } = await bookOnTv(1, "first");
+    await playingAt("p1", "ps-1", 1);
+    await rawStatus({
+      playerState: "PLAYING",
+      streamPosition: 5,
+      playbackRate: 1,
+      mediaInfo: { contentId: "other", customData: {} },
+    });
+    await session.setRate(1.25);
+    await flush();
+    expect(rateCommands()).toEqual([]);
+
+    await session.play();
+    await flush();
+    expect(rateCommands()).toEqual([{ rate: 1.25 }]);
+  });
+
+  // Another phone, or the TV's own voice remote: the TV's word is the speed,
+  // and the book goes on at it there.
+  test("the session follows a speed the TV changes itself", async () => {
+    const { session } = await bookOnTv(1.5, "first");
+    await playingAt("p1", "ps-1", 1.5);
+    await playingAt("p1", "ps-1", 1.25, 3);
+    expect(session.getSnapshot().rate).toBe(1.25);
+    expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+
+    // Stopped from the TV's remote, then played again: a new queue.
+    await receiverStatus("p1", "ps-1", "idle", 0, "cancelled");
+    await session.play();
+    await flush();
+    expect(loads).toHaveLength(2);
+    expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.25 }]);
+
+    await playingAt("p1", "ps-2", 1.25, 3);
+    await session.jumpToIndex(1, { startSeconds: 30 });
+    await flush();
+    expect(loads).toHaveLength(3);
+    expect(rateCommands()).toEqual([
+      { rate: 1.5 },
+      { rate: 1.25 },
+      { rate: 1.25 },
+    ]);
+  });
+
+  test("a speed the TV announces once it plays the book goes then", async () => {
+    const { session } = await bookOnTv(1.5, null);
+    await playingAt("p1", "ps-1", 1, 10);
+    expect(rateCommands()).toEqual([]);
+
+    announce();
+    await flush();
+    expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+    await playingAt("p1", "ps-1", 1.5, 10);
+    expect(session.getSnapshot().rate).toBe(1.5);
+  });
+
+  test("back on the phone the book keeps its own rate", async () => {
+    const { session } = await bookOnTv(3, "first");
+    await playingAt("p1", "ps-1", 2, 30);
+    expect(rateCommands()).toEqual([{ rate: 2 }]);
+    expect(session.getSnapshot().rate).toBe(2);
+
+    const phone = fakeAudioOutput();
+    await session.setOutput(phone, { play: true });
+    await flush();
+    expect(session.getSnapshot().rate).toBe(3);
+    expect(phone.argsOf("start")).toEqual([
+      expect.objectContaining({ rate: 3 }),
+    ]);
   });
 });

@@ -153,6 +153,27 @@ class SharedVectorTests(unittest.TestCase):
                 for message in case["expected"]["messages"]:
                     self.assertEqual(sender.read_sleep_timer(parse_bus_message(json.dumps(message))), message["data"])
 
+    def test_playback_rate_matches_shared_vector(self):
+        cases = vector("playback-rate.json")["cases"]
+        # The range the receiver announces for the media every case plays but the live one.
+        announced = next(case["expected"]["feature"] for case in cases if case["expected"].get("feature"))
+        for case in cases:
+            with self.subTest(case["name"]):
+                request = case["input"]["request"]
+                if request["command"] == "SetPlaybackRate":
+                    options = sender.playback_rate_options(request["options"]["rate"])
+                else:
+                    options = {}
+                built = build_message(request["command"], "https://a.example", "token", "user", options)
+                self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+                expected = case["expected"]
+                if "playbackRate" in expected:
+                    self.assertEqual(sender.rate_on_receiver(request["options"]["rate"], announced), expected["playbackRate"])
+                    continue
+                features = {"playbackRate": expected["feature"]} if expected["feature"] else {}
+                read = sender.read_capabilities(parse_bus_message(json.dumps({"data": {"features": features}, "type": "capabilities"})))
+                self.assertEqual(read["features"].get("playbackRate"), expected["feature"])
+
     def test_a_sleep_timer_that_does_not_read_is_none(self):
         for data in (
             {"mode": "chapter", "remainingSeconds": None, "expired": False},

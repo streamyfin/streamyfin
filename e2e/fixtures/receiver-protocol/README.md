@@ -73,9 +73,11 @@ In `playback-rate.json`, `media` is what the TV plays when the request comes: th
 media source and how the receiver plays it (`playMethod`). `playbackRate` is the rate the media
 status carries after the request, and `feature` the `playbackRate` entry of `features` in the
 answer to `GetCapabilities`, null when the answer leaves it out. A rate outside the range is
-clamped to it; a request without a positive `rate` changes nothing. The receiver holds the rate
-over the next items of its queue and goes back to 1 on a command that starts a new queue
-(`PlayNow`, `Shuffle`, `InstantMix`), so a sender sends `SetPlaybackRate` after its `PlayNow`.
+clamped to it; a request without a positive `rate` changes nothing. The app clamps the rate it
+sends to that range itself: the Jest and Python replays pin that clamp to the receiver's. The
+receiver holds the rate over the next items of its queue and goes back to 1 on a command that
+starts a new queue (`PlayNow`, `Shuffle`, `InstantMix`), so a sender sends `SetPlaybackRate`
+after its `PlayNow`.
 A media whose speed cannot change, a live stream, plays at 1 and takes the feature out of the
 answer, which the receiver sends again after the load that changes it.
 
