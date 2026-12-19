@@ -152,6 +152,11 @@ test("native player config for a track-heavy movie", async () => {
           getDownloadedItemById: () => undefined,
           strings,
           originalLabel: "Original",
+          trackTags: {
+            forced: "Forced",
+            default: "Default",
+            external: "External",
+          },
           qualityLabel: (bitrate) => bitrate.key,
           item,
           // The stream being replaced was negotiated at this cap: no Auto
