@@ -22,7 +22,7 @@ const castTargetOf = (state: RemoteTargetState): string | null =>
  * Follows the remote target: moves the session to the TV and back, as the
  * music cast hooks did. While a Cast target is connected, music goes to the
  * TV: a queue that plays goes on there at its position, a paused one waits
- * there for a play. Books stay on the phone until the TV plays them (task 24).
+ * there for a play. A book goes as music does, unless the TV handed it back.
  */
 export const watchAudioOutput = (
   session: AudioSession,
@@ -33,6 +33,8 @@ export const watchAudioOutput = (
   let carry = false;
   /** The TV the queue went to last: a loss that leaves it connected is not a move to another one. */
   let castId: string | null = null;
+  /** The first part of a book the TV handed back: it stays on the phone while that TV is connected. */
+  let heldBack: string | null = null;
   // One move at a time: each reads the state the one before left.
   let chain: Promise<void> = Promise.resolve();
   const run = (step: () => Promise<void>) => {
@@ -46,6 +48,7 @@ export const watchAudioOutput = (
     if (target.reconnecting) return;
     const snapshot = session.getSnapshot();
     if (castTargetOf(target) === null) {
+      heldBack = null;
       // A Change that never connected: the next TV waits for a play.
       if (target.state !== "connecting") {
         carry = false;
@@ -57,20 +60,28 @@ export const watchAudioOutput = (
       }
       return;
     }
-    if (snapshot.output === "cast" || snapshot.kind === "book") return;
+    if (snapshot.output === "cast") return;
+    if (snapshot.kind === "book" && snapshot.entries[0]?.key === heldBack) {
+      return;
+    }
     const play = carry;
     carry = false;
     castId = castTargetOf(target);
-    // A queue that plays moves as the press on the output sheet asked: the TV shows it once it plays.
+    // Music that plays moves as the press on the output sheet asked: the TV shows it in the music player once it plays.
     await session.setOutput(
       outputs.cast,
-      play ? { play: true } : { reveal: true },
+      play
+        ? { play: true }
+        : snapshot.kind === "music"
+          ? { reveal: true }
+          : undefined,
     );
   };
 
   const onLost = async (event: Extract<OutputEvent, { type: "lost" }>) => {
-    // The session already holds the queue where the TV was, paused.
-    if (session.getSnapshot().kind === "book") {
+    // A book the TV would not take: the session holds it where it was asked, and it plays here.
+    if (event.handedBack) {
+      heldBack = session.getSnapshot().entries[0]?.key ?? null;
       await session.setOutput(outputs.phone);
       if (event.playing) await session.play();
       return;
@@ -99,11 +110,7 @@ export const watchAudioOutput = (
   // Music started on the phone while a TV is connected goes to the TV.
   const snapshots = session.subscribe(() => {
     const snapshot = session.getSnapshot();
-    if (
-      snapshot.output === "phone" &&
-      snapshot.kind !== "book" &&
-      castTargetOf(remoteTarget()) !== null
-    ) {
+    if (snapshot.output === "phone" && castTargetOf(remoteTarget()) !== null) {
       run(reconcile);
     }
   });

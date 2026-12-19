@@ -92,6 +92,8 @@ export type OutputEvent =
       key: string | null;
       positionSeconds: number;
       playing?: boolean;
+      /** The output would not play it (a book the TV cannot): it goes on, as asked, on the phone. */
+      handedBack?: boolean;
     }
   /**
    * An output that holds the queue itself (the TV) holds another one than the

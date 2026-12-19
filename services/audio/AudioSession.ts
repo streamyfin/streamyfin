@@ -47,7 +47,10 @@ import {
   secondsToTicksExact,
   ticksToSecondsExact,
 } from "@/utils/audiobooks/books";
-import { castNotStartedMessage } from "@/utils/cast/receiverLoadErrorMessage";
+import {
+  castBookKeptMessage,
+  castNotStartedMessage,
+} from "@/utils/cast/receiverLoadErrorMessage";
 import { retainInBackground as retainSocketInBackground } from "@/utils/jellyfin/socketLifecycle";
 import { storage } from "@/utils/mmkv";
 import {
@@ -1341,6 +1344,10 @@ const appCastOutput = createCastOutput({
   },
   onRevealed: () => {
     for (const listener of castRevealed) listener();
+  },
+  onBookKept: () => {
+    const { title, message } = castBookKeptMessage(i18next.t);
+    Alert.alert(title, message);
   },
 });
 

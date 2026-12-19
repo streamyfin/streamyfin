@@ -225,7 +225,7 @@ test("a TV that stays connected keeps the queue it gave back, paused where it wa
   expect(startsOf(phone)).toEqual([]);
 });
 
-test("a book the TV gives back plays on the phone", async () => {
+test("a book the TV hands back plays on the phone, and stays there while the TV is connected", async () => {
   const { phone, cast, session } = setup();
   emitRemoteTarget(mockCast, castDoubleTarget("connected"));
   await flush();
@@ -233,12 +233,62 @@ test("a book the TV gives back plays on the phone", async () => {
     index: 0,
     startSeconds: 12,
   });
-  cast.emit({ type: "lost", key: "k0", positionSeconds: 12, playing: true });
+  cast.emit({
+    type: "lost",
+    key: "k0",
+    positionSeconds: 12,
+    playing: true,
+    handedBack: true,
+  });
+  await flush();
+  phone.emit(state("k0", "playing", 13));
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
   await flush();
   expect(session.getSnapshot().output).toBe("phone");
   expect(startsOf(phone)).toEqual([
     expect.objectContaining({ startSeconds: 12, play: true }),
   ]);
+  expect(startsOf(cast)).toHaveLength(1);
+});
+
+// Task 24: a book goes to the TV as music does, and opens no music player there.
+test("a book that plays moves to the TV that connects", async () => {
+  const { phone, cast, session } = setup();
+  await session.playEntries("book", tracks("p1", "p2"), {
+    index: 1,
+    startSeconds: 40,
+  });
+  phone.emit(state("k1", "playing", 42));
+  await flush();
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
+  expect(session.getSnapshot().output).toBe("cast");
+  expect(startsOf(cast)).toEqual([
+    expect.objectContaining({ kind: "book", startSeconds: 42, play: true }),
+  ]);
+  expect(startsOf(cast)[0]).not.toHaveProperty("reveal");
+});
+
+test("losing the TV brings the book back paused", async () => {
+  const { phone, cast, session } = setup();
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
+  await session.playEntries("book", tracks("p1", "p2"), { index: 0 });
+  cast.emit(state("k0", "playing", 70));
+  await flush();
+  emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+  cast.emit({ type: "lost", key: "k0", positionSeconds: 71, playing: true });
+  await flush();
+  expect(session.getSnapshot()).toEqual(
+    expect.objectContaining({
+      output: "phone",
+      kind: "book",
+      playWhenReady: false,
+      live: false,
+    }),
+  );
+  expect(session.getPosition()).toBe(71);
+  expect(startsOf(phone)).toEqual([]);
 });
 
 test("a target that goes away while the TV holds nothing gives the phone back", async () => {

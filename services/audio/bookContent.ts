@@ -52,6 +52,9 @@ import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { type AudioSession, audioSession } from "./AudioSession";
 
+// Read by the TV output too, which this module cannot be imported from: it lives with the book.
+export { canCastBook } from "@/utils/audiobooks/books";
+
 export interface BookContentDeps {
   session: AudioSession;
   /** The book read again from the server, the time limit on the request itself; null when it cannot be read. */
