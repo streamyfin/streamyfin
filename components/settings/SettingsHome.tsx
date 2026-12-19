@@ -2,9 +2,9 @@ import type { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useMyNotifications } from "@/hooks/useMyNotifications";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { pagesFor, SETTINGS_LAYOUT } from "@/utils/settings/layout";
 import { settingsPageRoute } from "@/utils/settings/routes";
 import { platformFamilyOf } from "@/utils/settings/rowModel";
@@ -23,6 +23,7 @@ const PAGE_ICONS: Readonly<Record<Exclude<PageId, "account">, IconName>> = {
   "audio-subtitles": "chatbox-ellipses-outline",
   "segment-skip": "play-skip-forward-outline",
   music: "musical-notes-outline",
+  audiobooks: "book-outline",
   home: "home-outline",
   interface: "color-palette-outline",
   notifications: "notifications-outline",

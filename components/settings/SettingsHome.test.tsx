@@ -53,6 +53,8 @@ const PHONE_PAGES = {
     "audio-subtitles",
     "segment-skip",
     "music",
+    // After Music, as on develop and in the plugin's form (S47).
+    "audiobooks",
     "home",
     "interface",
     "notifications",
@@ -72,6 +74,8 @@ const PHONE_PAGES = {
     "audio-subtitles",
     "segment-skip",
     "music",
+    // After Music, as on develop and in the plugin's form (S47).
+    "audiobooks",
     "home",
     "interface",
     "notifications",
