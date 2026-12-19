@@ -139,6 +139,31 @@ class SharedVectorTests(unittest.TestCase):
                 # A refusal is followed by the queue: the last one published is the receiver's word.
                 self.assertEqual(sender.wait_for_queue(bus, 0, timeout=0), read(case["expected"][-1]["data"]))
 
+    def test_sleep_timer_matches_shared_vector(self):
+        for case in vector("sleep-timer.json")["cases"]:
+            with self.subTest(case["name"]):
+                requests = [case["input"]["request"], *(step["request"] for step in case["input"]["steps"] if "request" in step)]
+                for request in requests:
+                    if request["command"] != "SetSleepTimer":
+                        continue
+                    options = request["options"]
+                    value = options.get("seconds", options.get("positionSeconds"))
+                    built = build_message("SetSleepTimer", "https://a.example", "token", "user", sender.sleep_timer_options(options["mode"], value))
+                    self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+                for message in case["expected"]["messages"]:
+                    self.assertEqual(sender.read_sleep_timer(parse_bus_message(json.dumps(message))), message["data"])
+
+    def test_a_sleep_timer_that_does_not_read_is_none(self):
+        for data in (
+            {"mode": "chapter", "remainingSeconds": None, "expired": False},
+            {"mode": "duration", "remainingSeconds": None, "expired": False},
+            {"mode": "duration", "remainingSeconds": -1, "expired": False},
+            {"mode": "off", "remainingSeconds": None, "expired": "no"},
+        ):
+            with self.subTest(data=data):
+                self.assertIsNone(sender.read_sleep_timer(parse_bus_message(json.dumps({"data": data, "type": "sleepTimer"}))))
+        self.assertIsNone(sender.read_sleep_timer(parse_bus_message(json.dumps({"data": {"version": 1}, "type": "queue"}))))
+
     def test_a_queue_that_does_not_read_is_no_queue(self):
         for data in ({"version": "1", "index": 0, "items": []}, {"version": 1, "index": 1, "items": [{"id": "a"}]}, {"version": 1, "index": 0, "items": [{}]}):
             with self.subTest(data=data):

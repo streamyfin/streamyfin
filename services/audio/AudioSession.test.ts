@@ -843,6 +843,89 @@ describe("the audio session", () => {
     expect(session.getSnapshot().sleepTimer.mode).toBe("off");
   });
 
+  it("moving to an output that keeps timers drops the one set too", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "playing", 3));
+    await session.setSleepTimer({ durationMs: 60_000, fadeMs: 1_000 });
+    await flush();
+    // The phone's engine keeps the time left: the TV would start it over, or
+    // never run it, while the screen showed it.
+    const tv = fakeAudioOutput({
+      id: "cast",
+      reportsItself: true,
+      keepsSleepTimer: true,
+    });
+    await session.setOutput(tv);
+    await flush();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    expect(tv.callNames()).not.toContain("setSleepTimer");
+  });
+
+  describe("on an output that keeps the sleep timer itself", () => {
+    const onTv = async () => {
+      const tv = setup({
+        id: "cast",
+        reportsItself: true,
+        keepsSleepTimer: true,
+      });
+      await tv.session.playEntries("music", items("a", "b", "c"), { index: 0 });
+      await flush();
+      tv.reset();
+      return tv;
+    };
+
+    it("the end of the track is the output's to keep: what follows stays armed", async () => {
+      const { session, output } = await onTv();
+      await session.setSleepTimer("endOfTrack");
+      session.append(items("d"));
+      await flush();
+      expect(output.callNames()).toContain("setSleepAtEnd");
+      expect(
+        output
+          .argsOf("setUpcoming")
+          .every((upcoming) => (upcoming as unknown[]).length > 0),
+      ).toBe(true);
+      expect(session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
+    });
+
+    // The next timer replaces the one the output runs: only off clears it.
+    it("a timer replaced is not cleared first, a timer turned off is", async () => {
+      const { session, output } = await onTv();
+      await session.setSleepTimer({ durationMs: 60_000, fadeMs: 5_000 });
+      await session.setSleepTimer("endOfTrack");
+      await session.setStopAt(100);
+      await session.setSleepTimer(null);
+      expect(output.callNames()).toEqual([
+        "setSleepTimer",
+        "setSleepAtEnd",
+        "setStopAt",
+        "setSleepTimer",
+      ]);
+      expect(output.argsOf("setSleepTimer")).toEqual([
+        { durationMs: 60_000, fadeMs: 5_000 },
+        null,
+      ]);
+    });
+
+    it("the timer the output says it runs is the one the session shows", async () => {
+      const { session, output } = await onTv();
+      output.emit({
+        type: "sleepTimerState",
+        timer: { mode: "duration", remainingMs: 1_200_000 },
+      });
+      expect(session.getSnapshot().sleepTimer).toEqual({
+        mode: "duration",
+        remainingMs: 1_200_000,
+      });
+      output.emit({
+        type: "sleepTimerState",
+        timer: { mode: "off", remainingMs: null },
+      });
+      expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    });
+  });
+
   it("an output that keeps its own order is not shuffled", async () => {
     const { session } = setup({
       features: { rate: null, queueEdit: false, sleepTimer: false },

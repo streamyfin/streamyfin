@@ -19,6 +19,14 @@ export interface SessionEntry {
   item: BaseItemDto;
 }
 
+export type SleepMode = "off" | "duration" | "endOfTrack" | "stopAt";
+
+/** A sleep timer as the screens show it: what is left of a duration, null for the other modes. */
+export interface SleepTimerState {
+  mode: SleepMode;
+  remainingMs: number | null;
+}
+
 /** What the output can do, so the screens offer only that. */
 export interface OutputFeatures {
   rate: { min: number; max: number } | null;
@@ -56,6 +64,8 @@ export type OutputEvent =
       reason: "elapsed" | "stopAt";
       positionSeconds: number;
     }
+  /** The timer an output that keeps it itself (the TV) runs, as it said: the session shows it. */
+  | { type: "sleepTimerState"; timer: SleepTimerState }
   /** A track was resolved to what will play, before it plays. */
   | {
       type: "resolved";
@@ -142,6 +152,13 @@ export interface AudioOutput {
   setSleepTimer(
     timer: { durationMs: number; fadeMs: number } | null,
   ): Promise<void>;
+  /**
+   * Set on an output that keeps the sleep timer itself (the TV): it stops at
+   * the end of the entry playing on its own, and a new timer replaces the one
+   * it runs. The session leaves what follows armed on it, and clears a timer
+   * there only to turn it off.
+   */
+  setSleepAtEnd?(): Promise<void>;
   setRemoteControls(controls: AudioRemoteControls): Promise<void>;
   setNowPlaying(info: NowPlayingInfo): Promise<void>;
   stop(): Promise<void>;

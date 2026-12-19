@@ -52,6 +52,16 @@ import {
   requestReceiverQueue,
   sendReceiverQueueEdit,
 } from "@/utils/cast/receiverQueue";
+import {
+  parseReceiverSleepTimer,
+  RECEIVER_SLEEP_AT_END,
+  RECEIVER_SLEEP_OFF,
+  type ReceiverSleepTimer,
+  type ReceiverSleepTimerMode,
+  type ReceiverSleepTimerRequest,
+  receiverSleepAtPosition,
+  receiverSleepDuration,
+} from "@/utils/cast/receiverSleepTimer";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type {
   AudioOutput,
@@ -59,6 +69,7 @@ import type {
   OutputFeatures,
   OutputStart,
   SessionEntry,
+  SleepMode,
 } from "./output";
 
 /**
@@ -97,13 +108,21 @@ const fetchItemsFromServer = async (
 
 type ReceiverRepeat = "RepeatNone" | "RepeatOne" | "RepeatAll";
 
+/** The session's name for each mode of the receiver's timer. */
+const SESSION_SLEEP_MODES: Record<ReceiverSleepTimerMode, SleepMode> = {
+  duration: "duration",
+  endOfItem: "endOfTrack",
+  position: "stopAt",
+  off: "off",
+};
+
 const TICKS_PER_SECOND = 10_000_000;
 
 /**
- * What the output offers beyond the queue edits, which it sends once the
- * receiver announces them: none of the receiver's other functions, as it sends
- * none of their commands yet. Offered on the receiver's word alone, one would
- * show a control that does nothing on the TV.
+ * What the output offers beyond the queue edits and the sleep timer, which it
+ * sends once the receiver announces them: none of the receiver's other
+ * functions, as it sends none of their commands yet. Offered on the receiver's
+ * word alone, one would show a control that does nothing on the TV.
  */
 const RECEIVER_FEATURES: OutputFeatures = {
   rate: null,
@@ -261,6 +280,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const canEditQueue = () =>
     receiverCapabilities().features.queueEdit !== undefined;
 
+  // The sleep timer the receiver keeps itself, when it announces it.
+  const canSetSleepTimer = () =>
+    receiverCapabilities().features.sleepTimer !== undefined;
+  /** The mode the TV runs, as last sent or said: a clear goes out only for it. */
+  let tvSleep: ReceiverSleepTimerMode = "off";
+  /** The TV's play session that ends with the timer, its idle at the end being no wait for the next. */
+  let sleptAtEnd: string | null = null;
+
   const entryOf = (key: string | null) =>
     receiverQueue.find((entry) => entry.key === key);
   const durationOf = (key: string | null): number => {
@@ -325,6 +352,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const release = async () => {
     const own = client;
     const ours = active && !!load?.reported && !stopped;
+    // The session drops its timer with the queue: left on the TV, it would
+    // stop what plays there next.
+    if (active && tvSleep !== "off") await sendSleepTimer(RECEIVER_SLEEP_OFF);
     detach();
     if (ours && own) await transport("stop", () => own.stop());
   };
@@ -437,6 +467,66 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     } catch (error) {
       logAndCaptureError(`Cast music ${label} failed`, error);
     }
+  };
+
+  const sendSleepTimer = async (request: ReceiverSleepTimerRequest) => {
+    if (!canSetSleepTimer()) return;
+    const was = tvSleep;
+    tvSleep = request.mode;
+    if (!(await command("SetSleepTimer", request, ownerOf(deps.session())))) {
+      if (tvSleep === request.mode) tvSleep = was;
+    }
+  };
+
+  /**
+   * What the TV says of its timer. While it runs, the session shows it. At its
+   * end the TV did what Stop does, the phone asleep or not: the session stays
+   * on the TV where it stopped, paused. The end of an item stops nothing, the
+   * TV loads no next item: its idle at the end is the end.
+   */
+  const onSleepTimer = (timer: ReceiverSleepTimer) => {
+    tvSleep = timer.expired ? "off" : timer.mode;
+    if (!timer.expired) {
+      emit({
+        type: "sleepTimerState",
+        timer: {
+          mode: SESSION_SLEEP_MODES[timer.mode],
+          remainingMs:
+            timer.remainingSeconds === null
+              ? null
+              : timer.remainingSeconds * 1000,
+        },
+      });
+      return;
+    }
+    if (timer.mode === "endOfItem") {
+      // Its end came first: the wait for a next item stops here.
+      if (finished && goingOn) {
+        const key = receiverQueue[finished.index]?.key ?? currentKey;
+        clearGoingOn();
+        finished = null;
+        if (key === null) return;
+        stopped = { key, position: 0 };
+        stopProgress();
+        emit({ type: "ended", key, positionSeconds: durationOf(key) });
+      } else {
+        sleptAtEnd = atPlaySession;
+      }
+      return;
+    }
+    const key = report?.key ?? currentKey;
+    if (key === null) return;
+    // Its stop came first: the position is where it left the session.
+    let position = stopped?.position ?? 0;
+    if (!stopped) {
+      position = goingOn ? goingOn.position : positionAt(Date.now());
+      stopAt(key, position);
+    }
+    emit({
+      type: "sleepTimer",
+      reason: timer.mode === "position" ? "stopAt" : "elapsed",
+      positionSeconds: position,
+    });
   };
 
   const sameItems = (queue: ReceiverQueue) =>
@@ -586,7 +676,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   };
 
   const onReceiverMessage = (message: ReceiverMessage) => {
-    if (!active || !canEditQueue()) return;
+    if (!active) return;
+    const timer = parseReceiverSleepTimer(message);
+    if (timer) {
+      if (canSetSleepTimer()) onSleepTimer(timer);
+      return;
+    }
+    if (!canEditQueue()) return;
     if (parseReceiverQueueRejection(message)) {
       refused = true;
       return;
@@ -769,9 +865,12 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
     const reason = status?.idleReason;
     const last = index === receiverQueue.length - 1;
+    // The sleep timer ended with this item: the TV loads no next one.
+    const sleptHere = sleptAtEnd !== null && sleptAtEnd === media.playSessionId;
     const goesOn =
       reason === CastIdleReason.INTERRUPTED ||
       (reason === CastIdleReason.FINISHED &&
+        !sleptHere &&
         (knownRepeat !== "RepeatNone" || !last));
     if (goesOn) {
       // Counted from the first such report on this track: one sent again (a volume change) does not start it over.
@@ -868,6 +967,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
     if (repeatSessionId !== session.id) {
       knownRepeat = "RepeatNone";
+      tvSleep = "off";
+      sleptAtEnd = null;
       repeatSessionId = session.id;
       // Another receiver, or ours started again: its versions start over.
       floorVersion = -1;
@@ -968,7 +1069,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     reportsItself: true,
     // The receiver moves through its queue with the phone asleep: it gets as much of it as one load holds.
     upcomingLimit: maxItems,
-    features: () => ({ ...RECEIVER_FEATURES, queueEdit: canEditQueue() }),
+    features: () => ({
+      ...RECEIVER_FEATURES,
+      queueEdit: canEditQueue(),
+      sleepTimer: canSetSleepTimer(),
+    }),
 
     async start(request) {
       const { current, upcoming, startSeconds, play } = request;
@@ -1005,6 +1110,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         await releasing;
         return;
       }
+      const attaching = !active;
       if (!attach()) {
         emit({
           type: "lost",
@@ -1015,9 +1121,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         return;
       }
       // Once per Cast session, ahead of the queue: what the TV can do.
+      // Attached again to a session asked already (after a loss), it asks
+      // again: the answer brings the timer the TV runs, this phone's or not.
       const account = deps.session();
       if (account && ownerOf(account) === owner) {
-        void requestReceiverCapabilities(castSession(account));
+        if (attaching && canSetSleepTimer()) {
+          void command("GetCapabilities", {}, owner);
+        } else {
+          void requestReceiverCapabilities(castSession(account));
+        }
       }
 
       const plan = receiverPlan(
@@ -1133,11 +1245,24 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       emit({ type: "seeked", key: currentKey, positionSeconds: seconds });
     },
 
-    // The TV keeps its own rate, volume and timers until it says it can do more.
+    // The TV keeps its own rate and volume until it says it can do more.
     setRate: async () => {},
     setVolume: async () => {},
-    setStopAt: async () => {},
-    setSleepTimer: async () => {},
+    // The TV keeps the sleep timer itself, once it announces it: with the
+    // phone asleep or gone, it still stops (#2492). It plays at full volume
+    // to the end, with no fade.
+    async setStopAt(seconds) {
+      if (seconds !== null) {
+        await sendSleepTimer(receiverSleepAtPosition(seconds));
+      } else if (tvSleep === "position") {
+        await sendSleepTimer(RECEIVER_SLEEP_OFF);
+      }
+    },
+    async setSleepTimer(timer) {
+      if (timer) await sendSleepTimer(receiverSleepDuration(timer.durationMs));
+      else if (tvSleep !== "off") await sendSleepTimer(RECEIVER_SLEEP_OFF);
+    },
+    setSleepAtEnd: () => sendSleepTimer(RECEIVER_SLEEP_AT_END),
     // The Cast session shows its own controls on the phone.
     setRemoteControls: async () => {},
     setNowPlaying: async () => {},

@@ -62,7 +62,9 @@ export type JellyfinCastCommand =
   | "GetQueue"
   | "QueueInsertNext"
   | "QueueRemove"
-  | "QueueMove";
+  | "QueueMove"
+  // A sleep timer the receiver keeps itself: see receiverSleepTimer.ts.
+  | "SetSleepTimer";
 
 /**
  * The receiver only reads Id/Name/Type/MediaType/IsFolder off the items it is

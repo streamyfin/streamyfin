@@ -74,6 +74,8 @@ CAPABILITIES_TIMEOUT_SECONDS = 2.0
 CAPABILITIES_POLL_SECONDS = 0.1
 # What the receiver plays through children it picks itself when handed one first, as it does any folder.
 CONTAINER_TYPES = frozenset({"Playlist", "MusicArtist", "MusicGenre"})
+# The modes of SetSleepTimer and of the timer the receiver publishes.
+SLEEP_TIMER_MODES = frozenset({"duration", "endOfItem", "position", "off"})
 # The token each receiver was handed and the bitrate cap of its session, kept between runs. It holds
 # live tokens: git and Biome ignore it.
 TOKENS_PATH = Path(__file__).resolve().parent / "receiver-tokens.local.json"
@@ -230,6 +232,32 @@ def queue_remove_options(index: int, item_id: str, base_version: int) -> dict:
 def queue_move_options(from_index: int, to_index: int, item_id: str, base_version: int) -> dict:
     """QueueMove's options: the item at `from_index`, refused unless `item_id` is the one there, to `to_index`."""
     return {"from": from_index, "to": to_index, "id": item_id, "baseVersion": base_version}
+
+
+def read_sleep_timer(message: BusMessage) -> dict | None:
+    """The sleep timer our receiver publishes, as the app reads it: a known mode, whether it ended, and the
+    time played a duration has left (None for the other modes); None for any other message or one that
+    does not read."""
+    if message.type != "sleepTimer" or not isinstance(message.data, dict):
+        return None
+    mode, remaining, expired = message.data.get("mode"), message.data.get("remainingSeconds"), message.data.get("expired")
+    if mode not in SLEEP_TIMER_MODES or not isinstance(expired, bool):
+        return None
+    if mode != "duration":
+        return {"mode": mode, "remainingSeconds": None, "expired": expired}
+    is_number = isinstance(remaining, (int, float)) and not isinstance(remaining, bool)
+    if not is_number or not math.isfinite(remaining) or remaining < 0:
+        return None
+    return {"mode": mode, "remainingSeconds": remaining, "expired": expired}
+
+
+def sleep_timer_options(mode: str, value: float | None = None) -> dict:
+    """SetSleepTimer's options: `value` is the seconds of a duration, or the position in the item playing."""
+    if mode == "duration":
+        return {"mode": mode, "seconds": value}
+    if mode == "position":
+        return {"mode": mode, "positionSeconds": value}
+    return {"mode": mode}
 
 
 def build_message(

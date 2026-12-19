@@ -40,6 +40,15 @@ import {
   requestReceiverQueue,
   sendReceiverQueueEdit,
 } from "./receiverQueue";
+import {
+  parseReceiverSleepTimer,
+  RECEIVER_SLEEP_AT_END,
+  RECEIVER_SLEEP_OFF,
+  type ReceiverSleepTimerRequest,
+  receiverSleepAtPosition,
+  receiverSleepDuration,
+  sendReceiverSleepTimer,
+} from "./receiverSleepTimer";
 
 const mockCast = createCastDoubleState();
 jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
@@ -388,5 +397,59 @@ describe("queue-edit.json", () => {
     expect(planReceiverQueueEdits(held, queue.index, wanted).edits).toEqual([
       editOf(request),
     ]);
+  });
+});
+
+describe("sleep-timer.json", () => {
+  const file = vectors("sleep-timer.json");
+  const castSession = () =>
+    sessionFrom(vectors("play-now.json").cases[0].session);
+  // Every SetSleepTimer a case sends: the steps hold the requests after the first.
+  const timersOf = (vector: Vector): Vector[] =>
+    [
+      vector.input.request,
+      ...vector.input.steps
+        .filter((step: Vector) => step.request)
+        .map((step: Vector) => step.request),
+    ].filter((request: Vector) => request.command === "SetSleepTimer");
+  // What the session asks for, as the TV output turns it into a request.
+  const askedFor = (options: Vector): ReceiverSleepTimerRequest => {
+    switch (options.mode) {
+      case "duration":
+        return receiverSleepDuration(options.seconds * 1000);
+      case "position":
+        return receiverSleepAtPosition(options.positionSeconds);
+      case "endOfItem":
+        return RECEIVER_SLEEP_AT_END;
+      default:
+        return RECEIVER_SLEEP_OFF;
+    }
+  };
+
+  test.each(table(file.cases))(
+    "%s: what a sender sends",
+    async (_n, vector) => {
+      for (const request of timersOf(vector)) {
+        expect(
+          await sendReceiverSleepTimer(
+            castSession(),
+            askedFor(request.options),
+          ),
+        ).toBe(true);
+        const sent = sentOn(lastCastChannel(mockCast)) as Array<
+          Record<string, unknown>
+        >;
+        const message = sent[sent.length - 1];
+        expect({ command: message.command, options: message.options }).toEqual(
+          request,
+        );
+      }
+    },
+  );
+
+  test.each(table(file.cases))("%s: what a sender reads", (_n, vector) => {
+    for (const message of vector.expected.messages) {
+      expect(parseReceiverSleepTimer(message)).toEqual(message.data);
+    }
   });
 });
