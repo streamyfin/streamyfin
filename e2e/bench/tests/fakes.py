@@ -1,5 +1,5 @@
 """Doubles for the tests that run a bench tool's main(): a Jellyfin server that hands out tokens
-and a Cast device running the Jellyfin receiver. Nothing here reaches a network."""
+and a Cast device running the Streamyfin receiver. Nothing here reaches a network."""
 
 from __future__ import annotations
 
@@ -14,12 +14,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+from uuid import UUID
 
 from bench.jellyfin import AuthSession, JellyfinHttpError
-from bench.sender import BusMessage
+from bench.sender import RECEIVER_APP_ID, BusMessage
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
-RECEIVER_APP_ID = "F007D354"
+# The Cast device's own id, as pychromecast holds it.
+DEVICE_UUID = UUID("0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9")
 OTHER_APP_ID = "233637DE"
 
 # The tools wait between status requests; the doubles answer at once.
@@ -91,13 +93,14 @@ class FakeStatus:
 
 
 class FakeReceiver:
-    """A Cast device, its media status and the Jellyfin receiver's channel in one object, since the
+    """A Cast device, its media status and the Streamyfin receiver's channel in one object, since the
     sender reaches all three through the cast. Like the receiver, it plays what it is sent under a
     new play session, buffering first, keeps the token of the last message, and answers Identify
     with a playbackstop of its play session while it plays or pauses."""
 
-    def __init__(self, app_id: str | None = RECEIVER_APP_ID, status: FakeStatus | None = None, clock: FakeClock | None = None):
+    def __init__(self, app_id: str | None = RECEIVER_APP_ID, status: FakeStatus | None = None, clock: FakeClock | None = None, uuid: UUID | None = DEVICE_UUID):
         self.app_id = app_id
+        self.uuid = uuid
         self.status = status or FakeStatus()
         self.media_controller = self
         self.clock = clock
@@ -111,7 +114,7 @@ class FakeReceiver:
 
     @property
     def app_display_name(self) -> str:
-        return "Jellyfin" if self.app_id == RECEIVER_APP_ID else "Other app"
+        return "Streamyfin" if self.app_id == RECEIVER_APP_ID else "Other app"
 
     @property
     def token(self) -> str | None:
@@ -226,7 +229,7 @@ def bench_run(server: FakeServer, receiver: FakeReceiver | None = None, clock: F
         stack.enter_context(mock.patch("bench.sender.time", NO_WAIT_TIME))
         if receiver is not None:
             stack.enter_context(mock.patch("bench.sender.connect", lambda target, timeout=10.0: receiver))
-            stack.enter_context(mock.patch("bench.sender.attach", lambda cast, timeout=10.0: receiver))
+            stack.enter_context(mock.patch("bench.sender.attach", lambda cast, app_id=RECEIVER_APP_ID, timeout=10.0: receiver))
         if clock is not None:
             stack.enter_context(mock.patch("bench.report.datetime", clock.datetime))
         run = Run(root=root, stdout=io.StringIO(), stderr=io.StringIO())
