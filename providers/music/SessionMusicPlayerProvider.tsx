@@ -9,6 +9,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import useRouter from "@/hooks/useAppRouter";
+import { dismissOutputPicker } from "@/modules/mpv-player/src/cast";
 import { getLocalPath } from "@/providers/AudioStorage";
 import {
   MusicPlayerContext,
@@ -17,7 +19,11 @@ import {
 } from "@/providers/music/MusicPlayerContext";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
-import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
+import {
+  audioSession,
+  isPlayingOf,
+  onCastRevealed,
+} from "@/services/audio/AudioSession";
 import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
@@ -124,6 +130,19 @@ export const SessionMusicPlayerProvider: React.FC<{
   useEffect(() => musicContent.keepAttached(), []);
 
   useEffect(() => watchAudioOutput(audioSession), []);
+
+  const router = useRouter();
+  // The SDK's controls are gone (#2531): the queue a press sent to the TV shows in the app's music player. A queue
+  // moved from the output sheet: the sheet goes first, or the player opens under it.
+  useEffect(
+    () =>
+      onCastRevealed(() => {
+        dismissOutputPicker()
+          .catch(() => {})
+          .then(() => router.push("/(auth)/now-playing"));
+      }),
+    [router],
+  );
 
   useEffect(() => {
     const unsubscribeGeneral = subscribe("GeneralCommand", (data) =>

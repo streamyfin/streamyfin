@@ -61,7 +61,11 @@ export const watchAudioOutput = (
     const play = carry;
     carry = false;
     castId = castTargetOf(target);
-    await session.setOutput(outputs.cast, play ? { play: true } : undefined);
+    // A queue that plays moves as the press on the output sheet asked: the TV shows it once it plays.
+    await session.setOutput(
+      outputs.cast,
+      play ? { play: true } : { reveal: true },
+    );
   };
 
   const onLost = async (event: Extract<OutputEvent, { type: "lost" }>) => {

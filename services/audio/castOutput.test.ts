@@ -7,6 +7,7 @@ import {
   RECEIVER_NEXT_ITEM_WAIT_MS,
 } from "@/constants/Cast";
 import {
+  CAST_DOUBLE_DEVICE_ID,
   type CastDoubleState,
   castDoubleTarget,
   createCastDoubleState,
@@ -67,6 +68,7 @@ let loads: {
 }[];
 let loadAnswer: ReceiverLoadOutcome;
 let notStarted: ReceiverLoadOutcome[];
+let revealed: number;
 
 beforeEach(() => {
   sessions += 1;
@@ -80,6 +82,7 @@ beforeEach(() => {
   loads = [];
   loadAnswer = { status: "loaded" };
   notStarted = [];
+  revealed = 0;
 });
 
 // One native subscription per event is shared by every listener: an output
@@ -108,6 +111,9 @@ const makeOutput = (maxItems?: number) => {
       return loadAnswer;
     },
     onNotStarted: (outcome) => notStarted.push(outcome),
+    onRevealed: () => {
+      revealed += 1;
+    },
   });
   made.push(output);
   return output;
@@ -173,6 +179,7 @@ const startOn = async (
   queue: SessionEntry[],
   index = 0,
   startSeconds = 0,
+  reveal = false,
 ) => {
   await output.start({
     previous: queue.slice(0, index),
@@ -181,6 +188,7 @@ const startOn = async (
     startSeconds,
     play: true,
     rate: 1,
+    ...(reveal ? { reveal } : {}),
   });
   await flush();
 };
@@ -636,6 +644,45 @@ test("a load that went stale shows nothing and sends nothing more", async () => 
   await startOn(output, entries("a", "b"));
   expect(notStarted).toEqual([]);
   expect(events.filter((event) => event.type === "lost")).toEqual([]);
+});
+
+// #2531: the SDK's controls are gone, the queue the TV took shows in the app's music player. Only for a press: a pick
+// in the queue or a resume comes from that player already.
+describe("a queue the user sent to the TV", () => {
+  test("says so once the TV took it, and a start nothing pressed for does not", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b", "c");
+    await startOn(output, queue, 0, 0, true);
+    expect(revealed).toBe(1);
+
+    await startOn(output, queue, 2);
+    expect(loads).toHaveLength(2);
+    expect(revealed).toBe(1);
+  });
+
+  test("says nothing when the TV refused it or the load went stale", async () => {
+    const output = makeOutput();
+    loadAnswer = { status: "timed_out" };
+    await startOn(output, entries("a"), 0, 0, true);
+    loadAnswer = { status: "superseded" };
+    await startOn(output, entries("b"), 0, 0, true);
+    expect(loads).toHaveLength(2);
+    expect(revealed).toBe(0);
+  });
+});
+
+// The receiver takes the Cast device's id as its DeviceId, for music as for video: one device per TV on the server.
+test("every command carries the Cast device's id", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 30);
+  await startOn(output, queue, 1);
+  const sent = allSent() as { command: string; receiverId?: string }[];
+  expect(sent.map((message) => message.command)).toContain("NextTrack");
+  expect(sent.map((message) => message.receiverId)).toEqual(
+    sent.map(() => CAST_DOUBLE_DEVICE_ID),
+  );
 });
 
 test("a start with Play Services out of date shows their dialog and gives the queue back", async () => {

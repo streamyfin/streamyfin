@@ -192,6 +192,23 @@ test("a Change to another TV carries a playing queue there", async () => {
   ]);
 });
 
+// #2531: a queue moved to the TV that connects opens the music player once the TV takes it, as the press on the
+// output sheet asked; one a Change carries on goes on where the user already is.
+test("a queue moved to a TV that connects is shown there, one carried by a Change is not", async () => {
+  const { cast } = await playingOnTv(30);
+  expect(startsOf(cast)).toEqual([expect.objectContaining({ reveal: true })]);
+  emitRemoteTarget(mockCast, castDoubleTarget("connecting", otherDevice));
+  cast.emit({ type: "lost", key: "k0", positionSeconds: 31, playing: true });
+  await flush();
+  cast.calls.length = 0;
+
+  emitRemoteTarget(mockCast, castDoubleTarget("connected", otherDevice));
+  await flush();
+  expect(startsOf(cast)).toEqual([
+    expect.not.objectContaining({ reveal: true }),
+  ]);
+});
+
 test("a TV that stays connected keeps the queue it gave back, paused where it was", async () => {
   const { phone, cast, session } = await playingOnTv(30);
   phone.calls.length = 0;

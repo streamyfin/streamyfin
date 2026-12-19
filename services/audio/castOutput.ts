@@ -89,6 +89,8 @@ export interface CastOutputDeps {
   maxItems?: number;
   /** A load the TV did not start, for the user to hear why. */
   onNotStarted?: (outcome: ReceiverLoadOutcome) => void;
+  /** A queue sent by a press (`OutputStart.reveal`) that the TV started. */
+  onRevealed?: () => void;
   /** Items another sender put in the TV's queue, which this phone does not hold. */
   fetchItems?: (
     account: JellyfinCastSession,
@@ -1047,6 +1049,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     play: boolean,
     plan: { repeat: ReceiverRepeat; linear: SessionEntry[] } | null,
     owner: string | null,
+    reveal = false,
   ) => {
     const gen = generation;
     const account = deps.session();
@@ -1110,6 +1113,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       handBack(false);
       return;
     }
+    if (reveal) deps.onRevealed?.();
     if (!play) await transport("pause", () => own.pause());
     if (plan) await applyPlan(plan, owner);
   };
@@ -1235,6 +1239,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         play,
         plan,
         owner,
+        request.reveal,
       );
     },
 

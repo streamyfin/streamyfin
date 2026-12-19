@@ -118,6 +118,12 @@ export interface OutputStart {
   startSeconds: number;
   play: boolean;
   rate: number;
+  /**
+   * Sent by a press (a Play on a list, a playing queue moved to a TV that
+   * connects): an output that plays it elsewhere says so once it does, for
+   * the app to show it.
+   */
+  reveal?: boolean;
 }
 
 export interface NowPlayingInfo {

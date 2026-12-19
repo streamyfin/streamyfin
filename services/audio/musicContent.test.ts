@@ -133,6 +133,18 @@ describe("music on the audio session", () => {
     });
   });
 
+  // #2531: a Play on a list that goes to the TV opens the music player once the TV took it.
+  it("a start is one the user pressed for", async () => {
+    const { content, output } = started(setup());
+    await content.start(items("a", "b"), { index: 0 });
+    await flush();
+    expect(
+      (output.argsOf("start") as { reveal?: boolean }[]).map(
+        (start) => start.reveal,
+      ),
+    ).toEqual([true]);
+  });
+
   it("a shuffle asked by the screen wins over the saved one", async () => {
     const { content, session } = started(setup());
     content.setShuffled(true);
