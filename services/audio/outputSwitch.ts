@@ -33,7 +33,7 @@ export const watchAudioOutput = (
   let carry = false;
   /** The TV the queue went to last: a loss that leaves it connected is not a move to another one. */
   let castId: string | null = null;
-  /** The first part of a book the TV handed back: it stays on the phone while that TV is connected. */
+  /** The first part's item of a book the TV handed back: started again, it stays on the phone while that TV is connected. */
   let heldBack: string | null = null;
   // One move at a time: each reads the state the one before left.
   let chain: Promise<void> = Promise.resolve();
@@ -61,7 +61,7 @@ export const watchAudioOutput = (
       return;
     }
     if (snapshot.output === "cast") return;
-    if (snapshot.kind === "book" && snapshot.entries[0]?.key === heldBack) {
+    if (snapshot.kind === "book" && snapshot.entries[0]?.item.Id === heldBack) {
       return;
     }
     const play = carry;
@@ -81,7 +81,7 @@ export const watchAudioOutput = (
   const onLost = async (event: Extract<OutputEvent, { type: "lost" }>) => {
     // A book the TV would not take: the session holds it where it was asked, and it plays here.
     if (event.handedBack) {
-      heldBack = session.getSnapshot().entries[0]?.key ?? null;
+      heldBack = session.getSnapshot().entries[0]?.item.Id ?? null;
       await session.setOutput(outputs.phone);
       if (event.playing) await session.play();
       return;

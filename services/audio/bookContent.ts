@@ -797,6 +797,7 @@ export const createBookContent = ({
     });
     let wasBook = isBook();
     let wasPlaying = isPlaying();
+    let wasOutput = session.getSnapshot().output;
     const unsubscribeSnapshot = session.subscribe(() => {
       const snapshot = session.getSnapshot();
       // A pause from outside the app (lock screen, headset, a call) is a
@@ -809,6 +810,12 @@ export const createBookContent = ({
         pausedAt = null;
       }
       wasPlaying = playingNow;
+      // The session drops its timer on a change of output (the TV keeps its own): the book's ends with it.
+      if (snapshot.output !== wasOutput && state.sleepTimer.mode !== "off") {
+        stopsAtPartEnd = false;
+        setState({ sleepTimer: SLEEP_TIMER_OFF });
+      }
+      wasOutput = snapshot.output;
       if (
         !ended &&
         state.book &&

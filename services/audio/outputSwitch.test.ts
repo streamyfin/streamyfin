@@ -251,6 +251,27 @@ test("a book the TV hands back plays on the phone, and stays there while the TV 
   expect(startsOf(cast)).toHaveLength(1);
 });
 
+// Review: started again from its page, the book is a new queue; the TV that handed it back keeps it handed back.
+test("a book the TV handed back and started again stays on the phone", async () => {
+  const { phone, cast, session } = setup();
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
+  await session.playEntries("book", tracks("p1", "p2"), { index: 0 });
+  cast.emit({
+    type: "lost",
+    key: "k0",
+    positionSeconds: 0,
+    playing: true,
+    handedBack: true,
+  });
+  await flush();
+  await session.playEntries("book", tracks("p1", "p2"), { index: 1 });
+  phone.emit(state("k3", "playing", 1));
+  await flush();
+  expect(session.getSnapshot().output).toBe("phone");
+  expect(startsOf(cast)).toHaveLength(1);
+});
+
 // Task 24: a book goes to the TV as music does, and opens no music player there.
 test("a book that plays moves to the TV that connects", async () => {
   const { phone, cast, session } = setup();

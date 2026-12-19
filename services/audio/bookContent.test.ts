@@ -2051,6 +2051,23 @@ describe("a book on the TV", () => {
     return { ...context, tv };
   };
 
+  // Review: the session drops its timer on a change of output; the book showed one that no longer ran.
+  it("a timer set on the phone ends when the book moves to the TV", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    await flush();
+    expect(context.content.getState().sleepTimer.mode).toBe("chapter");
+
+    await context.session.setOutput(
+      fakeAudioOutput({ id: "cast", reportsItself: true }),
+    );
+    await flush();
+    expect(context.content.getState().sleepTimer.mode).toBe("off");
+  });
+
   it("the local copy follows the TV's position", async () => {
     const context = await onTv();
     expect(context.tv.argsOf("start")).toHaveLength(1);
