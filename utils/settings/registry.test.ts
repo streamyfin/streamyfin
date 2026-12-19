@@ -5,7 +5,12 @@ import { MUSIC_NORMALIZATION_MODES } from "@/constants/Music";
 import { STILL_WATCHING_PRESET_ORDER } from "@/constants/StillWatching";
 import { stubReactNative } from "@/test-utils/reactNative";
 import en from "@/translations/en.json";
-import { SENSITIVE_SETTING_KEYS } from "@/utils/atoms/settingsOverrides";
+import type { PluginLockableSettings } from "@/utils/atoms/settings";
+import {
+  pendingPluginDefaults,
+  resolveEffectiveSettings,
+  SENSITIVE_SETTING_KEYS,
+} from "@/utils/atoms/settingsOverrides";
 import { settingsTextKeys } from "./layout";
 import {
   defaultFor,
@@ -208,6 +213,34 @@ describe("the settings registry", () => {
   it("names every text it shows in en.json", () => {
     const known = new Set(flatten(en));
     expect(settingsTextKeys().filter((key) => !known.has(key))).toEqual([]);
+  });
+
+  // The plugin declares the remote quality since plugin #320, so `notDeclared`
+  // no longer tells the row model to ignore what it sends unlocked: this does.
+  it("applies only locked the remote quality, as the app does", () => {
+    expect(
+      entries
+        .filter(([, entry]) => entry.plugin?.onlyLocked !== undefined)
+        .map(([key]) => key),
+    ).toEqual(["remotePlaybackQuality"]);
+
+    const unlocked = {
+      remotePlaybackQuality: {
+        value: { byKind: { cast: "4 Mb/s" } },
+        locked: false,
+      },
+    } as unknown as PluginLockableSettings;
+    expect(
+      pendingPluginDefaults(unlocked, {}, settings.readPluginValue),
+    ).toEqual({});
+    expect(
+      resolveEffectiveSettings(
+        {},
+        unlocked,
+        settings.defaultValues,
+        settings.readPluginValue,
+      ).remotePlaybackQuality,
+    ).toEqual(settings.defaultValues.remotePlaybackQuality);
   });
 
   it("keeps the two settings the plugin still serves to older apps", () => {

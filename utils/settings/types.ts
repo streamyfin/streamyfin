@@ -154,6 +154,8 @@ export interface PluginWire {
   readonly wireNote?: string;
   /** Why the plugin does not declare it, when it does not. */
   readonly notDeclared?: string;
+  /** Why the app applies what the plugin sends only when it is locked, when it does. */
+  readonly onlyLocked?: string;
 }
 
 interface EntryBase<K extends SettingKey> {

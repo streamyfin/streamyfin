@@ -484,8 +484,12 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey: "home.settings.remote_quality.description",
     platforms: phoneOnly(NO_CAST_SENDER),
     scope: "device",
-    // The plugin declares its byKind.cast alone (plugin #320), and the app applies it only locked (#2580).
+    // The plugin declares its byKind.cast alone (plugin #320).
     lockable: true,
+    plugin: {
+      onlyLocked:
+        "It also holds the receivers this device met, which an unlocked value would be written over (#2580)",
+    },
   },
 
   // Video and audio > Audio and subtitles

@@ -143,7 +143,8 @@ const sameValue = (a: unknown, b: unknown): boolean => {
 /**
  * The server's free default when it gives one, otherwise the app's. A secret
  * resets to empty. A key the plugin does not declare has no default of its
- * own there: what it sends unlocked is ignored (`remotePlaybackQuality`).
+ * own there, nor one the app applies only locked: what the plugin sends
+ * unlocked is ignored (`remotePlaybackQuality`).
  */
 const referenceFor = <K extends SettingKey>(
   key: K,
@@ -152,7 +153,7 @@ const referenceFor = <K extends SettingKey>(
 ): Settings[K] => {
   if (entry.secret) return undefined as Settings[K];
   const appDefault = defaultFor(key, context.platform) as Settings[K];
-  if (entry.plugin?.notDeclared) return appDefault;
+  if (entry.plugin?.notDeclared || entry.plugin?.onlyLocked) return appDefault;
   const served = context.plugin?.[key];
   if (!served || served.locked) return appDefault;
   const value = context.normalize(key, served.value);
