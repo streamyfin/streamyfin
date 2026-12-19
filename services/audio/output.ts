@@ -92,6 +92,8 @@ export type OutputEvent =
       key: string | null;
       positionSeconds: number;
       playing?: boolean;
+      /** The output would not play it (a book the TV cannot): it goes on, as asked, on the phone. */
+      handedBack?: boolean;
     }
   /**
    * An output that holds the queue itself (the TV) holds another one than the
@@ -118,6 +120,12 @@ export interface OutputStart {
   startSeconds: number;
   play: boolean;
   rate: number;
+  /**
+   * Sent by a press (a Play on a list, a playing queue moved to a TV that
+   * connects): an output that plays it elsewhere says so once it does, for
+   * the app to show it.
+   */
+  reveal?: boolean;
 }
 
 export interface NowPlayingInfo {

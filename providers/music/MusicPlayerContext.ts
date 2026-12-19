@@ -3,16 +3,15 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { createContext, useContext } from "react";
+import type { RepeatMode } from "@/utils/audio/queue";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
-import type { MusicRepeatMode } from "@/utils/jellyfin/playbackModes";
 
 /**
  * The music player's contract, the same whichever player is behind it: the
- * old one on react-native-track-player, the audio session (development gate),
- * or the TV's empty one.
+ * audio session on a phone, or the TV's empty one.
  */
 
-export type RepeatMode = MusicRepeatMode;
+export type { RepeatMode };
 
 export interface TrackMediaInfo {
   mediaSource: MediaSourceInfo | null;
@@ -39,9 +38,6 @@ export interface MusicPlayerState {
 }
 
 export interface MusicPlayerContextType extends MusicPlayerState {
-  // The native player exists. Nothing may poll it before this is true.
-  isPlayerReady: boolean;
-
   // Playback control
   playTrack: (track: BaseItemDto, queue?: BaseItemDto[]) => void;
   playQueue: (queue: BaseItemDto[], startIndex?: number) => void;
@@ -73,19 +69,7 @@ export interface MusicPlayerContextType extends MusicPlayerState {
   setRepeatMode: (mode: RepeatMode) => void;
   toggleShuffle: () => void;
 
-  // Internal setters (for playback engine)
-  setProgress: (progress: number) => void;
-  setDuration: (duration: number) => void;
-  setIsPlaying: (isPlaying: boolean) => void;
-  /** Offers a heartbeat; says whether it went out. */
-  reportProgress: () => boolean;
-  onTrackEnd: () => void;
-  syncFromTrackPlayer: () => void;
-
-  // Audio caching
-  triggerLookahead: () => void;
-
-  /** The music's sleep timer; null where the player has none (the old player, the TV). */
+  /** The music's sleep timer; null where the player has none (the TV). */
   sleepTimer: SleepTimer | null;
   setSleepTimer: (timer: SleepTimer) => void;
 }

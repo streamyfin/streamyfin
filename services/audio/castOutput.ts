@@ -24,6 +24,7 @@ import {
   remoteTarget,
   showPlayServicesErrorDialog,
 } from "@/modules/mpv-player/src/cast";
+import { canCastBook } from "@/utils/audiobooks/books";
 import {
   castToJellyfinReceiver,
   type JellyfinCastCommand,
@@ -77,8 +78,8 @@ import type {
  * The TV as an output of the audio session: our receiver holds a window of the
  * queue and moves through it on its own, reporting to the server itself. This
  * output sends it the window, follows its media status back to entry keys, and
- * drives it with the receiver's own commands. Relocated from the music cast
- * hooks (`useMusicCast`, `useMusicCastRemote`), whose rules it keeps.
+ * drives it with the receiver's own commands. It keeps the rules of the music
+ * cast hooks it replaced.
  */
 
 export interface CastOutputDeps {
@@ -89,6 +90,10 @@ export interface CastOutputDeps {
   maxItems?: number;
   /** A load the TV did not start, for the user to hear why. */
   onNotStarted?: (outcome: ReceiverLoadOutcome) => void;
+  /** A queue sent by a press (`OutputStart.reveal`) that the TV started. */
+  onRevealed?: () => void;
+  /** A book the TV cannot play (m4b before the receiver says it does): it stays on the phone, and the user hears why. */
+  onBookKept?: () => void;
   /** Items another sender put in the TV's queue, which this phone does not hold. */
   fetchItems?: (
     account: JellyfinCastSession,
@@ -1047,6 +1052,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     play: boolean,
     plan: { repeat: ReceiverRepeat; linear: SessionEntry[] } | null,
     owner: string | null,
+    reveal = false,
   ) => {
     const gen = generation;
     const account = deps.session();
@@ -1110,6 +1116,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       handBack(false);
       return;
     }
+    if (reveal) deps.onRevealed?.();
     if (!play) await transport("pause", () => own.pause());
     if (plan) await applyPlan(plan, owner);
   };
@@ -1129,24 +1136,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       const { current, upcoming, startSeconds, play } = request;
       const previous = request.previous ?? [];
       generation += 1;
+      const thisStart = generation;
       const owner = ownerOf(deps.session());
       currentKey = current.key;
       requested = { startSeconds, play };
       latestUpcoming = upcoming;
       pendingStart = null;
 
-      // Books come to the TV later (task 24): the phone keeps them, and the music stops there.
-      if (request.kind === "book") {
-        const releasing = release();
-        emit({
-          type: "lost",
-          key: current.key,
-          positionSeconds: startSeconds,
-          playing: play,
-        });
-        await releasing;
-        return;
-      }
       const services = playServicesState();
       if (services && services !== PlayServicesState.SUCCESS) {
         void showPlayServicesErrorDialog(services);
@@ -1179,6 +1175,31 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           void command("GetCapabilities", {}, owner);
         } else {
           void requestReceiverCapabilities(castSession(account));
+        }
+      }
+      // A book goes as a queue of its parts. One whose file the receiver cannot play (m4b before it says so, its
+      // answer waited for) is handed back to the phone, and the music the TV played stops.
+      if (request.kind === "book") {
+        const book = {
+          parts: [...previous, current, ...upcoming].map((entry) => entry.item),
+        };
+        let known = receiverCapabilities();
+        if (account && !canCastBook(book, known)) {
+          known = await requestReceiverCapabilities(castSession(account));
+          if (thisStart !== generation || !active) return;
+        }
+        if (!canCastBook(book, known)) {
+          deps.onBookKept?.();
+          const releasing = release();
+          emit({
+            type: "lost",
+            key: current.key,
+            positionSeconds: startSeconds,
+            playing: play,
+            handedBack: true,
+          });
+          await releasing;
+          return;
         }
       }
       // A timer asked while no TV was held goes now, for the account that asked.
@@ -1235,6 +1256,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         play,
         plan,
         owner,
+        request.reveal,
       );
     },
 

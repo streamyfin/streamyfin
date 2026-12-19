@@ -37,6 +37,14 @@ export const castNotStartedMessage = (
   }
 };
 
+/** The alert for a book the TV cannot play (m4b before the receiver says it does), which plays on the phone. */
+export const castBookKeptMessage = (
+  t: TFunction,
+): { title: string; message: string } => ({
+  title: t("cast.output.book_stays_here_title"),
+  message: t("cast.output.book_stays_here"),
+});
+
 const RECEIVER_LOAD_ERRORS = new Set<string>([
   "playback_info_failed",
   "playback_failed",

@@ -10,9 +10,9 @@ const appBuildGradle =
   'android {\n}\n\ndependencies {\n  implementation("x")\n}\n';
 
 describe("alignMedia3", () => {
-  // react-native-track-player declares Media3 1.10 while the players declare
-  // a newer release, and Gradle resolves each artifact on its own: the music
-  // queue's media3-session would stay on 1.10 next to a newer ExoPlayer.
+  // expo-audio declares Media3 1.9.1 while the players declare a newer
+  // release, and Gradle resolves each artifact on its own: its media3-session
+  // and datasource would stay on 1.9.1 next to a newer ExoPlayer.
   it("resolves every androidx.media3 artifact to the players' release", () => {
     const result = alignMedia3(appBuildGradle);
 
@@ -23,7 +23,7 @@ describe("alignMedia3", () => {
     );
   });
 
-  it("still leaves track-player's DASH, SmoothStreaming and RTSP artifacts out", () => {
+  it("still leaves the DASH, SmoothStreaming and RTSP artifacts out", () => {
     const result = alignMedia3(appBuildGradle);
 
     for (const module of [
@@ -44,8 +44,8 @@ describe("alignMedia3", () => {
   });
 
   // An android/ folder an earlier prebuild left behind holds the exclusions the plugin wrote
-  // then, without the alignment rule: the music queue's media3-session stayed on Expo Audio's
-  // release next to the players' newer one.
+  // then, without the alignment rule: media3-session stayed on Expo Audio's release next to the
+  // players' newer one.
   it("adds the alignment rule to a build file that only has the earlier exclusions", () => {
     const earlier = appBuildGradle.replace(
       "dependencies {",

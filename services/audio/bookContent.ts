@@ -8,7 +8,7 @@ import {
 } from "@/constants/Audiobooks";
 import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.types";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import {
   type Audiobook,
   type AudiobookChapter,
@@ -51,6 +51,9 @@ import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { type AudioSession, audioSession } from "./AudioSession";
+
+// Read by the TV output too, which this module cannot be imported from: it lives with the book.
+export { canCastBook } from "@/utils/audiobooks/books";
 
 export interface BookContentDeps {
   session: AudioSession;
@@ -137,7 +140,8 @@ export const createBookContent = ({
   // Bumped by every gesture, so a play waiting on the server gives way to a later pause.
   let intent = 0;
 
-  const settings = () => store.get(settingsAtom);
+  // With the admin's locks and the defaults, as the in-app controls read them.
+  const settings = () => store.get(effectiveSettingsAtom);
   const isBook = () => session.getSnapshot().kind === "book";
   const isPlaying = () => {
     const snapshot = session.getSnapshot();
@@ -793,6 +797,7 @@ export const createBookContent = ({
     });
     let wasBook = isBook();
     let wasPlaying = isPlaying();
+    let wasOutput = session.getSnapshot().output;
     const unsubscribeSnapshot = session.subscribe(() => {
       const snapshot = session.getSnapshot();
       // A pause from outside the app (lock screen, headset, a call) is a
@@ -805,6 +810,12 @@ export const createBookContent = ({
         pausedAt = null;
       }
       wasPlaying = playingNow;
+      // The session drops its timer on a change of output (the TV keeps its own): the book's ends with it.
+      if (snapshot.output !== wasOutput && state.sleepTimer.mode !== "off") {
+        stopsAtPartEnd = false;
+        setState({ sleepTimer: SLEEP_TIMER_OFF });
+      }
+      wasOutput = snapshot.output;
       if (
         !ended &&
         state.book &&

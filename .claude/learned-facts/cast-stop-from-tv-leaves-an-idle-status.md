@@ -2,7 +2,7 @@
 
 **Date**: 2026-11-03
 **Category**: native-modules
-**Key files**: `hooks/useMusicCastRemote.ts`, `providers/MusicPlayerProvider.tsx`,
+**Key files**: `services/audio/castOutput.ts`,
 `modules/mpv-player/android/src/main/java/expo/modules/mpvplayer/cast/engine/CastEngine.kt`
 
 ## Detail
@@ -19,6 +19,6 @@ stopped to 0 (the Cast engine's probe, run 12: paused at 5.4 s, idle at 0.0), wh
 position instead of reading the idle status' one, as the Cast engine does on every idle status.
 
 An idle status that still carries media is therefore not a paused player: whatever offers Play
-has to send the item or the queue again, from where it stopped. The music remote calls that
-state `stopped` (`useMusicCastRemote`), and `resumeRemote` in `MusicPlayerProvider` casts the
-queue again from the track the receiver stopped on.
+has to send the item or the queue again, from where it stopped. The audio session's TV output
+keeps that state as `stopped` (`services/audio/castOutput.ts`), and a play there casts the queue
+again from the track the receiver stopped on.

@@ -66,14 +66,13 @@ const musicVolume = (item: BaseItemDto) =>
 
 export interface MusicContentDeps {
   session: AudioSession;
-  /** Stops a book the old player still holds (until books move to the session). */
 }
 
 export const createMusicContent = ({ session }: MusicContentDeps) => {
   // What the duration timer was set to: the session keeps what is left only.
   let sleepTotalMs = 0;
-  // A start waits on the old book and the buttons before it plays: a newer
-  // start, or a stop, made meanwhile wins over it.
+  // A start waits on the buttons before it plays: a newer start, or a stop,
+  // made meanwhile wins over it.
   let startGeneration = 0;
   // Counts the timers set: the same time picked again is a new timer.
   let sleepGeneration = 0;
@@ -151,7 +150,6 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   ) => {
     startGeneration += 1;
     const generation = startGeneration;
-    // The old player's book stops first, whatever happens to this start.
     await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     if (generation !== startGeneration) return;
     await session.playEntries("music", items, {
@@ -159,6 +157,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       repeat: savedRepeat(),
       shuffled: options.shuffled ?? savedShuffle(),
       rate: 1,
+      // A Play on a list: on the TV, the music player opens once it plays.
+      reveal: true,
     });
     triggerLookahead();
   };

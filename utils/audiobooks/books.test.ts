@@ -4,6 +4,7 @@ import {
   bookDuration,
   bookFromParts,
   buildChapters,
+  canCastBook,
   chapterDisplayTitle,
   chapterIndexAt,
   groupAudiobooks,
@@ -482,5 +483,40 @@ describe("chapters", () => {
     expect(chapterDisplayTitle({ title: "Prologue" }, 0, numbered)).toBe(
       "Prologue",
     );
+  });
+});
+
+// The TV took AAC straight only in an m4a file (task 23): a book with an m4b part goes there once the receiver says it
+// plays m4b.
+describe("a book the TV can play", () => {
+  const book = (...containers: (string | null)[]) => ({
+    parts: containers.map(
+      (container, index): BaseItemDto => ({
+        Id: `p${index}`,
+        ...(container ? { Container: container } : {}),
+      }),
+    ),
+  });
+  const none = { version: null, features: {} };
+  const m4b = { version: "1a2b3c4", features: { m4b: {} } };
+
+  it("an m4b part needs the receiver's word", () => {
+    expect(canCastBook(book("mp3", "m4b"), none)).toBe(false);
+    expect(canCastBook(book("mp3", "m4b"), m4b)).toBe(true);
+  });
+
+  it("other files go as they are, an unknown one included", () => {
+    expect(
+      canCastBook(book("mp3", "mov,mp4,m4a,3gp,3g2,mj2", null), none),
+    ).toBe(true);
+  });
+
+  it("reads the container of the part's file too", () => {
+    const fromSource = {
+      parts: [
+        { Id: "p0", MediaSources: [{ Container: "M4B" }] } as BaseItemDto,
+      ],
+    };
+    expect(canCastBook(fromSource, none)).toBe(false);
   });
 });

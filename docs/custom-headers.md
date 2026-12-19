@@ -72,7 +72,7 @@ them.
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)` |
 | Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
-| Music streams and artwork | `itemToTrack` (TrackPlayer) |
+| Music and audiobook streams and artwork | `resolveTrackSource` (`utils/audio/trackSource.ts`) |
 | Seerr / Streamystats / Marlin | `getIntegrationHeaders(key)` |
 
 ## Rules worth knowing

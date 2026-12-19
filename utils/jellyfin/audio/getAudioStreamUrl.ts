@@ -5,7 +5,7 @@ import type {
   PlaybackInfoDto,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
-import trackPlayerProfile from "../../profiles/trackplayer";
+import { generateAudioProfile } from "@/utils/profiles/audio";
 
 export interface AudioStreamResult {
   url: string;
@@ -16,13 +16,14 @@ export interface AudioStreamResult {
 
 /**
  * Get the audio stream URL for a Jellyfin item
- * Handles both direct streaming and transcoding scenarios
+ * Handles both direct streaming and transcoding scenarios. Without a profile
+ * the server is asked for what the audio engine reads: a download plays there.
  */
 export const getAudioStreamUrl = async (
   api: Api,
   userId: string,
   itemId: string,
-  profile: DeviceProfile = trackPlayerProfile,
+  profile: DeviceProfile = generateAudioProfile(),
 ): Promise<AudioStreamResult | null> => {
   try {
     // Preserve the legacy flag omitted from both SDK request and DTO types.
