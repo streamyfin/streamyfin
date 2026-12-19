@@ -102,7 +102,7 @@ describe("the settings layout", () => {
 
   // Phone then TV, as the design counts them.
   it.each<[PageId, number, number]>([
-    ["playback", 8, 5],
+    ["playback", 13, 5],
     ["gestures", 11, 0],
     ["quality", 6, 5],
     ["audio-subtitles", 20, 20],
@@ -124,10 +124,10 @@ describe("the settings layout", () => {
     expect(keysOn(page, TV).size).toBe(tv);
   });
 
-  it("shows 85 settings on a phone and 68 on a TV", () => {
+  it("shows 90 settings on a phone and 68 on a TV", () => {
     const count = (family: readonly PlatformFamily[]) =>
       new Set(allPages.flatMap((page) => [...keysOn(page.id, family)])).size;
-    expect(count(PHONE)).toBe(85);
+    expect(count(PHONE)).toBe(90);
     expect(count(TV)).toBe(68);
   });
 

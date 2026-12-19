@@ -1,7 +1,4 @@
-import type {
-  BaseItemDto,
-  RemoteSubtitleInfo,
-} from "@jellyfin/sdk/lib/generated-client";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getSubtitleApi } from "@jellyfin/sdk/lib/utils/api";
 import { useMutation } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
@@ -9,6 +6,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { Platform } from "react-native";
+import { SAVED_SUBTITLES_CACHE_DIR } from "@/constants/Playback";
 import { isPlainFileName, safeNamePart } from "@/providers/Downloads/utils";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
@@ -25,6 +23,7 @@ import {
   OpenSubtitlesApi,
   type OpenSubtitlesResult,
 } from "@/utils/opensubtitles/api";
+import { jellyfinToResult } from "@/utils/subtitles/subtitleSearchResults";
 
 export interface SubtitleSearchResult {
   id: string;
@@ -48,26 +47,6 @@ interface UseRemoteSubtitlesOptions {
   itemId: string;
   item: BaseItemDto;
   mediaSourceId?: string | null;
-}
-
-/**
- * Convert Jellyfin RemoteSubtitleInfo to unified SubtitleSearchResult
- */
-function jellyfinToResult(sub: RemoteSubtitleInfo): SubtitleSearchResult {
-  return {
-    id: sub.Id ?? "",
-    name: sub.Name ?? "Unknown",
-    providerName: sub.ProviderName ?? "Unknown",
-    format: sub.Format ?? "srt",
-    language: sub.ThreeLetterISOLanguageName ?? "",
-    communityRating: sub.CommunityRating ?? undefined,
-    downloadCount: sub.DownloadCount ?? undefined,
-    isHashMatch: sub.IsHashMatch ?? undefined,
-    hearingImpaired: sub.HearingImpaired ?? undefined,
-    aiTranslated: sub.AiTranslated ?? undefined,
-    machineTranslated: sub.MachineTranslated ?? undefined,
-    source: "jellyfin",
-  };
 }
 
 /**
@@ -229,7 +208,10 @@ export function useRemoteSubtitles({
       // Use cache directory for both platforms (tvOS has permission issues with documents)
       // TV: Uses itemId prefix for organization and persists metadata
       // Mobile: Simple filename, no persistence
-      const subtitlesDir = new Directory(Paths.cache, "streamyfin-subtitles");
+      const subtitlesDir = new Directory(
+        Paths.cache,
+        SAVED_SUBTITLES_CACHE_DIR,
+      );
 
       // Ensure directory exists
       if (!subtitlesDir.exists) {

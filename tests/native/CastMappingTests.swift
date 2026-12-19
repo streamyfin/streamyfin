@@ -74,6 +74,16 @@ enum CastMappingTests {
           CastMapping.goesOnHere(
             metadataType: 2, contentType: "application/x-mpegURL", itemId: "item-1", liveStreamId: nil))
 
-        print("PASS: Cast state, player state, idle reason, text tracks, session end error, receiver id, expanded controls, playing title and what goes on here")
+        // A status request the receiver did not answer, or answered on the client a resume replaced, says nothing
+        // about its media: JS stopped the TV when that came back as nil (no media), with nothing played on the phone.
+        precondition(CastMapping.requestedStatus(nil, answered: true) == nil)
+        precondition(CastMapping.requestedStatus(nil, answered: false)?["fresh"] as? Bool == false)
+        precondition(CastMapping.requestedStatus(nil, answered: false)?.count == 1)
+        let held: [String: Any?] = ["playerState": "playing"]
+        precondition(CastMapping.requestedStatus(held, answered: true)?["fresh"] as? Bool == true)
+        precondition(CastMapping.requestedStatus(held, answered: false)?["fresh"] as? Bool == false)
+        precondition(CastMapping.requestedStatus(held, answered: false)?["playerState"] as? String == "playing")
+
+        print("PASS: Cast state, player state, idle reason, text tracks, session end error, receiver id, expanded controls, playing title, what goes on here and a status request's answer")
     }
 }

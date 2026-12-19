@@ -1,14 +1,15 @@
 import type React from "react";
 import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Loader } from "@/components/Loader";
 import { TVSeerrPosterCard } from "@/components/tv/TVSeerrPosterCard";
 import { SEERR_TV_ROW_CARD_GAP } from "@/constants/Seerr";
 import {
+  getTVContentTop,
   TV_GRID_LOAD_MORE_DISTANCE,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   type SeerrTitlesSource,
   useSeerrDiscoverTitles,
@@ -32,7 +33,7 @@ export const TVSeerrTitlesPage: React.FC<{
   return (
     <ScrollView
       contentContainerStyle={{
-        paddingTop: insets.top + 100,
+        paddingTop: getTVContentTop(insets.top),
         paddingBottom: insets.bottom + 60,
         paddingHorizontal: sizes.padding.horizontal,
       }}
