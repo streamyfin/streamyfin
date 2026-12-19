@@ -26,6 +26,7 @@ the Python bench sender and the native engines cannot drift apart:
 | `load-outcomes.json` | How a sequence of receiver events settles a load: `loaded`, `failed`, `timed_out`, `superseded`; a failure comes as one message. The top-level `request` is sent unless a case has its own; a container is refused whatever the receiver reports, never loaded through one of its children | Jest |
 | `phases.json` | The phase the remote player shows (`none`, `loading`, `playing`, `paused`, `between`, `stopped`, `ended`), from the media status (player state and idle reason in the Cast mapping's names, whether it still carries media) and what the engine holds (a load or reload on its way, the wait for the next item after an end, a list it cast) | JUnit, Swift |
 | `capabilities.json` | What our receiver says it can do: the `GetCapabilities` request, its `capabilities` answer on the bus (`version`, `protocol`, one key of `features` per function), and what a sender reads off it. An answer from a receiver that does not know the command, or no answer within `timeoutMs`, means no feature | Jest, Python; the receiver (`streamyfin/streamyfin-cast`) replays the answers it sends from its copy in `src/__tests__/fixtures/` |
+| `queue-edit.json` | The queue our receiver publishes (`queue`: its `version`, the `index` of the item that plays, one `{ id }` per item) after every change and in answer to `GetQueue`; its three edits, `QueueInsertNext`, `QueueRemove` and `QueueMove`, each sent with the `baseVersion` it was computed on; and their refusal (`queueRejected`, `stale` or `range`), always followed by the queue as it is | Jest, Python; the receiver replays it from its copy in `src/__tests__/fixtures/` |
 
 A container is an item whose `Type` is `Playlist`, `MusicArtist` or `MusicGenre`, or any
 item with `IsFolder` true. Handed one first, the receiver plays children it picks itself
@@ -46,6 +47,14 @@ server, so the receiver replays a case under its own. A Streamyfin receiver from
 `GetCapabilities` answers it with `Unknown command: GetCapabilities`. The Jellyfin receiver
 would play it as a PlayNow: the app no longer casts to it.
 
+In `queue-edit.json`, a case gives the queue the receiver holds (as it publishes it), the
+request a sender sends, and every message the receiver sends back, in order. The version counts
+changes of the items, not of the index: the next item playing is published under the same
+version, so an edit computed before it still applies. An edit only touches what it names, the
+item that plays stays the one that plays, and every refusal is followed by the queue, for the
+sender to follow it. `PlayNext` and `PlayLast` keep their meaning: both append, and both change
+the version.
+
 An `error` whose message starts with `Unknown command: ` is the receiver's answer to a
 command it does not know. It never fails a load, as every receiver knows PlayNow: a
 receiver older than a command answers it so while the load sent after it is on its way
@@ -55,8 +64,8 @@ The Android Cast engine replays `load-outcomes.json` and `media-position.json` t
 own timer, media channel and receiver bus (`CastEngineVectorsTest.kt`, next to
 `CastEngine.kt`), so the engine settles a load and reads a position as the readers do.
 
-The native readers replay every case of every file but `capabilities.json`, which only the
-senders that ask read: JUnit
+The native readers replay every case of every file but `capabilities.json` and
+`queue-edit.json`, which only the senders read: JUnit
 (`modules/mpv-player/android/src/test/java/expo/modules/mpvplayer/cast/receiver/ReceiverProtocolVectorsTest.kt`,
 on Kotlin's `ReceiverProtocol`) and the Swift check (`scripts/ios/test-receiver-protocol.sh`,
 on `modules/mpv-player/ios/Cast/ReceiverProtocol.swift`).
