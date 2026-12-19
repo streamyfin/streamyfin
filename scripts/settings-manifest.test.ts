@@ -65,20 +65,20 @@ describe("the settings manifest", () => {
     expect(manifest.schema).toBe(1);
   });
 
-  it("lists the 98 settings, sorted by key", () => {
+  it("lists the 103 settings, sorted by key", () => {
     const keys = manifest.settings.map((one) => one.key);
-    expect(keys).toHaveLength(98);
+    expect(keys).toHaveLength(103);
     expect(keys).toEqual([...keys].sort());
   });
 
+  // remotePlaybackQuality left this list when the plugin declared it (plugin #320).
   const UNDECLARED = [
     "playbackSpeedPerMedia",
     "playbackSpeedPerShow",
-    "remotePlaybackQuality",
     "videoPlayer",
   ];
 
-  it("declares every setting but four", () => {
+  it("declares every setting but three", () => {
     expect(keysWhere((one) => !one.declared)).toEqual(UNDECLARED);
     expect(keysWhere((one) => one.notDeclaredReason !== null)).toEqual(
       UNDECLARED,
@@ -140,7 +140,7 @@ describe("the settings manifest", () => {
     const members = settingsTypeTexts();
 
     it("has one setting per member of type Settings", () => {
-      expect(members).toHaveLength(98);
+      expect(members).toHaveLength(103);
       expect(manifest.settings.map((one) => one.key)).toEqual(
         members.map(([key]) => key).sort(),
       );
