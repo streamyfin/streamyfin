@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { RECEIVER_STATUS_TIMEOUT_MS } from "@/constants/Cast";
 import type { CastClient } from "@/modules/mpv-player/src/cast";
 import {
   castDoubleDevice,
@@ -30,6 +31,7 @@ import {
   subscribeToJellyfinReceiverMessages,
   toReceiverDeviceName,
 } from "./jellyfinReceiver";
+import { requestReceiverCapabilities } from "./receiverCapabilities";
 
 const mockCast = createCastDoubleState();
 jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
@@ -253,5 +255,48 @@ describe("load-outcomes.json", () => {
     if (vector.expected.error) {
       expect((result as { error?: string }).error).toBe(vector.expected.error);
     }
+  });
+});
+
+describe("capabilities.json", () => {
+  const file = vectors("capabilities.json");
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick"] });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  // Enough turns for the send to open the channel, go out and arm its wait.
+  const flush = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+  };
+
+  test("the sender waits as long as the file says", () => {
+    expect(RECEIVER_STATUS_TIMEOUT_MS).toBe(file.timeoutMs);
+  });
+
+  test.each(table(file.cases))("%s", async (_name, vector) => {
+    const answer = requestReceiverCapabilities(
+      sessionFrom(vectors("play-now.json").cases[0].session),
+    );
+    await flush();
+    const [sent] = sentOn(lastCastChannel(mockCast)) as Array<
+      Record<string, unknown>
+    >;
+    expect({ command: sent.command, options: sent.options }).toEqual(
+      file.request,
+    );
+    if (vector.input === null) {
+      jest.advanceTimersByTime(file.timeoutMs);
+    } else {
+      receiveOnChannel(
+        mockCast,
+        lastCastChannel(mockCast),
+        JSON.stringify(vector.input),
+      );
+    }
+    expect(await answer).toEqual(vector.expected);
   });
 });

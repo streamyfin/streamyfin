@@ -12,6 +12,8 @@ import {
   createCastDoubleState,
   emitCastEvent,
   emitRemoteTarget,
+  lastCastChannel,
+  receiveOnChannel,
   setCastSession,
 } from "@/test-utils/cast";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
@@ -19,6 +21,7 @@ import type {
   JellyfinCastSession,
   ReceiverLoadOutcome,
 } from "@/utils/cast/jellyfinReceiver";
+import { receiverCapabilities } from "@/utils/cast/receiverCapabilities";
 import { createAudioSession } from "./AudioSession";
 import { createCastOutput } from "./castOutput";
 import type { AudioOutput, OutputEvent, SessionEntry } from "./output";
@@ -151,7 +154,7 @@ const rawStatus = async (status: unknown) => {
   await flush();
 };
 
-const sentCommands = () =>
+const allSent = () =>
   mockCast.sent.map(
     (entry) =>
       JSON.parse(entry.message) as {
@@ -160,6 +163,10 @@ const sentCommands = () =>
         accessToken: string;
       },
   );
+
+// What drives the TV: GetCapabilities goes out once per Cast session and moves nothing.
+const sentCommands = () =>
+  allSent().filter((sent) => sent.command !== "GetCapabilities");
 
 const startOn = async (
   output: AudioOutput,
@@ -808,4 +815,46 @@ test("a TV lost while a load starts gives back the position it was asked for", a
 
 test("the TV takes as many upcoming entries as it can hold", () => {
   expect(makeOutput().upcomingLimit).toBe(RECEIVER_MAX_QUEUE_ITEMS);
+});
+
+describe("what the receiver can do", () => {
+  const asked = () =>
+    allSent().filter((sent) => sent.command === "GetCapabilities");
+
+  test("is asked once per Cast session", async () => {
+    const output = makeOutput();
+    await startOn(output, entries("a", "b"));
+    await startOn(output, entries("c", "d"));
+
+    expect(asked()).toHaveLength(1);
+    expect(mockCast.sent).toHaveLength(1);
+    expect(loads).toHaveLength(2);
+  });
+
+  // The output sends none of their commands yet: on the receiver's word alone,
+  // the screens would show controls that do nothing on the TV.
+  test("turns on no feature, whatever the receiver answers", async () => {
+    const output = makeOutput();
+    await startOn(output, entries("a"));
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: {
+        features: {
+          m4b: {},
+          playbackRate: { max: 2, min: 0.5 },
+          queueEdit: {},
+          sleepTimer: {},
+        },
+        protocol: 1,
+        version: "1a2b3c4",
+      },
+      type: "capabilities",
+    });
+
+    expect(receiverCapabilities().features).toHaveProperty("queueEdit");
+    expect(output.features()).toEqual({
+      rate: null,
+      queueEdit: false,
+      sleepTimer: false,
+    });
+  });
 });

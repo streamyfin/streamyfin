@@ -200,6 +200,26 @@
       "expected": { "status": "failed", "error": "rejected" }
     },
     {
+      "name": "an Unknown command answer to GetCapabilities is never a load error",
+      "previous": null,
+      "events": [
+        {
+          "message": {
+            "message": "Unknown command: GetCapabilities",
+            "type": "error"
+          }
+        },
+        {
+          "status": {
+            "itemId": "item-1",
+            "playSessionId": "ps-1",
+            "playerState": "playing"
+          }
+        }
+      ],
+      "expected": { "status": "loaded" }
+    },
+    {
       "name": "a newer cast supersedes this one",
       "previous": null,
       "events": [{ "supersede": true }],

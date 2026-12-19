@@ -42,15 +42,21 @@ more of the item in `NowPlayingItem`.
 
 In `capabilities.json`, an `input` is what the receiver sends back on the bus, and a null
 `input` is no answer at all. Its `version` stands for the one the receiver reports to the
-server, so the receiver replays a case under its own. Only our receiver answers
-`GetCapabilities`: Jellyfin's plays any command it does not know as a PlayNow, so it is
-never sent one.
+server, so the receiver replays a case under its own. A Streamyfin receiver from before
+`GetCapabilities` answers it with `Unknown command: GetCapabilities`. The Jellyfin receiver
+would play it as a PlayNow: the app no longer casts to it.
+
+An `error` whose message starts with `Unknown command: ` is the receiver's answer to a
+command it does not know. It never fails a load, as every receiver knows PlayNow: a
+receiver older than a command answers it so while the load sent after it is on its way
+(`load-outcomes.json`). Every reader of a load holds that rule, the native ones included.
 
 The Android Cast engine replays `load-outcomes.json` and `media-position.json` through its
 own timer, media channel and receiver bus (`CastEngineVectorsTest.kt`, next to
 `CastEngine.kt`), so the engine settles a load and reads a position as the readers do.
 
-The native readers replay every case of every file: JUnit
+The native readers replay every case of every file but `capabilities.json`, which only the
+senders that ask read: JUnit
 (`modules/mpv-player/android/src/test/java/expo/modules/mpvplayer/cast/receiver/ReceiverProtocolVectorsTest.kt`,
 on Kotlin's `ReceiverProtocol`) and the Swift check (`scripts/ios/test-receiver-protocol.sh`,
 on `modules/mpv-player/ios/Cast/ReceiverProtocol.swift`).

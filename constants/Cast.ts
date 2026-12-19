@@ -35,6 +35,13 @@ export const RECEIVER_PLAYBACK_ERROR =
   "The receiver stopped on a playback error";
 
 /**
+ * How the receiver begins its answer to a command it does not know, the command's name after it: a receiver older
+ * than a command answers it so. Never about a load, as every receiver knows PlayNow. ReceiverProtocol.kt
+ * (UNKNOWN_COMMAND) and ReceiverProtocol.swift (unknownCommand) read the same text.
+ */
+export const RECEIVER_UNKNOWN_COMMAND = "Unknown command: ";
+
+/**
  * Bitrate cap, in bit/s, sent when the user picked none ("Max", or music): the
  * ceiling the receiver puts on its own bandwidth measurement, which it skips
  * once it has a cap. The receiver keeps the last cap it was given for as long
