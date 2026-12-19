@@ -21,6 +21,7 @@ the Python bench sender and the native engines cannot drift apart:
 | `media-position.json` | The position in the item, from the media status `currentTime` and the `customData` | Jest |
 | `load-outcomes.json` | How a sequence of receiver events settles a load: `loaded`, `failed`, `timed_out`, `superseded`. The top-level `request` is sent unless a case has its own; a container is refused whatever the receiver reports, never loaded through one of its children | Jest |
 | `phases.json` | The phase the remote player shows (`none`, `loading`, `playing`, `paused`, `between`, `stopped`, `ended`), from the media status (player state and idle reason in the Cast mapping's names, whether it still carries media) and what the engine holds (a load or reload on its way, the wait for the next item after an end, a list it cast) | JUnit, Swift |
+| `capabilities.json` | What our receiver says it can do: the `GetCapabilities` request, its `capabilities` answer on the bus (`version`, `protocol`, one key of `features` per function), and what a sender reads off it. An answer from a receiver that does not know the command, or no answer within `timeoutMs`, means no feature | Jest, Python; the receiver (`streamyfin/streamyfin-cast`) replays the answers it sends from its copy in `src/__tests__/fixtures/` |
 
 A container is an item whose `Type` is `Playlist`, `MusicArtist` or `MusicGenre`, or any
 item with `IsFolder` true. Handed one first, the receiver plays children it picks itself
@@ -34,6 +35,12 @@ In `bus-messages.json`, an object `input` is the message as the receiver builds 
 reader serializes it the way the wire and the native bridges deliver it; a string `input`
 is a payload as received. Status messages show the keys a sender reads: the receiver puts
 more of the item in `NowPlayingItem`.
+
+In `capabilities.json`, an `input` is what the receiver sends back on the bus, and a null
+`input` is no answer at all. Its `version` stands for the one the receiver reports to the
+server, so the receiver replays a case under its own. Only our receiver answers
+`GetCapabilities`: Jellyfin's plays any command it does not know as a PlayNow, so it is
+never sent one.
 
 The Android Cast engine replays `load-outcomes.json` and `media-position.json` through its
 own timer, media channel and receiver bus (`CastEngineVectorsTest.kt`, next to
