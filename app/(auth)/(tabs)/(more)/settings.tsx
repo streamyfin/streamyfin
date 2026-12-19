@@ -3,7 +3,6 @@ import { t } from "i18next";
 import { useAtom } from "jotai";
 import { useEffect } from "react";
 import { Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import { ListGroup } from "@/components/list/ListGroup";
@@ -16,6 +15,7 @@ import { UserInfo } from "@/components/settings/UserInfo";
 import { NOTIFICATIONS_SETTINGS_ROUTE } from "@/constants/Notifications";
 import useRouter from "@/hooks/useAppRouter";
 import { useMyNotifications } from "@/hooks/useMyNotifications";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useJellyfin, userAtom } from "@/providers/JellyfinProvider";
 
 // TV-specific settings component
@@ -124,6 +124,13 @@ function SettingsMobile() {
               showArrow
               title={t("home.settings.music.title")}
             />
+            {!Platform.isTV && (
+              <ListItem
+                onPress={() => router.push("/settings/audiobooks/page")}
+                showArrow
+                title={t("audiobooks.title")}
+              />
+            )}
             <ListItem
               onPress={() => router.push("/settings/appearance/page")}
               showArrow

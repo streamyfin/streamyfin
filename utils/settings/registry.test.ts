@@ -5,7 +5,12 @@ import { MUSIC_NORMALIZATION_MODES } from "@/constants/Music";
 import { STILL_WATCHING_PRESET_ORDER } from "@/constants/StillWatching";
 import { stubReactNative } from "@/test-utils/reactNative";
 import en from "@/translations/en.json";
-import { SENSITIVE_SETTING_KEYS } from "@/utils/atoms/settingsOverrides";
+import type { PluginLockableSettings } from "@/utils/atoms/settings";
+import {
+  hasMeaningfulSettingValue,
+  pendingPluginDefaults,
+  SENSITIVE_SETTING_KEYS,
+} from "@/utils/atoms/settingsOverrides";
 import { settingsTextKeys } from "./layout";
 import {
   defaultFor,
@@ -75,7 +80,7 @@ const flatten = (tree: object, prefix = ""): string[] =>
 
 describe("the settings registry", () => {
   it("has one entry per setting, four of them internal", () => {
-    expect(keys).toHaveLength(98);
+    expect(keys).toHaveLength(103);
     // The compiler holds the registry to `Settings`; this holds it to the defaults.
     expect(
       Object.keys(settings.defaultValues).filter(
@@ -93,7 +98,7 @@ describe("the settings registry", () => {
       "playbackSpeedPerMedia",
       "playbackSpeedPerShow",
     ]);
-    expect(displayed).toHaveLength(94);
+    expect(displayed).toHaveLength(99);
   });
 
   describe.each(PLATFORM_FAMILIES)("on %s", (platform) => {
@@ -208,6 +213,38 @@ describe("the settings registry", () => {
   it("names every text it shows in en.json", () => {
     const known = new Set(flatten(en));
     expect(settingsTextKeys().filter((key) => !known.has(key))).toEqual([]);
+  });
+
+  // An unlocked value the app never seeds is never applied: with a default
+  // that is never empty, it is no fallback either. The row model reads
+  // `onlyLocked` to reset those to the app's own, so it must name exactly
+  // them (the remote quality since plugin #320 declares it, crash reports S48).
+  it("applies only locked exactly the settings the app never takes unlocked", () => {
+    const neverSeeded = displayed
+      .filter(
+        ([key, entry]) =>
+          !isInternal(entry) &&
+          entry.secret !== true &&
+          hasMeaningfulSettingValue(settings.defaultValues[key]),
+      )
+      .filter(([key]) => {
+        const unlocked = {
+          [key]: { value: settings.defaultValues[key], locked: false },
+        } as unknown as PluginLockableSettings;
+        const seeded = pendingPluginDefaults(
+          unlocked,
+          {},
+          settings.readPluginValue,
+        );
+        return Object.keys(seeded).length === 0;
+      })
+      .map(([key]) => key);
+
+    expect(
+      entries
+        .filter(([, entry]) => entry.plugin?.onlyLocked !== undefined)
+        .map(([key]) => key),
+    ).toEqual(neverSeeded);
   });
 
   it("keeps the two settings the plugin still serves to older apps", () => {

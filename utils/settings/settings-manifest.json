@@ -10,7 +10,8 @@
         "quality",
         "audio-subtitles",
         "segment-skip",
-        "music"
+        "music",
+        "audiobooks"
       ]
     },
     {
@@ -249,6 +250,32 @@
             "audioLookaheadEnabled",
             "audioLookaheadCount",
             "audioMaxCacheSizeMB"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "audiobooks",
+      "section": "video-audio",
+      "title": "Audiobooks",
+      "groups": [
+        {
+          "id": "playback",
+          "title": "Playback",
+          "description": "The skip buttons also set what the lock screen and headphones skip.",
+          "settings": [
+            "audiobookSkipBackSeconds",
+            "audiobookSkipForwardSeconds",
+            "audiobookPlaybackRate",
+            "audiobookAutoRewind"
+          ]
+        },
+        {
+          "id": "storage",
+          "title": "Downloads and cache",
+          "description": "The next part of a book in several files is fetched ahead into the audio cache shared with music.",
+          "settings": [
+            "audiobookCacheNextPart"
           ]
         }
       ]
@@ -737,6 +764,328 @@
       "dependsOn": null,
       "internal": null,
       "scope": "device"
+    },
+    {
+      "key": "audiobookAutoRewind",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Rewind on resume",
+      "description": "Goes back a few seconds after a pause, more the longer it was.",
+      "page": "audiobooks",
+      "group": "playback",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No audiobook player on TV",
+        "androidtv": "No audiobook player on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "audiobookCacheNextPart",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Cache the next part",
+      "description": null,
+      "page": "audiobooks",
+      "group": "storage",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No audiobook player on TV",
+        "androidtv": "No audiobook player on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "audiobookPlaybackRate",
+      "type": "number",
+      "default": 1,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "decimal",
+        "name": null,
+        "members": [
+          0.5,
+          0.75,
+          0.9,
+          1,
+          1.1,
+          1.2,
+          1.25,
+          1.3,
+          1.4,
+          1.5,
+          1.75,
+          2,
+          2.5,
+          3
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Playback speed",
+      "description": null,
+      "page": "audiobooks",
+      "group": "playback",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No audiobook player on TV",
+        "androidtv": "No audiobook player on TV"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 0.5,
+            "label": null
+          },
+          {
+            "value": 0.75,
+            "label": null
+          },
+          {
+            "value": 0.9,
+            "label": null
+          },
+          {
+            "value": 1,
+            "label": null
+          },
+          {
+            "value": 1.1,
+            "label": null
+          },
+          {
+            "value": 1.2,
+            "label": null
+          },
+          {
+            "value": 1.25,
+            "label": null
+          },
+          {
+            "value": 1.3,
+            "label": null
+          },
+          {
+            "value": 1.4,
+            "label": null
+          },
+          {
+            "value": 1.5,
+            "label": null
+          },
+          {
+            "value": 1.75,
+            "label": null
+          },
+          {
+            "value": 2,
+            "label": null
+          },
+          {
+            "value": 2.5,
+            "label": null
+          },
+          {
+            "value": 3,
+            "label": null
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "speed",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "audiobookSkipBackSeconds",
+      "type": "number",
+      "default": 15,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": [
+          5,
+          10,
+          15,
+          30,
+          45,
+          60
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Skip back",
+      "description": null,
+      "page": "audiobooks",
+      "group": "playback",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No audiobook player on TV",
+        "androidtv": "No audiobook player on TV"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 5,
+            "label": null
+          },
+          {
+            "value": 10,
+            "label": null
+          },
+          {
+            "value": 15,
+            "label": null
+          },
+          {
+            "value": 30,
+            "label": null
+          },
+          {
+            "value": 45,
+            "label": null
+          },
+          {
+            "value": 60,
+            "label": null
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "seconds",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
+    },
+    {
+      "key": "audiobookSkipForwardSeconds",
+      "type": "number",
+      "default": 30,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "integer",
+        "name": null,
+        "members": [
+          5,
+          10,
+          15,
+          30,
+          45,
+          60
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Skip forward",
+      "description": null,
+      "page": "audiobooks",
+      "group": "playback",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No audiobook player on TV",
+        "androidtv": "No audiobook player on TV"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": 5,
+            "label": null
+          },
+          {
+            "value": 10,
+            "label": null
+          },
+          {
+            "value": 15,
+            "label": null
+          },
+          {
+            "value": 30,
+            "label": null
+          },
+          {
+            "value": 45,
+            "label": null
+          },
+          {
+            "value": 60,
+            "label": null
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": "seconds",
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
     },
     {
       "key": "autoBitrateAdapt",
@@ -3084,8 +3433,8 @@
         "name": "RemotePlaybackQuality",
         "members": null
       },
-      "declared": false,
-      "notDeclaredReason": "A composite object the plugin does not declare yet",
+      "declared": true,
+      "notDeclaredReason": null,
       "secret": false,
       "title": "Remote playback quality",
       "description": "The quality a receiver plays at. The quality chosen on an item page applies to this device only.",

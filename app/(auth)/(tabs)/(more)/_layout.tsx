@@ -163,6 +163,16 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
+        name='settings/audiobooks/page'
+        options={{
+          title: t("audiobooks.title"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
         name='settings/video-player/page'
         options={{
           title: t("home.settings.video_player.title"),

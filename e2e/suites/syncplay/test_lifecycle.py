@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
@@ -67,6 +68,16 @@ def setup_api(path, method="GET", data=None, token=None, device_id=None):
     if path == "/Library/Refresh" or path.startswith("/Users/") and path.endswith("/Policy"):
         return None
     raise AssertionError(path)
+
+
+class ComposeImagesTest(unittest.TestCase):
+    # A tag can be moved to other contents; only a digest names the image the bench was checked against.
+    def test_every_image_is_pinned_by_digest(self):
+        compose = (setup.ROOT / "compose.yml").read_text()
+        images = re.findall(r"^\s*image:\s*(\S+)", compose, re.MULTILINE)
+        self.assertTrue(images)
+        for image in images:
+            self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
 
 
 class IdentityTest(unittest.TestCase):

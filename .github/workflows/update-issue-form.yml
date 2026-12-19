@@ -40,7 +40,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: 🔢 Populate version dropdown from GitHub releases
         id: populate
@@ -82,7 +82,7 @@ jobs:
 
             ## ✅ Checklist
 
-            - [x] I’ve read the [contribution guidelines](CONTRIBUTING.md)
+            - [x] I’ve read the [contribution guidelines](https://github.com/streamyfin/streamyfin/blob/develop/CONTRIBUTING.md)
             - [x] Verified that changes behave as expected for all platforms
             - [x] Code passes lint/formatting and type checks (`tsc`/`biome`)
             - [x] No secrets, hardcoded credentials, or private config files are included
