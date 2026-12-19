@@ -77,8 +77,8 @@ import type {
  * The TV as an output of the audio session: our receiver holds a window of the
  * queue and moves through it on its own, reporting to the server itself. This
  * output sends it the window, follows its media status back to entry keys, and
- * drives it with the receiver's own commands. Relocated from the music cast
- * hooks (`useMusicCast`, `useMusicCastRemote`), whose rules it keeps.
+ * drives it with the receiver's own commands. It keeps the rules of the music
+ * cast hooks it replaced.
  */
 
 export interface CastOutputDeps {

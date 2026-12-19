@@ -11,8 +11,8 @@ The library route is a dynamic segment at the root of its tab, so its path is
 as the library id. Expo Router builds that path from the link the system opens the app
 with, and for a custom scheme it reads the host as the first segment.
 
-react-native-track-player gives its media session `trackplayer://notification.click` as
-the activity to open, on Android. Tapping the music notification, or the system media
+react-native-track-player, which played music until the audio session replaced it, gave its
+media session `trackplayer://notification.click` as the activity to open, on Android. Tapping the music notification, or the system media
 controls, opened the library screen for the library "notification.click", both in a
 running app and on a cold start through the initial URL. The screen asked for
 `/Items/notification.click`, then for the filters under that parent, and Jellyfin

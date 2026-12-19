@@ -404,7 +404,7 @@ function handleDownloadError(
 /**
  * Get the local file path for a track if it exists
  * Checks permanent storage first, then cache
- * Returns the path WITH file:// prefix for TrackPlayer
+ * Returns the path WITH file:// prefix, as the audio engine opens it
  */
 export function getLocalPath(itemId: string | undefined): string | null {
   if (!itemId) return null;
@@ -419,7 +419,7 @@ export function getLocalPath(itemId: string | undefined): string | null {
         const fileUri = toFileUrl(info.localPath);
         const file = new File(fileUri);
         if (file.exists) {
-          // Return the URI with file:// prefix for TrackPlayer
+          // The engine opens a local file by its file:// URI
           return fileUri;
         }
       } catch {

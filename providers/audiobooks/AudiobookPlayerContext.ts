@@ -80,7 +80,7 @@ export interface AudiobookPlayerContextType extends AudiobookPlayerState {
   previousChapter: () => Promise<void>;
   jumpToChapter: (index: number) => Promise<void>;
   setRate: (rate: number) => Promise<void>;
-  /** The speeds the output can play, null when any of the list goes (the old player). */
+  /** The speeds the output can play, null when any of the list goes. */
   rateRange?: { min: number; max: number } | null;
   setSleepTimer: (timer: SleepTimer) => void;
   stop: () => Promise<void>;

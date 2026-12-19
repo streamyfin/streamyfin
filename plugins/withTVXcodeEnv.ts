@@ -7,8 +7,8 @@ import { type ConfigPlugin, withDangerousMod } from "expo/config-plugins";
  * Expo config plugin that adds EXPO_TV=1 and NODE_BINARY to .xcode.env.local for TV builds.
  *
  * This ensures that when building directly from Xcode (without using `bun run ios:tv`),
- * Metro bundler knows it's a TV build and properly excludes unsupported modules
- * like react-native-track-player.
+ * Metro bundler knows it's a TV build and properly excludes the modules TV
+ * builds leave out.
  *
  * It also sets NODE_BINARY for nvm users since Xcode can't resolve shell functions.
  */
