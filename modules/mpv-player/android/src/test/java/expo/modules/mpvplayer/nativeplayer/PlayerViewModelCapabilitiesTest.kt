@@ -120,7 +120,8 @@ class PlayerViewModelCapabilitiesTest {
         assertEquals("item-1", events.single()["itemId"])
     }
 
-    // The hand-off pauses here and asks JS to send the item at the position the player is at.
+    // The hand-off pauses here and asks JS to send the item at the position the player is at. No item id known leaves
+    // the key out, as iOS does: a null one read as another item in JS and refused the hand-off on Android only.
     @Test
     fun aHandOffPausesAndAsksAtThePosition() {
         val engine = RecordingLocalEngine()
@@ -136,7 +137,7 @@ class PlayerViewModelCapabilitiesTest {
         assertEquals(1, engine.pauses)
         assertEquals(
             listOf(
-                "onCastHandOffRequested" to mapOf<String, Any?>("positionSec" to 61.5, "itemId" to null, "wasPlaying" to true),
+                "onCastHandOffRequested" to mapOf<String, Any?>("positionSec" to 61.5, "wasPlaying" to true),
             ),
             events.filter { it.first == "onCastHandOffRequested" },
         )
@@ -184,5 +185,19 @@ class PlayerViewModelCapabilitiesTest {
 
         assertEquals("Cast button", viewModel.castButtonLabel)
         assertEquals(listOf("Not connected", "Connecting", "Connected"), listOf(idle, connecting, viewModel.castButtonState))
+    }
+
+    // The play button's name comes from the app's language, spinner or not; English only without strings.
+    @Test
+    fun thePlayButtonSaysPlayOrPauseInTheAppsLanguage() {
+        val viewModel = PlayerViewModel()
+        val untranslated = viewModel.playPauseLabel
+        viewModel.strings = PlayerStrings(mapOf("play" to "Lecture", "pause" to "Pause FR"))
+        viewModel.onPauseChanged(isPaused = true)
+        val paused = viewModel.playPauseLabel
+        viewModel.onPauseChanged(isPaused = false)
+
+        assertEquals("Play", untranslated)
+        assertEquals(listOf("Lecture", "Pause FR"), listOf(paused, viewModel.playPauseLabel))
     }
 }

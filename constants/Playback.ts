@@ -116,6 +116,9 @@ export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
 export const SUBTITLE_PREFETCH_CACHE_DIR = "subtitles";
 export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
 
+/** Where the TV keeps the subtitles downloaded from OpenSubtitles, under Paths.cache. */
+export const SAVED_SUBTITLES_CACHE_DIR = "streamyfin-subtitles";
+
 /**
  * Budgets, in ms, for background sidecar subtitle downloads. The total budget
  * bounds the next-episode warm's run. The per-subtitle cap bounds each

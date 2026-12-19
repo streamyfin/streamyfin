@@ -10,9 +10,9 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { Button } from "../Button";
 import { Text } from "../common/Text";
 

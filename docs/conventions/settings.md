@@ -17,6 +17,7 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `components/settings/SettingsPage.tsx` | A phone page drawn from the layout, with the Jellyfin profile writer when one of its rows writes to the profile |
 | `components/settings/sources.ts` | The choices a page builds at run time, for the selects that name a source |
 | `components/settings/VideoAudioPages.tsx` | The pages of Video and audio, and the video player's: what each hands its page |
+| `components/settings/AudiobooksSettingsPage.tsx` | The audiobooks page of Video and audio, with its row that deletes the downloaded books |
 | `components/settings/PersonalizationPages.tsx`, `ConnectionPages.tsx`, `AdvancedPages.tsx` | The other pages, by section: the choices and the pieces each hands its page |
 
 ## Adding a setting

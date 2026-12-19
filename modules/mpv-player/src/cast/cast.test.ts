@@ -181,8 +181,11 @@ test("castClientFor asks its own session's receiver for a fresh status", async (
     2_000,
   );
 
+  // Another session cannot answer for the one asked: not answered, which null (no media) would not say.
   mockCast.session = { id: "session-2", device: castDoubleDevice() };
-  await expect(client.requestMediaStatus(2_000)).resolves.toBeNull();
+  await expect(client.requestMediaStatus(2_000)).resolves.toEqual({
+    fresh: false,
+  });
 });
 
 test("castClientFor reads and follows the media status of its session", async () => {

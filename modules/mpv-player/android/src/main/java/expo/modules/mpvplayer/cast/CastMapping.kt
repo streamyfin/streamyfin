@@ -81,6 +81,17 @@ object CastMapping {
     fun hasTextTracks(trackTypes: List<Int>): Boolean = trackTypes.any { it == MediaTrack.TYPE_TEXT }
 
     /**
+     * What a status request answers JS. Null says the receiver has no media, which only an answer on the client the
+     * session holds now can say. Unanswered (a timeout, a failure, a resume that handed the session a new client), the
+     * record held goes as not fresh, and with none held, only that.
+     */
+    fun requestedStatus(record: Map<String, Any?>?, answered: Boolean): Map<String, Any?>? = when {
+        record != null -> record + ("fresh" to answered)
+        answered -> null
+        else -> mapOf("fresh" to false)
+    }
+
+    /**
      * Null only when casting was stopped from this phone, which also closes the receiver app;
      * any other end may leave the TV playing and the stop reporter checks. The SDK reports that
      * stop as success or under a status code of its own (2154 on 22.3.1), which `reasonCode`,
