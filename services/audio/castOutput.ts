@@ -35,6 +35,7 @@ import {
   receiverPositionInItem,
   sendJellyfinCastCommand,
 } from "@/utils/cast/jellyfinReceiver";
+import { requestReceiverCapabilities } from "@/utils/cast/receiverCapabilities";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type {
   AudioOutput,
@@ -66,7 +67,11 @@ type ReceiverRepeat = "RepeatNone" | "RepeatOne" | "RepeatAll";
 
 const TICKS_PER_SECOND = 10_000_000;
 
-/** What the receiver can do until it says otherwise (tasks 17 and after). */
+/**
+ * What the output offers: none of the receiver's functions, as it sends none
+ * of their commands yet. Offered on the receiver's word alone, one would show a
+ * control that does nothing on the TV.
+ */
 const RECEIVER_FEATURES: OutputFeatures = {
   rate: null,
   queueEdit: false,
@@ -756,6 +761,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           playing: play,
         });
         return;
+      }
+      // Once per Cast session, ahead of the queue: what the TV can do.
+      const account = deps.session();
+      if (account && ownerOf(account) === owner) {
+        void requestReceiverCapabilities(castSession(account));
       }
 
       const plan = receiverPlan(
