@@ -1321,4 +1321,71 @@ describe("the sleep timer on a TV that keeps it", () => {
     await timerOnTv({ mode: "off", remainingSeconds: null, expired: false });
     expect(session.getSnapshot().sleepTimer.mode).toBe("off");
   });
+
+  // Every message signs the receiver in with its sender's account.
+  test("another account signing in sends the TV nothing with its token", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await flush();
+    castAccount = { api: apiB, userId: "user-b" };
+    session.configure({ api: apiB, userId: "user-b" });
+    await flush();
+    expect(allSent().filter((sent) => sent.accessToken === "token-b")).toEqual(
+      [],
+    );
+  });
+
+  test("a play right after a stop with a timer on the TV plays", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await flush();
+    const stopping = session.stop();
+    const playing = session.playEntries("music", [track("c"), track("d")], {
+      index: 0,
+    });
+    await Promise.all([stopping, playing]);
+    await flush();
+    await receiverStatus("c", "ps-2", "playing", 1);
+
+    expect(loads.at(-1)?.items).toEqual(["c", "d"]);
+    expect(session.getSnapshot().output).toBe("cast");
+    expect(session.getSnapshot().state).toBe("playing");
+    expect(timerCommands()).toEqual([
+      { mode: "duration", seconds: 600 },
+      { mode: "off" },
+    ]);
+  });
+
+  test("a timer set while another sender holds the TV goes to it with the next play", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    // Another sender's media: the queue waits on the TV for a play.
+    await rawStatus({
+      playerState: "PLAYING",
+      streamPosition: 5,
+      playbackRate: 1,
+      mediaInfo: { contentId: "other", customData: {} },
+    });
+    await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
+    await flush();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("duration");
+
+    await session.play();
+    await flush();
+    expect(timerCommands()).toEqual([{ mode: "duration", seconds: 1_800 }]);
+  });
+
+  test("a timer set then turned off while another sender holds the TV goes nowhere", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await rawStatus({
+      playerState: "PLAYING",
+      streamPosition: 5,
+      playbackRate: 1,
+      mediaInfo: { contentId: "other", customData: {} },
+    });
+    await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
+    await session.setSleepTimer(null);
+    await session.play();
+    await flush();
+    expect(timerCommands()).toEqual([]);
+  });
 });

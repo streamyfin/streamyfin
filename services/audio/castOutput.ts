@@ -61,6 +61,7 @@ import {
   type ReceiverSleepTimerRequest,
   receiverSleepAtPosition,
   receiverSleepDuration,
+  sendReceiverSleepTimer,
 } from "@/utils/cast/receiverSleepTimer";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type {
@@ -285,6 +286,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     receiverCapabilities().features.sleepTimer !== undefined;
   /** The mode the TV runs, as last sent or said: a clear goes out only for it. */
   let tvSleep: ReceiverSleepTimerMode = "off";
+  /** The account the TV's timer was set or read under: only it clears it. */
+  let tvSleepOwner: string | null = null;
+  /** A timer asked while the output held no TV: it goes with the next start. */
+  let wantedSleep: {
+    request: ReceiverSleepTimerRequest;
+    owner: string | null;
+  } | null = null;
+  /** The mode the TV runs, or will once the timer asked goes. */
+  const comingSleep = () => wantedSleep?.request.mode ?? tvSleep;
   /** The TV's play session that ends with the timer, its idle at the end being no wait for the next. */
   let sleptAtEnd: string | null = null;
 
@@ -352,11 +362,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const release = async () => {
     const own = client;
     const ours = active && !!load?.reported && !stopped;
+    wantedSleep = null;
     // The session drops its timer with the queue: left on the TV, it would
-    // stop what plays there next.
-    if (active && tvSleep !== "off") await sendSleepTimer(RECEIVER_SLEEP_OFF);
+    // stop what plays there next. Sent apart from the output, which lets go
+    // at once: a start right after this one takes the TV afresh.
+    const clearing = active && tvSleep !== "off" ? clearTvSleep() : null;
     detach();
     if (ours && own) await transport("stop", () => own.stop());
+    await clearing;
   };
 
   const emitState = (
@@ -471,10 +484,45 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
   const sendSleepTimer = async (request: ReceiverSleepTimerRequest) => {
     if (!canSetSleepTimer()) return;
-    const was = tvSleep;
+    const owner = ownerOf(deps.session());
+    // No TV held (another sender's media, a queue waiting for a play): it
+    // goes with the next start, which takes the TV.
+    if (!active) {
+      // Off for a TV that runs none: nothing to send.
+      wantedSleep =
+        request.mode === "off" && tvSleep === "off" ? null : { request, owner };
+      return;
+    }
+    const was = { mode: tvSleep, owner: tvSleepOwner };
     tvSleep = request.mode;
-    if (!(await command("SetSleepTimer", request, ownerOf(deps.session())))) {
-      if (tvSleep === request.mode) tvSleep = was;
+    tvSleepOwner = owner;
+    if (!(await command("SetSleepTimer", request, owner))) {
+      if (tvSleep === request.mode) {
+        tvSleep = was.mode;
+        tvSleepOwner = was.owner;
+      }
+    }
+  };
+
+  /**
+   * Turns the TV's timer off with the account that set it, sent apart from
+   * the output's state. Once another account signs in nothing goes: the
+   * message would sign the receiver in with it.
+   */
+  const clearTvSleep = async () => {
+    const account = deps.session();
+    const owner = tvSleepOwner;
+    tvSleep = "off";
+    tvSleepOwner = null;
+    if (!account || ownerOf(account) !== owner) return;
+    try {
+      await sendReceiverSleepTimer(
+        castSession(account),
+        RECEIVER_SLEEP_OFF,
+        () => ownerOf(deps.session()) !== owner,
+      );
+    } catch (error) {
+      logAndCaptureError("Cast music SetSleepTimer failed", error);
     }
   };
 
@@ -486,6 +534,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    */
   const onSleepTimer = (timer: ReceiverSleepTimer) => {
     tvSleep = timer.expired ? "off" : timer.mode;
+    tvSleepOwner = tvSleep === "off" ? null : ownerOf(deps.session());
     if (!timer.expired) {
       emit({
         type: "sleepTimerState",
@@ -968,6 +1017,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (repeatSessionId !== session.id) {
       knownRepeat = "RepeatNone";
       tvSleep = "off";
+      tvSleepOwner = null;
       sleptAtEnd = null;
       repeatSessionId = session.id;
       // Another receiver, or ours started again: its versions start over.
@@ -1131,6 +1181,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           void requestReceiverCapabilities(castSession(account));
         }
       }
+      // A timer asked while no TV was held goes now, for the account that asked.
+      const wanted = wantedSleep;
+      wantedSleep = null;
+      if (wanted && wanted.owner === owner) void sendSleepTimer(wanted.request);
 
       const plan = receiverPlan(
         current.key,
@@ -1254,13 +1308,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     async setStopAt(seconds) {
       if (seconds !== null) {
         await sendSleepTimer(receiverSleepAtPosition(seconds));
-      } else if (tvSleep === "position") {
+      } else if (comingSleep() === "position") {
         await sendSleepTimer(RECEIVER_SLEEP_OFF);
       }
     },
     async setSleepTimer(timer) {
       if (timer) await sendSleepTimer(receiverSleepDuration(timer.durationMs));
-      else if (tvSleep !== "off") await sendSleepTimer(RECEIVER_SLEEP_OFF);
+      else if (comingSleep() !== "off")
+        await sendSleepTimer(RECEIVER_SLEEP_OFF);
     },
     setSleepAtEnd: () => sendSleepTimer(RECEIVER_SLEEP_AT_END),
     // The Cast session shows its own controls on the phone.
