@@ -9,6 +9,14 @@
 
 import type { OrientationLock } from "expo-screen-orientation";
 import {
+  AUDIOBOOK_PLAYBACK_RATES,
+  AUDIOBOOK_SKIP_BACK_OPTIONS,
+  AUDIOBOOK_SKIP_FORWARD_OPTIONS,
+  DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
+  DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
+  DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
+} from "@/constants/Audiobooks";
+import {
   AUTO_BITRATE_IN_NETWORK_MIN_CHOICES,
   AUTO_BITRATE_RATIO_CHOICES,
   AUTO_BITRATE_TTL_CHOICES,
@@ -74,6 +82,7 @@ const tvOnly = (why: string): ShownOn => ({
 
 const NO_TOUCH = "A TV has no touch screen";
 const NO_MUSIC_PLAYER = "No music player on TV";
+const NO_AUDIOBOOK_PLAYER = "No audiobook player on TV";
 const NO_PHONE_BACK = "Only a TV remote stops playback with Back";
 const TV_DISPLAY = "A TV setting: phones follow the system";
 const NO_CAST_SENDER = "A TV does not cast to another screen";
@@ -211,6 +220,67 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey: "syncplay.ignore_wait_setting_hint",
     platforms: EVERYWHERE,
     visibleWhen: { kind: "syncPlay" },
+    scope: "device",
+    lockable: true,
+  },
+  // Audiobooks (#2532)
+  audiobookSkipBackSeconds: {
+    kind: "integer",
+    default: DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
+    control: {
+      kind: "select",
+      options: AUDIOBOOK_SKIP_BACK_OPTIONS.map((value) => ({ value })),
+      unit: "seconds",
+    },
+    titleKey: "audiobooks.settings.skip_back",
+    platforms: phoneOnly(NO_AUDIOBOOK_PLAYER),
+    scope: "account",
+    lockable: true,
+  },
+  audiobookSkipForwardSeconds: {
+    kind: "integer",
+    default: DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
+    control: {
+      kind: "select",
+      options: AUDIOBOOK_SKIP_FORWARD_OPTIONS.map((value) => ({ value })),
+      unit: "seconds",
+    },
+    titleKey: "audiobooks.settings.skip_forward",
+    platforms: phoneOnly(NO_AUDIOBOOK_PLAYER),
+    scope: "account",
+    lockable: true,
+  },
+  audiobookPlaybackRate: {
+    kind: "decimal",
+    default: DEFAULT_AUDIOBOOK_PLAYBACK_RATE,
+    control: {
+      kind: "select",
+      options: AUDIOBOOK_PLAYBACK_RATES.map((value) => ({ value })),
+      unit: "speed",
+    },
+    titleKey: "playback_speed.title",
+    platforms: phoneOnly(NO_AUDIOBOOK_PLAYER),
+    scope: "account",
+    lockable: true,
+  },
+  audiobookAutoRewind: {
+    kind: "boolean",
+    default: true,
+    control: SWITCH,
+    titleKey: "audiobooks.settings.auto_rewind",
+    descriptionKey: "audiobooks.settings.auto_rewind_hint",
+    platforms: phoneOnly(NO_AUDIOBOOK_PLAYER),
+    scope: "account",
+    lockable: true,
+  },
+  audiobookCacheNextPart: {
+    kind: "boolean",
+    default: true,
+    control: SWITCH,
+    titleKey: "audiobooks.settings.cache_next_part",
+    descriptionKey: "audiobooks.settings.storage_description",
+    platforms: phoneOnly(NO_AUDIOBOOK_PLAYER),
+    // The cache is this device's, as the music look-ahead's is.
     scope: "device",
     lockable: true,
   },
@@ -409,11 +479,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey: "home.settings.remote_quality.description",
     platforms: phoneOnly(NO_CAST_SENDER),
     scope: "device",
-    // The app honours a lock the plugin serves on it, though the plugin does not declare it yet.
+    // The plugin declares its byKind.cast alone (plugin #320), and the app applies it only locked (#2580).
     lockable: true,
-    plugin: {
-      notDeclared: "A composite object the plugin does not declare yet",
-    },
   },
 
   // Video and audio > Audio and subtitles

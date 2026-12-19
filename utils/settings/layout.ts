@@ -23,6 +23,7 @@ export type KeylessRowId =
   | "storage-usage"
   | "downloaded-files"
   | "music-cache"
+  | "audiobook-downloads"
   | "clear-cache"
   | "logs"
   | "app-version"
@@ -110,6 +111,11 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
     kind: "action",
     platforms: phoneOnly("No music player on TV"),
   },
+  "audiobook-downloads": {
+    titleKey: "audiobooks.settings.delete_downloads",
+    kind: "action",
+    platforms: phoneOnly("No audiobooks on TV"),
+  },
   "clear-cache": {
     titleKey: "home.settings.storage.clear_all_cache",
     kind: "action",
@@ -193,6 +199,19 @@ export const SETTINGS_LAYOUT: {
               id: "syncplay",
               titleKey: "syncplay.title",
               rows: ["syncPlayIgnoreWait"],
+            },
+            {
+              id: "audiobooks",
+              titleKey: "audiobooks.title",
+              descriptionKey: "audiobooks.settings.playback_description",
+              rows: [
+                "audiobookSkipBackSeconds",
+                "audiobookSkipForwardSeconds",
+                "audiobookPlaybackRate",
+                "audiobookAutoRewind",
+                "audiobookCacheNextPart",
+                "audiobook-downloads",
+              ],
             },
           ],
         },
