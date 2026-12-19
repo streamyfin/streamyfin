@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "a rate inside the range is applied",
+      "input": {
+        "media": {
+          "item": {
+            "Id": "book-part",
+            "MediaType": "Audio",
+            "Type": "AudioBook"
+          },
+          "mediaSource": {
+            "IsInfiniteStream": false,
+            "RunTimeTicks": 18000000000
+          },
+          "playMethod": "DirectStream"
+        },
+        "request": { "command": "SetPlaybackRate", "options": { "rate": 1.5 } }
+      },
+      "expected": { "playbackRate": 1.5 }
+    },
+    {
+      "name": "a rate above the range is clamped to max",
+      "input": {
+        "media": {
+          "item": {
+            "Id": "book-part",
+            "MediaType": "Audio",
+            "Type": "AudioBook"
+          },
+          "mediaSource": {
+            "IsInfiniteStream": false,
+            "RunTimeTicks": 18000000000
+          },
+          "playMethod": "DirectStream"
+        },
+        "request": { "command": "SetPlaybackRate", "options": { "rate": 3 } }
+      },
+      "expected": { "playbackRate": 2 }
+    },
+    {
+      "name": "the feature carries its range",
+      "input": {
+        "media": {
+          "item": {
+            "Id": "book-part",
+            "MediaType": "Audio",
+            "Type": "AudioBook"
+          },
+          "mediaSource": {
+            "IsInfiniteStream": false,
+            "RunTimeTicks": 18000000000
+          },
+          "playMethod": "DirectStream"
+        },
+        "request": { "command": "GetCapabilities", "options": {} }
+      },
+      "expected": { "feature": { "max": 2, "min": 0.5 } }
+    },
+    {
+      "name": "the feature is absent for a media that cannot change speed",
+      "input": {
+        "media": {
+          "item": {
+            "Id": "channel",
+            "MediaType": "Video",
+            "Type": "TvChannel"
+          },
+          "mediaSource": { "IsInfiniteStream": true },
+          "playMethod": "Transcode"
+        },
+        "request": { "command": "GetCapabilities", "options": {} }
+      },
+      "expected": { "feature": null }
+    }
+  ]
+}
