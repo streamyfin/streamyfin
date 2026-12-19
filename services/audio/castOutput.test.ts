@@ -1744,6 +1744,89 @@ describe("the playback speed on a TV that sets it", () => {
     expect(session.getSnapshot().rate).toBe(1.5);
   });
 
+  describe("the review of the speed on the TV", () => {
+    // iOS hands the status's rate over as a float: 1.2 comes as 1.2000000476837158.
+    test("the speed shown is the one sent, not the float the TV reports it as", async () => {
+      const { session } = await bookOnTv(1.2, "first");
+      await playingAt("p1", "ps-1", Math.fround(1.2));
+      expect(session.getSnapshot().rate).toBe(1.2);
+      await playingAt("p1", "ps-1", Math.fround(1.1), 2);
+      expect(session.getSnapshot().rate).toBe(1.1);
+    });
+
+    test("a speed that could not be sent leaves the TV's on screen", async () => {
+      const { session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      castNative().sendMessage.mockRejectedValueOnce(
+        new Error("The channel closed"),
+      );
+      await session.setRate(2);
+      await flush();
+      await playingAt("p1", "ps-1", 1.5, 3);
+      expect(session.getSnapshot().rate).toBe(1.5);
+    });
+
+    test("a speed changed while the queue loads leaves no wait behind", async () => {
+      await announcedFirst();
+      const output = makeOutput();
+      const session = createAudioSession({ output, send: async () => {} });
+      session.configure({ api: apiA, userId: "user-a" });
+      let loaded = () => {};
+      loadAnswer = new Promise<ReceiverLoadOutcome>((resolve) => {
+        loaded = () => resolve({ status: "loaded" });
+      }) as never;
+      const playing = session.playEntries("book", [track("p1"), track("p2")], {
+        index: 0,
+        rate: 1.5,
+      });
+      await flush();
+      await session.setRate(1);
+      loaded();
+      await playing;
+      await flush();
+      await playingAt("p1", "ps-1", 1);
+      // Another sender sets the TV's speed: the session shows it.
+      await playingAt("p1", "ps-1", 2, 3);
+      expect(session.getSnapshot().rate).toBe(2);
+      expect(rateCommands()).toEqual([]);
+    });
+
+    test("a start that moves the TV in its queue at another speed sends it", async () => {
+      const { output, session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      const [first, second] = session.getSnapshot().entries;
+      await output.start({
+        kind: "book",
+        previous: [first],
+        current: second,
+        upcoming: [],
+        startSeconds: 0,
+        play: true,
+        rate: 2,
+      });
+      await flush();
+      expect(sentCommands().map((sent) => sent.command)).toContain("NextTrack");
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 2 }]);
+    });
+
+    test("once the queue left the TV, the next play goes at the book's own speed", async () => {
+      const { session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      await playingAt("p1", "ps-1", 1.25, 3);
+      // Another sender's media takes the TV.
+      await rawStatus({
+        playerState: "PLAYING",
+        streamPosition: 5,
+        playbackRate: 1,
+        mediaInfo: { contentId: "other", customData: {} },
+      });
+      expect(session.getSnapshot().rate).toBe(1.5);
+      await session.play();
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.5 }]);
+    });
+  });
+
   test("back on the phone the book keeps its own rate", async () => {
     const { session } = await bookOnTv(3, "first");
     await playingAt("p1", "ps-1", 2, 30);

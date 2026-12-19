@@ -885,6 +885,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           persistQueue();
         }
         started = false;
+        // What that TV played at stays with it: the next start goes at the speed asked.
+        rate = ownRate;
         armedNextKey = null;
         awaitingCurrentKey = null;
         loadingKey = null;

@@ -126,11 +126,12 @@ const SESSION_SLEEP_MODES: Record<ReceiverSleepTimerMode, SleepMode> = {
 const TICKS_PER_SECOND = 10_000_000;
 
 /**
- * Two speeds this close are one: the rate the TV shows is the one it was sent,
- * after a trip through JSON and the Cast SDK.
+ * Speeds are read to the thousandth: iOS hands the status's rate over as a
+ * float, and 1.2 comes as 1.2000000476837158.
  */
-const SAME_RATE_EPSILON = 0.001;
-const sameRate = (a: number, b: number) => Math.abs(a - b) < SAME_RATE_EPSILON;
+const RATE_DECIMALS = 3;
+const roundRate = (rate: number) => Number(rate.toFixed(RATE_DECIMALS));
+const sameRate = (a: number, b: number) => roundRate(a) === roundRate(b);
 
 const ownerOf = (session: JellyfinCastSession | null): string | null =>
   session ? `${session.api.basePath}\n${session.userId}` : null;
@@ -547,15 +548,20 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!range || !active || !load || stopped) return;
     if (!load.reported && !loaded) return;
     const target = receiverRateWithin(askedRate, range);
-    if (sameRate(target, tvRate)) return;
+    if (sameRate(target, tvRate)) {
+      // Asked back to what the TV plays (during a load): that is what its status will show.
+      if (awaitedRate !== null) awaitedRate = target;
+      return;
+    }
     const was = tvRate;
     tvRate = target;
     awaitedRate = target;
     if (!(await command("SetPlaybackRate", { rate: target }, owner))) {
-      // Not sent: the TV's next status is its word.
+      // Not sent: the TV plays on at its speed, which the session shows again.
       if (tvRate === target) {
         tvRate = was;
         awaitedRate = null;
+        emit({ type: "rate", rate: was });
       }
     }
   };
@@ -565,14 +571,24 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * one it was last sent. One set there after (another sender, the TV's own
    * remote) is the speed the queue goes on at on this TV.
    */
-  const followRate = (rate: number | undefined) => {
-    if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) return;
+  const followRate = (reported: number | undefined) => {
+    if (
+      typeof reported !== "number" ||
+      !Number.isFinite(reported) ||
+      reported <= 0
+    ) {
+      return;
+    }
+    let rate: number;
     if (awaitedRate !== null) {
-      if (!sameRate(rate, awaitedRate)) return;
+      if (!sameRate(reported, awaitedRate)) return;
+      // The rate sent, not the float the status carries it as.
+      rate = awaitedRate;
       awaitedRate = null;
-    } else if (sameRate(rate, tvRate)) {
+    } else if (sameRate(reported, tvRate)) {
       return;
     } else {
+      rate = roundRate(reported);
       askedRate = rate;
     }
     tvRate = rate;
@@ -1291,6 +1307,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           // Where the receiver goes already: nothing to send.
           if (finished?.next === target) {
             await applyPlan(plan, owner);
+            await syncRate(owner);
             return;
           }
           // A Next or Previous now would move it once more: it waits for the receiver's next report.
@@ -1316,6 +1333,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
             owner,
           );
           if (!sent && skipTarget === target) skipTarget = null;
+          // The TV holds its rate over its queue: only another one asked goes.
+          await syncRate(owner);
           await applyPlan(plan, owner);
           return;
         }
