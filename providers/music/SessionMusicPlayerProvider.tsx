@@ -91,10 +91,14 @@ const useSleepCountdown = (
   }, [generation, remaining]);
   useEffect(() => {
     if (remaining === null || !playing) return;
-    const interval = setInterval(
-      () => setElapsedMs((elapsed) => elapsed + SLEEP_COUNTDOWN_TICK_MS),
-      SLEEP_COUNTDOWN_TICK_MS,
-    );
+    // Counted from the clock: in the background the ticks stop, the music not.
+    let last = Date.now();
+    const interval = setInterval(() => {
+      const now = Date.now();
+      const step = now - last;
+      last = now;
+      setElapsedMs((elapsed) => elapsed + step);
+    }, SLEEP_COUNTDOWN_TICK_MS);
     return () => clearInterval(interval);
   }, [remaining, playing]);
   if (timer.mode !== "duration") return timer;

@@ -107,12 +107,14 @@ const longestRising = (order: number[]): Set<number> => {
 /**
  * The fewest edits that turn what the receiver holds after the item playing
  * (`held` from `index + 1`) into `wanted`, entries told apart by their keys, so
- * the same track twice is two entries. What comes before the item playing is
- * left alone. Removals go first, from the end so each index still names its
- * item; then every missing entry in one PlayLast when they all come last, else
- * in one insert after the item playing; then one move for each entry out of the
- * longest run already in order. `steps` holds the queue after each edit,
- * `result` the queue once the receiver applied them all.
+ * the same track twice is two entries. What comes before the item playing stays
+ * there, except the entries `wanted` after it: a shuffle puts the item playing
+ * first, and those move after it rather than come again as copies, so a key
+ * names one place. Removals go first, from the end so each index still names
+ * its item; then every entry the receiver lacks in one PlayLast when they all
+ * come last, else in one insert after the item playing; then one move for each
+ * entry out of the longest run already in order. `steps` holds the queue after
+ * each edit, `result` the queue once the receiver applied them all.
  */
 export const planReceiverQueueEdits = <
   T extends { key: string; item: BaseItemDto },
@@ -121,60 +123,63 @@ export const planReceiverQueueEdits = <
   index: number,
   wanted: T[],
 ): { edits: ReceiverQueueEdit[]; steps: T[][]; result: T[] } => {
-  const start = index + 1;
-  const head = held.slice(0, start);
+  const queue = [...held];
+  // The item playing, which moves as entries before it leave.
+  let playing = index;
   const wantedKeys = new Set(wanted.map((entry) => entry.key));
   const edits: ReceiverQueueEdit[] = [];
   const steps: T[][] = [];
-  const tail = held.slice(start);
   const push = (edit: ReceiverQueueEdit) => {
     edits.push(edit);
-    steps.push([...head, ...tail]);
+    steps.push([...queue]);
   };
 
-  for (let at = tail.length - 1; at >= 0; at--) {
-    if (!wantedKeys.has(tail[at].key)) {
-      const [removed] = tail.splice(at, 1);
+  for (let at = queue.length - 1; at > playing; at--) {
+    if (!wantedKeys.has(queue[at].key)) {
+      const [removed] = queue.splice(at, 1);
       push({
         command: "QueueRemove",
-        options: { index: start + at, id: removed.item.Id ?? "" },
+        options: { index: at, id: removed.item.Id ?? "" },
       });
     }
   }
 
-  const heldKeys = new Set(tail.map((entry) => entry.key));
+  const heldKeys = new Set(queue.map((entry) => entry.key));
   const missing = wanted.filter((entry) => !heldKeys.has(entry.key));
   if (missing.length > 0) {
     const last = wanted.slice(wanted.length - missing.length);
     const items = missing.map((entry) => entry.item);
     if (last.every((entry, at) => entry === missing[at])) {
-      tail.push(...missing);
+      queue.push(...missing);
       push({ command: "PlayLast", options: { items } });
     } else {
-      tail.unshift(...missing);
+      queue.splice(playing + 1, 0, ...missing);
       push({ command: "QueueInsertNext", options: { items } });
     }
   }
 
   const place = new Map(wanted.map((entry, at) => [entry.key, at]));
-  const kept = longestRising(tail.map((entry) => place.get(entry.key) ?? -1));
+  const kept = longestRising(
+    queue.slice(playing + 1).map((entry) => place.get(entry.key) ?? -1),
+  );
   wanted.forEach((entry, at) => {
     if (kept.has(at)) return;
     // Right after the entry wanted before it, which is in place already.
-    const from = tail.findIndex((held) => held.key === entry.key);
-    const [moved] = tail.splice(from, 1);
+    const from = queue.findIndex((held) => held.key === entry.key);
+    const [moved] = queue.splice(from, 1);
+    if (from < playing) playing -= 1;
     const to =
       at === 0
-        ? 0
-        : tail.findIndex((held) => held.key === wanted[at - 1].key) + 1;
-    tail.splice(to, 0, moved);
+        ? playing + 1
+        : queue.findIndex((held) => held.key === wanted[at - 1].key) + 1;
+    queue.splice(to, 0, moved);
     push({
       command: "QueueMove",
-      options: { from: start + from, to: start + to, id: moved.item.Id ?? "" },
+      options: { from, to, id: moved.item.Id ?? "" },
     });
   });
 
-  return { edits, steps, result: [...head, ...tail] };
+  return { edits, steps, result: queue };
 };
 
 /** Asks the receiver for its queue; it answers on the bus, to every sender. */
