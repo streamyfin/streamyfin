@@ -476,6 +476,35 @@ describe("SessionMusicPlayerProvider", () => {
     }
   });
 
+  // In the background the app's timers stop while the music plays on.
+  it("the sleep countdown follows the clock, not the ticks the app missed", async () => {
+    jest.useFakeTimers();
+    try {
+      const { result } = await render();
+      await act(async () => result.current.playQueue(items("a", "b"), 0));
+      await flush();
+      await emit(playing("k0"));
+      await act(async () =>
+        result.current.setSleepTimer({
+          mode: "duration",
+          remainingMs: 600_000,
+          totalMs: 600_000,
+        }),
+      );
+      await flush();
+      await act(async () => jest.advanceTimersByTime(5_000));
+      expect(result.current.sleepTimer).toMatchObject({ remainingMs: 595_000 });
+
+      // 25 s go by with no tick, then the app comes back.
+      jest.setSystemTime(Date.now() + 25_000);
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      expect(result.current.sleepTimer).toMatchObject({ remainingMs: 569_000 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("another account stops the music and drops its queue", async () => {
     const { result } = await render();
     await act(async () => result.current.playQueue(items("a"), 0));
