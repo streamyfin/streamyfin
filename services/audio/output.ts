@@ -148,8 +148,15 @@ export interface AudioOutput {
   readonly upcomingLimit?: number;
   features(): OutputFeatures;
   start(request: OutputStart): Promise<void>;
-  /** What follows the current entry, in order; an output arms what it can of it. */
-  setUpcoming(upcoming: SessionEntry[]): Promise<void>;
+  /**
+   * What follows the current entry, in order; an output arms what it can of it.
+   * `previous`, the entries before the current one, tells a TV where repeat all
+   * comes back to.
+   */
+  setUpcoming(
+    upcoming: SessionEntry[],
+    previous?: SessionEntry[],
+  ): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(seconds: number): Promise<void>;
@@ -171,4 +178,6 @@ export interface AudioOutput {
   setNowPlaying(info: NowPlayingInfo): Promise<void>;
   stop(): Promise<void>;
   subscribe(listener: (event: OutputEvent) => void): () => void;
+  /** The session took this output, before anything starts on it: a TV asks what it can do. */
+  taken?(): void;
 }

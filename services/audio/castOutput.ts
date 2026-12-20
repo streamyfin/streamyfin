@@ -256,6 +256,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** What the last start or play asked for: where the queue is until the receiver reports. */
   let requested: { startSeconds: number; play: boolean } | null = null;
   let latestUpcoming: SessionEntry[] = [];
+  /** The session's entries before the current one: where its repeat all comes back to. */
+  let latestPrevious: SessionEntry[] = [];
   let pendingStart: OutputStart | null = null;
   // The receiver keeps its repeat for as long as its app runs, which is the Cast session.
   let knownRepeat: ReceiverRepeat = "RepeatNone";
@@ -531,6 +533,40 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
+  const emitTvSleep = (timer: ReceiverSleepTimer) =>
+    emit({
+      type: "sleepTimerState",
+      timer: timer.expired
+        ? { mode: "off", remainingMs: null }
+        : {
+            mode: SESSION_SLEEP_MODES[timer.mode],
+            remainingMs:
+              timer.remainingSeconds === null
+                ? null
+                : timer.remainingSeconds * 1000,
+          },
+    });
+
+  /**
+   * The session holds this output and nothing started on it (the app opened
+   * again on a TV that plays): it shows the TV's timer, whose end stops what
+   * the TV plays, not the session.
+   */
+  let takenSubscriptions: (() => void)[] = [];
+  const untake = () => {
+    for (const remove of takenSubscriptions) remove();
+    takenSubscriptions = [];
+  };
+  const onTakenMessage = (message: ReceiverMessage) => {
+    if (active) return;
+    // Only a receiver that keeps a timer says one, before its answer or after.
+    const timer = parseReceiverSleepTimer(message);
+    if (!timer) return;
+    tvSleep = timer.expired ? "off" : timer.mode;
+    tvSleepOwner = tvSleep === "off" ? null : ownerOf(deps.session());
+    emitTvSleep(timer);
+  };
+
   /**
    * What the TV says of its timer. While it runs, the session shows it. At its
    * end the TV did what Stop does, the phone asleep or not: the session stays
@@ -541,16 +577,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     tvSleep = timer.expired ? "off" : timer.mode;
     tvSleepOwner = tvSleep === "off" ? null : ownerOf(deps.session());
     if (!timer.expired) {
-      emit({
-        type: "sleepTimerState",
-        timer: {
-          mode: SESSION_SLEEP_MODES[timer.mode],
-          remainingMs:
-            timer.remainingSeconds === null
-              ? null
-              : timer.remainingSeconds * 1000,
-        },
-      });
+      emitTvSleep(timer);
       return;
     }
     if (timer.mode === "endOfItem") {
@@ -619,8 +646,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     );
     if (edits.length === 0) return;
     const before = receiverQueue;
+    const beforeAt = at;
     const base = published.version;
     editing = base + 1;
+    // An entry moved from before the one playing shifts its index.
+    at = steps[0].indexOf(receiverQueue[at]);
     receiverQueue = steps[0];
     let sent = false;
     try {
@@ -636,6 +666,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!sent && editing === base + 1) {
       editing = null;
       receiverQueue = before;
+      at = beforeAt;
     }
   };
 
@@ -809,12 +840,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
+  // The session's order, not the receiver's: once shuffled, what the TV holds
+  // before the entry playing comes next, it is no way round the queue.
   const planFromReceiver = (upcoming: SessionEntry[]) => {
     if (currentKey === null) return null;
-    const index = receiverQueue.findIndex((entry) => entry.key === currentKey);
-    const behind = new Set(
-      receiverQueue.slice(0, Math.max(index, 0)).map((entry) => entry.key),
-    );
+    const behind = new Set(latestPrevious.map((entry) => entry.key));
     return receiverPlan(currentKey, upcoming, behind);
   };
 
@@ -1141,6 +1171,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       currentKey = current.key;
       requested = { startSeconds, play };
       latestUpcoming = upcoming;
+      latestPrevious = previous;
       pendingStart = null;
 
       const services = playServicesState();
@@ -1260,8 +1291,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       );
     },
 
-    async setUpcoming(upcoming) {
+    async setUpcoming(upcoming, previous) {
       latestUpcoming = upcoming;
+      if (previous) latestPrevious = previous;
       await applyPlanOfLatest();
     },
 
@@ -1345,7 +1377,32 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     setNowPlaying: async () => {},
 
     async stop() {
+      untake();
       await release();
+    },
+
+    taken() {
+      untake();
+      takenSubscriptions = [
+        subscribeToJellyfinReceiverMessages(onTakenMessage),
+        onReceiverCapabilitiesChanged(() => {
+          if (!active) emit({ type: "features" });
+        }),
+      ];
+      // Opened again on a TV that plays, no load comes to ask it on.
+      const account = deps.session();
+      if (!account || !currentCastSession()) return;
+      if (canSetSleepTimer()) {
+        // Asked already in this Cast session: its answer again brings the timer the TV runs.
+        void sendJellyfinCastCommand(
+          "GetCapabilities",
+          castSession(account),
+        ).catch((error) =>
+          logAndCaptureError("Cast GetCapabilities failed", error),
+        );
+      } else {
+        void requestReceiverCapabilities(castSession(account));
+      }
     },
 
     subscribe(listener) {

@@ -40,9 +40,11 @@ const applyOnReceiver = (
       return { ids: ids.filter((_, at) => at !== edit.options.index), index };
     case "QueueMove": {
       expect(ids[edit.options.from]).toBe(edit.options.id);
-      const moved = [...ids];
-      moved.splice(edit.options.to, 0, ...moved.splice(edit.options.from, 1));
-      return { ids: moved, index };
+      expect(edit.options.from).not.toBe(index);
+      // The item playing stays current wherever the move puts it.
+      const places = ids.map((_, at) => at);
+      places.splice(edit.options.to, 0, ...places.splice(edit.options.from, 1));
+      return { ids: places.map((at) => ids[at]), index: places.indexOf(index) };
     }
   }
 };
@@ -224,6 +226,49 @@ describe("planReceiverQueueEdits", () => {
         index: 0,
       });
       expect(result.map((e) => e.key)).toEqual(["p", ...to.split("")]);
+    },
+  );
+
+  // A shuffle puts the item playing first: what the receiver holds before it
+  // is wanted after it, as the same entries, not as copies.
+  test("an entry held before the item playing and wanted after it moves there", () => {
+    const held = entries("abpcd");
+    const wanted = [entry("b"), entry("c"), entry("a"), entry("d")];
+    const { edits, result } = planReceiverQueueEdits(held, 2, wanted);
+    expect(edits.map((edit) => edit.command)).toEqual([
+      "QueueMove",
+      "QueueMove",
+    ]);
+    expect(replay(held, 2, edits)).toEqual({
+      ids: ["p", "b", "c", "a", "d"],
+      index: 0,
+    });
+    expect(result.map((e) => e.key)).toEqual(["p", "b", "c", "a", "d"]);
+  });
+
+  test.each([
+    ["a shuffle", "abpcdefg", 2, "fbgaecd", ""],
+    ["shuffle turned off", "gfapbdce", 3, "bcde", "gfa"],
+    ["a reversal with new entries", "abcpd", 3, "dxcbya", ""],
+    ["part of the past wanted again", "abcpde", 3, "eb", "ac"],
+  ])(
+    "%s, the item playing past the first, leaves the receiver holding what the session wants",
+    (_name, from, index, to, kept) => {
+      const held = entries(from);
+      const wanted = to.split("").map((key) => entry(key));
+      const { edits, result } = planReceiverQueueEdits(held, index, wanted);
+      const expected = [
+        ...kept.split("").filter(Boolean),
+        "p",
+        ...to.split(""),
+      ];
+      expect(replay(held, index, edits)).toEqual({
+        ids: expected,
+        index: expected.indexOf("p"),
+      });
+      expect(result.map((e) => e.key)).toEqual(expected);
+      // Each entry once: a key is one place on the receiver.
+      expect(new Set(result.map((e) => e.key)).size).toBe(result.length);
     },
   );
 });
