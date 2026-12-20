@@ -251,6 +251,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** What the last start or play asked for: where the queue is until the receiver reports. */
   let requested: { startSeconds: number; play: boolean } | null = null;
   let latestUpcoming: SessionEntry[] = [];
+  /** The session's entries before the current one: where its repeat all comes back to. */
+  let latestPrevious: SessionEntry[] = [];
   let pendingStart: OutputStart | null = null;
   // The receiver keeps its repeat for as long as its app runs, which is the Cast session.
   let knownRepeat: ReceiverRepeat = "RepeatNone";
@@ -614,8 +616,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     );
     if (edits.length === 0) return;
     const before = receiverQueue;
+    const beforeAt = at;
     const base = published.version;
     editing = base + 1;
+    // An entry moved from before the one playing shifts its index.
+    at = steps[0].indexOf(receiverQueue[at]);
     receiverQueue = steps[0];
     let sent = false;
     try {
@@ -631,6 +636,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!sent && editing === base + 1) {
       editing = null;
       receiverQueue = before;
+      at = beforeAt;
     }
   };
 
@@ -804,12 +810,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
+  // The session's order, not the receiver's: once shuffled, what the TV holds
+  // before the entry playing comes next, it is no way round the queue.
   const planFromReceiver = (upcoming: SessionEntry[]) => {
     if (currentKey === null) return null;
-    const index = receiverQueue.findIndex((entry) => entry.key === currentKey);
-    const behind = new Set(
-      receiverQueue.slice(0, Math.max(index, 0)).map((entry) => entry.key),
-    );
+    const behind = new Set(latestPrevious.map((entry) => entry.key));
     return receiverPlan(currentKey, upcoming, behind);
   };
 
@@ -1133,6 +1138,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       currentKey = current.key;
       requested = { startSeconds, play };
       latestUpcoming = upcoming;
+      latestPrevious = previous;
       pendingStart = null;
 
       // Books come to the TV later (task 24): the phone keeps them, and the music stops there.
@@ -1238,8 +1244,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       );
     },
 
-    async setUpcoming(upcoming) {
+    async setUpcoming(upcoming, previous) {
       latestUpcoming = upcoming;
+      if (previous) latestPrevious = previous;
       await applyPlanOfLatest();
     },
 
@@ -1324,6 +1331,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
     async stop() {
       await release();
+    },
+
+    taken() {
+      // Opened again on a TV that plays, no load comes to ask it on.
+      const account = deps.session();
+      if (account && currentCastSession()) {
+        void requestReceiverCapabilities(castSession(account));
+      }
     },
 
     subscribe(listener) {
