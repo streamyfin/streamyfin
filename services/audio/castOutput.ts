@@ -528,6 +528,40 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
+  const emitTvSleep = (timer: ReceiverSleepTimer) =>
+    emit({
+      type: "sleepTimerState",
+      timer: timer.expired
+        ? { mode: "off", remainingMs: null }
+        : {
+            mode: SESSION_SLEEP_MODES[timer.mode],
+            remainingMs:
+              timer.remainingSeconds === null
+                ? null
+                : timer.remainingSeconds * 1000,
+          },
+    });
+
+  /**
+   * The session holds this output and nothing started on it (the app opened
+   * again on a TV that plays): it shows the TV's timer, whose end stops what
+   * the TV plays, not the session.
+   */
+  let takenSubscriptions: (() => void)[] = [];
+  const untake = () => {
+    for (const remove of takenSubscriptions) remove();
+    takenSubscriptions = [];
+  };
+  const onTakenMessage = (message: ReceiverMessage) => {
+    if (active) return;
+    // Only a receiver that keeps a timer says one, before its answer or after.
+    const timer = parseReceiverSleepTimer(message);
+    if (!timer) return;
+    tvSleep = timer.expired ? "off" : timer.mode;
+    tvSleepOwner = tvSleep === "off" ? null : ownerOf(deps.session());
+    emitTvSleep(timer);
+  };
+
   /**
    * What the TV says of its timer. While it runs, the session shows it. At its
    * end the TV did what Stop does, the phone asleep or not: the session stays
@@ -538,16 +572,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     tvSleep = timer.expired ? "off" : timer.mode;
     tvSleepOwner = tvSleep === "off" ? null : ownerOf(deps.session());
     if (!timer.expired) {
-      emit({
-        type: "sleepTimerState",
-        timer: {
-          mode: SESSION_SLEEP_MODES[timer.mode],
-          remainingMs:
-            timer.remainingSeconds === null
-              ? null
-              : timer.remainingSeconds * 1000,
-        },
-      });
+      emitTvSleep(timer);
       return;
     }
     if (timer.mode === "endOfItem") {
@@ -1330,13 +1355,30 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     setNowPlaying: async () => {},
 
     async stop() {
+      untake();
       await release();
     },
 
     taken() {
+      untake();
+      takenSubscriptions = [
+        subscribeToJellyfinReceiverMessages(onTakenMessage),
+        onReceiverCapabilitiesChanged(() => {
+          if (!active) emit({ type: "features" });
+        }),
+      ];
       // Opened again on a TV that plays, no load comes to ask it on.
       const account = deps.session();
-      if (account && currentCastSession()) {
+      if (!account || !currentCastSession()) return;
+      if (canSetSleepTimer()) {
+        // Asked already in this Cast session: its answer again brings the timer the TV runs.
+        void sendJellyfinCastCommand(
+          "GetCapabilities",
+          castSession(account),
+        ).catch((error) =>
+          logAndCaptureError("Cast GetCapabilities failed", error),
+        );
+      } else {
         void requestReceiverCapabilities(castSession(account));
       }
     },
