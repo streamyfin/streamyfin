@@ -894,6 +894,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       await release();
     },
 
+    taken() {
+      // Opened again on a TV that plays, no load comes to ask it on.
+      const account = deps.session();
+      if (account && currentCastSession()) {
+        void requestReceiverCapabilities(castSession(account));
+      }
+    },
+
     subscribe(listener) {
       listeners.add(listener);
       return () => {

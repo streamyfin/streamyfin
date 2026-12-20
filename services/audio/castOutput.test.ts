@@ -16,6 +16,7 @@ import {
   receiveOnChannel,
   setCastSession,
 } from "@/test-utils/cast";
+import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import type {
   JellyfinCastSession,
@@ -829,6 +830,22 @@ describe("what the receiver can do", () => {
     expect(asked()).toHaveLength(1);
     expect(mockCast.sent).toHaveLength(1);
     expect(loads).toHaveLength(2);
+  });
+
+  // Opened again on a TV that plays, the app loads nothing there to ask it on.
+  test("is asked when the session takes the TV, before anything plays there", async () => {
+    const output = makeOutput();
+    const session = createAudioSession({
+      output: fakeAudioOutput(),
+      send: async () => {},
+    });
+    session.configure({ api: apiA, userId: "user-a" });
+
+    await session.setOutput(output);
+    await flush();
+
+    expect(asked()).toHaveLength(1);
+    expect(loads).toHaveLength(0);
   });
 
   // The output sends none of their commands yet: on the receiver's word alone,
