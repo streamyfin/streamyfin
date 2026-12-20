@@ -722,9 +722,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         : firstReport
           ? load.startSeconds
           : 0;
+    const replay = newLoad && index === at && finished?.next === index;
+    const moved = index !== at || replay;
+    // Where the TV is, before the session hears of it: a start it answers with reads it.
+    at = index;
+    lastMedia = media;
+    load.reported = true;
     if (newLoad) {
-      const replay = index === at && finished?.next === index;
-      const moved = index !== at || replay;
       atPlaySession = media.playSessionId;
       finished = null;
       stopped = null;
@@ -737,18 +741,19 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         currentKey !== null &&
         (key !== currentKey || replay)
       ) {
+        const gen = generation;
         emit({
           type: "advanced",
           fromKey: currentKey,
           fromPositionSeconds: fromPosition,
           toKey: key,
         });
+        // The session answered with a start or a stop of its own: this report
+        // is no longer about its queue, and its entry is the one it started.
+        if (gen !== generation) return;
         currentKey = key;
       }
     }
-    at = index;
-    lastMedia = media;
-    load.reported = true;
     if (firstReport) void applyPlanOfLatest();
 
     const now = Date.now();

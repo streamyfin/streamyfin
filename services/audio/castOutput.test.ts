@@ -186,6 +186,8 @@ const startOn = async (
   await flush();
 };
 
+const ids = (list: SessionEntry[]) => list.map((entry) => entry.item.Id);
+
 const lastState = (events: OutputEvent[]) =>
   [...events].reverse().find((event) => event.type === "state") as
     | Extract<OutputEvent, { type: "state" }>
@@ -288,6 +290,60 @@ test("the same track twice in a row advances by one entry", async () => {
   expect(session.getSnapshot().index).toBe(1);
   await receiverStatus("a", "ps-2", "playing", 30);
   expect(session.getSnapshot().index).toBe(1);
+});
+
+// A removal can reach the TV after the track it followed ended (the queue
+// edits make that a tap away): the TV goes on to the entry removed, and the
+// session, with nothing left to play, stops on that very report.
+test("a session that stops on the TV's move to an entry it removed stops the TV, with no error", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  session.configure({ api: apiA, userId: "user-a" });
+  await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 148);
+  session.removeAt(1);
+  await flush();
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+
+  await receiverStatus("b", "ps-2", "playing", 1);
+  await flush();
+
+  expect(castNative().stop).toHaveBeenCalledTimes(1);
+  expect(session.getSnapshot().state).not.toBe("playing");
+  // Let go, the output reads no more of the TV.
+  await receiverStatus("b", "ps-2", "playing", 5);
+  expect(castNative().stop).toHaveBeenCalledTimes(1);
+});
+
+// The bench's loop: the TV went on to another entry than the session's next,
+// the session started its own next, and the output took the TV's entry back
+// over it, then chased the TV one entry at a time to the end.
+test("a TV that went on to another entry than the next is brought back once", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  session.configure({ api: apiA, userId: "user-a" });
+  await session.playEntries(
+    "music",
+    ["a", "b", "c", "d"].map((id) => track(id)),
+    { index: 0 },
+  );
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 148);
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+
+  await receiverStatus("c", "ps-2", "playing", 1);
+  await flush();
+
+  expect(ids(session.getSnapshot().entries)[session.getSnapshot().index]).toBe(
+    "b",
+  );
+  expect(sentCommands().map((sent) => sent.command)).toEqual(["PreviousTrack"]);
+  await receiverStatus("b", "ps-3", "playing", 1);
+  await receiverStatus("b", "ps-3", "playing", 5);
+  expect(session.getSnapshot().index).toBe(1);
+  expect(sentCommands().map((sent) => sent.command)).toEqual(["PreviousTrack"]);
+  expect(loads).toHaveLength(1);
 });
 
 test("follows a track queued twice to the copy the receiver plays", async () => {
