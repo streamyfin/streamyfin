@@ -1216,6 +1216,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       const previous = output;
       output = next;
       unsubscribeOutput = next.subscribe(onOutputEvent);
+      next.taken?.();
       // A timer the new output cannot keep would show and never fire.
       if (!next.features().sleepTimer && sleep.mode !== "off") {
         sleep = { mode: "off", remainingMs: null };
