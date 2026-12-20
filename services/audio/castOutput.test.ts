@@ -967,6 +967,22 @@ describe("what the receiver can do", () => {
     expect(loads).toHaveLength(2);
   });
 
+  // Opened again on a TV that plays, the app loads nothing there to ask it on.
+  test("is asked when the session takes the TV, before anything plays there", async () => {
+    const output = makeOutput();
+    const session = createAudioSession({
+      output: fakeAudioOutput(),
+      send: async () => {},
+    });
+    session.configure({ api: apiA, userId: "user-a" });
+
+    await session.setOutput(output);
+    await flush();
+
+    expect(asked()).toHaveLength(1);
+    expect(loads).toHaveLength(0);
+  });
+
   // The output sends the queue edits, the sleep timer and the speed only: on
   // the receiver's word alone, the screens would show other controls that do
   // nothing on the TV.
@@ -1259,6 +1275,195 @@ describe("the queue on a TV that edits it", () => {
 
     expect(queueCommands()).toEqual([]);
   });
+
+  /**
+   * Our receiver, as `queue-edit.json` pins it: it applies what the phone
+   * sends, publishes its queue after each change, and moves on by itself.
+   */
+  const receiverDouble = () => {
+    const tv = {
+      entries: [] as { id: string }[],
+      index: -1,
+      version: 0,
+      repeat: "RepeatNone",
+      plays: 0,
+      read: 0,
+      loads: 0,
+    };
+    let loaded = false;
+    const idsOf = () => tv.entries.map((entry) => entry.id);
+    const publishTv = () => publish(tv.version, tv.index, idsOf());
+    const playing = async () => {
+      tv.plays += 1;
+      await receiverStatus(idsOf()[tv.index], `tv-${tv.plays}`, "playing", 1);
+    };
+    const output = createCastOutput({
+      session: () => castAccount,
+      load: async (_client, _session, request) => {
+        tv.entries = request.items.map((item) => ({ id: item.Id ?? "" }));
+        tv.index = request.startIndex ?? 0;
+        tv.version += 1;
+        tv.loads += 1;
+        loaded = true;
+        return { status: "loaded" };
+      },
+    });
+    made.push(output);
+    const edit = async (sent: { command: string; options: any }) => {
+      const { options } = sent;
+      if (options.baseVersion !== undefined) {
+        if (options.baseVersion !== tv.version) {
+          refuse(tv.version, "stale");
+          await publishTv();
+          return;
+        }
+        const at = options.index ?? options.from;
+        if (
+          at !== undefined &&
+          (tv.entries[at]?.id !== options.id ||
+            (sent.command === "QueueRemove" && at === tv.index))
+        ) {
+          refuse(tv.version, "range");
+          await publishTv();
+          return;
+        }
+      }
+      const current = tv.entries[tv.index];
+      const added = (options.items ?? []).map((item: BaseItemDto) => ({
+        id: item.Id ?? "",
+      }));
+      if (sent.command === "QueueRemove") tv.entries.splice(options.index, 1);
+      if (sent.command === "QueueMove") {
+        const [moved] = tv.entries.splice(options.from, 1);
+        tv.entries.splice(options.to, 0, moved);
+      }
+      if (sent.command === "QueueInsertNext") {
+        tv.entries.splice(tv.index + 1, 0, ...added);
+      }
+      if (sent.command === "PlayLast") tv.entries.push(...added);
+      tv.index = tv.entries.indexOf(current);
+      tv.version += 1;
+      await publishTv();
+    };
+    /** Plays out what the phone sent, until the two settle. */
+    const settle = async () => {
+      for (let round = 0; round < 30; round++) {
+        await flush();
+        if (loaded) {
+          loaded = false;
+          await publishTv();
+          await playing();
+          continue;
+        }
+        const sent = allSent().slice(tv.read);
+        if (sent.length === 0) return;
+        tv.read += sent.length;
+        for (const message of sent) {
+          if (message.command === "GetQueue") await publishTv();
+          else if (message.command === "SetRepeatMode") {
+            tv.repeat = message.options.RepeatMode as string;
+          } else if (message.command === "NextTrack") {
+            tv.index += 1;
+            await publishTv();
+            await playing();
+          } else if (
+            message.command.startsWith("Queue") ||
+            message.command === "PlayLast"
+          ) {
+            await edit(message);
+          }
+        }
+      }
+      throw new Error("the phone and the TV never settle");
+    };
+    /** The track playing ends: the TV goes on by its own repeat. */
+    const finish = async () => {
+      await receiverStatus(
+        idsOf()[tv.index],
+        `tv-${tv.plays}`,
+        "idle",
+        150,
+        "finished",
+      );
+      if (tv.index === tv.entries.length - 1 && tv.repeat === "RepeatNone") {
+        return;
+      }
+      tv.index = (tv.index + 1) % tv.entries.length;
+      await publishTv();
+      await playing();
+      await settle();
+    };
+    return { tv, idsOf, output, settle, finish };
+  };
+
+  // Shuffle puts the entry playing first: the entries the TV holds before it
+  // are the session's next ones, not a way round the queue.
+  test("shuffle with the entry playing past the first sends the TV every entry that follows", async () => {
+    const random = jest.spyOn(Math, "random").mockReturnValue(0.3);
+    const { tv, idsOf, output, settle, finish } = receiverDouble();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    const album = ["dc", "dv", "bf", "js", "eb", "ca", "oe", "fb"];
+    await session.playEntries(
+      "music",
+      album.map((id) => track(id)),
+      { index: 0 },
+    );
+    announce();
+    await settle();
+    await session.next();
+    await settle();
+    await session.next();
+    await settle();
+    expect(idsOf()[tv.index]).toBe("bf");
+
+    session.setShuffled(true);
+    await settle();
+    random.mockRestore();
+
+    const shown = ids(session.getSnapshot().entries);
+    expect(shown[0]).toBe("bf");
+    expect(idsOf().slice(tv.index)).toEqual(shown);
+    expect(tv.repeat).toBe("RepeatNone");
+    expect(tv.loads).toBe(1);
+
+    // To the end of the queue, the TV plays what the phone shows next.
+    for (let at = 1; at < shown.length; at++) {
+      await finish();
+      expect(session.getSnapshot().index).toBe(at);
+      expect(idsOf()[tv.index]).toBe(shown[at]);
+    }
+    expect(tv.loads).toBe(1);
+  });
+
+  test("shuffle turned off with an entry before the one playing sends the TV the album order", async () => {
+    const random = jest.spyOn(Math, "random").mockReturnValue(0.7);
+    const { tv, idsOf, output, settle } = receiverDouble();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    const album = ["dc", "dv", "bf", "js", "eb", "ca", "oe", "fb"];
+    await session.playEntries(
+      "music",
+      album.map((id) => track(id)),
+      { index: 2 },
+    );
+    announce();
+    await settle();
+    session.setShuffled(true);
+    await settle();
+    await session.next();
+    await settle();
+    random.mockRestore();
+    const playing = idsOf()[tv.index];
+
+    session.setShuffled(false);
+    await settle();
+
+    expect(ids(session.getSnapshot().entries)).toEqual(album);
+    const after = album.slice(album.indexOf(playing));
+    expect(idsOf().slice(tv.index)).toEqual(after);
+    expect(tv.repeat).toBe("RepeatNone");
+  });
 });
 
 describe("the sleep timer on a TV that keeps it", () => {
@@ -1296,6 +1501,68 @@ describe("the sleep timer on a TV that keeps it", () => {
     session.subscribeEvents((event) => events.push(event));
     return { output, session, events };
   };
+
+  /** The app opened again on a TV that plays: the session takes it, with nothing to load there. */
+  const rejoining = async () => {
+    const output = makeOutput();
+    const session = createAudioSession({
+      output: fakeAudioOutput(),
+      send: async () => {},
+    });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.setOutput(output);
+    await flush();
+    return session;
+  };
+
+  test("a phone opened again on a TV that plays shows the time left", async () => {
+    const session = await rejoining();
+    expect(
+      allSent().filter((sent) => sent.command === "GetCapabilities"),
+    ).toHaveLength(1);
+
+    announce();
+    await timerOnTv({
+      mode: "duration",
+      remainingSeconds: 1_658,
+      expired: false,
+    });
+
+    expect(session.getSnapshot().features.sleepTimer).toBe(true);
+    expect(session.getSnapshot().sleepTimer).toEqual({
+      mode: "duration",
+      remainingMs: 1_658_000,
+    });
+    expect(loads).toHaveLength(0);
+  });
+
+  test("the TV's timer said before its answer, then its end, show on a phone opened again", async () => {
+    const session = await rejoining();
+    await timerOnTv({
+      mode: "endOfItem",
+      remainingSeconds: null,
+      expired: false,
+    });
+    announce();
+    await flush();
+    expect(session.getSnapshot().sleepTimer).toEqual({
+      mode: "endOfTrack",
+      remainingMs: null,
+    });
+
+    await timerOnTv({
+      mode: "endOfItem",
+      remainingSeconds: null,
+      expired: true,
+    });
+
+    expect(session.getSnapshot().sleepTimer).toEqual({
+      mode: "off",
+      remainingMs: null,
+    });
+    // The TV stopped its own queue: nothing goes to it.
+    expect(timerCommands()).toEqual([]);
+  });
 
   test("the timer set on the phone is sent to the TV with the feature, and the entry is hidden without it", async () => {
     const without = await playingOnTv();

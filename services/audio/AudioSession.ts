@@ -535,7 +535,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     }
     armedNextKey = first;
     armedUpcoming = all;
-    output.setUpcoming(upcoming).catch(ignore);
+    output
+      .setUpcoming(upcoming, queue.entries.slice(0, queue.index))
+      .catch(ignore);
   };
 
   const startCurrent = async (
@@ -1270,6 +1272,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       const previous = output;
       output = next;
       unsubscribeOutput = next.subscribe(onOutputEvent);
+      next.taken?.();
       // Each output keeps its own timer, which stays behind with it: shown
       // on the new one, it would never fire, or start over at its full time.
       if (sleep.mode !== "off") {
