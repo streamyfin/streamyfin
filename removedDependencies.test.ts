@@ -36,17 +36,43 @@ const sourceFiles = (dir = ""): string[] => {
   });
 };
 
+/** The files among `paths` that import, require or mock `name`. */
+const importersOf = (name: string, paths: string[]): string[] => {
+  // The specifier as a string literal: an import, a require, or a jest.mock.
+  const specifier = new RegExp(`["'\`]${name}(/[^"'\`]*)?["'\`]`);
+  return paths.filter((path) => {
+    let text: string;
+    try {
+      text = readFileSync(join(root, path), "utf8");
+    } catch (error) {
+      // Gone since the walk listed it: another test's temporary file.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+    return specifier.test(text);
+  });
+};
+
 describe.each(REMOVED)("%s, removed", (name) => {
   test("nothing imports it", () => {
-    // The specifier as a string literal: an import, a require, or a jest.mock.
-    const specifier = new RegExp(`["'\`]${name}(/[^"'\`]*)?["'\`]`);
-    const importers = sourceFiles().filter(
-      (path) =>
-        path !== "removedDependencies.test.ts" &&
-        specifier.test(readFileSync(join(root, path), "utf8")),
+    const importers = importersOf(
+      name,
+      sourceFiles().filter((path) => path !== "removedDependencies.test.ts"),
     );
     // A non-empty list here names the files that still use the package.
     expect(importers).toEqual([]);
+  });
+
+  // The lint specs write a probe in components/tv/.lint-probe-* and remove it
+  // while this walk, in another worker, may have listed it: reading it then
+  // failed with ENOENT (seen 2026-12-20).
+  test("passes over a file removed between the walk and its read", () => {
+    expect(
+      importersOf(name, [
+        "components/tv/.lint-probe-gone/Probe.tsx",
+        "removedDependencies.test.ts",
+      ]),
+    ).toEqual(["removedDependencies.test.ts"]);
   });
 
   test("package.json neither installs nor patches it", () => {
