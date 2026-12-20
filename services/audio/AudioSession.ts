@@ -509,7 +509,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     }
     armedNextKey = first;
     armedUpcoming = all;
-    output.setUpcoming(upcoming).catch(ignore);
+    output
+      .setUpcoming(upcoming, queue.entries.slice(0, queue.index))
+      .catch(ignore);
   };
 
   const startCurrent = async (startSeconds: number, play: boolean) => {

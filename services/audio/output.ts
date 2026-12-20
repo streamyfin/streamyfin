@@ -130,8 +130,15 @@ export interface AudioOutput {
   readonly upcomingLimit?: number;
   features(): OutputFeatures;
   start(request: OutputStart): Promise<void>;
-  /** What follows the current entry, in order; an output arms what it can of it. */
-  setUpcoming(upcoming: SessionEntry[]): Promise<void>;
+  /**
+   * What follows the current entry, in order; an output arms what it can of it.
+   * `previous`, the entries before the current one, tells a TV where repeat all
+   * comes back to.
+   */
+  setUpcoming(
+    upcoming: SessionEntry[],
+    previous?: SessionEntry[],
+  ): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(seconds: number): Promise<void>;
