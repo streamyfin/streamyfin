@@ -32,9 +32,10 @@ const renderChip = async (chip: ReactElement) => {
 
 // What the sheet would list once the chip is pressed.
 const offeredOnPress = (title = "Audio languages") => {
+  // Forget earlier presses: a press that opens nothing must read as nothing,
+  // not as the data an earlier press offered.
+  mockShowModal.mockClear();
   fireEvent.press(screen.getByText(title));
-  // The latest call: a press that came before the options had loaded stays
-  // in the list with the data it had then.
   return mockShowModal.mock.lastCall?.[0].props.data;
 };
 
