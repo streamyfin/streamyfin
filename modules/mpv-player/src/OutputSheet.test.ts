@@ -15,6 +15,16 @@ const airPlayButton = sheetSource.slice(
   sheetSource.indexOf("private struct AirPlayButton"),
   sheetSource.indexOf("private struct AirPlayPickerButton"),
 );
+// The sheet's own body: the scrolling list, and what is pinned under it.
+const sheetBody = sheetSource.slice(
+  sheetSource.indexOf("struct OutputSheetView"),
+  sheetSource.indexOf("private struct OutputListView"),
+);
+const scrolled = sheetBody.slice(
+  sheetBody.indexOf("ScrollView {"),
+  sheetBody.indexOf(".scrollBounceBehavior"),
+);
+const pinned = sheetBody.slice(sheetBody.indexOf(".scrollBounceBehavior"));
 // The sheet also opens from music, where AirPlay carries everything: the
 // caption has to hold there too.
 const caption = "Sound only for videos. Use Screen Mirroring for the picture.";
@@ -53,6 +63,19 @@ describe("the output sheet's AirPlay button", () => {
     expect(airPlayButton).toMatch(
       /\.lineLimit\(nameLines\(typeSize\)\)[\s\S]*if activeRoute == nil/,
     );
+  });
+
+  // Pinned under the list, the button and its whole caption grow with the
+  // text and take the receivers' height: on an iPhone SE on its side at AX5,
+  // no receiver was left to pick and the button covered the title.
+  test("scrolls with the receivers at the accessibility sizes, pinned under them otherwise", () => {
+    expect(scrolled).toMatch(
+      /if typeSize\.isAccessibilitySize \{\s*airPlayFooter\s*\}/,
+    );
+    expect(pinned).toMatch(
+      /if !typeSize\.isAccessibilitySize \{\s*airPlayFooter\s*\}/,
+    );
+    expect(sheetBody.match(/AirPlayButton\(/g)).toHaveLength(1);
   });
 
   test("falls back on the same text when native opens the sheet", () => {

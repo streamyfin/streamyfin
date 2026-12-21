@@ -4,6 +4,33 @@
 inheritance: true
 
 reviews:
+  path_instructions:
+    - path: "components/**/TV*.tsx"
+      instructions: >-
+        These are TV components. On both TV platforms a focusable element
+        must never flip `disabled` in the same commit that requests focus,
+        because the focus request is dropped; completion-gated actions stay
+        focusable and dimmed with a press guard instead. Do not suggest
+        passing `disabled` to a Pressable for focusability or styling, and
+        do not flag a dimmed-but-focusable button as missing a disabled
+        state. `accessibilityState.disabled` is intentionally set only on
+        iOS, because Android wires it to View.setEnabled and unfocuses the
+        view. See docs/conventions/tv.md.
+    - path: "hooks/useAndroidKeyboardHeight.ts"
+      instructions: >-
+        Android TV does not resize the window when the keyboard opens; the
+        keyboard covers the layout and sheets must pad by this height. The
+        padding is device-verified and must not be flagged as a double shift
+        alongside a window resize.
+    - path: "app/(auth)/tv-user-switch-modal.tsx"
+      instructions: >-
+        On tvOS the Menu button never reaches JavaScript inside a modal
+        route; the route pops natively in one press and that is intended
+        platform behavior (see
+        .claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md).
+        Back stepping applies to Android TV only. Once a sign-in is
+        submitted it intentionally completes even if the user backs out of
+        the wait.
   # CodeRabbit applies the labels it suggests. Without a list it picks from the
   # labels used on earlier PRs, and applying one that no longer exists creates it
   # again. That is how `🏗️ eas-build` came back after it was deleted, and the Expo
