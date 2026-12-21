@@ -27,7 +27,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 
 | File | Holds |
 | --- | --- |
-| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio) |
+| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height) |
 | `constants/Keyboard.ts` | What the app passes to the keyboard: the start of the id that keeps the toolbar away from an iOS number pad |
 | `constants/Colors.ts` | Colour tokens |
 | `constants/MediaTypes.ts` | Media type unions |
@@ -51,7 +51,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/StillWatching.ts` | The "Still watching?" presets, jellyfin-web 12's episode counts and session minutes |
 | `constants/Sentry.ts` | Error reporting policy: which builds report, the per session dedupe cap, the failure storm window |
 | `constants/Query.ts` | The app's query client: how many times a failed query is tried again |
-| `constants/Jellyfin.ts` | The Jellyfin server itself: the product name that identifies one in its public system info, how long that info is trusted, the two ways it writes an item id, the bracketed forms it also reads one in, and how long a sign-out lets it take to end the session |
+| `constants/Jellyfin.ts` | The Jellyfin server itself: the tick rate for positions and durations, the product name that identifies one in its public system info, how long that info is trusted, the two ways it writes an item id, the bracketed forms it also reads one in, and how long a sign-out lets it take to end the session |
 | `constants/Upcoming.ts` | Upcoming episodes: how many are asked per request, on the screen and in the home row |
 | `constants/Hero.ts` | The home hero cards: the largest font scale they follow on a phone, and the window width from which they follow the system's |
 | `constants/TVDiscovery.ts` | TV home screen tiles: Top Shelf and Android TV recommendations (play link lookup timeout) |
@@ -78,6 +78,20 @@ networking). Do not let `Values.ts` become the place where everything lands.
   part of the change you are already making.
 - Platform branches are fine inside a constant (`TAB_HEIGHT` does it) as long as callers
   stay unaware.
+
+## Jellyfin ticks
+
+Express Jellyfin positions, durations, and tolerances in seconds or milliseconds at the
+call site. Use the conversion helpers in `utils/time.ts` when their rounding matches
+the caller. Use `JELLYFIN_TICKS_PER_SECOND` or `JELLYFIN_TICKS_PER_MS` from
+`@/constants/Jellyfin` when the caller needs different rounding or fractional precision.
+Preserve the existing rounding when replacing a conversion.
+
+Name policy durations in their original unit. For example, write
+`msToTicks(SEEK_TOLERANCE_MS)` with `SEEK_TOLERANCE_MS = 100`. The name and unit explain
+the tolerance that `JELLYFIN_TICKS_PER_SECOND / 10` encodes. Apply the same convention
+to synthetic test durations. Keep raw wire values in protocol fixtures and use literal
+expected values when a test independently verifies a conversion.
 
 ## When you touch a file that still has magic literals
 

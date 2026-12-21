@@ -39,7 +39,6 @@ export const OfficialRatingsFilterButton = ({
     <FilterButton
       className='mr-1'
       id={libraryId}
-      queryKey='officialRatingFilter'
       options={options}
       set={set}
       values={values}

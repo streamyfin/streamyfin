@@ -24,6 +24,9 @@ import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 // the axios-dependent `/api` modules and breaks unit tests under `bun test`.
 const EXTERNAL_DELIVERY = "External" as SubtitleDeliveryMethod;
 const ENCODE_DELIVERY = "Encode" as SubtitleDeliveryMethod;
+// "Hls" is the value of SubtitleDeliveryMethod.Hls: the caption is a rendition
+// inside the stream, not a file the player side-loads.
+const HLS_DELIVERY = "Hls" as SubtitleDeliveryMethod;
 
 /** Check if subtitle is image-based (PGS, VOBSUB, etc.) */
 export const isImageBasedSubtitle = (sub: MediaStream): boolean =>
@@ -577,6 +580,27 @@ export const resolveSubtitleTrack = (params: {
   // Server-burned subs are pixels, not tracks — signal the caller to refresh
   // the stream instead of hunting for a track that cannot exist.
   if (isBurnedInSubtitle(target)) return { kind: "burnedIn" };
+
+  // An HLS rendition can appear as external without a DeliveryUrl.
+  // Keep title-only matches in contention and let the embedded path
+  // resolve ties when the full track list is ambiguous.
+  if (target.DeliveryMethod === HLS_DELIVERY) {
+    // Only exclude external tracks identified as separately loaded files.
+    const sidecarUrls = getExpectedExternalUrl
+      ? subtitleStreams.filter(isExternalSubtitle).map(getExpectedExternalUrl)
+      : [];
+    const candidates = playerTracks.filter(
+      (track) =>
+        !track.external ||
+        !sidecarUrls.some((url) =>
+          externalFilenameMatches(track.externalFilename, url),
+        ),
+    );
+    const matches = embeddedIdentityTracks(candidates, target);
+    if (matches.length === 1) {
+      return { kind: "select", trackId: matches[0].id };
+    }
+  }
 
   if (isExternalSubtitle(target)) {
     const playerExternals = playerTracks.filter((t) => t.external === true);
