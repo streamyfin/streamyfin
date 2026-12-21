@@ -1,3 +1,7 @@
+import {
+  JELLYFIN_TICKS_PER_MS,
+  JELLYFIN_TICKS_PER_SECOND,
+} from "@/constants/Jellyfin";
 import { SyncPlayController } from "./controller";
 import type {
   SyncPlayCommand,
@@ -704,14 +708,14 @@ describe("SyncPlay server-coordinated playback", () => {
     await ready();
     transport.buffering.mockClear();
     state.isPlaying = true;
-    state.positionTicks = 990_000;
+    state.positionTicks = 99 * JELLYFIN_TICKS_PER_MS;
     command("Pause");
     await tick(0);
     expect(player.pause).toHaveBeenCalledTimes(1);
     expect(player.seek).not.toHaveBeenCalled();
     expect(transport.buffering).not.toHaveBeenCalled();
     await tick(1);
-    state.positionTicks = 2_000_000;
+    state.positionTicks = 200 * JELLYFIN_TICKS_PER_MS;
     command("Pause");
     await tick(0);
     expect(player.seek).toHaveBeenCalledTimes(1);
@@ -893,7 +897,7 @@ describe("SyncPlay server-coordinated playback", () => {
     command("Unpause", 0, 0);
     await tick(0);
     await tick(2000);
-    state.positionTicks = 20_000_000;
+    state.positionTicks = 2 * JELLYFIN_TICKS_PER_SECOND;
     state.isBuffering = true;
     controller.notifyBuffering(true);
     await tick(2000);
@@ -902,11 +906,12 @@ describe("SyncPlay server-coordinated playback", () => {
     await settle();
     const calls = player.seek.mock.calls.length;
     await tick(4000);
-    state.positionTicks = 60_000_000;
+    const resumedPositionTicks = 6 * JELLYFIN_TICKS_PER_SECOND;
+    state.positionTicks = resumedPositionTicks;
     controller.notifyProgress();
     expect(player.seek).toHaveBeenCalledTimes(calls);
     // The next command from the server is a fresh basis.
-    command("Unpause", 0, 60_000_000, { EmittedAt: iso(1) });
+    command("Unpause", 0, resumedPositionTicks, { EmittedAt: iso(1) });
     await tick(0);
     await tick(4000);
     controller.notifyProgress();
@@ -2031,7 +2036,7 @@ describe("SyncPlay server-coordinated playback", () => {
     await ready();
     expect(controller.getSnapshot().clockOffsetMs).toBe(4990);
     expect(controller.getSnapshot().pingMs).toBe(90);
-    command("Unpause", 5490, 10_000_000);
+    command("Unpause", 5490, JELLYFIN_TICKS_PER_SECOND);
     await tick(499);
     expect(player.resume).not.toHaveBeenCalled();
     await tick(1);
@@ -2056,7 +2061,7 @@ describe("SyncPlay server-coordinated playback", () => {
     await join();
     queue();
     await ready();
-    command("Unpause", 6000, 288_000_000);
+    command("Unpause", 6000, 28_800 * JELLYFIN_TICKS_PER_MS);
     expect(player.scheduleCommand).toHaveBeenCalledTimes(1);
     expect((player.scheduleCommand as jest.Mock).mock.calls[0][1]).toBe(
       epoch + 1000,
@@ -2067,7 +2072,7 @@ describe("SyncPlay server-coordinated playback", () => {
     await tick(2000);
     expect(player.resume).not.toHaveBeenCalled();
     expect(player.seek).not.toHaveBeenCalled();
-    state.positionTicks = 298_000_000;
+    state.positionTicks = 29_800 * JELLYFIN_TICKS_PER_MS;
     state.isPlaying = true;
     applied();
     await settle();
@@ -2133,7 +2138,7 @@ describe("SyncPlay server-coordinated playback", () => {
     state.canSeek = false;
     transport.ready.mockClear();
 
-    command("Seek", 1000, 5_000_000);
+    command("Seek", 1000, 500 * JELLYFIN_TICKS_PER_MS);
     await settle();
 
     expect(transport.ready).toHaveBeenCalledTimes(1);
@@ -2148,7 +2153,7 @@ describe("SyncPlay server-coordinated playback", () => {
     queue();
     await ready();
     state.canSeek = false;
-    state.positionTicks = 600_000_000;
+    state.positionTicks = 60 * JELLYFIN_TICKS_PER_SECOND;
     transport.ready.mockClear();
 
     command("Seek", 1000, 0);

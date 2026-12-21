@@ -1,3 +1,4 @@
+import { JELLYFIN_TICKS_PER_MS } from "@/constants/Jellyfin";
 import {
   SYNCPLAY_CLOCK_FAST_INTERVAL_MS,
   SYNCPLAY_CLOCK_FAST_SAMPLES,
@@ -25,8 +26,6 @@ import type {
   SyncPlaySnapshot,
   SyncPlayTransport,
 } from "./types";
-
-const TICKS_PER_MS = 10_000;
 
 const time = (value: unknown): number =>
   typeof value === "string" ? Date.parse(value) : Number.NaN;
@@ -1210,7 +1209,7 @@ export class SyncPlayController {
         ? Math.max(
             0,
             Date.now() + this.snapshot.clockOffsetMs - time(command.When),
-          ) * TICKS_PER_MS
+          ) * JELLYFIN_TICKS_PER_MS
         : 0)
     );
   }

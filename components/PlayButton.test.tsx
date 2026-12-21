@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Alert } from "react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   loadOnReceiver,
   showExpandedControls,
@@ -190,7 +191,7 @@ const item = {
   Id: "item-1",
   Name: "Film",
   Type: "Movie",
-  RunTimeTicks: 600_000_000,
+  RunTimeTicks: 60 * JELLYFIN_TICKS_PER_SECOND,
   UserData: { PlaybackPositionTicks: 0 },
 } as never;
 // The item page always has a quality: Auto, the default, unless one is picked.
