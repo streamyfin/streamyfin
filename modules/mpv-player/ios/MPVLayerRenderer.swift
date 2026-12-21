@@ -496,10 +496,15 @@ final class MPVLayerRenderer {
         // kAudioUnitProperty_AudioChannelLayout query outright, and stock
         // ao_audiounit.m treated that as fatal ("unable to retrieve audio unit
         // channel layout") - so with audiounit pinned there was no audio output
-        // at all. MPVKit 0.41.0-av4 falls back to stereo there instead, the way
-        // VLC's audiounit_ios does; av3's clamp for layouts that come back with
-        // labels mpv cannot map stays in as well. iOS is unchanged either way -
-        // its autoprobe already picks audiounit ahead of avfoundation.
+        // at all. MPVKit 0.41.0-av4 falls back to stereo there instead, so every
+        // 5.1 and 7.1 track plays in stereo on those routes (an Atmos soundbar
+        // with Dolby Atmos on). MPVKit patch 0007 keeps the stream's own layout
+        // when the session grants its channel count and declares it to the
+        // audio unit, the way VLC's audiounit_ios does; it ships with the first
+        // MPVKit release after av5, which app.json does not point at yet.
+        // av3's clamp for layouts that come back with labels mpv cannot map
+        // stays in as well. iOS is unchanged either way - its autoprobe already
+        // picks audiounit ahead of avfoundation.
         #if os(tvOS)
         checkError(mpv_set_option_string(handle, "ao", "audiounit"))
         // Physical Apple TV HDMI latency (~79 ms) causes continuous audiounit
