@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { measureFunction } from "reassure";
 import { sortLibraryResults } from "@/components/search/searchSort";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { rankByName } from "./jellyfin/search";
 import { generateTrickplayUrl, getTrickplayInfo } from "./trickplay";
@@ -15,7 +16,6 @@ import { groupByAirDay } from "./upcomingEpisodes";
 const SEARCH_RESULTS = 2_000;
 const PEOPLE = 800;
 const UPCOMING = 600;
-const TICKS_PER_SECOND = 10_000_000;
 
 const item = (index: number): BaseItemDto => ({
   Id: `item-${index}`,
@@ -50,7 +50,7 @@ const upcoming = Array.from({ length: UPCOMING }, (_, i) => ({
 const film: BaseItemDto = {
   Id: "film-1",
   Type: "Movie",
-  RunTimeTicks: 7_200 * TICKS_PER_SECOND,
+  RunTimeTicks: 7_200 * JELLYFIN_TICKS_PER_SECOND,
   Trickplay: {
     "film-1": {
       "320": {

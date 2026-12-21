@@ -1,4 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { bookFromParts } from "@/utils/audiobooks/books";
 import { readBookParts, withBookDetail } from "@/utils/audiobooks/detail";
@@ -17,7 +18,7 @@ const part = (index: number): BaseItemDto => ({
   Type: "AudioBook",
   ParentId: "folder",
   IndexNumber: index,
-  RunTimeTicks: 600_000_000,
+  RunTimeTicks: 60 * JELLYFIN_TICKS_PER_SECOND,
 });
 
 beforeEach(() => {

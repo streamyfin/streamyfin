@@ -8,6 +8,7 @@ import {
   RECEIVER_UNCAPPED_BITRATE,
   RECEIVER_UNKNOWN_COMMAND,
 } from "@/constants/Cast";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   addCastChannel,
   CAST_OTHER_SESSION_ERROR_CODE,
@@ -628,8 +629,6 @@ export const parseReceiverCustomData = (
 export const receiverItemId = (status: CastMediaStatus | null): string | null =>
   parseReceiverCustomData(status?.mediaInfo?.customData).itemId;
 
-const TICKS_PER_SECOND = 10_000_000;
-
 /**
  * Where the receiver is in the item, in seconds, from the currentTime of its
  * media status (`streamPosition` on ours). A stream the receiver seeks in
@@ -641,7 +640,8 @@ export const receiverPositionInItem = (
   customData: ReceiverCustomData,
 ): number =>
   customData.canClientSeek === false
-    ? currentTime + (customData.startPositionTicks ?? 0) / TICKS_PER_SECOND
+    ? currentTime +
+      (customData.startPositionTicks ?? 0) / JELLYFIN_TICKS_PER_SECOND
     : currentTime;
 
 const receiverMediaData = (
