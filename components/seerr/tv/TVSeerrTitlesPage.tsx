@@ -1,4 +1,4 @@
-import type React from "react";
+import { useCallback } from "react";
 import { ScrollView, View } from "react-native";
 import { Loader } from "@/components/Loader";
 import { TVSeerrPosterCard } from "@/components/tv/TVSeerrPosterCard";
@@ -15,6 +15,7 @@ import {
   useSeerrDiscoverTitles,
 } from "@/hooks/useSeerrDiscoverTitles";
 import { scaleSize } from "@/utils/scaleSize";
+import type { MovieResult, TvResult } from "@/utils/seerr/types";
 
 /**
  * A genre's, a network's or a studio's titles on the TV, the phone's page
@@ -28,7 +29,16 @@ export const TVSeerrTitlesPage: React.FC<{
   const insets = useSafeAreaInsets();
   const sizes = useScaledTVSizes();
   const router = useRouter();
-  const { titles, loadMore, isLoading } = useSeerrDiscoverTitles(source);
+  const { titles, loadMore, isLoading, seerrApi, seerrUser } =
+    useSeerrDiscoverTitles(source);
+  const handleItemPress = useCallback(
+    (item: MovieResult | TvResult) =>
+      router.push({
+        pathname: "/(auth)/(tabs)/(search)/seerr/page",
+        params: { id: String(item.id), mediaType: item.mediaType },
+      }),
+    [router],
+  );
 
   return (
     <ScrollView
@@ -65,12 +75,9 @@ export const TVSeerrTitlesPage: React.FC<{
               key={item.id}
               item={item}
               hasTVPreferredFocus={index === 0}
-              onPress={() =>
-                router.push({
-                  pathname: "/(auth)/(tabs)/(search)/seerr/page",
-                  params: { id: String(item.id), mediaType: item.mediaType },
-                })
-              }
+              seerrApi={seerrApi}
+              permissions={seerrUser?.permissions ?? 0}
+              onPress={handleItemPress}
             />
           ))}
         </View>

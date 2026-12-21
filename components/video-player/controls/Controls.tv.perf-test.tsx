@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { SharedValue } from "react-native-reanimated";
 import { measureRenders } from "reassure";
 import { Controls } from "@/components/video-player/controls/Controls.tv";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
@@ -17,18 +18,12 @@ jest.mock("react-native-reanimated", () => ({
 jest.mock("@/components/video-player/controls/contexts/VideoContext", () => ({
   useVideoContext: () => ({ subtitleTracks: [], audioTracks: [] }),
 }));
-// The queue and the playback manager that resolves it are read once at mount.
-jest.mock("@/hooks/usePlaybackManager", () => {
-  const playback = { nextItem: undefined };
-  return { usePlaybackManager: () => playback };
-});
 // Trickplay tiles are server images; the seek hooks only drive them.
 jest.mock("@/hooks/useTrickplay", () => {
   const trickplay = {
     trickPlayUrl: null,
     calculateTrickplayUrl: () => {},
     trickplayInfo: null,
-    prefetchAllTrickplayImages: () => {},
   };
   return { useTrickplay: () => trickplay };
 });
@@ -56,13 +51,13 @@ const item = {
   Id: "movie-1",
   Name: "Test Movie",
   Type: "Movie",
-  RunTimeTicks: 7200 * 10_000_000, // 2 hours
+  RunTimeTicks: 7200 * JELLYFIN_TICKS_PER_SECOND, // 2 hours
   ProductionYear: 2024,
 };
 
 const mediaSource = {
   Id: "source-1",
-  RunTimeTicks: 7200 * 10_000_000,
+  RunTimeTicks: 7200 * JELLYFIN_TICKS_PER_SECOND,
   Bitrate: 10_000_000,
   Container: "mkv",
   MediaStreams: [
@@ -168,10 +163,18 @@ describe("TV Video Player Controls Performance", () => {
           isSeeking.value = false;
         });
 
-        // The remote hides and reshows the controls.
+        // Thirty more seconds with the controls hidden. The time feeds are
+        // gated on visibility, so these ticks must not re-render the tree.
         await act(async () => {
           testSetShowControls?.(false);
         });
+        for (let second = 3601; second <= 3630; second++) {
+          await act(async () => {
+            progress.value = second * 1000;
+          });
+        }
+
+        // The remote reshows the controls.
         await act(async () => {
           testSetShowControls?.(true);
         });

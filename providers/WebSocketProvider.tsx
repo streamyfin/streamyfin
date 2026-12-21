@@ -40,6 +40,7 @@ import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 const LIBRARY_CHANGE_QUERY_KEYS = [
   ["home"],
   ["library-items"],
+  ["filters"],
   ["nextUp-all"],
   ["nextUp"],
   ["resumeItems"],
