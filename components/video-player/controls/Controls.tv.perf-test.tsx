@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { SharedValue } from "react-native-reanimated";
 import { measureRenders } from "reassure";
 import { Controls } from "@/components/video-player/controls/Controls.tv";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
@@ -56,13 +57,13 @@ const item = {
   Id: "movie-1",
   Name: "Test Movie",
   Type: "Movie",
-  RunTimeTicks: 7200 * 10_000_000, // 2 hours
+  RunTimeTicks: 7200 * JELLYFIN_TICKS_PER_SECOND, // 2 hours
   ProductionYear: 2024,
 };
 
 const mediaSource = {
   Id: "source-1",
-  RunTimeTicks: 7200 * 10_000_000,
+  RunTimeTicks: 7200 * JELLYFIN_TICKS_PER_SECOND,
   Bitrate: 10_000_000,
   Container: "mkv",
   MediaStreams: [

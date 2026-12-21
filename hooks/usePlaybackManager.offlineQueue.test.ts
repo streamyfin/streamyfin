@@ -1,9 +1,10 @@
 import { renderHook } from "@testing-library/react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { getOfflineProgress } from "@/utils/offlineProgressQueue";
 import { usePlaybackManager } from "./usePlaybackManager";
 
-const RUNTIME = 1_000_000_000;
+const RUNTIME = 100 * JELLYFIN_TICKS_PER_SECOND;
 let mockIsConnected = true;
 let mockUserId = "alice";
 let mockServerConnected: boolean | null = true;

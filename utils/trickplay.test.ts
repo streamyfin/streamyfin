@@ -1,10 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { generateTrickplayUrl, getTrickplayInfo } from "./trickplay";
 
 const item: BaseItemDto = {
   Id: "item-1",
-  RunTimeTicks: 36_000_000_000, // 1 hour
+  RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND, // 1 hour
   Trickplay: {
     "item-1": {
       "320": {

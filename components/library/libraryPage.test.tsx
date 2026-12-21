@@ -205,7 +205,11 @@ const libraryServer = (
   kind: LibraryKind = { Type: "CollectionFolder", CollectionType: "movies" },
 ) => {
   const api = makeApi();
-  api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, { Genres: [], Years: [] });
+  api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, {
+    Genres: ["Drama"],
+    Years: [2021],
+    Tags: ["Family"],
+  });
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
     Id: LIBRARY_ID,
     Name: "Films",
@@ -272,6 +276,19 @@ describe.each([
   ["TV", true],
 ])("on a %s", (_platform, isTV) => {
   beforeEach(() => stubReactNative({ OS: "android", isTV }));
+
+  test("loads genres, years and tags in one request", async () => {
+    const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText(isTV ? "Show 1" : "library.filters.genres");
+    // Official ratings use the same endpoint with an item type filter.
+    const requests = api.mock.history.get.filter(({ url }) => {
+      const { pathname, searchParams } = new URL(url!);
+      return (
+        pathname === "/Items/Filters" && !searchParams.has("includeItemTypes")
+      );
+    });
+    expect(requests).toHaveLength(1);
+  });
 
   // Sentry REACT-NATIVE-EM and EN: the music notification's link reached this
   // route as the library "notification.click", which was asked for as an item,

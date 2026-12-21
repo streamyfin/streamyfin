@@ -1,6 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getFilterApi } from "@jellyfin/sdk/lib/utils/api";
-import { type UseInfiniteQueryResult, useQuery } from "@tanstack/react-query";
+import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
@@ -41,6 +40,7 @@ import { useFilterReset } from "@/hooks/useFilterReset";
 import type { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import type { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
+import type { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   type TVGridPagination,
@@ -48,7 +48,7 @@ import {
 } from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   type FilterByOption,
   type SortByOption,
@@ -98,6 +98,7 @@ interface LanguageFilterEntry {
 type FilterControl<T = string> = [T[], (selection: T[]) => void];
 
 interface Props {
+  filterOptions: ReturnType<typeof useQueryFilterOptions>;
   libraryId: string;
   library: BaseItemDto | null | undefined;
   fromSeeAll?: string;
@@ -126,6 +127,7 @@ interface Props {
 }
 
 export function TVLibraryContent({
+  filterOptions: { genres, years, tags },
   libraryId,
   library,
   fromSeeAll,
@@ -164,7 +166,6 @@ export function TVLibraryContent({
   } = filters;
   const sortOptions = sortOptionsFor(library?.CollectionType);
   const api = useAtomValue(apiAtom);
-  const user = useAtomValue(userAtom);
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const navigation = useNavigation();
@@ -190,46 +191,6 @@ export function TVLibraryContent({
     }, [fromSeeAll, router]),
   );
   const { showItemActions } = useTVItemActionModal();
-
-  // TV Filter queries
-  const { data: tvGenreOptions } = useQuery({
-    queryKey: ["filters", "Genres", "tvGenreFilter", libraryId],
-    queryFn: async () => {
-      if (!api) return [];
-      const response = await getFilterApi(api).getQueryFiltersLegacy({
-        userId: user?.Id,
-        parentId: libraryId,
-      });
-      return response.data.Genres || [];
-    },
-    enabled: !!api && !!user?.Id && !!libraryId,
-  });
-
-  const { data: tvYearOptions } = useQuery({
-    queryKey: ["filters", "Years", "tvYearFilter", libraryId],
-    queryFn: async () => {
-      if (!api) return [];
-      const response = await getFilterApi(api).getQueryFiltersLegacy({
-        userId: user?.Id,
-        parentId: libraryId,
-      });
-      return response.data.Years || [];
-    },
-    enabled: !!api && !!user?.Id && !!libraryId,
-  });
-
-  const { data: tvTagOptions } = useQuery({
-    queryKey: ["filters", "Tags", "tvTagFilter", libraryId],
-    queryFn: async () => {
-      if (!api) return [];
-      const response = await getFilterApi(api).getQueryFiltersLegacy({
-        userId: user?.Id,
-        parentId: libraryId,
-      });
-      return response.data.Tags || [];
-    },
-    enabled: !!api && !!user?.Id && !!libraryId,
-  });
 
   // If this See-All detail was deep-linked on top of the libraries index, collapse
   // the libraries stack to just this screen. Otherwise the stack is [index, detail],
@@ -362,13 +323,13 @@ export function TVLibraryContent({
         value: "__all__",
         selected: selectedGenres.length === 0,
       },
-      ...(tvGenreOptions || []).map((genre) => ({
+      ...genres.map((genre) => ({
         label: genre,
         value: genre,
         selected: selectedGenres.includes(genre),
       })),
     ],
-    [tvGenreOptions, selectedGenres, t],
+    [genres, selectedGenres, t],
   );
 
   const tvYearFilterOptions = useMemo(
@@ -378,13 +339,13 @@ export function TVLibraryContent({
         value: "__all__",
         selected: selectedYears.length === 0,
       },
-      ...(tvYearOptions || []).map((year) => ({
-        label: String(year),
-        value: String(year),
-        selected: selectedYears.includes(String(year)),
+      ...years.map((year) => ({
+        label: year,
+        value: year,
+        selected: selectedYears.includes(year),
       })),
     ],
-    [tvYearOptions, selectedYears, t],
+    [years, selectedYears, t],
   );
 
   const tvTagFilterOptions = useMemo(
@@ -394,13 +355,13 @@ export function TVLibraryContent({
         value: "__all__",
         selected: selectedTags.length === 0,
       },
-      ...(tvTagOptions || []).map((tag) => ({
+      ...tags.map((tag) => ({
         label: tag,
         value: tag,
         selected: selectedTags.includes(tag),
       })),
     ],
-    [tvTagOptions, selectedTags, t],
+    [tags, selectedTags, t],
   );
 
   const tvOfficialRatingFilterOptions = useMemo(
