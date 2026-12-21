@@ -352,11 +352,13 @@ const PlayerView: React.FC<
           onSelect={player.setRate}
           range={player.rateRange}
         />
-        <AudiobookSleepMenu
-          timer={player.sleepTimer}
-          onSelect={player.setSleepTimer}
-          accent={ACCENT}
-        />
+        {player.sleepTimer && (
+          <AudiobookSleepMenu
+            timer={player.sleepTimer}
+            onSelect={player.setSleepTimer}
+            accent={ACCENT}
+          />
+        )}
         <TouchableOpacity
           onPress={onBookmark}
           className='items-center px-2 py-1'

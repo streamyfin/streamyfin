@@ -35,7 +35,7 @@ const mockPlayer = {
   isLoading: false,
   isPlaying: false,
   rate: 1,
-  sleepTimer: { mode: "off" },
+  sleepTimer: { mode: "off" } as { mode: "off" } | null,
   bookmarksRevision: 0,
   getBookmarks: () => [
     { id: "b1", position: 900, createdAt: 1, chapterTitle: "Arrival" },
@@ -60,6 +60,7 @@ const showTab = async (name: string) => {
 beforeEach(() => {
   stubReactNative({ OS: "android" });
   mockPlayer.isLoading = false;
+  mockPlayer.sleepTimer = { mode: "off" };
 });
 
 // Reported on #2532 by CodeRabbit: a screen reader did not tell the rows
@@ -126,4 +127,16 @@ describe("while the book loads", () => {
 
     expect(screen.getByTestId("slider").props.disable).toBe(true);
   });
+});
+
+// Cast bench of 21/12: a TV without the sleep timer still offered it.
+test.each([
+  ["shows where the player has one", { mode: "off" } as const, 1],
+  ["is gone where the player has none", null, 0],
+])("the sleep timer %s", async (_label, timer, shown) => {
+  mockPlayer.sleepTimer = timer;
+  await render(<AudiobookPlayerScreen />);
+
+  expect(screen.queryAllByLabelText("player.sleep_timer")).toHaveLength(shown);
+  expect(screen.getByLabelText("playback_speed.title")).toBeTruthy();
 });

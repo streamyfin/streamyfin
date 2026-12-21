@@ -358,7 +358,7 @@ test("marked unfinished after its end, it starts from the beginning", async () =
   await run(hook, (player) => player.stop());
 
   expect(saved()).toMatchObject({ finished: false, partPosition: 0 });
-  await run(hook, (player) => player.play());
+  await run(hook, (player) => player.playBook(book));
   const start = mockSession.current.output.argsOf("start").at(-1) as {
     current: { item: { Id: string } };
     startSeconds: number;
@@ -589,5 +589,39 @@ describe("the speed of a book on the TV", () => {
     );
     expect(player.rate).toBe(3);
     expect(store.get(settingsAtom)?.audiobookPlaybackRate).toBe(3);
+  });
+});
+
+describe("the sleep timer entry", () => {
+  const playing = async () => {
+    const hook = await mount();
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+    await playingAt("k0", 100);
+    return hook;
+  };
+
+  test("shows on the phone", async () => {
+    const hook = await playing();
+    expect(hook.result.current.sleepTimer).toEqual({ mode: "off" });
+  });
+
+  // Cast bench of 21/12: on a TV without the timer, "End of chapter" was
+  // taken and the book went on into the next part.
+  test.each([
+    ["hidden on a TV without it", false, null],
+    ["shown on a TV that keeps it", true, { mode: "off" }],
+  ])("is %s", async (_name, sleepTimer, shown) => {
+    const hook = await playing();
+    await act(async () =>
+      mockSession.current.session.setOutput(
+        fakeAudioOutput({
+          id: "cast",
+          reportsItself: true,
+          features: { rate: null, queueEdit: false, sleepTimer },
+        }),
+      ),
+    );
+    await flush();
+    expect(hook.result.current.sleepTimer).toEqual(shown);
   });
 });

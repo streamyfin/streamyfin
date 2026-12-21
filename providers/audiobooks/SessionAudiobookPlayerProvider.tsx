@@ -172,7 +172,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       queue: book.queue,
       rate,
       rateRange: snapshot.features.rate,
-      sleepTimer: book.sleepTimer,
+      sleepTimer: snapshot.features.sleepTimer ? book.sleepTimer : null,
       progressRevision,
       bookmarksRevision: book.bookmarksRevision,
       partMedia,
