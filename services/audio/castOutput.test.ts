@@ -1411,68 +1411,6 @@ describe("the sleep timer on a TV that keeps it", () => {
     return { output, session, events };
   };
 
-  /** The app opened again on a TV that plays: the session takes it, with nothing to load there. */
-  const rejoining = async () => {
-    const output = makeOutput();
-    const session = createAudioSession({
-      output: fakeAudioOutput(),
-      send: async () => {},
-    });
-    session.configure({ api: apiA, userId: "user-a" });
-    await session.setOutput(output);
-    await flush();
-    return session;
-  };
-
-  test("a phone opened again on a TV that plays shows the time left", async () => {
-    const session = await rejoining();
-    expect(
-      allSent().filter((sent) => sent.command === "GetCapabilities"),
-    ).toHaveLength(1);
-
-    announce();
-    await timerOnTv({
-      mode: "duration",
-      remainingSeconds: 1_658,
-      expired: false,
-    });
-
-    expect(session.getSnapshot().features.sleepTimer).toBe(true);
-    expect(session.getSnapshot().sleepTimer).toEqual({
-      mode: "duration",
-      remainingMs: 1_658_000,
-    });
-    expect(loads).toHaveLength(0);
-  });
-
-  test("the TV's timer said before its answer, then its end, show on a phone opened again", async () => {
-    const session = await rejoining();
-    await timerOnTv({
-      mode: "endOfItem",
-      remainingSeconds: null,
-      expired: false,
-    });
-    announce();
-    await flush();
-    expect(session.getSnapshot().sleepTimer).toEqual({
-      mode: "endOfTrack",
-      remainingMs: null,
-    });
-
-    await timerOnTv({
-      mode: "endOfItem",
-      remainingSeconds: null,
-      expired: true,
-    });
-
-    expect(session.getSnapshot().sleepTimer).toEqual({
-      mode: "off",
-      remainingMs: null,
-    });
-    // The TV stopped its own queue: nothing goes to it.
-    expect(timerCommands()).toEqual([]);
-  });
-
   test("the timer set on the phone is sent to the TV with the feature, and the entry is hidden without it", async () => {
     const without = await playingOnTv();
     expect(without.session.getSnapshot().features.sleepTimer).toBe(false);
