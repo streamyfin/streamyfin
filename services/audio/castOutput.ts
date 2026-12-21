@@ -237,8 +237,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let lastMedia: ReceiverCustomData | null = null;
   /** Where a Next or Previous sent the receiver, until it gets there. */
   let skipTarget: number | null = null;
-  /** The index the receiver finished, and the one it fetches after it: -1 for an entry the session removed. */
-  let finished: { index: number; next: number } | null = null;
+  /**
+   * The index the receiver finished, the session's next after it (-1 for
+   * none), and whether the TV goes first to an entry the session removed.
+   */
+  let finished: { index: number; next: number; toRemoved: boolean } | null =
+    null;
+  /** The play of an entry removed that the session answered: its reports are not moves. */
+  let answeredPlaySession: string | null = null;
   /** The receiver reports idle while it fetches the next item or reloads a stream; past the wait, it stopped. */
   let goingOn: {
     index: number;
@@ -363,6 +369,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     for (const subscription of subscriptions) subscription.remove();
     subscriptions = [];
     clearGoingOn();
+    answeredPlaySession = null;
     stopProgress();
     pendingStart = null;
     load = null;
@@ -462,6 +469,26 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     stopProgress();
     if (report) report = { ...report, playing: false, rate: 0 };
     emitState(key, "paused", false, resume);
+  };
+
+  /** The receiver finished `key` with nothing after it: the queue ended there. */
+  const endAt = (key: string) => {
+    clearGoingOn();
+    finished = null;
+    stopped = { key, position: 0 };
+    stopProgress();
+    emit({ type: "ended", key, positionSeconds: durationOf(key) });
+  };
+
+  /**
+   * The TV confirmed a queue without the entry removed it was to go on to:
+   * it goes on to the session's next instead, or, with none, ended there.
+   */
+  const settleRemovedNext = () => {
+    if (!finished?.toRemoved || !goingOn) return;
+    finished = { ...finished, toRemoved: false };
+    const key = receiverQueue[finished.index]?.key;
+    if (finished.next < 0 && key) endAt(key);
   };
 
   // ------------------------------------------------------------ commands
@@ -807,6 +834,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     confirmed = receiverQueue;
+    settleRemovedNext();
     await applyPlanOfLatest();
   };
 
@@ -914,6 +942,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // On no entry of the session's queue: only a load brings the TV back to it,
     // a skip would leave it the entry removed. Its wait for a next is over.
     at = -1;
+    answeredPlaySession = media.playSessionId;
+    lastMedia = media;
     clearGoingOn();
     const gen = generation;
     emit({
@@ -935,6 +965,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       idleWithoutMedia && load.reported && lastMedia
         ? lastMedia
         : parseReceiverCustomData(status?.mediaInfo?.customData);
+    // The entry removed the session answered, reported again before its load reaches the TV.
+    if (
+      media.playSessionId !== null &&
+      media.playSessionId === answeredPlaySession
+    ) {
+      return;
+    }
     // A status of the media the load replaced says nothing about the queue yet.
     const fresh =
       media.playSessionId !== null &&
@@ -1045,7 +1082,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       reason === CastIdleReason.FINISHED &&
       knownRepeat !== "RepeatOne" &&
       removedAfter(key) !== null;
-    const last = index === receiverQueue.length - 1 && !toRemoved;
+    const atEnd = index === receiverQueue.length - 1;
+    const last = atEnd && !toRemoved;
     // The sleep timer ended with this item: the TV loads no next one.
     const sleptHere = sleptAtEnd !== null && sleptAtEnd === media.playSessionId;
     const goesOn =
@@ -1079,9 +1117,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
             next:
               knownRepeat === "RepeatOne"
                 ? index
-                : toRemoved
+                : atEnd && knownRepeat === "RepeatNone"
                   ? -1
                   : (index + 1) % receiverQueue.length,
+            toRemoved,
           };
         }
       }
@@ -1093,9 +1132,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     clearGoingOn();
     finished = null;
     if (reason === CastIdleReason.FINISHED) {
-      stopped = { key, position: 0 };
-      stopProgress();
-      emit({ type: "ended", key, positionSeconds: durationOf(key) });
+      endAt(key);
       return;
     }
     if (reason === CastIdleReason.ERROR) {
@@ -1377,7 +1414,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
             receiverQueue[target + 1 + offset].key === entry.key,
         );
         // Repeat one makes the receiver's NextTrack play the same item again.
+        // On no entry of the queue (an entry removed), only a load brings it back.
         if (
+          base >= 0 &&
           Math.abs(target - base) === 1 &&
           sameOrder &&
           knownRepeat !== "RepeatOne"
