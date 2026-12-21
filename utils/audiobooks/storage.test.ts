@@ -1,4 +1,5 @@
 import { AUDIOBOOK_PROGRESS_KEY } from "@/constants/Audiobooks";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { storage } from "@/utils/mmkv";
 import { bookFromParts } from "./books";
@@ -25,7 +26,7 @@ const book = (id: string, serverId = "server") =>
       Name: id,
       Type: "AudioBook",
       ServerId: serverId,
-      RunTimeTicks: 36_000_000_000,
+      RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND,
       Overview: "A long story that the device does not need to keep.",
     },
   ]);

@@ -40,7 +40,6 @@ const offeredOnPress = (title = "Audio languages") => {
 
 const chipProps = {
   id: "movies",
-  queryKey: "audioLanguageFilter",
   title: "Audio languages",
   values: [] as string[],
   set: () => undefined,
@@ -72,28 +71,15 @@ test("opens on the options it was handed, without a query", async () => {
 test("still loads its options when it is given a query", async () => {
   const queryFn = jest.fn().mockResolvedValue(["Drama"]);
 
-  await renderChip(<FilterButton {...chipProps} queryFn={queryFn} />);
+  await renderChip(
+    <FilterButton
+      {...chipProps}
+      queryKey='audioLanguageFilter'
+      queryFn={queryFn}
+    />,
+  );
   await waitFor(() => expect(offeredOnPress()).toEqual(["Drama"]));
 
-  expect(queryFn).toHaveBeenCalledTimes(1);
-});
-
-test("lists what it loaded through select, again from the cache when select changes", async () => {
-  const queryFn = jest.fn().mockResolvedValue(["Zorro", "Drama"]);
-  const ascending = (names: string[]) => [...names].sort();
-  const descending = (names: string[]) => [...names].sort().reverse();
-
-  const chip = await renderChip(
-    <FilterButton {...chipProps} queryFn={queryFn} select={ascending} />,
-  );
-  await waitFor(() => expect(offeredOnPress()).toEqual(["Drama", "Zorro"]));
-  // A new select, as a language change gives: the same cached names, in the
-  // new order.
-  await chip.rerender(
-    <FilterButton {...chipProps} queryFn={queryFn} select={descending} />,
-  );
-
-  expect(offeredOnPress()).toEqual(["Zorro", "Drama"]);
   expect(queryFn).toHaveBeenCalledTimes(1);
 });
 
@@ -101,13 +87,22 @@ test("keeps the options it loaded when its title changes language", async () => 
   const queryFn = jest.fn().mockResolvedValue(["Drama"]);
 
   const chip = await renderChip(
-    <FilterButton {...chipProps} queryFn={queryFn} />,
+    <FilterButton
+      {...chipProps}
+      queryKey='audioLanguageFilter'
+      queryFn={queryFn}
+    />,
   );
   await waitFor(() => expect(offeredOnPress()).toEqual(["Drama"]));
   // The same chip in Swedish, with no server to ask (airplane mode).
   const offline = jest.fn().mockRejectedValue(new Error("offline"));
   await chip.rerender(
-    <FilterButton {...chipProps} title='Ljudspråk' queryFn={offline} />,
+    <FilterButton
+      {...chipProps}
+      title='Ljudspråk'
+      queryKey='audioLanguageFilter'
+      queryFn={offline}
+    />,
   );
 
   expect(offeredOnPress("Ljudspråk")).toEqual(["Drama"]);

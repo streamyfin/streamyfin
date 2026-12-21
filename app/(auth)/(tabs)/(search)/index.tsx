@@ -135,7 +135,7 @@ export default function SearchPage() {
   const serverVersion = useServerVersion();
 
   const { settings } = useSettings();
-  const { seerrApi } = useSeerr();
+  const { seerrApi, seerrUser } = useSeerr();
   const [seerrOrderBy, setSeerrOrderBy] = useState<SeerrSearchSort>(
     SeerrSearchSort[SeerrSearchSort.DEFAULT] as unknown as SeerrSearchSort,
   );
@@ -796,6 +796,8 @@ export default function SearchPage() {
         searchType={searchType}
         setSearchType={setSearchType}
         showDiscover={!!seerrApi}
+        seerrApi={seerrApi}
+        seerrPermissions={seerrUser?.permissions}
         sortButtons={tvSortButtons}
         seerrMovies={seerrMovieResults}
         seerrTv={seerrTvResults}

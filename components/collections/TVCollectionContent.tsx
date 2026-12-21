@@ -1,6 +1,4 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getFilterApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import type React from "react";
 import { useCallback, useMemo } from "react";
@@ -22,15 +20,14 @@ import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop, TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import type { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import { useTextSort } from "@/hooks/useTextSort";
 import {
   type TVGridPagination,
   useTVGridPaging,
 } from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   genreFilterAtom,
   SortByOption,
@@ -50,7 +47,7 @@ const TV_ITEM_GAP = 16;
 const RowSeparator = () => <View style={{ height: 10 }} />;
 
 type TVCollectionContentProps = {
-  collectionId: string;
+  filterOptions: ReturnType<typeof useQueryFilterOptions>;
   collection: BaseItemDto | null | undefined;
   flatData: BaseItemDto[];
   resultKey: string;
@@ -60,7 +57,7 @@ type TVCollectionContentProps = {
 };
 
 export function TVCollectionContent({
-  collectionId,
+  filterOptions: { genres, years, tags },
   collection,
   flatData,
   resultKey,
@@ -76,8 +73,6 @@ export function TVCollectionContent({
   const router = useRouter();
   const { showOptions } = useTVOptionModal();
   const { showItemActions } = useTVItemActionModal();
-  const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
   const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
@@ -86,49 +81,6 @@ export function TVCollectionContent({
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const { hasNextPage, isFetchNextPageError } = pagination;
-
-  // TV Filter queries
-  const sortNames = useTextSort();
-  const { data: tvGenreOptions } = useQuery({
-    queryKey: ["filters", "Genres", "tvGenreFilter", collectionId],
-    queryFn: async () => {
-      if (!api) return [];
-      const response = await getFilterApi(api).getQueryFiltersLegacy({
-        userId: user?.Id,
-        parentId: collectionId,
-      });
-      return response.data.Genres || [];
-    },
-    select: sortNames,
-    enabled: !!api && !!user?.Id && !!collectionId,
-  });
-
-  const { data: tvYearOptions } = useQuery({
-    queryKey: ["filters", "Years", "tvYearFilter", collectionId],
-    queryFn: async () => {
-      if (!api) return [];
-      const response = await getFilterApi(api).getQueryFiltersLegacy({
-        userId: user?.Id,
-        parentId: collectionId,
-      });
-      return response.data.Years || [];
-    },
-    enabled: !!api && !!user?.Id && !!collectionId,
-  });
-
-  const { data: tvTagOptions } = useQuery({
-    queryKey: ["filters", "Tags", "tvTagFilter", collectionId],
-    queryFn: async () => {
-      if (!api) return [];
-      const response = await getFilterApi(api).getQueryFiltersLegacy({
-        userId: user?.Id,
-        parentId: collectionId,
-      });
-      return response.data.Tags || [];
-    },
-    select: sortNames,
-    enabled: !!api && !!user?.Id && !!collectionId,
-  });
 
   const rows = useMemo(
     () =>
@@ -183,13 +135,13 @@ export function TVCollectionContent({
         value: "__all__",
         selected: selectedGenres.length === 0,
       },
-      ...(tvGenreOptions || []).map((genre) => ({
+      ...genres.map((genre) => ({
         label: genre,
         value: genre,
         selected: selectedGenres.includes(genre),
       })),
     ],
-    [tvGenreOptions, selectedGenres, t],
+    [genres, selectedGenres, t],
   );
 
   const tvYearFilterOptions = useMemo(
@@ -199,13 +151,13 @@ export function TVCollectionContent({
         value: "__all__",
         selected: selectedYears.length === 0,
       },
-      ...(tvYearOptions || []).map((year) => ({
-        label: String(year),
-        value: String(year),
-        selected: selectedYears.includes(String(year)),
+      ...years.map((year) => ({
+        label: year,
+        value: year,
+        selected: selectedYears.includes(year),
       })),
     ],
-    [tvYearOptions, selectedYears, t],
+    [years, selectedYears, t],
   );
 
   const tvTagFilterOptions = useMemo(
@@ -215,13 +167,13 @@ export function TVCollectionContent({
         value: "__all__",
         selected: selectedTags.length === 0,
       },
-      ...(tvTagOptions || []).map((tag) => ({
+      ...tags.map((tag) => ({
         label: tag,
         value: tag,
         selected: selectedTags.includes(tag),
       })),
     ],
-    [tvTagOptions, selectedTags, t],
+    [tags, selectedTags, t],
   );
 
   const tvSortByOptions = useMemo(

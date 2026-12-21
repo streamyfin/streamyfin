@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { RECEIVER_NEXT_ITEM_WAIT_MS } from "@/constants/Cast";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   type CastDoubleState,
   createCastDoubleState,
@@ -33,7 +34,7 @@ const castNative = () =>
 const track = (id: string): BaseItemDto => ({
   Id: id,
   Name: id,
-  RunTimeTicks: 150 * 10_000_000,
+  RunTimeTicks: 150 * JELLYFIN_TICKS_PER_SECOND,
 });
 /** An album with a track queued twice. */
 const ALBUM = ["a", "b", "a", "c"].map(track);

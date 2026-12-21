@@ -2,6 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { AUDIOBOOK_PROGRESS_KEY } from "@/constants/Audiobooks";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -46,7 +47,7 @@ const track = (
   Type: "AudioBook",
   ParentId,
   IndexNumber,
-  RunTimeTicks: 36_000_000_000,
+  RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND,
 });
 
 /** A server holding these items, answering the reads a book page makes. */
@@ -198,7 +199,7 @@ test("a library's places are read from the device once", async () => {
         Name: id,
         Type: "AudioBook",
         ServerId: "server",
-        RunTimeTicks: 6_000_000_000,
+        RunTimeTicks: 600 * JELLYFIN_TICKS_PER_SECOND,
       },
     ]),
   );

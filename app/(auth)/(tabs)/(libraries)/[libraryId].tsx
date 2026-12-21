@@ -3,7 +3,7 @@ import type {
   BaseItemDtoQueryResult,
   ItemFilter,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { getFilterApi, getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import {
   keepPreviousData,
@@ -49,10 +49,10 @@ import { useLibraryFilters } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOrientation } from "@/hooks/useOrientation";
+import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
-import { useTextSort } from "@/hooks/useTextSort";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   audioLanguageFilterAtom,
@@ -128,6 +128,7 @@ const LibraryPage = () => {
 
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
+  const filterOptions = useQueryFilterOptions(libraryId);
   const { width: windowWidth } = useWindowDimensions();
 
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
@@ -179,7 +180,6 @@ const LibraryPage = () => {
   useRefreshLibraryOnFocus();
 
   const { t } = useTranslation();
-  const sortNames = useTextSort();
   const router = useRouter();
 
   // The "See All" params describe how to open the screen, not a state to hold:
@@ -689,18 +689,7 @@ const LibraryPage = () => {
               <FilterButton
                 className='mr-1'
                 id={libraryId}
-                queryKey='genreFilter'
-                queryFn={async () => {
-                  if (!api) return null;
-                  const response = await getFilterApi(
-                    api,
-                  ).getQueryFiltersLegacy({
-                    userId: user?.Id,
-                    parentId: libraryId,
-                  });
-                  return response.data.Genres || [];
-                }}
-                select={sortNames}
+                options={filterOptions.genres}
                 set={setGenres}
                 values={selectedGenres}
                 title={t("library.filters.genres")}
@@ -714,17 +703,7 @@ const LibraryPage = () => {
               <FilterButton
                 className='mr-1'
                 id={libraryId}
-                queryKey='yearFilter'
-                queryFn={async () => {
-                  if (!api) return null;
-                  const response = await getFilterApi(
-                    api,
-                  ).getQueryFiltersLegacy({
-                    userId: user?.Id,
-                    parentId: libraryId,
-                  });
-                  return response.data.Years || [];
-                }}
+                options={filterOptions.years}
                 set={setYears}
                 values={selectedYears}
                 title={t("library.filters.years")}
@@ -738,18 +717,7 @@ const LibraryPage = () => {
               <FilterButton
                 className='mr-1'
                 id={libraryId}
-                queryKey='tagsFilter'
-                queryFn={async () => {
-                  if (!api) return null;
-                  const response = await getFilterApi(
-                    api,
-                  ).getQueryFiltersLegacy({
-                    userId: user?.Id,
-                    parentId: libraryId,
-                  });
-                  return response.data.Tags || [];
-                }}
-                select={sortNames}
+                options={filterOptions.tags}
                 set={setTags}
                 values={selectedTags}
                 title={t("library.filters.tags")}
@@ -776,7 +744,6 @@ const LibraryPage = () => {
               <FilterButton
                 className='mr-1'
                 id={libraryId}
-                queryKey={filter.key}
                 options={filter.options.map((option) => option.value)}
                 set={filter.set}
                 values={filter.selected}
@@ -848,9 +815,7 @@ const LibraryPage = () => {
     ),
     [
       libraryId,
-      api,
-      user?.Id,
-      sortNames,
+      filterOptions,
       selectedGenres,
       setGenres,
       selectedYears,
@@ -923,6 +888,7 @@ const LibraryPage = () => {
   if (Platform.isTV) {
     return (
       <TVLibraryContent
+        filterOptions={filterOptions}
         libraryId={libraryId}
         library={library}
         fromSeeAll={fromSeeAll}
