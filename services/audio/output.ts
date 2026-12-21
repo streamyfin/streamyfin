@@ -132,6 +132,4 @@ export interface AudioOutput {
   setNowPlaying(info: NowPlayingInfo): Promise<void>;
   stop(): Promise<void>;
   subscribe(listener: (event: OutputEvent) => void): () => void;
-  /** The session took this output, before anything starts on it: a TV asks what it can do. */
-  taken?(): void;
 }

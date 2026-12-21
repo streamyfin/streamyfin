@@ -888,19 +888,23 @@ describe("what the receiver can do", () => {
     expect(loads).toHaveLength(2);
   });
 
-  // Opened again on a TV that plays, the app loads nothing there to ask it on.
-  test("is asked when the session takes the TV, before anything plays there", async () => {
+  // A phone on another account joins a TV that plays the first one's music.
+  // Every message signs the receiver in with its sender, whatever the
+  // receiver: the phone that takes the TV says nothing before a load.
+  test("a session that takes a TV that plays sends nothing to the receiver before a load", async () => {
+    castAccount = { api: apiB, userId: "user-b" };
+    await receiverStatus("a", "ps-other", "playing", 30);
     const output = makeOutput();
     const session = createAudioSession({
       output: fakeAudioOutput(),
       send: async () => {},
     });
-    session.configure({ api: apiA, userId: "user-a" });
+    session.configure({ api: apiB, userId: "user-b" });
 
     await session.setOutput(output);
     await flush();
 
-    expect(asked()).toHaveLength(1);
+    expect(mockCast.sent).toHaveLength(0);
     expect(loads).toHaveLength(0);
   });
 
