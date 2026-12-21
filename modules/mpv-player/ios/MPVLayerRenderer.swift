@@ -1013,8 +1013,12 @@ final class MPVLayerRenderer {
             let before = self.audioPassthrough.spdifCodecs
             change(&self.audioPassthrough)
             guard self.audioPassthrough.spdifCodecs != before else { return }
+            // On tvOS avfoundation only ever opens for a bitstream.
+            let sinkWasPlaying = self.mpv.flatMap {
+                self.getStringProperty(handle: $0, name: "current-ao")
+            } == "avfoundation"
             self.setProperty(name: "audio-spdif", value: self.audioPassthrough.spdifCodecs)
-            guard before != "" else { return }
+            guard sinkWasPlaying else { return }
             // The compressed sink had taken seconds of audio ahead of what it
             // played, and the decoder would resume past them, in silence.
             self.onQueue { [weak self] in
