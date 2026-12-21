@@ -830,16 +830,8 @@ class MPVLayerRenderer(
         // mpv properties survive a loadfile, so headers set for a previous
         // item would otherwise be sent to the next one (possibly a remote
         // stream that must not see the proxy credentials).
-        mpv?.setPropertyString("http-header-fields", "")
-        if (headers.isNullOrEmpty()) return
-
-        // http-header-fields is an mpv string *list*, and through the property
-        // interface only the plain comma-separated form is understood: the
-        // %<len>% escape arrives at the server as part of the field name, and
-        // the -append modifier is ignored outright. A header value containing a
-        // comma therefore cannot be expressed here (it would split into two).
-        val headerString = headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
-        mpv?.setPropertyString("http-header-fields", headerString)
+        val player = mpv ?: return
+        replaceMpvHttpHeaders(headers, player::command)
     }
     
     private fun observeProperties() {
@@ -1376,6 +1368,10 @@ class MPVLayerRenderer(
                     skippedReplacedFileUpdates++
                     return
                 }
+                // A live stream's duration is how far mpv has read, and it moves
+                // many times a second: posting each one sent JS a full tick for
+                // nothing. Its position still ticks with time-pos.
+                if (currentIsLive) return
                 postPosition(generation)
             }
             "time-pos" -> {

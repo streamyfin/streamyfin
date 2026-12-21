@@ -62,9 +62,6 @@ import {
   type NativePlayerDismissReason,
   type NativePlayerEpisodeListItem,
   type NativePlayerNextEpisode,
-  type NativePlayerSegment,
-  type NativePlayerSegmentType,
-  type NativePlayerSubtitleSearchResult,
   nativePlayerAddExternalSubtitle,
   nativePlayerDisableSubtitles,
   nativePlayerGetSubtitleTracks,
@@ -86,7 +83,6 @@ import {
 } from "@/modules/mpv-player";
 import {
   castClientFor,
-  currentCastSession,
   remoteTarget,
   showExpandedControls,
 } from "@/modules/mpv-player/src/cast";
@@ -94,7 +90,6 @@ import {
 // module is absent from TV binaries and a top-level import crashes on launch.
 import { OrientationLock } from "@/packages/expo-screen-orientation";
 import { useDownload } from "@/providers/DownloadProvider";
-import type { MediaTimeSegment } from "@/providers/Downloads/types";
 import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
@@ -110,7 +105,6 @@ import {
   isNativePlayerSupported,
   isNativePlayerSupportedAndroidTV,
   isNativePlayerSupportedTV,
-  type SegmentSkipMode,
   type Settings,
   useSettings,
 } from "@/utils/atoms/settings";
@@ -160,6 +154,7 @@ import {
   buildNativePlayerStrings,
   buildTrackMenus,
   type NativePlayerSessionSeed,
+  trackTagLabels,
 } from "@/utils/nativePlayer/buildNativePlayerConfig";
 import {
   clearSubtitlePrefetchCache,
@@ -190,6 +185,7 @@ import {
   fetchAndParseSegments,
   getSegmentsForItem,
   type SegmentBuckets,
+  toNativeSegments,
 } from "@/utils/segments";
 import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
 import {
@@ -205,6 +201,7 @@ import {
   localSubtitleIndex,
   SUBTITLES_OFF,
 } from "@/utils/subtitles/subtitleIndex";
+import { mapSearchResults } from "@/utils/subtitles/subtitleSearchResults";
 import {
   syncPlayQueuePosterUrl,
   syncPlayQueueSubtitle,
@@ -392,22 +389,6 @@ const rememberSeriesSelection = (
   )?.Language;
   if (lang) rememberSeriesTrack(item.SeriesId, { subtitleLang: lang });
 };
-
-const mapSearchResults = (
-  results: SubtitleSearchResult[],
-): NativePlayerSubtitleSearchResult[] =>
-  results.map((r) => ({
-    id: r.id,
-    name: r.name,
-    providerName: r.providerName,
-    format: r.format,
-    language: r.language,
-    communityRating: r.communityRating,
-    downloadCount: r.downloadCount,
-    isHashMatch: r.isHashMatch,
-    hearingImpaired: r.hearingImpaired,
-    aiTranslated: r.aiTranslated,
-  }));
 
 /**
  * Waits, briefly, for a native player that is closing to be gone. On iOS the
@@ -662,6 +643,7 @@ const NativePlayerProviderInner: React.FC<{
       },
       seek: async (ticks) => {
         const session = sessionRef.current;
+        if (isLiveTvItem(session?.item)) return;
         if (session) session.positionMs = ticks / 10_000;
         await nativePlayerSeekTo(ticks / 10_000_000);
       },
@@ -931,45 +913,9 @@ const NativePlayerProviderInner: React.FC<{
       }
       if (sessionRef.current !== session) return;
 
-      // The skip mode is resolved here rather than natively, so the native
+      // The skip modes are resolved here rather than natively, so the native
       // player never reads settings and stays in step with the JS players.
-      const currentSettings = settingsRef.current;
-      // Emitted in the same overlap priority the JS players use
-      // (Commercial > Recap > Intro > Preview > Outro). The native side picks
-      // the first segment containing the playhead, so array order IS the
-      // priority: a flat by-bucket order would resolve overlaps differently
-      // from the JS players.
-      const bucketsByType: Array<
-        [NativePlayerSegmentType, MediaTimeSegment[], SegmentSkipMode]
-      > = [
-        [
-          "Commercial",
-          segments.commercialSegments,
-          currentSettings?.skipCommercial ?? "ask",
-        ],
-        ["Recap", segments.recapSegments, currentSettings?.skipRecap ?? "ask"],
-        ["Intro", segments.introSegments, currentSettings?.skipIntro ?? "ask"],
-        [
-          "Preview",
-          segments.previewSegments,
-          currentSettings?.skipPreview ?? "ask",
-        ],
-        ["Outro", segments.creditSegments, currentSettings?.skipOutro ?? "ask"],
-      ];
-
-      const mapped: NativePlayerSegment[] = bucketsByType.flatMap(
-        ([type, bucket, skipMode]) =>
-          // "none" segments are dropped outright: nothing to show, nothing to
-          // skip, and it keeps the native payload small.
-          skipMode === "none"
-            ? []
-            : bucket.map((s) => ({
-                type,
-                startSec: s.startTime,
-                endSec: s.endTime,
-                skipMode,
-              })),
-      );
+      const mapped = toNativeSegments(segments, settingsRef.current);
       await updateNativePlayerSegments(mapped);
     } catch {
       // Segments are progressive enhancement — never fail playback for them.
@@ -1184,6 +1130,7 @@ const NativePlayerProviderInner: React.FC<{
           originalLabel: t("common.original_audio"),
           qualityLabel: (bitrate) => bitrateLabel(t, bitrate),
           bitrateValue: session.bitrateValue,
+          trackTags: trackTagLabels(t),
           localSubtitle: session.localSubtitle
             ? {
                 label: session.localSubtitle.label,
@@ -1380,6 +1327,7 @@ const NativePlayerProviderInner: React.FC<{
         strings: buildNativePlayerStrings(t),
         originalLabel: t("common.original_audio"),
         qualityLabel: (bitrate) => bitrateLabel(t, bitrate),
+        trackTags: trackTagLabels(t),
         item: options.item,
         maxStreamingBitrate: options.maxStreamingBitrate,
         // The stream on screen goes on downloading while this one is asked,
@@ -1796,7 +1744,9 @@ const NativePlayerProviderInner: React.FC<{
         itemId: session.item.Id!,
         audioIndex: overrides.audioIndex ?? session.currentAudioIndex,
         subtitleIndex: overrides.subtitleIndex ?? session.currentSubtitleIndex,
-        mediaSourceId: session.mediaSourceId,
+        // The source the stream plays, not the one the request named: a channel's page names the channel's own,
+        // which the server matches to none of its tuner's, and asked for none it picks another.
+        mediaSourceId: session.stream.mediaSource.Id ?? session.mediaSourceId,
         bitrateValue: overrides.bitrateValue ?? session.bitrateValue,
         offline: session.offline,
         playbackPositionTicks:
@@ -3001,9 +2951,10 @@ const NativePlayerProviderInner: React.FC<{
                 void nativePlayerPlay();
                 return;
               case "stopReceiver": {
-                const cast = currentCastSession();
-                if (cast)
-                  void castClientFor(cast)
+                // The session the load went to, which a TV that just connected did not have yet when it began. Its
+                // client acts on nothing once another session is current: a TV picked meanwhile is the user's.
+                if (result.status === "loaded")
+                  void castClientFor(result.session)
                     .stop()
                     .catch(() => {});
                 return;
@@ -3080,13 +3031,25 @@ const NativePlayerProviderInner: React.FC<{
         }
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
+        // A play chosen after this one, here or remotely, owns playback.
+        const choice = currentPlayChoice();
         void (async () => {
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented = useNative && (await presentFromRequest(req));
           if (!presented) {
-            // Never stack the JS route under a still-presented native player
-            // (e.g. a config-build failure left the old session playing).
+            // A player still on its session declined it: refused now, or
+            // closing that player a moment later would open the item.
+            if (sessionRef.current && isNativePlayerPresented()) return;
+            const token = playRequestTokenRef.current;
+            // iOS keeps a closing player presented through its fade-out, so
+            // wait it out first, as a native present does.
+            await waitForClosingNativePlayer();
+            if (!isLatestPlayChoice(choice)) return;
+            // A native player asked for since owns playback too: a SyncPlay
+            // group start presents one with no play choice.
+            if (token !== playRequestTokenRef.current) return;
+            // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
             router.push(
               `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
@@ -3111,6 +3074,9 @@ const NativePlayerProviderInner: React.FC<{
       args?: Record<string, any>,
     ) => {
       if (!command) return;
+      // A play still on its way gives way to a Stop sent after it: one waiting for a closing player, and one still
+      // negotiating while the Stop closes the player it found.
+      if (command === "Stop") ++playRequestTokenRef.current;
       const session = sessionRef.current;
       if (!session) return;
 

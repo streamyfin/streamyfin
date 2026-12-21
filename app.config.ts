@@ -67,6 +67,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           "Allow Streamyfin to access the camera to scan QR codes for TV login.",
       },
     ]);
+  } else {
+    // Android 14+ TV omits OS starting windows, so expo-splash-screen's
+    // pre-draw gate freezes the launcher while Hermes boots. Paint a branded
+    // windowBackground immediately and hand off to TVLaunchCover in JS.
+    config.plugins?.push("./plugins/withAndroidTVLaunchBackground.ts");
   }
 
   // Sentry source-map/dSYM upload needs SENTRY_AUTH_TOKEN; without it the

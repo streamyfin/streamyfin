@@ -23,7 +23,6 @@ import {
   View,
   type ViewInstance,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AwardsBadge } from "@/components/AwardsBadge";
 import { type Bitrate, bitrateOptions } from "@/components/BitrateSelector";
 import { ItemImage } from "@/components/common/ItemImage";
@@ -65,6 +64,7 @@ import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useItemCollections } from "@/hooks/useItemCollections";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerrIssueTarget } from "@/hooks/useSeerrIssueTarget";
 import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";

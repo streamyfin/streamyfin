@@ -24,6 +24,7 @@ public class CastModule: Module {
   // target state, and holds the module's relay weakly.
   private let remoteTargets = RemoteTargetHub.shared
   private var targetRelay: TargetRelay?
+  private var removePlaybackRelay: (() -> Void)?
   // Held until the receiver answers or the wait ends: a request keeps its delegate weakly.
   private var statusRequests: [StatusRequest] = []
 
@@ -46,7 +47,7 @@ public class CastModule: Module {
 
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
-      "onRemoteTargetChanged", "onOutputPickerAction", "onOutputPickerDismissed"
+      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onOutputPickerAction", "onOutputPickerDismissed"
     )
 
     OnCreate { [weak self] in
@@ -73,7 +74,12 @@ public class CastModule: Module {
     }
 
     OnDestroy {
-      DispatchQueue.main.async { OutputPickerPresenter.shared.dismiss() }
+      // The holder outlives a JS reload, like the hub: this instance stops hearing it.
+      let removePlaybackRelay = self.removePlaybackRelay
+      DispatchQueue.main.async {
+        OutputPickerPresenter.shared.dismiss()
+        removePlaybackRelay?()
+      }
     }
 
     OnStartObserving {
@@ -107,6 +113,57 @@ public class CastModule: Module {
       if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
       return self.remoteTargets.snapshot.toDictionary()
     }
+
+    // What the TV plays, as the holder of the remote engine publishes it.
+    Function("getRemotePlayback") { () -> [String: Any?] in
+      if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
+      return RemotePlayback.shared.snapshot.toDictionary()
+    }
+
+    // The account's server for the remote engine: none drops the engine, sending nothing to the TV.
+    AsyncFunction("setRemoteServer") { (record: ReceiverServerRecord?) in
+      self.ensureListening()
+      RemotePlayback.shared.setServer(record?.server)
+    }.runOnQueue(.main)
+
+    // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts.
+    AsyncFunction("loadOnReceiver") { (server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, promise: Promise) in
+      self.ensureListening()
+      RemotePlayback.shared.load(server: server.server, request: request.request) { result in
+        promise.resolve(RemotePlayback.resultForJs(result))
+      }
+    }.runOnQueue(.main)
+
+    // The TV's item again where it is, under the server given: how a quality change applies its cap, and a subtitle
+    // the server just downloaded plays (nil keeps the TV's). Answered once it settles, as a load.
+    AsyncFunction("reloadOnReceiver") { (server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise) in
+      self.ensureListening()
+      RemotePlayback.shared.reload(server: server.server, subtitleStreamIndex: subtitleStreamIndex) { result in
+        promise.resolve(RemotePlayback.resultForJs(result))
+      }
+    }.runOnQueue(.main)
+
+    // The remote player's menus: a track by Jellyfin index, -1 for no subtitles.
+    AsyncFunction("setRemoteAudioTrack") { (index: Int) in
+      self.ensureListening()
+      RemotePlayback.shared.setAudioTrack(index)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setRemoteSubtitleTrack") { (index: Int) in
+      self.ensureListening()
+      RemotePlayback.shared.setSubtitleTrack(index)
+    }.runOnQueue(.main)
+
+    // Next or previous inside the receiver's queue: a list that is not a series moves there.
+    AsyncFunction("skipOnReceiver") { (direction: String) in
+      self.ensureListening()
+      guard let engine = RemotePlayback.shared.engine else { return }
+      switch direction {
+      case "next": engine.skipToNext()
+      case "previous": engine.skipToPrevious()
+      default: break
+      }
+    }.runOnQueue(.main)
 
     // False when discovery does not know the device; the state then follows the session events.
     AsyncFunction("connectToDevice") { (deviceId: String) -> Bool in
@@ -255,6 +312,9 @@ public class CastModule: Module {
     let relay = TargetRelay(module: self)
     targetRelay = relay
     _ = remoteTargets.addListener(relay)
+    removePlaybackRelay = RemotePlayback.shared.addListener { [weak self] snapshot in
+      self?.sendEvent("onRemotePlaybackChanged", snapshot.toDictionary())
+    }
     RemoteTargets.installDefault()
     context.sessionManager.add(listener)
     NotificationCenter.default.addObserver(
@@ -491,7 +551,7 @@ public class CastModule: Module {
 
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
-      "onRemoteTargetChanged", "onOutputPickerAction", "onOutputPickerDismissed"
+      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onOutputPickerAction", "onOutputPickerDismissed"
     )
 
     Function("isAvailable") { false }
@@ -500,6 +560,18 @@ public class CastModule: Module {
     Function("getDevices") { [[String: Any]]() }
     Function("getCurrentSession") { () -> [String: Any]? in nil }
     Function("getRemoteTarget") { () -> [String: Any?] in RemoteTargetSnapshot.none.toDictionary() }
+    Function("getRemotePlayback") { () -> [String: Any?] in RemotePlaybackSnapshot.none.toDictionary() }
+    AsyncFunction("setRemoteServer") { (_: [String: Any]?) in }
+    // No Cast here: a load is never sent.
+    AsyncFunction("loadOnReceiver") { (_: [String: Any], _: [String: Any]) -> [String: Any] in
+      ["outcome": "notSent", "error": "No Cast on this platform"]
+    }
+    AsyncFunction("reloadOnReceiver") { (_: [String: Any], _: Int?) -> [String: Any] in
+      ["outcome": "notSent", "error": "No Cast on this platform"]
+    }
+    AsyncFunction("skipOnReceiver") { (_: String) in }
+    AsyncFunction("setRemoteAudioTrack") { (_: Int) in }
+    AsyncFunction("setRemoteSubtitleTrack") { (_: Int) in }
     AsyncFunction("connectToDevice") { (_: String) -> Bool in false }
     AsyncFunction("disconnect") { (_: Bool) in }
     AsyncFunction("setTargetVolume") { (_: Double) in }

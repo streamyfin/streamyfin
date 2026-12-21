@@ -143,6 +143,25 @@ class ExoPlayerEngineReloadTest {
         assertEquals(56_000L, player().currentPosition)
     }
 
+    @Test
+    fun aFilmReplacesALiveStreamAtTheSameUrl() {
+        val live = config.copy(startPosition = 56.0, isLive = true)
+        val film = live.copy(isLive = false)
+        engine.load(live)
+        val livePlayer = player()
+
+        engine.load(live)
+        assertSame(livePlayer, player())
+
+        engine.load(film)
+        val filmPlayer = player()
+        assertNotSame(livePlayer, filmPlayer)
+        assertEquals(56_000L, filmPlayer.currentPosition)
+
+        engine.load(film)
+        assertSame(filmPlayer, player())
+    }
+
     // The engine's own reloads rebuild the config: a channel stays one.
     @Test
     fun aLiveStreamReloadedByTheEngineStillLoadsWhereItAirs() {
