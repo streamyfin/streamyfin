@@ -261,6 +261,10 @@ class NativePlayerModule : Module() {
             this@NativePlayerModule.presented?.viewModel?.updateChapters(chapters)
         }
 
+        AsyncFunction("updateXRay") { xray: XRayRecord? ->
+            this@NativePlayerModule.presented?.viewModel?.updateXRay(xray)
+        }.runOnQueue(Queues.MAIN)
+
         AsyncFunction("updateTrickplay") { trickplay: TrickplayRecord? ->
             this@NativePlayerModule.presented?.viewModel?.updateTrickplay(trickplay)
         }

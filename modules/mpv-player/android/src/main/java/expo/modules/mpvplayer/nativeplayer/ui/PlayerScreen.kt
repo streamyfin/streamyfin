@@ -256,8 +256,9 @@ fun PlayerScreen(
             }
         }
 
-        // Layer 10: Technical Info Overlay
+        // Layer 10: Technical Info Overlay, and across from it the In scene panel
         TechnicalInfoLayer(viewModel = viewModel)
+        InSceneLayer(viewModel = viewModel)
 
         // Layer 11: Still Watching Overlay
         if (viewModel.showStillWatching) {
