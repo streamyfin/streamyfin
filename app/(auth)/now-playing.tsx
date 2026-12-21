@@ -30,6 +30,7 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MacAirPlayButton } from "@/components/music/MacAirPlayButton";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
 import useRouter from "@/hooks/useAppRouter";
 import { useFavorite } from "@/hooks/useFavorite";
@@ -110,18 +111,18 @@ export default function NowPlayingScreen() {
   }, [api, currentTrack, windowSize]);
 
   const progressText = useMemo(() => {
-    const progressTicks = progress * 10000000;
+    const progressTicks = progress * JELLYFIN_TICKS_PER_SECOND;
     return formatDuration(progressTicks);
   }, [progress]);
 
   const _durationText = useMemo(() => {
-    const durationTicks = duration * 10000000;
+    const durationTicks = duration * JELLYFIN_TICKS_PER_SECOND;
     return formatDuration(durationTicks);
   }, [duration]);
 
   const remainingText = useMemo(() => {
     const remaining = Math.max(0, duration - progress);
-    const remainingTicks = remaining * 10000000;
+    const remainingTicks = remaining * JELLYFIN_TICKS_PER_SECOND;
     return `-${formatDuration(remainingTicks)}`;
   }, [duration, progress]);
 

@@ -35,6 +35,10 @@ import {
   AUTO_STREAM_CACHED_TO_END_SLACK_SECONDS,
 } from "@/constants/Bitrate";
 import {
+  JELLYFIN_TICKS_PER_MS,
+  JELLYFIN_TICKS_PER_SECOND,
+} from "@/constants/Jellyfin";
+import {
   NATIVE_PLAYER_CLOSE_POLL_MS,
   NATIVE_PLAYER_CLOSE_WAIT_MS,
   NEXT_EPISODE_COUNTDOWN_MS,
@@ -622,7 +626,9 @@ const NativePlayerProviderInner: React.FC<{
         const session = sessionRef.current;
         return {
           itemId: session?.item.Id || null,
-          positionTicks: session ? Math.round(session.positionMs * 10_000) : 0,
+          positionTicks: session
+            ? Math.round(session.positionMs * JELLYFIN_TICKS_PER_MS)
+            : 0,
           isPlaying: session?.isPlaying ?? false,
           isReady: !!session && !session.awaitingLoad && session.isReady,
           isBuffering: session?.isBuffering ?? false,
@@ -639,8 +645,8 @@ const NativePlayerProviderInner: React.FC<{
       seek: async (ticks) => {
         const session = sessionRef.current;
         if (isLiveTvItem(session?.item)) return;
-        if (session) session.positionMs = ticks / 10_000;
-        await nativePlayerSeekTo(ticks / 10_000_000);
+        if (session) session.positionMs = ticks / JELLYFIN_TICKS_PER_MS;
+        await nativePlayerSeekTo(ticks / JELLYFIN_TICKS_PER_SECOND);
       },
       stop: async () => {
         ++playRequestTokenRef.current;
@@ -661,7 +667,7 @@ const NativePlayerProviderInner: React.FC<{
             "",
           command: command.Command,
           executeAtMs,
-          positionSec: (command.PositionTicks || 0) / 10_000_000,
+          positionSec: (command.PositionTicks || 0) / JELLYFIN_TICKS_PER_SECOND,
         });
         if (!applied) throw new Error("Native SyncPlay command canceled");
       },
@@ -1365,7 +1371,7 @@ const NativePlayerProviderInner: React.FC<{
         built.config.syncPlay = nativeSyncStateRef.current || undefined;
         built.config.stream.autoplay = false;
         built.config.stream.startPositionSec =
-          built.seed.startTicks / 10_000_000;
+          built.seed.startTicks / JELLYFIN_TICKS_PER_SECOND;
         built.config.nextEpisode = undefined;
         built.config.ui = {
           ...built.config.ui,
@@ -1381,7 +1387,7 @@ const NativePlayerProviderInner: React.FC<{
         syncPlaylistItemId: built.config.syncPlay?.currentPlaylistItemId,
         currentAudioIndex: built.seed.audioIndex,
         currentSubtitleIndex: built.seed.subtitleIndex,
-        positionMs: built.seed.startTicks / 10_000,
+        positionMs: built.seed.startTicks / JELLYFIN_TICKS_PER_MS,
         isPlaying: false,
         hasPlaybackStarted: false,
         reportedStopKey: null,
