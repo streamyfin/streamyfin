@@ -42,7 +42,7 @@ const endpointOf = (
  * phone's pages and the TV's alike.
  */
 export const useSeerrDiscoverTitles = (source: SeerrTitlesSource) => {
-  const { seerrApi, isSeerrMovieOrTvResult } = useSeerr();
+  const { seerrApi, seerrUser, isSeerrMovieOrTvResult } = useSeerr();
   const { endpoint, params } = endpointOf(source);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
@@ -74,6 +74,8 @@ export const useSeerrDiscoverTitles = (source: SeerrTitlesSource) => {
   );
 
   return {
+    seerrApi,
+    seerrUser,
     titles,
     // Not while a page is on its way: a TV grid asks at every scroll event,
     // and each call cancelled the fetch in flight to start it again.
