@@ -14,6 +14,7 @@ jest.mock(
 );
 
 const mockSeerrApi = {
+  axios: { defaults: { baseURL: "https://seerr.example" } },
   movieDetails: jest.fn(),
   tvDetails: jest.fn(),
 };
@@ -95,5 +96,24 @@ describe("useSeerrIssueTarget", () => {
     expect(result.current.target).toBeUndefined();
     expect(mockSeerrApi.movieDetails).not.toHaveBeenCalled();
     expect(mockSeerrApi.tvDetails).not.toHaveBeenCalled();
+  });
+
+  // Regression: a plugin-locked settings change swaps the Seerr client for a
+  // different server. Without the server in the query key, the cache kept the
+  // previous server's mediaInfo.id and could point a report at the wrong title.
+  test("asks the new server again after the Seerr client's base URL changes", async () => {
+    mockSeerrApi.movieDetails.mockResolvedValue({ mediaInfo: { id: 44 } });
+    const { result, rerender } = await renderHook(
+      () => useSeerrIssueTarget(MOVIE),
+      { wrapper: QueryWrapper },
+    );
+    await waitFor(() => expect(result.current.target?.mediaId).toBe(44));
+
+    mockSeerrApi.axios.defaults.baseURL = "https://other-seerr.example";
+    mockSeerrApi.movieDetails.mockResolvedValue({ mediaInfo: { id: 99 } });
+    await rerender({});
+
+    await waitFor(() => expect(result.current.target?.mediaId).toBe(99));
+    expect(mockSeerrApi.movieDetails).toHaveBeenCalledTimes(2);
   });
 });

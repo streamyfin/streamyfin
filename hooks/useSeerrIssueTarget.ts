@@ -48,7 +48,16 @@ export const useSeerrIssueTarget = (item: BaseItemDto | undefined) => {
   );
 
   const { data: details, isFetching } = useQuery({
-    queryKey: ["seerr", "detail", context?.mediaType, context?.tmdbId],
+    // Keyed on the server too: a plugin-locked settings change swaps seerrApi
+    // for a different server without clearing this cache, and a stale key
+    // would hand the new server's useSeerr a mediaInfo.id from the old one.
+    queryKey: [
+      "seerr",
+      "detail",
+      seerrApi?.axios?.defaults?.baseURL,
+      context?.mediaType,
+      context?.tmdbId,
+    ],
     queryFn: async () => {
       if (!seerrApi || !context) return null;
       return context.mediaType === MediaType.MOVIE
