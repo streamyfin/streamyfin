@@ -58,6 +58,10 @@ let mockOffline = false;
 let mockDownloaded: object | undefined;
 const mockShowModal = jest.fn();
 const mockPlayMedia = jest.fn(async () => undefined);
+// The film of the native player's picture in picture window, when it has one.
+let mockFilmInWindow: string | null = null;
+const mockReturnToPlayer = jest.fn((id?: string) => id === mockFilmInWindow);
+const mockClosePictureInPicture = jest.fn(async () => {});
 const mockShowActionSheet = jest.fn();
 const connectedTo = (target: object) => ({
   ...mockNoTarget,
@@ -94,6 +98,12 @@ jest.mock("react-native-reanimated", () => {
 jest.mock("@/hooks/useHaptic", () => ({ useHaptic: () => jest.fn() }));
 jest.mock("@/hooks/usePlayMedia", () => ({
   usePlayMedia: () => mockPlayMedia,
+}));
+jest.mock("@/providers/NativePlayerProvider", () => ({
+  useNativePlayer: () => ({
+    returnToPlayer: mockReturnToPlayer,
+    closePictureInPicture: mockClosePictureInPicture,
+  }),
 }));
 jest.mock("@/modules/mpv-player/src/cast", () => {
   return {
@@ -210,6 +220,9 @@ beforeEach(() => {
   mockShowModal.mockClear();
   jest.spyOn(Alert, "alert").mockClear();
   mockPlayMedia.mockClear();
+  mockFilmInWindow = null;
+  mockReturnToPlayer.mockClear();
+  mockClosePictureInPicture.mockClear();
   mockShowActionSheet.mockClear();
   mockInGroup = false;
   mockTargetListeners.clear();
@@ -474,6 +487,51 @@ test("without a target a held press plays, as a tap does", async () => {
     .setup()
     .longPress(screen.getByLabelText("accessibility.play_button"));
   expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
+// The page's position is the one saved before the film: asking where to resume, or loading it again, would take the
+// viewer back there.
+test("Play on the film in the picture in picture window goes back to it as it is", async () => {
+  mockTarget = mockNoTarget;
+  mockFilmInWindow = "item-1";
+  const inProgress = {
+    ...(item as object),
+    UserData: { PlaybackPositionTicks: 1_818_000_000 },
+  } as never;
+  await render(
+    <PlayButton item={inProgress} selectedOptions={selectedOptions} />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockReturnToPlayer).toHaveBeenCalledWith("item-1");
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
+test("Play on another film than the window's plays it", async () => {
+  mockTarget = mockNoTarget;
+  mockFilmInWindow = "item-2";
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
+// The phone's window would play on beside the TV.
+test("a press that plays on the TV closes the picture in picture window first", async () => {
+  mockFilmInWindow = "item-1";
+  mockClosePictureInPicture.mockImplementationOnce(async () => {
+    expect(loadOnReceiver).not.toHaveBeenCalled();
+  });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockReturnToPlayer).not.toHaveBeenCalled();
+  expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
 });
 
 test("while connecting the button says so", async () => {
@@ -788,6 +846,24 @@ test("a play here while a press waits plays here only", async () => {
   await act(async () => choose(0));
   await act(async () => emitTarget(connectedTo(mockSalon)));
   expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+test("returning to the film in PiP cancels a press waiting for the receiver", async () => {
+  mockTarget = connectingTo(mockSalon);
+  mockFilmInWindow = "item-1";
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(isPressForTargetHeld()).toBe(true);
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  expect(mockReturnToPlayer).toHaveBeenCalledWith("item-1");
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+  expect(isPressForTargetHeld()).toBe(false);
+  await act(async () => emitTarget(connectedTo(mockSalon)));
   expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
