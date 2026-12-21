@@ -1754,23 +1754,36 @@ describe("the bench cases of the old book player", () => {
     expect(context.content.getState().error).toBeNull();
   });
 
-  it("a stop saves the book and lets the output go; play starts it there again", async () => {
-    const context = started(setup());
+  // Swiping the mini player down emptied the session and left the book on it.
+  it("a stop closes the book: its place is kept, and the next launch does not bring it back", async () => {
+    const context = setup();
     await context.content.resumeBook(bookWith(), { position: 100 });
     await flush();
     playing(context, "k0", 100);
     context.output.emit(progress("k0", 140));
+    await context.content.setBookSleepTimer({ mode: "chapter" });
     await flush();
 
     await context.content.stop();
     await flush();
     expect(context.output.callNames()).toContain("stop");
     expect(getLocalProgress(ACCOUNT, "p1")?.partPosition).toBe(140);
-    context.reset();
+    expect(
+      context.sent.filter((report) => report.kind === "stop"),
+    ).toMatchObject([{ itemId: "p1", positionTicks: 140 * TICKS }]);
+    expect(context.content.getState()).toMatchObject({
+      book: null,
+      sleepTimer: { mode: "off" },
+    });
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("off");
+    context.detach();
 
-    await context.content.play();
+    const relaunched = started(setup());
     await flush();
-    expect(context.starts().at(-1)).toMatchObject({
+    expect(relaunched.content.getState().book).toBeNull();
+    await relaunched.content.resumeBook(bookWith());
+    await flush();
+    expect(relaunched.starts().at(-1)).toMatchObject({
       startSeconds: 140,
       play: true,
     });
@@ -1849,6 +1862,58 @@ describe("the review of the book on the session", () => {
     const relaunched = started(setup());
     await flush();
     expect(relaunched.content.getState().book).toBeNull();
+  });
+
+  describe("a book on screen whose parts the session no longer has", () => {
+    it.each([
+      [
+        "marked finished",
+        (context: ReturnType<typeof setup>) =>
+          context.content.markFinishedHere(bookWith()),
+      ],
+      [
+        "that failed to load",
+        async (context: ReturnType<typeof setup>) =>
+          context.output.emit({
+            type: "error",
+            key: context.starts().at(-1)?.current.key ?? "",
+            slot: "current",
+            message: "The file cannot be read",
+          }),
+      ],
+      [
+        "kept when the server's address changed",
+        async (context: ReturnType<typeof setup>) =>
+          context.session.configure({
+            api: { basePath: "https://b.example" } as Api,
+            userId: "user-a",
+          }),
+      ],
+    ])("%s, goes with a stop, or with music", async (_label, leave) => {
+      const left = async () => {
+        const context = started(setup());
+        await context.content.resumeBook(bookWith(), { position: 100 });
+        await flush();
+        await leave(context);
+        await flush();
+        expect(context.session.getSnapshot().kind).toBeNull();
+        expect(context.content.getState().book?.id).toBe("p1");
+        return context;
+      };
+
+      const stopped = await left();
+      await stopped.content.stop();
+      expect(stopped.content.getState().book).toBeNull();
+
+      const replaced = await left();
+      await replaced.session.playEntries("music", [{ Id: "m1" }], {
+        index: 0,
+        play: true,
+      });
+      await flush();
+      expect(replaced.content.getState().book).toBeNull();
+      expect(replaced.session.getSnapshot().kind).toBe("music");
+    });
   });
 
   it("another account: the first one's book goes, and its place stays its own", async () => {
