@@ -1,0 +1,27 @@
+import Foundation
+
+/// What mpv hands the system's Dolby decoder undecoded on Apple TV. Only
+/// E-AC-3, and only while nothing needs mpv's own audio processing: a
+/// bitstream would play at 1x, unboosted and in surround whatever was set.
+@main
+enum AudioPassthroughTests {
+    static func expect(_ condition: Bool, _ message: @autoclosure () -> String) {
+        precondition(condition, message())
+    }
+
+    static func main() {
+        expect(AudioPassthrough().spdifCodecs == "eac3", "E-AC-3 passes through by default")
+        expect(AudioPassthrough(speed: 1.5).spdifCodecs == "", "a speed change needs decoded audio")
+        expect(AudioPassthrough(speed: 0.75).spdifCodecs == "", "so does slower playback")
+        expect(AudioPassthrough(dialogueBoost: true).spdifCodecs == "", "dialogue boost is an mpv filter")
+        expect(AudioPassthrough(monoDownmix: true).spdifCodecs == "", "mono downmix is mpv's mix")
+        expect(AudioPassthrough(volumePercent: 150).spdifCodecs == "", "a volume boost is mpv's gain")
+        expect(AudioPassthrough(volumePercent: 100).spdifCodecs == "eac3", "neutral volume keeps passthrough")
+        expect(AudioPassthrough(volumePercent: 60).spdifCodecs == "eac3", "a cut is applied by the output")
+
+        var state = AudioPassthrough(speed: 2)
+        state.speed = 1
+        expect(state.spdifCodecs == "eac3", "back at 1x passthrough returns")
+        print("AudioPassthrough tests passed")
+    }
+}
