@@ -30,7 +30,6 @@ export const TVFilterButton: React.FC<TVFilterButtonProps> = ({
 
   return (
     <Pressable
-      key={opener.focusKey}
       ref={opener.ref}
       onPress={opener.onPress}
       onFocus={handleFocus}

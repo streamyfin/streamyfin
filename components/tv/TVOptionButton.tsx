@@ -26,7 +26,6 @@ export const TVOptionButton = React.forwardRef<
 
   return (
     <Pressable
-      key={opener.focusKey}
       ref={opener.ref}
       onPress={opener.onPress}
       onFocus={handleFocus}

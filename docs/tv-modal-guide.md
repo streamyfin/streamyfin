@@ -198,7 +198,6 @@ const MyComponent = () => {
 
   return (
     <Pressable
-      key={opener.focusKey}
       ref={opener.ref}
       hasTVPreferredFocus={opener.hasTVPreferredFocus}
       onPress={opener.onPress}
@@ -391,8 +390,7 @@ const openerRef = useRef<ViewInstance>(null);
 
 // 4. When the overlay closes, hand the focus back to what opened it: the
 // overlay took the focus with it. An inline overlay pops no route, so the
-// screen never refocuses and the remount hooks never fire; ask with
-// requestTVFocus instead.
+// screen never refocuses. Call requestTVFocus when the overlay closes.
 const wasOpen = useRef(false);
 useEffect(() => {
   if (wasOpen.current && !isModalOpen) requestTVFocus(openerRef.current);

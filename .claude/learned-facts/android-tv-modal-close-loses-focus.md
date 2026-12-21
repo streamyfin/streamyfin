@@ -12,13 +12,22 @@ is focused. Select does nothing, and the next Back acts on the page below, so
 it leaves the screen. Seen with a real D-pad (`adb shell input keyevent`) on
 the library sheets; tvOS was only driven without a remote and is unverified.
 
-Android refuses `requestTVFocus()` on the opener after a route pop, and
-`hasTVPreferredFocus` is honored only at mount, where it pulls the focus
-natively. So the opener remounts (a `key` bump) once its screen has the focus
-back. A control that opens a modal route gets this through
-`hooks/useTVModalOpener.ts` (props for a `Pressable`) or
-`hooks/useTVModalFocusRestore.ts` (an opener that pushes the route itself).
-The rules are in `docs/conventions/tv.md`.
+Keep the opener mounted. On an Android TV API 36 release build, changing the
+React `key` on dismissal gave the new overview preview an `onFocus` event and
+a focus ring, but Select fired neither `onPressIn` nor `onPressOut`. Moving
+away and back did not help. The Inactivity timeout row also reported focus
+and ignored Select. Verify a restore by reopening with Select after each Back.
+
+Android's `ReactViewManager.setTVPreferredFocus` calls `requestFocus()` when
+the prop changes to true, including on a mounted view. Holding it true for
+500 ms restored the overview in three cycles but left Inactivity timeout
+without focus. The setter only asks once. `react-native-screens` blocks
+descendant focus under a transparent modal, and JS idle does not signal the
+end of the native fade.
+
+`useTVModalFocusRestore` clears the prop on push and delays the change to true
+after screen focus returns. `useTVModalOpener` supplies the props for a
+`Pressable`. See `docs/conventions/tv.md` for the rules.
 
 Two call sites keep their own variant: the library toolbar asks with
 `requestTVFocus()` after 300 ms, and the Seerr page watches the modal's atom
@@ -30,7 +39,7 @@ D-pad on a Shield.
 Two timing traps explain the hook: a refocus flag set when the modal is
 *pushed* is consumed while the page is still focused, before the modal even
 mounts; and a modal's `close()` nulls its atom before `router.back()`, while
-its focus trap is still mounted. The screen-focus gate keeps the remount from
+its focus trap is still mounted. The screen-focus gate keeps the restore from
 racing it.
 
 Two more Android TV traps from the same work:

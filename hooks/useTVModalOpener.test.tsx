@@ -19,10 +19,7 @@ beforeEach(() => {
     value: "android",
     configurable: true,
   });
-  jest.spyOn(globalThis, "requestIdleCallback").mockImplementation((cb) => {
-    cb({} as IdleDeadline);
-    return 1;
-  });
+  jest.useFakeTimers();
 });
 
 afterEach(() => {
@@ -30,6 +27,7 @@ afterEach(() => {
     value: originalOS,
     configurable: true,
   });
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -42,8 +40,11 @@ test("a press that pushes a modal restores the focus to its control", async () =
   await act(async () => {
     onScreenFocus();
   });
+  expect(result.current.hasTVPreferredFocus).toBe(false);
+  await act(async () => {
+    jest.advanceTimersByTime(300);
+  });
 
-  expect(result.current.focusKey).toBe(1);
   expect(result.current.hasTVPreferredFocus).toBe(true);
 });
 
@@ -56,8 +57,11 @@ test("a press that pushes no modal leaves the control alone when the screen refo
     onScreenFocus();
   });
 
+  await act(async () => {
+    jest.advanceTimersByTime(300);
+  });
+
   expect(onPress).toHaveBeenCalledTimes(1);
-  expect(result.current.focusKey).toBe(0);
   expect(result.current.hasTVPreferredFocus).toBe(false);
 });
 

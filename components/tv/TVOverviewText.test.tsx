@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import { Activity } from "react";
+import { Platform } from "react-native";
 import TVOverviewModal from "@/app/(auth)/tv-overview-modal";
 import { OverviewText } from "@/components/OverviewText";
 import { router as appRouter } from "@/test-utils/expoRouter";
@@ -10,15 +11,26 @@ import { store } from "@/utils/store";
 import { TVOverviewText } from "./TVOverviewText";
 
 let mockFocused = true;
+const mockFocusListeners = new Set<() => void>();
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useFocusEffect: (effect: React.EffectCallback) => {
+    const { useEffect } = jest.requireActual("react");
+    useEffect(() => {
+      mockFocusListeners.add(effect);
+      return () => mockFocusListeners.delete(effect);
+    }, [effect]);
+  },
   useIsFocused: () => mockFocused,
   useNavigation: () => ({ isFocused: () => mockFocused }),
 }));
 jest.mock("expo-router/react-navigation", () => ({
   NavigationContext: jest.requireActual("react").createContext({
     isFocused: () => mockFocused,
-    addListener: () => () => {},
+    addListener: (event: string, listener: () => void) => {
+      if (event === "focus") mockFocusListeners.add(listener);
+      return () => mockFocusListeners.delete(listener);
+    },
   }),
 }));
 jest.mock("@/constants/TVTypography", () => ({
@@ -38,6 +50,8 @@ Object.defineProperty(RN, "TVFocusGuideView", {
 const overview = "An overview with a beginning, a middle, and an ending.";
 
 afterEach(() => {
+  jest.clearAllTimers();
+  jest.useRealTimers();
   mockFocused = true;
   store.set(tvOverviewModalAtom, null);
   jest.clearAllMocks();
@@ -148,6 +162,28 @@ test("the truncated description stays focusable so a focus restore is never drop
   const opener = await renderTruncatedOverview();
   expect(opener.props.focusable).toBe(true);
   expect(opener.props.disabled).toBeFalsy();
+});
+
+test("Android TV keeps the same Show more button ready for Select after every Back", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  jest.useFakeTimers();
+  const opener = await renderTruncatedOverview();
+
+  for (let count = 1; count <= 3; count++) {
+    await fireEvent.press(opener);
+    expect(appRouter.push).toHaveBeenCalledTimes(count);
+    expect(opener.props.hasTVPreferredFocus).toBe(false);
+    await act(async () => {
+      store.set(tvOverviewModalAtom, null);
+      for (const listener of mockFocusListeners) listener();
+      jest.runAllTimers();
+    });
+
+    // A replacement can draw the focus ring yet receive no D-pad events.
+    expect(opener).toBeOnTheScreen();
+    expect(opener.props.focusable).toBe(true);
+    expect(opener.props.hasTVPreferredFocus).toBe(true);
+  }
 });
 
 test("a late press after blur leaves Show more available on return", async () => {

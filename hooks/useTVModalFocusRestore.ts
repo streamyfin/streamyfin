@@ -3,26 +3,24 @@ import { type ForwardedRef, useCallback, useRef, useState } from "react";
 import { Platform, type ViewInstance } from "react-native";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 
+// Allow for the native stack's 150 ms fade after JS navigation refocuses.
+const ANDROID_FOCUS_RESTORE_DELAY_MS = 300;
+
 /**
  * Hands the focus back to the control that opened a TV modal route.
  *
- * Android TV moves the focus to the tab bar while the modal is open and refuses
- * a requestTVFocus on the existing opener when it closes.
- * hasTVPreferredFocus is only honored at mount, so on Android the opener
- * remounts once the pop has finished and the screen has its focus back. tvOS
- * keeps the imperative request.
+ * Keep the Pressable mounted. On Android TV a replacement can draw the focus
+ * ring yet receive no Select. Android requests focus when hasTVPreferredFocus
+ * turns true, so clear it on each push and raise it after the modal fades.
+ * tvOS keeps the imperative request on the next frame.
  *
- * Call `armFocusRestore` right before pushing the modal route, and only for a
- * press that does push one: an armed opener remounts with the preferred focus
- * the next time its screen regains the focus. Put `focusKey` as the React key
- * and `hasTVPreferredFocus` on the opener, and attach `openerRef` to it.
- * `forwardedRef` is the ref a caller passed to the opener, kept in step, and
- * must be stable. `hasTVPreferredFocus` stays true after the first restore,
- * which is safe only because the remount path is Android only: on tvOS the
- * prop would ask for the focus again on every layout.
+ * Attach `openerRef` and `hasTVPreferredFocus` to the opener. Keep any
+ * forwarded ref stable. Call `armFocusRestore` only for a press that pushes
+ * a modal route, or the next screen focus will trigger a stray restore.
  */
 export function useTVModalFocusRestore(
   forwardedRef?: ForwardedRef<ViewInstance>,
+  hasTVPreferredFocus = false,
 ) {
   const node = useRef<ViewInstance | null>(null);
   const openerRef = useCallback(
@@ -34,19 +32,18 @@ export function useTVModalFocusRestore(
     [forwardedRef],
   );
   const armed = useRef(false);
-  const [focusEpoch, setFocusEpoch] = useState(0);
+  const [restoreFocus, setRestoreFocus] = useState<boolean>();
 
   useFocusEffect(
     useCallback(() => {
       if (!armed.current) return;
       if (Platform.OS === "android") {
-        // A blur before the idle task runs cancels it, and the focus that comes
-        // back schedules it again, so the flag stays armed until it fires.
-        const task = requestIdleCallback(() => {
+        // Stay armed if another route takes focus before the timer fires.
+        const timer = setTimeout(() => {
           armed.current = false;
-          setFocusEpoch((epoch) => epoch + 1);
-        });
-        return () => cancelIdleCallback(task);
+          setRestoreFocus(true);
+        }, ANDROID_FOCUS_RESTORE_DELAY_MS);
+        return () => clearTimeout(timer);
       }
       const frame = requestAnimationFrame(() => {
         armed.current = false;
@@ -54,18 +51,18 @@ export function useTVModalFocusRestore(
       });
       return () => cancelAnimationFrame(frame);
       // The dependencies must stay empty: a changing one re-runs this while the
-      // screen is still focused and remounts the opener as the modal mounts.
+      // screen is still focused and consumes the restore as the modal mounts.
     }, []),
   );
 
   const armFocusRestore = useCallback(() => {
     armed.current = true;
+    if (Platform.OS === "android") setRestoreFocus(false);
   }, []);
 
   return {
     openerRef,
     armFocusRestore,
-    focusKey: focusEpoch,
-    hasTVPreferredFocus: focusEpoch > 0,
+    hasTVPreferredFocus: restoreFocus ?? hasTVPreferredFocus,
   };
 }

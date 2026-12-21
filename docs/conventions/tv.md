@@ -95,11 +95,10 @@ the first close through, `start()` and `finish()` hold one action at a time.
 ## Restoring the focus after a TV modal route
 
 A control that opens a TV modal route must give itself the focus back when the route
-closes. Use `useTVModalOpener` for a `Pressable`: it returns `focusKey` (the React `key`),
-`ref`, `hasTVPreferredFocus` and `onPress`. Use `useTVModalFocusRestore` when the control
-pushes the route itself (`TVOverviewText`). Android TV refuses `requestTVFocus` on the
-opener after the pop, so the opener remounts with `hasTVPreferredFocus` once its screen
-has the focus back. tvOS keeps the imperative request.
+closes. Pass the `ref`, `hasTVPreferredFocus` and `onPress` from `useTVModalOpener` to
+the same `Pressable` across dismissals. On Android TV a remounted opener can show
+focus yet ignore Select. Use `useTVModalFocusRestore` when the control pushes the
+route itself (`TVOverviewText`).
 
 A press arms its control only if, during that same synchronous call, it pushes a route
 through a modal hook that calls `armPressedOpener()`: `useTVOptionModal` and
@@ -108,9 +107,10 @@ grabs the focus the next time its screen refocuses. A new TV modal hook calls
 `armPressedOpener()` right before `router.push`. A push made after an `await` runs outside
 the press and calls `armFocusRestore` directly.
 
-- `hasTVPreferredFocus` stays true after the first restore. That is safe only because the
-  remount path is Android only; never extend it to tvOS, where the prop asks for the focus
-  on every layout. A restored opener counts as a second preferred element on its screen.
+- On Android TV the hook clears `hasTVPreferredFocus` on each push and sets it after
+  the screen refocuses and the modal has had time to fade. Only the change to true
+  requests focus. A restored opener counts as a second preferred element on its screen.
+  Keep `requestTVFocus` on tvOS, where the prop can ask again on every layout.
 - Don't make a `useTVModalOpener` control a focus guide destination.
 - The `ref` passed to `useTVModalOpener` must be stable, and the `useFocusEffect`
   dependencies in the hook must stay empty.
@@ -169,8 +169,8 @@ route closes, `settings.tv.tsx` waits for navigation focus before calling
 `requestTVFocus` on the Switch user row. The learned fact
 `.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md` explains why the prop
 behaves this way. An opener restored after its own modal closes may take
-`hasTVPreferredFocus` in a tab root: it asks only on the remount that follows the user's
-press, never on the tab's mount.
+`hasTVPreferredFocus` in a tab root. It asks only on return from the modal, never on
+the tab's mount.
 
 ## Completion gated actions stay focusable
 

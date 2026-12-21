@@ -31,7 +31,7 @@ export function TVOverviewText({
   const typography = useScaledTVTypography();
   const { width: windowWidth } = useWindowDimensions();
   const [truncated, setTruncated] = useState(false);
-  const { openerRef, armFocusRestore, focusKey, hasTVPreferredFocus } =
+  const { openerRef, armFocusRestore, hasTVPreferredFocus } =
     useTVModalFocusRestore();
 
   const open = () => {
@@ -67,7 +67,6 @@ export function TVOverviewText({
         style={{ borderRadius: scaleSize(8), overflow: "hidden" }}
       >
         <Pressable
-          key={focusKey}
           ref={openerRef}
           hasTVPreferredFocus={hasTVPreferredFocus}
           accessibilityRole={truncated ? "button" : undefined}
