@@ -215,7 +215,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let lastMedia: ReceiverCustomData | null = null;
   /** Where a Next or Previous sent the receiver, until it gets there. */
   let skipTarget: number | null = null;
-  /** The index the receiver finished, and the one it fetches after it. */
+  /** The index the receiver finished, and the one it fetches after it: -1 for an entry the session removed. */
   let finished: { index: number; next: number } | null = null;
   /** The receiver reports idle while it fetches the next item or reloads a stream; past the wait, it stopped. */
   let goingOn: {
@@ -350,6 +350,17 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** A place of the last receiver queue still counts only while the queue sent since holds it. */
   const stillHeld = (key: string) =>
     receiverQueue.some((entry) => entry.key === key);
+
+  /**
+   * The entry after `key` in the queue the TV last confirmed, when the
+   * session removed it: a removal still on its way, or refused once the TV
+   * played the entry. The TV goes on to it all the same.
+   */
+  const removedAfter = (key: string) => {
+    const place = confirmed.findIndex((entry) => entry.key === key);
+    const next = place < 0 ? undefined : confirmed[place + 1];
+    return next && !stillHeld(next.key) ? next : null;
+  };
 
   /**
    * The output goes away and the session keeps the queue: where the receiver
@@ -675,6 +686,31 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
   // ------------------------------------------------------------ the receiver
 
+  /**
+   * The TV went on to an entry the session removed, the removal too late to
+   * reach it: the session answers that move with its own next, or a stop.
+   * False when it did not answer.
+   */
+  const answerRemovedEntry = (media: ReceiverCustomData): boolean => {
+    const removed = confirmed.find(
+      (entry) => entry.item.Id === media.itemId && !stillHeld(entry.key),
+    );
+    if (!removed || currentKey === null) return false;
+    const fromPosition = report?.key === currentKey ? report.position : 0;
+    // On no entry of the session's queue: only a load brings the TV back to it,
+    // a skip would leave it the entry removed. Its wait for a next is over.
+    at = -1;
+    clearGoingOn();
+    const gen = generation;
+    emit({
+      type: "advanced",
+      fromKey: currentKey,
+      fromPositionSeconds: fromPosition,
+      toKey: removed.key,
+    });
+    return gen !== generation;
+  };
+
   const onStatus = (status: CastMediaStatus | null) => {
     if (!active || !load) return;
     // The iOS SDK drops the media from an idle status: its reason is about the
@@ -709,8 +745,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       ? (skipTarget ?? finished?.next ?? (at >= 0 ? at : load.startIndex))
       : at;
     const index = placeOf(receiverQueue, media.itemId, near);
-    // A film cast from its page, or another queue, took the TV.
     if (index < 0) {
+      // The session answers the TV's move to an entry it removed.
+      if (newLoad && answerRemovedEntry(media)) return;
+      // A film cast from its page, or another queue, took the TV.
       handBack(false);
       return;
     }
@@ -778,7 +816,12 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
 
     const reason = status?.idleReason;
-    const last = index === receiverQueue.length - 1;
+    // A removal the TV has not applied: it goes on to that entry, the end of the session's queue or not.
+    const toRemoved =
+      reason === CastIdleReason.FINISHED &&
+      knownRepeat !== "RepeatOne" &&
+      removedAfter(key) !== null;
+    const last = index === receiverQueue.length - 1 && !toRemoved;
     const goesOn =
       reason === CastIdleReason.INTERRUPTED ||
       (reason === CastIdleReason.FINISHED &&
@@ -809,7 +852,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
             next:
               knownRepeat === "RepeatOne"
                 ? index
-                : (index + 1) % receiverQueue.length,
+                : toRemoved
+                  ? -1
+                  : (index + 1) % receiverQueue.length,
           };
         }
       }

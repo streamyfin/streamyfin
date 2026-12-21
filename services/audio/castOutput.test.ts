@@ -1372,4 +1372,70 @@ describe("the queue on a TV that edits it", () => {
     expect(idsOf().slice(tv.index)).toEqual(after);
     expect(tv.repeat).toBe("RepeatNone");
   });
+
+  // The bench's order (Streamer): the last entry removed as the one before it
+  // ends. The TV goes on to it before the removal reaches it, then refuses to
+  // remove the entry it plays; the session, with nothing left, stops it.
+  test("the last entry removed as the one before it ends: the TV gone on to it is stopped", async () => {
+    const { tv, idsOf, output, settle } = receiverDouble();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    const album = ["dc", "dv", "bf", "js", "eb", "ca", "vb", "fb"];
+    await session.playEntries(
+      "music",
+      album.map((id) => track(id)),
+      { index: 6 },
+    );
+    announce();
+    await settle();
+    expect(idsOf()[tv.index]).toBe("vb");
+
+    session.removeAt(7);
+    await flush();
+    await receiverStatus("vb", `tv-${tv.plays}`, "idle", 150, "finished");
+    tv.index = 7;
+    await publish(tv.version, tv.index, idsOf());
+    await settle();
+    tv.plays += 1;
+    await receiverStatus("fb", `tv-${tv.plays}`, "playing", 1);
+
+    expect(castNative().stop).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().state).not.toBe("playing");
+    expect(ids(session.getSnapshot().entries)).toEqual(album.slice(0, 7));
+    expect(
+      jest.requireMock("@/utils/log").logAndCaptureError,
+    ).not.toHaveBeenCalled();
+  });
+
+  // The same race in the middle of the queue: the session brings the TV from
+  // the entry it removed to its own next.
+  test("an entry removed as the one before it ends: the TV gone on to it is brought to the session's next", async () => {
+    const { tv, idsOf, output, settle } = receiverDouble();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries(
+      "music",
+      ["dc", "dv", "bf"].map((id) => track(id)),
+      { index: 0 },
+    );
+    announce();
+    await settle();
+
+    session.removeAt(1);
+    await flush();
+    await receiverStatus("dc", `tv-${tv.plays}`, "idle", 150, "finished");
+    tv.index = 1;
+    await publish(tv.version, tv.index, idsOf());
+    await settle();
+    tv.plays += 1;
+    await receiverStatus("dv", `tv-${tv.plays}`, "playing", 1);
+    await settle();
+
+    expect(idsOf()[tv.index]).toBe("bf");
+    const snapshot = session.getSnapshot();
+    expect(ids(snapshot.entries)).toEqual(["dc", "bf"]);
+    expect(ids(snapshot.entries)[snapshot.index]).toBe("bf");
+    expect(snapshot.state).toBe("playing");
+    expect(castNative().stop).not.toHaveBeenCalled();
+  });
 });
