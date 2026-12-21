@@ -340,7 +340,7 @@ test("marked unfinished after its end, it starts from the beginning", async () =
   await run(hook, (player) => player.stop());
 
   expect(saved()).toMatchObject({ finished: false, partPosition: 0 });
-  await run(hook, (player) => player.play());
+  await run(hook, (player) => player.playBook(book));
   const start = mockSession.current.output.argsOf("start").at(-1) as {
     current: { item: { Id: string } };
     startSeconds: number;
