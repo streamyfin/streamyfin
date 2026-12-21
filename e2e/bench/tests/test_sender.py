@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from bench import sender
+from bench.jellyfin import TICKS_PER_SECOND
 from bench.sender import (
     should_sign_out,
     BusCollector,
@@ -333,7 +334,7 @@ class WatchTests(unittest.TestCase):
 
 
 def status_message(kind: str, seconds: float, paused: bool = False, play_session: str = "ps-1") -> str:
-    state = {"PlaySessionId": play_session, "PositionTicks": round(seconds * 10_000_000), "PlayMethod": "Transcode", "IsPaused": paused}
+    state = {"PlaySessionId": play_session, "PositionTicks": round(seconds * TICKS_PER_SECOND), "PlayMethod": "Transcode", "IsPaused": paused}
     return json.dumps({"data": {"PlayState": state, "NowPlayingItem": {"Id": "x"}}, "type": kind})
 
 

@@ -47,38 +47,39 @@ struct OutputSheetView: View {
   var onContentHeight: (CGFloat) -> Void = { _ in }
   @State private var scrolledHeight: CGFloat = 0
   @State private var airPlayHeight: CGFloat = 0
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     VStack(spacing: 0) {
       ScrollView {
-        VStack(alignment: .leading, spacing: isConnected ? RemoteTargetConstants.connectedRowGap : 10) {
-          switch store.state {
-          case let .list(rows):
-            OutputListView(rows: rows, strings: strings, controller: controller)
-          case let .connected(panel):
-            ConnectedPanelView(panel: panel, strings: strings, controller: controller)
+        VStack(spacing: 0) {
+          VStack(alignment: .leading, spacing: isConnected ? RemoteTargetConstants.connectedRowGap : 10) {
+            switch store.state {
+            case let .list(rows):
+              OutputListView(rows: rows, strings: strings, controller: controller)
+            case let .connected(panel):
+              ConnectedPanelView(panel: panel, strings: strings, controller: controller)
+            }
           }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .padding(.top, isConnected ? RemoteTargetConstants.connectedTopExtra : 0)
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-          scrolledHeight = height
-          onContentHeight(height + (airPlayRow == nil ? 0 : airPlayHeight))
+          .padding(.horizontal, 20)
+          .padding(.vertical, 16)
+          .padding(.top, isConnected ? RemoteTargetConstants.connectedTopExtra : 0)
+          .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+            scrolledHeight = height
+            onContentHeight(height + (airPlayRow == nil ? 0 : airPlayHeight))
+          }
+          // At the accessibility sizes the button and its caption, pinned, take the receivers' height until none is
+          // left to pick: there they come after the receivers, and scroll with them.
+          if typeSize.isAccessibilitySize {
+            airPlayFooter
+          }
         }
       }
       // Still while it fits, which it does but for a long list.
       .scrollBounceBehavior(.basedOnSize)
       // The one button at the bottom, under the receivers however many there are.
-      if case let .airPlay(activeRoute) = airPlayRow {
-        AirPlayButton(activeRoute: activeRoute, strings: strings)
-          .padding(.horizontal, 20)
-          .padding(.vertical, 12)
-          .overlay(alignment: .top) { Rectangle().fill(dividerColor).frame(height: 1) }
-          .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-            airPlayHeight = height
-            onContentHeight(scrolledHeight + height)
-          }
+      if !typeSize.isAccessibilitySize {
+        airPlayFooter
       }
     }
     // A popover and a sheet on a phone on its side take the ideal width; an upright sheet, the window's.
@@ -90,6 +91,19 @@ struct OutputSheetView: View {
 
   private var isConnected: Bool {
     if case .connected = store.state { return true } else { return false }
+  }
+
+  @ViewBuilder private var airPlayFooter: some View {
+    if case let .airPlay(activeRoute) = airPlayRow {
+      AirPlayButton(activeRoute: activeRoute, strings: strings)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) { Rectangle().fill(dividerColor).frame(height: 1) }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+          airPlayHeight = height
+          onContentHeight(scrolledHeight + height)
+        }
+    }
   }
 
   /// The list's AirPlay row, drawn as the bottom button; the connected panel has none.

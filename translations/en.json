@@ -84,6 +84,7 @@
     "enter_pin": "Enter PIN",
     "enter_pin_for": "Enter PIN for {{username}}",
     "enter_4_digits": "Enter 4 digits",
+    "digits_entered": "{{count}} of {{total}} digits entered",
     "invalid_pin": "Invalid PIN",
     "setup_pin": "Set up PIN",
     "confirm_pin": "Confirm PIN",

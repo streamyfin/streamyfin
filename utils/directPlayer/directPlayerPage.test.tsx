@@ -14,6 +14,7 @@ import { StyleSheet } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
 import type { Track } from "@/components/video-player/controls/types";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { MpvPlayerViewProps, MpvSubtitleTrack } from "@/modules";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -31,10 +32,10 @@ jest.mock(
 );
 
 /** 19m 18s, the resume position of the item in the bug report. */
-const RESUME_TICKS = 11_580_000_000;
+const RESUME_TICKS = 1_158 * JELLYFIN_TICKS_PER_SECOND;
 /** 5m, the resume position of the episode after it. */
-const NEXT_RESUME_TICKS = 3_000_000_000;
-const RUNTIME_TICKS = 34_000_000_000;
+const NEXT_RESUME_TICKS = 300 * JELLYFIN_TICKS_PER_SECOND;
+const RUNTIME_TICKS = 3_400 * JELLYFIN_TICKS_PER_SECOND;
 
 const mockParams = {
   itemId: "item-1",
@@ -733,7 +734,9 @@ describe("direct player stop report", () => {
     await openPlayer();
     await announceTracks();
 
-    expect(mockPlayer.seekTo).toHaveBeenCalledWith(RESUME_TICKS / 10_000_000);
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(
+      RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND,
+    );
   });
 
   test.each(["TvChannel", "Program"])(
@@ -890,6 +893,55 @@ describe("direct player stop report", () => {
       await act(async () => mockControlsProps?.onAudioIndexChange?.(2));
 
       expect(restartPosition()).toBe(String(RESUME_TICKS));
+    });
+
+    test("keeps the source on a route writeback and resumes there after a subtitle refresh", async () => {
+      const streamModule = jest.requireMock<
+        typeof import("@/utils/jellyfin/media/getStreamUrl")
+      >("@/utils/jellyfin/media/getStreamUrl");
+      const getStreamUrl = jest.spyOn(streamModule, "getStreamUrl");
+      await openPlayer();
+      await announceTracks();
+      const source = mockPlayerProps?.source;
+      expect(source?.startPosition).toBe(1158);
+      expect(mockPlayer.seekTo).toHaveBeenCalledWith(1158);
+
+      await tick(1200);
+      const written = mockRouter.setParams.mock.calls.at(-1)?.[0];
+      expect(written).toEqual({ playbackPosition: "12000000000" });
+      mockParams.playbackPosition = written.playbackPosition;
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        expect(mockPlayerProps?.source).toBe(source);
+        expect(getStreamUrl).toHaveBeenCalledTimes(1);
+
+        mockStreamHold.held = true;
+        let refreshing: Promise<unknown> | undefined;
+        await act(async () => {
+          refreshing = mockControlsProps?.onRefreshSubtitleTracks?.();
+        });
+        expect(screen.queryByTestId("mpv-view")).toBeNull();
+        await act(async () => {
+          mockStreamHold.release?.();
+          await refreshing;
+        });
+        expect(mockPlayerMounts).toBe(2);
+        expect(mockPlayerProps?.source?.startPosition).toBe(1200);
+        expect(getStreamUrl.mock.calls[1][0].startTimeTicks).toBe(
+          12_000_000_000,
+        );
+        await announceTracks();
+        expect(mockPlayer.seekTo).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(startReports()).toHaveLength(2));
+        expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
+          12_000_000_000,
+        );
+        await tick(0);
+        await leavePlayer();
+        expect(stopReports()[0].PositionTicks).toBe(12_000_000_000);
+      } finally {
+        mockParams.playbackPosition = String(RESUME_TICKS);
+      }
     });
 
     // The server counts one reference per negotiation, and a shared channel
