@@ -581,7 +581,19 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                     showIssueModal({
                       title: issueTarget.title,
                       mediaId: issueTarget.mediaId,
-                      seasonNumber: Number(selectedSeasonIndex),
+                      // Only a numeric, resolved season belongs in the
+                      // report: while the season list is still loading,
+                      // selectedSeasonIndex falls back to the convention
+                      // default rather than the season the page targets,
+                      // and a season remembered by name (e.g. "Season
+                      // Unknown") has no number to report. Either case
+                      // would turn into NaN -> null if coerced with
+                      // Number(), silently dropping the season context.
+                      seasonNumber:
+                        !seasonsQuery.isLoading &&
+                        typeof selectedSeasonIndex === "number"
+                          ? selectedSeasonIndex
+                          : undefined,
                     })
                   }
                 >
