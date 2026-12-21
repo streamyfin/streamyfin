@@ -63,7 +63,7 @@ export type ScaledTVTypography = {
 
 // Subscribe only to the scale: useSettings() would re-render consumers on
 // every change to any setting (plugin refresh included).
-const tvTypographyScaleAtom = selectAtom(
+export const tvTypographyScaleAtom = selectAtom(
   effectiveSettingsAtom,
   (settings) => settings.tvTypographyScale,
 );

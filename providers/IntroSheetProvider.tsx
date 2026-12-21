@@ -43,7 +43,7 @@ interface IntroSheetProviderProps {
 export const IntroSheetProvider: React.FC<IntroSheetProviderProps> = ({
   children,
 }) => {
-  if (Platform.isTV || !IntroSheet) {
+  if (Platform.isTV) {
     return (
       <IntroSheetContext.Provider value={TV_VALUE}>
         {children}

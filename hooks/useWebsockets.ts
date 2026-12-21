@@ -95,8 +95,6 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       } = latest.current;
       if (offline) return;
 
-      // SyncPlay commands are scheduled by the coordinator: treating them as
-      // ordinary remote commands would echo pause/seek back to the group.
       const command: string | undefined = data?.Command || data?.Name;
 
       const args = data?.Arguments as Record<string, string> | undefined; // Arguments is Dictionary<string, string>
@@ -284,6 +282,8 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       }
     };
 
+    // SyncPlay commands are scheduled by the coordinator: treating them as
+    // ordinary remote commands would echo pause/seek back to the group.
     // "Playstate" carries a flat payload (SeekPositionTicks directly on Data);
     // "GeneralCommand" carries Name + Arguments. Both go through the same
     // extractor — data?.Command || data?.Name covers both shapes.

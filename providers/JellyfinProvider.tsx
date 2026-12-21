@@ -1334,9 +1334,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
   return (
     <JellyfinContext.Provider value={contextValue}>
-      {/* useSegments assina a rota: fora deste componente, cada navegação
-          re-renderizaria o provider e derrubaria o contextValue memoizado em
-          todos os useJellyfin(). */}
+      {/* useSegments subscribes to the route. Inside this provider, every
+          navigation would re-render it and break the memoized contextValue
+          for every useJellyfin() consumer. */}
       <ProtectedRoute user={user} loaded={loaded} />
       {children}
     </JellyfinContext.Provider>

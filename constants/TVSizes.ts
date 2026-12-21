@@ -1,11 +1,8 @@
 import { useAtomValue } from "jotai";
-import { selectAtom } from "jotai/utils";
 import { useMemo } from "react";
 import { Platform } from "react-native";
-import {
-  effectiveSettingsAtom,
-  TVTypographyScale,
-} from "@/utils/atoms/settings";
+import { tvTypographyScaleAtom } from "@/constants/TVTypography";
+import { TVTypographyScale } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
 /**
@@ -172,13 +169,6 @@ export type ScaledTVSizes = {
  * const sizes = useScaledTVSizes();
  * <View style={{ width: sizes.posters.poster, marginRight: sizes.gaps.item }}>
  */
-// Same narrow subscription as useScaledTVTypography: one selectAtom per
-// setting, not the useSettings() that listens to all of them.
-const tvTypographyScaleAtom = selectAtom(
-  effectiveSettingsAtom,
-  (settings) => settings.tvTypographyScale,
-);
-
 export const useScaledTVSizes = (): ScaledTVSizes => {
   const tvTypographyScale = useAtomValue(tvTypographyScaleAtom);
   const scale =
