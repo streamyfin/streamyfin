@@ -94,6 +94,25 @@ export type NativePlayerSegment = {
   skipMode?: NativePlayerSegmentSkipMode;
 };
 
+/** A person of the X-Ray plugin's timeline, ready to draw. */
+export type NativePlayerXRayPerson = {
+  name: string;
+  /** The character. */
+  role?: string;
+  /** The headshot; loaded with the config's imageHeaders. */
+  imageUrl?: string;
+};
+
+/**
+ * Who is on screen and when, from the X-Ray server plugin: the cast once, and
+ * each scene as indexes into it, leading roles first. Shown by the More menu's
+ * In scene entry.
+ */
+export type NativePlayerXRay = {
+  people: NativePlayerXRayPerson[];
+  scenes: { startSec: number; endSec: number; people: number[] }[];
+};
+
 export type NativePlayerTrickplay = {
   intervalMs: number;
   /** Tiles per row (Jellyfin TileWidth). */
@@ -232,6 +251,8 @@ export type NativePlayerStrings = Partial<
     | "subtitles"
     | "chapters"
     | "technicalInfo"
+    | "inScene"
+    | "noOneInScene"
     | "playbackError"
     | "close"
     | "reset"

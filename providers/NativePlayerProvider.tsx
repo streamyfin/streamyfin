@@ -86,6 +86,7 @@ import {
   updateNativePlayerSubtitleSearch,
   updateNativePlayerSyncPlay,
   updateNativePlayerTrackMenus,
+  updateNativePlayerXRay,
 } from "@/modules/mpv-player";
 import { remoteTarget } from "@/modules/mpv-player/src/cast";
 // The TV-safe wrapper, NOT expo-screen-orientation directly: the native
@@ -230,6 +231,7 @@ import {
 import { syncPlayLookupKey } from "@/utils/syncplay/queueItems";
 import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
 import { enterVideoSession } from "@/utils/videoSession";
+import { fetchXRayTimeline, toInSceneTimeline } from "@/utils/xray";
 
 const NEXT_EPISODE_COUNTDOWN_SECONDS = NEXT_EPISODE_COUNTDOWN_MS / 1000;
 
@@ -1081,6 +1083,26 @@ const NativePlayerProviderInner: React.FC<{
     }
   }, []);
 
+  // Who is on screen, from the X-Ray server plugin: the More menu's In scene
+  // entry appears only once a timeline has arrived.
+  const pushXRay = useCallback(async (session: NativeSession) => {
+    try {
+      await updateNativePlayerXRay(null);
+      const currentApi = apiRef.current;
+      if (session.offline || !currentApi || !session.mediaSourceId) return;
+      const timeline = await fetchXRayTimeline(
+        currentApi,
+        session.mediaSourceId,
+      );
+      if (!timeline || sessionRef.current !== session) return;
+      await updateNativePlayerXRay(
+        toInSceneTimeline(timeline, currentApi, session.item.People),
+      );
+    } catch {
+      // Progressive enhancement, like the segments.
+    }
+  }, []);
+
   // Sessions whose countdown already advanced; see onNextEpisodeRequested.
   const [countdownAdvanced] = useState(() => new WeakSet<NativeSession>());
   const countdownAdvancedRef = useRef(countdownAdvanced);
@@ -1869,6 +1891,7 @@ const NativePlayerProviderInner: React.FC<{
       if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
       reportPlaybackStart(session);
       void pushSegments(session);
+      void pushXRay(session);
       void pushEpisodeList(session);
       // If the session's selected subtitle was not cached at config time, fetch
       // it here after the player is up so playback never blocks on extraction;
@@ -1901,6 +1924,7 @@ const NativePlayerProviderInner: React.FC<{
       releaseLiveStream,
       revalidateProgressCache,
       pushSegments,
+      pushXRay,
       pushEpisodeList,
       buildNextEpisodePayload,
       syncBufferingReporter,

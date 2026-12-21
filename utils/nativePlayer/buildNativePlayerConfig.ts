@@ -151,6 +151,8 @@ export const buildNativePlayerStrings = (
   subtitles: t("player.menu.subtitles"),
   chapters: t("chapters.title"),
   technicalInfo: t("player.menu.show_technical_info"),
+  inScene: t("player.menu.in_scene"),
+  noOneInScene: t("player.no_one_in_scene"),
   playbackError: t("player.error"),
   close: t("common.close"),
   reset: t("library.filters.reset"),

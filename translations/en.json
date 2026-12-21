@@ -928,8 +928,10 @@
       "playback_options": "Playback options",
       "show_technical_info": "Show technical info",
       "hide_technical_info": "Hide technical info",
-      "subtitle_burned_in": "{{subtitle}} (burned in)"
+      "subtitle_burned_in": "{{subtitle}} (burned in)",
+      "in_scene": "In scene"
     },
+    "no_one_in_scene": "No one recognized in this scene",
     "technical_info": {
       "video": "Video:",
       "audio": "Audio:",

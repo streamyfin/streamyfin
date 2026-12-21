@@ -17,6 +17,7 @@ import type {
   NativePlayerSyncPlayState,
   NativePlayerTrackMenus,
   NativePlayerTrickplay,
+  NativePlayerXRay,
 } from "./NativePlayerPresentation.types";
 
 import type {
@@ -44,6 +45,8 @@ export declare class NativePlayerModuleType extends NativeModule<NativePlayerEve
   updateSegments(segments: NativePlayerSegment[]): Promise<void>;
   updateNextEpisode(next: NativePlayerNextEpisode | null): Promise<void>;
   updateChapters(chapters: NativePlayerChapter[]): Promise<void>;
+  /** The X-Ray timeline of the item playing, or null for none. */
+  updateXRay(xray: NativePlayerXRay | null): Promise<void>;
   updateTrickplay(trickplay: NativePlayerTrickplay | null): Promise<void>;
   updateTrackMenus(menus: NativePlayerTrackMenus): Promise<void>;
   updateMetadata(metadata: NativePlayerMetadata): Promise<void>;

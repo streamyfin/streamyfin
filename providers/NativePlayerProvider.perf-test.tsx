@@ -79,6 +79,7 @@ jest.mock("@/modules/mpv-player", () => {
     updateNativePlayerSubtitleSearch: done,
     updateNativePlayerSyncPlay: done,
     updateNativePlayerTrackMenus: done,
+    updateNativePlayerXRay: done,
   };
 });
 
