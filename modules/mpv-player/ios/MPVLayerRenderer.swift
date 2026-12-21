@@ -513,12 +513,15 @@ final class MPVLayerRenderer {
         // its compressed sink, an AVPlayer on the system's Dolby decoder, which
         // is how Dolby Atmos reaches the receiver. PCM never gets there.
         #if os(tvOS)
-        checkError(mpv_set_option_string(handle, "ao", "audiounit,avfoundation"))
         // A new handle has none of the settings passthrough gives way to.
         var freshPassthrough = AudioPassthrough()
         // Only an MPVKit with the compressed sink knows this option.
         freshPassthrough.compressedSinkAvailable =
             mpv_set_option_string(handle, "ao-avfoundation-accept-compressed", "yes") >= 0
+        // Without the sink audiounit stays the only output, as before: there
+        // avfoundation would take PCM whenever audiounit failed to open.
+        let outputs = freshPassthrough.compressedSinkAvailable ? "audiounit,avfoundation" : "audiounit"
+        checkError(mpv_set_option_string(handle, "ao", outputs))
         checkError(mpv_set_option_string(handle, "audio-spdif", freshPassthrough.spdifCodecs))
         onQueue { [weak self] in self?.audioPassthrough = freshPassthrough }
         // Physical Apple TV HDMI latency (~79 ms) causes continuous audiounit
