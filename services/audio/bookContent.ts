@@ -457,15 +457,13 @@ export const createBookContent = ({
 
   const toggle = () => (isPlaying() ? pause() : play());
 
-  /** Saves the book and lets the output go; the book stays, Play starts it there again. */
+  /** Closes the book, as the mini player's swipe asks: its place is saved, the output let go. */
   const stop = async () => {
-    intent++;
-    if (!isBook()) return;
     persist();
-    pausedAt = now();
-    if (state.sleepTimer.mode !== "off")
-      setState({ sleepTimer: SLEEP_TIMER_OFF });
-    await session.stop();
+    // A book the session no longer has (finished, failed, its server moved) closes too.
+    const stopping = isBook() ? session.stop() : undefined;
+    clearBook();
+    await stopping;
   };
 
   const seekTo = async (bookPositionSeconds: number, picked: boolean) => {
@@ -843,9 +841,10 @@ export const createBookContent = ({
         if (state.sleepTimer.mode !== "off") {
           setState({ sleepTimer: SLEEP_TIMER_OFF });
         }
-        // Music took it: the book is no longer loaded, here or at the next launch.
-        if (snapshot.kind === "music") clearBook();
       }
+      // Music took over: the book is no longer loaded, here or at the next
+      // launch, even one whose parts had left the session before.
+      if (state.book && snapshot.kind === "music" && snapshot.live) clearBook();
       wasBook = book;
     });
     return () => {
