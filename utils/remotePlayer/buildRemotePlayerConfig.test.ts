@@ -1,6 +1,7 @@
 import type { BaseItemDto, UserDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import { Dimensions, PixelRatio } from "react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { defaultValues } from "@/utils/atoms/settings";
 import { buildMetadata } from "@/utils/nativePlayer/buildNativePlayerConfig";
@@ -19,7 +20,9 @@ const episode: BaseItemDto = {
   SeriesName: "Bench Show",
   ParentIndexNumber: 1,
   IndexNumber: 1,
-  Chapters: [{ Name: "Opening", StartPositionTicks: 600_000_000 }],
+  Chapters: [
+    { Name: "Opening", StartPositionTicks: 60 * JELLYFIN_TICKS_PER_SECOND },
+  ],
   MediaSources: [
     {
       Id: "source-1",

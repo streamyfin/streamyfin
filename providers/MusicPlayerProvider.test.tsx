@@ -7,6 +7,7 @@ import {
   MUSIC_CAST_START_FAILURE_WINDOW_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
 } from "@/constants/Cast";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   NO_REMOTE_TARGET,
   type RemoteTarget,
@@ -689,7 +690,8 @@ const receiverIdle = async (
 
 /** Where a PlayNow starts its first track, in seconds. */
 const startSeconds = (index: number) =>
-  (playNows()[index].options.startPositionTicks ?? 0) / 10_000_000;
+  (playNows()[index].options.startPositionTicks ?? 0) /
+  JELLYFIN_TICKS_PER_SECOND;
 
 /** What was sent to the receiver besides PlayNow, parsed. */
 const receiverCommands = () =>
@@ -2640,7 +2642,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     async (_, itemId, index, position, reason) => {
       await castAlbum();
       await receiverStatus(itemId, "playing", position, "ps-1", {
-        runtimeTicks: 150 * 10_000_000,
+        runtimeTicks: 150 * JELLYFIN_TICKS_PER_SECOND,
       });
       await receiverIdle(itemId, reason);
       // The cast started at the top: nothing to send again on its own.
@@ -3259,7 +3261,10 @@ describe("MusicPlayerProvider and the native queue", () => {
   test("next walks a restored queue while nothing is loaded", async () => {
     storage.set("music_player_progress", "42");
     persistQueue(
-      ALBUM.map((t, i) => ({ ...t, RunTimeTicks: (i + 1) * 600_000_000 })),
+      ALBUM.map((t, i) => ({
+        ...t,
+        RunTimeTicks: (i + 1) * 60 * JELLYFIN_TICKS_PER_SECOND,
+      })),
       2,
     );
     await mount();
@@ -4047,7 +4052,7 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     await waitFor(() => expect(reports(START_URL)).toHaveLength(1));
     expect(reports(START_URL)[0]).toMatchObject({
       ItemId: "t1",
-      PositionTicks: 42 * 10_000_000,
+      PositionTicks: 42 * JELLYFIN_TICKS_PER_SECOND,
     });
   });
 
@@ -4065,7 +4070,7 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     await waitFor(() => expect(reports(START_URL)).toHaveLength(1));
     expect(reports(START_URL)[0]).toMatchObject({
       ItemId: "t2",
-      PositionTicks: 61 * 10_000_000,
+      PositionTicks: 61 * JELLYFIN_TICKS_PER_SECOND,
     });
   });
 
