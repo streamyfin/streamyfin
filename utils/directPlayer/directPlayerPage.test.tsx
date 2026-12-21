@@ -895,6 +895,55 @@ describe("direct player stop report", () => {
       expect(restartPosition()).toBe(String(RESUME_TICKS));
     });
 
+    test("keeps the source on a route writeback and resumes there after a subtitle refresh", async () => {
+      const streamModule = jest.requireMock<
+        typeof import("@/utils/jellyfin/media/getStreamUrl")
+      >("@/utils/jellyfin/media/getStreamUrl");
+      const getStreamUrl = jest.spyOn(streamModule, "getStreamUrl");
+      await openPlayer();
+      await announceTracks();
+      const source = mockPlayerProps?.source;
+      expect(source?.startPosition).toBe(1158);
+      expect(mockPlayer.seekTo).toHaveBeenCalledWith(1158);
+
+      await tick(1200);
+      const written = mockRouter.setParams.mock.calls.at(-1)?.[0];
+      expect(written).toEqual({ playbackPosition: "12000000000" });
+      mockParams.playbackPosition = written.playbackPosition;
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        expect(mockPlayerProps?.source).toBe(source);
+        expect(getStreamUrl).toHaveBeenCalledTimes(1);
+
+        mockStreamHold.held = true;
+        let refreshing: Promise<unknown> | undefined;
+        await act(async () => {
+          refreshing = mockControlsProps?.onRefreshSubtitleTracks?.();
+        });
+        expect(screen.queryByTestId("mpv-view")).toBeNull();
+        await act(async () => {
+          mockStreamHold.release?.();
+          await refreshing;
+        });
+        expect(mockPlayerMounts).toBe(2);
+        expect(mockPlayerProps?.source?.startPosition).toBe(1200);
+        expect(getStreamUrl.mock.calls[1][0].startTimeTicks).toBe(
+          12_000_000_000,
+        );
+        await announceTracks();
+        expect(mockPlayer.seekTo).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(startReports()).toHaveLength(2));
+        expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
+          12_000_000_000,
+        );
+        await tick(0);
+        await leavePlayer();
+        expect(stopReports()[0].PositionTicks).toBe(12_000_000_000);
+      } finally {
+        mockParams.playbackPosition = String(RESUME_TICKS);
+      }
+    });
+
     // The server counts one reference per negotiation, and a shared channel
     // keeps its LiveStreamId across them: a stream negotiated again in place
     // and never given back held the tuner after the last viewer had left.
