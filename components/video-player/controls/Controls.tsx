@@ -61,6 +61,7 @@ import {
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { ticksToMs } from "@/utils/time";
+import type { InSceneTimeline } from "@/utils/xray";
 import { BottomControls } from "./BottomControls";
 import { CenterControls } from "./CenterControls";
 import { CONTROLS_CONSTANTS } from "./constants";
@@ -74,6 +75,7 @@ import { useRemoteControl } from "./hooks/useRemoteControl";
 import { useVideoNavigation } from "./hooks/useVideoNavigation";
 import { useVideoSlider } from "./hooks/useVideoSlider";
 import { useVideoTime } from "./hooks/useVideoTime";
+import { InSceneOverlay } from "./InSceneOverlay";
 import { SegmentSkippedNotice } from "./SegmentSkippedNotice";
 import { SkipSegmentOverlay } from "./SkipSegmentOverlay";
 import { TechnicalInfoOverlay } from "./TechnicalInfoOverlay";
@@ -112,6 +114,10 @@ interface Props {
   // Technical info props
   showTechnicalInfo?: boolean;
   onToggleTechnicalInfo?: () => void;
+  // In scene: who is on screen, from the X-Ray server plugin
+  inSceneTimeline?: InSceneTimeline | null;
+  showInScene?: boolean;
+  onToggleInScene?: () => void;
   getTechnicalInfo?: () => Promise<TechnicalInfo>;
   playMethod?: "DirectPlay" | "DirectStream" | "Transcode";
   transcodeReasons?: string[];
@@ -157,6 +163,9 @@ export const Controls: FC<Props> = ({
   onHoldSpeedEnd,
   showTechnicalInfo = false,
   onToggleTechnicalInfo,
+  inSceneTimeline = null,
+  showInScene = false,
+  onToggleInScene,
   getTechnicalInfo,
   playMethod,
   transcodeReasons,
@@ -844,6 +853,13 @@ export const Controls: FC<Props> = ({
               item={item}
             />
           )}
+          <InSceneOverlay
+            timeline={inSceneTimeline}
+            visible={showInScene}
+            showControls={showControls}
+            isPlaying={isPlaying}
+            progress={progress}
+          />
           <Animated.View
             style={headerAnimatedStyle}
             pointerEvents={showControls ? "auto" : "none"}
@@ -866,6 +882,8 @@ export const Controls: FC<Props> = ({
               onSubtitleDelayChange={onSubtitleDelayChange}
               showTechnicalInfo={showTechnicalInfo}
               onToggleTechnicalInfo={onToggleTechnicalInfo}
+              showInScene={showInScene}
+              onToggleInScene={inSceneTimeline ? onToggleInScene : undefined}
               onOpenSubtitleScale={openSubtitleScale}
             />
           </Animated.View>

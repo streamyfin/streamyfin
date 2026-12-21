@@ -35,6 +35,9 @@ interface HeaderControlsProps {
   // Technical info props
   showTechnicalInfo?: boolean;
   onToggleTechnicalInfo?: () => void;
+  showInScene?: boolean;
+  /** Absent without an X-Ray timeline, and the menu leaves the entry out. */
+  onToggleInScene?: () => void;
   onOpenSubtitleScale?: () => void;
 }
 
@@ -56,6 +59,8 @@ export const HeaderControls: FC<HeaderControlsProps> = ({
   onSubtitleDelayChange,
   showTechnicalInfo = false,
   onToggleTechnicalInfo,
+  showInScene = false,
+  onToggleInScene,
   onOpenSubtitleScale,
 }) => {
   const { t } = useTranslation();
@@ -118,6 +123,8 @@ export const HeaderControls: FC<HeaderControlsProps> = ({
               onSubtitleDelayChange={onSubtitleDelayChange}
               showTechnicalInfo={showTechnicalInfo}
               onToggleTechnicalInfo={onToggleTechnicalInfo}
+              showInScene={showInScene}
+              onToggleInScene={onToggleInScene}
               onOpenSubtitleScale={onOpenSubtitleScale}
             />
           </View>

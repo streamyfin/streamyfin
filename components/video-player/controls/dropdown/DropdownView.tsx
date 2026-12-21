@@ -217,6 +217,8 @@ interface DropdownViewProps {
   onSubtitleDelayChange?: (seconds: number) => void;
   showTechnicalInfo?: boolean;
   onToggleTechnicalInfo?: () => void;
+  showInScene?: boolean;
+  onToggleInScene?: () => void;
   onOpenSubtitleScale?: () => void;
 }
 
@@ -227,6 +229,8 @@ const DropdownView = ({
   onSubtitleDelayChange,
   showTechnicalInfo = false,
   onToggleTechnicalInfo,
+  showInScene = false,
+  onToggleInScene,
   onOpenSubtitleScale,
 }: DropdownViewProps) => {
   const { subtitleTracks, audioTracks, getSubtitleDelay } = useVideoContext();
@@ -415,6 +419,21 @@ const DropdownView = ({
       });
     }
 
+    // In scene: who is on screen, from the X-Ray server plugin
+    if (onToggleInScene) {
+      groups.push({
+        options: [
+          {
+            type: "action" as const,
+            label: showInScene
+              ? t("player.menu.hide_in_scene")
+              : t("player.menu.show_in_scene"),
+            onPress: onToggleInScene,
+          },
+        ],
+      });
+    }
+
     // Technical Info (at bottom)
     if (onToggleTechnicalInfo) {
       groups.push({
@@ -451,6 +470,8 @@ const DropdownView = ({
     onSubtitleDelayChange,
     showTechnicalInfo,
     onToggleTechnicalInfo,
+    showInScene,
+    onToggleInScene,
     // Note: subtitleTracks and audioTracks are intentionally excluded
     // because we use subtitleTracksKey and audioTracksKey for stability
   ]);

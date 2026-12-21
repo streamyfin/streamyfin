@@ -929,7 +929,9 @@
       "show_technical_info": "Show technical info",
       "hide_technical_info": "Hide technical info",
       "subtitle_burned_in": "{{subtitle}} (burned in)",
-      "in_scene": "In scene"
+      "in_scene": "In scene",
+      "show_in_scene": "Show who's in the scene",
+      "hide_in_scene": "Hide who's in the scene"
     },
     "no_one_in_scene": "No one recognized in this scene",
     "technical_info": {
