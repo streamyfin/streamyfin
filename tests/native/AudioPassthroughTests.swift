@@ -17,6 +17,7 @@ enum AudioPassthroughTests {
         expect(AudioPassthrough(monoDownmix: true).spdifCodecs == "", "mono downmix is mpv's mix")
         expect(AudioPassthrough(volumePercent: 150).spdifCodecs == "", "a volume boost is mpv's gain")
         expect(AudioPassthrough(volumePercent: 100).spdifCodecs == "eac3", "neutral volume keeps passthrough")
+        expect(AudioPassthrough(compressedSinkAvailable: false).spdifCodecs == "", "an MPVKit without the sink decodes")
         expect(AudioPassthrough(volumePercent: 60).spdifCodecs == "eac3", "a cut is applied by the output")
 
         var state = AudioPassthrough(speed: 2)

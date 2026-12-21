@@ -515,7 +515,10 @@ final class MPVLayerRenderer {
         #if os(tvOS)
         checkError(mpv_set_option_string(handle, "ao", "audiounit,avfoundation"))
         // A new handle has none of the settings passthrough gives way to.
-        let freshPassthrough = AudioPassthrough()
+        var freshPassthrough = AudioPassthrough()
+        // Only an MPVKit with the compressed sink knows this option.
+        freshPassthrough.compressedSinkAvailable =
+            mpv_set_option_string(handle, "ao-avfoundation-accept-compressed", "yes") >= 0
         checkError(mpv_set_option_string(handle, "audio-spdif", freshPassthrough.spdifCodecs))
         onQueue { [weak self] in self?.audioPassthrough = freshPassthrough }
         // Physical Apple TV HDMI latency (~79 ms) causes continuous audiounit
@@ -1008,6 +1011,13 @@ final class MPVLayerRenderer {
             change(&self.audioPassthrough)
             guard self.audioPassthrough.spdifCodecs != before else { return }
             self.setProperty(name: "audio-spdif", value: self.audioPassthrough.spdifCodecs)
+            guard before != "" else { return }
+            // The compressed sink had taken seconds of audio ahead of what it
+            // played, and the decoder would resume past them, in silence.
+            self.onQueue { [weak self] in
+                guard let self, let handle = self.mpv else { return }
+                _ = self.commandSync(handle, ["seek", "0", "relative+exact"])
+            }
         }
         #endif
     }

@@ -16,9 +16,12 @@ struct AudioPassthrough: Equatable {
     var monoDownmix = false
     /// mpv's `volume`, in percent. Above 100 is a gain only the decoded path has.
     var volumePercent = 100
+    /// False on an MPVKit older than patch 0008: it has no compressed sink and
+    /// no spdif muxer, and its passthrough decoder stalls playback at the start.
+    var compressedSinkAvailable = true
 
     var spdifCodecs: String {
-        let needsDecodedAudio = speed != 1 || dialogueBoost || monoDownmix || volumePercent > 100
+        let needsDecodedAudio = !compressedSinkAvailable || speed != 1 || dialogueBoost || monoDownmix || volumePercent > 100
         return needsDecodedAudio ? "" : "eac3"
     }
 }
