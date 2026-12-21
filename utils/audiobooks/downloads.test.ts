@@ -1,4 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { audioStorageEvents } from "@/providers/AudioStorage";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -62,7 +63,7 @@ const part = (id: string): BaseItemDto => ({
   Type: "AudioBook",
   ServerId: "server",
   ParentId: "folder",
-  RunTimeTicks: 36_000_000_000,
+  RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND,
 });
 
 beforeEach(() => {
@@ -204,7 +205,7 @@ describe("how much of a book is on the device", () => {
   test("parts of known lengths weigh by their length", () => {
     const book = bookFromParts([
       part("long"),
-      { ...part("short"), RunTimeTicks: 12_000_000_000 },
+      { ...part("short"), RunTimeTicks: 1_200 * JELLYFIN_TICKS_PER_SECOND },
     ]);
     mockFiles.permanent.add("long");
 

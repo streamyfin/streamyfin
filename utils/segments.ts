@@ -3,6 +3,7 @@ import { MediaSegmentType } from "@jellyfin/sdk/lib/generated-client/models/medi
 import { getMediaSegmentApi } from "@jellyfin/sdk/lib/utils/api/media-segment-api";
 import { useQuery } from "@tanstack/react-query";
 import React from "react";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type {
   NativePlayerSegment,
   NativePlayerSegmentType,
@@ -68,8 +69,8 @@ interface LegacyTimestamps {
   Commercial?: LegacySegment;
 }
 
-const TICKS_PER_SECOND = 10_000_000;
-const ticksToSeconds = (ticks: number): number => ticks / TICKS_PER_SECOND;
+const ticksToSeconds = (ticks: number): number =>
+  ticks / JELLYFIN_TICKS_PER_SECOND;
 
 const emptyBuckets = (): SegmentBuckets => ({
   introSegments: [],

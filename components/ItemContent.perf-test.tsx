@@ -7,6 +7,7 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import { ItemContent } from "@/components/ItemContent";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { resetPerfRunState } from "@/test-utils/perfRun";
@@ -163,7 +164,7 @@ const movie: BaseItemDto = {
   Name: "The Movie",
   Type: "Movie",
   ProductionYear: 2023,
-  RunTimeTicks: 120 * 60 * 10_000_000,
+  RunTimeTicks: 120 * 60 * JELLYFIN_TICKS_PER_SECOND,
   Overview: "An overview.",
   OfficialRating: "PG-13",
   People: people,
@@ -177,13 +178,13 @@ const movieWithSources: BaseItemDto = {
     {
       Id: "movie-1",
       Name: "Theatrical",
-      RunTimeTicks: 120 * 60 * 10_000_000,
+      RunTimeTicks: 120 * 60 * JELLYFIN_TICKS_PER_SECOND,
       MediaStreams: streams("theatrical"),
     },
     {
       Id: "movie-1-cut",
       Name: "Director's Cut",
-      RunTimeTicks: 135 * 60 * 10_000_000,
+      RunTimeTicks: 135 * 60 * JELLYFIN_TICKS_PER_SECOND,
       MediaStreams: streams("directors"),
     },
   ],
@@ -199,7 +200,7 @@ const episode: BaseItemDto = {
   ParentIndexNumber: 1,
   IndexNumber: 1,
   ProductionYear: 2023,
-  RunTimeTicks: 45 * 60 * 10_000_000,
+  RunTimeTicks: 45 * 60 * JELLYFIN_TICKS_PER_SECOND,
   Overview: "The first episode.",
   People: people,
   ImageTags: { Primary: "tag-episode-1" },
@@ -212,7 +213,7 @@ const episodeWithSources: BaseItemDto = {
     {
       Id: "episode-1",
       Name: "HD",
-      RunTimeTicks: 45 * 60 * 10_000_000,
+      RunTimeTicks: 45 * 60 * JELLYFIN_TICKS_PER_SECOND,
       MediaStreams: streams("episode"),
     },
   ],

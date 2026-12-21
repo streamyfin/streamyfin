@@ -330,3 +330,24 @@ test("a reachable server rejecting upgrades is reported once while slow retries 
   expect(TestSocket.instances).toHaveLength(8);
   expect(mockRetryExhaustion).toHaveBeenCalledTimes(1);
 });
+
+test("LibraryChanged invalidates shared filter queries alongside library items", async () => {
+  await renderHook(useWebSocketContext, { wrapper });
+  const socket = latestSocket();
+  await act(async () => socket.open());
+  await act(async () => {
+    socket.onmessage?.({
+      data: JSON.stringify({
+        MessageType: "LibraryChanged",
+        Data: { ItemsAdded: ["item-1"] },
+      }),
+    });
+  });
+  await advance(1000);
+  expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ["filters"],
+  });
+  expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ["library-items"],
+  });
+});
