@@ -56,6 +56,7 @@ import {
   downloadsKeyPart,
   getDownloadedEpisodesForSeason,
 } from "@/utils/downloads/offline-series";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import { seasonHeading, seasonLabel } from "@/utils/seasonLabel";
 import { replacementSeason } from "@/utils/seasonSelection";
@@ -109,6 +110,21 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
 
   // Focus guide refs (using useState to trigger re-renders when refs are set)
   const [playButtonRef, setPlayButtonRef] = useState<ViewInstance | null>(null);
+
+  // Hand the focus back to the play button once the season modal's route has
+  // left the screen. A preferred-focus flip in the commit that re-enables the
+  // button is dropped, so the request waits for the route instead.
+  const seasonModalWasOpen = useRef(false);
+  useEffect(() => {
+    if (isSeasonModalVisible) {
+      seasonModalWasOpen.current = true;
+      return;
+    }
+    if (!seasonModalWasOpen.current) return;
+    seasonModalWasOpen.current = false;
+    const timer = setTimeout(() => requestTVFocus(playButtonRef), 300);
+    return () => clearTimeout(timer);
+  }, [isSeasonModalVisible, playButtonRef]);
   const [firstEpisodeRef, setFirstEpisodeRef] = useState<ViewInstance | null>(
     null,
   );
@@ -471,7 +487,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
             >
               <TVButton
                 onPress={handlePlayNextEpisode}
-                hasTVPreferredFocus={!isSeasonModalVisible}
+                hasTVPreferredFocus
                 disabled={isSeasonModalVisible}
                 variant='primary'
                 refSetter={setPlayButtonRef}
