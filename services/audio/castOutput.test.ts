@@ -1016,19 +1016,23 @@ describe("what the receiver can do", () => {
     expect(loads).toHaveLength(2);
   });
 
-  // Opened again on a TV that plays, the app loads nothing there to ask it on.
-  test("is asked when the session takes the TV, before anything plays there", async () => {
+  // A phone on another account joins a TV that plays the first one's music.
+  // Every message signs the receiver in with its sender, whatever the
+  // receiver: the phone that takes the TV says nothing before a load.
+  test("a session that takes a TV that plays sends nothing to the receiver before a load", async () => {
+    castAccount = { api: apiB, userId: "user-b" };
+    await receiverStatus("a", "ps-other", "playing", 30);
     const output = makeOutput();
     const session = createAudioSession({
       output: fakeAudioOutput(),
       send: async () => {},
     });
-    session.configure({ api: apiA, userId: "user-a" });
+    session.configure({ api: apiB, userId: "user-b" });
 
     await session.setOutput(output);
     await flush();
 
-    expect(asked()).toHaveLength(1);
+    expect(mockCast.sent).toHaveLength(0);
     expect(loads).toHaveLength(0);
   });
 
@@ -1501,6 +1505,72 @@ describe("the queue on a TV that edits it", () => {
     expect(idsOf().slice(tv.index)).toEqual(after);
     expect(tv.repeat).toBe("RepeatNone");
   });
+
+  // The bench's order (Streamer): the last entry removed as the one before it
+  // ends. The TV goes on to it before the removal reaches it, then refuses to
+  // remove the entry it plays; the session, with nothing left, stops it.
+  test("the last entry removed as the one before it ends: the TV gone on to it is stopped", async () => {
+    const { tv, idsOf, output, settle } = receiverDouble();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    const album = ["dc", "dv", "bf", "js", "eb", "ca", "vb", "fb"];
+    await session.playEntries(
+      "music",
+      album.map((id) => track(id)),
+      { index: 6 },
+    );
+    announce();
+    await settle();
+    expect(idsOf()[tv.index]).toBe("vb");
+
+    session.removeAt(7);
+    await flush();
+    await receiverStatus("vb", `tv-${tv.plays}`, "idle", 150, "finished");
+    tv.index = 7;
+    await publish(tv.version, tv.index, idsOf());
+    await settle();
+    tv.plays += 1;
+    await receiverStatus("fb", `tv-${tv.plays}`, "playing", 1);
+
+    expect(castNative().stop).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().state).not.toBe("playing");
+    expect(ids(session.getSnapshot().entries)).toEqual(album.slice(0, 7));
+    expect(
+      jest.requireMock("@/utils/log").logAndCaptureError,
+    ).not.toHaveBeenCalled();
+  });
+
+  // The same race in the middle of the queue: the session brings the TV from
+  // the entry it removed to its own next.
+  test("an entry removed as the one before it ends: the TV gone on to it is brought to the session's next", async () => {
+    const { tv, idsOf, output, settle } = receiverDouble();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries(
+      "music",
+      ["dc", "dv", "bf"].map((id) => track(id)),
+      { index: 0 },
+    );
+    announce();
+    await settle();
+
+    session.removeAt(1);
+    await flush();
+    await receiverStatus("dc", `tv-${tv.plays}`, "idle", 150, "finished");
+    tv.index = 1;
+    await publish(tv.version, tv.index, idsOf());
+    await settle();
+    tv.plays += 1;
+    await receiverStatus("dv", `tv-${tv.plays}`, "playing", 1);
+    await settle();
+
+    expect(idsOf()[tv.index]).toBe("bf");
+    const snapshot = session.getSnapshot();
+    expect(ids(snapshot.entries)).toEqual(["dc", "bf"]);
+    expect(ids(snapshot.entries)[snapshot.index]).toBe("bf");
+    expect(snapshot.state).toBe("playing");
+    expect(castNative().stop).not.toHaveBeenCalled();
+  });
 });
 
 describe("the sleep timer on a TV that keeps it", () => {
@@ -1538,68 +1608,6 @@ describe("the sleep timer on a TV that keeps it", () => {
     session.subscribeEvents((event) => events.push(event));
     return { output, session, events };
   };
-
-  /** The app opened again on a TV that plays: the session takes it, with nothing to load there. */
-  const rejoining = async () => {
-    const output = makeOutput();
-    const session = createAudioSession({
-      output: fakeAudioOutput(),
-      send: async () => {},
-    });
-    session.configure({ api: apiA, userId: "user-a" });
-    await session.setOutput(output);
-    await flush();
-    return session;
-  };
-
-  test("a phone opened again on a TV that plays shows the time left", async () => {
-    const session = await rejoining();
-    expect(
-      allSent().filter((sent) => sent.command === "GetCapabilities"),
-    ).toHaveLength(1);
-
-    announce();
-    await timerOnTv({
-      mode: "duration",
-      remainingSeconds: 1_658,
-      expired: false,
-    });
-
-    expect(session.getSnapshot().features.sleepTimer).toBe(true);
-    expect(session.getSnapshot().sleepTimer).toEqual({
-      mode: "duration",
-      remainingMs: 1_658_000,
-    });
-    expect(loads).toHaveLength(0);
-  });
-
-  test("the TV's timer said before its answer, then its end, show on a phone opened again", async () => {
-    const session = await rejoining();
-    await timerOnTv({
-      mode: "endOfItem",
-      remainingSeconds: null,
-      expired: false,
-    });
-    announce();
-    await flush();
-    expect(session.getSnapshot().sleepTimer).toEqual({
-      mode: "endOfTrack",
-      remainingMs: null,
-    });
-
-    await timerOnTv({
-      mode: "endOfItem",
-      remainingSeconds: null,
-      expired: true,
-    });
-
-    expect(session.getSnapshot().sleepTimer).toEqual({
-      mode: "off",
-      remainingMs: null,
-    });
-    // The TV stopped its own queue: nothing goes to it.
-    expect(timerCommands()).toEqual([]);
-  });
 
   test("the timer set on the phone is sent to the TV with the feature, and the entry is hidden without it", async () => {
     const without = await playingOnTv();
