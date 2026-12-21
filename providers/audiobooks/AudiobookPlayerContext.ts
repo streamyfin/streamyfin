@@ -35,7 +35,8 @@ export interface AudiobookPlayerState {
   /** Books to play after this one, in order. */
   queue: Audiobook[];
   rate: number;
-  sleepTimer: SleepTimer;
+  /** The book's sleep timer; null where the player has none (a TV without it). */
+  sleepTimer: SleepTimer | null;
   /** Bumped when a book's saved progress changed, for lists that show it. */
   progressRevision: number;
   /** Bumped when bookmarks changed. */
