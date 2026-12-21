@@ -20,6 +20,8 @@ const setOS = (os: typeof Platform.OS) =>
 
 afterEach(() => {
   setOS(originalOS);
+  jest.clearAllTimers();
+  jest.useRealTimers();
   jest.clearAllMocks();
   jest.restoreAllMocks();
 });
@@ -97,6 +99,27 @@ test("tvOS asks the existing opener for the focus instead of remounting", async 
 
   expect(requestTVFocus).toHaveBeenCalledWith(opener);
   expect(result.current.focusKey).toBe(0);
+});
+
+test("tvOS retries the restore on refocus when blur cancels the frame", async () => {
+  setOS("ios");
+  jest.useFakeTimers();
+  const { result } = await renderHook(() => useTVModalFocusRestore());
+
+  result.current.openerRef(opener);
+  await act(async () => result.current.armFocusRestore());
+  const blur = onScreenFocus();
+  await act(async () => {
+    blur?.();
+    jest.advanceTimersToNextFrame();
+  });
+  expect(requestTVFocus).not.toHaveBeenCalled();
+
+  await act(async () => {
+    onScreenFocus();
+    jest.advanceTimersToNextFrame();
+  });
+  expect(requestTVFocus).toHaveBeenCalledWith(opener);
 });
 
 test("keeps a ref the caller forwarded to the opener in step", async () => {

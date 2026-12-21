@@ -1,4 +1,5 @@
 import { BlurView } from "expo-blur";
+import { useNavigation } from "expo-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -26,6 +27,7 @@ export function TVOverviewText({
 }: ViewProps & { text: string }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const navigation = useNavigation();
   const typography = useScaledTVTypography();
   const { width: windowWidth } = useWindowDimensions();
   const [truncated, setTruncated] = useState(false);
@@ -33,10 +35,16 @@ export function TVOverviewText({
     useTVModalFocusRestore();
 
   const open = () => {
-    if (store.get(tvOverviewModalAtom)) return;
+    if (!navigation.isFocused() || store.get(tvOverviewModalAtom) !== null)
+      return;
     store.set(tvOverviewModalAtom, text);
+    try {
+      router.push("/(auth)/tv-overview-modal");
+    } catch (error) {
+      store.set(tvOverviewModalAtom, null);
+      throw error;
+    }
     armFocusRestore();
-    router.push("/(auth)/tv-overview-modal");
   };
 
   const textStyle = {

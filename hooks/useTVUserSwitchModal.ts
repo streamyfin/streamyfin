@@ -6,7 +6,6 @@ import {
 } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
-import { armPressedOpener } from "@/utils/tvModalOpener";
 
 type UseTVUserSwitchModalOptions = Pick<
   NonNullable<TVUserSwitchModalState>,
@@ -34,7 +33,6 @@ export function useTVUserSwitchModal() {
         currentUserId,
         ...options,
       });
-      armPressedOpener();
       router.push("/(auth)/tv-user-switch-modal");
     },
     [router],

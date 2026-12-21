@@ -1,20 +1,26 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Provider } from "jotai";
+import { Activity } from "react";
 import TVOverviewModal from "@/app/(auth)/tv-overview-modal";
 import { OverviewText } from "@/components/OverviewText";
-import { appRouter } from "@/test-utils/stubModules";
+import { router as appRouter } from "@/test-utils/expoRouter";
+import { pressTVBack } from "@/test-utils/tvBackPress";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
 import { store } from "@/utils/store";
 import { TVOverviewText } from "./TVOverviewText";
 
+let mockFocused = true;
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
-  useIsFocused: () => true,
+  useIsFocused: () => mockFocused,
+  useNavigation: () => ({ isFocused: () => mockFocused }),
 }));
-jest.mock(
-  "@/hooks/useAppRouter",
-  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
-);
+jest.mock("expo-router/react-navigation", () => ({
+  NavigationContext: jest.requireActual("react").createContext({
+    isFocused: () => mockFocused,
+    addListener: () => () => {},
+  }),
+}));
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ title: 24, body: 18, callout: 16 }),
 }));
@@ -32,6 +38,7 @@ Object.defineProperty(RN, "TVFocusGuideView", {
 const overview = "An overview with a beginning, a middle, and an ending.";
 
 afterEach(() => {
+  mockFocused = true;
   store.set(tvOverviewModalAtom, null);
   jest.clearAllMocks();
   jest.restoreAllMocks();
@@ -76,7 +83,35 @@ test("TV opens the full overview only when its preview is truncated", async () =
 
   // Back closes the dialog: it has no Close button.
   expect(screen.queryByRole("button", { name: "common.close" })).toBeNull();
+  await act(async () => {
+    expect(pressTVBack()).toBe(true);
+    expect(pressTVBack()).toBe(true);
+  });
+  expect(appRouter.back).toHaveBeenCalledTimes(1);
   await dialog.unmount();
+  expect(store.get(tvOverviewModalAtom)).toBeNull();
+});
+
+test("the dialog keeps its overview and handles Back after its effects replay", async () => {
+  store.set(tvOverviewModalAtom, overview);
+  const dialog = (mode: "visible" | "hidden") => (
+    <Provider store={store}>
+      <Activity mode={mode}>
+        <TVOverviewModal />
+      </Activity>
+    </Provider>
+  );
+  const { rerender, unmount } = await render(dialog("visible"));
+  await rerender(dialog("hidden"));
+  await rerender(dialog("visible"));
+
+  expect(screen.getByText(overview)).toBeOnTheScreen();
+  expect(store.get(tvOverviewModalAtom)).toBe(overview);
+  await act(async () => {
+    expect(pressTVBack()).toBe(true);
+  });
+  expect(appRouter.back).toHaveBeenCalledTimes(1);
+  await unmount();
   expect(store.get(tvOverviewModalAtom)).toBeNull();
 });
 
@@ -96,7 +131,7 @@ test("the dialog's text scrolls in a focusable TV scroll view", async () => {
   expect(screen.getByText(overview)).toBeOnTheScreen();
 });
 
-test("the truncated description stays focusable so a focus restore is never dropped", async () => {
+async function renderTruncatedOverview() {
   await render(<TVOverviewText text={overview} />);
   const measurement = screen
     .getAllByText(overview, { includeHiddenElements: true })
@@ -106,7 +141,37 @@ test("the truncated description stays focusable so a focus restore is never drop
     nativeEvent: { lines: Array.from({ length: 5 }, () => ({})) },
   });
 
-  const opener = screen.getByRole("button", { name: /item_card.show_more/ });
+  return screen.getByRole("button", { name: /item_card.show_more/ });
+}
+
+test("the truncated description stays focusable so a focus restore is never dropped", async () => {
+  const opener = await renderTruncatedOverview();
   expect(opener.props.focusable).toBe(true);
   expect(opener.props.disabled).toBeFalsy();
+});
+
+test("a late press after blur leaves Show more available on return", async () => {
+  const opener = await renderTruncatedOverview();
+  mockFocused = false;
+  await fireEvent.press(opener);
+  expect(appRouter.push).not.toHaveBeenCalled();
+  expect(store.get(tvOverviewModalAtom)).toBeNull();
+
+  mockFocused = true;
+  await fireEvent.press(opener);
+  expect(appRouter.push).toHaveBeenCalledWith("/(auth)/tv-overview-modal");
+});
+
+test("Show more can retry after a failed push", async () => {
+  const opener = await renderTruncatedOverview();
+  appRouter.push.mockImplementationOnce(() => {
+    throw new Error("Push failed");
+  });
+
+  await expect(fireEvent.press(opener)).rejects.toThrow("Push failed");
+  expect(store.get(tvOverviewModalAtom)).toBeNull();
+
+  await fireEvent.press(opener);
+  expect(appRouter.push).toHaveBeenCalledTimes(2);
+  expect(store.get(tvOverviewModalAtom)).toBe(overview);
 });

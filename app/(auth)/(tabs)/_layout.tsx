@@ -1,6 +1,12 @@
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
@@ -75,7 +81,9 @@ function TVTabLayout() {
   // one is open. Falling back to Home moved the bar's preferred focus there and
   // back, taking the focus off the control that opened the modal.
   const lastTab = useRef<string>("(home)");
-  if (currentTab) lastTab.current = currentTab;
+  useLayoutEffect(() => {
+    if (currentTab) lastTab.current = currentTab;
+  }, [currentTab]);
   const activeTabKey = currentTab ?? lastTab.current;
 
   const handleTabChange = useCallback(

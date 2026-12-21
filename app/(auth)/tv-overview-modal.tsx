@@ -1,7 +1,12 @@
 import { BlurView } from "expo-blur";
 import { useIsFocused } from "expo-router";
-import { useAtomValue } from "jotai";
-import { type ComponentType, useCallback, useEffect, useRef } from "react";
+import {
+  type ComponentType,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   type ScrollViewProps,
@@ -31,18 +36,19 @@ export default function TVOverviewModal() {
   const { t } = useTranslation();
   const router = useRouter();
   const isFocused = useIsFocused();
-  const text = useAtomValue(tvOverviewModalAtom);
+  const [text] = useState(() => store.get(tvOverviewModalAtom));
   const typography = useScaledTVTypography();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const submission = useRef(createSubmission()).current;
 
   useEffect(() => {
     submission.show();
+    store.set(tvOverviewModalAtom, text);
     return () => {
       submission.dismiss();
       store.set(tvOverviewModalAtom, null);
     };
-  }, [submission]);
+  }, [submission, text]);
 
   const close = useCallback(() => {
     if (submission.dismiss()) router.back();

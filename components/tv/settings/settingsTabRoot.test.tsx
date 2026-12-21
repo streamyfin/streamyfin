@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
@@ -42,12 +42,16 @@ const mockRequestTVFocus = jest.fn();
 const mockSavedLogin = jest.fn();
 const mockPasswordLogin = jest.fn();
 
-// useFocusEffect is the option buttons' focus restore, which these specs do not
-// exercise, so it never runs.
-jest.mock("expo-router", () => ({
-  useIsFocused: () => mockFocused,
-  useFocusEffect: () => undefined,
-}));
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual("react");
+  return {
+    useIsFocused: () => mockFocused,
+    useFocusEffect: (effect: React.EffectCallback) => {
+      const focused = mockFocused;
+      useEffect(() => (focused ? effect() : undefined), [effect, focused]);
+    },
+  };
+});
 jest.mock("@/utils/requestTVFocus", () => ({
   requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
 }));
@@ -210,14 +214,14 @@ describe("TV settings tab", () => {
       mockServers[0].address,
       "user-2",
     );
-    await act(
-      () =>
-        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
-    );
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await act(nextFrame);
     expect(mockRequestTVFocus).not.toHaveBeenCalled();
     mockFocused = true;
     await rerender(page());
-    await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
+    await act(nextFrame);
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
     // The row that opened the picker, not just any view.
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),

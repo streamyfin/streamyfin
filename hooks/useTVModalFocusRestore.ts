@@ -48,8 +48,10 @@ export function useTVModalFocusRestore(
         });
         return () => cancelIdleCallback(task);
       }
-      armed.current = false;
-      const frame = requestAnimationFrame(() => requestTVFocus(node.current));
+      const frame = requestAnimationFrame(() => {
+        armed.current = false;
+        requestTVFocus(node.current);
+      });
       return () => cancelAnimationFrame(frame);
       // The dependencies must stay empty: a changing one re-runs this while the
       // screen is still focused and remounts the opener as the modal mounts.

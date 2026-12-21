@@ -211,7 +211,7 @@ const MyComponent = () => {
 
 ### Reference Implementation
 
-See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete modal page. It predates the focus restore and arms no opener. For the opener side, see `useTVOptionModal` + `components/tv/TVOptionButton.tsx`.
+See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete modal page. The hook arms the opener when a press handler wrapped by `useTVModalOpener` calls `showRequestModal` synchronously. For the opener side, see `useTVOptionModal` + `components/tv/TVOptionButton.tsx`.
 
 ---
 
