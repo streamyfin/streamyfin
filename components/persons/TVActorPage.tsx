@@ -28,7 +28,10 @@ import { Loader } from "@/components/Loader";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO } from "@/constants/TVDetailLayout";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
-import { useScaledTVSizes } from "@/constants/TVSizes";
+import {
+  TVHorizontalListBatching,
+  useScaledTVSizes,
+} from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -514,9 +517,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
                   keyExtractor={(filmItem) => filmItem.Id!}
                   renderItem={renderMovieItem}
                   showsHorizontalScrollIndicator={false}
-                  initialNumToRender={6}
-                  maxToRenderPerBatch={4}
-                  windowSize={5}
+                  {...TVHorizontalListBatching}
                   removeClippedSubviews={false}
                   getItemLayout={getItemLayout}
                   style={{ overflow: "visible" }}
@@ -560,9 +561,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
                   keyExtractor={(filmItem) => filmItem.Id!}
                   renderItem={renderSeriesItem}
                   showsHorizontalScrollIndicator={false}
-                  initialNumToRender={6}
-                  maxToRenderPerBatch={4}
-                  windowSize={5}
+                  {...TVHorizontalListBatching}
                   removeClippedSubviews={false}
                   getItemLayout={getItemLayout}
                   style={{ overflow: "visible" }}

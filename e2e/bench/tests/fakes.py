@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from bench.jellyfin import AuthSession, JellyfinHttpError
+from bench.jellyfin import AuthSession, JellyfinHttpError, TICKS_PER_SECOND
 from bench.sender import BusMessage
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
@@ -167,7 +167,7 @@ class FakeReceiver:
         elif command == "Identify" and self.status.player_state in ("PLAYING", "PAUSED"):
             state = {
                 "PlaySessionId": (self.status.media_custom_data or {}).get("playSessionId"),
-                "PositionTicks": round(self.status.current_time * 10_000_000),
+                "PositionTicks": round(self.status.current_time * TICKS_PER_SECOND),
                 "IsPaused": self.status.player_state == "PAUSED",
             }
             self.bus.append(BusMessage(type="playbackstop", data={"PlayState": state}))

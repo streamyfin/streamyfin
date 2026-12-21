@@ -14,6 +14,7 @@ import { StyleSheet } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
 import type { Track } from "@/components/video-player/controls/types";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { MpvPlayerViewProps, MpvSubtitleTrack } from "@/modules";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -31,10 +32,10 @@ jest.mock(
 );
 
 /** 19m 18s, the resume position of the item in the bug report. */
-const RESUME_TICKS = 11_580_000_000;
+const RESUME_TICKS = 1_158 * JELLYFIN_TICKS_PER_SECOND;
 /** 5m, the resume position of the episode after it. */
-const NEXT_RESUME_TICKS = 3_000_000_000;
-const RUNTIME_TICKS = 34_000_000_000;
+const NEXT_RESUME_TICKS = 300 * JELLYFIN_TICKS_PER_SECOND;
+const RUNTIME_TICKS = 3_400 * JELLYFIN_TICKS_PER_SECOND;
 
 const mockParams = {
   itemId: "item-1",
@@ -733,7 +734,9 @@ describe("direct player stop report", () => {
     await openPlayer();
     await announceTracks();
 
-    expect(mockPlayer.seekTo).toHaveBeenCalledWith(RESUME_TICKS / 10_000_000);
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(
+      RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND,
+    );
   });
 
   test.each(["TvChannel", "Program"])(
