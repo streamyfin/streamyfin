@@ -289,31 +289,26 @@ export default function DirectPlayerPage() {
   );
   const initialSeekDoneRef = useRef(false);
 
-  /** Position MPV is told to start from, see resolveStartTicks. */
-  const startTicks = useMemo(
-    () =>
-      resolveStartTicks(
-        playbackPositionFromUrl,
-        item?.UserData?.PlaybackPositionTicks,
-        item,
-      ),
-    [playbackPositionFromUrl, item],
+  const routeStartTicks = resolveStartTicks(
+    playbackPositionFromUrl,
+    item?.UserData?.PlaybackPositionTicks,
+    item,
   );
 
   // Pinned on mount: the initial seek must not follow the position the player
   // writes back into the URL every 30s. Zero here is not a missed resume:
   // PlayButton always passes playbackPosition, and when it is absent the
   // resume still happens through the stream offset and MPV's startPosition,
-  // which read startTicks after the item has loaded.
-  const initialPlaybackTicksRef = useRef<number>(startTicks);
+  // which use the resume position after the item has loaded.
+  const initialPlaybackTicksRef = useRef<number>(routeStartTicks);
 
-  // Read by the reports without making it a dependency of them: the position
-  // is rewritten into the URL during playback, and a report builder that
-  // changed identity each time would fire the progress effect below with it.
-  const startTicksRef = useRef(startTicks);
+  // A subtitle refresh reuses the fetch callback and remounts the player.
+  // Snapshot the latest route position per stream so 30s route writebacks
+  // leave the active videoSource and playback reports alone.
+  const latestStartTicksRef = useRef(routeStartTicks);
   useEffect(() => {
-    startTicksRef.current = startTicks;
-  }, [startTicks]);
+    latestStartTicksRef.current = routeStartTicks;
+  }, [routeStartTicks]);
 
   const [downloadedItem, setDownloadedItem] = useState<DownloadedItem | null>(
     null,
@@ -528,6 +523,7 @@ export default function DirectPlayerPage() {
   }, [settings?.defaultVideoOrientation, lockOrientation, unlockOrientation]);
 
   interface Stream {
+    startTicks: number;
     mediaSource: MediaSourceInfo;
     sessionId: string;
     url: string;
@@ -585,9 +581,9 @@ export default function DirectPlayerPage() {
       resolveSessionPositionTicks({
         hasLivePosition: hasLivePosition(),
         positionMs: progress.get(),
-        startTicks: startTicksRef.current,
+        startTicks: stream?.startTicks ?? latestStartTicksRef.current,
       }),
-    [hasLivePosition, progress],
+    [hasLivePosition, progress, stream],
   );
 
   const releaseLiveStream = useCallback(
@@ -646,11 +642,13 @@ export default function DirectPlayerPage() {
           return null;
         }
 
+        const startTicks = latestStartTicksRef.current;
         let result: Stream | null = null;
         if (offline && downloadedItem?.mediaSource) {
           const url = downloadedItem.videoFilePath;
           if (item) {
             result = {
+              startTicks,
               mediaSource: downloadedItem.mediaSource,
               sessionId: "",
               url: url,
@@ -729,7 +727,13 @@ export default function DirectPlayerPage() {
             setStreamStatus({ isLoading: false, isError: true });
             return null;
           }
-          result = { mediaSource, sessionId, url, requiredHttpHeaders };
+          result = {
+            startTicks,
+            mediaSource,
+            sessionId,
+            url,
+            requiredHttpHeaders,
+          };
         }
         setTracksReady(false);
         setStream(result);
@@ -794,7 +798,7 @@ export default function DirectPlayerPage() {
             // instead, or the dashboard shows "paused at 0:00" until the first
             // progress tick.
             IsPaused: false,
-            PositionTicks: startTicks,
+            PositionTicks: stream.startTicks,
           },
         });
       }
@@ -808,9 +812,6 @@ export default function DirectPlayerPage() {
         error instanceof Error ? error.message : String(error),
       );
     });
-    // startTicks is read, not depended on: it is rewritten into the URL every
-    // 30s during playback, and re-running this would report a new playback
-    // start each time.
   }, [stream, api]);
 
   const togglePlay = async () => {
@@ -1021,7 +1022,6 @@ export default function DirectPlayerPage() {
         runOnJS(markSeekEnded)();
       }
     },
-    [],
   );
 
   /** Progress handler for MPV - position in seconds */
@@ -1047,9 +1047,7 @@ export default function DirectPlayerPage() {
       // from the start position, but this view also renders the ExoPlayer
       // engine and relays mpv's own time-pos, and neither promises that the
       // first tick of a resumed stream is past 0.
-      if (
-        isPlaceholderTick(position, startTicksRef.current, hasLivePosition())
-      ) {
+      if (isPlaceholderTick(position, stream.startTicks, hasLivePosition())) {
         return;
       }
       livePositionStreamRef.current = stream;
@@ -1176,7 +1174,7 @@ export default function DirectPlayerPage() {
       isTranscoding,
     );
 
-    const startPos = ticksToSeconds(startTicks);
+    const startPos = ticksToSeconds(stream.startTicks);
 
     // Build source config - headers only needed for online streaming
     const source: MpvVideoSource = {
@@ -1246,7 +1244,7 @@ export default function DirectPlayerPage() {
     stream?.url,
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
-    startTicks,
+    stream?.startTicks,
     item?.Type,
     api?.basePath,
     api?.accessToken,

@@ -16,6 +16,7 @@ CLIENT_NAME = "Streamyfin E2E bench"
 DEVICE_ID_PREFIX = "streamyfin-e2e-bench"
 CLIENT_VERSION = "1.0"
 USER_AGENT = "Streamyfin-E2E-bench/1.0"
+TICKS_PER_SECOND = 10_000_000
 
 
 def _origin(url: str) -> tuple[str, str | None, int | None]:
