@@ -1571,6 +1571,149 @@ describe("the queue on a TV that edits it", () => {
     expect(snapshot.state).toBe("playing");
     expect(castNative().stop).not.toHaveBeenCalled();
   });
+
+  /** Plays an album on the double's TV, from the entry at `index`. */
+  const castAlbum = async (album: string[], index: number) => {
+    const double = receiverDouble();
+    const session = createAudioSession({
+      output: double.output,
+      send: async () => {},
+    });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries(
+      "music",
+      album.map((id) => track(id)),
+      { index },
+    );
+    announce();
+    await double.settle();
+    const keyOf = (id: string) =>
+      session.getSnapshot().entries.find((entry) => entry.item.Id === id)?.key;
+    return { ...double, session, keyOf };
+  };
+
+  /** The TV reports an item with no wait for the phone in between. */
+  const statusNow = (
+    itemId: string,
+    playSessionId: string,
+    playerState: string,
+  ) => {
+    const status = {
+      playerState,
+      currentItemId: 1,
+      streamPosition: 1,
+      playbackRate: 1,
+      volume: 1,
+      isMuted: false,
+      mediaInfo: { customData: { itemId, playSessionId } },
+      customData: null,
+    } as never;
+    mockCast.mediaStatus = status;
+    emitCastEvent(mockCast, "onMediaStatusChanged", { status });
+  };
+
+  // The TV reports the entry removed again (buffering, then playing) before
+  // the session's load reaches it: the second report is not another move.
+  test("an entry removed late and reported twice by the TV is answered once", async () => {
+    const { tv, idsOf, settle, session } = await castAlbum(
+      ["dc", "dv", "bf"],
+      0,
+    );
+
+    session.removeAt(1);
+    await flush();
+    await receiverStatus("dc", `tv-${tv.plays}`, "idle", 150, "finished");
+    tv.index = 1;
+    await publish(tv.version, tv.index, idsOf());
+    await settle();
+    tv.plays += 1;
+    statusNow("dv", `tv-${tv.plays}`, "buffering");
+    statusNow("dv", `tv-${tv.plays}`, "playing");
+    await settle();
+
+    expect(idsOf()[tv.index]).toBe("bf");
+    const snapshot = session.getSnapshot();
+    expect(ids(snapshot.entries)[snapshot.index]).toBe("bf");
+    expect(snapshot.state).toBe("playing");
+    expect(castNative().stop).not.toHaveBeenCalled();
+  });
+
+  // The TV lost while it goes on to the entry removed: the session goes on
+  // from its own next, as between two tracks.
+  test("the TV lost while it goes on to an entry removed late gives back the session's next at 0", async () => {
+    const { tv, output, session, keyOf } = await castAlbum(
+      ["dc", "dv", "bf"],
+      0,
+    );
+    const events = recordEvents(output);
+
+    session.removeAt(1);
+    await flush();
+    await receiverStatus("dc", `tv-${tv.plays}`, "playing", 120);
+    await receiverStatus("dc", `tv-${tv.plays}`, "idle", 150, "finished");
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    await flush();
+
+    expect(events.filter((event) => event.type === "lost")).toEqual([
+      { type: "lost", key: keyOf("bf"), positionSeconds: 0, playing: true },
+    ]);
+  });
+
+  // The TV applied the removal of the last entry just before the end, and
+  // says so after it: nothing follows on the TV, the queue ends at once.
+  test("the last entry removed in time, the TV's word after the end: the queue ends at once", async () => {
+    const { tv, idsOf, settle, session } = await castAlbum(
+      ["dc", "dv", "bf"],
+      1,
+    );
+
+    session.removeAt(2);
+    await flush();
+    await receiverStatus("dv", `tv-${tv.plays}`, "idle", 150, "finished");
+    await settle();
+
+    expect(idsOf()).toEqual(["dc", "dv"]);
+    expect(session.getSnapshot().state).toBe("ended");
+  });
+
+  // Repeat all: the session's next is the first entry, one step from no
+  // entry at all. The TV is on the entry removed: only a load brings it back.
+  test("an entry removed late with repeat all: the TV is loaded on the session's next, not skipped", async () => {
+    const { tv, idsOf, settle, session } = await castAlbum(
+      ["dc", "bf", "dv"],
+      1,
+    );
+    session.setRepeat("all");
+    // The session stores its repeat: left on, the next tests would start with it.
+    try {
+      await settle();
+      expect(tv.repeat).toBe("RepeatAll");
+      const loads = tv.loads;
+
+      session.removeAt(2);
+      await flush();
+      await receiverStatus("bf", `tv-${tv.plays}`, "idle", 150, "finished");
+      tv.index = 2;
+      await publish(tv.version, tv.index, idsOf());
+      await settle();
+      const sent = sentCommands().length;
+      tv.plays += 1;
+      await receiverStatus("dv", `tv-${tv.plays}`, "playing", 1);
+      await settle();
+
+      expect(
+        sentCommands()
+          .slice(sent)
+          .filter((command) => command.command.endsWith("Track")),
+      ).toEqual([]);
+      expect(tv.loads).toBe(loads + 1);
+      expect(idsOf()[tv.index]).toBe("dc");
+      const snapshot = session.getSnapshot();
+      expect(ids(snapshot.entries)[snapshot.index]).toBe("dc");
+    } finally {
+      session.setRepeat("off");
+    }
+  });
 });
 
 describe("the sleep timer on a TV that keeps it", () => {
