@@ -165,6 +165,7 @@ struct PlayerControlsRootView: View {
 			}
 
 			TechnicalInfoLayer(viewModel: viewModel)
+			InSceneLayer(viewModel: viewModel)
 
 			if viewModel.showStillWatching {
 				// Above the bars layer (zIndex 1); shown even in lock mode —

@@ -260,6 +260,10 @@ public class NativePlayerModule: Module {
 			self.presented?.viewModel.updateChapters(chapters)
 		}.runOnQueue(.main)
 
+		AsyncFunction("updateXRay") { (xray: XRayRecord?) in
+			self.presented?.viewModel.updateXRay(xray)
+		}.runOnQueue(.main)
+
 		AsyncFunction("updateTrickplay") { (trickplay: TrickplayRecord?) in
 			self.presented?.viewModel.updateTrickplay(trickplay)
 		}.runOnQueue(.main)

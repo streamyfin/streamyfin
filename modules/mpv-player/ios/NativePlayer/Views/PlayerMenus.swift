@@ -221,6 +221,18 @@ struct MoreMenu<MenuLabel: View>: View {
 					Label(viewModel.str("lockControls", "Lock controls"), systemImage: "lock")
 				}
 			}
+			if viewModel.xray != nil {
+				Button {
+					viewModel.showInScene.toggle()
+					viewModel.scheduleAutoHide()
+				} label: {
+					if viewModel.showInScene {
+						Label(viewModel.str("inScene", "In scene"), systemImage: "checkmark")
+					} else {
+						Label(viewModel.str("inScene", "In scene"), systemImage: "person.2")
+					}
+				}
+			}
 			if viewModel.capabilities.technicalInfo {
 				Button {
 					viewModel.showTechnicalInfo.toggle()

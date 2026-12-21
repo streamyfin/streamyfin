@@ -86,6 +86,29 @@ struct NextEpisodeRecord: Record {
 	@Field var stillWatchingRequired: Bool = false
 }
 
+/// A person of the X-Ray plugin's timeline (JS: toInSceneTimeline).
+struct XRayPersonRecord: Record {
+	@Field var name: String = ""
+	/// The character.
+	@Field var role: String?
+	/// The headshot, loaded with the config's imageHeaders.
+	@Field var imageUrl: String?
+}
+
+struct XRaySceneRecord: Record {
+	@Field var startSec: Double = 0
+	@Field var endSec: Double = 0
+	/// Indexes into XRayRecord.people, leading roles first.
+	@Field var people: [Int] = []
+}
+
+/// Who is on screen and when, from the X-Ray server plugin. The More menu's
+/// In scene entry shows it.
+struct XRayRecord: Record {
+	@Field var people: [XRayPersonRecord] = []
+	@Field var scenes: [XRaySceneRecord] = []
+}
+
 struct TrackMenuItemRecord: Record {
 	@Field var label: String = ""
 	/// Format, codec and flags, drawn under the label; nil when the label says it all.

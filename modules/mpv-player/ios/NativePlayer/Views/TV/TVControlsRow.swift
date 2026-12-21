@@ -422,6 +422,14 @@ struct TVControlsRow: View {
 			) {
 				viewModel.toggleZoomToFill()
 			}
+			if viewModel.xray != nil {
+				menuRow(
+					label: viewModel.str("inScene", "In scene"),
+					selected: viewModel.showInScene
+				) {
+					viewModel.showInScene.toggle()
+				}
+			}
 			menuRow(
 				label: viewModel.str("technicalInfo", "Technical info"),
 				selected: viewModel.showTechnicalInfo
