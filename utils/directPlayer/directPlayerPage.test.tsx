@@ -20,7 +20,7 @@ import type { MpvPlayerViewProps, MpvSubtitleTrack } from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import {
   holdSharedValueWrites,
   releaseSharedValueWrites,
@@ -1276,6 +1276,52 @@ describe("direct player stop report", () => {
         expect(mockPlayer.stopPictureInPicture).not.toHaveBeenCalled();
       },
     );
+
+    // The alert waits for the viewer, as React Native's own did on Android
+    // before the background guard: once playing, nothing else says why the
+    // window froze.
+    test("says on return that the stream failed in the window", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      await openPlayer();
+      await announcePlaying();
+      await enterPictureInPicture();
+      AppState.currentState = "background";
+      await failDecoder();
+      expect(alert).not.toHaveBeenCalled();
+
+      AppState.currentState = "active";
+      await act(async () => emitAppState("active"));
+      await act(async () => emitAppState("active"));
+
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert).toHaveBeenCalledWith(
+        "player.error",
+        "player.an_error_occurred_while_playing_the_video",
+      );
+    });
+
+    test("keeps quiet on return about a failed stream already replaced", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      await openPlayer();
+      await announcePlaying();
+      await enterPictureInPicture();
+      AppState.currentState = "background";
+      await failDecoder();
+      mockParams.bitrateValue = "8000000";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(mockPlayerMounts).toBe(2));
+
+        AppState.currentState = "active";
+        await act(async () => emitAppState("active"));
+
+        expect(alert).not.toHaveBeenCalled();
+      } finally {
+        mockParams.bitrateValue = "";
+      }
+    });
   });
 
   describe("on TV, where the controls re-negotiate the stream through the page", () => {

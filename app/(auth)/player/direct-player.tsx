@@ -127,6 +127,7 @@ import {
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
+import { onAppForeground } from "@/utils/onAppForeground";
 import {
   getEffectiveSubtitleMarginY,
   getEffectiveSubtitleScale,
@@ -648,6 +649,25 @@ export default function DirectPlayerPage() {
       releaseStream(stream);
     };
   }, [stream, releaseStream, reportQueue]);
+
+  // A decoder failure while the app is away waits for the viewer: no alert
+  // opens from the background, and once playing nothing else says why the
+  // window froze. Only for the stream that failed, still playing.
+  const backgroundFailureRef = useRef<Stream | null>(null);
+  useEffect(
+    () =>
+      onAppForeground(() => {
+        const failed = backgroundFailureRef.current;
+        backgroundFailureRef.current = null;
+        if (!failed || failed !== stream || isPlaybackStoppedRef.current)
+          return;
+        Alert.alert(
+          t("player.error"),
+          t("player.an_error_occurred_while_playing_the_video"),
+        );
+      }),
+    [stream, t],
+  );
 
   useEffect(() => {
     // False once the page is left or the effect runs again (a new api on a
@@ -2132,6 +2152,7 @@ export default function DirectPlayerPage() {
                       t("player.error"),
                       t("player.an_error_occurred_while_playing_the_video"),
                     );
+                  else backgroundFailureRef.current = stream;
                   // Attach the negotiation and decode facts that make a
                   // player error diagnosable; the native probe is
                   // best-effort and must never block or swallow the error
