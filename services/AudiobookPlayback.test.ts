@@ -43,6 +43,7 @@ jest.mock(
 );
 
 import { AUDIOBOOK_SLEEP_MAX_TICK_MS } from "@/constants/Audiobooks";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { bookFromParts } from "@/utils/audiobooks/books";
 import { sleepTimerForMinutes } from "@/utils/audiobooks/sleepTimer";
 import {
@@ -236,7 +237,11 @@ describe("the lock screen's buttons", () => {
   // last saved it, minutes before, and the server never heard the stop.
   test("without the provider a stop keeps where the player stopped", async () => {
     const book = bookFromParts(
-      ["p1", "p2"].map((id) => ({ Id: id, Name: id, RunTimeTicks: 36e9 })),
+      ["p1", "p2"].map((id) => ({
+        Id: id,
+        Name: id,
+        RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND,
+      })),
     );
     saveSession({
       account: "a",
@@ -295,13 +300,13 @@ describe("the lock screen's buttons", () => {
       {
         Id: "p1",
         Name: "p1",
-        RunTimeTicks: 36e9,
+        RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND,
         Chapters: [
           { Name: "A", StartPositionTicks: 0 },
-          { Name: "B", StartPositionTicks: 18e9 },
+          { Name: "B", StartPositionTicks: 1_800 * JELLYFIN_TICKS_PER_SECOND },
         ],
       },
-      { Id: "p2", Name: "p2", RunTimeTicks: 36e9 },
+      { Id: "p2", Name: "p2", RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND },
     ]);
 
     /** The book's session, and the native player holding `held` at `position`. */
