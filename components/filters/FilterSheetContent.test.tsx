@@ -6,8 +6,12 @@ import {
   within,
 } from "@testing-library/react-native";
 import { type ComponentProps, StrictMode } from "react";
-import { StyleSheet } from "react-native";
-import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
+import { Dimensions, FlatList, StyleSheet } from "react-native";
+import {
+  FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_MAX_HEIGHT_RATIO,
+} from "@/constants/Values";
 import { FilterSheetContent } from "./FilterSheetContent";
 
 // The shared double drops the counts, which the header is about. One `t` for
@@ -16,6 +20,17 @@ jest.mock("react-i18next", () => {
   const t = (key: string, options?: { count: number }) =>
     options ? `${options.count} ${key}` : key;
   return { useTranslation: () => ({ t }) };
+});
+
+// Told apart from a plain field, which the sheet does not move for.
+jest.mock("@gorhom/bottom-sheet", () => {
+  const actual = jest.requireActual("@gorhom/bottom-sheet/mock");
+  return {
+    ...actual,
+    BottomSheetTextInput: (props: object) => (
+      <actual.BottomSheetTextInput testID='sheet-field' {...props} />
+    ),
+  };
 });
 
 const noop = () => {};
@@ -65,6 +80,20 @@ const groups = () => {
       !next || Boolean(next.borderTopLeftRadius),
     );
   });
+  return found;
+};
+
+const searchFor = async (text: string) => {
+  await act(async () => {
+    fireEvent.changeText(screen.getByTestId("sheet-field"), text);
+  });
+};
+
+// The scroll view the sheet measures to find its own height.
+const scrollView = () => {
+  const [found] = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView",
+  );
   return found;
 };
 
@@ -170,6 +199,85 @@ describe("FilterSheetContent", () => {
       fireEvent.changeText(search, "");
     });
     expect(groups()[0]).toEqual(["Genre 12"]);
+  });
+
+  // Otherwise the sheet shrinks to the few rows a search leaves, and those are
+  // behind the keyboard.
+  test("keeps the height of the whole list while a search is on", async () => {
+    const minHeight = () =>
+      StyleSheet.flatten(scrollView().props.contentContainerStyle).minHeight;
+    await renderList({ data: entries(20), multiple: true });
+    await fireEvent(scrollView(), "contentSizeChange", 400, 500);
+    expect(minHeight()).toBe(0);
+
+    await searchFor("genre 12");
+    expect(minHeight()).toBe(500);
+    await fireEvent(scrollView(), "contentSizeChange", 400, 510);
+    await searchFor("genre 1");
+    expect(minHeight()).toBe(500);
+
+    await searchFor("");
+    expect(minHeight()).toBe(0);
+  });
+
+  // Any more is room to scroll the hits under the header, where they stay.
+  test("holds no more than the sheet can show", async () => {
+    await renderList({ data: entries(20), multiple: true });
+    await fireEvent(scrollView(), "contentSizeChange", 400, 50_000);
+
+    await searchFor("genre 12");
+
+    expect(
+      StyleSheet.flatten(scrollView().props.contentContainerStyle).minHeight,
+    ).toBe(
+      Dimensions.get("window").height * SHEET_MAX_HEIGHT_RATIO -
+        SHEET_HANDLE_HEIGHT,
+    );
+  });
+
+  test("shows what a search finds from the top", async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, "scrollToOffset");
+    await renderList({ data: entries(20), multiple: true });
+
+    await searchFor("genre 1");
+
+    expect(scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 0,
+      animated: false,
+    });
+    scrollToOffset.mockRestore();
+  });
+
+  test("ends a search with the button in the field, not the selection", async () => {
+    const clearSearch = () =>
+      within(screen.getByTestId("sheet-field").parent!).queryByRole("button");
+    await renderList({
+      data: entries(20),
+      initialValues: ["Genre 5"],
+      multiple: true,
+    });
+    expect(clearSearch()).toBeNull();
+
+    await searchFor("genre 12");
+    expect(rows()).toEqual(["Genre 12"]);
+    await fireEvent.press(clearSearch()!);
+
+    expect(screen.getByTestId("sheet-field").props.value).toBe("");
+    expect(clearSearch()).toBeNull();
+    expect(rows()).toHaveLength(20);
+    expect(
+      screen.getByRole("checkbox", { name: "Genre 5", checked: true }),
+    ).toBeTruthy();
+  });
+
+  test("says so when a search finds nothing", async () => {
+    await renderList({ data: entries(20), multiple: true });
+    expect(screen.queryByText("search.no_results")).toBeNull();
+
+    await searchFor("western");
+
+    expect(screen.getByText("search.no_results")).toBeTruthy();
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
   });
 
   test("searches a list that has its selected entries first", async () => {

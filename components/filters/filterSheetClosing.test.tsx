@@ -149,6 +149,16 @@ test.each(waysOut)(
   },
 );
 
+// The rows end above the keyboard and the sheet stays where it is. The modal is
+// shared, so the next sheet has to be back at what it does by itself.
+test("makes room for the keyboard inside the sheet, in this sheet only", async () => {
+  await openGenres();
+  expect(mockSheet.props?.keyboardBehavior).toBe("extend");
+
+  await sheetClosed();
+  expect(mockSheet.props?.keyboardBehavior).toBeUndefined();
+});
+
 // The list lives in the app's one modal, not in the page that opened it.
 test("applies once when the page left before the list closed", async () => {
   await openGenres();

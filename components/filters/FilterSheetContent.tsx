@@ -1,13 +1,21 @@
 import { Ionicons } from "@expo/vector-icons";
-import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
+import {
+  BottomSheetFlatList,
+  type BottomSheetFlatListMethods,
+  BottomSheetTextInput,
+} from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TextInput, TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { Colors, SheetColors } from "@/constants/Colors";
-import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
+import {
+  FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_MAX_HEIGHT_RATIO,
+} from "@/constants/Values";
 import { selectedFirst } from "@/utils/selectedFirst";
 
 interface Props<T> {
@@ -90,20 +98,22 @@ const SearchField = ({
   const { t } = useTranslation();
   return (
     <View style={{ justifyContent: "center", marginBottom: GROUP_GAP }}>
-      <TextInput
+      <BottomSheetTextInput
         placeholder={t("search.search")}
         placeholderTextColor={SheetColors.secondaryText}
         value={value}
         onChangeText={onChangeText}
         allowFontScaling={false}
-        clearButtonMode='while-editing'
+        // iOS puts its correction in as the keyboard goes away, and the search
+        // is then for another word.
+        autoCorrect={false}
+        spellCheck={false}
         returnKeyType='done'
         style={{
           height: 44,
           borderRadius: 12,
           paddingVertical: 0,
-          paddingLeft: 38,
-          paddingRight: 12,
+          paddingHorizontal: 38,
           backgroundColor: SheetColors.field,
           color: "white",
           fontSize: 16,
@@ -112,6 +122,21 @@ const SearchField = ({
       <View pointerEvents='none' style={{ position: "absolute", left: 12 }}>
         <Ionicons name='search' size={18} color={SheetColors.secondaryText} />
       </View>
+      {value !== "" && (
+        <TouchableOpacity
+          accessibilityRole='button'
+          accessibilityLabel={t("seerr.clear_selection")}
+          hitSlop={12}
+          onPress={() => onChangeText("")}
+          style={{ position: "absolute", right: 12 }}
+        >
+          <Ionicons
+            name='close-circle'
+            size={18}
+            color={SheetColors.secondaryText}
+          />
+        </TouchableOpacity>
+      )}
     </View>
   );
 };
@@ -207,6 +232,24 @@ export const FilterSheetContent = <T,>({
       renderItemLabel(item).toLowerCase().includes(query),
     );
   }, [entries, search, showSearch, renderItemLabel]);
+
+  // The sheet is as high as its content, so a search would move it with every
+  // letter. The content keeps the height it had, up to what the sheet shows at
+  // its ceiling: with any more a few rows could be scrolled under the header.
+  const { height: windowHeight } = useWindowDimensions();
+  const fullHeight = useRef(0);
+  const heldHeight = search
+    ? Math.min(
+        fullHeight.current,
+        windowHeight * SHEET_MAX_HEIGHT_RATIO - SHEET_HANDLE_HEIGHT,
+      )
+    : 0;
+  // A list scrolled down before the search would stay past what is found.
+  const list = useRef<BottomSheetFlatListMethods>(null);
+  useEffect(() => {
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [search]);
+
   // What a search finds is one group.
   const topGroupSize = search ? 0 : selectedAtOpening;
 
@@ -298,12 +341,33 @@ export const FilterSheetContent = <T,>({
 
   return (
     <BottomSheetFlatList
+      ref={list}
       data={filteredData}
       keyExtractor={(item, index) => `${renderItemLabel(item)}-${index}`}
+      // A tap on a row keeps the keyboard, a tap beside one or a drag does not.
       keyboardShouldPersistTaps='handled'
+      keyboardDismissMode='on-drag'
       initialNumToRender={20}
-      contentContainerStyle={{ ...padding, paddingTop: 0 }}
+      contentContainerStyle={{
+        ...padding,
+        paddingTop: 0,
+        minHeight: heldHeight,
+      }}
+      onContentSizeChange={(_width, height) => {
+        if (!search) fullHeight.current = height;
+      }}
       ListHeaderComponent={header}
+      ListEmptyComponent={
+        <Text
+          style={{
+            paddingVertical: 16,
+            textAlign: "center",
+            color: SheetColors.secondaryText,
+          }}
+        >
+          {t("search.no_results")}
+        </Text>
+      }
       stickyHeaderIndices={multiple ? [0] : undefined}
       renderItem={({ item, index }) => {
         const selected = isSelected(item);

@@ -81,7 +81,9 @@ export const GlobalModal = () => {
       // something when the window actually resizes for the keyboard, and this
       // app draws edge to edge, so it never does — setting it drove the sheet
       // down behind the keyboard instead. Sheets with inputs scroll their own
-      // content out of the way (see CustomHeaderSheet).
+      // content out of the way (see CustomHeaderSheet), or use gorhom's input
+      // and say what the sheet does for it (see FilterButton).
+      keyboardBehavior={modalOptions.keyboardBehavior}
       keyboardBlurBehavior='restore'
       stackBehavior='push'
       style={{ zIndex: 1000 }}

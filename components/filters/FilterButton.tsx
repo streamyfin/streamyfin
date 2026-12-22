@@ -63,7 +63,10 @@ export const FilterButton = <T,>({
         onClose={hideModal}
       />,
       // No snap points: the sheet grows with its options and stops at the
-      // shared ceiling, so a two-entry sort order opens small.
+      // shared ceiling, so a two-entry sort order opens small. While the search
+      // box has the keyboard up the sheet stays where it is, and the list in it
+      // ends above the keyboard.
+      { keyboardBehavior: "extend" },
     );
   };
 

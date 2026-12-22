@@ -1,4 +1,7 @@
-import type { BottomSheetModal } from "@gorhom/bottom-sheet";
+import type {
+  BottomSheetModal,
+  BottomSheetModalProps,
+} from "@gorhom/bottom-sheet";
 import React, {
   createContext,
   type ReactNode,
@@ -20,6 +23,11 @@ interface ModalOptions {
    * then moves by its handle only, and scrolling stays with the content.
    */
   enableContentPanningGesture?: boolean;
+  /**
+   * How the sheet makes room for the keyboard. It only does for a
+   * BottomSheetTextInput: a plain field leaves it under the keyboard.
+   */
+  keyboardBehavior?: BottomSheetModalProps["keyboardBehavior"];
   backgroundStyle?: object;
   handleIndicatorStyle?: object;
 }
