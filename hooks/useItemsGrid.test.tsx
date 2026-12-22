@@ -27,9 +27,7 @@ const makeMovies = (each: number): BaseItemDto[] =>
     }),
   );
 const crimesOf = (library: BaseItemDto[]) =>
-  library
-    .filter(({ Genres }) => Genres?.includes("Crime"))
-    .map(({ Id }) => Id);
+  library.filter(({ Genres }) => Genres?.includes("Crime")).map(({ Id }) => Id);
 const movies = makeMovies(20);
 const all = movies.map(({ Id }) => Id);
 const crimes = crimesOf(movies);
