@@ -1,5 +1,32 @@
 import AVFoundation
 
+/// Which player last took something the whole app shares: the audio session, the lock screen.
+/// A player's stop can come after the next one started (the audio engine's waits behind a TLS
+/// handshake), and it then undoes nothing: the other player's sound and lock screen are not its own.
+struct SharedMediaHolder {
+	private var purpose: PlayerAudioSession.Purpose?
+
+	/// True when it was the other player's until now.
+	@discardableResult
+	mutating func take(for new: PlayerAudioSession.Purpose) -> Bool {
+		defer { purpose = new }
+		return !belongs(to: new)
+	}
+
+	/// False, and nothing changes, once the other player took it.
+	mutating func release(for old: PlayerAudioSession.Purpose) -> Bool {
+		guard belongs(to: old) else { return false }
+		purpose = nil
+		return true
+	}
+
+	/// Music and books are one player, video the other. Nobody's is anyone's.
+	func belongs(to asking: PlayerAudioSession.Purpose) -> Bool {
+		guard let purpose else { return true }
+		return (purpose == .video) == (asking == .video)
+	}
+}
+
 /// The one place the player changes the shared `AVAudioSession`, on a serial
 /// queue of its own.
 ///
@@ -29,6 +56,9 @@ final class PlayerAudioSession {
 	/// What plays, which sets the session's mode: moviePlayback, default, spokenAudio.
 	enum Purpose { case video, music, spokenAudio }
 
+	/// Read and written on `queue` only. It decides who may tear down, never whether to activate.
+	private var holder = SharedMediaHolder()
+
 	private init() {}
 
 	/// Applies the playback category for `purpose` and activates the session.
@@ -36,6 +66,7 @@ final class PlayerAudioSession {
 	/// session took it.
 	func activate(for purpose: Purpose = .video, completion: (() -> Void)? = nil) {
 		queue.async {
+			self.holder.take(for: purpose)
 			// AVAudioSession is iOS and tvOS only; the standalone checks build this file on macOS for its queues.
 			#if !os(macOS)
 			let session = AVAudioSession.sharedInstance()
@@ -52,23 +83,33 @@ final class PlayerAudioSession {
 		}
 	}
 
+	/// Deactivate the session AND reset the category — `setActive(false)` alone
+	/// leaves `.playback`/`.longFormAudio` on the shared singleton, so any later
+	/// reactivation (foreground, route change, other modules) re-steals audio.
+	///
+	/// `completion` says, on the main thread, whether the session was given up.
+	func tearDown(for purpose: Purpose = .video, completion: ((Bool) -> Void)? = nil) {
+		queue.async {
+			let givesUp = self.holder.release(for: purpose)
+			#if !os(macOS)
+			if givesUp {
+				let session = AVAudioSession.sharedInstance()
+				try? session.setActive(false, options: .notifyOthersOnDeactivation)
+				try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+			}
+			#endif
+			if let completion {
+				DispatchQueue.main.async { completion(givesUp) }
+			}
+		}
+	}
+
 	#if !os(macOS)
 	private static func mode(for purpose: Purpose) -> AVAudioSession.Mode {
 		switch purpose {
 		case .video: return .moviePlayback
 		case .music: return .default
 		case .spokenAudio: return .spokenAudio
-		}
-	}
-
-	/// Deactivate the session AND reset the category — `setActive(false)` alone
-	/// leaves `.playback`/`.longFormAudio` on the shared singleton, so any later
-	/// reactivation (foreground, route change, other modules) re-steals audio.
-	func tearDown() {
-		queue.async {
-			let session = AVAudioSession.sharedInstance()
-			try? session.setActive(false, options: .notifyOthersOnDeactivation)
-			try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
 		}
 	}
 

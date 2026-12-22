@@ -129,7 +129,7 @@ final class AudioEngine: AudioPlayerPort {
 			self.skipBackSeconds = skipBackSeconds
 			self.skipForwardSeconds = skipForwardSeconds
 			self.core.setAskPlayAfterPausedMs(askPlayAfterPausedMs.map(Int64.init))
-			if self.commandsReady { self.setUpRemoteCommands() }
+			if self.commandsReady { self.setUpRemoteCommands(takingOver: false) }
 		}
 	}
 
@@ -184,8 +184,9 @@ final class AudioEngine: AudioPlayerPort {
 		awaitingDeferred = false
 		clearSeek()
 		activateSession()
-		open(handle, track, startSeconds: startSeconds, paused: paused)
+		// Before open(), which can wait on a TLS handshake: taken after it, the lock screen would be a video's by then.
 		if !commandsReady { setUpRemoteCommands() }
+		open(handle, track, startSeconds: startSeconds, paused: paused)
 	}
 
 	func setNext(track: AudioTrack?) {
@@ -251,12 +252,15 @@ final class AudioEngine: AudioPlayerPort {
 		clearSeek()
 		stopClock()
 		commandsReady = false
+		// This can run late, behind a TLS handshake of open(): a video started meanwhile keeps its lock screen and
+		// its sound.
+		let purpose = sessionPurpose
 		DispatchQueue.main.async {
-			MPVNowPlayingManager.shared.cleanupRemoteCommands()
-			MPVNowPlayingManager.shared.clear()
+			MPVNowPlayingManager.shared.cleanupRemoteCommands(for: purpose)
+			MPVNowPlayingManager.shared.clear(for: purpose)
 		}
 		// Others (a podcast app) may play again.
-		PlayerAudioSession.shared.tearDown()
+		PlayerAudioSession.shared.tearDown(for: purpose)
 	}
 
 	// MARK: - mpv
@@ -612,17 +616,20 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	/// Lock screen and Control Center: play, pause, toggle and the bar always; music gets next and previous,
-	/// a book its two jumps, next and previous staying on for a headset.
-	private func setUpRemoteCommands() {
+	/// a book its two jumps, next and previous staying on for a headset. Only a load takes them from a video.
+	private func setUpRemoteCommands(takingOver: Bool = true) {
 		commandsReady = true
 		let book = kind == "book"
 		let back = skipBackSeconds
 		let forward = skipForwardSeconds
+		let purpose = sessionPurpose
 		DispatchQueue.main.async { [weak self] in
 			let manager = MPVNowPlayingManager.shared
-			manager.cleanupRemoteCommands()
+			guard takingOver || manager.belongs(to: purpose) else { return }
+			manager.cleanupRemoteCommands(for: purpose)
 			manager.setSkipIntervals(forward: forward, backward: back)
 			manager.setupRemoteCommands(
+				for: purpose,
 				playHandler: { self?.remote(.play) },
 				pauseHandler: { self?.remote(.pause) },
 				toggleHandler: { self?.remote(.toggle) },
