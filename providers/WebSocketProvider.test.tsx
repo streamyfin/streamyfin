@@ -302,6 +302,27 @@ test("a lease taken outside React holds the socket in the background like native
   expect(TestSocket.instances).toHaveLength(7);
 });
 
+// The audio paused while the app was away, and the socket closed with its
+// lease. Resumed from the lock screen, it played on out of the server's reach.
+test("a lease taken again outside React in the background opens the socket again", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  await act(async () => latestSocket().open());
+  let release = retainInBackground();
+  await transition("background");
+  expect(view.result.current.isConnected).toBe(true);
+  await act(async () => release());
+  expect(view.result.current.isConnected).toBe(false);
+
+  await act(async () => {
+    release = retainInBackground();
+  });
+  expect(TestSocket.instances).toHaveLength(2);
+  await act(async () => latestSocket().open());
+  expect(view.result.current.isConnected).toBe(true);
+  await act(async () => release());
+  expect(view.result.current.isConnected).toBe(false);
+});
+
 test("a reachable server rejecting upgrades is reported once while slow retries continue", async () => {
   mockNetwork = { ...mockNetwork, serverConnected: true };
   await renderHook(useWebSocketContext, { wrapper });

@@ -340,6 +340,24 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     acceptLanguage,
   ]);
 
+  // Through a ref, so that the players' leases outlive a new connection.
+  // Set during render: a child's effect can take a lease before ours run, and
+  // would connect with the previous account.
+  const connectWebSocketRef = useRef(connectWebSocket);
+  connectWebSocketRef.current = connectWebSocket;
+
+  const retainInBackground = useCallback(() => {
+    const release = socketLifecycle.retainInBackground();
+    // Taken once the app is away, a lease finds the socket already closed,
+    // and nothing else opens one before the app returns.
+    if (
+      AppState.currentState === "background" &&
+      !socketLifecycle.hasPendingReconnect()
+    )
+      connectWebSocketRef.current();
+    return release;
+  }, [socketLifecycle]);
+
   const handleLibraryChanged = useCallback(
     (data: any) => {
       // Jellyfin sends LibraryChanged when a scan adds/updates/removes items.
@@ -420,8 +438,8 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
   // background through the module's lease, as native playback does through
   // the context.
   useEffect(
-    () => registerBackgroundRetainer(socketLifecycle.retainInBackground),
-    [socketLifecycle],
+    () => registerBackgroundRetainer(retainInBackground),
+    [retainInBackground],
   );
 
   // The server-initiated "Play me this item" command is handled by
@@ -539,7 +557,7 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         subscribe,
         sendMessage,
         clearLastMessage,
-        retainInBackground: socketLifecycle.retainInBackground,
+        retainInBackground,
       }}
     >
       {children}
