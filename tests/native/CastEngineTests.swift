@@ -3040,6 +3040,142 @@ enum CastEngineTests {
       )
     }
 
+    /// A long list the channel took, replaced before the receiver said anything by a send the channel refused.
+    func longListUnderARefusedSend(_ bench: Bench) -> CastEngine {
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      refuseASend(bench, engine, sentAt30)
+      return engine
+    }
+    func reportTheLongList(_ bench: Bench) {
+      bench.media.report(snapshot(customData: ours(["itemId": "e0", "playSessionId": "ps-1"])), position: 0)
+    }
+    let longListRest = Array(longIds[100...])
+    let connectionError = #"{"type":"connectionerror","message":"Request failed"}"#
+
+    // Replaced before it settled, the list lost its rest to a send the channel then refused: the TV played the first
+    // window alone (review of #2648). The rest goes once, ahead of what was queued since.
+    do {
+      let bench = Bench()
+      let engine = longListUnderARefusedSend(bench)
+      engine.enqueue(itemIds: ["x-1"])
+      let waiting = playLastWindows(bench).isEmpty
+      reportTheLongList(bench)
+      reportTheLongList(bench)
+      check(
+        "aLongListReplacedByARefusedSendGetsItsRest",
+        waiting && playLastWindows(bench) == [longListRest, ["x-1"]] && engine.queueItemIds == longIds + ["x-1"]
+      )
+    }
+
+    // The receiver can take the list while the send that replaced it is still on its way.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      bench.port.holdResults = true
+      refuseASend(bench, engine, sentAt30)
+      reportTheLongList(bench)
+      let waiting = playLastWindows(bench).isEmpty
+      bench.port.holdResults = false
+      bench.port.releaseResults()
+      check(
+        "aLongListTakenUnderTheSendThatReplacedItGetsItsRestOnceRefused",
+        waiting && playLastWindows(bench) == [longListRest] && engine.queueItemIds == longIds
+      )
+    }
+
+    // Taken, the send that replaced it leaves the list no rest, and what is queued since goes on.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      engine.load(server: server, request: sentAt30) { _ in }
+      reportTheLongList(bench)
+      engine.enqueue(itemIds: ["x-1"])
+      check(
+        "aLongListReplacedByASendTheTvTookGetsNoRest",
+        playLastWindows(bench) == [["x-1"]] && engine.queueItemIds == ["item-2", "x-1"]
+      )
+    }
+
+    // The receiver refusing the list after that plays none of it: its rest holds nothing any more.
+    do {
+      let bench = Bench()
+      let engine = longListUnderARefusedSend(bench)
+      engine.enqueue(itemIds: ["x-1"])
+      bench.port.deliver(connectionError)
+      check("aLongListTheReceiverRefusesUnderARefusedSendSendsNoRest", playLastWindows(bench) == [["x-1"]])
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      engine.enqueue(itemIds: ["x-1"])
+      bench.port.deliver(connectionError)
+      check("aLateLongListTheReceiverRefusesSendsNoRest", playLastWindows(bench) == [["x-1"]])
+    }
+
+    // Never reported, the list holds what is queued after it, as one that timed out does, until the next send.
+    do {
+      let bench = Bench()
+      let engine = longListUnderARefusedSend(bench)
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      engine.enqueue(itemIds: ["x-1"])
+      let waiting = playLastWindows(bench).isEmpty
+      engine.load(server: server, request: sentAt30) { _ in }
+      engine.enqueue(itemIds: ["x-2"])
+      check(
+        "aLongListNeverReportedUnderARefusedSendHoldsTheQueueUntilTheNextSend",
+        waiting && playLastWindows(bench) == [["x-2"]]
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = longListUnderARefusedSend(bench)
+      engine.shutdown()
+      bench.source.current = FakeSession(sessionId: "session-2", media: bench.media)
+      let other = FakeChannelPort(sessionId: "session-2")
+      bench.hub.attach(other)
+      try? engine.start()
+      reportTheLongList(bench)
+      engine.enqueue(itemIds: ["x-1"])
+      check(
+        "aLongListUnderARefusedSendLeavesNothingToTheNextSession",
+        playLastWindows(bench).isEmpty && commandsSent(on: other) == ["PlayLast"]
+      )
+    }
+
+    // The item before played again alone, for a track or a quality: the receiver's queue is that item, the list sent
+    // over it is gone, and its rest held what was queued next until another send.
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      engine.reloadCurrentItem()
+      engine.enqueue(itemIds: ["x-1"])
+      check("theItemBeforePlayedAgainLeavesALateLongListNoRest", playLastWindows(bench) == [["x-1"]])
+    }
+
+    // The channel can hand that replay's result over after a newer send, itself refused.
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      bench.port.holdResults = true
+      engine.reloadCurrentItem()
+      refuseASend(bench, engine, sentAt30)
+      bench.port.holdResults = false
+      bench.port.releaseResults()
+      engine.enqueue(itemIds: ["x-1"])
+      check("aReplayTakenUnderARefusedSendLeavesALateLongListNoRest", playLastWindows(bench) == [["x-1"]])
+    }
+
     // A list the receiver refused plays nothing: its rest goes nowhere, and what is queued after it goes on.
     do {
       let bench = Bench()

@@ -231,8 +231,8 @@ class CastEngine(
         // The rest of a long load's list: it waits, and holds what was enqueued after it, until the receiver took the load.
         var untilLoaded = false
 
-        // Set once that load timed out: the receiver reporting the load's item later took it all the same, and the rest
-        // goes then. It lives with the rest: a newer load the channel refuses leaves both.
+        // Set once that load timed out, or a newer one replaced it: the receiver reporting the load's item later took it
+        // all the same, and the rest goes then. It lives with the rest: a newer load the channel refuses leaves both.
         var lateLoad: ReceiverLoadTracker? = null
     }
     // By id, the order asked: a replay's tail, under the replay's id, goes before what was enqueued meanwhile.
@@ -546,8 +546,10 @@ class CastEngine(
         val settled: (CastLoadResult) -> Unit = if (later.isEmpty()) onResult else { result ->
             when ((result as? CastLoadResult.Settled)?.outcome) {
                 ReceiverLoadOutcome.Loaded -> releaseRest(hold)
-                // The receiver can still take it: the rest waits for a status of the load's item.
-                ReceiverLoadOutcome.TimedOut -> enqueues[hold]?.lateLoad = ReceiverLoadTracker(first, previousPlaySession)
+                // The receiver can still take it: the rest waits for a status of the load's item. Replaced, it goes with
+                // the enqueues before the newer load once the channel took that one, and stays if it refuses it.
+                ReceiverLoadOutcome.TimedOut, ReceiverLoadOutcome.Superseded ->
+                    enqueues[hold]?.lateLoad = ReceiverLoadTracker(first, previousPlaySession)
                 else -> dropRest(hold)
             }
             onResult(result)
@@ -1025,7 +1027,12 @@ class CastEngine(
                 failed(error)
             }
             sendMessage("PlayNow", ReceiverProtocol.playNow(server, request), refused) {
-                if (index < 0 || generation != queueGeneration || replay !in replays) return@sendMessage
+                if (index < 0) {
+                    // That item alone is the receiver's queue: a list sent before it is gone, its rest with it.
+                    enqueues.filterValues { it.untilLoaded }.keys.filter { it < replay }.forEach { dropRest(it) }
+                    return@sendMessage
+                }
+                if (generation != queueGeneration || replay !in replays) return@sendMessage
                 // Taken: the receiver's queue is this window, an older replay is past, and the enqueues asked
                 // before this one go in its tail, itself held while a newer replay is on its way.
                 replays.removeAll { it <= replay }
@@ -1373,6 +1380,8 @@ class CastEngine(
             notifyState()
         }
         val error = ReceiverProtocol.loadErrorOf(message) ?: return
+        // A late list the receiver refuses plays nothing. A load on its way makes no doubt of it: taken, it drops that rest.
+        enqueues.filterValues { it.lateLoad?.onMessage(message) != null }.keys.forEach { dropRest(it) }
         pendingLoad?.let { load ->
             load.tracker.onMessage(message)?.let { outcome ->
                 settleLoad(load, outcome)

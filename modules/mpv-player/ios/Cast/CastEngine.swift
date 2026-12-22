@@ -252,8 +252,8 @@ final class CastEngine: RemoteEngine {
     var error: String?
     /// The rest of a long load's list: it waits, and holds what was enqueued after it, until the receiver took the load.
     var untilLoaded = false
-    /// Set once that load timed out: the receiver reporting the load's item later took it all the same, and the rest
-    /// goes then. It lives with the rest: a newer load the channel refuses leaves both.
+    /// Set once that load timed out, or a newer one replaced it: the receiver reporting the load's item later took it
+    /// all the same, and the rest goes then. It lives with the rest: a newer load the channel refuses leaves both.
     var lateLoad: ReceiverLoadTracker?
   }
   private var enqueues: [Int: Enqueue] = [:]
@@ -609,8 +609,9 @@ final class CastEngine: RemoteEngine {
       switch result {
       case .settled(.loaded):
         self.releaseRest(hold)
-      case .settled(.timedOut):
-        // The receiver can still take it: the rest waits for a status of the load's item.
+      case .settled(.timedOut), .settled(.superseded):
+        // The receiver can still take it: the rest waits for a status of the load's item. Replaced, it goes with the
+        // enqueues before the newer load once the channel took that one, and stays if it refuses it.
         self.enqueues[hold]?.lateLoad = ReceiverLoadTracker(request: first, previousPlaySessionId: previousPlaySession)
       default:
         self.dropRest(hold)
@@ -1163,7 +1164,13 @@ final class CastEngine: RemoteEngine {
       self.sendMessage(
         "PlayNow", message,
         sent: { [weak self] in
-          guard let self, index != nil, generation == self.queueGeneration, self.replays.contains(replay) else { return }
+          guard let self else { return }
+          if index == nil {
+            // That item alone is the receiver's queue: a list sent before it is gone, its rest with it.
+            self.enqueues.filter { $0.value.untilLoaded && $0.key < replay }.keys.sorted().forEach { self.dropRest($0) }
+            return
+          }
+          guard generation == self.queueGeneration, self.replays.contains(replay) else { return }
           // Taken: the receiver's queue is this window, an older replay is past, and the enqueues asked
           // before this one go in its tail, itself held while a newer replay is on its way.
           self.replays = self.replays.filter { $0 > replay }
@@ -1557,6 +1564,8 @@ final class CastEngine: RemoteEngine {
       notifyState()
     }
     guard let error = ReceiverProtocol.loadErrorOf(message) else { return }
+    // A late list the receiver refuses plays nothing. A load on its way makes no doubt of it: taken, it drops that rest.
+    enqueues.filter { $0.value.lateLoad?.onMessage(message) != nil }.keys.sorted().forEach { dropRest($0) }
     if let load = pendingLoad, let outcome = load.tracker.onMessage(message) {
       settleLoad(load, outcome)
       return

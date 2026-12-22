@@ -2268,6 +2268,136 @@ class CastEngineTest {
         assertEquals(listOf("b-1"), engine.queueItemIds)
     }
 
+    /** A long list the channel took, replaced before the receiver said anything by a send the channel refused. */
+    private fun longListUnderARefusedSend(): CastEngine {
+        val engine = engine()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) {}
+        port.sendError = "down"
+        engine.load(SERVER, sentAt30) {}
+        port.sendError = null
+        return engine
+    }
+
+    private fun reportTheLongList() = media.report(snapshot(customData = ours("itemId" to "e0", "playSessionId" to "ps-1")), 0)
+
+    private val longListRest = longList(150).drop(100).map { it.id.orEmpty() }
+
+    // Replaced before it settled, the list lost its rest to a send the channel then refused: the TV played the first
+    // window alone (review of #2648). The rest goes once, ahead of what was queued since.
+    @Test
+    fun aLongListReplacedByARefusedSendGetsItsRest() {
+        val engine = longListUnderARefusedSend()
+        engine.enqueue(listOf("x-1"))
+        assertEquals(emptyList<List<String>>(), playLastWindows())
+        reportTheLongList()
+        reportTheLongList()
+        assertEquals(listOf(longListRest, listOf("x-1")), playLastWindows())
+        assertEquals(longList(150).map { it.id } + "x-1", engine.queueItemIds)
+    }
+
+    // The receiver can take the list while the send that replaced it is still on its way.
+    @Test
+    fun aLongListTakenUnderTheSendThatReplacedItGetsItsRestOnceRefused() {
+        val engine = engine()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) {}
+        port.holdResults = true
+        port.sendError = "down"
+        engine.load(SERVER, sentAt30) {}
+        port.sendError = null
+        reportTheLongList()
+        assertEquals(emptyList<List<String>>(), playLastWindows())
+        port.holdResults = false
+        port.releaseResults()
+        assertEquals(listOf(longListRest), playLastWindows())
+        assertEquals(longList(150).map { it.id }, engine.queueItemIds)
+    }
+
+    // Taken, the send that replaced it leaves the list no rest, and what is queued since goes on.
+    @Test
+    fun aLongListReplacedByASendTheTvTookGetsNoRest() {
+        val engine = engine()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) {}
+        engine.load(SERVER, sentAt30) {}
+        reportTheLongList()
+        engine.enqueue(listOf("x-1"))
+        assertEquals(listOf(listOf("x-1")), playLastWindows())
+        assertEquals(listOf("item-2", "x-1"), engine.queueItemIds)
+    }
+
+    // The receiver refusing the list after that plays none of it: its rest holds nothing any more.
+    @Test
+    fun aLongListTheReceiverRefusesUnderARefusedSendSendsNoRest() {
+        val engine = longListUnderARefusedSend()
+        engine.enqueue(listOf("x-1"))
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertEquals(listOf(listOf("x-1")), playLastWindows())
+    }
+
+    @Test
+    fun aLateLongListTheReceiverRefusesSendsNoRest() {
+        val engine = engine()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        engine.enqueue(listOf("x-1"))
+        port.deliver("""{"type":"connectionerror","message":"Request failed"}""")
+        assertEquals(listOf(listOf("x-1")), playLastWindows())
+    }
+
+    // Never reported, the list holds what is queued after it, as one that timed out does, until the next send.
+    @Test
+    fun aLongListNeverReportedUnderARefusedSendHoldsTheQueueUntilTheNextSend() {
+        val engine = longListUnderARefusedSend()
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        engine.enqueue(listOf("x-1"))
+        assertEquals(emptyList<List<String>>(), playLastWindows())
+        engine.load(SERVER, sentAt30) {}
+        engine.enqueue(listOf("x-2"))
+        assertEquals(listOf(listOf("x-2")), playLastWindows())
+    }
+
+    @Test
+    fun aLongListUnderARefusedSendLeavesNothingToTheNextSession() {
+        val engine = longListUnderARefusedSend()
+        engine.stop()
+        source.current = FakeSession(sessionId = "session-2", media = media)
+        val other = FakeChannelPort(sessionId = "session-2")
+        hub.attach(other)
+        engine.start(PlayerEngine.Owner.NATIVE_SESSION) {}
+        reportTheLongList()
+        engine.enqueue(listOf("x-1"))
+        assertEquals(emptyList<List<String>>(), playLastWindows())
+        assertEquals(listOf("PlayLast"), other.sent.map { JSONObject(it.second).getString("command") })
+    }
+
+    // The item before played again alone, for a track or a quality: the receiver's queue is that item, the list sent
+    // over it is gone, and its rest held what was queued next until another send.
+    @Test
+    fun theItemBeforePlayedAgainLeavesALateLongListNoRest() {
+        val engine = playing()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        engine.reloadCurrentItem()
+        engine.enqueue(listOf("x-1"))
+        assertEquals(listOf(listOf("x-1")), playLastWindows())
+    }
+
+    // The channel can hand that replay's result over after a newer send, itself refused.
+    @Test
+    fun aReplayTakenUnderARefusedSendLeavesALateLongListNoRest() {
+        val engine = playing()
+        engine.load(SERVER, ReceiverPlayRequest(items = longList(150))) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        port.holdResults = true
+        engine.reloadCurrentItem()
+        port.sendError = "down"
+        engine.load(SERVER, sentAt30) {}
+        port.sendError = null
+        port.holdResults = false
+        port.releaseResults()
+        engine.enqueue(listOf("x-1"))
+        assertEquals(listOf(listOf("x-1")), playLastWindows())
+    }
+
     // A list the receiver refused plays nothing: its rest goes nowhere, and what is queued after it goes on.
     @Test
     fun aLongListTheReceiverRefusesSendsNoRest() {
