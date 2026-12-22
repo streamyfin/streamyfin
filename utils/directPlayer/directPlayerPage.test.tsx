@@ -535,24 +535,30 @@ describe("direct player stop report", () => {
     );
     await screen.unmount();
     await waitFor(() =>
-      expect(stopReports().map((report) => report.PlaySessionId)).toEqual([
-        ...sessions,
-        ...extraStopAttempts,
-      ]),
+      expect(
+        stopReports()
+          .map((report) => report.PlaySessionId)
+          .sort(),
+      ).toEqual([...sessions, ...extraStopAttempts].sort()),
     );
     jest.restoreAllMocks();
   });
 
   describe("while the previous episode's Stop is in flight", () => {
-    let answer: () => void;
+    let answer: (status?: number) => void;
 
     beforeEach(async () => {
-      const pending = new Promise<void>((resolve) => {
-        answer = resolve;
+      // The status answers the first Stop; the ones after it go through.
+      let first = true;
+      const pending = new Promise<number>((resolve) => {
+        answer = (status = 204) => resolve(status);
       });
       api.mock.onPost(/\/Sessions\/Playing/).reply(async (request) => {
-        if (request.url?.endsWith("/Stopped")) await pending;
-        return [204];
+        if (!request.url?.endsWith("/Stopped")) return [204];
+        const isFirst = first;
+        first = false;
+        const status = await pending;
+        return [isFirst ? status : 204];
       });
       await openPlayer();
       mockParams.itemId = "item-2";
@@ -583,6 +589,26 @@ describe("direct player stop report", () => {
       expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
         NEXT_RESUME_TICKS,
       );
+    });
+
+    // Jellyfin clears what the device plays on any Stop, whichever session it
+    // names: sent after the next Start, the retry hid the running episode.
+    test("retries a failed Stop before the next episode's Start", async () => {
+      extraStopAttempts.push("session-item-1");
+      await act(async () => answer(500));
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+      const reports = api.mock.history.post
+        .filter((request) => request.url?.includes("/Sessions/Playing"))
+        .map((request) => [
+          request.url?.split("/").pop(),
+          JSON.parse(request.data).PlaySessionId,
+        ]);
+      expect(reports).toEqual([
+        ["Playing", "session-item-1"],
+        ["Stopped", "session-item-1"],
+        ["Stopped", "session-item-1"],
+        ["Playing", "session-item-2"],
+      ]);
     });
 
     test("cancels Start but sends the closing position once", async () => {

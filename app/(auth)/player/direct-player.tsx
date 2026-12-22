@@ -916,8 +916,8 @@ export default function DirectPlayerPage() {
     if (Platform.OS === "android" && AppState.currentState === "background") {
       reportQueue.cancelInFlight();
     }
-    const send = () =>
-      reportQueue.enqueue(
+    try {
+      await reportQueue.enqueue(
         stream,
         "stop",
         {
@@ -935,12 +935,8 @@ export default function DirectPlayerPage() {
             { playbackStopInfo },
             { signal },
           ),
+        () => stop.retry && reportedStopRef.current === stop,
       );
-    try {
-      await send().catch((error) => {
-        if (!stop.retry || reportedStopRef.current !== stop) throw error;
-        return send();
-      });
     } catch (error) {
       // Un-mark the session so a later teardown path can retry: e.g. a failed
       // report from a WebSocket remote-stop (player still mounted) must not
