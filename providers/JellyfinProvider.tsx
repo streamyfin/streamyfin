@@ -127,7 +127,6 @@ interface LoginOptions {
 }
 
 interface JellyfinContextValue {
-  discoverServers: (url: string) => Promise<Server[]>;
   setServer: (server: Server) => Promise<void>;
   removeServer: () => void;
   login: (
@@ -415,15 +414,6 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   useEffect(
     () => onAppForeground(refreshStreamyfinPluginSettings),
     [refreshStreamyfinPluginSettings],
-  );
-
-  const discoverServers = useCallback(
-    async (url: string): Promise<Server[]> => {
-      const servers =
-        await jellyfin?.discovery.getRecommendedServerCandidates(url);
-      return servers?.map((server) => ({ address: server.address })) || [];
-    },
-    [jellyfin],
   );
 
   const setServerMutation = useMutation({
@@ -1281,7 +1271,6 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
   const contextValue = useMemo<JellyfinContextValue>(
     () => ({
-      discoverServers,
       // A deep link hands the address over exactly as typed, trailing slash
       // included, while the SDK strips one off `api.basePath`. Every later read
       // keys on the spelling stored here, so store the canonical one.
@@ -1314,7 +1303,6 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       switchServerUrl,
     }),
     [
-      discoverServers,
       setServerMutation.mutateAsync,
       removeServerMutation.mutateAsync,
       loginMutation.mutateAsync,
