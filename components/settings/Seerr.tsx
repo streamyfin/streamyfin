@@ -105,13 +105,17 @@ export const SeerrSettings = () => {
         ? settings?.seerrApiKey
         : seerrApiKeyInput.trim() || undefined;
 
-      const seerrTempApi = new SeerrApi(finalUrl, customHeaders, apiKey);
+      const startedFor = user.Id;
+      const stillCurrent = () => store.get(userAtom)?.Id === startedFor;
+      const seerrTempApi = new SeerrApi(
+        finalUrl,
+        customHeaders,
+        apiKey,
+        stillCurrent,
+      );
       const testResult = await seerrTempApi.test();
       if (!testResult.isValid)
         throw markExpectedError(new Error("Invalid server url"));
-
-      const startedFor = user.Id;
-      const stillCurrent = () => store.get(userAtom)?.Id === startedFor;
 
       // Quick Connect before either credential: it needs neither, and when it
       // opens a session there is no reason for a key or a password to be on
@@ -132,10 +136,13 @@ export const SeerrSettings = () => {
           };
       }
 
-      // Neither credential for an account that has since been left: replayed
-      // now, it would sign the next user in as the previous one.
-      if (!stillCurrent())
-        throw markExpectedError(new Error("Signed-in account changed"));
+      // Checked on both sides of a credential: for an account that has since
+      // been left, it would sign the next user in as the previous one.
+      const accountStillHere = () => {
+        if (!stillCurrent())
+          throw markExpectedError(new Error("Signed-in account changed"));
+      };
+      accountStillHere();
 
       if (apiKey) {
         if (!user.Id)
@@ -143,6 +150,7 @@ export const SeerrSettings = () => {
             new Error("Missing required information for login"),
           );
         const loggedInUser = await seerrTempApi.loginWithApiKey(user.Id);
+        accountStillHere();
         return { user: loggedInUser, url: finalUrl, apiKey };
       }
 
@@ -159,6 +167,7 @@ export const SeerrSettings = () => {
         user.Name,
         seerrPassword || "",
       );
+      accountStillHere();
       return { user: loggedInUser, url: finalUrl, apiKey: undefined };
     },
     onSuccess: ({ user: loggedInUser, url, apiKey }) => {

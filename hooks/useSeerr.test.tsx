@@ -4,7 +4,11 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
+import {
+  type AxiosAdapter,
+  AxiosError,
+  type InternalAxiosRequestConfig,
+} from "axios";
 import type React from "react";
 import { toast } from "sonner-native";
 import {
@@ -145,8 +149,14 @@ describe("SeerrApi.test", () => {
 const answeringLate = (
   session = "late",
   handBack = (config: InternalAxiosRequestConfig) => config,
+  stillCurrent?: () => boolean,
 ) => {
-  const api = new SeerrApi("https://seerr.example");
+  const api = new SeerrApi(
+    "https://seerr.example",
+    undefined,
+    undefined,
+    stillCurrent,
+  );
   const waiting: (() => void)[] = [];
   api.axios.defaults.adapter = (config) =>
     new Promise((resolve) => {
@@ -212,23 +222,6 @@ describe("a Seerr answer that arrives after the sign-out", () => {
     await asked;
 
     expect(storage.getString(SEERR_COOKIES_STORAGE_KEY)).toBeUndefined();
-  });
-
-  // A sign-in that ends after its account has left drops what it stored. By
-  // then the next account can be signing in.
-  test("leaves alone a sign-in under way when a previous one is dropped", async () => {
-    await signOut();
-    const next = answeringLate("next");
-    const primed = next.api.prime();
-    await next.sent();
-
-    new SeerrApi("https://seerr.example").forget();
-    next.answer();
-    await primed;
-
-    expect(storage.get(SEERR_COOKIES_STORAGE_KEY)).toContain(
-      "connect.sid=next",
-    );
   });
 
   // axios copies the config in some cases, so the answer's is not always the
@@ -302,6 +295,115 @@ describe("a Seerr answer that arrives after the sign-out", () => {
     expect(storage.get(SEERR_COOKIES_STORAGE_KEY)).toEqual([
       "connect.sid=late",
       "Path=/",
+    ]);
+  });
+});
+
+// A sign-in can end after its account has left and the next one has signed in
+// to Seerr. It stored its user over the next one's, then cleared the storage,
+// and the next account was signed out of Seerr at its next launch.
+describe("a sign-in to Seerr that ends after its account has left", () => {
+  const theNextOne = { id: 9 };
+  let left: boolean;
+  const late = () => answeringLate("previous", undefined, () => !left);
+
+  const nextAccountSignsIn = () => {
+    left = true;
+    storage.setAny(SEERR_USER_STORAGE_KEY, theNextOne);
+    storage.setAny(SEERR_COOKIES_STORAGE_KEY, ["connect.sid=next"]);
+  };
+
+  beforeEach(() => {
+    clearMmkv();
+    left = false;
+  });
+
+  test.each<[string, (api: SeerrApi) => Promise<unknown>]>([
+    ["the password", (api) => api.login("alice", "secret")],
+    ["the API key", (api) => api.loginWithApiKey("user-1")],
+    ["Quick Connect", (api) => api.authenticateQuickConnect("secret")],
+  ])("leaves the next account's session alone, with %s", async (_, signIn) => {
+    const { api, sent, answer } = late();
+    const signedIn = signIn(api);
+    await sent();
+
+    nextAccountSignsIn();
+    answer();
+    await signedIn;
+
+    expect(storage.get(SEERR_USER_STORAGE_KEY)).toEqual(theNextOne);
+    expect(storage.get(SEERR_COOKIES_STORAGE_KEY)).toEqual([
+      "connect.sid=next",
+    ]);
+  });
+
+  test("keeps the session of an account that is still there", async () => {
+    const { api, sent, answer } = late();
+    const signedIn = api.login("alice", "secret");
+    await sent();
+
+    answer();
+    await signedIn;
+
+    expect(storage.get(SEERR_USER_STORAGE_KEY)).toMatchObject({ id: 7 });
+    expect(storage.get(SEERR_COOKIES_STORAGE_KEY)).toContain(
+      "connect.sid=previous",
+    );
+  });
+});
+
+// A read refused with a 403 says the session is gone, and clears it.
+describe("a Seerr session refused", () => {
+  const refusing = () => {
+    const api = new SeerrApi("https://seerr.example");
+    let refuse = () => {};
+    api.axios.defaults.adapter = (config) =>
+      new Promise((_, reject) => {
+        refuse = () =>
+          reject(
+            new AxiosError("refused", "ERR_BAD_REQUEST", config, undefined, {
+              data: {},
+              status: 403,
+              statusText: "Forbidden",
+              headers: {},
+              config,
+            }),
+          );
+      });
+    return { api, refuse: () => refuse() };
+  };
+
+  beforeEach(() => {
+    clearMmkv();
+    storage.setAny(SEERR_USER_STORAGE_KEY, { id: 7 });
+    storage.setAny(SEERR_COOKIES_STORAGE_KEY, ["connect.sid=first"]);
+  });
+
+  test("is cleared", async () => {
+    const { api, refuse } = refusing();
+    const asked = api.publicSettings().catch(() => {});
+    await act(async () => {});
+
+    refuse();
+    await asked;
+
+    expect(storage.get(SEERR_USER_STORAGE_KEY)).toBeUndefined();
+  });
+
+  test("does not take the next one with it when the refusal comes after a sign-out", async () => {
+    const { api, refuse } = refusing();
+    const asked = api.publicSettings().catch(() => {});
+    await act(async () => {});
+    await signOut();
+    storage.setAny(SEERR_USER_STORAGE_KEY, { id: 9 });
+    storage.setAny(SEERR_COOKIES_STORAGE_KEY, ["connect.sid=next"]);
+
+    refuse();
+    await asked;
+
+    expect(storage.get(SEERR_USER_STORAGE_KEY)).toEqual({ id: 9 });
+    expect(storage.get(SEERR_COOKIES_STORAGE_KEY)).toEqual([
+      "connect.sid=next",
     ]);
   });
 });

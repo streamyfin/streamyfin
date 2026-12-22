@@ -5,7 +5,7 @@ import { getAuthenticationApi, getUserApi } from "@jellyfin/sdk/lib/utils/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import { useSegments } from "expo-router";
-import { atom, useAtom } from "jotai";
+import { atom, useAtom, useAtomValue } from "jotai";
 import type React from "react";
 import {
   createContext,
@@ -32,7 +32,11 @@ import {
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { releaseLaunchScreen } from "@/utils/atoms/launch";
-import { settingsAtom, useSettings } from "@/utils/atoms/settings";
+import {
+  effectiveSettingsAtom,
+  settingsAtom,
+  useSettings,
+} from "@/utils/atoms/settings";
 import {
   getIntegrationHeaders,
   makeIntegrationHeadersReadableWhileLocked,
@@ -227,12 +231,17 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // password is ever available. One attempt per server+user per app run, so a
   // failing server cannot turn into a retry loop.
   const seerrAutoConnectAttempt = useRef<string | null>(null);
+  // Null until storage loads: until then `settings` holds the defaults, which
+  // turn this on and give the plugin's address in place of the user's own.
+  const settingsLoaded = useAtomValue(settingsAtom) !== null;
+  const autoLoginSeerr = settings?.autoLoginSeerr !== false;
   useEffect(() => {
     if (!user?.Id) {
       // Logout invalidates the guard so the next login may connect again.
       seerrAutoConnectAttempt.current = null;
       return;
     }
+    if (!settingsLoaded || !autoLoginSeerr) return;
     const serverUrl = settings?.seerrServerUrl;
     const apiKey = settings?.seerrApiKey;
     // The API-key path. Without a key, the passwordless launch sign-in is
@@ -251,6 +260,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       serverUrl,
       getIntegrationHeaders("seerr"),
       apiKey,
+      stillCurrent,
     );
     void signInToSeerrWithApiKey({
       // Quick Connect first when a session api is there — it needs no key. The
@@ -258,13 +268,14 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       quickConnect: async () =>
         api ? signInWithQuickConnect(seerr, api, stillCurrent) : undefined,
       loginWithApiKey: () => seerr.loginWithApiKey(userId),
-      forget: () => seerr.forget(),
       stillCurrent,
       signedIn: setSeerrUser,
     });
   }, [
     api,
     user?.Id,
+    settingsLoaded,
+    autoLoginSeerr,
     settings?.seerrServerUrl,
     settings?.seerrApiKey,
     seerrUser,
@@ -596,19 +607,23 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
             });
             // With a plugin-provided API key the auto-connect effect signs in
             // without a password — don't start a password session here, and
-            // don't store the password either.
+            // don't store the password either. With the automatic sign-in off,
+            // by the user or the admin, Seerr is left for them to sign in to.
             if (
+              store.get(effectiveSettingsAtom).autoLoginSeerr !== false &&
               recentPluginSettings?.seerrServerUrl?.value &&
               !recentPluginSettings?.seerrApiKey?.value
             ) {
-              const seerrApi = new SeerrApi(
-                recentPluginSettings.seerrServerUrl.value,
-                getIntegrationHeaders("seerr"),
-              );
               const jellyfinServerUrl = api.basePath;
               const jellyfinUserId = auth.data.User.Id;
               const stillCurrent = () =>
                 store.get(userAtom)?.Id === jellyfinUserId;
+              const seerrApi = new SeerrApi(
+                recentPluginSettings.seerrServerUrl.value,
+                getIntegrationHeaders("seerr"),
+                undefined,
+                stillCurrent,
+              );
               // Not awaited: the user is signed in to Jellyfin already, and a
               // Seerr out of reach would hold the login for the platform's
               // request timeout, once per request.
@@ -617,16 +632,12 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
                   signInWithQuickConnect(seerrApi, authedApi, stillCurrent),
                 test: () => seerrApi.test({ quiet: true }),
                 login: () => seerrApi.login(username, password),
-                forget: () => seerrApi.forget(),
                 stillCurrent,
                 signedIn: setSeerrUser,
                 // Goes to the platform secure store, never MMKV; users who typed
-                // their own URL get nothing stored, and the autoLoginSeerr
-                // toggle opts out.
+                // their own URL get nothing stored.
                 rememberPassword: () => {
-                  const autoLogin =
-                    store.get(settingsAtom)?.autoLoginSeerr !== false;
-                  if (jellyfinServerUrl && jellyfinUserId && autoLogin) {
+                  if (jellyfinServerUrl && jellyfinUserId) {
                     saveSeerrPassword(
                       jellyfinServerUrl,
                       jellyfinUserId,

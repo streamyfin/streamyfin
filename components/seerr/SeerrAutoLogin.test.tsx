@@ -10,7 +10,7 @@ import { SeerrAutoLogin } from "./SeerrAutoLogin";
 
 const mockSignInWithQuickConnect = jest.fn();
 const mockGetSeerrPassword = jest.fn();
-const mockSeerr = { login: jest.fn(), forget: jest.fn() };
+const mockSeerr = { login: jest.fn() };
 const mockSeerrUserAtom = atom<{ id: number } | undefined>(undefined);
 
 jest.mock("@/providers/JellyfinProvider", () => {
@@ -66,7 +66,6 @@ describe("signing in to Seerr at launch", () => {
     mockGetSeerrPassword.mockReset();
     mockGetSeerrPassword.mockResolvedValue(undefined);
     mockSeerr.login.mockReset();
-    mockSeerr.forget.mockReset();
     store.set(userAtom, { Id: "user", Name: "alex" } as never);
     store.set(apiAtom, {} as never);
   });
@@ -138,7 +137,8 @@ describe("signing in to Seerr at launch", () => {
 
     await renderAutoLogin();
 
-    await waitFor(() => expect(mockSeerr.forget).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.get(userAtom)?.Id).toBe("next"));
+    await act(async () => {});
     expect(store.get(mockSeerrUserAtom)).toBeUndefined();
   });
 
@@ -150,7 +150,8 @@ describe("signing in to Seerr at launch", () => {
 
     await renderAutoLogin();
 
-    await waitFor(() => expect(mockSeerr.forget).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.get(userAtom)?.Id).toBe("next"));
+    await act(async () => {});
     expect(store.get(mockSeerrUserAtom)).toBeUndefined();
   });
 });

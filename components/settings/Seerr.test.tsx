@@ -5,12 +5,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { Provider as JotaiProvider } from "jotai";
 import { toast } from "sonner-native";
+import { userAtom } from "@/providers/JellyfinProvider";
+import { store } from "@/utils/store";
 import { SeerrSettings } from "./Seerr";
 
 const mockQuickConnectEnabled = jest.fn<Promise<boolean>, []>();
 const mockSignInWithQuickConnect = jest.fn();
 const mockLogin = jest.fn();
+let mockAutoLogin = true;
 const mockSetSeerrUser = jest.fn();
 const mockToastError = jest.mocked(toast.error);
 
@@ -33,7 +37,10 @@ jest.mock("@/providers/JellyfinProvider", () => {
 // resolving one.
 jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({
-    settings: { seerrServerUrl: "https://seerr.example.com" },
+    settings: {
+      seerrServerUrl: "https://seerr.example.com",
+      autoLoginSeerr: mockAutoLogin,
+    },
     updateSettings: () => undefined,
     pluginSettings: {
       seerrServerUrl: { locked: true, value: "https://seerr.example.com" },
@@ -79,18 +86,20 @@ const COLD_START_TIMEOUT_MS = 60_000;
 // No cache timers: a pending one keeps Jest from exiting.
 const renderForm = () =>
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: {
-            queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-            mutations: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-          },
-        })
-      }
-    >
-      <SeerrSettings />
-    </QueryClientProvider>,
+    <JotaiProvider store={store}>
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: {
+              queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+              mutations: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+            },
+          })
+        }
+      >
+        <SeerrSettings />
+      </QueryClientProvider>
+    </JotaiProvider>,
   );
 
 describe("SeerrSettings — the password sign-in behind Quick Connect", () => {
@@ -105,7 +114,10 @@ describe("SeerrSettings — the password sign-in behind Quick Connect", () => {
   }, COLD_START_TIMEOUT_MS);
 
   beforeEach(() => {
+    mockAutoLogin = true;
+    store.set(userAtom, { Id: "user-1", Name: "alice" } as never);
     mockQuickConnectEnabled.mockReset();
+    mockQuickConnectEnabled.mockResolvedValue(false);
     mockSignInWithQuickConnect.mockReset();
     mockLogin.mockReset();
     mockSetSeerrUser.mockReset();
@@ -114,6 +126,40 @@ describe("SeerrSettings — the password sign-in behind Quick Connect", () => {
     // session, and nothing thrown.
     mockSignInWithQuickConnect.mockResolvedValue(undefined);
     mockLogin.mockResolvedValue({ id: 7 });
+  });
+
+  // Off stops the sign-ins nobody asked for, not this one.
+  test("signs in by hand with the automatic sign-in off", async () => {
+    mockAutoLogin = false;
+    await renderForm();
+
+    await fireEvent.changeText(
+      await screen.findByPlaceholderText(PASSWORD),
+      "secret",
+    );
+    await fireEvent.press(screen.getByText(LOGIN));
+
+    await waitFor(() =>
+      expect(mockSetSeerrUser).toHaveBeenCalledWith({ id: 7 }),
+    );
+  });
+
+  // The app would otherwise act in Seerr as the previous account.
+  test("does not hand the session over when the account changes meanwhile", async () => {
+    mockLogin.mockImplementation(async () => {
+      store.set(userAtom, { Id: "user-2", Name: "bob" } as never);
+      return { id: 7 };
+    });
+    await renderForm();
+
+    await fireEvent.changeText(
+      await screen.findByPlaceholderText(PASSWORD),
+      "secret",
+    );
+    await fireEvent.press(screen.getByText(LOGIN));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(FAILED));
+    expect(mockSetSeerrUser).not.toHaveBeenCalled();
   });
 
   // With Quick Connect on, the form says no password is needed and shows no

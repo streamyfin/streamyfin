@@ -88,25 +88,10 @@ const POSTER_PLACEHOLDER =
 // How many times the user signed out of Seerr, and the count when each request
 // left. An answer to a request from before the last sign-out belongs to a
 // session that is gone, and storing its cookies would bring them back.
-// Sign-outs only: a sign-in that finishes too late clears the storage as well
-// (forget), and must not turn away the answers of the one that followed it.
 let signOuts = 0;
 // On the config itself: axios can hand the answer back with a copy of it.
 const signOutsWhenAsked = Symbol("signOutsWhenAsked");
 type AskedConfig = { [signOutsWhenAsked]?: number };
-
-const storeSeerrCookies = (
-  response: AxiosResponse,
-  setCookie: string[] | undefined,
-) => {
-  const asked = (response.config as AskedConfig)[signOutsWhenAsked];
-  // An answer that does not say when it was asked for is kept.
-  if (asked !== undefined && asked < signOuts) return;
-  storage.setAny(
-    SEERR_COOKIES_STORAGE_KEY,
-    setCookie?.flatMap((c) => c.split("; ")) ?? [],
-  );
-};
 
 export const clearSeerrStorageData = () => {
   storage.remove(SEERR_USER_STORAGE_KEY);
@@ -187,10 +172,16 @@ export class SeerrApi {
    */
   cacheImages = false;
 
+  /**
+   * `stillCurrent` is for a client that signs an account in: whether that
+   * account is still the one signed in to the app. Once it is not, the stored
+   * session is another account's, and the client neither writes nor clears it.
+   */
   constructor(
     baseUrl: string,
     customHeaders?: Record<string, string>,
     apiKey?: string,
+    private stillCurrent: () => boolean = () => true,
   ) {
     this.axios = axios.create({
       baseURL: baseUrl,
@@ -202,6 +193,24 @@ export class SeerrApi {
     this.apiKey = apiKey;
 
     this.setInterceptors();
+  }
+
+  /** Whether an answer to this request may touch the stored session. */
+  private ownsStoredSession(config: object | undefined): boolean {
+    const asked = (config as AskedConfig | undefined)?.[signOutsWhenAsked];
+    // An answer that does not say when it was asked for counts as current.
+    return (asked === undefined || asked >= signOuts) && this.stillCurrent();
+  }
+
+  private storeCookies(
+    { config }: AxiosResponse,
+    setCookie: string[] | undefined,
+  ) {
+    if (!this.ownsStoredSession(config)) return;
+    storage.setAny(
+      SEERR_COOKIES_STORAGE_KEY,
+      setCookie?.flatMap((c) => c.split("; ")) ?? [],
+    );
   }
 
   // `quiet` is for a caller the user did not prompt, a sign-in testing the
@@ -241,7 +250,7 @@ export class SeerrApi {
 
           // Even with none sent: useSeerr builds its client on the list being
           // there, see rememberSeerrSession.
-          storeSeerrCookies(response, headers["set-cookie"]);
+          this.storeCookies(response, headers["set-cookie"]);
           return {
             isValid: true,
             requiresPass: true,
@@ -295,7 +304,7 @@ export class SeerrApi {
       )
       .then(({ data }) => {
         if (!data) throw Error("Login failed");
-        storage.setAny(SEERR_USER_STORAGE_KEY, data);
+        if (this.stillCurrent()) storage.setAny(SEERR_USER_STORAGE_KEY, data);
         return data;
       });
   }
@@ -357,14 +366,9 @@ export class SeerrApi {
     return data;
   }
 
-  /** Persists a session this client just opened. */
+  /** Persists a session this client just opened, for an account still there. */
   remember(user: SeerrUser) {
-    rememberSeerrSession(storage, user);
-  }
-
-  /** Drops the stored Seerr session, cookies included. */
-  forget() {
-    clearSeerrStorageData();
+    if (this.stillCurrent()) rememberSeerrSession(storage, user);
   }
 
   /**
@@ -644,7 +648,7 @@ export class SeerrApi {
     this.axios.interceptors.response.use(
       async (response) => {
         const cookies = response.headers["set-cookie"];
-        if (cookies) storeSeerrCookies(response, cookies);
+        if (cookies) this.storeCookies(response, cookies);
         return response;
       },
       (error: AxiosError) => {
@@ -679,7 +683,11 @@ export class SeerrApi {
         }
         // Only a read refused means the session is gone: a request past the
         // quota is refused with a 403 too, and signed the user out of Seerr.
-        if (endsSeerrSession(status, error.config?.method, path)) {
+        // Not the session of an account that has signed in since.
+        if (
+          endsSeerrSession(status, error.config?.method, path) &&
+          this.ownsStoredSession(error.config)
+        ) {
           clearSeerrStorageData();
         }
         return Promise.reject(error);

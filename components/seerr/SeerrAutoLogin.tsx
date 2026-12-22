@@ -74,14 +74,14 @@ export const SeerrAutoLogin: React.FC = () => {
         // No test() first: it toasts on every failure path, and this runs
         // unprompted at launch — login() failing into the catch below is
         // the silent behavior we want.
-        const seerr = new SeerrApi(serverUrl, getIntegrationHeaders("seerr"));
-
         const stillCurrent = () => store.get(userAtom)?.Id === userId;
-        const handOver = {
+        const seerr = new SeerrApi(
+          serverUrl,
+          getIntegrationHeaders("seerr"),
+          undefined,
           stillCurrent,
-          forget: () => seerr.forget(),
-          signedIn: setSeerrUser,
-        };
+        );
+        const handOver = { stillCurrent, signedIn: setSeerrUser };
 
         // Quick Connect first, even with no stored password: an OIDC or Quick
         // Connect login to Jellyfin never had one, and this is the launch path
