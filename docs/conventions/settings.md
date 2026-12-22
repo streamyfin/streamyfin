@@ -89,8 +89,10 @@ sends, when it is not the app's), and, only where they exist, `wireNames` and `o
 Then two families of fields:
 
 - **Contract**: `value` (`kind`, the type's `name`, the enum's `members`), `declared` and
-  `notDeclaredReason`, `secret`, and the nine fields above. A change here needs a plugin
-  PR and fails the plugin's checks until it lands.
+  `notDeclaredReason`, `secret`, `onlyLocked`, and the nine fields above. A change here
+  needs a plugin PR and fails the plugin's checks until it lands. `onlyLocked` is the
+  reason the app applies the plugin's value only when it is locked, or null: an admin form
+  must not offer an unlocked value there, because the app would ignore it.
 - **Presentation**: `title` and `description` in English, `page`, `group`, `platforms`,
   `control` with its choices, `bounds`, `step`, `unit`, `dependsOn`, `internal`, `scope`.
   The plugin takes a change here at its next regeneration; a label changed in the app
