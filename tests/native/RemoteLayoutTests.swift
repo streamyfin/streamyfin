@@ -55,6 +55,15 @@ enum RemoteLayoutTests {
 		check(column >= buttons, "theCouchedColumnHoldsTheTransport: column \(column) under the buttons \(buttons)")
 	}
 
+	// The five buttons are 260 wide, 268 on Android with its small ones at 48: in a window too narrow for them the
+	// gutter gives way first, so the column keeps the width they need.
+	static func theCouchedGutterGivesWayBeforeTheColumn() {
+		for (width, gutter) in [(500.0, 8.0), (568, 8), (584, 16), (592, 24), (900, 24)] {
+			let given = RemoteMetrics.landscapeGutter(width: width)
+			check(near(given, gutter), "theCouchedGutterGivesWayBeforeTheColumn: \(given) at \(width)")
+		}
+	}
+
 	static func aNarrowSplitViewOnATabletIsPortrait() {
 		check(RemoteLayout.of(width: 400, height: 1024) == .portrait, "aNarrowSplitViewOnATabletIsPortrait")
 	}
@@ -350,6 +359,7 @@ enum RemoteLayoutTests {
 		aFoldedThenUnfoldedPhoneChangesLayout()
 		aShortNarrowWindowStandsUpright()
 		theCouchedColumnHoldsTheTransport()
+		theCouchedGutterGivesWayBeforeTheColumn()
 		aNarrowSplitViewOnATabletIsPortrait()
 		theArtworkShrinksBeforeAnythingIsCut()
 		theUprightChromeMatchesTheMeasuredScreen()

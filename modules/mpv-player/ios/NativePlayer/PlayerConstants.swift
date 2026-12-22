@@ -62,10 +62,12 @@ enum PlayerConstants {
 	static let remoteNextUpImageWidth: Double = 112
 	/// Wide, the artwork's share of the width, beside the column.
 	static let remoteWideArtworkFraction: Double = 0.45
-	/// Couched, the image and the column are two equal halves between the side margins, this far apart; the image
+	/// Couched, the image and the column are two equal halves between the side margins, this far apart, down to the
+	/// minimum in a window too narrow for the five transport buttons (RemoteMetrics.landscapeGutter); the image
 	/// keeps this inset above and below in the band under the top bar. Android: REMOTE_LANDSCAPE_GUTTER_DP,
-	/// REMOTE_LANDSCAPE_ARTWORK_INSET_DP.
+	/// REMOTE_LANDSCAPE_GUTTER_MIN_DP, REMOTE_LANDSCAPE_ARTWORK_INSET_DP.
 	static let remoteLandscapeGutter: Double = 24
+	static let remoteLandscapeGutterMin: Double = 8
 	static let remoteLandscapeArtworkInset: Double = 16
 	/// The air the couched top bar's end buttons have in their boxes, on the margin's side: the chevron's and the dots
 	/// of "more", measured on an iPhone 17 capture (SF Symbols draw otherwise than Android's icons, so the numbers

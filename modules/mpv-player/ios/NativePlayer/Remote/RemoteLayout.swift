@@ -68,11 +68,20 @@ enum RemoteMetrics {
 		case .wide:
 			return width * PlayerConstants.remoteWideArtworkFraction
 		case .landscape:
-			let halves = width - 2 * PlayerConstants.remoteHorizontalPadding - PlayerConstants.remoteLandscapeGutter
+			let halves = width - 2 * PlayerConstants.remoteHorizontalPadding - landscapeGutter(width: width)
 			return max(halves / 2, 0)
 		case .portrait:
 			return nil
 		}
+	}
+
+	/// The space between the couched image and the column: remoteLandscapeGutter, less in a window too narrow for it,
+	/// down to remoteLandscapeGutterMin, so each half still holds the five transport buttons.
+	static func landscapeGutter(width: Double) -> Double {
+		let t = RemoteTransport.of(.landscape)
+		let halves = 2 * (2 * t.side + 2 * t.seek + t.play)
+		let left = width - 2 * PlayerConstants.remoteHorizontalPadding - halves
+		return min(max(left, PlayerConstants.remoteLandscapeGutterMin), PlayerConstants.remoteLandscapeGutter)
 	}
 
 	/// The artwork's box. `aspectRatio` is the image's width over its height, as JS sends it (artworkAspectRatio);

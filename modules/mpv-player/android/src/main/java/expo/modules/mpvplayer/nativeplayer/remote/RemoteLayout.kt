@@ -73,9 +73,20 @@ object RemoteMetrics {
     fun besideWidth(layout: RemoteLayout, widthDp: Double): Double? = when (layout) {
         RemoteLayout.WIDE -> widthDp * PlayerConstants.REMOTE_WIDE_ARTWORK_FRACTION
         RemoteLayout.LANDSCAPE ->
-            ((widthDp - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP - PlayerConstants.REMOTE_LANDSCAPE_GUTTER_DP) / 2)
+            ((widthDp - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP - landscapeGutter(widthDp)) / 2)
                 .coerceAtLeast(0.0)
         RemoteLayout.PORTRAIT -> null
+    }
+
+    /**
+     * The space between the couched image and the column: REMOTE_LANDSCAPE_GUTTER_DP, less in a window too narrow for
+     * it, down to REMOTE_LANDSCAPE_GUTTER_MIN_DP, so each half still holds the five transport buttons.
+     */
+    fun landscapeGutter(widthDp: Double): Double {
+        val t = RemoteTransport.of(RemoteLayout.LANDSCAPE)
+        val halves = 2 * (2 * t.sideDp + 2 * t.seekDp + t.playDp)
+        return (widthDp - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP - halves)
+            .coerceIn(PlayerConstants.REMOTE_LANDSCAPE_GUTTER_MIN_DP, PlayerConstants.REMOTE_LANDSCAPE_GUTTER_DP)
     }
 
     /**
@@ -253,7 +264,7 @@ data class RemoteTransport(val sideDp: Double, val seekDp: Double, val playDp: D
     companion object {
         /**
          * [gap] when the row has room for it, less when it has not, never under 0: the gap gives way so that no
-         * button shrinks. Five buttons upright (340 at the 20 gap) are wider than a 360dp phone's column (312),
+         * button shrinks. Five buttons upright (348 at the 20 gap) are wider than a 360dp phone's column (312),
          * and the wide column (0.55w - 48) is under the 372 the 28 gap asks for below about 763. Twin:
          * RemoteTransport.fittingGap in RemoteLayout.swift.
          */

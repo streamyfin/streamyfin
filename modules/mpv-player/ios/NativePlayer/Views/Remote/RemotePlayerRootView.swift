@@ -18,7 +18,6 @@ struct RemotePlayerRootView: View {
 	@Environment(\.displayScale) private var displayScale
 
 	private static let padding = CGFloat(PlayerConstants.remoteHorizontalPadding)
-	private static let gutter = CGFloat(PlayerConstants.remoteLandscapeGutter)
 	private static let infoInset = CGFloat(PlayerConstants.remoteTechnicalInfoInset)
 
 	/// What the TV does; read in the body, the screen follows each snapshot, the next episode and the engine's error.
@@ -67,7 +66,7 @@ struct RemotePlayerRootView: View {
 						self.slot(slot, slots)
 							.frame(width: beside)
 							.frame(maxHeight: .infinity)
-							.padding(.trailing, layout == .landscape ? Self.gutter : 0)
+							.padding(.trailing, layout == .landscape ? CGFloat(RemoteMetrics.landscapeGutter(width: width)) : 0)
 					}
 					// The column fills the height it is given, so its free height lands where `spaces` says; taller
 					// than the screen, the spacers shrink to nothing, the fixed gaps give way, and only then does the

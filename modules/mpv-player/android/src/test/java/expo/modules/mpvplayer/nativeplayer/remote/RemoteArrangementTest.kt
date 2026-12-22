@@ -117,7 +117,7 @@ class RemoteArrangementTest {
     fun theTransportKeepsTheChromeSizes() {
         RemoteLayout.entries.forEach { layout ->
             val t = RemoteTransport.of(layout)
-            assertEquals("$layout", listOf(44.0, 52.0, 68.0), listOf(t.sideDp, t.seekDp, t.playDp))
+            assertEquals("$layout", listOf(48.0, 52.0, 68.0), listOf(t.sideDp, t.seekDp, t.playDp))
         }
     }
 

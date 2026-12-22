@@ -146,7 +146,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                         Box(besideWidth.fillMaxHeight(), contentAlignment = Alignment.Center) {
                             Slot(slot, viewModel, screen, model, layout, artwork)
                         }
-                        if (layout == RemoteLayout.LANDSCAPE) Spacer(Modifier.width(PlayerConstants.REMOTE_LANDSCAPE_GUTTER_DP.dp))
+                        if (layout == RemoteLayout.LANDSCAPE) Spacer(Modifier.width(RemoteMetrics.landscapeGutter(width).dp))
                     }
                     // The column fills the height it is given, so its free height lands where `spaces` says;
                     // taller than the screen, the weighted spacers get nothing, the fixed gaps give way, and only
