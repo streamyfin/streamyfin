@@ -8,10 +8,9 @@ import {
 } from "@/providers/Downloads/database";
 import type { DownloadedItem } from "@/providers/Downloads/types";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { clearMmkv } from "@/test-utils/mmkv";
+import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { writeErrorLog } from "@/utils/log";
-import { storage } from "@/utils/mmkv";
 import { getOfflineProgress } from "@/utils/offlineProgressQueue";
 import { usePlaybackManager } from "./usePlaybackManager";
 
@@ -45,16 +44,6 @@ jest.mock("@/providers/DownloadProvider", () => {
 const api: ReturnType<typeof makeApi> = jest.requireMock(
   "@/providers/JellyfinProvider",
 ).mockApi;
-
-/** MMKV throws once its file has to grow and the disk has no room for it. */
-const fillDisk = ({ except }: { except?: string } = {}) => {
-  const write = storage.set;
-  const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
-    if (key === except) return write(key, value);
-    throw new Error(`MMKV.set(...): Failed to set value for key "${key}"!`);
-  });
-  return { freeSpace: () => set.mockRestore() };
-};
 
 const userData = (id = "movie-1") => getDownloadedItemById(id)?.item.UserData;
 
@@ -166,6 +155,25 @@ describe("a download played while the disk is full", () => {
     ).resolves.toBeUndefined();
   });
 
+  // The sync drops a queued stamp the record no longer carries.
+  it("leaves a newer mark in the queue when a later position cannot be saved", async () => {
+    const { saveLocalPlaybackProgress } = await manager();
+    saveLocalPlaybackProgress(progressAt(0.4));
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    goOffline();
+    await (await manager()).markItemPlayed("movie-1");
+    const marked = userData()?.LastPlayedDate;
+    mockNetwork.isConnected = true;
+    mockNetwork.serverConnected = true;
+    api.mock.onPost().reply(503);
+    const { reportPlaybackProgress } = await manager();
+    fillDisk({ except: OFFLINE_PROGRESS_PENDING_KEY });
+
+    await reportPlaybackProgress(progressAt(0.5));
+
+    expect(getOfflineProgress("alice")).toEqual({ "movie-1": marked });
+  });
+
   it("saves and queues the next position once there is room again", async () => {
     goOffline();
     const { saveLocalPlaybackProgress } = await manager();
@@ -225,6 +233,59 @@ describe("a download marked while the disk is full", () => {
 
     expect(sent()).toEqual([]);
     expect(getOfflineProgress("alice")).toEqual({});
+  });
+
+  // Kept on the device alone, no sync would ever send it.
+  it.each([
+    ["watched", "markItemPlayed"],
+    ["unwatched", "markItemUnplayed"],
+  ] as const)(
+    "takes back the %s mark when it cannot be queued",
+    async (_, mark) => {
+      goOffline();
+      const playback = await manager();
+      const before = userData();
+      fillDisk({ except: "downloads.v2.json" });
+
+      await expect(playback[mark]("movie-1")).rejects.toThrow();
+
+      expect(userData()).toEqual(before);
+    },
+  );
+
+  it.each([
+    ["watched", "markItemPlayed"],
+    ["unwatched", "markItemUnplayed"],
+  ] as const)(
+    "takes back the %s mark the server refused when it cannot be queued",
+    async (_, mark) => {
+      api.mock.onPost().reply(503);
+      api.mock.onDelete().reply(503);
+      const playback = await manager();
+      const before = userData();
+      fillDisk({ except: "downloads.v2.json" });
+
+      await expect(playback[mark]("movie-1")).rejects.toThrow("503");
+
+      expect(userData()).toEqual(before);
+    },
+  );
+
+  // Queued before the request went out: the sync still sends it.
+  it("keeps a queued mark the server refused once the disk is full", async () => {
+    mockNetwork.serverConnected = false;
+    const { markItemPlayed } = await manager();
+    api.mock.onPost().reply(() => {
+      fillDisk({ except: "downloads.v2.json" });
+      return [503];
+    });
+
+    await expect(markItemPlayed("movie-1")).rejects.toThrow("503");
+
+    expect(userData()?.Played).toBe(true);
+    expect(getOfflineProgress("alice")).toEqual({
+      "movie-1": userData()?.LastPlayedDate,
+    });
   });
 
   it("queues no mark the server refused and the device could not keep", async () => {

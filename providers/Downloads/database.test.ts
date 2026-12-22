@@ -205,3 +205,29 @@ it("finds a download stored next to an entry with no item", () => {
     `${mockDocuments}some_movie_1999.mp4`,
   );
 });
+
+// The save of another download used to write the refused one too, with a date the offline sync
+// no longer recognised.
+it("does not keep an update the full disk refused for the next save to write", () => {
+  const {
+    fillDisk,
+  }: typeof import("@/test-utils/mmkv") = require("@/test-utils/mmkv");
+  const watchedTo = (id: string, PlaybackPositionTicks: number) =>
+    ({
+      ...downloadedBefore(mockDocuments),
+      item: { Id: id, Type: "Movie", UserData: { PlaybackPositionTicks } },
+    }) as unknown as DownloadedItem;
+  const position = (id: string) =>
+    database.getDownloadedItemById(id)?.item.UserData?.PlaybackPositionTicks;
+  database.addDownloadedItem(watchedTo("movie-1", 10));
+  database.addDownloadedItem(watchedTo("movie-2", 10));
+  const disk = fillDisk();
+  expect(() =>
+    database.updateDownloadedItem("movie-1", watchedTo("movie-1", 20)),
+  ).toThrow();
+  disk.freeSpace();
+
+  database.updateDownloadedItem("movie-2", watchedTo("movie-2", 30));
+
+  expect([position("movie-1"), position("movie-2")]).toEqual([10, 30]);
+});

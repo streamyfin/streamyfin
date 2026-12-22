@@ -126,7 +126,15 @@ export function getDownloadsDatabase(): DownloadsDatabase {
  * PERFORMANCE: Updates cache and invalidates derived caches
  */
 export function saveDownloadsDatabase(db: DownloadsDatabase): void {
-  storage.set(DOWNLOADS_DATABASE_KEY, JSON.stringify(db));
+  try {
+    storage.set(DOWNLOADS_DATABASE_KEY, JSON.stringify(db));
+  } catch (error) {
+    // The writers changed the cached copy already: read it from storage again,
+    // or the next save would write what this one could not. The items array and
+    // the index still hold what is stored.
+    cachedDb = null;
+    throw error;
+  }
   // Update the cache with the new database
   cachedDb = db;
   // Invalidate derived caches (items array and index)

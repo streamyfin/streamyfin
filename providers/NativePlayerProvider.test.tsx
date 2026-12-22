@@ -23,6 +23,7 @@ import {
 } from "@/test-utils/cast";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
@@ -1222,6 +1223,39 @@ describe("a subtitle pick in the player", () => {
       );
     },
   );
+});
+
+describe("a track pick when the disk is too full to remember it", () => {
+  test("still changes the track", async () => {
+    const { rememberSeriesTrackFromRow } = jest.requireActual<
+      typeof import("@/utils/seriesTrackMemory")
+    >("@/utils/seriesTrackMemory");
+    mockSeed.subtitleIndex = 3;
+    await mount();
+    await open("item-1");
+    nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+    mockRememberSeriesTrackFromRow.mockImplementationOnce((options) =>
+      rememberSeriesTrackFromRow({
+        ...options,
+        settings: { rememberSubtitleSelections: true },
+      }),
+    );
+    fillDisk();
+    try {
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "subtitle",
+          jellyfinIndex: -1,
+          positionSec: 30,
+        }),
+      );
+      await settle();
+    } finally {
+      clearMmkv();
+    }
+
+    expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+  });
 });
 
 describe("a track change that needs another stream", () => {

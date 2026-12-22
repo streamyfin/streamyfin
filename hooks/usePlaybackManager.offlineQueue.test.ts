@@ -183,4 +183,20 @@ describe("usePlaybackManager and the offline progress queue", () => {
 
     expect(getOfflineProgress("carol")).toEqual({});
   });
+
+  // Re-opened under 5%, nothing is saved: the stamp of the playback before the
+  // mark must not replace the mark's own, or the sync drops it.
+  it("leaves the mark of a re-opened download in the queue when the report fails", async () => {
+    await (await manager()).reportPlaybackProgress(progressAt(0.4));
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    mockIsConnected = false;
+    await (await manager()).markItemPlayed("episode-1");
+    const queued = getOfflineProgress("alice");
+    mockIsConnected = true;
+    mockReport.mockRejectedValue(new Error("502"));
+
+    await (await manager()).reportPlaybackProgress(progressAt(0.01));
+
+    expect(getOfflineProgress("alice")).toEqual(queued);
+  });
 });
