@@ -1,8 +1,9 @@
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { StillWatchingPresets } from "@/constants/StillWatching";
 import * as stillWatching from "@/utils/stillWatching";
 import { boundedEpisodeQueue, type QueueEpisode } from "./boundedEpisodeQueue";
 
-const TICKS_PER_MINUTE = 600_000_000;
+const TICKS_PER_MINUTE = 60 * JELLYFIN_TICKS_PER_SECOND;
 
 const series = (count: number, minutes: number | null): QueueEpisode[] =>
   Array.from({ length: count }, (_, index) => ({
