@@ -530,6 +530,20 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rearm();
   };
 
+  /** The engine drops its stop point with the entry it was set on. */
+  const dropStopPoint = () => {
+    if (sleep.mode === "stopAt") sleep = { mode: "off", remainingMs: null };
+  };
+
+  /** A stop takes the engine's stop point and timer; the end of the track is the session's own. */
+  const dropEngineSleep = () => {
+    dropStopPoint();
+    if (sleep.mode !== "duration") return;
+    sleep = { mode: "off", remainingMs: null };
+    // Said apart: with no track, the engine ignores a stop and keeps its timer.
+    output.setSleepTimer(null).catch(ignore);
+  };
+
   const startCurrent = async (startSeconds: number, play: boolean) => {
     const entry = currentEntry(queue);
     if (!entry) return;
@@ -537,12 +551,15 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     const generation = startGeneration;
     started = true;
     replayAtEnd = false;
+    dropStopPoint();
     awaitingCurrentKey = entry.key;
     pendingStartSeconds = startSeconds;
     playbackState = "loading";
     loadingKey = entry.key;
     playWhenReady = play;
     position = startSeconds;
+    // The queue was stored with the position of the entry before.
+    writeStored();
     durationSeconds = ticksToSecondsExact(entry.item.RunTimeTicks);
     armedMedia = {};
     updateLease();
@@ -589,6 +606,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     updateLease();
     if (playbackState !== "ended") playbackState = "idle";
     loadingKey = null;
+    dropEngineSleep();
     writeStored();
     notify();
     return hadOutput ? output.stop().catch(ignore) : Promise.resolve();
@@ -617,6 +635,15 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     reportStop(positionSeconds);
     if (replayAtEnd) {
       void startCurrent(0, true);
+      return;
+    }
+    // The next entry was still opening, so the output had nothing to advance
+    // to: it starts now. A TV ends with its queue in hand when its own timer
+    // stops it there.
+    if (armedNextKey !== null && !output.reportsItself) {
+      queue = advanceTo(queue, armedNextKey);
+      persistQueue();
+      void startCurrent(0, playWhenReady);
       return;
     }
     started = false;
@@ -684,6 +711,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const onAdvanced = (event: Extract<OutputEvent, { type: "advanced" }>) => {
     if (!started) return;
     reportStop(event.fromPositionSeconds);
+    dropStopPoint();
     const expected = armedNextKey;
     armedNextKey = null;
     position = 0;
@@ -746,6 +774,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       updateLease();
       playbackState = "error";
       loadingKey = null;
+      if (awaitingCurrentKey !== null && !output.reportsItself) {
+        // It never opened: the engine still plays the entry before it, which
+        // no pause or stop of the session would reach any more.
+        awaitingCurrentKey = null;
+        dropEngineSleep();
+        output.stop().catch(ignore);
+      }
       notify();
       return;
     }
@@ -1037,6 +1072,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         const atEnd =
           length > 0 && position >= length - AUDIO_RESTART_NEAR_END_SECONDS;
         const from = playbackState === "ended" || atEnd ? 0 : position;
+        // Asked again after a failure: every entry skipped gets another try.
+        if (playbackState === "error") failedKeys.clear();
         await startCurrent(from, true);
         return;
       }
@@ -1106,6 +1143,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (index < 0 || index >= queue.entries.length) return;
       reportStop(position);
       queue = jumpQueueToIndex(queue, index);
+      failedKeys.delete(queue.entries[index].key);
       persistQueue();
       await startCurrent(options.startSeconds ?? 0, playWhenReady || !started);
     },
