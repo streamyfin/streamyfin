@@ -919,6 +919,12 @@ final class CastEngine: RemoteEngine {
 
   func seekTo(position: Double, exact: Bool) {
     onMain()
+    // While the item sent shows and the TV plays the one before, a place is the sent one's: not sought in the other,
+    // and the screen goes back to where it was. The start is the same in both.
+    if sentAwaitsStatus, position != 0 {
+      delegate?.engine(self, didUpdateProgress: self.position, duration: itemDuration, cacheSeconds: 0)
+      return
+    }
     seek(position)
   }
 

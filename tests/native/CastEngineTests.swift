@@ -2928,6 +2928,41 @@ enum CastEngineTests {
       check("playAfterARefusedSendTakesAnEndedItemFromItsStart", lastStartTicks(bench) == 0)
     }
 
+    // A place asked on the screen meanwhile (a skip button, the bar, a chapter, an intro skipped) is one of the item
+    // sent: it moved the item the TV plays there. The start is the one place both have.
+
+    /// Our item playing at 119 s, a send over it the receiver never answered, then the TV on at 125 s.
+    func playingUnderASendThatTimedOut(_ bench: Bench) -> CastEngine {
+      let engine = bench.playing(119)
+      engine.load(server: server, request: sentAt30) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      bench.media.approximatePosition = 125
+      bench.clock.advance(CastEngineConstants.progressIntervalMs)
+      return engine
+    }
+    func seeksOnlyWhatTheTvPlays(_ bench: Bench, _ engine: CastEngine) -> Bool {
+      let before = bench.delegate.positions.count
+      engine.seekTo(position: 60)
+      let refused = bench.media.seeks.isEmpty && bench.delegate.positions.count == before + 1
+        && bench.delegate.positions.last.map { close($0, 30) } == true
+      engine.seekBy(offset: 10)
+      engine.seekTo(position: 0)
+      let ofTheTv = bench.media.seeks == [135, 0]
+      bench.media.report(snapshot(), position: 1)
+      engine.seekTo(position: 60)
+      return refused && ofTheTv && bench.media.seeks == [135, 0, 60]
+    }
+
+    do {
+      let bench = Bench()
+      check("aPlaceAskedAfterASendThatTimedOutLeavesTheTvWhereItIs", seeksOnlyWhatTheTvPlays(bench, playingUnderASendThatTimedOut(bench)))
+    }
+
+    do {
+      let bench = Bench()
+      check("aPlaceAskedAfterARefusedSendLeavesTheTvWhereItIs", seeksOnlyWhatTheTvPlays(bench, playingUnderARefusedSend(bench)))
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     do {
       let bench = Bench()

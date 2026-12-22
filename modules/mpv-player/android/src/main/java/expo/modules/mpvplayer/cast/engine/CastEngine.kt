@@ -805,9 +805,14 @@ class CastEngine(
         playAgain(data, currentAudio.takeIf { it >= 0 }, currentSubtitle)
     }
 
-    override fun seekTo(seconds: Double) = runOnMain { seek(seconds, null) }
+    override fun seekTo(seconds: Double) = runOnMain { seekToPlace(seconds, null) }
 
-    override fun seekToTracked(seconds: Double, exact: Boolean, requestId: Long) = runOnMain { seek(seconds, requestId) }
+    override fun seekToTracked(seconds: Double, exact: Boolean, requestId: Long) = runOnMain { seekToPlace(seconds, requestId) }
+
+    // While the item sent shows and the TV plays the one before, a place is the sent one's: not sought in the other.
+    // The start is the same in both.
+    private fun seekToPlace(seconds: Double, requestId: Long?) =
+        if (sentAwaitsStatus && seconds != 0.0) refuseSeek(requestId) else seek(seconds, requestId)
 
     override fun seekBy(seconds: Double) = runOnMain { seek(tvPosition + seconds, null) }
 

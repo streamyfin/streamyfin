@@ -2155,6 +2155,41 @@ class CastEngineTest {
         assertEquals(0L, lastStartTicks())
     }
 
+    // A place asked on the screen meanwhile (a skip button, the bar, a chapter, an intro skipped) is one of the item
+    // sent: it moved the item the TV plays there. The start is the one place both have.
+
+    /** Our item playing at 119 s, a send over it the receiver never answered, then the TV on at 125 s. */
+    private fun playingUnderASendThatTimedOut(): CastEngine {
+        val engine = playing(119_000)
+        engine.load(SERVER, sentAt30) {}
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        media.tick(125_000)
+        return engine
+    }
+
+    private fun assertSeeksOnlyWhatTheTvPlays(engine: CastEngine) {
+        engine.seekTo(60.0)
+        engine.seekToTracked(60.0, exact = false, requestId = 7)
+        assertEquals(emptyList<Long>(), media.seeks)
+        assertEquals(listOf(7L to 30.0), delegate.seeksCompleted)
+        engine.seekBy(10.0)
+        engine.seekTo(0.0)
+        assertEquals(listOf(135_000L, 0L), media.seeks)
+        media.report(snapshot(), 1_000)
+        engine.seekTo(60.0)
+        assertEquals(listOf(135_000L, 0L, 60_000L), media.seeks)
+    }
+
+    @Test
+    fun aPlaceAskedAfterASendThatTimedOutLeavesTheTvWhereItIs() {
+        assertSeeksOnlyWhatTheTvPlays(playingUnderASendThatTimedOut())
+    }
+
+    @Test
+    fun aPlaceAskedAfterARefusedSendLeavesTheTvWhereItIs() {
+        assertSeeksOnlyWhatTheTvPlays(playingUnderARefusedSend())
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     @Test
     fun anItemQueuedWhileALongListLoadsGoesAfterTheList() {
