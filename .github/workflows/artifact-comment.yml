@@ -550,6 +550,8 @@ jobs:
                 );
               };
 
+              const isTransient = error => !error.status || error.status >= 500;
+
               const botComment = await findBotComment();
 
               if (botComment) {
@@ -577,8 +579,7 @@ jobs:
                     console.log(`✅ Created new comment on PR #${pr.number}`);
                     break;
                   } catch (createError) {
-                    const transient = !createError.status || createError.status >= 500;
-                    if (!transient || attempt === 3) throw createError;
+                    if (!isTransient(createError) || attempt === 3) throw createError;
                     console.log(`⚠️ Comment creation failed (${createError.status ?? createError.message}), attempt ${attempt} of 3`);
                     await new Promise(resolve => setTimeout(resolve, attempt * 2000));
                     // The failed create may have committed. Never create again until a lookup
@@ -591,7 +592,7 @@ jobs:
                       } catch (lookupError) {
                         console.log(`⚠️ Marker lookup failed (${lookupError.status ?? lookupError.message}), lookup ${lookup} of 3`);
                         // Not lookupError: the outer catch would swallow a 403 and pass the job.
-                        if (lookup === 3) throw createError;
+                        if (!isTransient(lookupError) || lookup === 3) throw createError;
                         await new Promise(resolve => setTimeout(resolve, lookup * 2000));
                       }
                     }

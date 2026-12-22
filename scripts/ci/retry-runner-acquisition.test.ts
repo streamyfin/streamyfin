@@ -292,6 +292,10 @@ describe("parseArgs", () => {
   it("rejects missing positionals", () => {
     expect(() => parseArgs(["10"])).toThrow("Usage");
   });
+
+  it("rejects extra positionals instead of dropping them", () => {
+    expect(() => parseArgs(["10", "1", "check"])).toThrow("Usage");
+  });
 });
 
 describe("supersededBy", () => {
