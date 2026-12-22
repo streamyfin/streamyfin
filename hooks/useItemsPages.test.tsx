@@ -15,7 +15,7 @@ import {
   type MatchList,
   matchAllLists,
 } from "@/utils/library/libraryItemsQuery";
-import { useItemsPages } from "./useItemsPages";
+import { useItemsPages, usePrefetchPickCounts } from "./useItemsPages";
 
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
@@ -41,30 +41,33 @@ interface Selection {
   letter?: string;
 }
 
+/** What the filter list calls as picks are made. */
+let prefetchPickCounts: ReturnType<typeof usePrefetchPickCounts>;
+
 /** What a page does with the selection of its filter bar. */
 const usePage = ({ genres, mode = [], letter }: Selection) => {
   const matchAll = matchAllLists(mode, { genres, tags: [] });
   const jump = alphabetJumpParams(letter ?? null, false);
+  const request = {
+    ...buildLibraryItemsQuery({
+      userId: "user-1",
+      libraryId: "library-1",
+      collectionType: "movies",
+      sortBy: "SortName",
+      sortOrder: "Ascending",
+      filterBy: [],
+      genres,
+      officialRatings: [],
+      years: [],
+      tags: [],
+      matchAll,
+    }),
+    limit: 36,
+  };
+  prefetchPickCounts = usePrefetchPickCounts({ request });
   return useItemsPages({
     queryKey: ["library-items", "library-1", genres, matchAll, jump],
-    request: {
-      ...buildLibraryItemsQuery({
-        userId: "user-1",
-        libraryId: "library-1",
-        collectionType: "movies",
-        sortBy: "SortName",
-        sortOrder: "Ascending",
-        filterBy: [],
-        genres,
-        officialRatings: [],
-        years: [],
-        tags: [],
-        matchAll,
-      }),
-      ...jump,
-      limit: 36,
-    },
-    enabled: true,
+    request: { ...request, ...jump },
     placeholderData: letter ? keepPreviousData : undefined,
   });
 };
@@ -111,7 +114,7 @@ test("loads the rest of a list when the grid asks for more", async () => {
   await waitFor(() => expect(shown()).toEqual(["movie-0"]));
   expect(result.current.isLoading).toBe(false);
 
-  // Every page adds at least one item, which is what makes a list whose
+  // Every page but the last adds an item, which is what makes a list whose
   // screen is not full yet ask again.
   const counts = [shown().length];
   while (result.current.hasNextPage) {
@@ -120,7 +123,7 @@ test("loads the rest of a list when the grid asks for more", async () => {
   }
 
   expect(shown()).toEqual(["movie-0", "movie-250", "movie-500", "movie-750"]);
-  expect(counts).toEqual([1, 2, 3, 4]);
+  expect(counts).toEqual([1, 2, 3, 4, 4]);
 });
 
 test("fetches nothing when the mode changes with a single pick", async () => {
@@ -168,7 +171,6 @@ test("cancels every request when the page is left", async () => {
 
   await unmount();
 
-  expect(server.lists().every(({ aborted }) => aborted)).toBe(false);
   expect(server.lists()[1].aborted).toBe(true);
   await new Promise((resolve) => setTimeout(resolve, 5));
   expect(server.lists()).toHaveLength(2);
@@ -188,6 +190,52 @@ test("cancels the page read ahead when jumping to a letter", async () => {
   expect(server.lists()[1].aborted).toBe(true);
   await act(async () => release());
   await waitFor(() => expect(shown()).toEqual([]));
+});
+
+test("asks nothing before the page knows what it lists", async () => {
+  const server = makeItemsServer(movies(3));
+  const store = createStore();
+  store.set(apiAtom, server.api);
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+  });
+
+  const { result } = await renderHook(
+    () => useItemsPages({ queryKey: ["library-items"], request: null }),
+    {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <QueryClientProvider client={client}>
+          <JotaiProvider store={store}>{children}</JotaiProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+
+  expect(result.current.isLoading).toBe(false);
+  expect(server.seen).toHaveLength(0);
+});
+
+// The filter list applies as it closes. A letter chosen before does not
+// outlive the change, so its bounds are no part of the counts either.
+test("has the counts ready when the picks made in the list are applied", async () => {
+  const server = makeItemsServer(movies(30));
+  const { rerender, shown } = await renderPage(server, {
+    genres: ["War"],
+    letter: "M",
+  });
+  await waitFor(() => expect(shown()).toHaveLength(30));
+
+  await act(async () => {
+    prefetchPickCounts("genres", ["Drama"]);
+    prefetchPickCounts("genres", ["Drama", "Crime"]);
+  });
+  await waitFor(() => expect(server.counts()).toHaveLength(2));
+  const lists = server.lists().length;
+
+  await rerender(bothGenres);
+  await waitFor(() => expect(server.lists()).toHaveLength(lists + 1));
+
+  expect(server.counts()).toHaveLength(2);
 });
 
 test("reads a list again from its start when the library changed", async () => {

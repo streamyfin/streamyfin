@@ -66,7 +66,13 @@ import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
-import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
+import type { MatchList } from "@/utils/library/libraryItemsQuery";
+import {
+  ALL_OPTION,
+  filterSummary,
+  isPicked,
+  MATCH_ALL_OPTION,
+} from "@/utils/library/librarySheet";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
 import { withSelectedRatings } from "@/utils/library/officialRatings";
 import { store } from "@/utils/store";
@@ -110,6 +116,8 @@ interface Props {
     genres: FilterControl;
     years: FilterControl;
     tags: FilterControl;
+    /** Which of genres and tags must all match, and how to set one of them. */
+    matchAll: [MatchList[], (list: MatchList, all: boolean) => void];
     officialRatings: FilterControl;
     languages: LanguageFilterEntry[];
     sortBy: FilterControl<SortByOption>;
@@ -155,6 +163,7 @@ export function TVLibraryContent({
     genres: [selectedGenres, setGenres],
     years: [selectedYears, setYears],
     tags: [selectedTags, setTags],
+    matchAll: [matchAll, setMatchAll],
     officialRatings: [selectedOfficialRatings, setOfficialRatings],
     languages: languageFilterEntries,
     sortBy: [sortBy, setSortBy],
@@ -318,13 +327,18 @@ export function TVLibraryContent({
         value: "__all__",
         selected: selectedGenres.length === 0,
       },
+      {
+        label: t("library.filters.match_all"),
+        value: MATCH_ALL_OPTION,
+        selected: matchAll.includes("genres"),
+      },
       ...genres.map((genre) => ({
         label: genre,
         value: genre,
         selected: selectedGenres.includes(genre),
       })),
     ],
-    [genres, selectedGenres, t],
+    [genres, selectedGenres, matchAll, t],
   );
 
   const tvYearFilterOptions = useMemo(
@@ -350,13 +364,18 @@ export function TVLibraryContent({
         value: "__all__",
         selected: selectedTags.length === 0,
       },
+      {
+        label: t("library.filters.match_all"),
+        value: MATCH_ALL_OPTION,
+        selected: matchAll.includes("tags"),
+      },
       ...tags.map((tag) => ({
         label: tag,
         value: tag,
         selected: selectedTags.includes(tag),
       })),
     ],
-    [tags, selectedTags, t],
+    [tags, selectedTags, matchAll, t],
   );
 
   const tvOfficialRatingFilterOptions = useMemo(
@@ -440,15 +459,27 @@ export function TVLibraryContent({
       multi,
       summary: filterSummary(options, labels),
     });
+    // The card that sets how the picks combine sits among them.
+    const pickOrMatch =
+      (list: MatchList, pick: (value: string) => void) => (value: string) =>
+        value === MATCH_ALL_OPTION
+          ? setMatchAll(list, !matchAll.includes(list))
+          : pick(value);
     return [
-      group("genres", t("library.filters.genres"), tvGenreFilterOptions, (v) =>
-        setGenres(toggled(selectedGenres, v)),
+      group(
+        "genres",
+        t("library.filters.genres"),
+        tvGenreFilterOptions,
+        pickOrMatch("genres", (v) => setGenres(toggled(selectedGenres, v))),
       ),
       group("years", t("library.filters.years"), tvYearFilterOptions, (v) =>
         setYears(toggled(selectedYears, v)),
       ),
-      group("tags", t("library.filters.tags"), tvTagFilterOptions, (v) =>
-        setTags(toggled(selectedTags, v)),
+      group(
+        "tags",
+        t("library.filters.tags"),
+        tvTagFilterOptions,
+        pickOrMatch("tags", (v) => setTags(toggled(selectedTags, v))),
       ),
       group(
         "officialRatings",
@@ -496,10 +527,12 @@ export function TVLibraryContent({
     selectedGenres,
     selectedYears,
     selectedTags,
+    matchAll,
     selectedOfficialRatings,
     setGenres,
     setYears,
     setTags,
+    setMatchAll,
     setOfficialRatings,
     setFilter,
   ]);
@@ -590,9 +623,7 @@ export function TVLibraryContent({
 
   const isEmpty = flatData.length === 0;
   const tvActiveFilters = tvFilterGroups.filter((group) =>
-    group.options.some(
-      (option) => option.selected && option.value !== ALL_OPTION,
-    ),
+    group.options.some(isPicked),
   );
   // A show library gets Upcoming and is never queueable, so the row stays
   // five buttons wide at most.

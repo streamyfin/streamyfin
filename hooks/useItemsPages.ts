@@ -3,19 +3,35 @@ import {
   type InfiniteData,
   type QueryKey,
   useInfiniteQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import type { RawAxiosRequestConfig } from "axios";
 import { useAtomValue } from "jotai";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   fetchItemsPage,
   type ItemsCursor,
   type ItemsPage,
+  pickCountQuery,
 } from "@/utils/library/itemsPage";
-import type { ItemsRequest } from "@/utils/library/libraryItemsQuery";
+import type {
+  ItemsRequest,
+  MatchList,
+} from "@/utils/library/libraryItemsQuery";
 
 type Pages = InfiniteData<ItemsPage | null, ItemsCursor | null>;
+
+/** What a grid lists. `limit` is the size of a page the server answers alone. */
+export type GridRequest = ItemsRequest &
+  Required<Pick<LibraryApiGetItemsRequest, "limit">>;
+
+interface GridSource {
+  /** Null while the page cannot tell yet: nothing is asked for before that. */
+  request: GridRequest | null;
+  /** The language filters, see `libraryLanguageOptions`. */
+  options?: RawAxiosRequestConfig;
+}
 
 /**
  * The pages of a library's or a collection's grid, "match all" included. The
@@ -25,15 +41,9 @@ export const useItemsPages = ({
   queryKey,
   request,
   options,
-  enabled,
   placeholderData,
-}: {
+}: GridSource & {
   queryKey: QueryKey;
-  /** `limit` is the size of a page the server can answer by itself. */
-  request: ItemsRequest & Required<Pick<LibraryApiGetItemsRequest, "limit">>;
-  /** The language filters, see `libraryLanguageOptions`. */
-  options?: RawAxiosRequestConfig;
-  enabled: boolean;
   placeholderData?: (previous: Pages | undefined) => Pages | undefined;
 }) => {
   const api = useAtomValue(apiAtom);
@@ -41,6 +51,7 @@ export const useItemsPages = ({
     queryKey,
     queryFn: ({ client, pageParam, signal }) =>
       api &&
+      request &&
       fetchItemsPage({
         api,
         client,
@@ -51,7 +62,7 @@ export const useItemsPages = ({
       }),
     initialPageParam: null as ItemsCursor | null,
     getNextPageParam: (page) => page?.next,
-    enabled: enabled && !!api,
+    enabled: !!api && !!request,
     placeholderData,
   });
 
@@ -64,4 +75,31 @@ export const useItemsPages = ({
   useEffect(() => ahead?.cancel, [ahead]);
 
   return query;
+};
+
+/**
+ * Starts the counts a "match all" list waits for while its picks are still
+ * being made, so they are usually there when the filter list closes. Pass the
+ * grid's request without a letter jump, which ends as the filter changes.
+ */
+export const usePrefetchPickCounts = ({ request, options }: GridSource) => {
+  const api = useAtomValue(apiAtom);
+  const client = useQueryClient();
+  // Kept stable: the filter bar is a component of its own, and mounts again
+  // with every callback that changes.
+  const latest = useRef({ request, options });
+  latest.current = { request, options };
+
+  return useCallback(
+    (list: MatchList, picks: string[]) => {
+      const { request, options } = latest.current;
+      if (!api || !request) return;
+      for (const pick of picks) {
+        void client.prefetchQuery(
+          pickCountQuery({ api, request, options }, list, pick),
+        );
+      }
+    },
+    [api, client],
+  );
 };

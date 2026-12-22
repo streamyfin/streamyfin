@@ -9,9 +9,12 @@ interface FilterButtonProps<T> extends ViewProps {
   id: string;
   values: T[];
   title: string;
-  set: (value: T[]) => void;
+  set: (value: T[], matchAll?: boolean) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
+  /** See FilterSheetContent: undefined offers no choice between the two. */
+  matchAll?: boolean;
+  onMatchAllDraft?: (value: T[]) => void;
   icon?: "filter" | "sort";
 }
 
@@ -35,6 +38,8 @@ export const FilterButton = <T,>({
   title,
   renderItemLabel,
   multiple = false,
+  matchAll,
+  onMatchAllDraft,
   icon = "filter",
   ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
@@ -60,6 +65,8 @@ export const FilterButton = <T,>({
         set={set}
         renderItemLabel={renderItemLabel}
         multiple={multiple}
+        matchAll={matchAll}
+        onMatchAllDraft={onMatchAllDraft}
         onClose={hideModal}
       />,
       // No snap points: the sheet grows with its options and stops at the

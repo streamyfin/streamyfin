@@ -2,6 +2,7 @@ import {
   ALL_OPTION,
   filterSummary,
   leadsFilterList,
+  MATCH_ALL_OPTION,
   tvLibrarySheetPlacement,
 } from "./librarySheet";
 
@@ -22,6 +23,9 @@ describe("tvLibrarySheetPlacement", () => {
 describe("leadsFilterList", () => {
   test("all and the picks lead a filter's list", () => {
     expect(leadsFilterList(option("All", false, ALL_OPTION))).toBe(true);
+    expect(
+      leadsFilterList(option("Match all", false, MATCH_ALL_OPTION)),
+    ).toBe(true);
     expect(leadsFilterList(option("Drama", true))).toBe(true);
     expect(leadsFilterList(option("Comedy", false))).toBe(false);
   });
@@ -45,6 +49,18 @@ describe("filterSummary", () => {
         labels,
       ),
     ).toBe("Japanese (jpn)");
+  });
+
+  // It says how the picks combine, it is not one of them.
+  test("match all is no pick", () => {
+    const matchAll = option("Match all", true, MATCH_ALL_OPTION);
+
+    expect(filterSummary([matchAll, option("Drama", false)], labels)).toBe(
+      "All",
+    );
+    expect(filterSummary([matchAll, option("Drama", true)], labels)).toBe(
+      "Drama",
+    );
   });
 
   test("several picks are counted", () => {

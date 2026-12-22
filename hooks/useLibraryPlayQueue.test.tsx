@@ -1,12 +1,13 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { NavigationContext } from "expo-router/react-navigation";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { PropsWithChildren } from "react";
 import { toast } from "sonner-native";
 import { PLAY_QUEUE_MAX_ITEMS } from "@/constants/Playback";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { makeItemsServer } from "@/test-utils/itemsServer";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
 import type { LibraryItemsFilter } from "@/utils/library/libraryItemsQuery";
@@ -260,5 +261,56 @@ describe("library Play All and Shuffle", () => {
     api.mock.onGet(/\/Items/).reply(200, { Items: [movie("a")] });
     await act(() => result.current.shuffle());
     expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  // In a large library the items with every genre picked take seconds to find.
+  describe("while it looks for the items with every genre picked", () => {
+    const startLooking = async () => {
+      const server = makeItemsServer([
+        movie("a", { Genres: ["Drama", "Crime"] }),
+      ]);
+      const { store, wrapper } = setup([]);
+      store.set(apiAtom, server.api);
+      server.hold();
+      const dramaAndCrime: LibraryItemsFilter = {
+        ...horrorMovies,
+        genres: ["Drama", "Crime"],
+        matchAll: ["genres"],
+      };
+      const view = await renderHook(useLibraryPlayQueue, {
+        initialProps: dramaAndCrime,
+        wrapper,
+      });
+      await act(async () => void view.result.current.shuffle());
+      await waitFor(() => expect(server.seen).toHaveLength(2));
+      return { server, view };
+    };
+
+    const expectDropped = async (
+      server: Awaited<ReturnType<typeof startLooking>>["server"],
+    ) => {
+      await waitFor(() =>
+        expect(server.seen.every(({ aborted }) => aborted)).toBe(true),
+      );
+      expect(mockPlayMedia).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    };
+
+    test("stops once the filters change", async () => {
+      const { server, view } = await startLooking();
+
+      await view.rerender(horrorMovies);
+
+      await expectDropped(server);
+      expect(view.result.current.isStarting).toBe(false);
+    });
+
+    test("stops once the page is left", async () => {
+      const { server, view } = await startLooking();
+
+      await view.unmount();
+
+      await expectDropped(server);
+    });
   });
 });

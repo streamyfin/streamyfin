@@ -40,6 +40,16 @@ export const matchAllLists = (
     (list) => matchAll.includes(list) && picks[list].length > 1,
   );
 
+/** The lists set to "match all", with one of them set or taken back. */
+export const withMatchAll = (
+  matchAll: readonly MatchList[],
+  list: MatchList,
+  all: boolean,
+): MatchList[] => {
+  const others = matchAll.filter((other) => other !== list);
+  return all ? [...others, list] : others;
+};
+
 /** What the filter bar of a library page currently selects. */
 export interface LibraryItemsFilter {
   userId?: string;

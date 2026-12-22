@@ -228,7 +228,7 @@ export const fetchItemsPage = async ({
       {
         ...request,
         startIndex: from,
-        // Counting costs the server about as much as the page itself.
+        // Counting is a good part of what a page costs the server.
         enableTotalRecordCount: from === 0,
       },
       { ...source.options, signal },

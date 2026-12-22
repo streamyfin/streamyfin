@@ -30,6 +30,7 @@ import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   genreFilterAtom,
+  matchAllAtom,
   SortByOption,
   SortOrderOption,
   sortByAtom,
@@ -40,7 +41,14 @@ import {
   yearFilterAtom,
 } from "@/utils/atoms/filters";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
-import { leadsFilterList } from "@/utils/library/librarySheet";
+import {
+  type MatchList,
+  withMatchAll,
+} from "@/utils/library/libraryItemsQuery";
+import {
+  leadsFilterList,
+  MATCH_ALL_OPTION,
+} from "@/utils/library/librarySheet";
 import { resolveSortKey } from "@/utils/library/sortOption";
 import { selectedFirst } from "@/utils/selectedFirst";
 
@@ -91,6 +99,14 @@ export function TVCollectionContent({
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
   const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
+  const [matchAll, setMatchAll] = useAtom(matchAllAtom);
+  const toggleMatchAll = useCallback(
+    (list: MatchList) =>
+      setMatchAll((current) =>
+        withMatchAll(current, list, !current.includes(list)),
+      ),
+    [setMatchAll],
+  );
   const [sortBy, setSortBy] = useAtom(sortByAtom);
   const [sortOrder, setSortOrder] = useAtom(sortOrderAtom);
   const sortOptions = sortOptionsFor(collection?.CollectionType);
@@ -150,13 +166,18 @@ export function TVCollectionContent({
         value: "__all__",
         selected: selectedGenres.length === 0,
       },
+      {
+        label: t("library.filters.match_all"),
+        value: MATCH_ALL_OPTION,
+        selected: matchAll.includes("genres"),
+      },
       ...genres.map((genre) => ({
         label: genre,
         value: genre,
         selected: selectedGenres.includes(genre),
       })),
     ],
-    [genres, selectedGenres, t],
+    [genres, selectedGenres, matchAll, t],
   );
 
   const tvYearFilterOptions = useMemo(
@@ -182,13 +203,18 @@ export function TVCollectionContent({
         value: "__all__",
         selected: selectedTags.length === 0,
       },
+      {
+        label: t("library.filters.match_all"),
+        value: MATCH_ALL_OPTION,
+        selected: matchAll.includes("tags"),
+      },
       ...tags.map((tag) => ({
         label: tag,
         value: tag,
         selected: selectedTags.includes(tag),
       })),
     ],
-    [tags, selectedTags, t],
+    [tags, selectedTags, matchAll, t],
   );
 
   const tvSortByOptions = useMemo(
@@ -219,6 +245,8 @@ export function TVCollectionContent({
       onSelect: (value: string) => {
         if (value === "__all__") {
           setSelectedGenres([]);
+        } else if (value === MATCH_ALL_OPTION) {
+          toggleMatchAll("genres");
         } else if (selectedGenres.includes(value)) {
           setSelectedGenres(selectedGenres.filter((g) => g !== value));
         } else {
@@ -226,7 +254,14 @@ export function TVCollectionContent({
         }
       },
     });
-  }, [showOptions, t, tvGenreFilterOptions, selectedGenres, setSelectedGenres]);
+  }, [
+    showOptions,
+    t,
+    tvGenreFilterOptions,
+    selectedGenres,
+    setSelectedGenres,
+    toggleMatchAll,
+  ]);
 
   const handleShowYearFilter = useCallback(() => {
     showOptions({
@@ -251,6 +286,8 @@ export function TVCollectionContent({
       onSelect: (value: string) => {
         if (value === "__all__") {
           setSelectedTags([]);
+        } else if (value === MATCH_ALL_OPTION) {
+          toggleMatchAll("tags");
         } else if (selectedTags.includes(value)) {
           setSelectedTags(selectedTags.filter((tag) => tag !== value));
         } else {
@@ -258,7 +295,14 @@ export function TVCollectionContent({
         }
       },
     });
-  }, [showOptions, t, tvTagFilterOptions, selectedTags, setSelectedTags]);
+  }, [
+    showOptions,
+    t,
+    tvTagFilterOptions,
+    selectedTags,
+    setSelectedTags,
+    toggleMatchAll,
+  ]);
 
   const handleShowSortByFilter = useCallback(() => {
     showOptions({
@@ -290,7 +334,8 @@ export function TVCollectionContent({
     setSelectedGenres([]);
     setSelectedYears([]);
     setSelectedTags([]);
-  }, [setSelectedGenres, setSelectedYears, setSelectedTags]);
+    setMatchAll([]);
+  }, [setSelectedGenres, setSelectedYears, setSelectedTags, setMatchAll]);
 
   if (isLoading) return loader;
   if (!collection) return null;

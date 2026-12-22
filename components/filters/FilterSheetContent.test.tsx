@@ -195,6 +195,84 @@ describe("FilterSheetContent", () => {
     expect(set.mock.calls).toEqual([[["Action", "Comedy"]]]);
   });
 
+  const matchMode = (name: "any" | "all") =>
+    screen.getByRole("radio", { name: `library.filters.match_${name}` });
+
+  test("offers to match any or all only where the list can", async () => {
+    const view = await renderList({ multiple: true });
+    expect(screen.queryByText("library.filters.match_all")).toBeNull();
+    await view.unmount();
+
+    await renderList({ multiple: true, matchAll: true });
+    expect(matchMode("all")).toBeChecked();
+    expect(matchMode("any")).not.toBeChecked();
+  });
+
+  test("hands back the picks and how they combine at once", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action"],
+      set,
+      multiple: true,
+      matchAll: false,
+    });
+
+    await press("library.filters.match_all");
+    await press("Drama");
+    expect(matchMode("all")).toBeChecked();
+    expect(set).not.toHaveBeenCalled();
+
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[["Action", "Drama"], true]]);
+  });
+
+  test("applies a change of how the picks combine on its own", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action", "Drama"],
+      set,
+      multiple: true,
+      matchAll: true,
+    });
+
+    await press("library.filters.match_any");
+
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[["Action", "Drama"], false]]);
+  });
+
+  test("applies nothing when match all is switched on and off again", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action"],
+      set,
+      multiple: true,
+      matchAll: false,
+    });
+
+    await press("library.filters.match_all");
+    await press("library.filters.match_any");
+
+    await view.unmount();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  // The page counts them ahead of the list it asks for once this one closes.
+  test("tells of the picks as they are made while they must all match", async () => {
+    const onMatchAllDraft = jest.fn();
+    await renderList({ multiple: true, matchAll: false, onMatchAllDraft });
+
+    await press("Action");
+    expect(onMatchAllDraft).not.toHaveBeenCalled();
+    await press("library.filters.match_all");
+    await press("Drama");
+
+    expect(onMatchAllDraft.mock.calls).toEqual([
+      [["Action"]],
+      [["Action", "Drama"]],
+    ]);
+  });
+
   test("counts the entries and the selected ones", async () => {
     await renderList({ initialValues: ["Action"], multiple: true });
     expect(screen.getByText("3 search.x_items")).toBeTruthy();
