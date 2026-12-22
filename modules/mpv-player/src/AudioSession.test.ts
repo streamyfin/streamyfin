@@ -22,7 +22,9 @@ const withoutComments = (source: string) => source.replace(/\/\/.*$/gm, "");
 const rendererSource = sourceOf("MPVLayerRenderer.swift");
 const engineSource = withoutComments(sourceOf("PlayerEngine.swift"));
 const sessionSource = withoutComments(sourceOf("PlayerAudioSession.swift"));
-const audioEngineSource = withoutComments(sourceOf("Audio/AudioEngine.swift"));
+const audioEngineSource = withoutComments(
+  sourceOf(join("Audio", "AudioEngine.swift")),
+);
 
 describe("iOS audio session", () => {
   test("only PlayerAudioSession changes the session", () => {
