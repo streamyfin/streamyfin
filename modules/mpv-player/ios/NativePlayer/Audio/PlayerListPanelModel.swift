@@ -1,11 +1,20 @@
 import Foundation
 
+/// A pane of the panel (JS: AudioPlayerListTab).
+struct PlayerListTab: Equatable, Identifiable {
+	let id: String
+	let title: String
+}
+
 /// One row of the list panel (JS: AudioPlayerListRow).
 struct PlayerListRow: Equatable, Identifiable {
 	let id: String
 	let title: String
 	let subtitle: String?
 	let imageUrl: String?
+	/// In the image's place, as `icon` is.
+	let number: String?
+	let icon: String?
 	let trailing: String?
 	/// A check on its right; the sentence is what VoiceOver says of it.
 	let check: String?
@@ -15,6 +24,8 @@ struct PlayerListRow: Equatable, Identifiable {
 struct PlayerListActionRow: Equatable {
 	let id: String
 	let title: String
+	/// Where the bar is, on its right.
+	let showsPosition: Bool
 }
 
 /// A name field in the rows' place (JS: AudioPlayerListPrompt).
@@ -32,10 +43,17 @@ struct PlayerListPrompt: Equatable {
 struct PlayerList: Equatable {
 	let id: String
 	let title: String
+	/// The panes this list is one of, in the title's place.
+	let tabs: [PlayerListTab]
 	let caption: String?
 	let note: String?
+	let emptyTitle: String?
 	let emptyText: String
 	let editable: Bool
+	/// False: what is editable is removed, not moved.
+	let reorder: Bool
+	/// The current row draws where the bar is.
+	let showsProgress: Bool
 	let currentId: String?
 	let currentLabel: String?
 	let nextLabel: String?
@@ -103,9 +121,17 @@ struct PlayerListPanelModel: Equatable {
 	}
 
 	/// The current row stays where it is.
-	func canMove(_ row: PlayerListRow) -> Bool { list?.editable == true && row.id != list?.currentId }
+	func canMove(_ row: PlayerListRow) -> Bool { list?.reorder == true && canRemove(row) }
 
-	func canRemove(_ row: PlayerListRow) -> Bool { canMove(row) }
+	func canRemove(_ row: PlayerListRow) -> Bool { list?.editable == true && row.id != list?.currentId }
+
+	/// Next to a handle, a cross takes the row out; alone, a bin deletes it.
+	var removesWithABin: Bool { list?.editable == true && list?.reorder == false }
+
+	/// The TV's name says why its queue cannot be edited; a book's panes never could.
+	var namesOutput: Bool { list?.editable == false && list?.tabs.isEmpty == true }
+
+	func showsProgress(on row: PlayerListRow) -> Bool { list?.showsProgress == true && row.id == list?.currentId }
 
 	/// The row the panel opens on, two before the current one; nil when that one is not in the window.
 	func scrollTarget() -> String? {
@@ -151,6 +177,12 @@ struct PlayerListPanelModel: Equatable {
 		guard above || below else { return nil }
 		asked = true
 		return .open(list: list.id, around: place(of: index, in: list))
+	}
+
+	/// The rows stay until JS publishes the pane's own.
+	func selectTab(_ id: String) -> PlayerListAction? {
+		guard let list, id != list.id else { return nil }
+		return .open(list: id, around: nil)
 	}
 
 	func pressAction() -> PlayerListAction? {

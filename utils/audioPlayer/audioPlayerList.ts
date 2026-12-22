@@ -1,12 +1,30 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import { AUDIO_PLAYER_LIST_WINDOW } from "@/constants/AudioPlayer";
-import type { AudioPlayerList } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
+import type {
+  AudioPlayerList,
+  AudioPlayerListTab,
+} from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import type { SessionEntry } from "@/services/audio/output";
+import {
+  type Audiobook,
+  type AudiobookChapter,
+  authorLine,
+  chapterDisplayTitle,
+  chapterIndexAt,
+} from "@/utils/audiobooks/books";
+import { formatBookLength, formatClock } from "@/utils/audiobooks/format";
+import type { AudiobookBookmark } from "@/utils/audiobooks/storage";
 
 export const PLAYLISTS_LIST_ID = "playlists";
 /** The row above the playlists that makes one. */
 export const PLAYLIST_NEW_ID = "playlist.new";
+
+/** A book's lists, each one a pane of the panel. */
+export const BOOK_LISTS = ["chapters", "bookmarks", "upNext"] as const;
+
+/** The row above the bookmarks: played, it adds one where the book is. */
+export const BOOKMARK_ADD_ID = "bookmark.add";
 
 /** The rows to send of a list of `total`: `size` at most, with `around` in their middle where the ends allow it. */
 export const listWindow = (
@@ -122,3 +140,163 @@ export const playlistList = ({
       : {}),
   })),
 });
+
+const paneTitle = (id: (typeof BOOK_LISTS)[number], t: TFunction): string => {
+  switch (id) {
+    case "chapters":
+      return t("chapters.title");
+    case "bookmarks":
+      return t("audiobooks.bookmarks");
+    case "upNext":
+      return t("audiobooks.up_next");
+  }
+};
+
+export const bookTabs = (t: TFunction): AudioPlayerListTab[] =>
+  BOOK_LISTS.map((id) => ({ id, title: paneTitle(id, t) }));
+
+/** What a book's three lists have in common; each one overrides what it has of its own. */
+const bookPane = (id: (typeof BOOK_LISTS)[number], t: TFunction) => ({
+  id,
+  title: paneTitle(id, t),
+  tabs: bookTabs(t),
+  note: null,
+  emptyText: "",
+  currentId: null,
+  currentLabel: null,
+  nextLabel: null,
+  offset: 0,
+});
+
+const chapterName = (
+  chapter: AudiobookChapter,
+  index: number,
+  t: TFunction,
+): string =>
+  chapterDisplayTitle(chapter, index, (number) =>
+    t("chapters.chapter_number", { number }),
+  );
+
+/** The book's chapters, each row's id its index. */
+export const chapterList = ({
+  chapters,
+  chapterIndex,
+  bookDurationSec,
+  around,
+  t,
+}: {
+  chapters: AudiobookChapter[];
+  /** -1 for none. */
+  chapterIndex: number;
+  bookDurationSec: number;
+  /** An index in the whole list; null for the chapter playing. */
+  around: number | null;
+  t: TFunction;
+}): AudioPlayerList => {
+  const { offset, count } = listWindow(
+    chapters.length,
+    around ?? chapterIndex,
+    AUDIO_PLAYER_LIST_WINDOW,
+  );
+  return {
+    ...bookPane("chapters", t),
+    caption: t("audiobooks.chapter_count_length", {
+      count: chapters.length,
+      length: formatBookLength(bookDurationSec, t),
+    }),
+    editable: false,
+    showsProgress: true,
+    currentId: chapterIndex < 0 ? null : String(chapterIndex),
+    offset,
+    total: chapters.length,
+    rows: chapters.slice(offset, offset + count).map((chapter, place) => {
+      const index = offset + place;
+      return {
+        id: String(index),
+        number: String(index + 1),
+        title: chapterName(chapter, index, t),
+        trailing: formatBookLength(chapter.end - chapter.start, t),
+      };
+    }),
+  };
+};
+
+/** The book's bookmarks, each placed in its chapter as the bar is, or in a book of one chapter by its time alone. */
+export const bookmarkList = ({
+  bookmarks,
+  chapters,
+  t,
+}: {
+  bookmarks: AudiobookBookmark[];
+  chapters: AudiobookChapter[];
+  t: TFunction;
+}): AudioPlayerList => {
+  const place = (position: number) => {
+    if (chapters.length < 2) return { title: formatClock(position) };
+    const index = chapterIndexAt(chapters, position);
+    const chapter = chapters[index];
+    return {
+      title: chapterName(chapter, index, t),
+      subtitle: t("audiobooks.bookmark_into_chapter", {
+        time: formatClock(position - chapter.start),
+        number: index + 1,
+      }),
+    };
+  };
+  return {
+    ...bookPane("bookmarks", t),
+    caption:
+      bookmarks.length > 0
+        ? t("audiobooks.bookmark_count", { count: bookmarks.length })
+        : null,
+    emptyTitle: t("audiobooks.no_bookmarks"),
+    emptyText: t("audiobooks.no_bookmarks_hint"),
+    editable: true,
+    reorder: false,
+    total: bookmarks.length,
+    rows: bookmarks.map(({ id, position }) => ({
+      id,
+      icon: "bookmark",
+      ...place(position),
+    })),
+    action: {
+      id: BOOKMARK_ADD_ID,
+      title: t("audiobooks.add_bookmark"),
+      showsPosition: true,
+    },
+  };
+};
+
+/** The book playing, then those waiting: a row's index is one more than its place in the queue. */
+export const upNextList = ({
+  book,
+  queue,
+  imageUri,
+  t,
+}: {
+  book: Audiobook;
+  queue: Audiobook[];
+  imageUri: (book: Audiobook) => string | null;
+  t: TFunction;
+}): AudioPlayerList => {
+  const books = [book, ...queue];
+  return {
+    ...bookPane("upNext", t),
+    caption:
+      queue.length > 0
+        ? t("audiobooks.book_count", { count: queue.length })
+        : null,
+    note: queue.length > 0 ? null : t("audiobooks.queue_empty"),
+    editable: true,
+    currentId: book.id,
+    currentLabel: t("audiobooks.now_playing"),
+    nextLabel: t("audiobooks.up_next"),
+    total: books.length,
+    rows: books.map((listed) => ({
+      id: listed.id,
+      title: listed.title,
+      subtitle: authorLine(listed) ?? undefined,
+      imageUri: imageUri(listed),
+    })),
+  };
+};

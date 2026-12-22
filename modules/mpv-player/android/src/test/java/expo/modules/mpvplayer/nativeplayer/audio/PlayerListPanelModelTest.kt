@@ -26,6 +26,16 @@ class PlayerListPanelModelTest {
         first = first, rows = rows,
     )
 
+    /** One of a book's three lists, with twelve rows of its own: chapters0, chapters1... */
+    private fun pane(id: String, current: String? = null, showsProgress: Boolean = false) = PlayerList(
+        id = id, title = id,
+        tabs = listOf("chapters" to "Chapters", "bookmarks" to "Bookmarks", "upNext" to "Up next")
+            .map { (id, title) -> PlayerListTab(id, title) },
+        caption = null, note = null, emptyText = "", editable = false, showsProgress = showsProgress, currentId = current,
+        currentLabel = null, nextLabel = null, offset = 0, total = 12, first = 0,
+        rows = (0 until 12).map { PlayerListRow("$id$it", "Row $it") },
+    )
+
     /** The middle of a long queue. */
     private val window = queue(offset = 2300, count = 400, total = 5000)
 
@@ -214,6 +224,56 @@ class PlayerListPanelModelTest {
         assertEquals(added, model(playlists(check = added)).announcement)
         assertEquals(failed, model(playlists(error = failed, check = added)).announcement)
         assertNull(model(null).announcement)
+    }
+
+    @Test
+    fun aTabAsksForItsPane() {
+        val panel = model(pane("chapters"))
+        assertEquals(PlayerListAction.Open("bookmarks", around = null), panel.selectTab("bookmarks"))
+        assertTrue(panel.isShown)
+        assertEquals(pane("chapters").rows, panel.rows)
+        assertEquals(pane("bookmarks").rows, panel.apply(pane("bookmarks")).rows)
+    }
+
+    @Test
+    fun theTabShownAsksNothing() {
+        assertNull(model(pane("chapters")).selectTab("chapters"))
+    }
+
+    // A tab pressed, then the panel closed: the pane it asked for does not open it again.
+    @Test
+    fun aPaneClosedByHandStaysClosed() {
+        val (closed, asked) = model(pane("bookmarks")).close()
+        assertEquals(PlayerListAction.Close("bookmarks"), asked)
+        val answered = closed.apply(pane("chapters"))
+        assertFalse(answered.isShown)
+        assertTrue(answered.apply(null).apply(pane("chapters")).isShown)
+    }
+
+    @Test
+    fun aListThatDoesNotReorderOnlyRemoves() {
+        val fixed = model(queue().copy(reorder = false))
+        assertTrue(fixed.rows.none(fixed::canMove))
+        assertTrue(fixed.rows.all(fixed::canRemove))
+        assertTrue(fixed.removesWithABin)
+        assertNull(fixed.move(from = 1, to = 3).second)
+        val free = model(queue())
+        assertTrue(free.canMove(free.rows[1]))
+        assertFalse(free.removesWithABin)
+    }
+
+    @Test
+    fun onlyTheCurrentRowShowsProgress() {
+        fun shown(list: PlayerList) = model(list).let { panel -> panel.rows.filter(panel::showsProgress).map { it.id } }
+        assertEquals(listOf("chapters5"), shown(pane("chapters", current = "chapters5", showsProgress = true)))
+        assertEquals(emptyList<String>(), shown(pane("chapters", current = "chapters5")))
+    }
+
+    @Test
+    fun onlyAQueueNamesItsTv() {
+        assertTrue(model(queue(editable = false)).namesOutput)
+        assertFalse(model(pane("chapters")).namesOutput)
+        assertFalse(model(queue()).namesOutput)
     }
 
     @Test

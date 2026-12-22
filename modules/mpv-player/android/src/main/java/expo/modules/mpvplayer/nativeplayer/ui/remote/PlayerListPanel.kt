@@ -9,20 +9,27 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,9 +37,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,7 +56,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,8 +68,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,12 +80,17 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +98,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
@@ -91,10 +110,13 @@ import expo.modules.mpvplayer.nativeplayer.audio.PlayerListActionRow
 import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPanelModel
 import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPrompt
 import expo.modules.mpvplayer.nativeplayer.audio.PlayerListRow
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListTab
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.ui.DestructiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.LocalPlayerActiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
+import expo.modules.mpvplayer.nativeplayer.ui.formatTimeSec
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private val Secondary = Color.White.copy(alpha = PlayerConstants.LIST_SECONDARY_ALPHA)
@@ -107,15 +129,16 @@ private val FieldShape = RoundedCornerShape(PlayerConstants.LIST_FIELD_RADIUS_DP
 private val GlyphSize = PlayerConstants.LIST_GLYPH_DP.dp
 private val TextSize = PlayerConstants.LIST_TEXT_SP.sp
 private val TitleSize = PlayerConstants.LIST_TITLE_SP.sp
+private val BodySize = PlayerConstants.LIST_BODY_SP.sp
 private val Target = PlayerConstants.REMOTE_BUTTON_SMALL_DP.dp
 
 @Composable
 private fun accent(): Color = LocalPlayerActiveColor.current ?: RemoteActiveColor
 
 /**
- * The audio screen's list: the queue, a playlist to choose, or a name to type in the rows' place. A sheet of the
- * system's own. It decides nothing: what it shows and what each gesture asks come from PlayerListPanelModel. Twin:
- * PlayerListPanel.swift.
+ * The audio screen's list: the queue, a playlist to choose, a name to type in the rows' place, or a book's panes. A
+ * sheet of the system's own. It decides nothing: what it shows and what each gesture asks come from
+ * PlayerListPanelModel. Twin: PlayerListPanel.swift.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,8 +163,9 @@ internal fun PlayerListPanel(viewModel: PlayerViewModel, screen: RemoteScreenSta
         } else {
             // The large sheet, whatever the number of rows.
             Column(Modifier.fillMaxWidth().fillMaxHeight()) {
-                Header(list, screen.audio?.outputName)
-                Rows(viewModel, screen, panel, list)
+                Header(list, screen.audio?.outputName?.takeIf { panel.namesOutput }) { id -> screen.askList { this to selectTab(id) } }
+                // Each pane opens on its own row: the scroll is not carried from one to the other.
+                key(list.id) { Rows(viewModel, screen, panel, list) }
             }
         }
     }
@@ -156,14 +180,19 @@ private fun Said(text: String?) {
 }
 
 @Composable
-private fun Header(list: PlayerList, outputName: String?) {
+private fun Header(list: PlayerList, outputName: String?, onTab: (String) -> Unit) {
+    val inset = Modifier.padding(horizontal = SideMargin)
     Column(
         verticalArrangement = Arrangement.spacedBy(PlayerConstants.LIST_HEADER_GAP_DP.dp),
-        modifier = Modifier.padding(horizontal = SideMargin).padding(bottom = PlayerConstants.LIST_HEADER_BOTTOM_DP.dp),
+        modifier = Modifier.padding(bottom = PlayerConstants.LIST_HEADER_BOTTOM_DP.dp),
     ) {
-        Heading(list.title)
-        Row(horizontalArrangement = Arrangement.spacedBy(PlayerConstants.LIST_CAST_GAP_DP.dp), verticalAlignment = Alignment.CenterVertically) {
-            outputName?.takeIf { !list.editable }?.let { tv ->
+        if (list.tabs.isEmpty()) Heading(list.title, inset) else Tabs(list.tabs, list.id, onTab)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(PlayerConstants.LIST_CAST_GAP_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = inset,
+        ) {
+            outputName?.let { tv ->
                 Icon(Icons.Default.Cast, contentDescription = null, tint = accent(), modifier = Modifier.size(PlayerConstants.LIST_CAST_DP.dp))
                 Text(
                     tv, color = accent(), fontSize = TextSize, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -173,8 +202,39 @@ private fun Header(list: PlayerList, outputName: String?) {
             // The line keeps its height without a caption.
             Text(list.caption.orEmpty(), color = Secondary, fontSize = TextSize, maxLines = 1)
         }
-        list.note?.let { Text(it, color = Secondary, fontSize = TextSize) }
-        list.error?.let { Text(it, color = DestructiveColor, fontSize = TextSize) }
+        list.note?.let { Text(it, color = Secondary, fontSize = TextSize, modifier = inset) }
+        list.error?.let { Text(it, color = DestructiveColor, fontSize = TextSize, modifier = inset) }
+    }
+}
+
+/** On one line whatever the text size: past the sheet's width it scrolls sideways, to the pane [shown]. */
+@Composable
+private fun Tabs(tabs: List<PlayerListTab>, shown: String, onTab: (String) -> Unit) {
+    val scroll = rememberScrollState()
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(PlayerConstants.LIST_TAB_GAP_DP.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = SideMargin).selectableGroup(),
+    ) {
+        tabs.forEach { tab ->
+            val selected = tab.id == shown
+            val place = remember { BringIntoViewRequester() }
+            var size by remember { mutableStateOf(IntSize.Zero) }
+            val room = scroll.viewportSize
+            // Again at another width: a turned screen leaves the row where the first one put it.
+            LaunchedEffect(selected, room) {
+                // No width yet, it is not laid out: it has no place to scroll to.
+                if (!selected || room == 0) return@LaunchedEffect
+                // In the middle, so that what is left of its neighbours shows there are more: asked with the room on both sides.
+                val beside = ((room - size.width) / 2f).coerceAtLeast(0f)
+                place.bringIntoView(Rect(-beside, 0f, size.width + beside, size.height.toFloat()))
+            }
+            Text(
+                tab.title, fontSize = PlayerConstants.LIST_HEADING_SP.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                color = if (selected) Color.White else Color.White.copy(alpha = PlayerConstants.LIST_TAB_ALPHA),
+                modifier = Modifier.onSizeChanged { size = it }.bringIntoViewRequester(place)
+                    .selectable(selected, role = Role.Tab) { onTab(tab.id) },
+            )
+        }
     }
 }
 
@@ -323,15 +383,8 @@ private fun RowList(
     // Derived: the rows are drawn again as the held one passes another, not at each pixel.
     val place by remember(panel) { derivedStateOf { drag.place(panel) } }
     LazyColumn(state = scroll, modifier = Modifier.fillMaxWidth()) {
-        list.action?.let { action -> item(key = "action") { ActionRow(action) { screen.askList { this to pressAction() } } } }
-        if (rows.isEmpty()) {
-            item(key = "empty") {
-                Text(
-                    list.emptyText, color = Secondary, fontSize = TitleSize, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(PlayerConstants.LIST_EMPTY_PADDING_DP.dp),
-                )
-            }
-        }
+        list.action?.let { action -> item(key = "action") { ActionRow(viewModel, action) { screen.askList { this to pressAction() } } } }
+        if (rows.isEmpty()) item(key = "empty") { Empty(list) }
         rows.forEachIndexed { index, row ->
             panel.labelAbove(row)?.let { label -> item(key = "label:$label", contentType = "label") { RowLabel(label) } }
             item(key = row.id, contentType = "row") {
@@ -365,7 +418,37 @@ private fun RowLabel(text: String) = Text(
 )
 
 @Composable
-private fun ActionRow(action: PlayerListActionRow, onClick: () -> Unit) = Row(
+private fun Empty(list: PlayerList) {
+    val padding = PlayerConstants.LIST_EMPTY_PADDING_DP.dp
+    val title = list.emptyTitle
+    if (title == null) {
+        Text(
+            list.emptyText, color = Secondary, fontSize = TitleSize, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(padding),
+        )
+        return
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = padding).padding(top = PlayerConstants.LIST_EMPTY_TOP_DP.dp),
+    ) {
+        Icon(
+            Icons.Default.BookmarkBorder, contentDescription = null, tint = Secondary,
+            modifier = Modifier.size(PlayerConstants.LIST_EMPTY_GLYPH_DP.dp),
+        )
+        Text(
+            title, color = Color.White, fontSize = PlayerConstants.LIST_EMPTY_TITLE_SP.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = PlayerConstants.LIST_EMPTY_TITLE_TOP_DP.dp),
+        )
+        Text(
+            list.emptyText, color = Secondary, fontSize = BodySize, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = PlayerConstants.LIST_EMPTY_TEXT_TOP_DP.dp),
+        )
+    }
+}
+
+@Composable
+private fun ActionRow(viewModel: PlayerViewModel, action: PlayerListActionRow, onClick: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(RowGap),
     modifier = Modifier
@@ -374,11 +457,62 @@ private fun ActionRow(action: PlayerListActionRow, onClick: () -> Unit) = Row(
         .clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = SideMargin),
 ) {
+    Boxed(Icons.Default.Add, accent())
+    Text(
+        action.title, color = accent(), fontSize = TitleSize, fontWeight = FontWeight.Medium, maxLines = 1,
+        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+    )
+    if (action.showsPosition) Position(viewModel)
+}
+
+/** Where the bar is. It alone follows the clock, and is written once a second. */
+@Composable
+private fun Position(viewModel: PlayerViewModel) {
+    val text by remember(viewModel) { derivedStateOf { formatTimeSec(viewModel.displayPosition) } }
+    Text(text, color = Secondary, fontSize = TextSize, maxLines = 1)
+}
+
+/** The bar again, under the current row's title. Only its drawing follows the clock. */
+@Composable
+private fun Progress(viewModel: PlayerViewModel) {
+    val played = accent()
     Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(PlayerConstants.LIST_IMAGE_DP.dp).clip(ImageShape).background(Fill),
-    ) { Icon(Icons.Default.Add, contentDescription = null, tint = accent(), modifier = Modifier.size(GlyphSize)) }
-    Text(action.title, color = accent(), fontSize = TitleSize, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Modifier
+            .padding(top = PlayerConstants.LIST_PROGRESS_TOP_DP.dp)
+            .fillMaxWidth()
+            .height(PlayerConstants.LIST_PROGRESS_HEIGHT_DP.dp)
+            .clip(RoundedCornerShape(PlayerConstants.LIST_PROGRESS_RADIUS_DP.dp))
+            .background(Color.White.copy(alpha = PlayerConstants.LIST_PROGRESS_ALPHA))
+            .drawBehind {
+                val duration = viewModel.duration
+                val share = if (duration > 0) (viewModel.displayPosition / duration).coerceIn(0.0, 1.0) else 0.0
+                drawRect(played, size = size.copy(width = size.width * share.toFloat()))
+            },
+    )
+}
+
+/** A drawing in the image's place. */
+@Composable
+private fun Boxed(icon: ImageVector, tint: Color) = Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier.size(PlayerConstants.LIST_IMAGE_DP.dp).clip(ImageShape).background(Fill),
+) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(GlyphSize)) }
+
+@Composable
+private fun Lead(row: PlayerListRow, current: Boolean, headers: Map<String, String>?) {
+    val number = row.number
+    when {
+        number != null -> Text(
+            number, color = if (current) accent() else Secondary, fontSize = BodySize, maxLines = 1,
+            modifier = Modifier.widthIn(min = with(LocalDensity.current) { PlayerConstants.LIST_NUMBER_WIDTH_SP.sp.toDp() }),
+        )
+        row.icon == "bookmark" -> Boxed(Icons.Default.BookmarkBorder, Color.White)
+        else -> RemoteImage(
+            url = row.imageUrl,
+            headers = headers,
+            modifier = Modifier.size(PlayerConstants.LIST_IMAGE_DP.dp).clip(ImageShape),
+        )
+    }
 }
 
 @Composable
@@ -395,43 +529,46 @@ private fun ListRow(
     val current = row.id == panel.list?.currentId
     val removable = panel.canRemove(row)
     val movable = panel.canMove(row)
+    val progress = panel.showsProgress(row)
+    val playing = viewModel.strings.get("listPlaying", "Now playing")
+    val hasTarget = (current && !progress) || row.check != null || removable || movable
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .background(Color(color))
             .heightIn(min = RowHeight)
-            .padding(start = SideMargin, end = if (current || row.check != null || removable || movable) PlayerConstants.LIST_TARGET_MARGIN_DP.dp else SideMargin),
+            .padding(start = SideMargin, end = if (hasTarget) PlayerConstants.LIST_TARGET_MARGIN_DP.dp else SideMargin),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = RowHeight)
-                .clickable(role = Role.Button) { screen.askList { this to PlayerListAction.Play(listId, row.id) } },
+                .clickable(role = Role.Button) { screen.askList { this to PlayerListAction.Play(listId, row.id) } }
+                // Said by the glyph where there is one.
+                .semantics { if (progress) stateDescription = playing },
         ) {
-            RemoteImage(
-                url = row.imageUrl,
-                headers = screen.imageHeaders,
-                modifier = Modifier.size(PlayerConstants.LIST_IMAGE_DP.dp).clip(ImageShape),
-            )
+            Lead(row, current, screen.imageHeaders)
             Column(Modifier.weight(1f).padding(start = RowGap)) {
                 Text(
                     row.title, color = if (current) accent() else Color.White, fontSize = TitleSize,
                     fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 row.subtitle?.let { Text(it, color = Secondary, fontSize = TextSize, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (progress) Progress(viewModel)
             }
             row.trailing?.let {
                 Text(it, color = Secondary, fontSize = TextSize, maxLines = 1, modifier = Modifier.padding(start = RowGap))
             }
             // In the row's own button: TalkBack says them after its texts.
             row.check?.let { Glyph(Icons.Default.Check, it, accent()) }
-            if (current) Glyph(Icons.Default.Equalizer, viewModel.strings.get("listPlaying", "Now playing"), accent())
+            if (current && !progress) Glyph(Icons.Default.Equalizer, playing, accent())
         }
         if (removable) {
             IconButton({ screen.askList { this to PlayerListAction.Remove(listId, row.id) } }, Modifier.size(Target)) {
-                Glyph(Icons.Default.Close, viewModel.strings.get("listRemove", "Remove"))
+                val glyph = if (panel.removesWithABin) Icons.Default.DeleteOutline else Icons.Default.Close
+                Glyph(glyph, viewModel.strings.get("listRemove", "Remove"))
             }
         }
         if (movable) {
@@ -494,10 +631,14 @@ private fun PromptForm(prompt: PlayerListPrompt, canSubmit: (String) -> Boolean,
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ready = canSubmit(field.text)
-    // It scrolls: with the keyboard up on a short screen, a phone on its side, the button would be under it. Its room
-    // changes with the keyboard and with the failure's sentence.
+    // It scrolls: with the keyboard up on a short screen, a phone on its side, it does not all fit. The field shows, or
+    // the failure's whole sentence with what fits of the field above it; the button is a scroll away.
     val scroll = rememberScrollState()
-    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    var fieldTop by remember { mutableIntStateOf(0) }
+    var sentence by remember { mutableStateOf(0..0) }
+    val room = scroll.viewportSize
+    val showsFrom = if (prompt.error == null) fieldTop else (sentence.last - room).coerceIn(fieldTop, maxOf(fieldTop, sentence.first))
+    LaunchedEffect(showsFrom, room, scroll.maxValue) { scroll.scrollTo(showsFrom) }
     Column(
         verticalArrangement = Arrangement.spacedBy(RowGap),
         modifier = Modifier
@@ -525,6 +666,7 @@ private fun PromptForm(prompt: PlayerListPrompt, canSubmit: (String) -> Boolean,
             keyboardActions = KeyboardActions(onDone = { onSubmit(field.text) }),
             modifier = Modifier
                 .fillMaxWidth()
+                .onPlaced { fieldTop = it.positionInParent().y.roundToInt() }
                 .focusRequester(focus)
                 .semantics { contentDescription = prompt.placeholder },
         ) { inner ->
@@ -542,7 +684,15 @@ private fun PromptForm(prompt: PlayerListPrompt, canSubmit: (String) -> Boolean,
             }
         }
         Said(prompt.error)
-        prompt.error?.let { Text(it, color = DestructiveColor, fontSize = TextSize) }
+        prompt.error?.let {
+            Text(
+                it, color = DestructiveColor, fontSize = TextSize,
+                modifier = Modifier.onPlaced { place ->
+                    val top = place.positionInParent().y.roundToInt()
+                    sentence = top..top + place.size.height
+                },
+            )
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

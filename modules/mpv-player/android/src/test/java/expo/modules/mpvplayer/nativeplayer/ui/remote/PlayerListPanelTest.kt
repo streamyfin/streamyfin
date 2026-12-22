@@ -14,8 +14,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListPromptRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRowRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
@@ -357,10 +361,69 @@ class PlayerListPanelTest {
         assertStill()
     }
 
+    private fun naming(error: String? = null) = AudioPlayerListRecord().apply {
+        id = "playlists"
+        title = "Add to playlist"
+        prompt = AudioPlayerListPromptRecord().also {
+            it.title = "Create playlist"
+            it.placeholder = "Playlist name"
+            it.confirm = "Create"
+            it.cancel = "Back"
+            it.value = "Mix"
+            it.error = error
+        }
+    }
+
+    /** The keyboard, [height] high. */
+    private fun keyboard(height: Int) {
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height))
+            .setVisible(WindowInsetsCompat.Type.ime(), true).build()
+        ViewCompat.dispatchApplyWindowInsets((root() as ViewRootForTest).view, insets)
+        pass(1_000)
+    }
+
+    /** How much of [text] shows, and how much there is. */
+    private fun seen(text: String) = node(text).let { it.boundsInRoot.height to it.size.height.toFloat() }
+
+    private fun assertSeen(text: String) = seen(text).let { (seen, whole) -> assertEquals(text, whole, seen, 0.5f) }
+
+    private fun nameOnItsSide(keyboard: Int) {
+        open(naming())
+        keyboard(keyboard)
+        assertSeen("Playlist name")
+
+        publish(naming(error = FAILED))
+        pass(1_000)
+        assertSeen(FAILED)
+
+        // Its button is under the keyboard: the finger brings it up.
+        val (x, y) = node(FAILED).boundsInRoot.center
+        swipe(from = y, to = y - 200f, x = x)
+        assertSeen("Create")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w640dp-h360dp-land-mdpi")
+    fun theNameShowsOnASmallPhoneOnItsSide() = nameOnItsSide(keyboard = 239)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w914dp-h411dp-land-mdpi")
+    fun theNameShowsOnALargePhoneOnItsSide() = nameOnItsSide(keyboard = 261)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h640dp-mdpi", fontScale = 2f)
+    fun theWholeFormShowsUprightAtTwiceTheTextSize() {
+        open(naming(error = FAILED))
+        keyboard(299)
+
+        listOf("Playlist name", FAILED, "Create").forEach(::assertSeen)
+    }
+
     private companion object {
         /** AUDIO_PLAYER_LIST_WINDOW. */
         const val WINDOW = 400
         const val HANDLE_X = 328f
+        const val FAILED = "Failed to create playlist"
         const val FRAME_MS = 16L
     }
 }

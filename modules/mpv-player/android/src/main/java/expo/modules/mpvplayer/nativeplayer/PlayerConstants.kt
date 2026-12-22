@@ -240,6 +240,22 @@ object PlayerConstants {
     const val LIST_GLYPH_DP = 20
     const val LIST_TARGET_MARGIN_DP = 8
     const val LIST_EMPTY_PADDING_DP = 44
+    /** A book's panes: their titles in the heading's place (iOS widens their touch area, Compose does it itself). */
+    const val LIST_TAB_GAP_DP = 22
+    const val LIST_TAB_ALPHA = 0.5f
+    /** A chapter's number in the image's place, which grows with the text size, and the bar under the one playing. */
+    const val LIST_BODY_SP = 15
+    const val LIST_NUMBER_WIDTH_SP = 22
+    const val LIST_PROGRESS_TOP_DP = 7
+    const val LIST_PROGRESS_HEIGHT_DP = 3
+    const val LIST_PROGRESS_RADIUS_DP = 2
+    const val LIST_PROGRESS_ALPHA = 0.2f
+    /** A list with nothing in it that says what it is for: a drawing, a title, a sentence (LIST_BODY_SP). */
+    const val LIST_EMPTY_TOP_DP = 76
+    const val LIST_EMPTY_GLYPH_DP = 30
+    const val LIST_EMPTY_TITLE_TOP_DP = 14
+    const val LIST_EMPTY_TITLE_SP = 17
+    const val LIST_EMPTY_TEXT_TOP_DP = 4
     const val LIST_FIELD_COLOR = 0xFF262626
     const val LIST_PLACEHOLDER_COLOR = 0xFF737373
     const val LIST_FIELD_RADIUS_DP = 12

@@ -41,7 +41,8 @@ object AudioPlayerProbe {
      * coming back, the title, how late the answers come, the queue's length and the track it starts on, a queue that
      * cannot be edited, or answers no move, what the queue button opens (`playlists`, a list to choose from), and what
      * that list fails at, making a playlist or adding to one. Or a book instead of the queue, which a TV plays with its
-     * speed and its timer: how many chapters it has, and at its end.
+     * speed and its timer: how many chapters it has, at its end, how many bookmarks, three at
+     * most, and its panes' titles (`<chapters>,<bookmarks>,<up next>`).
      */
     data class Look(
         val artwork: String? = null,
@@ -60,6 +61,8 @@ object AudioPlayerProbe {
         val book: Boolean = false,
         val chapters: Int = 12,
         val finished: Boolean = false,
+        val bookmarks: Int = 3,
+        val tabs: String? = null,
     )
 
     /** One screen at a time: a broadcast while one is up does nothing. */
@@ -150,7 +153,7 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     private var inTrack = 0.0
 
     /** What plays instead of the queue; null for music. */
-    private val book = if (look.book) ProbeBook(look.chapters, look.finished) else null
+    private val book = if (look.book) ProbeBook(look.chapters, look.finished, look.bookmarks, look.tabs?.split(",")) else null
 
     /** What the bar is of: the track's place in the queue, or the chapter's in the book. */
     val place get() = book?.chapter ?: track
@@ -216,7 +219,8 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
                 "sleep.off" -> timer = null
             }
             "listOpen" -> {
-                show(if (action["list"] == PLAYLISTS) PLAYLISTS else look.list ?: QUEUE)
+                val asked = action["list"] as String
+                show(if (book != null || asked == PLAYLISTS) asked else look.list ?: QUEUE)
                 around = action["around"] as Int?
             }
             "listClose" -> show(null)
@@ -374,10 +378,8 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
         it.outputName = look.output
         it.reconnecting = look.reconnecting
         it.menu = menu() + book?.speedLines().orEmpty()
-        it.list = when (openList) {
-            null -> null
-            PLAYLISTS -> playlists()
-            else -> queueList()
+        it.list = openList?.let { id ->
+            book?.list(id, look.title, look.artwork) ?: if (id == PLAYLISTS) playlists() else queueList()
         }
         it.technicalLines = if (technicalInfo) technicalLines() else null
         it.tint = look.tint?.split(",")?.takeIf { parts -> parts.size == 3 }?.let { (top, bottom, accent) ->
@@ -422,7 +424,8 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
  * with `--es artwork <url>`, `--es tint '#top,#bottom,#accent'`, `--es output <TV name>`, `--ez reconnecting true`,
  * `--es title <title>`, `--ei delay <ms>`, `--ei queue <tracks>`, `--ei track <index>`, `--ez readOnly true`,
  * `--ez refuseMoves true`, `--es list playlists`, `--ez refuseCreate true` and `--ez refuseAdd true` if wanted; or a
- * book with `--ez book true`, `--ei chapters <n>` and `--ez finished true`.
+ * book with `--ez book true`, `--ei chapters <n>`, `--ez finished true`, `--ei bookmarks <n>` and
+ * `--es tabs <titles>`.
  */
 class AudioPlayerProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -444,6 +447,8 @@ class AudioPlayerProbeReceiver : BroadcastReceiver() {
             book = intent.getBooleanExtra("book", false),
             chapters = intent.getIntExtra("chapters", 12),
             finished = intent.getBooleanExtra("finished", false),
+            bookmarks = intent.getIntExtra("bookmarks", 3),
+            tabs = intent.getStringExtra("tabs"),
         )
         AudioPlayerProbe.run(OutputPickerPresenter.currentActivity(), look = look)
     }

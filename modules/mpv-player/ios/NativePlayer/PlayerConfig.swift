@@ -352,11 +352,18 @@ struct AudioPlayerMenuLineRecord: Record {
 	}
 }
 
+struct AudioPlayerListTabRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+}
+
 struct AudioPlayerListRowRecord: Record {
 	@Field var id: String = ""
 	@Field var title: String = ""
 	@Field var subtitle: String?
 	@Field var imageUri: String?
+	@Field var number: String?
+	@Field var icon: String?
 	@Field var trailing: String?
 	@Field var check: String?
 }
@@ -364,6 +371,7 @@ struct AudioPlayerListRowRecord: Record {
 struct AudioPlayerListActionRecord: Record {
 	@Field var id: String = ""
 	@Field var title: String = ""
+	@Field var showsPosition: Bool = false
 }
 
 struct AudioPlayerListPromptRecord: Record {
@@ -380,10 +388,14 @@ struct AudioPlayerListPromptRecord: Record {
 struct AudioPlayerListRecord: Record {
 	@Field var id: String = ""
 	@Field var title: String = ""
+	@Field var tabs: [AudioPlayerListTabRecord] = []
 	@Field var caption: String?
 	@Field var note: String?
+	@Field var emptyTitle: String?
 	@Field var emptyText: String = ""
 	@Field var editable: Bool = false
+	@Field var reorder: Bool = true
+	@Field var showsProgress: Bool = false
 	@Field var currentId: String?
 	@Field var currentLabel: String?
 	@Field var nextLabel: String?
@@ -397,14 +409,16 @@ struct AudioPlayerListRecord: Record {
 
 	func toList() -> PlayerList {
 		PlayerList(
-			id: id, title: title, caption: caption, note: note, emptyText: emptyText, editable: editable,
+			id: id, title: title, tabs: tabs.map { PlayerListTab(id: $0.id, title: $0.title) }, caption: caption, note: note,
+			emptyTitle: emptyTitle, emptyText: emptyText, editable: editable, reorder: reorder, showsProgress: showsProgress,
 			currentId: currentId, currentLabel: currentLabel, nextLabel: nextLabel, offset: offset, total: total, first: first,
 			rows: rows.map {
 				PlayerListRow(
-					id: $0.id, title: $0.title, subtitle: $0.subtitle, imageUrl: $0.imageUri, trailing: $0.trailing, check: $0.check
+					id: $0.id, title: $0.title, subtitle: $0.subtitle, imageUrl: $0.imageUri, number: $0.number, icon: $0.icon,
+					trailing: $0.trailing, check: $0.check
 				)
 			},
-			action: action.map { PlayerListActionRow(id: $0.id, title: $0.title) },
+			action: action.map { PlayerListActionRow(id: $0.id, title: $0.title, showsPosition: $0.showsPosition) },
 			prompt: prompt.map {
 				PlayerListPrompt(
 					title: $0.title, value: $0.value, placeholder: $0.placeholder, confirm: $0.confirm, cancel: $0.cancel,

@@ -11,6 +11,7 @@ import expo.modules.mpvplayer.nativeplayer.audio.PlayerList
 import expo.modules.mpvplayer.nativeplayer.audio.PlayerListActionRow
 import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPrompt
 import expo.modules.mpvplayer.nativeplayer.audio.PlayerListRow
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListTab
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
@@ -313,11 +314,18 @@ class AudioPlayerMenuLineRecord : Record {
     }
 }
 
+class AudioPlayerListTabRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+}
+
 class AudioPlayerListRowRecord : Record {
     @Field var id: String = ""
     @Field var title: String = ""
     @Field var subtitle: String? = null
     @Field var imageUri: String? = null
+    @Field var number: String? = null
+    @Field var icon: String? = null
     @Field var trailing: String? = null
     @Field var check: String? = null
 }
@@ -325,6 +333,7 @@ class AudioPlayerListRowRecord : Record {
 class AudioPlayerListActionRecord : Record {
     @Field var id: String = ""
     @Field var title: String = ""
+    @Field var showsPosition: Boolean = false
 }
 
 class AudioPlayerListPromptRecord : Record {
@@ -341,10 +350,14 @@ class AudioPlayerListPromptRecord : Record {
 class AudioPlayerListRecord : Record {
     @Field var id: String = ""
     @Field var title: String = ""
+    @Field var tabs: List<AudioPlayerListTabRecord> = emptyList()
     @Field var caption: String? = null
     @Field var note: String? = null
+    @Field var emptyTitle: String? = null
     @Field var emptyText: String = ""
     @Field var editable: Boolean = false
+    @Field var reorder: Boolean = true
+    @Field var showsProgress: Boolean = false
     @Field var currentId: String? = null
     @Field var currentLabel: String? = null
     @Field var nextLabel: String? = null
@@ -357,11 +370,12 @@ class AudioPlayerListRecord : Record {
     @Field var error: String? = null
 
     internal fun toList() = PlayerList(
-        id = id, title = title, caption = caption, note = note, emptyText = emptyText, editable = editable,
+        id = id, title = title, tabs = tabs.map { PlayerListTab(it.id, it.title) }, caption = caption, note = note,
+        emptyTitle = emptyTitle, emptyText = emptyText, editable = editable, reorder = reorder, showsProgress = showsProgress,
         currentId = currentId, currentLabel = currentLabel, nextLabel = nextLabel, offset = offset, total = total,
         first = first,
-        rows = rows.map { PlayerListRow(it.id, it.title, it.subtitle, it.imageUri, it.trailing, it.check) },
-        action = action?.let { PlayerListActionRow(it.id, it.title) },
+        rows = rows.map { PlayerListRow(it.id, it.title, it.subtitle, it.imageUri, it.number, it.icon, it.trailing, it.check) },
+        action = action?.let { PlayerListActionRow(it.id, it.title, it.showsPosition) },
         prompt = prompt?.let { PlayerListPrompt(it.title, it.value, it.placeholder, it.confirm, it.cancel, it.error, it.busy) },
         error = error,
     )

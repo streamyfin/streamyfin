@@ -2,9 +2,9 @@
 import SwiftUI
 import UIKit
 
-/// The audio screen's list: the queue, a playlist to choose, or a name to type in the rows' place. A sheet of the
-/// system's own. It decides nothing: what it shows and what each gesture asks come from PlayerListPanelModel. Twin:
-/// PlayerListPanel.kt.
+/// The audio screen's list: the queue, a playlist to choose, a name to type in the rows' place, or a book's panes. A
+/// sheet of the system's own. It decides nothing: what it shows and what each gesture asks come from
+/// PlayerListPanelModel. Twin: PlayerListPanel.kt.
 struct PlayerListPanel: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var screen: RemoteScreenState
@@ -15,6 +15,9 @@ struct PlayerListPanel: View {
 	@ScaledMetric(relativeTo: .title3) private var headingSize = CGFloat(PlayerConstants.listHeadingSize)
 	@ScaledMetric(relativeTo: .callout) private var titleSize = CGFloat(PlayerConstants.listTitleSize)
 	@ScaledMetric(relativeTo: .footnote) private var textSize = CGFloat(PlayerConstants.listTextSize)
+	@ScaledMetric(relativeTo: .subheadline) private var bodySize = CGFloat(PlayerConstants.listBodySize)
+	@ScaledMetric(relativeTo: .subheadline) private var numberWidth = CGFloat(PlayerConstants.listNumberWidth)
+	@ScaledMetric(relativeTo: .headline) private var emptyTitleSize = CGFloat(PlayerConstants.listEmptyTitleSize)
 
 	init(viewModel: PlayerViewModel, screen: RemoteScreenState) {
 		self.viewModel = viewModel
@@ -38,7 +41,8 @@ struct PlayerListPanel: View {
 				)
 			} else if let list = panel.list {
 				header(list)
-				rows(list)
+				// Each pane opens on its own row: the scroll is not carried from one to the other.
+				rows(list).id(list.id)
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -56,12 +60,16 @@ struct PlayerListPanel: View {
 
 	private func header(_ list: PlayerList) -> some View {
 		VStack(alignment: .leading, spacing: PlayerConstants.listHeaderGap) {
-			Text(list.title)
-				.font(.system(size: headingSize, weight: .bold))
-				.foregroundStyle(.white)
-				.accessibilityAddTraits(.isHeader)
+			if list.tabs.isEmpty {
+				Text(list.title)
+					.font(.system(size: headingSize, weight: .bold))
+					.foregroundStyle(.white)
+					.accessibilityAddTraits(.isHeader)
+			} else {
+				tabs(list)
+			}
 			HStack(spacing: PlayerConstants.listCastGap) {
-				if !list.editable, let tv = screen.audio?.outputName {
+				if panel.namesOutput, let tv = screen.audio?.outputName {
 					CastGlyph(connected: true)
 						.fill(accent)
 						.frame(width: PlayerConstants.listCastSize, height: PlayerConstants.listCastSize)
@@ -80,6 +88,46 @@ struct PlayerListPanel: View {
 		.padding(.bottom, PlayerConstants.listHeaderBottom)
 	}
 
+	/// On one line whatever the text size: past the sheet's width it scrolls sideways, to the pane shown.
+	private func tabs(_ list: PlayerList) -> some View {
+		ScrollViewReader { proxy in
+			ScrollView(.horizontal, showsIndicators: false) {
+				HStack(spacing: PlayerConstants.listTabGap) {
+					ForEach(list.tabs) { tab in
+						let shown = tab.id == list.id
+						Button {
+							screen.askList { $0.selectTab(tab.id) }
+						} label: {
+							Text(tab.title)
+								.font(.system(size: headingSize, weight: .bold))
+								.foregroundStyle(.white.opacity(shown ? 1 : PlayerConstants.listTabOpacity))
+								.lineLimit(1)
+								.padding(.vertical, PlayerConstants.listTabTouchOutset)
+								.contentShape(Rectangle())
+						}
+						.buttonStyle(.plain)
+						.accessibilityAddTraits(shown ? .isSelected : [])
+						.id(tab.id)
+					}
+				}
+				.padding(.horizontal, PlayerConstants.listSideMargin)
+			}
+			// In the middle, so that what is left of its neighbours shows there are more.
+			.onAppear { proxy.scrollTo(list.id, anchor: .center) }
+			.onChange(of: list.id) { id in withAnimation { proxy.scrollTo(id, anchor: .center) } }
+			// A turned screen leaves the row where the other width put it.
+			.background(GeometryReader { room in
+				Color.clear.onChange(of: room.size.width) { _ in
+					DispatchQueue.main.async { proxy.scrollTo(list.id, anchor: .center) }
+				}
+			})
+		}
+		// From edge to edge, and over the caption: neither takes room from the header.
+		.padding(.horizontal, -PlayerConstants.listSideMargin)
+		.padding(.vertical, -PlayerConstants.listTabTouchOutset)
+		.zIndex(1)
+	}
+
 	private func rows(_ list: PlayerList) -> some View {
 		// The current row and those above it apart from what comes after: a row dropped above them goes back by itself,
 		// and the label between the two stays where it is.
@@ -87,16 +135,7 @@ struct PlayerListPanel: View {
 		return ScrollViewReader { proxy in
 			List {
 				if let action = list.action { plain(actionRow(action)) }
-				if panel.rows.isEmpty {
-					plain(
-						Text(list.emptyText)
-							.font(.system(size: titleSize))
-							.foregroundStyle(secondary)
-							.multilineTextAlignment(.center)
-							.frame(maxWidth: .infinity)
-							.padding(PlayerConstants.listEmptyPadding)
-					)
-				}
+				if panel.rows.isEmpty { plain(empty(list)) }
 				group(0..<split, list)
 				if split < panel.rows.count, let label = panel.label(above: panel.rows[split]) {
 					plain(rowLabel(label))
@@ -160,18 +199,44 @@ struct PlayerListPanel: View {
 			.padding(.bottom, PlayerConstants.listLabelBottom)
 	}
 
+	@ViewBuilder private func empty(_ list: PlayerList) -> some View {
+		if let title = list.emptyTitle {
+			VStack(spacing: 0) {
+				Image(systemName: "bookmark")
+					.font(.system(size: PlayerConstants.listEmptyGlyphSize))
+					.accessibilityHidden(true)
+				Text(title)
+					.font(.system(size: emptyTitleSize, weight: .semibold))
+					.foregroundStyle(.white)
+					.padding(.top, PlayerConstants.listEmptyTitleTop)
+				Text(list.emptyText).font(.system(size: bodySize)).padding(.top, PlayerConstants.listEmptyTextTop)
+			}
+			.foregroundStyle(secondary)
+			.multilineTextAlignment(.center)
+			.frame(maxWidth: .infinity)
+			.padding(.horizontal, PlayerConstants.listEmptyPadding)
+			.padding(.top, PlayerConstants.listEmptyTop)
+		} else {
+			Text(list.emptyText)
+				.font(.system(size: titleSize))
+				.foregroundStyle(secondary)
+				.multilineTextAlignment(.center)
+				.frame(maxWidth: .infinity)
+				.padding(PlayerConstants.listEmptyPadding)
+		}
+	}
+
 	private func actionRow(_ action: PlayerListActionRow) -> some View {
 		Button {
 			screen.askList { $0.pressAction() }
 		} label: {
 			HStack(spacing: PlayerConstants.listRowGap) {
-				Image(systemName: "plus")
-					.font(.system(size: PlayerConstants.listGlyphSize, weight: .semibold))
-					.frame(width: PlayerConstants.listImageSize, height: PlayerConstants.listImageSize)
-					.background(fill, in: RoundedRectangle(cornerRadius: PlayerConstants.listImageRadius))
-					.accessibilityHidden(true)
+				boxed("plus")
 				Text(action.title).font(.system(size: titleSize, weight: .medium)).lineLimit(1)
 				Spacer(minLength: 0)
+				if action.showsPosition {
+					PlayerListPosition(time: viewModel.time).font(.system(size: textSize)).foregroundStyle(secondary)
+				}
 			}
 			.foregroundStyle(accent)
 			.padding(.horizontal, PlayerConstants.listSideMargin)
@@ -182,7 +247,7 @@ struct PlayerListPanel: View {
 	}
 
 	private func rowLine(_ row: PlayerListRow, current: Bool) -> some View {
-		let hasTarget = current || row.check != nil || panel.canRemove(row) || panel.canMove(row)
+		let hasTarget = (current && !panel.showsProgress(on: row)) || row.check != nil || panel.canRemove(row) || panel.canMove(row)
 		return HStack(spacing: 0) {
 			Button {
 				screen.askList { $0.list.map { .play(list: $0.id, id: row.id) } }
@@ -197,7 +262,7 @@ struct PlayerListPanel: View {
 				Button {
 					screen.askList { $0.list.map { .remove(list: $0.id, id: row.id) } }
 				} label: {
-					target("xmark", secondary)
+					target(panel.removesWithABin ? "trash" : "xmark", secondary)
 				}
 				.buttonStyle(.plain)
 				.accessibilityLabel(viewModel.str("listRemove", "Remove"))
@@ -212,28 +277,62 @@ struct PlayerListPanel: View {
 	}
 
 	private func rowContent(_ row: PlayerListRow, current: Bool) -> some View {
-		HStack(spacing: 0) {
+		let progress = panel.showsProgress(on: row)
+		return HStack(spacing: 0) {
 			HStack(spacing: PlayerConstants.listRowGap) {
-				artwork(row)
-				VStack(alignment: .leading, spacing: 1) {
+				lead(row, current: current)
+				VStack(alignment: .leading, spacing: 0) {
 					Text(row.title)
 						.font(.system(size: titleSize, weight: current ? .semibold : .medium))
 						.foregroundStyle(current ? accent : .white)
 					if let subtitle = row.subtitle {
-						Text(subtitle).font(.system(size: textSize)).foregroundStyle(secondary)
+						Text(subtitle).font(.system(size: textSize)).foregroundStyle(secondary).padding(.top, 1)
+					}
+					if progress {
+						PlayerListProgress(time: viewModel.time, duration: viewModel.duration, accent: accent)
+							.padding(.top, PlayerConstants.listProgressTop)
 					}
 				}
 				.lineLimit(1)
+				// The bar takes all the width there is; what is on the right keeps its own.
+				.layoutPriority(1)
 				Spacer(minLength: 0)
 				if let trailing = row.trailing {
-					Text(trailing).font(.system(size: textSize).monospacedDigit()).foregroundStyle(secondary)
+					Text(trailing)
+						.font(.system(size: textSize).monospacedDigit())
+						.foregroundStyle(secondary)
+						.lineLimit(1)
+						.fixedSize()
 				}
 			}
 			// Said by the row's value.
 			if row.check != nil { target("checkmark", accent).accessibilityHidden(true) }
-			if current { target("chart.bar.fill", accent).accessibilityHidden(true) }
+			if current, !progress { target("chart.bar.fill", accent).accessibilityHidden(true) }
 		}
 		.contentShape(Rectangle())
+	}
+
+	@ViewBuilder private func lead(_ row: PlayerListRow, current: Bool) -> some View {
+		if let number = row.number {
+			Text(number)
+				.font(.system(size: bodySize).monospacedDigit())
+				.foregroundStyle(current ? accent : secondary)
+				.fixedSize()
+				.frame(minWidth: numberWidth, alignment: .leading)
+		} else if row.icon == "bookmark" {
+			boxed("bookmark").foregroundStyle(.white)
+		} else {
+			artwork(row)
+		}
+	}
+
+	/// A drawing in the image's place.
+	private func boxed(_ symbol: String) -> some View {
+		Image(systemName: symbol)
+			.font(.system(size: PlayerConstants.listGlyphSize, weight: .semibold))
+			.frame(width: PlayerConstants.listImageSize, height: PlayerConstants.listImageSize)
+			.background(fill, in: RoundedRectangle(cornerRadius: PlayerConstants.listImageRadius))
+			.accessibilityHidden(true)
 	}
 
 	private func artwork(_ row: PlayerListRow) -> some View {
@@ -255,6 +354,34 @@ struct PlayerListPanel: View {
 			.foregroundStyle(color)
 			.frame(width: PlayerConstants.remoteButtonSmall, height: PlayerConstants.remoteButtonSmall)
 			.contentShape(Rectangle())
+	}
+}
+
+/// Where the bar is, on the action row's right. A view of its own: it alone follows the clock, not the panel.
+private struct PlayerListPosition: View {
+	@ObservedObject var time: PlaybackTimeModel
+
+	var body: some View {
+		// The second begun, as the bookmarks' own times are written (formatClock).
+		Text(formatTime(time.displayPosition.rounded(.down))).monospacedDigit().lineLimit(1).fixedSize()
+	}
+}
+
+/// The bar again, under the current row's title. It alone follows the clock, as above.
+private struct PlayerListProgress: View {
+	@ObservedObject var time: PlaybackTimeModel
+	let duration: Double
+	let accent: Color
+
+	var body: some View {
+		let played = duration > 0 ? min(max(time.displayPosition / duration, 0), 1) : 0
+		GeometryReader { room in
+			Color.white.opacity(PlayerConstants.listProgressOpacity)
+				.overlay(alignment: .leading) { accent.frame(width: room.size.width * played) }
+		}
+		.frame(height: PlayerConstants.listProgressHeight)
+		.clipShape(RoundedRectangle(cornerRadius: PlayerConstants.listProgressRadius))
+		.accessibilityHidden(true)
 	}
 }
 

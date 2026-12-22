@@ -1,11 +1,16 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import type { SessionEntry } from "@/services/audio/output";
+import type { Audiobook, AudiobookChapter } from "@/utils/audiobooks/books";
 import {
+  bookmarkList,
+  bookTabs,
+  chapterList,
   listWindow,
   PLAYLIST_NEW_ID,
   playlistList,
   queueList,
+  upNextList,
 } from "./audioPlayerList";
 
 /** The key and its values, so a case reads both. */
@@ -221,6 +226,252 @@ describe("playlistList", () => {
       confirm: "music.playlists.create",
       cancel: "common.back",
       ...naming,
+    });
+  });
+});
+
+const TABS = [
+  { id: "chapters", title: "chapters.title" },
+  { id: "bookmarks", title: "audiobooks.bookmarks" },
+  { id: "upNext", title: "audiobooks.up_next" },
+];
+
+const CHAPTER_SEC = 600;
+
+/** Chapters of ten minutes, "Chapter A" first; those in `untitled` have no name of their own. */
+const chaptersOf = (
+  count: number,
+  untitled: number[] = [],
+): AudiobookChapter[] =>
+  Array.from({ length: count }, (_, index) => ({
+    title: untitled.includes(index)
+      ? ""
+      : `Chapter ${String.fromCharCode(65 + (index % 26))}`,
+    start: index * CHAPTER_SEC,
+    end: (index + 1) * CHAPTER_SEC,
+    partIndex: 0,
+  }));
+
+describe("bookTabs", () => {
+  it("names the book's three lists, in their order", () => {
+    expect(bookTabs(t)).toEqual(TABS);
+  });
+});
+
+describe("chapterList", () => {
+  const chapters = (args: Partial<Parameters<typeof chapterList>[0]> = {}) =>
+    chapterList({
+      chapters: chaptersOf(12),
+      chapterIndex: 5,
+      bookDurationSec: 12 * CHAPTER_SEC,
+      around: null,
+      t,
+      ...args,
+    });
+
+  it("lists the book's chapters under its tabs", () => {
+    const { rows, ...list } = chapters();
+
+    expect(list).toEqual({
+      id: "chapters",
+      title: "chapters.title",
+      tabs: TABS,
+      caption:
+        'audiobooks.chapter_count_length {"count":12,"length":"audiobooks.length_hours {\\"hours\\":2,\\"minutes\\":0}"}',
+      note: null,
+      emptyText: "",
+      editable: false,
+      showsProgress: true,
+      currentId: "5",
+      currentLabel: null,
+      nextLabel: null,
+      offset: 0,
+      total: 12,
+    });
+    expect(rows).toHaveLength(12);
+    expect(rows[5]).toEqual({
+      id: "5",
+      number: "6",
+      title: "Chapter F",
+      trailing: 'audiobooks.length_minutes {"minutes":10}',
+    });
+  });
+
+  it("has no current row before a chapter plays", () => {
+    expect(chapters({ chapterIndex: -1 }).currentId).toBeNull();
+  });
+
+  it("numbers a chapter without a name", () => {
+    const { rows } = chapters({ chapters: chaptersOf(12, [2]) });
+
+    expect(rows[2].title).toBe('chapters.chapter_number {"number":3}');
+  });
+
+  it.each([
+    ["on the chapter playing", null, 300],
+    ["around the row asked for", 700, 500],
+  ])("opens its window %s", (_, around, offset) => {
+    const list = chapters({
+      chapters: chaptersOf(1000),
+      chapterIndex: 500,
+      around,
+    });
+
+    expect(list).toMatchObject({ offset, total: 1000, currentId: "500" });
+    expect(list.rows).toHaveLength(400);
+    expect(list.rows[0]).toMatchObject({
+      id: `${offset}`,
+      number: `${offset + 1}`,
+    });
+  });
+});
+
+describe("bookmarkList", () => {
+  const listAt = (
+    positions: number[],
+    chapters: AudiobookChapter[] = chaptersOf(12, [2]),
+  ) =>
+    bookmarkList({
+      bookmarks: positions.map((position, index) => ({
+        id: `mark-${index}`,
+        position,
+        createdAt: index,
+        chapterTitle: "The name kept in the bookmark",
+      })),
+      chapters,
+      t,
+    });
+
+  it("lists the bookmarks under a row that adds one", () => {
+    const { rows, ...list } = listAt([252, 2980, 3125]);
+
+    expect(list).toEqual({
+      id: "bookmarks",
+      title: "audiobooks.bookmarks",
+      tabs: TABS,
+      caption: 'audiobooks.bookmark_count {"count":3}',
+      note: null,
+      emptyTitle: "audiobooks.no_bookmarks",
+      emptyText: "audiobooks.no_bookmarks_hint",
+      editable: true,
+      reorder: false,
+      currentId: null,
+      currentLabel: null,
+      nextLabel: null,
+      offset: 0,
+      total: 3,
+      action: {
+        id: "bookmark.add",
+        title: "audiobooks.add_bookmark",
+        showsPosition: true,
+      },
+    });
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toEqual({
+      id: "mark-0",
+      icon: "bookmark",
+      title: "Chapter A",
+      subtitle: 'audiobooks.bookmark_into_chapter {"time":"4:12","number":1}',
+    });
+  });
+
+  it.each([
+    ["in its chapter", 3125, "Chapter F", "2:05", 6],
+    [
+      "in a chapter without a name",
+      1230,
+      'chapters.chapter_number {"number":3}',
+      "0:30",
+      3,
+    ],
+    // The player rounds a seek to a hair before the chapter's start.
+    ["a hair before a chapter", 599.9, "Chapter B", "0:00", 2],
+  ])("places a bookmark %s", (_, position, title, time, number) => {
+    expect(listAt([position]).rows[0]).toMatchObject({
+      title,
+      subtitle: `audiobooks.bookmark_into_chapter ${JSON.stringify({ time, number })}`,
+    });
+  });
+
+  it("places it in the book when the book is one chapter", () => {
+    const [row] = listAt([252], chaptersOf(1)).rows;
+
+    expect(row.title).toBe("4:12");
+    expect(row.subtitle).toBeUndefined();
+  });
+
+  it("keeps the row that adds one when there is none", () => {
+    const { rows, caption, action } = listAt([]);
+
+    expect(rows).toEqual([]);
+    expect(caption).toBeNull();
+    expect(action?.id).toBe("bookmark.add");
+  });
+});
+
+describe("upNextList", () => {
+  const book = (id: string, authors: string[] = ["A", "B"]): Audiobook => ({
+    id,
+    title: `Book ${id}`,
+    authors,
+    narrators: [],
+    imageItemId: null,
+    folderId: null,
+    parts: [],
+  });
+  const upNext = (queue: Audiobook[]) =>
+    upNextList({
+      book: book("playing"),
+      queue,
+      imageUri: ({ id }) => `https://server.example/${id}`,
+      t,
+    });
+
+  it("lists the book playing, then those waiting", () => {
+    const { rows, ...list } = upNext([book("1"), book("2", [])]);
+
+    expect(list).toEqual({
+      id: "upNext",
+      title: "audiobooks.up_next",
+      tabs: TABS,
+      caption: 'audiobooks.book_count {"count":2}',
+      note: null,
+      emptyText: "",
+      editable: true,
+      currentId: "playing",
+      currentLabel: "audiobooks.now_playing",
+      nextLabel: "audiobooks.up_next",
+      offset: 0,
+      total: 3,
+    });
+    expect(rows).toEqual([
+      {
+        id: "playing",
+        title: "Book playing",
+        subtitle: "A, B",
+        imageUri: "https://server.example/playing",
+      },
+      {
+        id: "1",
+        title: "Book 1",
+        subtitle: "A, B",
+        imageUri: "https://server.example/1",
+      },
+      {
+        id: "2",
+        title: "Book 2",
+        subtitle: undefined,
+        imageUri: "https://server.example/2",
+      },
+    ]);
+  });
+
+  it("says how to add a book when none waits", () => {
+    expect(upNext([])).toMatchObject({
+      rows: [{ id: "playing" }],
+      caption: null,
+      note: "audiobooks.queue_empty",
+      total: 1,
     });
   });
 });

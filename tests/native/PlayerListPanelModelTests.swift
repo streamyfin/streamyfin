@@ -14,18 +14,40 @@ enum PlayerListPanelModelTests {
 	/// `count` rows named after their index in the whole list: r0, r1...
 	static func rows(_ offset: Int, _ count: Int) -> [PlayerListRow] {
 		(offset..<offset + count).map {
-			PlayerListRow(id: "r\($0)", title: "Track \($0)", subtitle: nil, imageUrl: nil, trailing: nil, check: nil)
+			PlayerListRow(
+				id: "r\($0)", title: "Track \($0)", subtitle: nil, imageUrl: nil, number: nil, icon: nil, trailing: nil, check: nil
+			)
 		}
 	}
 
 	static func queue(
 		offset: Int = 0, count: Int = 11, total: Int = 11, first: Int = 0, current: String? = nil, editable: Bool = true,
-		rows custom: [PlayerListRow]? = nil
+		reorder: Bool = true, rows custom: [PlayerListRow]? = nil
 	) -> PlayerList {
 		PlayerList(
-			id: "queue", title: "Queue", caption: nil, note: nil, emptyText: "Queue is empty", editable: editable,
-			currentId: current, currentLabel: "Now playing", nextLabel: "Up next", offset: offset, total: total, first: first,
+			id: "queue", title: "Queue", tabs: [], caption: nil, note: nil, emptyTitle: nil, emptyText: "Queue is empty",
+			editable: editable, reorder: reorder, showsProgress: false, currentId: current,
+			currentLabel: "Now playing", nextLabel: "Up next", offset: offset, total: total, first: first,
 			rows: custom ?? rows(offset, count), action: nil, prompt: nil, error: nil
+		)
+	}
+
+	/// One of a book's three lists, with twelve rows of its own: chapters0, chapters1...
+	static func pane(_ id: String, current: String? = nil, showsProgress: Bool = false) -> PlayerList {
+		PlayerList(
+			id: id, title: id,
+			tabs: [("chapters", "Chapters"), ("bookmarks", "Bookmarks"), ("upNext", "Up next")].map {
+				PlayerListTab(id: $0.0, title: $0.1)
+			},
+			caption: nil, note: nil, emptyTitle: nil, emptyText: "", editable: false, reorder: true,
+			showsProgress: showsProgress, currentId: current, currentLabel: nil, nextLabel: nil, offset: 0, total: 12, first: 0,
+			rows: (0..<12).map {
+				PlayerListRow(
+					id: "\(id)\($0)", title: "Row \($0)", subtitle: nil, imageUrl: nil, number: nil, icon: nil, trailing: nil,
+					check: nil
+				)
+			},
+			action: nil, prompt: nil, error: nil
 		)
 	}
 
@@ -34,11 +56,13 @@ enum PlayerListPanelModelTests {
 		action: PlayerListActionRow? = nil, prompt: PlayerListPrompt? = nil, error: String? = nil, check: String? = nil
 	) -> PlayerList {
 		PlayerList(
-			id: "playlists", title: "Playlists", caption: nil, note: nil, emptyText: "No playlists found", editable: false,
-			currentId: nil, currentLabel: nil, nextLabel: nil, offset: 0, total: 3, first: 0,
+			id: "playlists", title: "Playlists", tabs: [], caption: nil, note: nil, emptyTitle: nil,
+			emptyText: "No playlists found", editable: false, reorder: true, showsProgress: false, currentId: nil,
+			currentLabel: nil, nextLabel: nil, offset: 0, total: 3, first: 0,
 			rows: rows(0, 3).map {
 				PlayerListRow(
-					id: $0.id, title: $0.title, subtitle: nil, imageUrl: nil, trailing: nil, check: $0.id == "r1" ? check : nil
+					id: $0.id, title: $0.title, subtitle: nil, imageUrl: nil, number: nil, icon: nil, trailing: nil,
+					check: $0.id == "r1" ? check : nil
 				)
 			},
 			action: action, prompt: prompt, error: error
@@ -185,7 +209,7 @@ enum PlayerListPanelModelTests {
 	}
 
 	static func theActionRowPlaysItsId() {
-		let action = PlayerListActionRow(id: "playlist.new", title: "Create new playlist")
+		let action = PlayerListActionRow(id: "playlist.new", title: "Create new playlist", showsPosition: false)
 		check(
 			model(playlists(action: action)).pressAction(), .play(list: "playlists", id: "playlist.new"),
 			"theActionRowPlaysItsId: pressed"
@@ -233,6 +257,60 @@ enum PlayerListPanelModelTests {
 		check(model(nil).announcement, nil, "\(name): no list")
 	}
 
+	static func aTabAsksForItsPane() {
+		let name = "aTabAsksForItsPane"
+		var panel = model(pane("chapters"))
+		check(panel.selectTab("bookmarks"), .open(list: "bookmarks", around: nil), "\(name): asked")
+		check(panel.isShown, true, "\(name): still shown")
+		check(panel.rows, pane("chapters").rows, "\(name): the same rows until the answer")
+		panel.apply(pane("bookmarks"))
+		check(panel.rows, pane("bookmarks").rows, "\(name): answered")
+	}
+
+	static func theTabShownAsksNothing() {
+		check(model(pane("chapters")).selectTab("chapters"), nil, "theTabShownAsksNothing")
+	}
+
+	// A tab pressed, then the panel closed: the pane it asked for does not open it again.
+	static func aPaneClosedByHandStaysClosed() {
+		let name = "aPaneClosedByHandStaysClosed"
+		var panel = model(pane("bookmarks"))
+		check(panel.close(), .close(list: "bookmarks"), "\(name): asked")
+		panel.apply(pane("chapters"))
+		check(panel.isShown, false, "\(name): another pane")
+		panel.apply(nil)
+		panel.apply(pane("chapters"))
+		check(panel.isShown, true, "\(name): opened again")
+	}
+
+	static func aListThatDoesNotReorderOnlyRemoves() {
+		let name = "aListThatDoesNotReorderOnlyRemoves"
+		var fixed = model(queue(reorder: false))
+		check(fixed.rows.contains { fixed.canMove($0) }, false, "\(name): move")
+		check(fixed.rows.allSatisfy { fixed.canRemove($0) }, true, "\(name): remove")
+		check(fixed.removesWithABin, true, "\(name): a bin")
+		check(fixed.move(from: 1, to: 3), nil, "\(name): moved")
+		let free = model(queue())
+		check(free.canMove(free.rows[1]), true, "\(name): a queue moves")
+		check(free.removesWithABin, false, "\(name): a queue has no bin")
+	}
+
+	static func onlyTheCurrentRowShowsProgress() {
+		let name = "onlyTheCurrentRowShowsProgress"
+		func shown(_ list: PlayerList) -> [String] {
+			let panel = model(list)
+			return panel.rows.filter { panel.showsProgress(on: $0) }.map(\.id)
+		}
+		check(shown(pane("chapters", current: "chapters5", showsProgress: true)), ["chapters5"], "\(name): asked for")
+		check(shown(pane("chapters", current: "chapters5")), [], "\(name): not asked for")
+	}
+
+	static func onlyAQueueNamesItsTv() {
+		check(model(queue(editable: false)).namesOutput, true, "onlyAQueueNamesItsTv: a queue it holds")
+		check(model(pane("chapters")).namesOutput, false, "onlyAQueueNamesItsTv: a pane")
+		check(model(queue()).namesOutput, false, "onlyAQueueNamesItsTv: a queue that changes")
+	}
+
 	static func anActionReadsAsTheContractSaysIt() {
 		let bodies: [(PlayerListAction, [String: Any])] = [
 			(.open(list: "queue", around: nil), ["type": "listOpen", "list": "queue"]),
@@ -271,6 +349,12 @@ enum PlayerListPanelModelTests {
 		aBusyPromptSendsNothing()
 		leavingThePromptAsksForTheRows()
 		theFailureOrTheCheckIsWhatIsTold()
+		aTabAsksForItsPane()
+		theTabShownAsksNothing()
+		aPaneClosedByHandStaysClosed()
+		aListThatDoesNotReorderOnlyRemoves()
+		onlyTheCurrentRowShowsProgress()
+		onlyAQueueNamesItsTv()
 		anActionReadsAsTheContractSaysIt()
 		print("PASS: player list panel model (\(cases) cases)")
 	}

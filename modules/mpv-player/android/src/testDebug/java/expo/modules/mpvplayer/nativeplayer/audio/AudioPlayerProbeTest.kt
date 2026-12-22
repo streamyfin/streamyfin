@@ -208,6 +208,11 @@ class AudioPlayerProbeTest {
     private fun AudioPlayerSession.openList(vararg more: Pair<String, Any?>) =
         press("type" to "listOpen", "list" to "queue", *more)
 
+    private fun AudioPlayerSession.openPane(id: String): PlayerList {
+        press("type" to "listOpen", "list" to id)
+        return list()!!
+    }
+
     private fun PlayerList.ids(count: Int) = rows.take(count).map { it.id }
 
     @Test
@@ -224,6 +229,9 @@ class AudioPlayerProbeTest {
         session.press("type" to "listRemove", "list" to "queue", "id" to "probe-3")
         assertEquals(listOf("probe-1", "probe-4", "probe-2"), session.list()!!.ids(3))
         assertEquals("10 tracks", session.list()!!.caption)
+        // The defaults of the record: what the queue leaves out changes nothing of it.
+        assertTrue(session.list()!!.reorder)
+        assertTrue(session.list()!!.tabs.isEmpty())
 
         session.press("type" to "listClose", "list" to "queue")
         assertNull(session.list())
@@ -461,5 +469,87 @@ class AudioPlayerProbeTest {
         assertEquals(AudioChapterLine("Alice's Evidence", "12 of 12"), session.content.chapterLine)
         assertEquals(600.0, session.viewModel.engine!!.currentPosition, 0.0)
         assertTrue(AudioTransportSlot.Next(enabled = false) in session.content.transport)
+    }
+
+    @Test
+    fun aBookListsItsChapters() {
+        val session = open(book)
+
+        val list = session.openPane("chapters")
+        assertEquals(listOf("chapters", "bookmarks", "upNext"), list.tabs.map { it.id })
+        assertEquals(12, list.rows.size)
+        assertEquals("5", list.currentId)
+        assertTrue(list.showsProgress)
+        assertEquals(PlayerListRow("5", "Pig and Pepper", number = "6", trailing = "10 min"), list.rows[5])
+
+        session.press("type" to "listPlay", "list" to "chapters", "id" to "8")
+        assertEquals(AudioChapterLine("The Mock Turtle's Story", "9 of 12"), session.content.chapterLine)
+        assertEquals("8", session.list()!!.currentId)
+    }
+
+    // A language with longer titles than English: no catalogue has these three yet.
+    @Test
+    fun thePanesTakeTheTitlesGiven() {
+        val list = open(book.copy(tabs = "Hoofdstukken,Bladwijzers,Hierna")).openPane("bookmarks")
+
+        assertEquals(listOf("Hoofdstukken", "Bladwijzers", "Hierna"), list.tabs.map { it.title })
+        assertEquals("Bladwijzers", list.title)
+    }
+
+    @Test
+    fun aBookListsItsBookmarks() {
+        val session = open(book)
+
+        val list = session.openPane("bookmarks")
+        assertEquals(
+            listOf(
+                "Down the Rabbit Hole" to "4:12 into chapter 1",
+                "Advice from a Caterpillar" to "9:40 into chapter 5",
+                "Pig and Pepper" to "2:05 into chapter 6",
+            ),
+            list.rows.map { it.title to it.subtitle },
+        )
+        assertTrue(list.rows.all { it.icon == "bookmark" })
+        assertTrue(list.editable)
+        assertFalse(list.reorder)
+
+        session.press("type" to "listRemove", "list" to "bookmarks", "id" to list.rows[1].id)
+        assertEquals(listOf(list.rows[0], list.rows[2]), session.list()!!.rows)
+
+        session.press("type" to "listPlay", "list" to "bookmarks", "id" to list.rows[0].id)
+        assertEquals("1 of 12", session.content.chapterLine!!.count)
+        assertEquals(252.0, session.viewModel.engine!!.currentPosition, 0.0)
+    }
+
+    @Test
+    fun aBookWithoutABookmarkOffersToAddOne() {
+        val session = open(book.copy(bookmarks = 0))
+
+        val list = session.openPane("bookmarks")
+        assertTrue(list.rows.isEmpty())
+        assertNotNull(list.emptyTitle)
+        assertTrue(list.action!!.showsPosition)
+
+        session.press("type" to "listPlay", "list" to "bookmarks", "id" to "bookmark.add")
+        assertTrue("action listPlay bookmarks bookmark.add" in logs)
+        assertEquals(listOf("7:27 into chapter 6"), session.list()!!.rows.map { it.subtitle })
+    }
+
+    @Test
+    fun aBookListsWhatPlaysNext() {
+        val session = open(book)
+
+        val list = session.openPane("upNext")
+        assertEquals(3, list.rows.size)
+        assertEquals(list.rows[0].id, list.currentId)
+
+        session.press("type" to "listMove", "list" to "upNext", "from" to 2, "to" to 1)
+        assertEquals(listOf(0, 2, 1).map(list.rows::get), session.list()!!.rows)
+
+        session.press("type" to "listRemove", "list" to "upNext", "id" to list.rows[2].id)
+        assertEquals(listOf(0, 1).map(list.rows::get), session.list()!!.rows)
+
+        session.press("type" to "listClose", "list" to "upNext")
+        assertNull(session.list())
     }
 }

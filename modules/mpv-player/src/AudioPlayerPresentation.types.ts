@@ -69,7 +69,12 @@ export type AudioPlayerMenuLine = {
 };
 
 /** A first row that acts, above the rows; pressed, it comes back as a `listPlay` of its id. */
-export type AudioPlayerListAction = { id: string; title: string };
+export type AudioPlayerListAction = {
+  id: string;
+  title: string;
+  /** On its right, where the bar is ("7:27"): native reads it off its own clock. */
+  showsPosition?: boolean;
+};
 
 /** A name field in the rows' place. */
 export type AudioPlayerListPrompt = {
@@ -88,12 +93,19 @@ export type AudioPlayerListPrompt = {
   busy: boolean;
 };
 
+/** A pane of the panel: pressed, it asks for the list of that id. */
+export type AudioPlayerListTab = { id: string; title: string };
+
 export type AudioPlayerListRow = {
   /** Stable while the row moves. */
   id: string;
   title: string;
   subtitle?: string;
   imageUri?: string | null;
+  /** In the image's place: a chapter's number. */
+  number?: string;
+  /** In the image's place: a drawing. */
+  icon?: "bookmark";
   /** On the row's right. */
   trailing?: string;
   /** A check on the row's right; the sentence is what a screen reader says of it. */
@@ -104,13 +116,21 @@ export type AudioPlayerListRow = {
 export type AudioPlayerList = {
   id: string;
   title: string;
+  /** The panes this list is one of, drawn in the title's place. */
+  tabs?: AudioPlayerListTab[];
   /** Under the title: how many rows. */
   caption: string | null;
   /** Why it cannot be edited; null when it can. */
   note: string | null;
+  /** Above `emptyText`. */
+  emptyTitle?: string;
   emptyText: string;
   /** Handles and Remove. */
   editable: boolean;
+  /** False: what is editable is removed, not moved. True when left out. */
+  reorder?: boolean;
+  /** The current row draws where the bar is, under its title. */
+  showsProgress?: boolean;
   currentId: string | null;
   /** Above the current row. */
   currentLabel: string | null;

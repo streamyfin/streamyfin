@@ -202,6 +202,23 @@ enum PlayerConstants {
 	static let listGlyphSize: Double = 18
 	static let listTargetMargin: Double = 8
 	static let listEmptyPadding: Double = 44
+	/// A book's panes: their titles in the heading's place, each touched as far around as makes a target of its line.
+	static let listTabGap: Double = 22
+	static let listTabOpacity: Double = 0.5
+	static let listTabTouchOutset: Double = 10
+	/// A chapter's number in the image's place, which grows with the text size, and the bar under the one playing.
+	static let listBodySize: Double = 15
+	static let listNumberWidth: Double = 22
+	static let listProgressTop: Double = 7
+	static let listProgressHeight: Double = 3
+	static let listProgressRadius: Double = 2
+	static let listProgressOpacity: Double = 0.2
+	/// A list with nothing in it that says what it is for: a drawing, a title, a sentence (listBodySize).
+	static let listEmptyTop: Double = 76
+	static let listEmptyGlyphSize: Double = 30
+	static let listEmptyTitleTop: Double = 14
+	static let listEmptyTitleSize: Double = 17
+	static let listEmptyTextTop: Double = 4
 	static let listFieldColor: UInt32 = 0x262626
 	static let listPlaceholderColor: UInt32 = 0x737373
 	static let listFieldRadius: Double = 12

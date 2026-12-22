@@ -2,19 +2,30 @@ package expo.modules.mpvplayer.nativeplayer.audio
 
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 
+/** A pane of the panel (JS: AudioPlayerListTab). */
+data class PlayerListTab(val id: String, val title: String)
+
 /** One row of the list panel (JS: AudioPlayerListRow). */
 data class PlayerListRow(
     val id: String,
     val title: String,
     val subtitle: String? = null,
     val imageUrl: String? = null,
+    /** In the image's place, as [icon] is. */
+    val number: String? = null,
+    val icon: String? = null,
     val trailing: String? = null,
     /** A check on its right; the sentence is what TalkBack says of it. */
     val check: String? = null,
 )
 
 /** A first row that acts, above the rows (JS: AudioPlayerListAction). */
-data class PlayerListActionRow(val id: String, val title: String)
+data class PlayerListActionRow(
+    val id: String,
+    val title: String,
+    /** Where the bar is, on its right. */
+    val showsPosition: Boolean = false,
+)
 
 /** A name field in the rows' place (JS: AudioPlayerListPrompt). */
 data class PlayerListPrompt(
@@ -31,10 +42,17 @@ data class PlayerListPrompt(
 data class PlayerList(
     val id: String,
     val title: String,
+    /** The panes this list is one of, in the title's place. */
+    val tabs: List<PlayerListTab> = emptyList(),
     val caption: String?,
     val note: String?,
+    val emptyTitle: String? = null,
     val emptyText: String,
     val editable: Boolean,
+    /** False: what is editable is removed, not moved. */
+    val reorder: Boolean = true,
+    /** The current row draws where the bar is. */
+    val showsProgress: Boolean = false,
     val currentId: String?,
     val currentLabel: String?,
     val nextLabel: String?,
@@ -110,9 +128,17 @@ data class PlayerListPanelModel(
     }
 
     /** The current row stays where it is. */
-    fun canMove(row: PlayerListRow): Boolean = list?.editable == true && row.id != list.currentId
+    fun canMove(row: PlayerListRow): Boolean = list?.reorder == true && canRemove(row)
 
-    fun canRemove(row: PlayerListRow): Boolean = canMove(row)
+    fun canRemove(row: PlayerListRow): Boolean = list?.editable == true && row.id != list.currentId
+
+    /** Next to a handle, a cross takes the row out; alone, a bin deletes it. */
+    val removesWithABin: Boolean get() = list?.editable == true && !list.reorder
+
+    /** The TV's name says why its queue cannot be edited; a book's panes never could. */
+    val namesOutput: Boolean get() = list?.editable == false && list.tabs.isEmpty()
+
+    fun showsProgress(row: PlayerListRow): Boolean = list?.showsProgress == true && row.id == list.currentId
 
     /** The row the panel opens on, two before the current one; null when that one is not in the window. */
     fun scrollTarget(): String? =
@@ -146,6 +172,10 @@ data class PlayerListPanelModel(
         if (!above && !below) return this to null
         return copy(asked = true) to PlayerListAction.Open(list.id, placeOf(visible, list))
     }
+
+    /** The rows stay until JS publishes the pane's own. */
+    fun selectTab(id: String): PlayerListAction? =
+        if (list == null || id == list.id) null else PlayerListAction.Open(id, around = null)
 
     fun pressAction(): PlayerListAction? = list?.action?.let { PlayerListAction.Play(list.id, it.id) }
 

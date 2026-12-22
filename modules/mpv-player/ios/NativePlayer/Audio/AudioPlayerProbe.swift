@@ -15,8 +15,9 @@ import Foundation
 /// `-AudioPlayerProbeReadOnly YES`, `-AudioPlayerProbeRefuseMoves YES`, no answer to a move,
 /// `-AudioPlayerProbeList playlists`, what the queue button opens, `-AudioPlayerProbeRefuseCreate YES` and
 /// `-AudioPlayerProbeRefuseAdd YES`, what that list fails at. `-AudioPlayerProbeBook YES` plays a book instead, which a
-/// TV plays with its speed and its timer: `-AudioPlayerProbeChapters <n>`, 12 by default, and
-/// `-AudioPlayerProbeFinished YES`, at its end. Android: AudioPlayerProbe.kt.
+/// TV plays with its speed and its timer: `-AudioPlayerProbeChapters <n>`, 12 by default,
+/// `-AudioPlayerProbeFinished YES`, at its end, `-AudioPlayerProbeBookmarks <n>`, 3 by default and at most, and
+/// `-AudioPlayerProbeTabs <chapters>,<bookmarks>,<up next>`, its panes' titles. Android: AudioPlayerProbe.kt.
 enum AudioPlayerProbe {
 	static let launchArgument = "AudioPlayerProbe"
 	static let notification = "expo.modules.mpvplayer.AUDIO_PLAYER_PROBE"
@@ -125,6 +126,8 @@ private struct ProbeLook {
 	let book: Bool
 	let chapters: Int
 	let finished: Bool
+	let bookmarks: Int
+	let tabs: String?
 
 	init(_ defaults: UserDefaults) {
 		func key(_ name: String) -> String { "\(AudioPlayerProbe.launchArgument)\(name)" }
@@ -144,6 +147,8 @@ private struct ProbeLook {
 		book = defaults.bool(forKey: key("Book"))
 		chapters = defaults.object(forKey: key("Chapters")) == nil ? 12 : defaults.integer(forKey: key("Chapters"))
 		finished = defaults.bool(forKey: key("Finished"))
+		bookmarks = defaults.object(forKey: key("Bookmarks")) == nil ? 3 : defaults.integer(forKey: key("Bookmarks"))
+		tabs = defaults.string(forKey: key("Tabs"))
 	}
 }
 
@@ -196,7 +201,10 @@ private final class ProbeMusic {
 		self.look = look
 		queue = Array(1..<look.queue + 1)
 		track = min(max(look.track, 0), max(look.queue - 1, 0))
-		book = look.book ? ProbeBook(chapters: look.chapters, finished: look.finished) : nil
+		book = look.book ? ProbeBook(
+			chapters: look.chapters, finished: look.finished, bookmarks: look.bookmarks,
+			tabs: look.tabs?.components(separatedBy: ",")
+		) : nil
 	}
 
 	/// What the bar is of: the track's place in the queue, or the chapter's in the book.
@@ -250,7 +258,8 @@ private final class ProbeMusic {
 			default: break
 			}
 		case "listOpen":
-			show(action["list"] as? String == Self.playlists ? Self.playlists : look.list ?? Self.queueList)
+			let asked = action["list"] as? String
+			show(book != nil || asked == Self.playlists ? asked : look.list ?? Self.queueList)
 			around = action["around"] as? Int
 		case "listClose": show(nil)
 		case "listPlay":
@@ -441,7 +450,10 @@ private final class ProbeMusic {
 		config.outputName = look.output
 		config.reconnecting = look.reconnecting
 		config.menu = menu() + (book?.speedLines() ?? [])
-		config.list = openList.map { $0 == Self.playlists ? playlistRows() : queueRows() }
+		config.list = openList.map {
+			if let book { return book.list($0, title: look.title, artwork: look.artwork) }
+			return $0 == Self.playlists ? playlistRows() : queueRows()
+		}
 		config.technicalLines = technicalInfo ? technicalLines() : nil
 		if let parts = look.tint?.split(separator: ","), parts.count == 3 {
 			let colors = RemoteTintRecord()
