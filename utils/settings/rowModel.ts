@@ -29,6 +29,8 @@ export interface RowContext {
   readonly platform: PlatformFamily;
   /** The settings as the app applies them: defaults, the user's, the admin's locks on top. */
   readonly settings: Settings;
+  /** The user's own settings, before the plugin's; null until they are read. */
+  readonly stored: Partial<Settings> | null;
   /** What the plugin sent under the app's names; undefined with no plugin, or before it answers. */
   readonly plugin: PluginLockableSettings | undefined;
   /** What renders the video: the native chrome, or the classic controls. */
@@ -62,7 +64,7 @@ export interface RowState<K extends SettingKey> {
   readonly canOpen: boolean;
   /** What a reset brings the row back to. */
   readonly referenceValue: Settings[K];
-  /** The value differs from the reference; never on a locked row, which a reset leaves alone. */
+  /** The user has a value of their own, not the reference; never on a locked row, which a reset leaves alone. */
   readonly changed: boolean;
   /** The audio language picker offers the original language (Jellyfin 12 and later). */
   readonly offersOriginalLanguage: boolean;
@@ -198,6 +200,9 @@ export const resolveRow = <K extends SettingKey>(
 
   const value = context.settings[key];
   const referenceValue = referenceFor(key, entry, context);
+  // A secret the server offers shows with nothing stored: only a stored one,
+  // the same key included, is the user's to reset.
+  const resettable = entry.secret ? context.stored?.[key] : value;
 
   return {
     key,
@@ -211,7 +216,7 @@ export const resolveRow = <K extends SettingKey>(
     disabledReason,
     canOpen: visible && !locked && !waiting,
     referenceValue,
-    changed: !locked && !sameValue(value, referenceValue),
+    changed: !locked && !sameValue(resettable, referenceValue),
     offersOriginalLanguage:
       key === "defaultAudioLanguage" &&
       supportsOriginalAudioLanguage(context.serverVersion),
