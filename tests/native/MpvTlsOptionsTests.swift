@@ -158,6 +158,7 @@ enum MpvTlsOptionsTests {
 
         print("MpvTlsOptionsTests passed")
         try testTrustAnchors()
+        for refreshing in [false, true] { testRefusalDuringProbe(refreshing: refreshing) }
         testRefreshLeavesThePlayersQueueFree()
         print("MpvTrustAnchors tests passed")
     }
@@ -294,6 +295,41 @@ enum MpvTlsOptionsTests {
         expect(probes, [videoURL, videoURL], "invalidation re-probes the same server once")
         expect(resolution.fromCache, false, "the retried resolution uses a fresh chain")
         try expectPEM(resolution.path, [newCA], "the stale anchors are discarded")
+    }
+
+    /// iOS refuses the server while an older handshake, which it had trusted, is still on its way back.
+    static func testRefusalDuringProbe(refreshing: Bool) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mpv-trust-refusal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let videoURL = URL(string: "https://media.example/stream")!
+        let otherURL = URL(string: "https://other.example/stream")!
+        let trusted = [Data([1]), Data([2])]
+        var probes: [URL] = []
+        weak var liveCache: MpvTrustAnchors?
+        let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { url in
+            probes.append(url)
+            if url == otherURL {
+                if probes.count == 1 { return trusted }
+                expect(liveCache!.refreshIfChanged(for: videoURL, previousAnchors: []), nil, "iOS refuses the video server")
+                return trusted
+            }
+            guard probes.count == 1 else { return [] }
+            expect(liveCache!.refreshIfChanged(for: videoURL, previousAnchors: []), nil, "iOS refuses the server meanwhile")
+            return trusted
+        }, log: { _, _ in })
+        liveCache = cache
+
+        let path = refreshing ? cache.refreshIfChanged(for: videoURL, previousAnchors: [])
+            : cache.caFile(for: videoURL).path
+        expect(path, nil, "the older answer does not bring the refused CAs back (refreshing: \(refreshing))")
+        expect(probes, [videoURL, videoURL, videoURL], "the server is asked once more instead")
+        expect(cache.caFile(for: videoURL).path, nil, "nor are they left for the next load")
+
+        probes.removeAll()
+        expect(cache.caFile(for: otherURL).path != nil, true, "another server is trusted")
+        expect(cache.refreshIfChanged(for: otherURL, previousAnchors: []) != nil, true, "and stays so when this one is refused")
+        expect(probes, [otherURL, otherURL, videoURL], "without being asked again")
     }
 
     /// A server that does not answer takes ten seconds to give up on. A player's queue carries its pause, its stop and

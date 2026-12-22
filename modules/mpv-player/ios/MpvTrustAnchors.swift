@@ -33,6 +33,8 @@ final class MpvTrustAnchors {
     private let lock = NSLock()
     private var anchorsByKey: [String: [Data]] = [:]
     private var globalRevision: UInt64 = 0
+    /// How many times iOS refused each server, so that an older handshake cannot bring its CAs back.
+    private var refusalsByKey: [String: UInt64] = [:]
 
     init(
         cacheDirectory: URL? = nil,
@@ -58,8 +60,14 @@ final class MpvTrustAnchors {
 
         // If trust changes during a handshake, discard its result and try once more.
         for _ in 0..<2 {
-            let (cached, startGlobal) = lock.withLock { (askingAgain ? nil : anchorsByKey[key], globalRevision) }
-            let anchors = cached ?? self.probe(url).map(MpvTlsOptions.anchors(ofChain:))
+            // What is cached is read and used under one lock: a refusal cannot come in between.
+            let (cached, startGlobal, startRefusals) = lock.withLock {
+                (askingAgain ? nil : anchorsByKey[key].map {
+                    resolveFile(for: key, anchors: $0, fromCache: true, started: started)
+                }, globalRevision, refusalsByKey[key, default: 0])
+            }
+            if let cached { return cached }
+            let anchors = self.probe(url).map(MpvTlsOptions.anchors(ofChain:))
             let resolution: MpvTlsOptions.CaFileResolution? = lock.withLock {
                 guard globalRevision == startGlobal else { return nil }
 
@@ -68,10 +76,14 @@ final class MpvTrustAnchors {
                 }
                 guard let anchors, !anchors.isEmpty else {
                     // It answered, and iOS refuses its certificate: what iOS trusted before no longer stands.
-                    if anchors != nil { anchorsByKey.removeValue(forKey: key) }
+                    if anchors != nil {
+                        anchorsByKey.removeValue(forKey: key)
+                        refusalsByKey[key, default: 0] &+= 1
+                    }
                     log("iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
                     return .unavailable
                 }
+                guard refusalsByKey[key, default: 0] == startRefusals else { return nil }
                 return resolveFile(for: key, anchors: anchors, fromCache: false, started: started)
             }
             if let resolution { return resolution }
