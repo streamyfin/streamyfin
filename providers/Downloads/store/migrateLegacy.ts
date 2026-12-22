@@ -55,26 +55,25 @@ export function carryOverLegacyVideo(
 
     const { record, request } = converted;
     const existing = getRecord(record.id);
-    if (existing) {
-      counts.skipped++;
-      // Episodes were filed by number, so one renumbered on the server can be there twice, and
-      // only one of the two entries has its file.
-      const isFound =
-        existing.lastError?.code === FILE_MISSING_ERROR &&
-        record.state === "done";
-      if (!isFound) continue;
-      missing.delete(record.id);
-    } else {
-      counts.created++;
-      if (record.state === "failed") missing.add(record.id);
-    }
-    // The record goes last: it is what the next run looks for.
+    // Episodes were filed by number, so one renumbered on the server can be there twice, and
+    // only one of the two entries may have its file.
+    const isFound =
+      existing?.lastError?.code === FILE_MISSING_ERROR &&
+      record.state === "done";
+    if (existing) counts.skipped++;
+    else counts.created++;
+    if (record.state === "failed" && !existing) missing.add(record.id);
+    if (isFound) missing.delete(record.id);
+
+    const isLinked = existing?.wantedBy.includes(request.id);
+    if (isLinked && !isFound) continue;
+    // Two entries of one title can ask for it under two names, so the request is kept whichever
+    // of them the record is made from. The record goes last: it is what the next run looks for.
     putRequest(request);
-    const wantedBy = new Set([
-      ...(existing?.wantedBy ?? []),
-      ...record.wantedBy,
-    ]);
-    putRecord({ ...record, wantedBy: [...wantedBy] });
+    putRecord({
+      ...(existing && !isFound ? existing : record),
+      wantedBy: [...new Set([...(existing?.wantedBy ?? []), request.id])],
+    });
   }
 
   writeInfoLog("Carried finished downloads over to the new store", {

@@ -1,4 +1,5 @@
 import { File } from "expo-file-system";
+import { DOWNLOAD_RECORD_KEY_PREFIX } from "@/constants/Downloads";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
@@ -378,24 +379,71 @@ it("takes the entry that has its file when a title is there twice", () => {
 });
 
 // Without a version, a title is asked for under another name than with its own, and both are the
-// same record. The one that has no file must not leave a request that wants nothing.
-it("keeps every request of a title that is there twice", () => {
+// same record. Whichever entry the record is made from, no request may be lost on the way.
+describe("a title that is there twice, with and without its version", () => {
   const { mediaSource: _none, ...bare } = legacy(
     { Id: "twice", Type: "Episode" },
-    "gone.mp4",
+    "bare.mp4",
   );
-  const found = legacy({ Id: "twice", Type: "Episode" }, "twice.mp4", {
+  const versioned = legacy({ Id: "twice", Type: "Episode" }, "versioned.mp4", {
     mediaSource: { Id: "twice" },
   });
-  fakeFiles.add(found.videoFilePath);
-  storage.set(
-    LEGACY_KEY,
-    JSON.stringify({ movies: { bare }, other: { found } }),
-  );
-  carryOverLegacyVideo();
-  expect(getRecord(recordId("twice", "twice"))).toMatchObject({
-    state: "done",
-    wantedBy: ["episode:twice", "episode:twice:twice"],
+  const bothRequests = ["episode:twice", "episode:twice:twice"];
+  const seedTwice = (first: unknown, second: unknown) =>
+    storage.set(
+      LEGACY_KEY,
+      JSON.stringify({ movies: { first }, other: { second } }),
+    );
+  const expectBothRequests = () => {
+    expect(
+      listRequests()
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(bothRequests);
+    const record = getRecord(recordId("twice", "twice"));
+    expect([...(record?.wantedBy ?? [])].sort()).toEqual(bothRequests);
+    return record;
+  };
+
+  describe.each([
+    ["the versioned entry first", versioned, bare],
+    ["the bare entry first", bare, versioned],
+  ])("%s", (_label, first, second) => {
+    it.each([
+      ["both files are there", [first, second], first, "done"],
+      ["only the first file is there", [first], first, "done"],
+      ["only the second file is there", [second], second, "done"],
+      ["no file is there", [], first, "failed"],
+    ])("keeps both requests when %s", (_case, present, kept, state) => {
+      fakeFiles.add(...present.map((d) => d.videoFilePath));
+      seedTwice(first, second);
+      expect(carryOverLegacyVideo()).toMatchObject({ created: 1, skipped: 1 });
+      expect(expectBothRequests()).toMatchObject({
+        state,
+        files: [{ relativePath: kept.videoFileName }],
+      });
+    });
+  });
+
+  it("links a request that a cut run saved without its record", () => {
+    fakeFiles.add(versioned.videoFilePath, bare.videoFilePath);
+    seedTwice(versioned, bare);
+    const realSet = storage.set.bind(storage);
+    let recordWrites = 0;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.startsWith(DOWNLOAD_RECORD_KEY_PREFIX) && ++recordWrites === 2) {
+        throw new Error("disk full");
+      }
+      realSet(key, value);
+    });
+    expect(() => carryOverLegacyVideo()).toThrow("disk full");
+    set.mockRestore();
+    resetStoreCache();
+    // The file of the second entry goes in between, so it is not even a candidate any more.
+    fakeFiles.clear();
+    fakeFiles.add(versioned.videoFilePath);
+    carryOverLegacyVideo();
+    expectBothRequests();
   });
 });
 
