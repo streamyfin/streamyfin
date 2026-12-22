@@ -26,6 +26,8 @@ type OwnedNames = { video?: string; subtitles: string[]; trickplay?: string };
  * URL, while on Android its partial file sits at the name the writer picked. The video name is
  * read back as it was stored, so it is checked here: from a plain one the builders only give
  * plain file names.
+ * Every subtitle stream's name counts, whatever its label: the database relabels the text
+ * subtitles of an original file Embed after a download made before then fetched them as files.
  */
 function ownedNames(owner: FileOwner): OwnedNames {
   // A download saved before videoFileName existed only carries the path.
@@ -34,10 +36,7 @@ function ownedNames(owner: FileOwner): OwnedNames {
   return {
     video,
     subtitles: (owner.mediaSource?.MediaStreams ?? [])
-      .filter(
-        (stream) =>
-          stream?.Type === "Subtitle" && stream.DeliveryMethod === "External",
-      )
+      .filter((stream) => stream?.Type === "Subtitle")
       .map((stream) => subtitleFileName(video, stream)),
     trickplay: trickplayDirName(video),
   };
