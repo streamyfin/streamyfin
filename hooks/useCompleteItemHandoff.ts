@@ -2,6 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useItemQueryOptions } from "@/hooks/useItemQuery";
+import { isNativeChromeActive, useSettings } from "@/utils/atoms/settings";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 
 /**
@@ -12,7 +13,8 @@ import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
  *
  * `handoffItem` is the full item once the query answered, else the page's partial one. `loadCompleteItem` is for
  * a Play before that: it waits for the same query, whose key and function are the page's own, so a request in
- * flight is shared, not repeated.
+ * flight is shared, not repeated. Only the native player takes the item: the JS player route always fetches its
+ * own, so there Play has nothing to wait for and `loadCompleteItem` is undefined.
  */
 export const useCompleteItemHandoff = (
   item: BaseItemDto | null | undefined,
@@ -37,6 +39,8 @@ export const useCompleteItemHandoff = (
     [playBaseItem, withVersion],
   );
 
+  const { settings } = useSettings();
+  const playerTakesItem = isNativeChromeActive(settings);
   const queryClient = useQueryClient();
   const fullItemQuery = useItemQueryOptions(
     item?.Id,
@@ -56,5 +60,8 @@ export const useCompleteItemHandoff = (
     return full ? withVersion(full) : null;
   }, [queryClient, fullItemQuery, withVersion]);
 
-  return { handoffItem, loadCompleteItem };
+  return {
+    handoffItem,
+    loadCompleteItem: playerTakesItem ? loadCompleteItem : undefined,
+  };
 };

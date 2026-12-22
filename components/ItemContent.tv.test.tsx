@@ -2,6 +2,11 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { ItemContentTV } from "@/components/ItemContent.tv";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
+import {
+  type Settings,
+  settingsAtom,
+  VideoPlayer,
+} from "@/utils/atoms/settings";
 import { choosePlay } from "@/utils/cast/playTarget";
 
 // The same doubles as the page's perf scenario: decoding, the providers and
@@ -89,8 +94,16 @@ const movieWithSources: BaseItemDto = {
   Chapters: [{ Name: "One", StartPositionTicks: 0 }],
 };
 
-const renderPage = async (itemWithSources?: BaseItemDto) => {
-  const { Wrapper } = createPerfWrapper();
+// No choice made: the native player on this platform. The older one looks every item up itself.
+const olderPlayer: Partial<Settings> = { videoPlayer: VideoPlayer.MPV };
+
+const renderPage = async (
+  itemWithSources?: BaseItemDto,
+  settings: Partial<Settings> = {},
+) => {
+  const { Wrapper } = createPerfWrapper((store) =>
+    store.set(settingsAtom, settings),
+  );
   await render(
     <ItemContentTV item={movie} itemWithSources={itemWithSources} />,
     { wrapper: Wrapper },
@@ -139,6 +152,23 @@ test("waits for the page's full query when Play comes first, then plays with tha
     item: { Chapters: movieWithSources.Chapters },
     itemIsComplete: true,
   });
+});
+
+// Android TV's default player: the wait only delayed its opening, by up to PLAY_ITEM_WAIT_LIMIT.
+test("plays at once with the older player when Play comes before the item", async () => {
+  const load = jest.fn(() => new Promise<BaseItemDto | null>(() => {}));
+  mockLoadFullItem = load;
+  await renderPage(undefined, olderPlayer);
+  await pressPlay();
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(playOptions()[0]).toMatchObject({ item: movie });
+  expect(load).not.toHaveBeenCalled();
+});
+
+test("plays with the older player once the page's full query has loaded", async () => {
+  await renderPage(movieWithSources, olderPlayer);
+  await pressPlay();
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
 });
 
 test("plays without the item when the wait fails, and leaves it to the player", async () => {

@@ -2,6 +2,11 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { render } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
+import {
+  type Settings,
+  settingsAtom,
+  VideoPlayer,
+} from "@/utils/atoms/settings";
 
 // Decoding is native; the element stays so its renders count.
 jest.mock(
@@ -158,8 +163,13 @@ const movieWithSources: BaseItemDto = {
   Chapters: [{ Name: "One", StartPositionTicks: 0 }],
 };
 
-const renderPage = async (itemWithSources?: BaseItemDto) => {
-  const { Wrapper } = createPerfWrapper();
+const renderPage = async (
+  itemWithSources?: BaseItemDto,
+  settings: Partial<Settings> = {},
+) => {
+  const { Wrapper } = createPerfWrapper((store) =>
+    store.set(settingsAtom, settings),
+  );
   await render(<ItemContent item={movie} itemWithSources={itemWithSources} />, {
     wrapper: Wrapper,
   });
@@ -184,6 +194,15 @@ test("waits for the page's full query when it has not loaded, instead of leaving
   const props = await renderPage(undefined);
   expect(props.itemIsComplete).toBe(false);
   expect(await props.loadCompleteItem?.()).toEqual(movieWithSources);
+});
+
+// Android's default player looks every item up itself: the wait only delayed its opening.
+test("gives Play nothing to wait for with the older player", async () => {
+  const props = await renderPage(undefined, {
+    videoPlayer: VideoPlayer.MPV,
+  });
+  expect(props.item).toMatchObject({ Id: "movie-1" });
+  expect(props.loadCompleteItem).toBeUndefined();
 });
 
 test("carries the selected version's resume point and runtime onto the full item", async () => {
