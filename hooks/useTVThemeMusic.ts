@@ -94,17 +94,20 @@ async function teardownSharedPlayer(): Promise<void> {
   activeFade = null;
 
   try {
-    if (player.isLoaded && !isVideoSessionOpen()) {
-      const currentVolume = player.volume ?? TV_THEME_VOLUME;
-      const fade = fadeVolume(player, currentVolume, 0, TV_THEME_FADE_OUT_MS);
-      activeFade = fade;
-      await fade.promise;
-      if (activeFade === fade) activeFade = null;
+    try {
+      if (player.isLoaded && !isVideoSessionOpen()) {
+        const currentVolume = player.volume ?? TV_THEME_VOLUME;
+        const fade = fadeVolume(player, currentVolume, 0, TV_THEME_FADE_OUT_MS);
+        activeFade = fade;
+        await fade.promise;
+        if (activeFade === fade) activeFade = null;
+      }
+    } finally {
+      // Forgotten first, whatever happens: any use of a released player throws.
+      sharedPlayer = null;
+      currentSongId = null;
+      player.release();
     }
-    // Any use of a released player throws: forget it first.
-    sharedPlayer = null;
-    currentSongId = null;
-    player.release();
     // Released only when neither playback nor another theme owner needs the
     // session. Recheck after the fade: video may have started meanwhile.
     if (!isVideoSessionOpen() && ownerCount === 0) {
@@ -168,34 +171,35 @@ export function useTVThemeMusic(itemId: string | undefined) {
     let mounted = true;
 
     const startPlayback = async () => {
-      // If the same song is already playing, keep it going, unless it is on
-      // its way out: its last page has left, and nothing would stop the fade.
-      if (currentSongId === songId && sharedPlayer && !cleanupPromise) {
-        return;
-      }
+      // Checked again after each wait: another page may have waited too, and
+      // started its own theme first.
+      while (sharedPlayer || cleanupPromise) {
+        // The same song keeps going, unless it is on its way out: its last page
+        // has left, and nothing would stop the fade.
+        if (currentSongId === songId && !cleanupPromise) return;
 
-      // If a different song is playing (or cleanup is in progress), tear it down first
-      if (sharedPlayer || cleanupPromise) {
         activeFade?.cancel();
         activeFade = null;
         await beginCleanup();
+        if (!mounted) return;
       }
-
-      if (!mounted) return;
 
       const player = createAudioPlayer(null);
       sharedPlayer = player;
       currentSongId = songId;
+      // The start belongs to every page that shares the song, not to the one
+      // that began it: that page can leave while another counts on it.
+      const isWanted = () => sharedPlayer === player && !isVideoSessionOpen();
 
       try {
         // Ordinary browsing cleanup explicitly releases the Expo session.
         await setIsAudioActiveAsync(true);
-        if (!mounted || sharedPlayer !== player) return;
+        if (!isWanted()) return;
         await setAudioModeAsync({
           playsInSilentMode: true,
           shouldPlayInBackground: false,
         });
-        if (!mounted || sharedPlayer !== player) return;
+        if (!isWanted()) return;
 
         const params = new URLSearchParams({
           UserId: user!.Id!,
@@ -216,19 +220,19 @@ export function useTVThemeMusic(itemId: string | undefined) {
         player.volume = 0;
         player.play();
 
-        if (mounted && sharedPlayer === player) {
-          const fade = fadeVolume(
-            player,
-            0,
-            TV_THEME_VOLUME,
-            TV_THEME_FADE_IN_MS,
-          );
-          activeFade = fade;
-          await fade.promise;
-          if (activeFade === fade) activeFade = null;
-        }
+        const fade = fadeVolume(
+          player,
+          0,
+          TV_THEME_VOLUME,
+          TV_THEME_FADE_IN_MS,
+        );
+        activeFade = fade;
+        await fade.promise;
+        if (activeFade === fade) activeFade = null;
       } catch (e) {
         console.warn("Theme music playback error:", e);
+        // A player left here would pass for a theme that plays.
+        if (sharedPlayer === player) beginCleanup();
       }
     };
 

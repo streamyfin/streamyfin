@@ -43,7 +43,7 @@ function mockCreatePlayer(keepAudioSessionActive: boolean) {
     if (player.released) throw new Error("The shared object was released");
   };
   const player = {
-    isLoaded: true,
+    isLoaded: false,
     playing: false,
     released: false,
     loop: false,
@@ -52,6 +52,7 @@ function mockCreatePlayer(keepAudioSessionActive: boolean) {
     replace: jest.fn((source: { uri: string }) => {
       use();
       player.uri = source.uri;
+      player.isLoaded = true;
     }),
     play: jest.fn(() => {
       use();
@@ -80,6 +81,8 @@ function mockCreatePlayer(keepAudioSessionActive: boolean) {
 /** Holds the audio mode change open, to stop a theme that is still starting. */
 let mockAudioModeGate: Promise<void> | undefined;
 const mockSetAudioMode = jest.fn(async () => mockAudioModeGate);
+/** The audio server refuses the session, as it does when another app holds it. */
+let mockSessionRefused = false;
 
 jest.mock("expo-audio", () => ({
   createAudioPlayer: (
@@ -91,6 +94,7 @@ jest.mock("expo-audio", () => ({
     return player;
   },
   setIsAudioActiveAsync: async (active: boolean) => {
+    if (mockSessionRefused) throw new Error("Session activation failed");
     mockSetSession(active);
   },
   setAudioModeAsync: () => mockSetAudioMode(),
@@ -176,6 +180,7 @@ beforeEach(() => {
   mockSession.active = false;
   mockSession.changes = [];
   mockAudioModeGate = undefined;
+  mockSessionRefused = false;
   mockThemeEnabled = true;
   mockThemes = { movie: "theme" };
 });
@@ -235,6 +240,54 @@ describe("the theme of a page, on TV", () => {
 
     expectOnlyTheme("theme");
   });
+
+  // From one episode to the next in place: the page asks again for a theme
+  // that has not made a sound yet.
+  test("still plays when the page asks for it again while it starts", async () => {
+    mockThemes = { movie: "theme", episode: "theme" };
+    const finishStart = holdStart();
+    const page = await openPage();
+
+    await page.rerender("episode");
+    finishStart();
+    await advance(TV_THEME_FADE_IN_MS);
+    expect(mockPlayers).toHaveLength(1);
+    expectOnlyTheme("theme");
+  });
+
+  // The series page stays mounted under the page of its episode.
+  test("plays on the next page after a start that failed", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockThemes = { series: "theme", episode: "theme" };
+    mockSessionRefused = true;
+    await openPage("series");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+
+    mockSessionRefused = false;
+    await openPage("episode");
+    await advance(TV_THEME_FADE_IN_MS);
+    expectOnlyTheme("theme");
+  });
+
+  test.each([
+    ["the same theme", "other"],
+    ["another theme", "last"],
+  ])(
+    "leaves one player when two pages wait for a fade-out, for %s",
+    async (_, lastSong) => {
+      mockThemes = { movie: "theme", series: "other", episode: lastSong };
+      const page = await openPage();
+      await advance(TV_THEME_FADE_IN_MS);
+      await page.unmount();
+      await advance(TV_THEME_FADE_OUT_MS / 4);
+
+      await openPage("series");
+      await openPage("episode");
+      await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+      expectOnlyTheme(lastSong);
+    },
+  );
 });
 
 // #1784 and #2255: the player opens over the page, which stays mounted
@@ -303,6 +356,20 @@ describe("a video opened over the page", () => {
     expect(mockPlayers[0].replace).not.toHaveBeenCalled();
     expect(mockPlayers[0].play).not.toHaveBeenCalled();
     await expectOnlyTheVideo();
+  });
+
+  test("never plays a theme whose start ends as the video opens", async () => {
+    const finishStart = holdStart();
+    await openPage();
+
+    await act(async () => {
+      leaveVideo = enterVideoSession();
+      finishStart();
+    });
+    await advance(TV_THEME_FADE_IN_MS);
+    expect(mockPlayers).toHaveLength(1);
+    expect(mockPlayers[0].play).not.toHaveBeenCalled();
+    expect(mockPlayers[0].released).toBe(true);
   });
 
   test("never plays a theme the server named too late", async () => {
