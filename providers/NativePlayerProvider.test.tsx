@@ -3675,6 +3675,55 @@ describe("background sidecar delivery", () => {
     expect(mockNative.presented).toHaveLength(1);
   });
 
+  test("keeps a download playing when muting picks a subtitle it does not hold", async () => {
+    // Downloaded with no subtitle, the file left its image one on the server:
+    // the automatic pick asked for a new stream and reopened the same file.
+    mockSeed.burnedInSubtitleIndex = 3;
+    mockSettings.subtitlesOnMute = true;
+    mockSettings.subtitlesOnMuteAllowRestart = true;
+    try {
+      await mount();
+      await act(async () => {
+        await player.presentFromRequest({ itemId: "item-1", offline: true });
+      });
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+      );
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted: true, positionSec: 5 }),
+      );
+      await settle();
+
+      expect(mockNegotiation.count).toBe(1);
+      expect(mockNative.loaded).toEqual([]);
+      expect(nativePlayerMock.nativePlayerShowNotice).not.toHaveBeenCalled();
+    } finally {
+      delete mockSettings.subtitlesOnMute;
+      delete mockSettings.subtitlesOnMuteAllowRestart;
+    }
+  });
+
+  test("keeps a transcoded download playing when its only audio row is picked", async () => {
+    // Read as a transcode, the pick asked for a new stream and reopened the
+    // same file.
+    mockSeed.subtitleIndex = 3;
+    mockSeed.burnedInDownload = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: 1,
+        positionSec: 42,
+      }),
+    );
+    await settle();
+
+    expect(mockNegotiation.count).toBe(1);
+  });
+
   test("does not attach a sidecar that landed early when the user switched subtitles off before onTracksReady", async () => {
     mockSeed.subtitleIndex = 5;
     mockDeliveryPlan.remoteUrls = { 5: SIDECAR_URL };

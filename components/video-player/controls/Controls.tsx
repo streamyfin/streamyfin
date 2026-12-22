@@ -56,6 +56,7 @@ import {
   releaseStillWatchingDecision,
   resetStillWatchingSession,
 } from "@/utils/stillWatching";
+import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { ticksToMs } from "@/utils/time";
 import { BottomControls } from "./BottomControls";
 import { CenterControls } from "./CenterControls";
@@ -658,10 +659,13 @@ export const Controls: FC<Props> = ({
         recorded && !carried?.audio
           ? recorded.audioStreamIndex
           : defaultAudioIndex;
+      // A subtitle burned into the next file shows whatever carries over:
+      // another one would draw over it, with no row in the menu to turn it off.
       const nextSubtitleIndex =
-        recorded && !carried?.subtitle
+        burnedInDownloadSubtitle(nextDownload)?.Index ??
+        (recorded && !carried?.subtitle
           ? recorded.subtitleStreamIndex
-          : defaultSubtitleIndex;
+          : defaultSubtitleIndex);
 
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".

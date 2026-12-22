@@ -206,6 +206,52 @@ describe("buildSubtitleMenu", () => {
       expect(indexes(rows)).toEqual([SUBTITLES_OFF, 1, 2, 5]);
     });
 
+    test("says no subtitle shows when the one picked never reached the device", () => {
+      const rows = buildSubtitleMenu(
+        [
+          sub(1, { DeliveryMethod: Embed }),
+          sub(4, {
+            DeliveryMethod: External,
+            DeliveryUrl: "/Videos/item/source/Subtitles/4/0/Stream.srt",
+          }),
+        ],
+        { ...base, offline: true, selectedIndex: 4 },
+      );
+      expect(rows.filter((r) => r.selected).map((r) => r.index)).toEqual([
+        SUBTITLES_OFF,
+      ]);
+    });
+
+    test("leaves Off unchecked while a client-side sidecar shows", () => {
+      const rows = buildSubtitleMenu([sub(1, { DeliveryMethod: Embed })], {
+        ...base,
+        offline: true,
+        selectedIndex: localSubtitleIndex(0),
+        localSubs: [{ name: "Found online", filePath: "/tmp/a.srt" }],
+      });
+      expect(rows.filter((r) => r.selected).map((r) => r.index)).toEqual([
+        localSubtitleIndex(0),
+      ]);
+    });
+
+    test("shows a text subtitle the server burned in as the only row", () => {
+      // Jellyfin 12 burns an embedded text subtitle too when the server may
+      // not extract subtitles: it has no file to hand over.
+      const rows = buildSubtitleMenu(
+        [
+          sub(2, { IsTextSubtitleStream: true, DeliveryMethod: Encode }),
+          sub(3, { IsTextSubtitleStream: true, DeliveryMethod: Encode }),
+        ],
+        {
+          ...base,
+          offline: true,
+          selectedIndex: 2,
+          offlineTranscoded: { burnedInIndex: 2 },
+        },
+      );
+      expect(rows.map((r) => [r.index, r.kind])).toEqual([[2, "burnedIn"]]);
+    });
+
     test("keeps every server row when online", () => {
       const rows = buildSubtitleMenu(
         [

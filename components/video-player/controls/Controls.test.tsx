@@ -307,6 +307,41 @@ describe("Controls, moving to the next episode", () => {
     );
   });
 
+  // The next file has a subtitle burned into its video: a text one carried
+  // over drew on top of it, and the menu, which holds the burned-in row alone,
+  // had no way to turn it off.
+  test("plays the next download's burned-in subtitle alone", async () => {
+    const image = {
+      ...subtitle(2, "eng"),
+      Codec: "PGSSUB",
+      IsTextSubtitleStream: false,
+      DeliveryMethod: "Encode",
+    };
+    mockDownloads = {
+      ep2: {
+        mediaSource: {
+          ...release("ep2-source"),
+          MediaStreams: [video, audio, image, subtitle(3, "fre")],
+        },
+        userData: {
+          audioStreamIndex: 1,
+          subtitleStreamIndex: 2,
+          isTranscoded: true,
+        },
+      },
+    };
+
+    const next = await advanceFrom({
+      offline: "true",
+      audioIndex: "1",
+      subtitleIndex: "3",
+    });
+
+    expect(next).toEqual(
+      expect.objectContaining({ itemId: "ep2", subtitleIndex: "2" }),
+    );
+  });
+
   // Online, a blank route is no selection to carry: the next episode starts
   // on its own default.
   test("carries nothing from a blank route online", async () => {

@@ -9,6 +9,7 @@
  * its own selection behaviour.
  */
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
+import type { DownloadedItem } from "@/providers/Downloads/types";
 import {
   compareTracksForMenu,
   isBurnedInSubtitle,
@@ -19,7 +20,11 @@ import {
   streamLanguageName,
   tagOriginalAudioTrack,
 } from "@/utils/jellyfin/trackLabel";
-import { localSubtitleIndex, SUBTITLES_OFF } from "./subtitleIndex";
+import {
+  isLocalSubtitleIndex,
+  localSubtitleIndex,
+  SUBTITLES_OFF,
+} from "./subtitleIndex";
 
 export type TrackRowKind =
   /** "No subtitles" — Jellyfin index -1. */
@@ -113,11 +118,11 @@ const isHeldByDownload = (stream: MediaStream): boolean => {
 };
 
 /**
- * The image subtitle a transcoded download burned into its video, when the
- * one picked at download time was one: it is in the pixels, so the menu shows
- * it alone and picking it changes nothing.
+ * The subtitle a transcoded download burned into its video: the one picked at
+ * download time, when the server had no other way to deliver it. It is in the
+ * pixels, so the menu shows it alone and picking it changes nothing.
  */
-export const burnedInDownloadSubtitle = (
+const burnedInStream = (
   streams: MediaStream[] | null | undefined,
   burnedInIndex: number | undefined,
 ): (MediaStream & { Index: number }) | undefined => {
@@ -126,8 +131,19 @@ export const burnedInDownloadSubtitle = (
     (s): s is MediaStream & { Index: number } =>
       s.Type === "Subtitle" && s.Index === burnedInIndex,
   );
-  return burned && isImageBasedSubtitle(burned) ? burned : undefined;
+  return needsReprocessing(burned) ? burned : undefined;
 };
+
+/** {@link burnedInStream}, read from the download's own record. */
+export const burnedInDownloadSubtitle = (
+  download: DownloadedItem | null | undefined,
+) =>
+  download?.userData?.isTranscoded
+    ? burnedInStream(
+        download.mediaSource.MediaStreams,
+        download.userData.subtitleStreamIndex,
+      )
+    : undefined;
 
 export const buildSubtitleMenu = (
   streams: MediaStream[] | null | undefined,
@@ -152,10 +168,10 @@ export const buildSubtitleMenu = (
       s.Type === "Subtitle" && typeof s.Index === "number",
   );
 
-  // An image subtitle burned into a transcoded download is in the pixels: it
+  // A subtitle burned into a transcoded download is in the pixels: it
   // cannot be turned off or swapped, so offering "Off" or any alternative would
   // advertise controls that cannot affect it.
-  const burned = burnedInDownloadSubtitle(
+  const burned = burnedInStream(
     subtitleStreams,
     offlineTranscoded?.burnedInIndex,
   );
@@ -172,24 +188,30 @@ export const buildSubtitleMenu = (
     ];
   }
 
-  const current = subtitleStreams.find((s) => s.Index === selectedIndex);
+  const listed = subtitleStreams.filter(
+    (stream) =>
+      // Image subs are not present in a transcoded download: only the one that
+      // was burned in was, and that is handled above.
+      !(offlineTranscoded && isImageBasedSubtitle(stream)) &&
+      (!offline || isHeldByDownload(stream)),
+  );
+  const current = listed.find((s) => s.Index === selectedIndex);
 
   const rows: TrackMenuRow[] = [
     {
       index: SUBTITLES_OFF,
       label: offLabel,
-      selected: selectedIndex === SUBTITLES_OFF,
+      selected:
+        selectedIndex === SUBTITLES_OFF ||
+        // The subtitle picked for the download never reached the device:
+        // nothing shows, and the menu says so.
+        (offline === true && !current && !isLocalSubtitleIndex(selectedIndex)),
       kind: "off",
       requiresReload: isTranscoding && needsReprocessing(current),
     },
   ];
 
-  for (const stream of [...subtitleStreams].sort(compareTracksForMenu)) {
-    // Image subs are not present in a transcoded download — only the one that
-    // was burned in was, and that is handled above.
-    if (offlineTranscoded && isImageBasedSubtitle(stream)) continue;
-    if (offline && !isHeldByDownload(stream)) continue;
-
+  for (const stream of listed.sort(compareTracksForMenu)) {
     rows.push({
       index: stream.Index,
       label: formatLabel(stream),

@@ -213,7 +213,6 @@ import {
   SUBTITLES_OFF,
 } from "@/utils/subtitles/subtitleIndex";
 import { mapSearchResults } from "@/utils/subtitles/subtitleSearchResults";
-import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import {
   syncPlayQueuePosterUrl,
   syncPlayQueueSubtitle,
@@ -2068,6 +2067,11 @@ const NativePlayerProviderInner: React.FC<{
         jellyfinIndex,
       );
       if (target.reload) {
+        // A download holds no other track: a reload reopens the same file.
+        if (session.offline) {
+          pushTrackMenus(session);
+          return;
+        }
         await replaceStream(session, {
           audioIndex: jellyfinIndex,
           remotePlay,
@@ -2099,19 +2103,6 @@ const NativePlayerProviderInner: React.FC<{
         }
         return;
       }
-      // The subtitle a transcoded download burned in is the picture itself:
-      // its row is the menu's only one, and picking it changes nothing. Read
-      // as a transcode, it would reopen the same file.
-      if (
-        session.offline &&
-        session.downloadedItem?.userData?.isTranscoded &&
-        burnedInDownloadSubtitle(
-          session.stream.mediaSource.MediaStreams,
-          session.downloadedItem.userData.subtitleStreamIndex,
-        )?.Index === jellyfinIndex
-      ) {
-        return;
-      }
       const subs = session.stream.mediaSource.MediaStreams?.filter(
         (s) => s.Type === "Subtitle",
       );
@@ -2121,8 +2112,10 @@ const NativePlayerProviderInner: React.FC<{
         (s) => s.Index === session.currentSubtitleIndex,
       );
       // Burned-in subs are pixels, not tracks: switching TO one and switching
-      // AWAY from an active one both need a server re-process.
+      // AWAY from an active one both need a server re-process. A download has
+      // no server behind it, though it keeps the transcode URL it came from.
       const needsReplace =
+        !session.offline &&
         isTranscoding &&
         ((target && isImageBasedSubtitle(target)) ||
           (current && isImageBasedSubtitle(current)));
@@ -2194,9 +2187,14 @@ const NativePlayerProviderInner: React.FC<{
           }
         }
         // The old stream still shows the previous track if the reload is dropped.
-        if (remotePlay) {
+        if (remotePlay || session.offline) {
           session.currentSubtitleIndex = previousIndex;
           if (activeLocal) activeLocal.active = true;
+        }
+        // Reloading a download reopens the same file, with the same subtitles.
+        if (session.offline) {
+          pushTrackMenus(session);
+          return;
         }
         await replaceStream(session, {
           subtitleIndex: jellyfinIndex,

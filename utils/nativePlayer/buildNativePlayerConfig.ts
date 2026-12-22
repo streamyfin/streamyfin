@@ -70,6 +70,7 @@ import { buildSubtitleStyle } from "@/utils/subtitles/subtitleStyle";
 import {
   buildAudioMenu,
   buildSubtitleMenu,
+  burnedInDownloadSubtitle,
   type TrackMenuRow,
 } from "@/utils/subtitles/trackMenu";
 import { ticksToSeconds } from "@/utils/time";
@@ -545,17 +546,23 @@ export async function buildNativePlayerConfig(params: {
   // playMedia({ itemId }) — would otherwise fall through to the server's
   // defaults, silently bypassing the per-series memory and the language
   // preferences. Offline, the download record outranks any such resolution.
-  const { audioIndex, subtitleIndex } = resolveTrackIndexes({
-    item,
-    settings,
-    offline,
-    downloaded: downloadedItem?.userData,
-    requested: {
-      audioIndex: req.audioIndex,
-      subtitleIndex: req.subtitleIndex,
-      mediaSourceId: req.mediaSourceId,
-    },
-  });
+  const { audioIndex, subtitleIndex: resolvedSubtitleIndex } =
+    resolveTrackIndexes({
+      item,
+      settings,
+      offline,
+      downloaded: downloadedItem?.userData,
+      requested: {
+        audioIndex: req.audioIndex,
+        subtitleIndex: req.subtitleIndex,
+        mediaSourceId: req.mediaSourceId,
+      },
+    });
+  // A subtitle burned into the download shows whatever was asked for (the next
+  // episode asks by language): another one would draw over it, with no row left
+  // in the menu to turn it off.
+  const subtitleIndex =
+    burnedInDownloadSubtitle(downloadedItem)?.Index ?? resolvedSubtitleIndex;
   // A request that names no quality (a Play command from another client, a
   // Top Shelf tile, a SyncPlay group) plays at the default one, but for Live
   // TV, which plays uncapped.
