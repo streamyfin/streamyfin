@@ -13,16 +13,19 @@ import {
   TVFocusGuideView,
   TVTextScrollView,
   useWindowDimensions,
+  type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import {
   TV_OVERVIEW_MODAL_MAX_HEIGHT_RATIO,
   TV_OVERVIEW_MODAL_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
@@ -50,6 +53,18 @@ export default function TVOverviewModal() {
     };
   }, [submission, text]);
 
+  // Android TV leaves the focus on the opener behind a transparent route, and
+  // the text only scrolls while it holds the focus. Covered by
+  // components/tv/TVOverviewModal.focus.test.tsx.
+  const guideRef = useRef<ViewInstance>(null);
+  useEffect(() => {
+    const timer = setTimeout(
+      () => requestTVFocus(guideRef.current),
+      TVSheetTiming.contentDelayMs + TVSheetTiming.focusDelayMs,
+    );
+    return () => clearTimeout(timer);
+  }, []);
+
   const close = useCallback(() => {
     if (submission.dismiss()) router.back();
   }, [router, submission]);
@@ -64,6 +79,8 @@ export default function TVOverviewModal() {
 
   return (
     <TVFocusGuideView
+      // @ts-expect-error The guide forwards its ref, its type leaves it out.
+      ref={guideRef}
       autoFocus
       trapFocusUp
       trapFocusDown
