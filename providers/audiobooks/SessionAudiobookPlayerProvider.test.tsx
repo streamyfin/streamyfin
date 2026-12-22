@@ -1,13 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen } from "@testing-library/react-native";
+import { act, render, renderHook } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import type React from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
-import {
-  AudiobookSleepMenu,
-  AudiobookSpeedMenu,
-} from "@/components/audiobooks/AudiobookPlayerMenus";
+import type { AudioPlayerMenuLine } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import type { createAudioSession } from "@/services/audio/AudioSession";
 import type { OutputEvent } from "@/services/audio/output";
 import {
@@ -27,6 +25,11 @@ import {
   saveSession,
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
+import {
+  sleepTimerLabel,
+  sleepTimerLines,
+  speedLines,
+} from "@/utils/audioPlayer/audioPlayerMenu";
 import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import { useAudiobookPlayer } from "./AudiobookPlayerContext";
@@ -119,26 +122,10 @@ jest.mock("@/services/audio/bookContent", () => {
   };
 });
 
-// The speed menu as the screen draws it: its title stands for the control, and
-// its options are kept to read.
-let mockSpeedMenu: { groups?: { options: { label: string }[] }[] } | null =
-  null;
-/** What the sleep menu shows, as a screen reader says it. */
-let mockShownTimer: string | undefined;
-jest.mock("@/components/PlatformDropdown", () => {
-  const { Text } = jest.requireActual("react-native");
-  return {
-    PlatformDropdown: (props: {
-      title: string;
-      accessibilityValue?: string;
-      groups?: { options: { label: string }[] }[];
-    }) => {
-      mockSpeedMenu = props;
-      mockShownTimer = props.accessibilityValue;
-      return <Text>{props.title}</Text>;
-    },
-  };
-});
+/** The speed menu's lines, as the audio screen draws them. */
+let speedMenu: AudioPlayerMenuLine[] = [];
+/** What the audio screen says of the sleep timer: the time left, or the line checked in its menu. */
+let shownTimer: string | undefined;
 
 const mockNetwork = { isConnected: true, serverConnected: true };
 jest.mock("@/providers/NetworkStatusProvider", () => ({
@@ -482,16 +469,17 @@ describe("the sleep timer on screen", () => {
   afterEach(() => clockSpy.mockRestore());
 
   const SleepMenu = () => {
-    const { sleepTimer, setSleepTimer } = useAudiobookPlayer();
-    return (
-      sleepTimer && (
-        <AudiobookSleepMenu
-          timer={sleepTimer}
-          onSelect={setSleepTimer}
-          accent='white'
-        />
-      )
-    );
+    const { sleepTimer } = useAudiobookPlayer();
+    const { t } = useTranslation();
+    if (sleepTimer) {
+      shownTimer =
+        sleepTimer.mode === "duration"
+          ? (sleepTimerLabel(sleepTimer, "chapter", t) ?? undefined)
+          : sleepTimerLines(sleepTimer, "chapter", t).find(
+              ({ checked }) => checked,
+            )?.label;
+    }
+    return null;
   };
   const mountWithMenu = () =>
     renderHook(() => useAudiobookPlayer(), {
@@ -539,32 +527,32 @@ describe("the sleep timer on screen", () => {
 
   test("counts down while the book plays, stands still while it is paused", async () => {
     await playingWith(FIVE_MINUTES);
-    expect(mockShownTimer).toBe("5:00");
+    expect(shownTimer).toBe("5:00");
 
     await later(1, 101);
-    expect(mockShownTimer).toBe("4:59");
+    expect(shownTimer).toBe("4:59");
     await later(29, 130);
-    expect(mockShownTimer).toBe("4:30");
+    expect(shownTimer).toBe("4:30");
 
     await pausedAt(130);
     // A move of the bar while paused tells a place too.
     await later(60, 200);
-    expect(mockShownTimer).toBe("4:30");
+    expect(shownTimer).toBe("4:30");
 
     await playingAt("k0", 200);
     await later(10, 210);
-    expect(mockShownTimer).toBe("4:20");
+    expect(shownTimer).toBe("4:20");
   });
 
   test("starts over when the same time is picked again", async () => {
     const hook = await playingWith(FIVE_MINUTES);
     await later(30, 130);
-    expect(mockShownTimer).toBe("4:30");
+    expect(shownTimer).toBe("4:30");
 
     await run(hook, (player) => player.setSleepTimer(FIVE_MINUTES));
-    expect(mockShownTimer).toBe("5:00");
+    expect(shownTimer).toBe("5:00");
     await later(5, 135);
-    expect(mockShownTimer).toBe("4:55");
+    expect(shownTimer).toBe("4:55");
   });
 
   test("after a video, goes on from what was left", async () => {
@@ -575,30 +563,30 @@ describe("the sleep timer on screen", () => {
     clock += 3_600_000;
 
     await run(hook, (player) => player.play());
-    expect(mockShownTimer).toBe("3:34");
+    expect(shownTimer).toBe("3:34");
     // Loaded again, the parts have new keys.
     await playingAt("k3", 186);
     await later(56, 242, "k3");
-    expect(mockShownTimer).toBe("2:38");
+    expect(shownTimer).toBe("2:38");
   });
 
   test("never shows less than zero, then is off once the engine stopped the book", async () => {
     await playingWith(FIVE_MINUTES);
     await later(301, 401);
-    expect(mockShownTimer).toBe("0:00");
+    expect(shownTimer).toBe("0:00");
 
     await emit({
       type: "sleepTimer",
       reason: "elapsed",
       positionSeconds: 401,
     });
-    expect(mockShownTimer).toBe("audiobooks.sleep.off");
+    expect(shownTimer).toBe("audiobooks.sleep.off");
   });
 
   test("to the end of the chapter, names the chapter and no time", async () => {
     await playingWith({ mode: "chapter" });
     await later(30, 130);
-    expect(mockShownTimer).toBe("audiobooks.sleep.end_of_chapter");
+    expect(shownTimer).toBe("audiobooks.sleep.end_of_chapter");
   });
 
   test("is right when the screens come back on a book that played on", async () => {
@@ -607,7 +595,7 @@ describe("the sleep timer on screen", () => {
     await later(30, 130);
 
     await mountWithMenu();
-    expect(mockShownTimer).toBe("4:30");
+    expect(shownTimer).toBe("4:30");
   });
 });
 
@@ -679,13 +667,9 @@ describe("the speed of a book on the TV", () => {
   /** The speed control of the book player, on the player's values. */
   const SpeedControl = () => {
     player = useAudiobookPlayer();
-    return (
-      <AudiobookSpeedMenu
-        rate={player.rate}
-        onSelect={player.setRate}
-        range={player.rateRange}
-      />
-    );
+    const { t } = useTranslation();
+    speedMenu = speedLines(player.rate, player.rateRange ?? null, t);
+    return null;
   };
   const playedOn = async (output: FakeAudioOutput) => {
     await act(async () => {
@@ -694,10 +678,10 @@ describe("the speed of a book on the TV", () => {
     await flush();
   };
   const offered = () =>
-    mockSpeedMenu?.groups?.[0].options.map((option) => option.label);
+    speedMenu.filter(({ role }) => role !== "title").map(({ label }) => label);
 
   beforeEach(async () => {
-    mockSpeedMenu = null;
+    speedMenu = [];
     await render(<SpeedControl />, { wrapper });
     await act(async () => {
       await player.playBook(book);
@@ -714,10 +698,10 @@ describe("the speed of a book on the TV", () => {
   });
 
   test("the rate control is hidden without the feature", async () => {
-    expect(screen.getByText("playback_speed.title")).toBeTruthy();
+    expect(speedMenu.map(({ id }) => id)).toContain("speed.title");
     await playedOn(tv(null));
     expect(player.rateRange).toBeNull();
-    expect(screen.queryByText("playback_speed.title")).toBeNull();
+    expect(speedMenu).toEqual([]);
   });
 
   test("during a cast the speed shown is the one the TV plays, and the book's own back on the phone", async () => {

@@ -99,8 +99,8 @@ const QueueHandle: React.FC = () => {
 };
 
 /**
- * A queue as the music player shows it: artwork, title and subtitle, a drag
- * handle to reorder and a button to remove. Shared with the SyncPlay queue.
+ * A queue, the SyncPlay one's: artwork, title and subtitle, a drag handle to
+ * reorder and a button to remove. The audio player's lists are native.
  */
 export const DraggableQueueList: React.FC<Props> = ({
   rows,

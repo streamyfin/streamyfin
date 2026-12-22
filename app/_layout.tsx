@@ -414,14 +414,6 @@ function Layout() {
                                             options={playerRouteOptions()}
                                           />
                                           <Stack.Screen
-                                            name='(auth)/audiobook-player'
-                                            options={{
-                                              headerShown: false,
-                                              presentation: "modal",
-                                              gestureEnabled: true,
-                                            }}
-                                          />
-                                          <Stack.Screen
                                             name='login'
                                             options={{
                                               headerShown: true,
