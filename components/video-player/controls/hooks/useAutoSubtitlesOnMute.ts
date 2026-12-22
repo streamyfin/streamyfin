@@ -1,5 +1,12 @@
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { AppState } from "react-native";
 import {
   type AutoSubtitleState,
   carryAutoSubtitleState,
@@ -18,6 +25,12 @@ import type { AutoSubtitleNoticeKind } from "../AutoSubtitleNotice";
  * so let the value settle before acting on it.
  */
 const MUTE_DEBOUNCE_MS = 400;
+
+const isForeground = () => AppState.currentState === "active";
+const subscribeToAppState = (listener: () => void) => {
+  const subscription = AppState.addEventListener("change", listener);
+  return () => subscription.remove();
+};
 
 type UseAutoSubtitlesOnMuteParams = {
   enabled: boolean;
@@ -75,7 +88,8 @@ export const useAutoSubtitlesOnMute = (
     wasMutedRef.current = false;
   }, [itemId]);
 
-  const active = enabled && tracksReady && !isPipMode;
+  const foreground = useSyncExternalStore(subscribeToAppState, isForeground);
+  const active = enabled && tracksReady && !isPipMode && foreground;
   // The sound coming back turns our subtitle off, which needs no language.
   const waits = active && isMuted && params.awaitsAudioLanguage;
 
@@ -92,6 +106,8 @@ export const useAutoSubtitlesOnMute = (
     if (!active || waits) return;
 
     const timer = setTimeout(() => {
+      // AppState can change before React clears this timer.
+      if (!isForeground()) return;
       const current = latest.current;
       const { action, state } = resolveAutoSubtitleAction({
         state: stateRef.current,
