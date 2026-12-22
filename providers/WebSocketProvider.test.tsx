@@ -231,6 +231,30 @@ test.each([
   },
 );
 
+// The player on its way opens all the same, whatever happens to the socket.
+test("a Stop outlives a network change, and still never stops a later play", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  const changeNetwork = async () => {
+    for (const isConnected of [false, true]) {
+      mockNetwork = { ...mockNetwork, isConnected };
+      await view.rerender({});
+    }
+  };
+
+  choosePlay();
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  await changeNetwork();
+  expect(TestSocket.instances).toHaveLength(2);
+  expect(view.result.current.consumePendingStop()?.Data).toEqual({
+    Command: "Stop",
+  });
+
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  await changeNetwork();
+  choosePlay();
+  expect(view.result.current.consumePendingStop()).toBeNull();
+});
+
 const exhaustFastRetries = async () => {
   for (let i = 0; i < 5; i++) {
     await failLatest();

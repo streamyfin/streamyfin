@@ -442,7 +442,6 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       cleanup?.();
       // A foreground/error reconnect may have replaced the initial socket.
       // Session/network teardown must close the current one even with a lease.
-      pendingLaunch.current = null;
       socketLifecycle.close();
       setIsConnected(false);
     };
