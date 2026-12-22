@@ -169,6 +169,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// restored on release and never persisted (no onSpeedChange emit).
 	@Published var isHoldSpeedActive = false
 	@Published var isPipActive = false
+	/// Where the video is, from ExternalDisplayPolicy. Set by the view controller,
+	/// which moves it.
+	@Published private(set) var externalDisplay = ExternalDisplayPolicy.Placement.device
 	@Published var errorMessage: String?
 	@Published var isZoomedToFill = false
 	@Published var subtitleScale: Double = 1.0
@@ -573,11 +576,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	/// Losing foreground without PiP withdraws this session from the barrier.
 	/// A window that is still on its way up counts: if it fails to appear,
-	/// the PiP change handler or the start timeout withdraws instead.
+	/// the PiP change handler or the start timeout withdraws instead. So does
+	/// an external display that still shows the video (the device was locked):
+	/// it follows the group.
 	@discardableResult
 	func syncPlayDidEnterBackground() -> Bool {
 		guard isSyncPlayActive, rendering?.isPictureInPictureActive() != true,
-			rendering?.isPictureInPictureStarting != true
+			rendering?.isPictureInPictureStarting != true,
+			externalDisplay != .display
 		else { return false }
 		withdrawFromSyncPlay()
 		return true
@@ -743,6 +749,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 			return
 		}
 		if controlsVisible {
+			// The device is the remote while the display shows the video.
+			guard externalDisplay != .display else { return }
 			controlsVisible = false
 			autoHideTask?.cancel()
 		} else {
@@ -778,6 +786,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	private var canAutoHide: Bool {
 		isPlaying && !isScrubbing && !isBuffering && !showEpisodeList
 			&& !showSyncPlayQueue && !showSubtitleScaleControl && !showTechnicalInfo && errorMessage == nil
+			&& externalDisplay != .display
 	}
 
 	func menuInteractionStarted() {
@@ -1195,7 +1204,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		var effectiveScale = subtitleScale * subtitleScaleMultiplier
 		if let videoWidth, let videoHeight, videoWidth > 0, videoHeight > 0 {
 			let surface = playerSurfaceSize
-			let pixelScale = SceneGeometry.displayScale()
+			// The scale of the screen the video is on, which the view
+			// controller writes to the layer: an external display's differs
+			// from the device's.
+			let layerScale = rendering.displayLayer.contentsScale
+			let pixelScale = layerScale > 0 ? layerScale : SceneGeometry.displayScale()
 			let width = Double(surface.width * pixelScale)
 			let height = Double(surface.height * pixelScale)
 			let widthScale = width / Double(videoWidth)
@@ -1554,6 +1567,42 @@ final class PlayerViewModel: NSObject, ObservableObject {
 			"itemId": episode.itemId,
 			"positionSec": displayPosition,
 		])
+	}
+
+	// MARK: External display
+
+	/// No PiP button while the display shows the video, as in the Apple TV app:
+	/// picture in picture would take it off the display and leave it black.
+	var showsPictureInPictureButton: Bool {
+		capabilities.pictureInPicture && externalDisplay != .display
+	}
+
+	/// The display left while the user was away (another app, the lock screen):
+	/// nobody sees the video, so it pauses. In a SyncPlay group this member steps
+	/// out instead, as leaving the app without a display does, and the others play
+	/// on; a second suspend from the background notification is a no-op in JS.
+	func pauseForLostExternalDisplay() {
+		guard !isTearingDown, let engine else { return }
+		if isSyncPlayActive {
+			withdrawFromSyncPlay()
+		} else {
+			engine.pause()
+		}
+	}
+
+	/// The controls stay up while the display shows the video: the device is the
+	/// remote then (ExternalDisplayPolicy.controlsChange).
+	func setExternalDisplay(_ placement: ExternalDisplayPolicy.Placement) {
+		guard placement != externalDisplay else { return }
+		externalDisplay = placement
+		if placement == .display { autoHideTask?.cancel() }
+		switch ExternalDisplayPolicy.controlsChange(
+			movingTo: placement, controlsLocked: controlsLocked, controlsVisible: controlsVisible)
+		{
+		case .reveal: controlsVisible = true
+		case .autoHide: if !isTearingDown { scheduleAutoHide() }
+		case .none: break
+		}
 	}
 
 	// MARK: PiP / close
