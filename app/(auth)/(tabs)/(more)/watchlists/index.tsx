@@ -114,7 +114,12 @@ const NotConfiguredState: React.FC = () => {
         {t("watchlists.not_configured_description")}
       </Text>
       <Button
-        onPress={() => router.push("/settings/integrations/page")}
+        onPress={() =>
+          router.push({
+            pathname: "/settings/integrations/page",
+            params: { group: "streamystats" },
+          })
+        }
         className='px-6'
       >
         <Text className='font-semibold'>{t("watchlists.go_to_settings")}</Text>
