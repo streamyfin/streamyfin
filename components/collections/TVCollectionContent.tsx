@@ -40,7 +40,9 @@ import {
   yearFilterAtom,
 } from "@/utils/atoms/filters";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
+import { leadsFilterList } from "@/utils/library/librarySheet";
 import { resolveSortKey } from "@/utils/library/sortOption";
+import { selectedFirst } from "@/utils/selectedFirst";
 
 const TV_ITEM_GAP = 16;
 
@@ -71,7 +73,20 @@ export function TVCollectionContent({
   const { poster: posterWidth } = useScaledTVPosterSizes();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const router = useRouter();
-  const { showOptions } = useTVOptionModal();
+  const { showOptions: openOptions } = useTVOptionModal();
+  // The modal keeps the options it is handed, so the order is the opening one.
+  const showOptions = useCallback(
+    <T extends string>(params: {
+      title: string;
+      options: TVOptionItem<T>[];
+      onSelect: (value: T) => void;
+    }) =>
+      openOptions({
+        ...params,
+        options: selectedFirst(params.options, leadsFilterList),
+      }),
+    [openOptions],
+  );
   const { showItemActions } = useTVItemActionModal();
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
