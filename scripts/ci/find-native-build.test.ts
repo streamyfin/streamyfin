@@ -54,11 +54,6 @@ const onMergeQueue: RunContext = { repositoryId: REPO };
 
 const QUEUE_BRANCH = "gh-readonly-queue/develop/pr-1-abc";
 
-const onPushOf = (sha: string): RunContext => ({
-  repositoryId: REPO,
-  pushedCommit: sha,
-});
-
 const onManualRun = (history: string[]): RunContext => ({
   repositoryId: REPO,
   manualRunCommits: new Set(history),
@@ -169,53 +164,6 @@ describe("pickSource", () => {
     ).toBeUndefined();
   });
 
-  describe("on a push", () => {
-    it("takes the merge queue's build of the same commit", () => {
-      const queue = artifact(QUEUE_BRANCH, "2026-11-04T12:00:00Z");
-      expect(pickSource([queue], onPushOf(queue.workflow_run.head_sha))).toBe(
-        queue,
-      );
-    });
-
-    it("never takes the merge queue's build of another commit", () => {
-      // An entry that left the queue was built but never reached develop.
-      const queue = artifact(QUEUE_BRANCH, "2026-11-04T12:00:00Z");
-      expect(pickSource([queue], onPushOf("sha-pushed"))).toBeUndefined();
-    });
-
-    it("never takes a queue branch from another repository", () => {
-      const fork = artifact(QUEUE_BRANCH, "2026-11-04T12:00:00Z", {
-        headRepositoryId: FORK,
-      });
-      expect(
-        pickSource([fork], onPushOf(fork.workflow_run.head_sha)),
-      ).toBeUndefined();
-    });
-
-    it("never takes another branch's build of the same commit", () => {
-      for (const branch of [
-        "feat/thing",
-        "gh-readonly-queue/master/pr-1-abc",
-        "feat/gh-readonly-queue/develop/pr-1-abc",
-      ]) {
-        const other = artifact(branch, "2026-11-04T12:00:00Z");
-        expect(
-          pickSource([other], onPushOf(other.workflow_run.head_sha)),
-        ).toBeUndefined();
-      }
-    });
-
-    it("prefers a develop build, even an older one", () => {
-      // The entry may have repacked last week's binary while the weekly full
-      // build ran: taking it would put the old binary back on develop.
-      const weekly = artifact("develop", "2026-11-03T12:00:00Z");
-      const queue = artifact(QUEUE_BRANCH, "2026-11-04T12:00:00Z");
-      expect(
-        pickSource([queue, weekly], onPushOf(queue.workflow_run.head_sha)),
-      ).toBe(weekly);
-    });
-  });
-
   describe("on a manual run", () => {
     it("takes a build of an earlier commit, whatever its branch", () => {
       // A layer of a stack holds the commits of the layers below it.
@@ -291,25 +239,17 @@ describe("readRunContext", () => {
     }
   };
 
-  it("keeps the pushed commit on a push", async () => {
-    expect(
-      await readRunContext({
-        ...env,
-        GITHUB_EVENT_NAME: "push",
-        GITHUB_REF_NAME: "develop",
-      }),
-    ).toEqual({ repositoryId: REPO, pushedCommit: "sha-head" });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("gives a push to master no merge queue build", async () => {
-    expect(
-      await readRunContext({
-        ...env,
-        GITHUB_EVENT_NAME: "push",
-        GITHUB_REF_NAME: "master",
-      }),
-    ).toEqual({ repositoryId: REPO });
+  it("gives a push to develop no merge queue build, even of its commit", async () => {
+    // Only a full build on develop saves the caches the pull requests restore.
+    const ctx = await readRunContext({
+      ...env,
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_REF_NAME: "develop",
+    });
+    const queue = artifact(QUEUE_BRANCH, "2026-11-04T12:00:00Z", {
+      headSha: "sha-head",
+    });
+    expect(pickSource([queue], ctx)).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

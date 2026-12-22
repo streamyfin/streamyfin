@@ -12,12 +12,15 @@
  *
  * - for every run, a run on `develop` in this repository;
  * - for a pull request from this repository, its own earlier runs;
- * - for a push to `develop`, the merge queue's run of the very same commit;
  * - for a manual run, any run in this repository whose commit is part of the
  *   launched branch, so a stack's layer reuses the builds of the layers below.
  *   What it uploads counts as that branch's own build, so its pull request may
  *   reuse it. Not when it is launched on `develop`, whose builds every pull
  *   request reuses.
+ *
+ * A push to `develop` does not take the merge queue's build of the same commit:
+ * a repack saves no ccache or Gradle entry, and other branches can restore the
+ * entries saved on `develop`, never those the queue saved on its own branch.
  *
  * A binary from a pull request outside the branch must never be used, because
  * anyone can open one from a fork and name an artifact after any fingerprint.
@@ -32,9 +35,6 @@ import { appendFileSync } from "node:fs";
 
 /** The branch whose builds every pull request and merge queue entry may reuse. */
 export const TRUSTED_BRANCH = "develop";
-
-/** GitHub builds a merge queue entry on a branch under this prefix. */
-const QUEUE_BRANCH_PREFIX = `gh-readonly-queue/${TRUSTED_BRANCH}/`;
 
 export interface Artifact {
   id: number;
@@ -61,8 +61,6 @@ export interface RunContext {
     headRepositoryId: number;
     commits: ReadonlySet<string>;
   };
-  /** Set on a push to `develop`: the commit that was pushed. */
-  pushedCommit?: string;
   /**
    * Set on a manual run outside `develop`: the launched commit and those
    * before it that `develop` does not have.
@@ -82,12 +80,6 @@ const isFromTrustedBranch = (artifact: Artifact, ctx: RunContext) =>
   artifact.workflow_run.head_branch === TRUSTED_BRANCH &&
   artifact.workflow_run.head_repository_id === ctx.repositoryId;
 
-// The queue already built the commit it merges, before the push to develop.
-const isFromQueueEntryOfThisPush = (artifact: Artifact, ctx: RunContext) =>
-  artifact.workflow_run.head_branch.startsWith(QUEUE_BRANCH_PREFIX) &&
-  artifact.workflow_run.head_repository_id === ctx.repositoryId &&
-  artifact.workflow_run.head_sha === ctx.pushedCommit;
-
 const isFromHistoryOfThisManualRun = (artifact: Artifact, ctx: RunContext) =>
   ctx.manualRunCommits !== undefined &&
   artifact.workflow_run.head_repository_id === ctx.repositoryId &&
@@ -95,10 +87,10 @@ const isFromHistoryOfThisManualRun = (artifact: Artifact, ctx: RunContext) =>
 
 /**
  * Picks the artifact to repack: the newest one from this pull request, else
- * the newest one from `develop`, else the newest one this push or manual run
- * may take from another branch. That one comes last because it can be a repack
- * of a binary older than `develop`'s weekly full build. Returns undefined when
- * none exists.
+ * the newest one from `develop`, else the newest one this manual run may take
+ * from another branch. That one comes last because it can be a repack of a
+ * binary older than `develop`'s weekly full build. Returns undefined when none
+ * exists.
  */
 export const pickSource = (
   artifacts: Artifact[],
@@ -112,11 +104,7 @@ export const pickSource = (
   return (
     usable.find((a) => isFromThisPullRequest(a, ctx)) ??
     usable.find((a) => isFromTrustedBranch(a, ctx)) ??
-    usable.find(
-      (a) =>
-        isFromQueueEntryOfThisPush(a, ctx) ||
-        isFromHistoryOfThisManualRun(a, ctx),
-    )
+    usable.find((a) => isFromHistoryOfThisManualRun(a, ctx))
   );
 };
 
@@ -205,7 +193,6 @@ export const readRunContext = async (
 ): Promise<RunContext> => {
   const token = env.GITHUB_TOKEN ?? "";
   const repository = env.GITHUB_REPOSITORY ?? "";
-  const sha = env.GITHUB_SHA ?? "";
   const ctx: RunContext = { repositoryId: Number(env.REPOSITORY_ID) };
   if (env.PR_HEAD_REF) {
     ctx.pullRequest = {
@@ -218,17 +205,12 @@ export const readRunContext = async (
       ),
     };
   } else if (
-    env.GITHUB_EVENT_NAME === "push" &&
-    env.GITHUB_REF_NAME === TRUSTED_BRANCH
-  ) {
-    ctx.pushedCommit = sha;
-  } else if (
     env.GITHUB_EVENT_NAME === "workflow_dispatch" &&
     env.GITHUB_REF_NAME !== TRUSTED_BRANCH
   ) {
     ctx.manualRunCommits = await fetchCommitsSinceDevelop(
       repository,
-      sha,
+      env.GITHUB_SHA ?? "",
       token,
     );
   }
