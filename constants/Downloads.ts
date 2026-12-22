@@ -60,3 +60,6 @@ export const LEGACY_DOWNLOADS_KEY = "downloads.v2.json";
 // downloads and the audio index are carried over on their own, each when the store starts to serve
 // them.
 export const DOWNLOAD_VIDEO_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.video`;
+// The ids of the titles deleted or downloaded again before those videos were all carried over.
+// Only there while a phone without room refuses the carry-over.
+export const DOWNLOAD_VIDEO_SETTLED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}settled.video`;

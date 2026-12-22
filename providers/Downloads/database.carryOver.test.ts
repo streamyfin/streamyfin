@@ -3,6 +3,7 @@ import {
   DOWNLOAD_RECORD_KEY_PREFIX,
   DOWNLOAD_STORE_INDEX_KEY,
   DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
   LEGACY_DOWNLOADS_KEY,
 } from "@/constants/Downloads";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
@@ -98,7 +99,21 @@ const seed = (movies: Record<string, unknown> = {}) =>
 
 /** What the next launch of the app starts from: the storage, and nothing in memory. */
 const relaunch = () => resetStoreCache();
-const listedIds = () => getAllDownloadedItems().map(({ item }) => item.Id);
+const idsIn = (database: Pick<Database, "getAllDownloadedItems">) =>
+  database.getAllDownloadedItems().map(({ item }) => item.Id);
+const listedIds = () => idsIn({ getAllDownloadedItems });
+
+type Database = typeof import("./database");
+/** The app closed and opened again: only the storage is left, not what the module remembered. */
+const restart = (): Database => {
+  let database: Database | undefined;
+  jest.isolateModules(() => {
+    jest.doMock("@/utils/mmkv", () => ({ storage }));
+    database = require("./database");
+  });
+  jest.dontMock("@/utils/mmkv");
+  return database as Database;
+};
 
 const watched = (item: DownloadedItem): DownloadedItem => ({
   ...item,
@@ -114,6 +129,8 @@ const refuseWrites = () =>
   });
 
 beforeEach(() => {
+  // Also drops what the module remembers of the spec before.
+  clearAllDownloadedItems();
   clearMmkv();
   resetStoreCache();
   fakeFiles.clear();
@@ -240,6 +257,61 @@ describe("a carry-over the storage refuses", () => {
     relaunch();
     expect(listedIds()).toEqual(["episode", "special"]);
     expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+  });
+
+  const refuseRecords = () => {
+    const write = storage.set;
+    return jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.startsWith(DOWNLOAD_RECORD_KEY_PREFIX)) throw new Error("full");
+      write.call(storage, key, value);
+    });
+  };
+
+  // Its files are gone by then, so it would come back as a title that cannot play.
+  it("does not bring back a deleted title after the app is closed", () => {
+    const set = refuseRecords();
+    removeDownloadedItem("movie");
+    restart().removeDownloadedItem("clip");
+    expect(idsIn(restart())).toEqual(["episode", "special"]);
+    set.mockRestore();
+
+    expect(idsIn(restart())).toEqual(["episode", "special"]);
+    expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+    expect(storage.contains(DOWNLOAD_VIDEO_SETTLED_KEY)).toBe(false);
+    expect(idsIn(restart())).toEqual(["episode", "special"]);
+  });
+
+  it("still deletes a title when that cannot be noted either", () => {
+    const set = refuseWrites();
+    expect(removeDownloadedItem("movie")).toEqual(movie);
+    expect(listedIds()).toEqual(["episode", "special", "clip"]);
+    set.mockRestore();
+  });
+
+  it("steps over a note it cannot read", () => {
+    storage.set(DOWNLOAD_VIDEO_SETTLED_KEY, "{");
+    expect(idsIn(restart())).toHaveLength(4);
+  });
+
+  // Another version of a title takes the place of the one there was, as it always did.
+  it("does not bring back the version a new download replaced", () => {
+    const write = storage.set;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.includes("movie-source")) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    const newer: DownloadedItem = {
+      ...movie,
+      mediaSource: { ...movie.mediaSource, Id: "movie-4k" },
+    };
+    addDownloadedItem(newer);
+    set.mockRestore();
+
+    const database = restart();
+    expect(idsIn(database).filter((id) => id === "movie")).toHaveLength(1);
+    expect(database.getDownloadedItemById("movie")?.mediaSource.Id).toBe(
+      "movie-4k",
+    );
   });
 
   it("shows nothing once all are deleted", () => {

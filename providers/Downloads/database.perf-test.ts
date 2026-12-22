@@ -119,26 +119,38 @@ const allEpisodes = (): DownloadedItem[] =>
     ),
   );
 
-// The database caches what it read in module state, so a cold read needs a
-// fresh module, over the storage a launch finds.
-const freshModules = (): {
-  database: typeof import("./database");
-  resetStoreCache: () => void;
-} => {
+type Database = typeof import("./database");
+type Stored = [key: string, value: string | boolean][];
+
+// The database caches what it read in module state, so a cold read needs
+// fresh modules, over the storage a launch finds.
+const launch = (stored: Stored): Database => {
   globalThis.gc?.();
   jest.resetModules();
   const { storage } = require("@/utils/mmkv");
-  storage.set("downloads.v2.json", storedDatabase());
-  return {
-    database: require("./database"),
-    resetStoreCache: require("./store/store").resetStoreCache,
-  };
+  for (const [key, value] of stored) storage.set(key, value);
+  return require("./database");
+};
+
+const beforeTheUpdate = (): Stored => [["downloads.v2.json", storedDatabase()]];
+
+/** What the first launch leaves for the next ones: everything carried over. */
+const afterTheUpdate = (): Stored => {
+  launch(beforeTheUpdate()).getAllDownloadedItems();
+  const { storage } = require("@/utils/mmkv");
+  return storage
+    .getAllKeys()
+    .map((key: string) => [
+      key,
+      storage.getString(key) ?? storage.getBoolean(key),
+    ]);
 };
 
 const STORED = MOVIES + SERIES * SEASONS * EPISODES;
 
 test("cold-loading the downloads database", async () => {
-  let database: ReturnType<typeof freshModules>["database"];
+  const stored = afterTheUpdate();
+  let database: Database;
   let loaded: DownloadedItem[];
 
   // One cold read: the JSON of every entry, and the iOS path rebasing of every
@@ -149,10 +161,7 @@ test("cold-loading the downloads database", async () => {
     },
     {
       beforeEach: () => {
-        const modules = freshModules();
-        database = modules.database;
-        database.getAllDownloadedItems();
-        modules.resetStoreCache();
+        database = launch(stored);
       },
       afterEach: () => expect(loaded).toHaveLength(STORED),
     },
@@ -160,7 +169,8 @@ test("cold-loading the downloads database", async () => {
 });
 
 test("carrying the downloads over on the first launch after the update", async () => {
-  let database: ReturnType<typeof freshModules>["database"];
+  const stored = beforeTheUpdate();
+  let database: Database;
   let loaded: DownloadedItem[];
 
   await measureFunction(
@@ -169,7 +179,7 @@ test("carrying the downloads over on the first launch after the update", async (
     },
     {
       beforeEach: () => {
-        database = freshModules().database;
+        database = launch(stored);
       },
       afterEach: () => expect(loaded).toHaveLength(STORED),
     },

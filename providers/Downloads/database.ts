@@ -1,5 +1,8 @@
 import { Platform } from "react-native";
-import { DOWNLOAD_VIDEO_CARRIED_KEY } from "@/constants/Downloads";
+import {
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
+} from "@/constants/Downloads";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
@@ -24,11 +27,44 @@ import {
 import type { DownloadRecord } from "./store/types";
 import type { DownloadedItem } from "./types";
 
+let settled: Set<string> | null = null;
+
 /**
- * Titles deleted while the storage refuses the carry-over. Deleting them makes the room it needs,
- * so the read that follows finishes it, and must not bring them back.
+ * Titles deleted, or downloaded again, while the storage refuses the carry-over. What the previous
+ * database says of them is out of date, so the run that finishes must leave them alone, even if
+ * the app was closed in between.
  */
-const deletedBeforeCarryOver = new Set<string>();
+function settledBeforeCarryOver(): Set<string> {
+  if (settled === null) {
+    let ids: unknown;
+    try {
+      ids = JSON.parse(storage.getString(DOWNLOAD_VIDEO_SETTLED_KEY) ?? "[]");
+    } catch (error) {
+      writeErrorLog("Could not read the titles not to carry over", error);
+    }
+    settled = new Set(Array.isArray(ids) ? ids : []);
+  }
+  return settled;
+}
+
+function settleBeforeCarryOver(itemId: string): void {
+  const ids = settledBeforeCarryOver().add(itemId);
+  listed = null;
+  try {
+    storage.set(DOWNLOAD_VIDEO_SETTLED_KEY, JSON.stringify([...ids]));
+  } catch (error) {
+    // Remembered until the app is closed. The room the deletion makes is most often enough for
+    // the next read to finish the carry-over before that.
+    writeErrorLog("Could not note a title not to carry over", error);
+  }
+}
+
+/** From here on, the previous database is a backup and nothing else. */
+function markCarriedOver(): void {
+  storage.set(DOWNLOAD_VIDEO_CARRIED_KEY, true);
+  storage.remove(DOWNLOAD_VIDEO_SETTLED_KEY);
+  settled = null;
+}
 
 /**
  * Brings the downloads of the previous database into the store, once: a title deleted since is
@@ -42,9 +78,8 @@ function ensureCarriedOver(): boolean {
   if (Platform.isTV) return true;
   if (storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)) return true;
   try {
-    carryOverLegacyVideo(deletedBeforeCarryOver);
-    storage.set(DOWNLOAD_VIDEO_CARRIED_KEY, true);
-    deletedBeforeCarryOver.clear();
+    carryOverLegacyVideo(settledBeforeCarryOver());
+    markCarriedOver();
     return true;
   } catch (error) {
     writeErrorLog("Could not carry the downloads over to the new store", error);
@@ -55,9 +90,10 @@ function ensureCarriedOver(): boolean {
 /** The titles the carry-over has not reached, as the store will give them once it has. */
 function readNotCarriedOver(carried: DownloadedItem[]): DownloadedItem[] {
   const ids = new Set(carried.map(({ item }) => item.Id));
+  const settledIds = settledBeforeCarryOver();
   return readLegacyDownloads().flatMap((download) => {
     const { Id } = download.item;
-    if (!Id || ids.has(Id) || deletedBeforeCarryOver.has(Id)) return [];
+    if (!Id || ids.has(Id) || settledIds.has(Id)) return [];
     try {
       return toDownloadedItem(toRecord(download, Id, 0).record) ?? [];
     } catch {
@@ -162,12 +198,13 @@ function isReplacedBy(old: DownloadRecord, record: DownloadRecord): boolean {
 export function addDownloadedItem(download: DownloadedItem): void {
   const itemId = download.item.Id;
   if (!itemId) return;
-  ensureCarriedOver();
+  const isComplete = ensureCarriedOver();
 
   const { record, request } = toRecord(download, itemId, Date.now());
   const replaced = listRecords().filter((old) => isReplacedBy(old, record));
   putRequest(request);
   putRecord(record);
+  if (!isComplete) settleBeforeCarryOver(itemId);
   // Last, so that an app killed on the way has a title twice rather than not at all. The download
   // is stored by now, so a refusal here must not make it look failed.
   try {
@@ -188,10 +225,7 @@ export function removeDownloadedItem(id: string): DownloadedItem | undefined {
   for (const record of listRecords()) {
     if (record.itemId === id && record.media) forget(record);
   }
-  if (!isComplete) {
-    deletedBeforeCarryOver.add(id);
-    listed = null;
-  }
+  if (!isComplete) settleBeforeCarryOver(id);
   return removed;
 }
 
@@ -232,8 +266,7 @@ export function updateDownloadedItem(
 
 export function clearAllDownloadedItems(): void {
   // Whatever is still in the previous database is to go too, so there is nothing to carry over.
-  storage.set(DOWNLOAD_VIDEO_CARRIED_KEY, true);
-  deletedBeforeCarryOver.clear();
+  markCarriedOver();
   listed = null;
   for (const record of listRecords()) {
     if (record.media) forget(record);
