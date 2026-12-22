@@ -200,6 +200,7 @@ jest.mock("@/hooks/useTVLibrarySheet", () => ({
 jest.mock("@/components/cards/useCardGrid", () => ({
   useCardGrid: ({ items }: { items: unknown[] }) => ({
     data: items,
+    cardWidth: mockWindow.width / 10,
     renderItem: () => null,
     renderEmpty: () => null,
     keyExtractor: () => "",
@@ -635,6 +636,16 @@ test("goes back to the letter when the phone is turned", async () => {
   await act(async () => list().onLoad?.({ elapsedTimeInMs: 0 }));
   expect(lastPlace()).toBe(117);
   expect(list().data?.[117]).toMatchObject({ Name: "N1" });
+
+  // The insets come after the window, and make the cards narrower: what the
+  // list has worked out with the rows it measured first is of no use.
+  mockScrollToIndex.mockClear();
+  await turnTo({ ...PORTRAIT, width: PORTRAIT.width - 80 });
+  expect(list().data).toHaveLength(36);
+  expect(mockScrollToIndex).not.toHaveBeenCalled();
+  await act(async () => list().onLoad?.({ elapsedTimeInMs: 0 }));
+  expect(list().data).toHaveLength(234);
+  expect(lastPlace()).toBe(117);
 });
 
 test("matches all the genres of a TV library from the card after all", async () => {

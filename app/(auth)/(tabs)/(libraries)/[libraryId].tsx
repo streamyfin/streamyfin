@@ -130,7 +130,7 @@ const LibraryPage = () => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const filterOptions = useQueryFilterOptions(libraryId);
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
 
   const [selectedGenres, setSelectedGenres] = useScreenFilter(
     genreFilterAtom,
@@ -630,14 +630,13 @@ const LibraryPage = () => {
     enableActionSheet: true,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
-  // From the window, as the columns are: the orientation the device reports
-  // comes later, and the old list would be laid out in the new columns until
-  // then.
-  const isLandscape = windowWidth > windowHeight;
   // Another number for every list that is started, also for one that was there
   // before: what is known of that one, its row height, has to be found again.
+  // A list is started over whenever that height changes with the width of the
+  // cards. A rotation changes it more than once: the insets come after the
+  // window.
   const listOnScreen = useRef({ shows: "", number: 0 });
-  const shows = `${isLandscape}|${filterSignature}`;
+  const shows = `${nrOfCols}|${grid.cardWidth}|${filterSignature}`;
   if (listOnScreen.current.shows !== shows)
     listOnScreen.current = { shows, number: listOnScreen.current.number + 1 };
   const listKey = String(listOnScreen.current.number);
@@ -872,7 +871,7 @@ const LibraryPage = () => {
   // shows its top first, which is not where the user went.
   const openedList = useRef<string>(undefined);
   // Goes to the letter once its place is known, and back to it when a rotation
-  // has started the list over.
+  // has started the list over, or has changed the header after that.
   useLayoutEffect(() => {
     const { serial, openAt } = places;
     if (!placedCards.isMeasured) return;
@@ -891,7 +890,7 @@ const LibraryPage = () => {
     openedList.current = listKey;
     // What it reported before this was not listened to.
     listRef.current?.recomputeViewableItems();
-  }, [listKey, placedCards.isMeasured, places.serial]);
+  }, [listKey, placedCards.isMeasured, places.serial, coveredByHeader]);
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);
 
@@ -1005,7 +1004,7 @@ const LibraryPage = () => {
         contentInsetAdjustmentBehavior='automatic'
         data={placedCards.data}
         renderItem={placedCards.renderItem}
-        extraData={[isLandscape, nrOfCols]}
+        extraData={nrOfCols}
         keyExtractor={placedCards.keyExtractor}
         numColumns={nrOfCols}
         onViewableItemsChanged={(info) => {
