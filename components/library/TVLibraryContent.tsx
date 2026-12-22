@@ -938,6 +938,10 @@ export function TVLibraryContent({
         initialNumToRender={3}
         maxToRenderPerBatch={2}
         windowSize={5}
+        // Nothing is loaded at the end. React Native also goes by this to draw
+        // the next rows at once while the list is scrolled fast, and then looks
+        // a second time for more. With its default it does so twice as early.
+        onEndReachedThreshold={1}
         // The TV list's unstyled focus wrapper gives a flexed list zero height.
         style={{ height: windowHeight }}
         contentInsetAdjustmentBehavior='never'
