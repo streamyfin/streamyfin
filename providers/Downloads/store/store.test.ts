@@ -104,6 +104,21 @@ it.each([
   expect(listRequests()).toEqual([request("movie:a")]);
 });
 
+// A full phone refuses the rebuilt index too, and what the store holds can still be read then.
+it("reads what is there when the rebuilt index cannot be saved", () => {
+  putRecord(record("a"));
+  storage.remove(DOWNLOAD_STORE_INDEX_KEY);
+  relaunch();
+  const set = jest.spyOn(storage, "set").mockImplementation(() => {
+    throw new Error("disk full");
+  });
+  try {
+    expect(recordIds()).toEqual(["a"]);
+  } finally {
+    set.mockRestore();
+  }
+});
+
 it("keeps the rebuilt index for the next launch", () => {
   putRecord(record("a"));
   const index = storage.getString(DOWNLOAD_STORE_INDEX_KEY);
