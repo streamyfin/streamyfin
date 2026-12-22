@@ -105,13 +105,14 @@ describe("signing in to Seerr at launch", () => {
     expect(mockSignInWithQuickConnect).not.toHaveBeenCalled();
   });
 
-  // The address tells the two apart: before the load it is the plugin's.
+  // The slash tells the two apart: before the load the address is the plugin's
+  // own text.
   test("signs in once at a cold start, with the stored settings", async () => {
     storage.set(
       "settings",
       JSON.stringify({
         autoLoginSeerr: true,
-        seerrServerUrl: "https://own-seerr.test",
+        seerrServerUrl: "https://seerr.test/",
       }),
     );
     store.set(settingsAtom, null);
@@ -120,8 +121,25 @@ describe("signing in to Seerr at launch", () => {
 
     expect(
       jest.mocked(SeerrApi).mock.calls.map(([address]) => address),
-    ).toEqual(["https://own-seerr.test"]);
+    ).toEqual(["https://seerr.test/"]);
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
+  // The stored password was kept for the plugin's Seerr, and approving a Quick
+  // Connect code opens a Jellyfin session for whoever asked for it.
+  test("tries nothing on a Seerr of the user's own", async () => {
+    mockGetSeerrPassword.mockResolvedValue("secret");
+    store.set(settingsAtom, {
+      autoLoginSeerr: true,
+      seerrServerUrl: "https://own-seerr.test",
+    });
+
+    await renderAutoLogin();
+    await act(async () => {});
+
+    expect(SeerrApi).not.toHaveBeenCalled();
+    expect(mockSignInWithQuickConnect).not.toHaveBeenCalled();
+    expect(mockSeerr.login).not.toHaveBeenCalled();
   });
 
   // Not spent while that sign-in runs: one that could not open a session

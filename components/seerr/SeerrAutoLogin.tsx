@@ -12,6 +12,7 @@ import {
   handOverSeerrSession,
   seerrSignInsAtLoginAtom,
 } from "@/utils/seerrSignInAtLogin";
+import { sameServerAddress } from "@/utils/serverUrl/sameAddress";
 import { store } from "@/utils/store";
 
 /**
@@ -38,8 +39,13 @@ export const SeerrAutoLogin: React.FC = () => {
   // against the user's server.
   const attempted = useRef(false);
 
-  const pluginUrl = pluginSettings?.seerrServerUrl?.value;
   const serverUrl = settings?.seerrServerUrl;
+  // The user's own Seerr gets neither the password kept for the plugin's nor
+  // the approval of a Quick Connect code, which opens a Jellyfin session.
+  const onPluginSeerr = sameServerAddress(
+    serverUrl,
+    pluginSettings?.seerrServerUrl?.value,
+  );
   const enabled = settings?.autoLoginSeerr !== false;
   // With an API key configured, the passwordless sign-in in JellyfinProvider
   // owns this setup — no password is stored and none should be replayed.
@@ -52,8 +58,8 @@ export const SeerrAutoLogin: React.FC = () => {
   useEffect(() => {
     if (!settingsLoaded || attempted.current) return;
     // Plugin-provided URL only — see the note above.
-    if (!enabled || apiKey || !pluginUrl || !serverUrl || !username || !userId)
-      return;
+    if (!enabled || apiKey || !onPluginSeerr) return;
+    if (!serverUrl || !username || !userId) return;
     // Not spent while that sign-in runs: once it is over, a session it opened
     // stops this below, and one it could not open leaves this its turn.
     if (signingIn.has(userId)) return;
@@ -136,7 +142,7 @@ export const SeerrAutoLogin: React.FC = () => {
     settingsLoaded,
     enabled,
     apiKey,
-    pluginUrl,
+    onPluginSeerr,
     serverUrl,
     username,
     userId,
