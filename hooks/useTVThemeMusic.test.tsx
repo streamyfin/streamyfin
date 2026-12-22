@@ -8,7 +8,7 @@ import {
 import { enterVideoSession } from "@/utils/videoSession";
 import { useTVThemeMusic } from "./useTVThemeMusic";
 
-/** Expo's own delay between a pause and the release of the shared session. */
+/** Expo's own delay between the end of a player and the release of the session. */
 const mockExpoDeactivationMs = 100;
 
 /** What the shared audio session went through; the video player relies on it. */
@@ -21,28 +21,57 @@ const mockSetSession = (active: boolean) => {
 type FakePlayer = ReturnType<typeof mockCreatePlayer>;
 const mockPlayers: FakePlayer[] = [];
 
+/** expo-audio frees the session by itself, for its own players only. */
+const mockDeactivateLater = () =>
+  setTimeout(() => {
+    if (!mockPlayers.some((player) => player.playing)) mockSetSession(false);
+  }, mockExpoDeactivationMs);
+
+/**
+ * A player of expo-audio 58. One that keeps the session active gives it up when
+ * it is removed or released, the others when they are paused. `remove` only
+ * makes expo forget it: the native player lives until `release`, and throws at
+ * any use after that.
+ */
 function mockCreatePlayer(keepAudioSessionActive: boolean) {
+  let keepsSession = false;
+  const stopKeeping = () => {
+    if (keepsSession) mockDeactivateLater();
+    keepsSession = false;
+  };
+  const use = () => {
+    if (player.released) throw new Error("The shared object was released");
+  };
   const player = {
     isLoaded: true,
     playing: false,
-    removed: false,
+    released: false,
     loop: false,
     volume: 0,
     uri: null as string | null,
     replace: jest.fn((source: { uri: string }) => {
+      use();
       player.uri = source.uri;
     }),
     play: jest.fn(() => {
+      use();
       player.playing = true;
+      keepsSession = keepAudioSessionActive;
       mockSetSession(true);
     }),
     pause: jest.fn(() => {
+      use();
       player.playing = false;
-      if (keepAudioSessionActive) return;
-      setTimeout(() => mockSetSession(false), mockExpoDeactivationMs);
+      if (!keepAudioSessionActive) mockDeactivateLater();
     }),
     remove: jest.fn(() => {
-      player.removed = true;
+      use();
+      stopKeeping();
+    }),
+    release: jest.fn(() => {
+      player.playing = false;
+      player.released = true;
+      stopKeeping();
     }),
   };
   return player;
@@ -61,7 +90,9 @@ jest.mock("expo-audio", () => ({
     mockPlayers.push(player);
     return player;
   },
-  setIsAudioActiveAsync: async (active: boolean) => mockSetSession(active),
+  setIsAudioActiveAsync: async (active: boolean) => {
+    mockSetSession(active);
+  },
   setAudioModeAsync: () => mockSetAudioMode(),
 }));
 
@@ -91,10 +122,11 @@ jest.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: string[] }) => {
     const song = mockThemes[queryKey[1]];
     if (!song) return { data: undefined };
-    // The cache hands the same object back on every render.
-    if (!mockThemeResults.has(song))
-      mockThemeResults.set(song, { Items: [{ Id: song }] });
-    return { data: mockThemeResults.get(song) };
+    // The cache hands the same object back on every render of an item.
+    const key = `${queryKey[1]}:${song}`;
+    if (!mockThemeResults.has(key))
+      mockThemeResults.set(key, { Items: [{ Id: song }] });
+    return { data: mockThemeResults.get(key) };
   },
 }));
 
@@ -105,6 +137,25 @@ jest.mock("react-native", () => {
 });
 
 let leaveVideo = () => {};
+
+/** One theme plays, at full volume, and no other player is left behind. */
+const expectOnlyTheme = (song: string) => {
+  const last = mockPlayers.at(-1);
+  expect(last).toMatchObject({ playing: true, volume: TV_THEME_VOLUME });
+  expect(last?.uri).toContain(`/Audio/${song}/`);
+  for (const player of mockPlayers.slice(0, -1)) {
+    expect(player).toMatchObject({ playing: false, released: true });
+  }
+};
+
+/** Holds the start of the next theme until the returned function is called. */
+const holdStart = () => {
+  let finish = () => {};
+  mockAudioModeGate = new Promise((resolve) => {
+    finish = resolve;
+  });
+  return finish;
+};
 
 const advance = (ms: number) =>
   act(async () => {
@@ -125,7 +176,6 @@ beforeEach(() => {
   mockSession.active = false;
   mockSession.changes = [];
   mockAudioModeGate = undefined;
-  mockSetAudioMode.mockClear();
   mockThemeEnabled = true;
   mockThemes = { movie: "theme" };
 });
@@ -160,7 +210,7 @@ describe("the theme of a page, on TV", () => {
     expect(mockPlayers[0].playing).toBe(true);
 
     await advance(TV_THEME_FADE_OUT_MS);
-    expect(mockPlayers[0]).toMatchObject({ playing: false, removed: true });
+    expect(mockPlayers[0]).toMatchObject({ playing: false, released: true });
     expect(mockSession.active).toBe(false);
 
     mockThemeEnabled = true;
@@ -183,11 +233,7 @@ describe("the theme of a page, on TV", () => {
     await page.rerender("episode");
     await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
 
-    expect(mockPlayers.at(-1)).toMatchObject({
-      playing: true,
-      volume: TV_THEME_VOLUME,
-    });
-    expect(mockPlayers.filter((player) => player.playing)).toHaveLength(1);
+    expectOnlyTheme("theme");
   });
 });
 
@@ -210,11 +256,11 @@ describe("a video opened over the page", () => {
     expect(mockPlayers[0].playing).toBe(false);
     await advance(TV_THEME_FADE_IN_MS + TV_THEME_FADE_OUT_MS);
     expect(mockPlayers).toHaveLength(1);
-    // Removed and not only paused: expo-audio resumes the players it knows
-    // when an audio interruption ends or the app comes back.
-    expect(mockPlayers[0]).toMatchObject({ playing: false, removed: true });
     expect(mockSession.active).toBe(true);
     expect(mockSession.changes).not.toContain(false);
+    // Released and not only paused: expo-audio resumes the players it knows
+    // when an audio interruption ends or the app comes back.
+    expect(mockPlayers[0]).toMatchObject({ playing: false, released: true });
     // The theme mixes with other audio; the video asked for its own mode.
     expect(mockSetAudioMode).not.toHaveBeenCalled();
   };
@@ -248,14 +294,11 @@ describe("a video opened over the page", () => {
   });
 
   test("never plays a theme that was still starting", async () => {
-    let finishAudioMode = () => {};
-    mockAudioModeGate = new Promise((resolve) => {
-      finishAudioMode = resolve;
-    });
+    const finishStart = holdStart();
     await openPage();
 
     await startVideo();
-    finishAudioMode();
+    finishStart();
     await advance(0);
     expect(mockPlayers[0].replace).not.toHaveBeenCalled();
     expect(mockPlayers[0].play).not.toHaveBeenCalled();

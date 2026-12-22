@@ -80,9 +80,11 @@ let activeFade: { cancel: () => void } | null = null;
 let cleanupPromise: Promise<void> | null = null;
 
 /**
- * Fade out, stop and release the shared player; no fade under a video. Removed
- * and not only paused: expo-audio resumes by itself the players it still knows,
- * when an audio interruption ends or the app comes back to the foreground.
+ * Fade out and release the shared player; no fade under a video. Only `release`
+ * frees the native player and stops expo-audio from resuming it by itself, when
+ * an audio interruption ends or the app comes back to the foreground. It also
+ * stops the sound: `pause` and `remove` would have expo deactivate the shared
+ * audio session 100 ms later, under a video it knows nothing of.
  */
 async function teardownSharedPlayer(): Promise<void> {
   const player = sharedPlayer;
@@ -99,22 +101,17 @@ async function teardownSharedPlayer(): Promise<void> {
       await fade.promise;
       if (activeFade === fade) activeFade = null;
     }
-    player.pause();
-    player.remove();
-    // Expo's default pause schedules a global session deactivation 100 ms
-    // later. MPV is outside its registry, so keep that automatic path off
-    // and release the session only when neither playback nor another theme
-    // owner needs it. Recheck after the fade: video may have started meanwhile.
+    // Any use of a released player throws: forget it first.
+    sharedPlayer = null;
+    currentSongId = null;
+    player.release();
+    // Released only when neither playback nor another theme owner needs the
+    // session. Recheck after the fade: video may have started meanwhile.
     if (!isVideoSessionOpen() && ownerCount === 0) {
       await setIsAudioActiveAsync(false);
     }
   } catch {
     // ignore
-  }
-
-  if (sharedPlayer === player) {
-    sharedPlayer = null;
-    currentSongId = null;
   }
 }
 
@@ -186,7 +183,7 @@ export function useTVThemeMusic(itemId: string | undefined) {
 
       if (!mounted) return;
 
-      const player = createAudioPlayer(null, { keepAudioSessionActive: true });
+      const player = createAudioPlayer(null);
       sharedPlayer = player;
       currentSongId = songId;
 
@@ -214,11 +211,6 @@ export function useTVThemeMusic(itemId: string | undefined) {
         });
         const url = `${api.basePath}/Audio/${themeItem.Id}/universal?${params.toString()}`;
         player.replace({ uri: url });
-
-        if (!mounted || sharedPlayer !== player) {
-          player.pause();
-          return;
-        }
 
         player.loop = true;
         player.volume = 0;
