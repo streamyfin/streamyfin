@@ -635,6 +635,7 @@ class AudioEngine internal constructor(
     override val canSkipToPrevious get() = true
     override val keepsServiceAfterTaskRemoved get() = true
     override val jumpControls get() = kind == "book"
+    override val trackControls get() = kind != "book"
     override val focusContentType
         get() = if (kind == "book") AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC
     override val pauseInFlight get() = snapshot.interruptionPauses < interruptionPausesAsked
