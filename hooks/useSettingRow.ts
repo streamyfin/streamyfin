@@ -1,5 +1,5 @@
 import { useStore } from "jotai";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Platform } from "react-native";
 import {
   effectiveSettingsAtom,
@@ -69,7 +69,9 @@ export const useSettingRow = <K extends SettingKey>(
 ): SettingRow<K> => {
   const store = useStore();
   const { settings, updateSettings, pluginSettings } = useSettings();
-  const { syncPlay, serverVersion, updateMediaSettings } = env;
+  const { syncPlay, serverVersion } = env;
+  const latestEnv = useRef(env);
+  latestEnv.current = env;
 
   const state = useMemo(
     () =>
@@ -82,19 +84,21 @@ export const useSettingRow = <K extends SettingKey>(
 
   const set = (value: Settings[K]) => {
     // Read at the write, not from this render: a picker left open calls the
-    // set of an earlier one, and a lock may have landed since.
+    // set of an earlier one, and a lock may have landed since, or the page
+    // may have changed.
+    const page = latestEnv.current;
     const now = resolveRow(
       key,
       contextOf(
         store.get(effectiveSettingsAtom),
         store.get(pluginSettingsAtom),
-        syncPlay,
-        serverVersion,
+        page.syncPlay,
+        page.serverVersion,
       ),
     );
     if (!now.canOpen) return;
     const update = { [key]: value } as Partial<Settings>;
-    if (writesToProfile(key)) updateMediaSettings(update);
+    if (writesToProfile(key)) page.updateMediaSettings(update);
     else updateSettings(update);
   };
 

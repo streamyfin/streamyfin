@@ -455,11 +455,30 @@ describe("the reference a row resets to", () => {
       false,
     ],
     [
-      "empty for a secret, even one the server offers",
+      "empty for a secret of the user's",
+      "seerrApiKey",
+      { stored: { seerrApiKey: "my-key" } },
+      undefined,
+      true,
+    ],
+    [
+      "empty for a secret of the user's over the one the server offers",
+      "seerrApiKey",
+      {
+        stored: { seerrApiKey: "my-key" },
+        plugin: { seerrApiKey: offered("served-key") },
+      },
+      undefined,
+      true,
+    ],
+    // Never a copy of it to store: the key would stay for the next account.
+    // It shows again after a reset, so it is no change to mark.
+    [
+      "empty for a secret the server offers and the user left alone",
       "seerrApiKey",
       { plugin: { seerrApiKey: offered("served-key") } },
       undefined,
-      true,
+      false,
     ],
     [
       "the app's own, for the remote quality the plugin only locks",

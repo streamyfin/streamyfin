@@ -6,6 +6,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
 import type { SettingKey } from "@/utils/settings/types";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
+import type { SettingRowEnv } from "./useSettingRow";
 
 // The real settings module, for its atoms and its writes. These two reach
 // native code at import and settings.ts only needs them to exist.
@@ -91,6 +92,39 @@ it.each<[SettingKey, unknown]>([
     expect(updateMediaSettings).not.toHaveBeenCalled();
   },
 );
+
+// The page's side of the row moves too: the server stops offering SyncPlay, or
+// the profile writer is rebuilt on the locks and queries that have answered.
+describe("a set kept from an earlier render", () => {
+  const rowUnder = (key: SettingKey, first: SettingRowEnv) =>
+    renderHook((env: SettingRowEnv) => useSettingRow(key, env), {
+      initialProps: first,
+    });
+
+  it("writes nothing once the page has hidden its row", async () => {
+    const { result, rerender } = await rowUnder("syncPlayIgnoreWait", ENV);
+    const staleSet = result.current.set;
+
+    await rerender({ ...ENV, syncPlay: false });
+    await act(async () => staleSet(!defaultValues.syncPlayIgnoreWait as never));
+
+    expect(store.get(settingsAtom)?.syncPlayIgnoreWait).toBe(
+      defaultValues.syncPlayIgnoreWait,
+    );
+  });
+
+  it("writes through the page's current profile writer", async () => {
+    const { result, rerender } = await rowUnder("subtitleMode", ENV);
+    const staleSet = result.current.set;
+    const current = jest.fn();
+
+    await rerender({ ...ENV, updateMediaSettings: current });
+    await act(async () => staleSet("Always" as never));
+
+    expect(current).toHaveBeenCalledWith({ subtitleMode: "Always" });
+    expect(updateMediaSettings).not.toHaveBeenCalled();
+  });
+});
 
 it("writes nothing while what the row needs is off", async () => {
   store.set(settingsAtom, { ...defaultValues, autoPlayNextEpisode: false });
