@@ -154,8 +154,7 @@ export const pickCountQuery = (
   source: ListSource,
   list: MatchList,
   pick: string,
-) =>
-  countQuery({ ...source, request: { ...source.request, [list]: [pick] } });
+) => countQuery({ ...source, request: { ...source.request, [list]: [pick] } });
 
 /** Every way to choose at least one of the picks. */
 const choicesOf = (picks: string[]): string[][] =>
@@ -342,8 +341,7 @@ export const fetchItemsPage = async ({
     startIndex = backwards
       ? Math.max(0, startIndex - request.limit)
       : startIndex + request.limit;
-    ahead =
-      toCheck.length > 0 && hasMore() ? readAhead(startIndex) : undefined;
+    ahead = toCheck.length > 0 && hasMore() ? readAhead(startIndex) : undefined;
     const found = page.filter((item) => hasEveryPick(item, toCheck));
     items = backwards ? [...found, ...items] : [...items, ...found];
   }

@@ -88,8 +88,11 @@ const renderGrid = async (
     ...grid,
     /** What every place shows, null when it is empty. */
     places: () => {
-      const { items = [], first = 0, length = 0 } =
-        grid.result.current.shown ?? {};
+      const {
+        items = [],
+        first = 0,
+        length = 0,
+      } = grid.result.current.shown ?? {};
       return Array.from(
         { length },
         (_, index) => items[index - first]?.Id ?? null,
@@ -192,9 +195,11 @@ test("starts over from a screen that is far from what was read", async () => {
 
   expectInPlace(grid, all);
   // One request each way, and none for the places in between.
-  expect(
-    server.lists().map(({ params }) => params.get("startIndex")),
-  ).toEqual(["0", "400", "364"]);
+  expect(server.lists().map(({ params }) => params.get("startIndex"))).toEqual([
+    "0",
+    "400",
+    "364",
+  ]);
 
   await grid.scrollTo(0, 11);
   await waitFor(() => expect(grid.places()[11]).toBe(all[11]));
@@ -240,7 +245,9 @@ test("leaves no empty place when there are fewer items than counted", async () =
   }
 
   await waitFor(() =>
-    expect(grid.places()).toEqual(all.filter((id) => !unreadable.includes(id!))),
+    expect(grid.places()).toEqual(
+      all.filter((id) => !unreadable.includes(id!)),
+    ),
   );
 });
 

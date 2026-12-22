@@ -52,20 +52,17 @@ describe("beforeLetterParams", () => {
   test.each([
     ["A to Z", false],
     ["Z to A", true],
-  ])(
-    "leaves out exactly what a jump lists, %s",
-    (_order, descending) => {
-      const whole = all({}, descending);
-      for (const letter of ALPHABET) {
-        const bounds = beforeLetterParams(letter, descending);
-        // No bounds stand for nothing, not for everything.
-        const before =
-          Object.keys(bounds).length > 0 ? all(bounds, descending) : [];
-        const from = all(alphabetJumpParams(letter, descending), descending);
-        expect([...before, ...from]).toEqual(whole);
-      }
-    },
-  );
+  ])("leaves out exactly what a jump lists, %s", (_order, descending) => {
+    const whole = all({}, descending);
+    for (const letter of ALPHABET) {
+      const bounds = beforeLetterParams(letter, descending);
+      // No bounds stand for nothing, not for everything.
+      const before =
+        Object.keys(bounds).length > 0 ? all(bounds, descending) : [];
+      const from = all(alphabetJumpParams(letter, descending), descending);
+      expect([...before, ...from]).toEqual(whole);
+    }
+  });
 });
 
 describe("alphabetJumpParams", () => {

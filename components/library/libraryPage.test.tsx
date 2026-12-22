@@ -197,9 +197,12 @@ jest.mock("@/components/filters/ResetFiltersButton", () => ({
 jest.mock("@/components/library/AlphabetRail", () => {
   const { Text } = jest.requireActual("react-native");
   return {
-    AlphabetRail: ({ onSelect }: { onSelect: (letter: string) => void }) => (
-      <Text onPress={() => onSelect("N")}>N</Text>
-    ),
+    AlphabetRail: ({ onSelect }: { onSelect: (letter: string) => void }) =>
+      ["N", "T"].map((letter) => (
+        <Text key={letter} onPress={() => onSelect(letter)}>
+          {letter}
+        </Text>
+      )),
   };
 });
 jest.mock("@/components/library/LibraryPlayButtons", () => ({
@@ -230,6 +233,19 @@ const VALIDATION_PROBLEM = {
   errors: { itemId: ["The value is not valid."] },
 };
 
+/** What the server answers to `GET /Items` for a library of these items. */
+const listedItems = (items: { Id: string; Name: string }[], url: string) => {
+  const params = new URL(url).searchParams;
+  const start = Number(params.get("startIndex"));
+  const limit = Number(params.get("limit"));
+  const before = params.get("nameLessThan");
+  const found = items.filter(({ Name }) => !before || Name < before);
+  return {
+    Items: found.slice(start, start + limit),
+    TotalRecordCount: found.length,
+  };
+};
+
 const libraryServer = (items: { Id: string; Name: string }[] = []) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, {
@@ -244,20 +260,9 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
     CollectionType: "movies",
   });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
-  api.mock.onGet(/\/Items\?/).reply(({ url }) => {
-    const params = new URL(url!).searchParams;
-    const start = Number(params.get("startIndex"));
-    const limit = Number(params.get("limit"));
-    const before = params.get("nameLessThan");
-    const found = items.filter(({ Name }) => !before || Name < before);
-    return [
-      200,
-      {
-        Items: found.slice(start, start + limit),
-        TotalRecordCount: found.length,
-      },
-    ];
-  });
+  api.mock
+    .onGet(/\/Items\?/)
+    .reply(({ url }) => [200, listedItems(items, url!)]);
   return api;
 };
 
@@ -494,12 +499,16 @@ test("asks once for a phone list's picks and how they combine", async () => {
   });
 });
 
+/** Two titles for each letter: A1, A2, B1 and so on. */
+const lettered = () =>
+  [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap((letter) =>
+    ["1", "2"].map((n) => ({ Id: letter + n, Name: letter + n })),
+  );
+
 test("opens the phone list at the place a letter has in it", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   mockVersion = "10.11.3";
-  const movies = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap((letter) =>
-    ["1", "2"].map((n) => ({ Id: letter + n, Name: letter + n })),
-  );
+  const movies = lettered();
   await renderLibrary(LIBRARY_ID, movies);
   const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
   await waitFor(() => expect(list().data).toHaveLength(52));
@@ -514,9 +523,37 @@ test("opens the phone list at the place a letter has in it", async () => {
 
   expect(list().data).toHaveLength(52);
   expect(list().data?.[26]).toMatchObject({ Name: "N1" });
-  await waitFor(() =>
-    expect(list().data?.[25]).toMatchObject({ Name: "M2" }),
-  );
+  await waitFor(() => expect(list().data?.[25]).toMatchObject({ Name: "M2" }));
+});
+
+// A list that moved any sooner would do so on the titles it is leaving.
+test("opens the phone list at the letter after a jump back", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  const movies = lettered();
+  const { api } = await renderLibrary(LIBRARY_ID, movies);
+  const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
+  const lastPlace = () => mockScrollToIndex.mock.lastCall?.[0].index;
+  await waitFor(() => expect(list().data).toHaveLength(52));
+
+  await fireEvent.press(screen.getByText("T"));
+  await waitFor(() => expect(lastPlace()).toBe(38));
+
+  let land!: () => void;
+  const landing = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  api.mock.onGet(/\/Items\?/).reply(async ({ url }) => {
+    await landing;
+    return [200, listedItems(movies, url!)];
+  });
+  await fireEvent.press(screen.getByText("N"));
+  // The list being left stays up until the new one is there.
+  expect(mockScrollToIndex).toHaveBeenCalledTimes(1);
+  expect(list().data?.[38]).toMatchObject({ Name: "T1" });
+  await act(async () => land());
+  await waitFor(() => expect(lastPlace()).toBe(26));
+  expect(list().data?.[26]).toMatchObject({ Name: "N1" });
 });
 
 test("matches all the genres of a TV library from the card after all", async () => {
