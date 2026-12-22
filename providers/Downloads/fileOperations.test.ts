@@ -454,4 +454,37 @@ describe("deleteAllAssociatedFiles", () => {
       expect(fakeFiles.deleted()).toEqual([]);
     },
   );
+
+  // The database relabels an original file's embedded subtitles Embed, the text ones a download
+  // made before then had fetched as files included: their files are still the download's.
+  it.each([
+    ["an older", "show_s01e01"],
+    ["a new", "item-1.source-1"],
+  ])(
+    "removes the file of a subtitle the database relabelled embedded, for %s download",
+    (_label, stem) => {
+      const video = `${DOCUMENTS}/${stem}.mp4`;
+      fakeFiles.add(video, `${DOCUMENTS}/${stem}_subtitle_2.subrip`);
+
+      deleteAllAssociatedFiles(
+        makeDownloaded({
+          videoFilePath: video,
+          videoFileName: `${stem}.mp4`,
+          mediaSource: {
+            MediaStreams: [
+              {
+                Type: "Subtitle",
+                DeliveryMethod: "Embed",
+                Index: 2,
+                Codec: "subrip",
+                IsExternal: false,
+              },
+            ],
+          },
+        }),
+      );
+
+      expect(fakeFiles.remaining()).toEqual([]);
+    },
+  );
 });
