@@ -179,6 +179,8 @@ export type AudioPlayerPresentConfig = {
   favorite: boolean;
   /** The time left under the moon, written by JS; null when the timer is off. */
   sleepTimerLabel: string | null;
+  /** The same for a screen reader, which reads each new text out: in minutes, not seconds. */
+  sleepTimerSpoken: string | null;
   rate: number;
   /** The TV's name; null on the phone. */
   outputName: string | null;

@@ -385,6 +385,8 @@ class AudioPlayerConfigRecord : Record {
     @Field var favorite: Boolean = false
     /** The time left under the moon; null when the timer is off. */
     @Field var sleepTimerLabel: String? = null
+    /** The same as TalkBack says it, in minutes; null when the timer is off. */
+    @Field var sleepTimerSpoken: String? = null
     @Field var rate: Double = 1.0
     /** The TV's name; null on this device. */
     @Field var outputName: String? = null

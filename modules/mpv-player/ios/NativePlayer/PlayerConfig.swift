@@ -433,6 +433,8 @@ struct AudioPlayerConfigRecord: Record {
 	@Field var favorite: Bool = false
 	/// The time left under the moon; nil when the timer is off.
 	@Field var sleepTimerLabel: String?
+	/// The same as VoiceOver says it, in minutes; nil when the timer is off.
+	@Field var sleepTimerSpoken: String?
 	@Field var rate: Double = 1
 	/// The TV's name; nil on this device.
 	@Field var outputName: String?

@@ -1,7 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import type { SessionEntry } from "@/services/audio/output";
-import { listWindow, queueList } from "./audioPlayerList";
+import {
+  listWindow,
+  PLAYLIST_NEW_ID,
+  playlistList,
+  queueList,
+} from "./audioPlayerList";
 
 /** The key and its values, so a case reads both. */
 const t = ((key: string, values?: Record<string, unknown>) =>
@@ -128,6 +133,94 @@ describe("queueList", () => {
       currentId: null,
       offset: 0,
       total: 0,
+    });
+  });
+});
+
+describe("playlistList", () => {
+  const playlists: BaseItemDto[] = [
+    { Id: "p1", Name: "Calm", ChildCount: 12 },
+    { Id: "p2", Name: "Road trip", ChildCount: 3 },
+  ];
+  const shown = (args: Partial<Parameters<typeof playlistList>[0]> = {}) =>
+    playlistList({
+      playlists,
+      naming: null,
+      added: null,
+      error: null,
+      imageUri: (item) => `https://server.example/${item.Id}`,
+      t,
+      ...args,
+    });
+  const createNew = {
+    id: PLAYLIST_NEW_ID,
+    title: "music.playlists.create_new",
+  };
+
+  it("lists the playlists under the way to make one", () => {
+    expect(shown()).toEqual({
+      id: "playlists",
+      title: "music.track_options.add_to_playlist",
+      caption: null,
+      note: null,
+      emptyText: "music.no_playlists",
+      editable: false,
+      currentId: null,
+      currentLabel: null,
+      nextLabel: null,
+      offset: 0,
+      total: 2,
+      action: createNew,
+      error: null,
+      rows: [
+        {
+          id: "p1",
+          title: "Calm",
+          subtitle: "12 music.tabs.tracks",
+          imageUri: "https://server.example/p1",
+        },
+        {
+          id: "p2",
+          title: "Road trip",
+          subtitle: "3 music.tabs.tracks",
+          imageUri: "https://server.example/p2",
+        },
+      ],
+    });
+  });
+
+  it("offers to make one when there is none", () => {
+    expect(shown({ playlists: [] })).toMatchObject({
+      rows: [],
+      total: 0,
+      action: createNew,
+    });
+  });
+
+  it("checks the playlist the track was just added to", () => {
+    expect(shown({ added: "p2" }).rows.map(({ check }) => check)).toEqual([
+      undefined,
+      'music.playlists.added_to {"name":"Road trip"}',
+    ]);
+  });
+
+  it("says why the last add failed, over rows that stay", () => {
+    const list = shown({ error: "boom" });
+
+    expect(list.error).toBe("boom");
+    expect(list.rows).toHaveLength(2);
+  });
+
+  it.each([
+    { value: "Song", error: null, busy: false },
+    { value: "Song", error: "boom", busy: true },
+  ])("asks for a name: %j", (naming) => {
+    expect(shown({ naming }).prompt).toEqual({
+      title: "music.playlists.create_playlist",
+      placeholder: "music.playlists.enter_name",
+      confirm: "music.playlists.create",
+      cancel: "common.back",
+      ...naming,
     });
   });
 });

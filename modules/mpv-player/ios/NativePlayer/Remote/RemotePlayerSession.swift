@@ -83,6 +83,8 @@ final class RemoteScreenState: ObservableObject {
 /// The time left under the audio screen's moon; nil when no timer runs.
 final class AudioTimerLabel: ObservableObject {
 	@Published var text: String?
+	/// What VoiceOver says of it, in minutes: a text that changes each second is read again each second.
+	@Published var spoken: String?
 }
 
 /// A failed send as the remote screen says it.

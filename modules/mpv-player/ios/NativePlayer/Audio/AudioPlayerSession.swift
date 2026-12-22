@@ -111,6 +111,7 @@ final class AudioPlayerSession: PresentedPlayer {
 		let content = AudioScreenContent.of(config.toScreenInput())
 		if screen.audio != content { screen.audio = content }
 		if screen.audioTimerLabel.text != config.sleepTimerLabel { screen.audioTimerLabel.text = config.sleepTimerLabel }
+		if screen.audioTimerLabel.spoken != config.sleepTimerSpoken { screen.audioTimerLabel.spoken = config.sleepTimerSpoken }
 		screen.publishList(config.list?.toList())
 		// Against what the view model holds: it empties them itself as the panel opens and closes.
 		let technical = (config.technicalLines ?? []).map { (label: $0.label, value: $0.value) }

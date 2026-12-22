@@ -341,6 +341,10 @@ class RemoteScreenState(
     var audioTimerLabel by mutableStateOf<String?>(null)
         internal set
 
+    /** What TalkBack says of it, in minutes: it reads each new text out. */
+    var audioTimerSpoken by mutableStateOf<String?>(null)
+        internal set
+
     /** The audio screen's list panel; empty over a TV's video. */
     var audioList by mutableStateOf(PlayerListPanelModel())
         private set

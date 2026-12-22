@@ -8,6 +8,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
+import useRouter from "@/hooks/useAppRouter";
+import { useAudioPlayerPlaylists } from "@/hooks/useAudioPlayerPlaylists";
 import { useFavorite } from "@/hooks/useFavorite";
 import { useMiniPlayerTint } from "@/hooks/useMiniPlayerTint";
 import { useSleepCountdown } from "@/hooks/useSleepCountdown";
@@ -17,25 +19,33 @@ import {
 } from "@/modules/mpv-player/src/AudioPlayerPresentation";
 import type { AudioPlayerAction } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
+import { audioStorageEvents, deleteTrack } from "@/providers/AudioStorage";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
 import { musicContent } from "@/services/audio/musicContent";
-import { apiAtom } from "@/utils/atoms/api";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { useSettings } from "@/utils/atoms/settings";
-import { audioMenuCommand } from "@/utils/audioPlayer/audioPlayerMenu";
+import { PLAYLISTS_LIST_ID } from "@/utils/audioPlayer/audioPlayerList";
+import {
+  audioMenuCommand,
+  type TrackOption,
+} from "@/utils/audioPlayer/audioPlayerMenu";
 import { createAudioPlayerScreen } from "@/utils/audioPlayer/audioPlayerScreen";
 import {
   type AudioPlayerScreenState,
   audioPlayerArtwork,
   buildAudioPlayerConfig,
+  LIST_CLOSED,
+  NOTHING_OPEN,
   nextRepeat,
 } from "@/utils/audioPlayer/buildAudioPlayerConfig";
 import { logAndCaptureError } from "@/utils/log";
-
-const NOTHING_OPEN: AudioPlayerScreenState = {
-  list: null,
-  technicalOpen: false,
-};
+import {
+  downloadTrackPermanently,
+  trackAlbumId,
+  trackArtistId,
+  trackOptionState,
+} from "@/utils/music/trackDownloads";
 
 const subscribeSession = (listener: () => void) =>
   audioSession.subscribe(listener);
@@ -50,7 +60,7 @@ const queueIndexOf = (list: string, id: string): number | undefined => {
   return index < 0 ? undefined : index;
 };
 
-/** The session's answer to a press, for those that touch neither the screen's own state nor the favorite. */
+/** What a press asks of the session; what the screen or the app answers itself is the controller's. */
 const runOnSession = (action: AudioPlayerAction): void | Promise<void> => {
   const { features, shuffled, repeat } = audioSession.getSnapshot();
   switch (action.type) {
@@ -71,7 +81,7 @@ const runOnSession = (action: AudioPlayerAction): void | Promise<void> => {
       return musicContent.setRepeat(nextRepeat(repeat));
     case "menu": {
       const command = audioMenuCommand(action.id);
-      // A speed is a book's.
+      // A speed is a book's, a track's option the controller's.
       if (command?.kind === "sleepTimer")
         return musicContent.setSleepTimer(command.timer);
       return;
@@ -95,13 +105,11 @@ const runOnSession = (action: AudioPlayerAction): void | Promise<void> => {
     case "favorite":
     case "listOpen":
     case "listClose":
+    case "listSubmit":
       return;
     // A book's.
     case "rate":
     case "bookmark":
-      return;
-    // No list here asks for a name yet.
-    case "listSubmit":
       return;
     default:
       action satisfies never;
@@ -146,16 +154,50 @@ export function AudioPlayerController() {
     null,
   );
   const [screenState, setScreenState] = useState(NOTHING_OPEN);
+  // Two presses can come before a render: the second reads what the first left.
+  const latestState = useRef(NOTHING_OPEN);
+  const [state] = useState(() => ({
+    get: () => latestState.current,
+    // Sent again even when nothing changed: native waits for the answer.
+    change: (patch: Partial<AudioPlayerScreenState>) => {
+      latestState.current = { ...latestState.current, ...patch };
+      setScreenState(latestState.current);
+    },
+  }));
+  const { playlists, ...playlistActions } = useAudioPlayerPlaylists(
+    state,
+    screenState.list?.id === PLAYLISTS_LIST_ID,
+  );
   const [screen] = useState(() =>
     createAudioPlayerScreen(() => store.set(audioPlayerOpenAtom, false)),
   );
   const tvName = target?.name ?? null;
 
+  // Counts what changed in the phone's storage of the track shown.
+  const [storageVersion, setStorageVersion] = useState(0);
+  const itemId = item?.Id;
+  useEffect(() => {
+    if (!open) return;
+    const reread = (event: { itemId: string }) => {
+      if (event.itemId === itemId) setStorageVersion((version) => version + 1);
+    };
+    audioStorageEvents.on("complete", reread);
+    audioStorageEvents.on("error", reread);
+    return () => {
+      audioStorageEvents.off("complete", reread);
+      audioStorageEvents.off("error", reread);
+    };
+  }, [open, itemId]);
+  const trackOptions = useMemo(
+    () => (open && item ? trackOptionState(item) : null),
+    [open, item, storageVersion],
+  );
+
   // A timer's countdown is a new object at each render.
   const timerKey = JSON.stringify(sleepTimer);
   const config = useMemo(
     () =>
-      open && api
+      open && api && trackOptions
         ? buildAudioPlayerConfig({
             snapshot,
             positionSec: audioSession.getPosition(),
@@ -165,6 +207,8 @@ export function AudioPlayerController() {
             tvName,
             reconnecting,
             screen: screenState,
+            trackOptions,
+            playlists,
             api,
             settings,
             t,
@@ -180,6 +224,8 @@ export function AudioPlayerController() {
       tvName,
       reconnecting,
       screenState,
+      trackOptions,
+      playlists,
       settings,
       t,
     ],
@@ -204,39 +250,116 @@ export function AudioPlayerController() {
     });
   }, [open]);
 
+  const router = useRouter();
   // Read at the press: set at the commit, so an event before the passive effects reads it.
-  const toggle = useRef(toggleFavorite);
+  const latest = useRef({ toggleFavorite, router, playlistActions });
   useLayoutEffect(() => {
-    toggle.current = toggleFavorite;
-  }, [toggleFavorite]);
+    latest.current = { toggleFavorite, router, playlistActions };
+  });
 
   useEffect(() => {
-    const setTechnicalOpen = (technicalOpen: boolean) =>
-      setScreenState((state) => ({ ...state, technicalOpen }));
+    const runTrackOption = async (option: TrackOption) => {
+      const { entries, index, features } = audioSession.getSnapshot();
+      const item = entries[index]?.item;
+      if (!item?.Id) return;
+      // Out of the player: it closes, and the app goes there.
+      const leaveFor = (
+        href: Parameters<typeof latest.current.router.push>[0],
+      ) => {
+        store.set(audioPlayerOpenAtom, false);
+        latest.current.router.push(href);
+      };
+      switch (option) {
+        case "playNext":
+          // The TV adds at the end whatever it is sent: so does the queue shown.
+          if (features.queueEdit) audioSession.insertNext([item]);
+          else audioSession.append([item]);
+          return;
+        case "addToQueue":
+          audioSession.append([item]);
+          return;
+        case "addToPlaylist":
+          latest.current.playlistActions.openFor(item);
+          return;
+        case "download": {
+          const api = store.get(apiAtom);
+          const userId = store.get(userAtom)?.Id;
+          if (!api || !userId) return;
+          await downloadTrackPermanently(api, userId, item.Id);
+          setStorageVersion((version) => version + 1);
+          return;
+        }
+        case "delete":
+          await deleteTrack(item.Id);
+          setStorageVersion((version) => version + 1);
+          return;
+        case "album": {
+          const albumId = trackAlbumId(item);
+          if (albumId)
+            leaveFor({
+              pathname: "/music/album/[albumId]",
+              params: { albumId },
+            });
+          return;
+        }
+        case "artist": {
+          const artistId = trackArtistId(item);
+          if (artistId)
+            leaveFor({
+              pathname: "/music/artist/[artistId]",
+              params: { artistId },
+            });
+          return;
+        }
+        default:
+          option satisfies never;
+      }
+    };
+    const run = (action: AudioPlayerAction): void | Promise<void> => {
+      switch (action.type) {
+        case "favorite":
+          return latest.current.toggleFavorite();
+        case "listOpen":
+          // Out of the name field, back to the playlists.
+          if (action.list === PLAYLISTS_LIST_ID && state.get().playlistTrack)
+            return state.change({ playlistName: null });
+          return state.change({
+            ...LIST_CLOSED,
+            list: { id: action.list, around: action.around ?? null },
+          });
+        case "listClose":
+          return state.change(LIST_CLOSED);
+        case "listSubmit":
+          if (action.list === PLAYLISTS_LIST_ID)
+            return latest.current.playlistActions.create(action.text);
+          return;
+        case "listPlay":
+          if (action.list === PLAYLISTS_LIST_ID)
+            return latest.current.playlistActions.pick(action.id);
+          return runOnSession(action);
+        case "menu": {
+          const command = audioMenuCommand(action.id);
+          if (command?.kind === "track") return runTrackOption(command.option);
+          return runOnSession(action);
+        }
+        default:
+          return runOnSession(action);
+      }
+    };
     const subscriptions = [
       addAudioPlayerListener("onAudioPlayerAction", (action) => {
-        if (action.type === "favorite") toggle.current();
-        // Sent again even when nothing changed: native waits for the answer.
-        else if (action.type === "listOpen")
-          setScreenState((state) => ({
-            ...state,
-            list: { id: action.list, around: action.around ?? null },
-          }));
-        else if (action.type === "listClose")
-          setScreenState((state) => ({ ...state, list: null }));
-        else
-          Promise.resolve(runOnSession(action)).catch((error) =>
-            logAndCaptureError("A press on the audio player failed", error),
-          );
+        Promise.resolve(run(action)).catch((error) =>
+          logAndCaptureError("A press on the audio player failed", error),
+        );
       }),
       addAudioPlayerListener("onTechnicalInfoRequested", () =>
-        setTechnicalOpen(true),
+        state.change({ technicalOpen: true }),
       ),
       addAudioPlayerListener("onTechnicalInfoClosed", () =>
-        setTechnicalOpen(false),
+        state.change({ technicalOpen: false }),
       ),
       addAudioPlayerListener("onDismiss", () => {
-        setScreenState(NOTHING_OPEN);
+        state.change(NOTHING_OPEN);
         screen.dismissed();
       }),
     ];
@@ -246,7 +369,7 @@ export function AudioPlayerController() {
       screen.show(null);
       store.set(audioPlayerOpenAtom, false);
     };
-  }, [screen, store]);
+  }, [screen, state, store]);
 
   return null;
 }

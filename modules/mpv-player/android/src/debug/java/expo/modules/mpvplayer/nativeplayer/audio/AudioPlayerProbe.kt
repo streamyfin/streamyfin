@@ -349,6 +349,7 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
         it.repeat = repeat.js
         it.favorite = favorite
         it.sleepTimerLabel = timer?.let { left -> "%d:%02d".format(Locale.ROOT, left / 60, left % 60) }
+        it.sleepTimerSpoken = timer?.let { left -> "${(left + 59) / 60} minutes" }
         it.outputName = look.output
         it.reconnecting = look.reconnecting
         it.menu = menu()

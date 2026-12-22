@@ -55,6 +55,7 @@ const config: AudioPlayerPresentConfig = {
   repeat: "off",
   favorite: false,
   sleepTimerLabel: null,
+  sleepTimerSpoken: null,
   rate: 1,
   outputName: null,
   reconnecting: false,

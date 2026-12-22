@@ -587,6 +587,7 @@ private struct RemoteTimerLabel: View {
 				.lineLimit(1)
 				.minimumScaleFactor(0.5)
 				.frame(width: remoteButton, height: PlayerConstants.audioTimerLabelHeight)
+				.accessibilityLabel(timer.spoken ?? text)
 		}
 	}
 }

@@ -14,12 +14,33 @@ import {
 /** What a line chosen in one of the audio screen's menus asks of the session. */
 export type AudioMenuCommand =
   | { kind: "sleepTimer"; timer: SleepTimer }
-  | { kind: "rate"; rate: number };
+  | { kind: "rate"; rate: number }
+  | { kind: "track"; option: TrackOption };
+
+/** What the "more" menu does with the track playing. */
+export type TrackOption =
+  | "playNext"
+  | "addToQueue"
+  | "addToPlaylist"
+  | "download"
+  | "delete"
+  | "album"
+  | "artist";
+
+export interface TrackOptionState {
+  download: "none" | "downloading" | "downloaded";
+  /** A copy of the cache only. */
+  cached: boolean;
+  hasAlbum: boolean;
+  hasArtist: boolean;
+}
 
 /** Music stops at the end of its track, a book at the end of its chapter: the "chapter" mode stands for either. */
 type EndOf = "track" | "chapter";
 
 const MINUTE_MS = 60_000;
+
+const minutesLeft = (remainingMs: number) => Math.ceil(remainingMs / MINUTE_MS);
 
 export const sleepTimerLines = (
   timer: SleepTimer,
@@ -33,7 +54,7 @@ export const sleepTimerLines = (
     label:
       timer.mode === "duration"
         ? t("audiobooks.sleep.title_minutes_left", {
-            count: Math.ceil(timer.remainingMs / MINUTE_MS),
+            count: minutesLeft(timer.remainingMs),
           })
         : t("audiobooks.sleep.title"),
   },
@@ -76,6 +97,26 @@ export const sleepTimerLabel = (
     : t("audiobooks.sleep.chapter_short");
 };
 
+/**
+ * What a screen reader says of the running timer; null when it is off. In
+ * minutes: it reads a text again each time it changes, and the label changes
+ * each second.
+ */
+export const sleepTimerSpoken = (
+  timer: SleepTimer,
+  endOf: EndOf,
+  t: TFunction,
+): string | null => {
+  if (timer.mode === "off") return null;
+  if (timer.mode === "duration")
+    return t("audiobooks.sleep.minutes", {
+      count: minutesLeft(timer.remainingMs),
+    });
+  return endOf === "track"
+    ? t("audiobooks.sleep.end_of_track")
+    : t("audiobooks.sleep.end_of_chapter");
+};
+
 /** The speeds the output can play; none for an output that plays one speed only. */
 export const speedLines = (
   rate: number,
@@ -103,12 +144,98 @@ export const speedLines = (
   ];
 };
 
+const TRACK_OPTIONS: readonly TrackOption[] = [
+  "playNext",
+  "addToQueue",
+  "addToPlaylist",
+  "download",
+  "delete",
+  "album",
+  "artist",
+];
+
+/** The track's options, as the music lists' own sheet has them; its favorite is the screen's heart. */
+export const trackOptionLines = (
+  { download, cached, hasAlbum, hasArtist }: TrackOptionState,
+  t: TFunction,
+): AudioPlayerMenuLine[] => {
+  const line = (
+    id: string,
+    label: string,
+    rest: Partial<AudioPlayerMenuLine> = {},
+  ): AudioPlayerMenuLine => ({
+    id: `track.${id}`,
+    group: "more",
+    label,
+    ...rest,
+  });
+  const downloaded = download === "downloaded";
+  const onlyCached = cached && !downloaded;
+  return [
+    line("playNext", t("music.track_options.play_next"), { icon: "playNext" }),
+    line("addToQueue", t("music.track_options.add_to_queue"), {
+      icon: "addToQueue",
+    }),
+    line("addToPlaylist", t("music.track_options.add_to_playlist"), {
+      icon: "addToPlaylist",
+    }),
+    download === "none"
+      ? line("download", t("music.track_options.download"), {
+          icon: "download",
+          separatorBefore: true,
+        })
+      : line(
+          download,
+          downloaded
+            ? t("music.track_options.downloaded")
+            : t("music.track_options.downloading"),
+          {
+            icon: downloaded ? "downloaded" : "download",
+            enabled: false,
+            separatorBefore: true,
+          },
+        ),
+    ...(onlyCached
+      ? [line("cached", t("music.track_options.cached"), { enabled: false })]
+      : []),
+    ...(downloaded || onlyCached
+      ? [
+          line(
+            "delete",
+            downloaded
+              ? t("music.track_options.delete_download")
+              : t("music.track_options.delete_cache"),
+            { icon: "delete", destructive: true },
+          ),
+        ]
+      : []),
+    ...(hasAlbum
+      ? [
+          line("album", t("music.track_options.go_to_album"), {
+            icon: "album",
+            separatorBefore: true,
+          }),
+        ]
+      : []),
+    ...(hasArtist
+      ? [
+          line("artist", t("music.track_options.go_to_artist"), {
+            icon: "artist",
+            ...(hasAlbum ? {} : { separatorBefore: true }),
+          }),
+        ]
+      : []),
+  ];
+};
+
 /** Reads a chosen line's id back; null for a title or an id no menu here writes. */
 export const audioMenuCommand = (id: string): AudioMenuCommand | null => {
   if (id === "sleep.off") return { kind: "sleepTimer", timer: SLEEP_TIMER_OFF };
   if (id === "sleep.end") {
     return { kind: "sleepTimer", timer: { mode: "chapter" } };
   }
+  const option = TRACK_OPTIONS.find((value) => id === `track.${value}`);
+  if (option) return { kind: "track", option };
   const minutes = AUDIOBOOK_SLEEP_TIMER_MINUTES.find(
     (value) => id === `sleep.${value}`,
   );

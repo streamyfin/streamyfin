@@ -1,15 +1,27 @@
 import { getLibraryApi, getPlaylistApi } from "@jellyfin/sdk/lib/utils/api";
 import { useMutation } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+
+/** `toasts` is false for a caller that says the outcome itself: the audio screen, in its own panel. */
+interface MutationOptions {
+  toasts?: boolean;
+}
+
+/** What a track just added is said with. */
+export const addedToPlaylistText = (t: TFunction, playlistName?: string) =>
+  playlistName
+    ? t("music.playlists.added_to", { name: playlistName })
+    : t("music.playlists.added");
 
 /**
  * Hook to create a new playlist
  */
-export const useCreatePlaylist = () => {
+export const useCreatePlaylist = ({ toasts = true }: MutationOptions = {}) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const queryClient = useNetworkAwareQueryClient();
@@ -43,9 +55,10 @@ export const useCreatePlaylist = () => {
         queryKey: ["music-playlists"],
         refetchType: "all",
       });
-      toast.success(t("music.playlists.created"));
+      if (toasts) toast.success(t("music.playlists.created"));
     },
     onError: (error: Error) => {
+      if (!toasts) return;
       toast.error(error.message || t("music.playlists.failed_to_create"));
     },
   });
@@ -56,7 +69,7 @@ export const useCreatePlaylist = () => {
 /**
  * Hook to add a track to a playlist
  */
-export const useAddToPlaylist = () => {
+export const useAddToPlaylist = ({ toasts = true }: MutationOptions = {}) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const queryClient = useNetworkAwareQueryClient();
@@ -88,15 +101,10 @@ export const useAddToPlaylist = () => {
       queryClient.invalidateQueries({
         queryKey: ["music-playlist", variables.playlistId],
       });
-      if (variables.playlistName) {
-        toast.success(
-          t("music.playlists.added_to", { name: variables.playlistName }),
-        );
-      } else {
-        toast.success(t("music.playlists.added"));
-      }
+      if (toasts) toast.success(addedToPlaylistText(t, variables.playlistName));
     },
     onError: (error: Error) => {
+      if (!toasts) return;
       toast.error(error.message || t("music.playlists.failed_to_add"));
     },
   });

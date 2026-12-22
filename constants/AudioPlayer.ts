@@ -7,3 +7,6 @@ export const AUDIO_PLAYER_LIST_WINDOW = 400;
 
 /** A list row's image, in points, which its request is sized from (LIST_IMAGE_DP in PlayerConstants.kt, listImageSize in PlayerConstants.swift). */
 export const AUDIO_PLAYER_LIST_IMAGE_SIZE = 40;
+
+/** How long a playlist's row keeps the check of a track just added to it before the panel closes: the time to see it. */
+export const AUDIO_PLAYER_PLAYLIST_ADDED_SHOWN_MS = 1000;

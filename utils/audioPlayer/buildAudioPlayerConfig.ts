@@ -3,6 +3,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import { AUDIO_PLAYER_LIST_IMAGE_SIZE } from "@/constants/AudioPlayer";
 import type {
+  AudioPlayerList,
   AudioPlayerPresentConfig,
   AudioPlayerStrings,
 } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
@@ -21,11 +22,18 @@ import {
   hasHeaders,
 } from "@/utils/customHeaders";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import type { ImageKind } from "@/utils/jellyfin/image/resolveItemImage";
 import { buildNativePlayerStrings } from "@/utils/nativePlayer/buildNativePlayerConfig";
 import { remoteArtworkMax } from "@/utils/remotePlayer/buildRemotePlayerConfig";
 import { audioPlayerCapabilities } from "./audioPlayerCapabilities";
-import { queueList } from "./audioPlayerList";
-import { sleepTimerLabel, sleepTimerLines } from "./audioPlayerMenu";
+import { PLAYLISTS_LIST_ID, playlistList, queueList } from "./audioPlayerList";
+import {
+  sleepTimerLabel,
+  sleepTimerLines,
+  sleepTimerSpoken,
+  type TrackOptionState,
+  trackOptionLines,
+} from "./audioPlayerMenu";
 import { audioTechnicalLines } from "./audioTechnicalInfo";
 
 /** What JS holds open on the audio screen. */
@@ -33,7 +41,29 @@ export interface AudioPlayerScreenState {
   /** The panel's list; `around` is an index in the whole list, null for the entry playing. */
   list: { id: string; around: number | null } | null;
   technicalOpen: boolean;
+  /** The track the playlists were opened for: another may play since. */
+  playlistTrack: { id: string; title: string } | null;
+  /** The field that names a new playlist, null while the playlists show. */
+  playlistName: { error: string | null; busy: boolean } | null;
+  /** An add on its way, or just done. */
+  playlistAdd: { id: string; state: "sending" | "added" } | null;
+  /** Why the last add failed. */
+  playlistError: string | null;
 }
+
+/** No panel, and nothing left of the one that was. */
+export const LIST_CLOSED = {
+  list: null,
+  playlistTrack: null,
+  playlistName: null,
+  playlistAdd: null,
+  playlistError: null,
+} satisfies Partial<AudioPlayerScreenState>;
+
+export const NOTHING_OPEN: AudioPlayerScreenState = {
+  ...LIST_CLOSED,
+  technicalOpen: false,
+};
 
 export interface AudioPlayerConfigInput {
   snapshot: AudioSessionSnapshot;
@@ -45,6 +75,9 @@ export interface AudioPlayerConfigInput {
   tvName: string | null;
   reconnecting: boolean;
   screen: AudioPlayerScreenState;
+  trackOptions: TrackOptionState;
+  /** Empty until the server answers, and while their panel is closed. */
+  playlists: BaseItemDto[];
   api: Api;
   settings: Settings;
   t: TFunction;
@@ -85,20 +118,65 @@ const audioPlayerStrings = (t: TFunction): Required<AudioPlayerStrings> => ({
   listPlaying: t("music.now_playing"),
 });
 
-/** All the audio screen shows of the session; null when it holds nothing this screen shows, a book included. */
-export const buildAudioPlayerConfig = ({
-  snapshot,
-  positionSec,
-  favorite,
-  sleepTimer,
-  tint,
-  tvName,
-  reconnecting,
+/** The list the panel shows; null for one this screen does not have. */
+const openList = ({
+  snapshot: { entries, index, features },
   screen,
+  playlists,
   api,
-  settings,
   t,
-}: AudioPlayerConfigInput): AudioPlayerPresentConfig | null => {
+}: AudioPlayerConfigInput): AudioPlayerList | null => {
+  const imageUri = (kind: ImageKind) => (row: BaseItemDto) =>
+    getItemImageUrl(api, row, kind, {
+      width: AUDIO_PLAYER_LIST_IMAGE_SIZE,
+      height: AUDIO_PLAYER_LIST_IMAGE_SIZE,
+    });
+  switch (screen.list?.id) {
+    case "queue":
+      return queueList({
+        entries,
+        index,
+        editable: features.queueEdit,
+        around: screen.list.around,
+        imageUri: imageUri("album"),
+        t,
+      });
+    case PLAYLISTS_LIST_ID:
+      return playlistList({
+        playlists,
+        naming:
+          screen.playlistName && screen.playlistTrack
+            ? { value: screen.playlistTrack.title, ...screen.playlistName }
+            : null,
+        added:
+          screen.playlistAdd?.state === "added" ? screen.playlistAdd.id : null,
+        error: screen.playlistError,
+        imageUri: imageUri("primary"),
+        t,
+      });
+    default:
+      return null;
+  }
+};
+
+/** All the audio screen shows of the session; null when it holds nothing this screen shows, a book included. */
+export const buildAudioPlayerConfig = (
+  input: AudioPlayerConfigInput,
+): AudioPlayerPresentConfig | null => {
+  const {
+    snapshot,
+    positionSec,
+    favorite,
+    sleepTimer,
+    tint,
+    tvName,
+    reconnecting,
+    screen,
+    trackOptions,
+    api,
+    settings,
+    t,
+  } = input;
   const { entries, index, features, repeat } = snapshot;
   const entry = entries[index];
   if (snapshot.kind !== "music" || !entry) return null;
@@ -127,6 +205,9 @@ export const buildAudioPlayerConfig = ({
     sleepTimerLabel: features.sleepTimer
       ? sleepTimerLabel(sleepTimer, "track", t)
       : null,
+    sleepTimerSpoken: features.sleepTimer
+      ? sleepTimerSpoken(sleepTimer, "track", t)
+      : null,
     rate: snapshot.rate,
     outputName: onTv ? tvName : null,
     reconnecting: onTv && reconnecting,
@@ -143,21 +224,10 @@ export const buildAudioPlayerConfig = ({
     ...(screen.technicalOpen
       ? { technicalLines: audioTechnicalLines(snapshot.media[entry.key], t) }
       : {}),
-    menu: features.sleepTimer ? sleepTimerLines(sleepTimer, "track", t) : [],
-    list:
-      screen.list?.id === "queue"
-        ? queueList({
-            entries,
-            index,
-            editable: features.queueEdit,
-            around: screen.list.around,
-            imageUri: (row) =>
-              getItemImageUrl(api, row, "album", {
-                width: AUDIO_PLAYER_LIST_IMAGE_SIZE,
-                height: AUDIO_PLAYER_LIST_IMAGE_SIZE,
-              }),
-            t,
-          })
-        : null,
+    menu: [
+      ...trackOptionLines(trackOptions, t),
+      ...(features.sleepTimer ? sleepTimerLines(sleepTimer, "track", t) : []),
+    ],
+    list: openList(input),
   };
 };

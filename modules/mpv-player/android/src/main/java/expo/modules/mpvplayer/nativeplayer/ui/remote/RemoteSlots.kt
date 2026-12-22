@@ -667,8 +667,8 @@ private fun RemoteEndButtons(viewModel: PlayerViewModel, screen: RemoteScreenSta
                         viewModel.strings.get("sleepTimer", "Sleep timer"),
                         active = item.on,
                         // Read in the semantics, not in composition: TalkBack says the time left, and nothing is drawn
-                        // again.
-                        modifier = Modifier.semantics { screen.audioTimerLabel?.let { stateDescription = it } },
+                        // again. In minutes: it reads each new text out.
+                        modifier = Modifier.semantics { screen.audioTimerSpoken?.let { stateDescription = it } },
                         showsDot = false,
                         onClick = open,
                     )

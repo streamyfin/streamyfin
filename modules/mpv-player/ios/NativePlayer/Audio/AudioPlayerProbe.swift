@@ -412,6 +412,7 @@ private final class ProbeMusic {
 		config.repeatMode = repeatMode.rawValue
 		config.favorite = favorite
 		config.sleepTimerLabel = timer.map { String(format: "%d:%02d", $0 / 60, $0 % 60) }
+		config.sleepTimerSpoken = timer.map { "\(($0 + 59) / 60) minutes" }
 		config.outputName = look.output
 		config.reconnecting = look.reconnecting
 		config.menu = menu()

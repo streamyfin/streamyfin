@@ -12,9 +12,13 @@ import {
 } from "@/utils/audiobooks/sleepTimer";
 import {
   type AudioPlayerConfigInput,
+  type AudioPlayerScreenState,
   buildAudioPlayerConfig,
+  NOTHING_OPEN,
   nextRepeat,
 } from "./buildAudioPlayerConfig";
+
+jest.mock("@/providers/AudioStorage", () => ({}));
 
 const t = ((key: string) => key) as unknown as TFunction;
 
@@ -83,7 +87,17 @@ const input = (
   tint: null,
   tvName: null,
   reconnecting: false,
-  screen: { list: null, technicalOpen: false },
+  screen: NOTHING_OPEN,
+  trackOptions: {
+    download: "none",
+    cached: false,
+    hasAlbum: false,
+    hasArtist: false,
+  },
+  playlists: [
+    { Id: "p1", Name: "Calm", ChildCount: 12 },
+    { Id: "p2", Name: "Road trip", ChildCount: 3 },
+  ],
   api: makeApi(),
   settings: defaultValues,
   t,
@@ -106,8 +120,8 @@ const running: SleepTimer = {
   totalMs: 30 * 60_000,
   remainingMs: 28 * 60_000 + 10_000,
 };
-const queueOpen = { list: { id: "queue", around: null }, technicalOpen: false };
-const technicalOpen = { list: null, technicalOpen: true };
+const queueOpen = { ...NOTHING_OPEN, list: { id: "queue", around: null } };
+const technicalOpen = { ...NOTHING_OPEN, technicalOpen: true };
 
 const sleepLines = (config: AudioPlayerPresentConfig) =>
   (config.menu ?? []).filter(({ id }) => id.startsWith("sleep."));
@@ -127,6 +141,7 @@ test("the track playing, as the session has it", () => {
     repeat: "off",
     favorite: false,
     sleepTimerLabel: null,
+    sleepTimerSpoken: null,
     outputName: null,
     reconnecting: false,
     tint: null,
@@ -171,9 +186,10 @@ it.each<
       config.outputName,
       config.capabilities.shuffleEnabled,
       config.sleepTimerLabel,
+      config.sleepTimerSpoken,
       sleepLines(config),
     ],
-    ["Living Room", false, null, []],
+    ["Living Room", false, null, null, []],
   ],
   [
     "a TV coming back waits",
@@ -192,11 +208,12 @@ it.each<
     [{}, { sleepTimer: running }],
     (config) => [
       config.sleepTimerLabel,
+      config.sleepTimerSpoken,
       sleepLines(config)
         .filter(({ checked }) => checked)
         .map(({ id }) => id),
     ],
-    ["28:10", ["sleep.30"]],
+    ["28:10", "audiobooks.sleep.minutes", ["sleep.30"]],
   ],
   [
     "a favorite is one",
@@ -253,12 +270,58 @@ test("the queue open lists the track playing, then what comes after it", () => {
 });
 
 test("a list this screen does not know shows none", () => {
-  const screen = {
-    list: { id: "chapters", around: null },
-    technicalOpen: false,
-  };
+  const screen = { ...NOTHING_OPEN, list: { id: "chapters", around: null } };
 
   expect(build({}, { screen }).list).toBeNull();
+});
+
+test("the track's options come before the timer's lines", () => {
+  const groups = (build().menu ?? []).map(({ group }) => group);
+
+  expect(groups[0]).toBe("more");
+  expect(groups.lastIndexOf("more")).toBeLessThan(groups.indexOf("sleepTimer"));
+});
+
+describe("the playlists open", () => {
+  const list = (screen: Partial<AudioPlayerScreenState>) =>
+    build(
+      {},
+      {
+        screen: {
+          ...NOTHING_OPEN,
+          list: { id: "playlists", around: null },
+          playlistTrack: { id: "item-0", title: "Song" },
+          ...screen,
+        },
+      },
+    ).list;
+  const checked = (screen: Partial<AudioPlayerScreenState>) =>
+    list(screen)
+      ?.rows.filter(({ check }) => check)
+      .map(({ id }) => id);
+
+  test("the rows", () => {
+    expect(list({})).toMatchObject({ id: "playlists", total: 2, error: null });
+    expect(list({})).not.toHaveProperty("prompt");
+  });
+
+  // The track playing may have changed since the panel opened.
+  test("the name field starts from the track they were opened on", () => {
+    expect(
+      list({ playlistName: { error: null, busy: false } })?.prompt?.value,
+    ).toBe("Song");
+  });
+
+  test.each([
+    ["sending", []],
+    ["added", ["p2"]],
+  ] as const)("an add %s", (state, ids) => {
+    expect(checked({ playlistAdd: { id: "p2", state } })).toEqual(ids);
+  });
+
+  test("an add that failed", () => {
+    expect(list({ playlistError: "boom" })?.error).toBe("boom");
+  });
 });
 
 test("a track without an artist names its album's", () => {

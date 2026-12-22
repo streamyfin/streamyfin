@@ -1,10 +1,12 @@
 import { act, render } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
+import { AUDIO_PLAYER_PLAYLIST_ADDED_SHOWN_MS } from "@/constants/AudioPlayer";
 import type {
   AudioPlayerAction,
   AudioPlayerPresentConfig,
 } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import { NativePlayerNativeModule } from "@/modules/mpv-player/src/NativePlayerModule";
+import { deleteTrack, isPermanentlyDownloaded } from "@/providers/AudioStorage";
 import { audioSession } from "@/services/audio/AudioSession";
 import { musicContent } from "@/services/audio/musicContent";
 import {
@@ -19,9 +21,11 @@ import {
   emitNativePlayerEvent,
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
-import { apiAtom } from "@/utils/atoms/api";
+import { appRouter } from "@/test-utils/stubModules";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { sleepTimerForMinutes } from "@/utils/audiobooks/sleepTimer";
+import { downloadTrackPermanently } from "@/utils/music/trackDownloads";
 import { AudioPlayerController } from "./AudioPlayerController";
 
 let mockPlayer: NativePlayerDoubleState = createNativePlayerDoubleState();
@@ -65,10 +69,15 @@ jest.mock("@/services/audio/AudioSession", () => {
         return () => positionListeners.delete(listener);
       },
       ...Object.fromEntries(
-        ["pause", "seekTo", "setRate", "move", "removeAt"].map((name) => [
-          name,
-          jest.fn(async () => {}),
-        ]),
+        [
+          "pause",
+          "seekTo",
+          "setRate",
+          "move",
+          "removeAt",
+          "insertNext",
+          "append",
+        ].map((name) => [name, jest.fn(async () => {})]),
       ),
     },
   };
@@ -89,6 +98,45 @@ jest.mock("@/services/audio/musicContent", () => ({
     sleepTimerOf: () => ({ mode: "off" }),
     sleepGeneration: () => 0,
   },
+}));
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => require("@/test-utils/stubModules").appRouterModule,
+);
+// The phone's storage: what it says of a track, and what it tells of a download.
+const mockStorageListeners = new Map<string, (event: object) => void>();
+jest.mock("@/providers/AudioStorage", () => ({
+  deleteTrack: jest.fn(async () => {}),
+  isCached: jest.fn(() => false),
+  isPermanentDownloading: jest.fn(() => false),
+  isPermanentlyDownloaded: jest.fn(() => false),
+  audioStorageEvents: {
+    on: (type: string, listener: (event: object) => void) =>
+      mockStorageListeners.set(type, listener),
+    off: (type: string) => mockStorageListeners.delete(type),
+  },
+}));
+jest.mock("@/utils/music/trackDownloads", () => ({
+  ...jest.requireActual("@/utils/music/trackDownloads"),
+  downloadTrackPermanently: jest.fn(async () => {}),
+}));
+const mockAdd = jest.fn(async (..._args: unknown[]) => {});
+const mockCreate = jest.fn(
+  async (..._args: unknown[]): Promise<string | undefined> => "p3",
+);
+jest.mock("@/hooks/usePlaylistMutations", () => ({
+  ...jest.requireActual("@/hooks/usePlaylistMutations"),
+  useAddToPlaylist: () => ({ mutateAsync: mockAdd }),
+  useCreatePlaylist: () => ({ mutateAsync: mockCreate }),
+}));
+const mockPlaylists = [
+  { Id: "p1", Name: "Calm", ChildCount: 12 },
+  { Id: "p2", Name: "Road trip", ChildCount: 3 },
+];
+jest.mock("@/hooks/useMusicPlaylists", () => ({
+  useMusicPlaylists: (enabled: boolean) => ({
+    data: enabled ? mockPlaylists : undefined,
+  }),
 }));
 const mockFavorite = { isFavorite: false, toggleFavorite: jest.fn() };
 jest.mock("@/hooks/useFavorite", () => ({
@@ -122,6 +170,7 @@ const entries = [0, 1, 2].map((index) => ({
     Name: `Track ${index}`,
     AlbumId: "album-1",
     AlbumPrimaryImageTag: "tag-1",
+    ArtistItems: [{ Id: "artist-1" }],
   },
 }));
 const features = { rate: null, queueEdit: true, sleepTimer: true };
@@ -193,6 +242,7 @@ beforeEach(() => {
   mockFavorite.isFavorite = false;
   store = createStore();
   store.set(apiAtom, makeApi());
+  store.set(userAtom, { Id: "user-1" });
 });
 
 describe("the screen goes up and down with its atom", () => {
@@ -495,5 +545,245 @@ describe("each press is one command", () => {
     await press(action);
 
     expect(called()).toEqual([]);
+  });
+});
+
+const menuIds = () => (lastUpdate().menu ?? []).map(({ id }) => id);
+const choose = (id: string) => press({ type: "menu", id });
+
+describe("the options of the track playing", () => {
+  const { item } = entries[1];
+
+  test.each<[string, object, unknown[]]>([
+    ["track.playNext", playing, ["insertNext", [item]]],
+    // The TV adds at the end whatever it is sent: so does the queue shown.
+    ["track.playNext", readOnly, ["append", [item]]],
+    ["track.addToQueue", playing, ["append", [item]]],
+  ])("%s", async (id, snapshot, command) => {
+    await openOn(snapshot);
+    await choose(id);
+
+    expect(called()).toEqual([command]);
+  });
+
+  test("a download, said as soon as it is on its way, then once it is there", async () => {
+    await openOn();
+    await choose("track.download");
+    expect(downloadTrackPermanently).toHaveBeenCalledWith(
+      expect.anything(),
+      "user-1",
+      "item-1",
+    );
+    const sent = updates().length;
+    expect(sent).toBeGreaterThan(0);
+
+    jest.mocked(isPermanentlyDownloaded).mockReturnValue(true);
+    await act(async () =>
+      mockStorageListeners.get("complete")?.({ itemId: "item-0" }),
+    );
+    expect(updates()).toHaveLength(sent);
+    await act(async () =>
+      mockStorageListeners.get("complete")?.({ itemId: "item-1" }),
+    );
+    expect(menuIds()).toContain("track.downloaded");
+
+    jest.mocked(isPermanentlyDownloaded).mockReturnValue(false);
+    await choose("track.delete");
+    expect(deleteTrack).toHaveBeenCalledWith("item-1");
+    expect(menuIds()).toContain("track.download");
+  });
+
+  test.each([
+    [
+      "track.album",
+      {
+        pathname: "/music/album/[albumId]",
+        params: { albumId: "album-1" },
+      },
+    ],
+    [
+      "track.artist",
+      {
+        pathname: "/music/artist/[artistId]",
+        params: { artistId: "artist-1" },
+      },
+    ],
+  ])("%s closes the screen and goes there", async (id, href) => {
+    await openOn();
+    let openAtPush: boolean | undefined;
+    appRouter.push.mockImplementationOnce(() => {
+      openAtPush = isOpen();
+    });
+    await choose(id);
+
+    expect(openAtPush).toBe(false);
+    expect(appRouter.push.mock.calls).toEqual([[href]]);
+    expect(mockPlayer.audioDismissals).toBe(1);
+  });
+});
+
+describe("adding the track to a playlist", () => {
+  const pick = (id: string) =>
+    press({ type: "listPlay", list: "playlists", id });
+  const submit = (text: string) =>
+    press({ type: "listSubmit", list: "playlists", text });
+  const list = () => lastUpdate().list;
+  const checked = () =>
+    list()
+      ?.rows.filter(({ check }) => check)
+      .map(({ id }) => id);
+  const wait = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  /** An answer the test gives when it wants. */
+  const held = () => {
+    let answer = () => {};
+    const promise = new Promise<undefined>((resolve) => {
+      answer = () => resolve(undefined);
+    });
+    return { promise, answer: () => act(async () => answer()) };
+  };
+
+  beforeEach(async () => {
+    jest.useFakeTimers();
+    await openOn();
+    await choose("track.addToPlaylist");
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("the panel opens on the playlists", () => {
+    expect(list()).toMatchObject({ id: "playlists", total: 2 });
+  });
+
+  // The track may end while the panel is open: the one it was opened on is added.
+  test("the track it was opened on is added, checked, then the panel closes", async () => {
+    await setSession({ ...playing, index: 2 });
+    await pick("p2");
+
+    expect(mockAdd.mock.calls).toEqual([
+      [{ playlistId: "p2", trackIds: ["item-1"], playlistName: "Road trip" }],
+    ]);
+    expect(checked()).toEqual(["p2"]);
+
+    await wait(AUDIO_PLAYER_PLAYLIST_ADDED_SHOWN_MS - 1);
+    expect(list()?.id).toBe("playlists");
+    await wait(1);
+    expect(list()).toBeNull();
+    expect(isOpen()).toBe(true);
+  });
+
+  test("a second press adds nothing more, on its way or just added", async () => {
+    const add = held();
+    mockAdd.mockReturnValueOnce(add.promise as Promise<never>);
+    await pick("p2");
+    expect(checked()).toEqual([]);
+    await pick("p1");
+    await pick("playlist.new");
+    expect(list()).not.toHaveProperty("prompt");
+
+    await add.answer();
+    await pick("p1");
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+  });
+
+  test("closed by hand on the check, nothing is sent once the time is up", async () => {
+    await pick("p2");
+    await press({ type: "listClose", list: "playlists" });
+    expect(list()).toBeNull();
+    const sent = updates().length;
+
+    await wait(AUDIO_PLAYER_PLAYLIST_ADDED_SHOWN_MS);
+    expect(updates()).toHaveLength(sent);
+  });
+
+  test("closed before the answer, it does not come back with it", async () => {
+    const add = held();
+    mockAdd.mockReturnValueOnce(add.promise as Promise<never>);
+    await pick("p2");
+    await press({ type: "listClose", list: "playlists" });
+    await choose("track.addToPlaylist");
+    await add.answer();
+
+    expect(checked()).toEqual([]);
+  });
+
+  test("a refused add says so and can be tried again", async () => {
+    mockAdd.mockRejectedValueOnce(new Error("Network Error"));
+    await pick("p2");
+    expect(list()).toMatchObject({
+      id: "playlists",
+      error: "music.playlists.failed_to_add",
+    });
+    expect(checked()).toEqual([]);
+
+    await pick("p2");
+    expect(mockAdd).toHaveBeenCalledTimes(2);
+    expect(list()?.error).toBeNull();
+  });
+
+  test("the name field takes the failure away", async () => {
+    mockAdd.mockRejectedValueOnce(new Error("boom"));
+    await pick("p2");
+    await pick("playlist.new");
+
+    expect(list()).toMatchObject({ error: null, prompt: { value: "Track 1" } });
+  });
+
+  test("a new playlist is made with the track, then the panel closes", async () => {
+    await setSession({ ...playing, index: 2 });
+    await pick("playlist.new");
+    expect(list()?.prompt).toMatchObject({ value: "Track 1", busy: false });
+
+    const create = held();
+    mockCreate.mockReturnValueOnce(create.promise);
+    await submit(" Road trip ");
+    expect(list()?.prompt?.busy).toBe(true);
+    await submit("Road trip");
+    expect(mockCreate.mock.calls).toEqual([
+      [{ name: "Road trip", trackIds: ["item-1"] }],
+    ]);
+
+    await create.answer();
+    expect(list()).toBeNull();
+    expect(isOpen()).toBe(true);
+  });
+
+  test("a blank name makes nothing, nor does one with no field", async () => {
+    await submit("Road trip");
+    await pick("playlist.new");
+    await submit("   ");
+
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  test("a refused playlist keeps the field and says so", async () => {
+    mockCreate.mockRejectedValueOnce(new Error("Network Error"));
+    await pick("playlist.new");
+    await submit("Road trip");
+
+    expect(list()).toMatchObject({
+      id: "playlists",
+      prompt: { error: "music.playlists.failed_to_create", busy: false },
+    });
+  });
+
+  test("the field's cross goes back to the playlists", async () => {
+    await pick("playlist.new");
+    await press({ type: "listOpen", list: "playlists" });
+
+    expect(list()?.id).toBe("playlists");
+    expect(list()).not.toHaveProperty("prompt");
+  });
+
+  test("the queue opened instead forgets the playlists", async () => {
+    await pick("playlist.new");
+    await press({ type: "listOpen", list: "queue" });
+    expect(list()?.id).toBe("queue");
+
+    await submit("Road trip");
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 });
