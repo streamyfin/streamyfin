@@ -2,8 +2,10 @@ import { act, renderHook } from "@testing-library/react-native";
 import {
   TV_THEME_FADE_IN_MS,
   TV_THEME_FADE_OUT_MS,
+  TV_THEME_FADE_STEP_MS,
   TV_THEME_VOLUME,
 } from "@/constants/TVThemeMusic";
+import { enterVideoSession } from "@/utils/videoSession";
 import { useTVThemeMusic } from "./useTVThemeMusic";
 
 /** Expo's own delay between a pause and the release of the shared session. */
@@ -48,6 +50,7 @@ function mockCreatePlayer(keepAudioSessionActive: boolean) {
 
 /** Holds the audio mode change open, to stop a theme that is still starting. */
 let mockAudioModeGate: Promise<void> | undefined;
+const mockSetAudioMode = jest.fn(async () => mockAudioModeGate);
 
 jest.mock("expo-audio", () => ({
   createAudioPlayer: (
@@ -59,15 +62,8 @@ jest.mock("expo-audio", () => ({
     return player;
   },
   setIsAudioActiveAsync: async (active: boolean) => mockSetSession(active),
-  setAudioModeAsync: async () => mockAudioModeGate,
+  setAudioModeAsync: () => mockSetAudioMode(),
 }));
-
-let mockNativePlayerActive = false;
-let mockSegments: string[] = [];
-jest.mock("@/providers/NativePlayerProvider", () => ({
-  useNativePlayer: () => ({ isActive: mockNativePlayerActive }),
-}));
-jest.mock("expo-router", () => ({ useSegments: () => mockSegments }));
 
 const mockApi = {
   basePath: "https://jellyfin.test",
@@ -108,8 +104,7 @@ jest.mock("react-native", () => {
   return actual;
 });
 
-const ITEM_PAGE = ["(auth)", "(tabs)", "(home)", "items", "page"];
-const PLAYER_ROUTE = ["(auth)", "player", "direct-player"];
+let leaveVideo = () => {};
 
 const advance = (ms: number) =>
   act(async () => {
@@ -130,13 +125,13 @@ beforeEach(() => {
   mockSession.active = false;
   mockSession.changes = [];
   mockAudioModeGate = undefined;
-  mockNativePlayerActive = false;
-  mockSegments = ITEM_PAGE;
+  mockSetAudioMode.mockClear();
   mockThemeEnabled = true;
   mockThemes = { movie: "theme" };
 });
 
 afterEach(async () => {
+  await act(async () => leaveVideo());
   // The hook keeps one player for the whole app: let its teardown finish.
   await advance(TV_THEME_FADE_OUT_MS * 2);
   jest.useRealTimers();
@@ -177,34 +172,18 @@ describe("the theme of a page, on TV", () => {
   });
 });
 
-// #1784: the player opens over the page, which stays mounted underneath.
-describe.each([
-  [
-    "the native player",
-    () => {
-      mockNativePlayerActive = true;
-    },
-    () => {
-      mockNativePlayerActive = false;
-    },
-  ],
-  [
-    "the Classic player",
-    () => {
-      mockSegments = PLAYER_ROUTE;
-    },
-    () => {
-      mockSegments = ITEM_PAGE;
-    },
-  ],
-])("a video opened in %s", (_name, openVideo, closeVideo) => {
-  const startVideo = async (render: () => Promise<void>) => {
-    openVideo();
-    // The video player has taken the session by the time the page renders.
+// #1784 and #2255: the player opens over the page, which stays mounted
+// underneath and does not render again for it.
+describe("a video opened over the page", () => {
+  /** The player opens its video session, then takes the audio session. */
+  const startVideo = async () => {
+    await act(async () => {
+      leaveVideo = enterVideoSession();
+    });
     mockSession.active = true;
     mockSession.changes = [];
-    await render();
-    await advance(0);
+    mockSetAudioMode.mockClear();
+    await advance(TV_THEME_FADE_STEP_MS);
   };
 
   /** The theme is gone for good, and the video kept the audio session. */
@@ -217,21 +196,23 @@ describe.each([
     expect(mockPlayers[0]).toMatchObject({ playing: false, removed: true });
     expect(mockSession.active).toBe(true);
     expect(mockSession.changes).not.toContain(false);
+    // The theme mixes with other audio; the video asked for its own mode.
+    expect(mockSetAudioMode).not.toHaveBeenCalled();
   };
 
   test("silences the theme at once", async () => {
-    const page = await openPage();
+    await openPage();
     await advance(TV_THEME_FADE_IN_MS);
 
-    await startVideo(page.render);
+    await startVideo();
     await expectOnlyTheVideo();
   });
 
   test("silences a theme that is still fading in", async () => {
-    const page = await openPage();
+    await openPage();
     await advance(TV_THEME_FADE_IN_MS / 10);
 
-    await startVideo(page.render);
+    await startVideo();
     await expectOnlyTheVideo();
   });
 
@@ -243,7 +224,7 @@ describe.each([
     await advance(TV_THEME_FADE_OUT_MS / 5);
     expect(mockPlayers[0].playing).toBe(true);
 
-    await startVideo(page.render);
+    await startVideo();
     await expectOnlyTheVideo();
   });
 
@@ -252,9 +233,9 @@ describe.each([
     mockAudioModeGate = new Promise((resolve) => {
       finishAudioMode = resolve;
     });
-    const page = await openPage();
+    await openPage();
 
-    await startVideo(page.render);
+    await startVideo();
     finishAudioMode();
     await advance(0);
     expect(mockPlayers[0].replace).not.toHaveBeenCalled();
@@ -266,25 +247,50 @@ describe.each([
     mockThemes = {};
     const page = await openPage();
 
-    await startVideo(page.render);
+    await startVideo();
     mockThemes = { movie: "theme" };
     await page.render();
     await advance(TV_THEME_FADE_IN_MS);
     expect(mockPlayers).toHaveLength(0);
+    expect(mockSetAudioMode).not.toHaveBeenCalled();
   });
 
   test("brings the theme back once it is closed", async () => {
-    const page = await openPage();
+    await openPage();
     await advance(TV_THEME_FADE_IN_MS);
-    await startVideo(page.render);
+    await startVideo();
 
-    closeVideo();
-    await page.render();
+    await act(async () => leaveVideo());
     await advance(TV_THEME_FADE_IN_MS);
     expect(mockPlayers).toHaveLength(2);
     expect(mockPlayers[1]).toMatchObject({
       playing: true,
       volume: TV_THEME_VOLUME,
     });
+  });
+
+  // Nothing follows the theme any more, and it still has most of its fade to go.
+  test("cuts the end of a theme whose page was left", async () => {
+    const page = await openPage();
+    await advance(TV_THEME_FADE_IN_MS);
+    await page.unmount();
+    await advance(TV_THEME_FADE_OUT_MS / 5);
+    expect(mockPlayers[0].playing).toBe(true);
+
+    await startVideo();
+    await expectOnlyTheVideo();
+  });
+
+  // The Classic player replaces its own page to move to the next episode.
+  test("keeps the theme silent from one episode to the next", async () => {
+    await openPage();
+    await advance(TV_THEME_FADE_IN_MS);
+    await startVideo();
+
+    await act(async () => {
+      leaveVideo();
+      leaveVideo = enterVideoSession();
+    });
+    await expectOnlyTheVideo();
   });
 });

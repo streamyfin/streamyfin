@@ -6,9 +6,8 @@ import {
   setAudioModeAsync,
   setIsAudioActiveAsync,
 } from "expo-audio";
-import { useSegments } from "expo-router";
 import { useAtom } from "jotai";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect } from "react";
 import { Platform } from "react-native";
 import {
   TV_THEME_CACHE_MS,
@@ -19,13 +18,16 @@ import {
   TV_THEME_VOLUME,
 } from "@/constants/TVThemeMusic";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { isPlaybackActive } from "@/utils/playbackRoute";
+import {
+  isVideoSessionOpen,
+  useIsVideoSessionOpen,
+} from "@/utils/videoSession";
 
 /**
  * Smoothly transitions audio volume from `from` to `to` over `duration` ms.
- * Returns a cleanup function that cancels the fade.
+ * Returns a cleanup function that cancels the fade. A video that opens ends it
+ * too: the rest of it would play over the sound of the video.
  */
 function fadeVolume(
   player: AudioPlayer,
@@ -46,8 +48,9 @@ function fadeVolume(
     let step = 0;
 
     const tick = () => {
-      if (cancelled || step >= steps) {
-        if (!cancelled) {
+      const stopped = cancelled || isVideoSessionOpen();
+      if (stopped || step >= steps) {
+        if (!stopped) {
           player.volume = to;
         }
         resolve();
@@ -75,14 +78,13 @@ let currentSongId: string | null = null;
 let ownerCount = 0;
 let activeFade: { cancel: () => void } | null = null;
 let cleanupPromise: Promise<void> | null = null;
-let preserveAudioSession = false;
-let playbackHasAudio = false;
 
 /**
- * Stop and release the shared player. Fades out unless `immediate`, which is
- * for playback taking over: a one second tail would overlap the video audio.
+ * Fade out, stop and release the shared player; no fade under a video. Removed
+ * and not only paused: expo-audio resumes by itself the players it still knows,
+ * when an audio interruption ends or the app comes back to the foreground.
  */
-async function teardownSharedPlayer(immediate: boolean): Promise<void> {
+async function teardownSharedPlayer(): Promise<void> {
   const player = sharedPlayer;
   if (!player) return;
 
@@ -90,7 +92,7 @@ async function teardownSharedPlayer(immediate: boolean): Promise<void> {
   activeFade = null;
 
   try {
-    if (player.isLoaded && !immediate) {
+    if (player.isLoaded && !isVideoSessionOpen()) {
       const currentVolume = player.volume ?? TV_THEME_VOLUME;
       const fade = fadeVolume(player, currentVolume, 0, TV_THEME_FADE_OUT_MS);
       activeFade = fade;
@@ -103,7 +105,7 @@ async function teardownSharedPlayer(immediate: boolean): Promise<void> {
     // later. MPV is outside its registry, so keep that automatic path off
     // and release the session only when neither playback nor another theme
     // owner needs it. Recheck after the fade: video may have started meanwhile.
-    if (!preserveAudioSession && !playbackHasAudio && ownerCount === 0) {
+    if (!isVideoSessionOpen() && ownerCount === 0) {
       await setIsAudioActiveAsync(false);
     }
   } catch {
@@ -117,20 +119,9 @@ async function teardownSharedPlayer(immediate: boolean): Promise<void> {
 }
 
 /** Begin cleanup idempotently; returns the shared promise. */
-function beginCleanup(immediate = false): Promise<void> {
-  if (immediate && cleanupPromise) {
-    preserveAudioSession = true;
-    activeFade?.cancel();
-    // A fade started while browsing must also yield immediately to video.
-    try {
-      sharedPlayer?.pause();
-    } catch {
-      // The player may already have been released.
-    }
-  }
+function beginCleanup(): Promise<void> {
   if (!cleanupPromise) {
-    preserveAudioSession = immediate;
-    cleanupPromise = teardownSharedPlayer(immediate).finally(() => {
+    cleanupPromise = teardownSharedPlayer().finally(() => {
       cleanupPromise = null;
     });
   }
@@ -141,18 +132,12 @@ export function useTVThemeMusic(itemId: string | undefined) {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const { settings } = useSettings();
-  const { isActive: nativePlayerActive } = useNativePlayer();
-  const playbackActive = isPlaybackActive(useSegments(), nativePlayerActive);
-  const playbackActiveRef = useRef(playbackActive);
-  useLayoutEffect(() => {
-    playbackActiveRef.current = playbackActive;
-    playbackHasAudio = playbackActive;
-    if (playbackActive && cleanupPromise) void beginCleanup(true);
-  }, [playbackActive]);
+  // The page stays mounted under the player: a video never unmounts it.
+  const videoOpen = useIsVideoSessionOpen();
 
   const enabled =
     Platform.isTV &&
-    !playbackActive &&
+    !videoOpen &&
     !!api &&
     !!user?.Id &&
     !!itemId &&
@@ -266,7 +251,7 @@ export function useTVThemeMusic(itemId: string | undefined) {
       // will be back to >0 and we skip teardown entirely.
       setTimeout(() => {
         if (ownerCount === 0) {
-          beginCleanup(playbackActiveRef.current);
+          beginCleanup();
         }
       }, 0);
     };
