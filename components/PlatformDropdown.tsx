@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect } from "react";
+import { type Atom, atom, useAtomValue, useSetAtom } from "jotai";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AccessibilityRole,
@@ -169,10 +170,11 @@ const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
 
 const BottomSheetContent: React.FC<{
   title?: string;
-  groups: OptionGroup[];
+  groupsAtom: Atom<OptionGroup[]>;
   onOptionSelect?: (value?: any) => void;
   onClose?: () => void;
-}> = ({ title, groups, onOptionSelect, onClose }) => {
+}> = ({ title, groupsAtom, onOptionSelect, onClose }) => {
+  const groups = useAtomValue(groupsAtom);
   // Wrap the groups to call onOptionSelect when an option is pressed
   const wrappedGroups = groups.map((group) => ({
     ...group,
@@ -237,13 +239,21 @@ const PlatformDropdownComponent = ({
   const { t } = useTranslation();
   const { showModal, hideModal, isVisible } = useGlobalModal();
 
+  // Android's sheet keeps the element it was opened with, and stays open after
+  // a toggle: it reads the options from here, as the last render gave them.
+  const [groupsAtom] = useState(() => atom(groups));
+  const publishGroups = useSetAtom(groupsAtom);
+  useLayoutEffect(() => {
+    publishGroups(groups);
+  }, [groups, publishGroups]);
+
   // Handle controlled open state for Android
   useEffect(() => {
     if (Platform.OS === "android" && controlledOpen === true && !isDisabled) {
       showModal(
         <BottomSheetContent
           title={title}
-          groups={groups}
+          groupsAtom={groupsAtom}
           onOptionSelect={onOptionSelect}
           onClose={() => {
             hideModal();
@@ -418,7 +428,7 @@ const PlatformDropdownComponent = ({
     showModal(
       <BottomSheetContent
         title={title}
-        groups={groups}
+        groupsAtom={groupsAtom}
         onOptionSelect={onOptionSelect}
         onClose={hideModal}
       />,
