@@ -113,14 +113,13 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewModel.followCast()
 		#if !targetEnvironment(macCatalyst)
 		// It opens the Cast sheet over the screen, for Stop and the volume; Continue here is Play here, and Remote
-		// is this screen already. The reduced player holds no play to go on with: no Continue here, as no Play here.
+		// is this screen already.
 		viewModel.onOutputSheetRequested = { [weak self, weak viewModel] anchor in
 			guard let viewModel else { return }
 			self?.openedSheet = true
 			let sheet = OutputPickerPresenter.shared
 			sheet.strings = OutputPickerStrings(viewModel.outputPickerStrings)
-			let playsHere: (() -> Void)? = self?.screen.reduced == true ? nil : { self?.playHere() }
-			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: playsHere) {}
+			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: self?.playsHere()) {}
 		}
 		#endif
 		if let tint = config.tint { updateTint(tint) }
@@ -206,6 +205,9 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewModel.apply(config: config.toPresentConfig())
 		screen.targetName = config.targetName
 		screen.reduced = config.reduced
+		#if !targetEnvironment(macCatalyst)
+		if openedSheet { OutputPickerPresenter.shared.replacePlayHere(playsHere()) }
+		#endif
 		screen.colors = RemoteColors.of(top: config.tint?.top, bottom: config.tint?.bottom, accent: config.tint?.accent)
 		// Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
 		// already (JS followed it through its list) ends this screen.
@@ -226,6 +228,11 @@ final class RemotePlayerSession: PresentedPlayer {
 		}
 		guard failureMarks.accepts(failure.mark) else { return }
 		screen.failure = RemoteFailure(message: failure.message, canPlayHere: failure.canPlayHere)
+	}
+
+	// The reduced player holds no play to go on with: no Continue here in its sheet, as no Play here.
+	private func playsHere() -> (() -> Void)? {
+		screen.reduced ? nil : { [weak self] in self?.playHere() }
 	}
 
 	// Play here: JS plays on the phone from the TV's position, and closes this screen first.

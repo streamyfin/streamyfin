@@ -101,12 +101,11 @@ class RemotePlayerSession(
         // The TV button says the session's state to TalkBack; willTeardown stops following it.
         viewModel.followCast(hub)
         // It opens the Cast sheet over the screen, for Stop and the volume; Continue here is Play here, and Remote
-        // is this screen already. The reduced player holds no play to go on with: no Continue here, as no Play here.
+        // is this screen already.
         viewModel.onOutputSheetRequested = { anchor ->
             openedSheet = true
             OutputPickerPresenter.strings = OutputPickerStrings(config.ui.outputPickerStrings)
-            val playsHere = if (screenState?.reduced == true) null else ::playHere
-            OutputPickerPresenter.present(activity, anchor, playingHere = null, onPlayHere = playsHere) {}
+            OutputPickerPresenter.present(activity, anchor, playingHere = null, onPlayHere = playsHere()) {}
         }
 
         val model = RemoteScreenState(config.targetName, config.imageHeaders, config.tint, viewModel, ::playHere, ::continueNextUp, config.reduced)
@@ -211,6 +210,7 @@ class RemotePlayerSession(
             viewModel.showEpisodeList = false
         }
         state.replace(config.targetName, config.imageHeaders, config.tint, config.reduced)
+        if (openedSheet) OutputPickerPresenter.replacePlayHere(playsHere())
         // Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
         // already (JS followed it through its list) ends this screen.
         state.sawPlayback = RemoteScreenModel.sawPlaybackOnUpdate(config.metadata?.itemId, state.snapshot, config.reduced)
@@ -228,6 +228,9 @@ class RemotePlayerSession(
             failureMarks.accepts(failure.mark) -> state.failure = RemoteFailure(failure.message, failure.canPlayHere)
         }
     }
+
+    // The reduced player holds no play to go on with: no Continue here in its sheet, as no Play here.
+    private fun playsHere(): (() -> Unit)? = if (screenState?.reduced == true) null else ::playHere
 
     // Play here: JS plays on the phone from the TV's position, and closes this screen first.
     private fun playHere() {

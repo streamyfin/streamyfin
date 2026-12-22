@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
+import expo.modules.mpvplayer.cast.output.OutputSheetOutput
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.receiver.ReceiverItem
 import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
@@ -382,6 +383,31 @@ class RemotePlayerSessionTest {
             assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
             session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
             assertEquals(true, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+        } finally {
+            OutputPickerPresenter.receiverPlaying = { false }
+            OutputPickerPresenter.receiverGoesOnHere = { false }
+        }
+    }
+
+    // The sheet stays open as JS takes over what the TV plays, or lets go of it: Continue here follows, and goes to
+    // this screen's play.
+    @Test
+    fun anUpdateChangesContinueHereInTheOpenSheet() {
+        OutputPickerPresenter.receiverPlaying = { true }
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        try {
+            val session = presented(idle = false, configure = { it.reduced = true })
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            val offered = { OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere }
+
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            assertEquals(true, offered())
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.reduced = true }))
+            assertEquals(false, offered())
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            OutputPickerPresenter.presentedController?.onOutput?.invoke(OutputSheetOutput.PLAY_HERE)
+
+            assertEquals(1, events.count { it.first == "onPlayHereRequested" })
         } finally {
             OutputPickerPresenter.receiverPlaying = { false }
             OutputPickerPresenter.receiverGoesOnHere = { false }
