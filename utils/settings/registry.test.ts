@@ -215,6 +215,23 @@ describe("the settings registry", () => {
     expect(settingsTextKeys().filter((key) => !known.has(key))).toEqual([]);
   });
 
+  // Each choice turned on there is taken away: a title that only names the list
+  // reads as what is shown.
+  it.each(
+    displayed.flatMap(([key, entry]) =>
+      !isInternal(entry) &&
+      key.startsWith("hidden") &&
+      entry.control.kind === "multiselect"
+        ? [[key, entry.titleKey] as const]
+        : [],
+    ),
+  )("says in its title that %s hides what is chosen", (_key, titleKey) => {
+    const title = titleKey
+      .split(".")
+      .reduce<unknown>((node, part) => Object(node)[part], en);
+    expect(title).toMatch(/^Hide /);
+  });
+
   // An unlocked value the app never seeds is never applied: with a default
   // that is never empty, it is no fallback either. The row model reads
   // `onlyLocked` to reset those to the app's own, so it must name exactly
