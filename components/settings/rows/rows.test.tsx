@@ -338,8 +338,8 @@ describe("a row's writes", () => {
     expect(stored().hiddenHomeHeroSections).toEqual([]);
   });
 
-  // Android's sheet keeps the handlers of the render that opened it: the
-  // second choice made there must not drop the first.
+  // Android's sheet stays open after a choice: the second one made there must
+  // not drop the first.
   it("keeps both choices made in one open sheet on Android", async () => {
     jest.replaceProperty(Platform, "OS", "android");
     await renderRow("hiddenHomeHeroSections");
