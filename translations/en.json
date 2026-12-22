@@ -292,6 +292,14 @@
         "gpu_next": "gpu-next (Recommended)",
         "gpu": "gpu"
       },
+      "video_decoding": {
+        "title": "Video decoding",
+        "mode": "Frame transfer",
+        "auto": "Automatic",
+        "copy": "Copy",
+        "direct": "Direct",
+        "hint": "Direct hands each frame to the screen without copying it. Automatic uses it above 4K only. With Direct, HDR is processed in 8 bits."
+      },
       "gesture_controls": {
         "gesture_controls_title": "Gesture controls",
         "horizontal_swipe_skip": "Horizontal swipe to skip",

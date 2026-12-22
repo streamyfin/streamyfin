@@ -4,6 +4,7 @@ import { GestureControls } from "@/components/settings/GestureControls";
 import { MediaProvider } from "@/components/settings/MediaContext";
 import { MediaToggles } from "@/components/settings/MediaToggles";
 import { MpvBufferSettings } from "@/components/settings/MpvBufferSettings";
+import { MpvHwdecSettings } from "@/components/settings/MpvHwdecSettings";
 import { MpvVoSettings } from "@/components/settings/MpvVoSettings";
 import { PlaybackControlsSettings } from "@/components/settings/PlaybackControlsSettings";
 import { QualitySettings } from "@/components/settings/QualitySettings";
@@ -38,6 +39,7 @@ export default function PlaybackControlsPage() {
             <CastReceiverSettings />
             <MpvBufferSettings />
             <MpvVoSettings />
+            <MpvHwdecSettings />
           </MediaProvider>
         </View>
       </View>
