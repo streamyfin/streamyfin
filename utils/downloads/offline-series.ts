@@ -74,7 +74,8 @@ export function buildOfflineSeasons(
     seen.add(season);
     if (typeof season === "string") {
       unnumbered.push({
-        Id: `offline-season-${season}`,
+        // Apart from the numbered ids: a season can be named "1".
+        Id: `offline-season-name-${season}`,
         Name: season,
         SeriesId: seriesId,
       });

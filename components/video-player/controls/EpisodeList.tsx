@@ -47,7 +47,8 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
   const isOffline = useOfflineMode();
   const insets = useControlsSafeAreaInsets();
 
-  // Set the initial season index
+  // Open on the season playing, and follow the player to another one: the list
+  // stays open when an episode is picked from it.
   useEffect(() => {
     if (item.SeriesId) {
       setSeasonIndexState((prev) => ({
@@ -55,7 +56,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
         [item.ParentId ?? ""]: seasonOfEpisode(item),
       }));
     }
-  }, []);
+  }, [item.ParentId]);
 
   // Read the live (cached) downloads DB inside the query rather than the
   // provider's downloadedItems snapshot. The snapshot only refreshes on the

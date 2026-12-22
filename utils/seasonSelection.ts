@@ -28,7 +28,11 @@ export const findRememberedSeason = <S extends BaseItemDto>(
   remembered: RememberedSeason,
 ): S | undefined => {
   if (remembered === undefined || remembered === null) return undefined;
-  return seasons?.find((season) => isRemembered(season, remembered));
+  // What the pages wrote first: a numbered season can carry the same name.
+  return (
+    seasons?.find((s) => (s.IndexNumber ?? s.Name) === remembered) ??
+    seasons?.find((s) => isRemembered(s, remembered))
+  );
 };
 
 /**

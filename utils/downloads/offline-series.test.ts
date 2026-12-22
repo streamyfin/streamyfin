@@ -103,6 +103,15 @@ describe("seasons without a number", () => {
     ]);
   });
 
+  // The player's list keys its episodes by season id.
+  test("have an id of their own when named like a season's number", () => {
+    const [numbered, named] = buildOfflineSeasons(
+      [episode(1, "Season 1"), episode(null, "1")],
+      "series-1",
+    );
+    expect(named.Id).not.toBe(numbered.Id);
+  });
+
   test("give their own episodes, and none to the specials", () => {
     const idsOf = (season: number | string) =>
       getDownloadedEpisodesForSeason(downloads, "series-1", season).map(

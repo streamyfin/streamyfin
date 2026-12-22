@@ -68,4 +68,17 @@ describe("findRememberedSeason", () => {
     expect(findRememberedSeason(seasons, "Extras")?.Id).toBe("b");
     expect(findRememberedSeason(seasons, 3)).toBeUndefined();
   });
+
+  // A numbered season can carry the name of one without a number.
+  test("prefers the season it was picked from over one of the same name", () => {
+    const seasons = [
+      { Id: "a", IndexNumber: 0, Name: "Extras" },
+      { Id: "b", Name: "Extras" },
+      { Id: "c", IndexNumber: 1, Name: "Season 1" },
+      { Id: "d", Name: "1" },
+    ];
+    expect(findRememberedSeason(seasons, "Extras")?.Id).toBe("b");
+    expect(findRememberedSeason(seasons, "1")?.Id).toBe("d");
+    expect(findRememberedSeason(seasons, 1)?.Id).toBe("c");
+  });
 });
