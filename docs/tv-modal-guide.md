@@ -393,10 +393,12 @@ useEffect(() => {
 `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker route. On Android
 TV, back returns to the cards before closing the route. On tvOS the Menu press never
 reaches JavaScript inside a modal route and pops it natively in one press; see
-`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`. While the picker is open,
-`settings.tv.tsx` blocks background focus with `TVFocusGuideView`. The atom clears
-before the route pops, so Settings waits for navigation focus before handing focus
-back to the Switch user row.
+`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`. The picker is a
+`transparentModal` route, so the native stack already keeps the focus off Settings and
+`settings.tv.tsx` blocks nothing itself. Do not toggle `focusable` on a `TVFocusGuideView`
+for that: see `.claude/learned-facts/tvfocusguideview-focusable-false-sticks-on-tvos.md`.
+The atom clears before the route pops, so Settings waits for navigation focus before
+handing focus back to the Switch user row.
 
 ---
 

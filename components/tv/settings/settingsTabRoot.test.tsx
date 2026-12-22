@@ -178,7 +178,7 @@ describe("TV settings tab", () => {
     expect(preferredFocusNodes(container)).toHaveLength(0);
   });
 
-  test("blocks Settings behind the picker and restores the Switch user row only after the pop", async () => {
+  test("restores the Switch user row only after the picker pops", async () => {
     mockServers = [serverWithTwoAccounts()];
     const page = () => (
       <Provider store={store}>
@@ -192,9 +192,12 @@ describe("TV settings tab", () => {
     await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
     const picker = store.get(tvUserSwitchModalAtom);
     expect(picker).not.toBeNull();
+    // A focus guide switched off here never comes back on Apple TV: the page
+    // stayed dead after the picker closed. Jest cannot see that native state,
+    // so this only pins the prop that caused it.
     expect(
       container.queryAll((node) => node.props.tvFocusable === false),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
 
     mockFocused = false;
     await act(async () => {

@@ -13,7 +13,6 @@ import {
   Alert,
   Platform,
   ScrollView,
-  TVFocusGuideView,
   View,
   type ViewInstance,
 } from "react-native";
@@ -140,8 +139,8 @@ export default function SettingsTV() {
       switchWasOpen.current = true;
       return;
     }
-    // The atom clears before the route pops. Wait for Settings and its
-    // re-enabled focus guide before handing focus back to the row.
+    // The atom clears before the route pops. Wait for Settings to be on top
+    // again before handing focus back to the row.
     if (!switchWasOpen.current || !isFocused) return;
     const frame = requestAnimationFrame(() => {
       switchWasOpen.current = false;
@@ -791,11 +790,7 @@ export default function SettingsTV() {
   ];
 
   return (
-    <TVFocusGuideView
-      focusable={!switchOpen}
-      pointerEvents={switchOpen ? "none" : "auto"}
-      style={{ flex: 1, backgroundColor: "#000000" }}
-    >
+    <View style={{ flex: 1, backgroundColor: "#000000" }}>
       <TVBelowTabBar>
         <ScrollView
           style={{ flex: 1 }}
@@ -1554,6 +1549,6 @@ export default function SettingsTV() {
           </View>
         </ScrollView>
       </TVBelowTabBar>
-    </TVFocusGuideView>
+    </View>
   );
 }
