@@ -15,7 +15,6 @@ import { useAtom, useSetAtom } from "jotai";
 import React, {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,11 +41,11 @@ import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { isCountable, useItemsGrid } from "@/hooks/useItemsGrid";
 import { type GridRequest, usePrefetchPickCounts } from "@/hooks/useItemsPages";
+import { useKeptPlace } from "@/hooks/useKeptPlace";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
-import { useOrientation } from "@/hooks/useOrientation";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -188,8 +187,6 @@ const LibraryPage = () => {
   const [subtitleLanguagePreference, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,
   );
-
-  const { orientation } = useOrientation();
 
   // Fallback refresh for newly added content when returning to the library
   // (primary path is the LibraryChanged WebSocket event).
@@ -633,7 +630,15 @@ const LibraryPage = () => {
     enableActionSheet: true,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
-  const listKey = `${orientation}|${filterSignature}`;
+  // Another number for every list that is started, also for one that was there
+  // before. A list works out where its rows stand from the first one it has
+  // measured, and keeps that for the rows it has drawn: whenever the cards get
+  // another width, it is started over.
+  const listOnScreen = useRef({ shows: "", number: 0 });
+  const shows = `${nrOfCols}|${grid.cardWidth}|${filterSignature}`;
+  if (listOnScreen.current.shows !== shows)
+    listOnScreen.current = { shows, number: listOnScreen.current.number + 1 };
+  const listKey = String(listOnScreen.current.number);
   const placedCards = usePlacedCards(grid, places, listKey);
 
   const generalFilters = useFilterOptions();
@@ -861,24 +866,19 @@ const LibraryPage = () => {
   // Only iOS draws the header over the list.
   const coveredByHeader = Platform.OS === "ios" ? headerHeight : 0;
   const listRef = useRef<FlashListRef<(typeof placedCards.data)[number]>>(null);
-  // Goes to the letter once its place is known, and back to it when a rotation
-  // has started the list over.
-  useLayoutEffect(() => {
-    const { serial, openAt } = places;
-    if (!placedCards.isMeasured || (serial === 0 && openAt === 0)) return;
-    if (openAt < nrOfCols) {
-      listRef.current?.scrollToOffset({
-        offset: -coveredByHeader,
-        animated: false,
-      });
-    } else {
-      void listRef.current?.scrollToIndex({
-        index: openAt,
-        viewOffset: -coveredByHeader - grid.rowGap,
-        animated: false,
-      });
-    }
-  }, [listKey, placedCards.isMeasured, places.serial]);
+  const keptPlace = useKeptPlace({
+    listRef,
+    listKey,
+    isMeasured: placedCards.isMeasured,
+    destination: {
+      list: filterSignature,
+      serial: places.serial,
+      place: places.openAt,
+    },
+    columns: nrOfCols,
+    rowGap: grid.rowGap,
+    coveredByHeader,
+  });
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);
 
@@ -992,10 +992,15 @@ const LibraryPage = () => {
         contentInsetAdjustmentBehavior='automatic'
         data={placedCards.data}
         renderItem={placedCards.renderItem}
-        extraData={[orientation, nrOfCols]}
+        extraData={nrOfCols}
         keyExtractor={placedCards.keyExtractor}
         numColumns={nrOfCols}
-        onViewableItemsChanged={itemsGrid.onViewableItemsChanged}
+        onViewableItemsChanged={(info) => {
+          if (keptPlace.isStanding()) itemsGrid.onViewableItemsChanged(info);
+        }}
+        onScrollBeginDrag={keptPlace.onScrollBeginDrag}
+        onScroll={keptPlace.onScroll}
+        onScrollToTop={keptPlace.onScrollToTop}
         ListHeaderComponent={
           <View
             onLayout={(event) =>

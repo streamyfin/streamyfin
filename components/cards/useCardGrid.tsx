@@ -142,6 +142,8 @@ export function useCardGrid({
     /** The place of a card that is not there yet, see `usePlacedCards`. */
     renderEmpty,
     keyExtractor,
+    /** Changes with the window, its insets and the columns, and the rows with it. */
+    cardWidth,
     /** Vertical gap between rows. */
     rowGap: layout.spacing,
     /** Mount alongside the list; renders nothing until a long press. */
