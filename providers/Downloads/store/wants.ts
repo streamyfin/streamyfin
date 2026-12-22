@@ -24,6 +24,22 @@ export function requestId(
 const isWanted = ({ wantedBy }: DownloadRecord): boolean =>
   wantedBy.some((id) => getRequest(id) !== undefined);
 
+/** Takes the request off the records that name it, or off the `only` ones, and returns those. */
+function releaseRecords(
+  requestId: string,
+  only: (record: DownloadRecord) => boolean = () => true,
+): DownloadRecord[] {
+  const released = listRecords()
+    .filter((record) => record.wantedBy.includes(requestId) && only(record))
+    .map((record) => ({
+      ...record,
+      wantedBy: record.wantedBy.filter((id) => id !== requestId),
+      updatedAt: Date.now(),
+    }));
+  for (const record of released) putRecord(record);
+  return released;
+}
+
 /**
  * Marks the records a request wants, then saves it. A record that does not exist is left out.
  *
@@ -34,6 +50,11 @@ export function attachRequest(
   request: DownloadRequest,
   recordIds: string[],
 ): void {
+  // Named by a request that is not saved: a detach was cut before it got to them. Saving the
+  // request again must not take them back.
+  if (!getRequest(request.id)) {
+    releaseRecords(request.id, ({ id }) => !recordIds.includes(id));
+  }
   for (const id of recordIds) {
     const record = getRecord(id);
     if (!record || record.wantedBy.includes(request.id)) continue;
@@ -54,14 +75,7 @@ export function attachRequest(
 export function detachRequest(requestId: string): DownloadRecord[] {
   // First, so that a record this did not get to is already unwanted.
   deleteRequest(requestId);
-  const released = listRecords()
-    .filter(({ wantedBy }) => wantedBy.includes(requestId))
-    .map((record) => ({
-      ...record,
-      wantedBy: record.wantedBy.filter((id) => id !== requestId),
-      updatedAt: Date.now(),
-    }));
-  for (const record of released) putRecord(record);
+  const released = releaseRecords(requestId);
   return released.filter((record) => !isWanted(record));
 }
 
