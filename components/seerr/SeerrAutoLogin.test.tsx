@@ -1,6 +1,10 @@
 import { act, render, waitFor } from "@testing-library/react-native";
 import { atom, Provider } from "jotai";
+import { SeerrApi } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
+import { storage } from "@/utils/mmkv";
 import {
   holdSeerrSignIn,
   seerrSignInsAtLoginAtom,
@@ -28,17 +32,8 @@ jest.mock("@/hooks/useSeerr", () => ({
     return { seerrUser, setSeerrUser };
   },
 }));
-jest.mock("@/utils/atoms/settings", () => ({
-  useSettings: () => ({
-    settings: { seerrServerUrl: "https://seerr.test", autoLoginSeerr: true },
-    pluginSettings: { seerrServerUrl: { value: "https://seerr.test" } },
-  }),
-}));
 jest.mock("@/utils/customHeaders", () => ({
   getIntegrationHeaders: () => ({}),
-}));
-jest.mock("@/utils/mmkv", () => ({
-  storage: { getString: () => "https://jellyfin.test" },
 }));
 jest.mock("@/utils/seerrPassword", () => ({
   deleteSeerrPassword: jest.fn(async () => {}),
@@ -66,6 +61,12 @@ describe("signing in to Seerr at launch", () => {
     mockGetSeerrPassword.mockReset();
     mockGetSeerrPassword.mockResolvedValue(undefined);
     mockSeerr.login.mockReset();
+    clearMmkv();
+    storage.set("serverUrl", "https://jellyfin.test");
+    store.set(settingsAtom, { autoLoginSeerr: true });
+    store.set(pluginSettingsAtom, {
+      seerrServerUrl: { locked: false, value: "https://seerr.test" },
+    } as never);
     store.set(userAtom, { Id: "user", Name: "alex" } as never);
     store.set(apiAtom, {} as never);
   });
@@ -80,6 +81,46 @@ describe("signing in to Seerr at launch", () => {
   test("runs at once when no sign-in is in progress", async () => {
     await renderAutoLogin();
 
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
+  test("stays signed out when the user turned the automatic sign-in off", async () => {
+    store.set(settingsAtom, { autoLoginSeerr: false });
+
+    await renderAutoLogin();
+
+    expect(mockSignInWithQuickConnect).not.toHaveBeenCalled();
+  });
+
+  // At a cold start the session and the plugin's address are there from the
+  // first render, and the stored settings only after it. The defaults standing
+  // in for them turn the sign-in on, and signed in a user who had it off.
+  test("stays signed out at a cold start when the stored settings turn it off", async () => {
+    storage.set("settings", JSON.stringify({ autoLoginSeerr: false }));
+    store.set(settingsAtom, null);
+
+    await renderAutoLogin();
+
+    expect(store.get(settingsAtom)).toMatchObject({ autoLoginSeerr: false });
+    expect(mockSignInWithQuickConnect).not.toHaveBeenCalled();
+  });
+
+  // The address tells the two apart: before the load it is the plugin's.
+  test("signs in once at a cold start, with the stored settings", async () => {
+    storage.set(
+      "settings",
+      JSON.stringify({
+        autoLoginSeerr: true,
+        seerrServerUrl: "https://own-seerr.test",
+      }),
+    );
+    store.set(settingsAtom, null);
+
+    await renderAutoLogin();
+
+    expect(
+      jest.mocked(SeerrApi).mock.calls.map(([address]) => address),
+    ).toEqual(["https://own-seerr.test"]);
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
   });
 

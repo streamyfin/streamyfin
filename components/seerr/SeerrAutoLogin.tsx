@@ -2,7 +2,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useRef } from "react";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { useSettings } from "@/utils/atoms/settings";
+import { settingsAtom, useSettings } from "@/utils/atoms/settings";
 import { getIntegrationHeaders } from "@/utils/customHeaders";
 import { writeInfoLog, writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -27,6 +27,9 @@ import { store } from "@/utils/store";
  */
 export const SeerrAutoLogin: React.FC = () => {
   const { settings, pluginSettings } = useSettings();
+  // Null until storage loads: `settings` holds the defaults until then, and
+  // they would sign in a user who turned this off.
+  const settingsLoaded = useAtomValue(settingsAtom) !== null;
   const user = useAtomValue(userAtom);
   const api = useAtomValue(apiAtom);
   const { seerrUser, setSeerrUser } = useSeerr();
@@ -47,7 +50,7 @@ export const SeerrAutoLogin: React.FC = () => {
   const signingIn = useAtomValue(seerrSignInsAtLoginAtom);
 
   useEffect(() => {
-    if (attempted.current) return;
+    if (!settingsLoaded || attempted.current) return;
     // Plugin-provided URL only — see the note above.
     if (!enabled || apiKey || !pluginUrl || !serverUrl || !username || !userId)
       return;
@@ -130,6 +133,7 @@ export const SeerrAutoLogin: React.FC = () => {
     })();
   }, [
     api,
+    settingsLoaded,
     enabled,
     apiKey,
     pluginUrl,
