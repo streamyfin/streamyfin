@@ -149,3 +149,9 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
   // never goes stale by itself.
   ["similarItems"],
 ];
+
+/**
+ * HEVC level 5.1 as Jellyfin counts it (level_idc). The mpv profile never
+ * claims less: it is what every device was promised before the device was asked.
+ */
+export const MIN_HEVC_LEVEL = 153;

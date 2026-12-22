@@ -1,3 +1,4 @@
+import type { DeviceProfile } from "@jellyfin/sdk/lib/generated-client/models";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 stubReactNative();
@@ -63,5 +64,20 @@ describe("generateDeviceProfile", () => {
     }).DirectPlayProfiles.find((p) => p.Type === "Video");
 
     expect(direct?.Container?.split(",")).toContain("hls");
+  });
+
+  const hevcLevel = (options: Parameters<typeof generateDeviceProfile>[0]) => {
+    const profile: DeviceProfile = generateDeviceProfile(options);
+    return profile.CodecProfiles?.flatMap((p) => p.Conditions ?? []).find(
+      (c) => c.Property === "VideoLevel",
+    )?.Value;
+  };
+
+  test("MPV claims the HEVC level it is given", () => {
+    expect(hevcLevel({ maxHevcLevel: 186 })).toBe("186");
+  });
+
+  test("MPV claims HEVC level 5.1 when the device cannot be asked", () => {
+    expect(hevcLevel({})).toBe("153");
   });
 });

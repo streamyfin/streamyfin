@@ -5,14 +5,16 @@
  */
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
+import { MIN_HEVC_LEVEL } from "@/constants/Playback";
 
 /**
  * Subset of the MpvPlayer native module used for capability probing.
  * `supportsAv1HardwareDecode` asks VideoToolbox on iOS/tvOS and MediaCodec on
- * Android.
+ * Android; `maxHevcLevel` asks AVFoundation and MediaCodec.
  */
 type MpvPlayerCapabilities = {
   supportsAv1HardwareDecode?: () => boolean;
+  maxHevcLevel?: () => number | null;
 };
 
 /**
@@ -95,6 +97,27 @@ export const supportsAv1Transcode = (): boolean => {
     }
   }
   return cachedAv1Transcode;
+};
+
+/** Cached once the native module has answered, as `cachedAv1Support` is. */
+let cachedHevcLevel: number | undefined;
+
+/**
+ * The highest HEVC level (level_idc) to claim for this device: what it reports,
+ * and never less than 5.1, which is also the answer when it cannot be asked
+ * (a JS-only update running on an older binary).
+ */
+export const maxHevcLevel = (): number => {
+  if (cachedHevcLevel === undefined) {
+    const mpv = requireOptionalNativeModule<MpvPlayerCapabilities>("MpvPlayer");
+    if (typeof mpv?.maxHevcLevel !== "function") return MIN_HEVC_LEVEL;
+    try {
+      cachedHevcLevel = Math.max(MIN_HEVC_LEVEL, mpv.maxHevcLevel() ?? 0);
+    } catch {
+      return MIN_HEVC_LEVEL;
+    }
+  }
+  return cachedHevcLevel;
 };
 
 /**

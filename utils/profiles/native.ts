@@ -7,6 +7,7 @@ import type { DeviceProfile } from "@jellyfin/sdk/lib/generated-client/models";
 import { Platform } from "react-native";
 import MediaTypes from "../../constants/MediaTypes";
 import {
+  maxHevcLevel,
   supportsAv1HardwareDecode,
   supportsAv1Transcode,
   supportsDolbyVisionHardwareDecode,
@@ -42,6 +43,11 @@ export interface ProfileOptions {
    * explicitly only for tests.
    */
   supportsDolbyVision?: boolean;
+  /**
+   * Highest HEVC level (level_idc) the MPV profile claims. Defaults to probing
+   * the device (see `./codecSupport`); pass explicitly only for tests.
+   */
+  maxHevcLevel?: number;
 }
 
 /**
@@ -330,6 +336,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
     audioMode,
   );
   const videoCodecs = getMpvVideoCodecs(supportsAv1);
+  const hevcLevel = options.maxHevcLevel ?? maxHevcLevel();
 
   /**
    * Device profile for MPV player
@@ -350,7 +357,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
           {
             Condition: "LessThanEqual",
             Property: "VideoLevel",
-            Value: "153",
+            Value: String(hevcLevel),
             IsRequired: false,
           },
           {

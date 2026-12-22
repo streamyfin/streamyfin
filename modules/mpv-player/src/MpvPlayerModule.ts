@@ -13,6 +13,11 @@ declare class MpvPlayerModule extends NativeModule<MpvPlayerModuleEvents> {
    * older-binary cases.
    */
   supportsAv1HardwareDecode(): boolean;
+  /**
+   * The highest HEVC level (level_idc) the device reports, or null. Prefer
+   * `maxHevcLevel` from `@/utils/profiles/codecSupport`.
+   */
+  maxHevcLevel(): number | null;
 }
 
 // This call loads the native module object from the JSI.

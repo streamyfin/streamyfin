@@ -33,6 +33,11 @@ class MpvPlayerModule : Module() {
             hasHardwareAv1Decoder()
         }
 
+        // The highest HEVC level a hardware decoder declares, or null.
+        Function("maxHevcLevel") {
+            hardwareHevcLevel()
+        }
+
         // Enables the module to be used as a native view.
         View(MpvPlayerView::class) {
             // All video load options are passed via a single "source" prop
@@ -288,6 +293,23 @@ private fun hasHardwareAv1Decoder(): Boolean =
     } catch (e: Exception) {
         // A vendor codec list that fails to load is no reason to advertise AV1.
         false
+    }
+
+private fun hardwareHevcLevel(): Int? =
+    try {
+        highestHevcLevel(
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { !it.isEncoder && isHardwareCodec(it) }
+                .flatMap { info ->
+                    info.supportedTypes
+                        .filter { it.equals("video/hevc", ignoreCase = true) }
+                        .flatMap { info.getCapabilitiesForType(it).profileLevels.asList() }
+                }
+                .map { it.profile to it.level },
+        )
+    } catch (e: Exception) {
+        // A vendor codec list that fails to load leaves the profile at its default level.
+        null
     }
 
 private fun isHardwareCodec(info: MediaCodecInfo): Boolean =
