@@ -900,6 +900,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (!started || playbackState === "ended" || playbackState === "error") {
         // After the end, play starts the track again from 0 (D-M9).
         const from = playbackState === "ended" ? 0 : position;
+        // Asked again after a failure: every entry skipped gets another try.
+        if (playbackState === "error") failedKeys.clear();
         await startCurrent(from, true);
         return;
       }
@@ -969,6 +971,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (index < 0 || index >= queue.entries.length) return;
       reportStop(position);
       queue = jumpQueueToIndex(queue, index);
+      failedKeys.delete(queue.entries[index].key);
       persistQueue();
       await startCurrent(options.startSeconds ?? 0, playWhenReady || !started);
     },

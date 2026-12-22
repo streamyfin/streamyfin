@@ -451,6 +451,47 @@ describe("the audio session", () => {
     expect(session.getSnapshot().index).toBe(2);
   });
 
+  const failCurrent = (output: FakeAudioOutput, key: string) =>
+    output.emit({ type: "error", key, slot: "current", message: "offline" });
+
+  // After an outage, the tracks that failed stayed out for the whole session.
+  it("a play after an error gives every failed track another try", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    session.setRepeat("all");
+    for (const key of ["k0", "k1", "k2"]) failCurrent(output, key);
+    expect(session.getSnapshot().state).toBe("error");
+    reset();
+
+    await session.play();
+    await session.next();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual([
+      "k2",
+      "k0",
+    ]);
+
+    // Still offline: the skips come to an end again.
+    reset();
+    for (const key of ["k0", "k1", "k2"]) failCurrent(output, key);
+    expect(startsOf(output).map((start) => start.current.key)).toEqual([
+      "k1",
+      "k2",
+    ]);
+    expect(session.getSnapshot().state).toBe("error");
+  });
+
+  it("a failed track picked by hand comes next again", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 1 });
+    failCurrent(output, "k1");
+    await session.jumpToIndex(0);
+    expect(keysOf(startsOf(output).at(-1)?.upcoming)).toEqual(["k2"]);
+
+    await session.jumpToIndex(1);
+    await session.jumpToIndex(0);
+    expect(keysOf(startsOf(output).at(-1)?.upcoming)).toEqual(["k1", "k2"]);
+  });
+
   it("a paused queue whose track fails to open stays paused on the track after it", async () => {
     const { session, output, reset } = setup();
     await session.playEntries("music", items("a", "b", "c"), { index: 0 });
