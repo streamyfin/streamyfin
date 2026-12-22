@@ -119,14 +119,24 @@ describe("iOS audio session", () => {
   // output. A file that swaps in at another sample rate reopens it without
   // "current-ao" changing, so only the event mpv sends for it will do.
   test("the session is applied again whenever mpv reopens its audio output", () => {
+    const source = withoutComments(rendererSource);
     const reconfig = section(
-      rendererSource,
+      source,
       "case MPV_EVENT_AUDIO_RECONFIG:",
       "case MPV_EVENT_",
     );
+    const notify = section(
+      source,
+      "    private func notifyAudioOutputOpened() {",
+      "\n    }\n",
+    );
 
     expect(reconfig).toContain("notifyAudioOutputOpened()");
-    expect(rendererSource).not.toContain('("current-ao"');
+    expect(notify).toMatch(
+      /getStringProperty\(handle: handle, name: "current-ao"\)[\s\S]*self\.delegate\?\.renderer\(self, didSelectAudioOutput: aoName\)/,
+    );
+    // An observed property is followed by its format, a read one is not.
+    expect(source).not.toMatch(/"current-ao"\s*,/);
   });
 
   test("the session is settled before mpv is told to load", () => {
