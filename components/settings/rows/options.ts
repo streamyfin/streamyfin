@@ -163,7 +163,8 @@ const ownNameOf = (value: object): string | undefined => {
 
 /**
  * What a row shows for its value. A value an older build stored outside
- * today's choices still reads, through its unit.
+ * today's choices still reads, through its unit. A list with a choice no name
+ * is known for reads as its count: an id says nothing.
  */
 export const labelOf = (
   control: SettingControl<unknown>,
@@ -172,12 +173,13 @@ export const labelOf = (
   options: readonly ResolvedOption[] = optionsOf(control, env),
 ): string => {
   if (Array.isArray(value)) {
+    if (value.length === 0) return env.t("common.none");
     const labels = value.map(
-      (item) =>
-        options.find((option) => sameChoice(option.value, item))?.label ??
-        String(item),
+      (item) => options.find((option) => sameChoice(option.value, item))?.label,
     );
-    return labels.length > 0 ? labels.join(", ") : env.t("common.none");
+    return labels.includes(undefined)
+      ? env.t("library.filters.selected_count", { count: value.length })
+      : labels.join(", ");
   }
   const match = options.find((option) => sameChoice(option.value, value));
   if (match) return match.label;
