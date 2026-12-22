@@ -16,19 +16,20 @@ import Animated, {
 } from "react-native-reanimated";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { useActionSheet } from "@/hooks/useActionSheet";
+import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   CastMediaPlayerState,
   type RemoteTarget,
-  showExpandedControls,
   useCastMediaStatus,
   useRemoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { getDownloadedItemById } from "@/providers/Downloads/database";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
@@ -42,9 +43,9 @@ import {
   resolvePlay,
   waitForTarget,
 } from "@/utils/cast/playTarget";
-import { remotePlayerRouted } from "@/utils/cast/remotePlayerGate";
-import { sendToReceiver } from "@/utils/cast/sendToReceiver";
+import { logAndCaptureError } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
+import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -89,8 +90,15 @@ export const PlayButton: React.FC<Props> = ({
   const { settings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
   const playMedia = usePlayMedia();
+  const { returnToPlayer, closePictureInPicture } = useNativePlayer();
   const { enabled: inSyncPlayGroup } = useSyncPlay();
+  // Read when a failure comes back, which can be after a group was joined.
+  const inGroupRef = useRef(inSyncPlayGroup);
+  inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
+  const router = useRouter();
+  // One remote opening at a time: a second press while it opens would be refused natively and reported.
+  const openingRemote = useRef(false);
   // The press waiting for a connection: one at a time, dropped with the button.
   const pendingWait = useRef<AbortController | null>(null);
   useEffect(() => () => pendingWait.current?.abort(), []);
@@ -145,7 +153,13 @@ export const PlayButton: React.FC<Props> = ({
             now?.ServerId !== user.ServerId
           );
         };
-        const deps = { api, userId: user.Id, store, t };
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          inGroup: () => inGroupRef.current,
+        };
         const play = {
           // The item page loads its item without media sources; the remote menus read the one chosen here.
           item:
@@ -157,27 +171,19 @@ export const PlayButton: React.FC<Props> = ({
           audioIndex: selectedOptions.audioIndex,
           subtitleIndex: selectedOptions.subtitleIndex,
         };
-        if (remotePlayerRouted()) {
-          // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
-          // screen that could not open is said here.
-          const result = await playOnRemote(deps, play, remote, isStale);
-          if (result.status === "failed") {
-            Alert.alert(t("player.client_error"), result.message);
-          }
-          return;
-        }
-        const result = await sendToReceiver(deps, play, remote, isStale);
-        if (isStale()) return;
-        if (result.status === "notStarted" || result.status === "failed") {
+        // A film left in its picture in picture window would play on beside the TV.
+        await closePictureInPicture();
+        // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
+        // screen that could not open is said here.
+        const result = await playOnRemote(deps, play, remote, isStale);
+        if (result.status === "failed") {
           Alert.alert(t("player.client_error"), result.message);
-        } else if (result.status === "loaded") {
-          showExpandedControls();
         }
       } finally {
         sending.current = false;
       }
     },
-    [api, user, store, item, selectedOptions, t],
+    [api, user, store, item, selectedOptions, closePictureInPicture, t],
   );
 
   // One Play action: the target when one is connected, this device otherwise or
@@ -373,15 +379,42 @@ export const PlayButton: React.FC<Props> = ({
       if (!item) return;
 
       lightHapticFeedback();
+      const { where } = resolvePlay({ target, offline: isOffline, longPress });
 
       // Loading it again restarted it from the saved position, behind the TV, with no remote (iPhone simulator, 15/11).
       if (
         receiverPlaysItem &&
-        resolvePlay({ target, offline: isOffline, longPress }).where ===
-          "target" &&
+        where === "target" &&
         target.target?.kind === "cast"
       ) {
-        showExpandedControls();
+        if (!api || !user?.Id || openingRemote.current) return;
+        openingRemote.current = true;
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          // The route the music mini player opens.
+          openMusicPlayer: () => router.push("/(auth)/now-playing"),
+        };
+        const remote = target.target;
+        // Another film in its picture in picture window is still the player native presents: the remote would be
+        // refused over it.
+        closePictureInPicture()
+          .then(() => openRemotePlayer(deps, remote))
+          .catch((error) => {
+            logAndCaptureError("The remote player failed to open", error);
+          })
+          .finally(() => {
+            openingRemote.current = false;
+          });
+        return;
+      }
+
+      // The film of the picture in picture window is already playing: loaded again, it would start over from the
+      // position this page has.
+      if (where === "here" && returnToPlayer(item.Id)) {
+        dropReceiverPress();
         return;
       }
 
@@ -426,9 +459,16 @@ export const PlayButton: React.FC<Props> = ({
       receiverPlaysItem,
       target,
       isOffline,
+      returnToPlayer,
+      closePictureInPicture,
+      dropReceiverPress,
       startPlayback,
       t,
       settings.showResumeDialog,
+      api,
+      user,
+      store,
+      router,
     ],
   );
 
@@ -488,7 +528,6 @@ export const PlayButton: React.FC<Props> = ({
         easing: Easing.bezier(0.7, 0, 0.3, 1.0),
       });
     },
-    [item],
   );
 
   useAnimatedReaction(
@@ -501,7 +540,6 @@ export const PlayButton: React.FC<Props> = ({
         easing: Easing.bezier(0.9, 0, 0.31, 0.99),
       });
     },
-    [effectiveColors],
   );
 
   useEffect(() => {

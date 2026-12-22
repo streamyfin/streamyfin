@@ -1,6 +1,6 @@
-import { getLocales } from "expo-localization";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
+import { deviceAppLanguage } from "./utils/deviceLanguage";
 import { readStoredAppLanguage } from "./utils/storedSettings";
 
 const _APP_LANGUAGES = [
@@ -111,7 +111,7 @@ i18n
 
     // The stored language rather than the device's, which the layout effect
     // would only correct after the first requests had gone out in it.
-    lng: readStoredAppLanguage() ?? (getLocales()[0].languageCode || "en"),
+    lng: readStoredAppLanguage() ?? deviceAppLanguage(),
     fallbackLng: "en",
     interpolation: {
       escapeValue: false,

@@ -74,7 +74,7 @@ export type OptionSource =
   | "subtitleFonts";
 
 /** A piece made by hand, drawn by its own component. */
-export type CustomControl = "remotePlaybackQuality";
+export type CustomControl = "remotePlaybackQuality" | "castReceiver";
 
 export interface SettingOption<V> {
   readonly value: V;
@@ -194,6 +194,8 @@ export interface DisplayedEntry<K extends SettingKey> extends EntryBase<K> {
   /** Hidden until this holds. */
   readonly visibleWhen?: SettingCondition;
   readonly secret?: true;
+  /** The piece the phone draws it by, when its control says its choices but not what it shows. */
+  readonly drawnBy?: CustomControl;
   /** `media`: written through the Jellyfin profile with updateMediaSettings. */
   readonly write?: "media";
 }

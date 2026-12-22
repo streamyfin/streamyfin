@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useAutoBitrateMeasure } from "@/hooks/useAutoBitrateMeasure";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { lastMeasureLabel } from "@/utils/autoBitrateLabels";
+import { CastReceiverSettings } from "./CastReceiverSettings";
 import { RemotePlaybackQualitySettings } from "./RemotePlaybackQualitySettings";
 import { ActionRow } from "./rows/ActionRow";
 import { InfoRow } from "./rows/InfoRow";
@@ -67,6 +68,7 @@ export const QualitySettingsPage = () => {
           />
         ),
         remotePlaybackQuality: <RemotePlaybackQualitySettings />,
+        castReceiver: <CastReceiverSettings />,
       }}
     />
   );

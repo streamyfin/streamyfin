@@ -1,3 +1,4 @@
+import { JELLYFIN_TICKS_PER_MS } from "@/constants/Jellyfin";
 import {
   chapterMarkers,
   chapterNameAt,
@@ -9,7 +10,7 @@ import {
 
 // Helper: a ChapterInfo with a start in milliseconds.
 const ch = (ms: number, name?: string) => ({
-  StartPositionTicks: ms * 10000,
+  StartPositionTicks: ms * JELLYFIN_TICKS_PER_MS,
   Name: name,
 });
 
@@ -102,8 +103,8 @@ describe("chapterStartsMs", () => {
 describe("chapterNameAt", () => {
   const named = [
     { StartPositionTicks: 0, Name: "Intro" },
-    { StartPositionTicks: 30_000 * 10000, Name: "Action" },
-    { StartPositionTicks: 60_000 * 10000, Name: "Outro" },
+    { StartPositionTicks: 30_000 * JELLYFIN_TICKS_PER_MS, Name: "Action" },
+    { StartPositionTicks: 60_000 * JELLYFIN_TICKS_PER_MS, Name: "Outro" },
   ];
 
   test("returns the chapter name for the active position", () => {

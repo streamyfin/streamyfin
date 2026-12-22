@@ -445,6 +445,23 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
         "It also holds the receivers this device met, which an unlocked value would be written over (#2580)",
     },
   },
+  castReceiverChannel: {
+    kind: "enum",
+    tsType: "CastReceiverChannel | null",
+    // No choice: the build's own channel applies.
+    default: null,
+    control: selectOf<NonNullable<Settings["castReceiverChannel"]>>()([
+      { value: "stable", labelKey: "home.settings.cast_receiver.stable" },
+      { value: "beta", labelKey: "home.settings.cast_receiver.beta" },
+    ]),
+    // With no choice it shows the build's channel, which only the native module knows.
+    drawnBy: "castReceiver",
+    titleKey: "home.settings.cast_receiver.title",
+    descriptionKey: "home.settings.cast_receiver.beta_warning",
+    platforms: phoneOnly(NO_CAST_SENDER),
+    scope: "device",
+    lockable: true,
+  },
 
   // Video and audio > Audio and subtitles
   defaultAudioLanguage: {
