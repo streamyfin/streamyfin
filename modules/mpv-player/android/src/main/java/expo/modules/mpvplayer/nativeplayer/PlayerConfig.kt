@@ -6,6 +6,10 @@ import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuLine
 import expo.modules.mpvplayer.nativeplayer.audio.AudioRateRange
 import expo.modules.mpvplayer.nativeplayer.audio.AudioRepeat
 import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenInput
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerList
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListActionRow
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPrompt
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListRow
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
@@ -308,6 +312,60 @@ class AudioPlayerMenuLineRecord : Record {
     }
 }
 
+class AudioPlayerListRowRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+    @Field var subtitle: String? = null
+    @Field var imageUri: String? = null
+    @Field var trailing: String? = null
+    @Field var check: String? = null
+}
+
+class AudioPlayerListActionRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+}
+
+class AudioPlayerListPromptRecord : Record {
+    @Field var title: String = ""
+    @Field var value: String = ""
+    @Field var placeholder: String = ""
+    @Field var confirm: String = ""
+    @Field var cancel: String = ""
+    @Field var error: String? = null
+    @Field var busy: Boolean = false
+}
+
+/** The list the audio screen's panel shows (JS: AudioPlayerList). */
+class AudioPlayerListRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+    @Field var caption: String? = null
+    @Field var note: String? = null
+    @Field var emptyText: String = ""
+    @Field var editable: Boolean = false
+    @Field var currentId: String? = null
+    @Field var currentLabel: String? = null
+    @Field var nextLabel: String? = null
+    @Field var offset: Int = 0
+    @Field var first: Int = 0
+    @Field var total: Int = 0
+    @Field var rows: List<AudioPlayerListRowRecord> = emptyList()
+    @Field var action: AudioPlayerListActionRecord? = null
+    @Field var prompt: AudioPlayerListPromptRecord? = null
+    @Field var error: String? = null
+
+    internal fun toList() = PlayerList(
+        id = id, title = title, caption = caption, note = note, emptyText = emptyText, editable = editable,
+        currentId = currentId, currentLabel = currentLabel, nextLabel = nextLabel, offset = offset, total = total,
+        first = first,
+        rows = rows.map { PlayerListRow(it.id, it.title, it.subtitle, it.imageUri, it.trailing, it.check) },
+        action = action?.let { PlayerListActionRow(it.id, it.title) },
+        prompt = prompt?.let { PlayerListPrompt(it.title, it.value, it.placeholder, it.confirm, it.cancel, it.error, it.busy) },
+        error = error,
+    )
+}
+
 /**
  * What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
  * session plays, on this device or on a TV.
@@ -333,6 +391,8 @@ class AudioPlayerConfigRecord : Record {
     /** The TV's session is coming back. */
     @Field var reconnecting: Boolean = false
     @Field var menu: List<AudioPlayerMenuLineRecord>? = null
+    /** The list panel is open as long as there is one. */
+    @Field var list: AudioPlayerListRecord? = null
     /** The technical info panel's lines, sent while it is open. */
     @Field var technicalLines: List<RemoteTechnicalLineRecord>? = null
     /** Null until JS knows the artwork's color: the screen starts on the neutral. */

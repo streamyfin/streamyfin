@@ -46,7 +46,8 @@ final class AudioPlayerSession: PresentedPlayer {
 		}
 		screen.sendAudio = { [weak self, weak viewModel] body in
 			guard let self, !self.closed else { return }
-			viewModel?.haptic()
+			// Rows asked for by a scroll, and a panel swiped away, are no press.
+			if body["around"] == nil, body["type"] as? String != "listClose" { viewModel?.haptic() }
 			send(body)
 		}
 	}
@@ -110,6 +111,7 @@ final class AudioPlayerSession: PresentedPlayer {
 		let content = AudioScreenContent.of(config.toScreenInput())
 		if screen.audio != content { screen.audio = content }
 		if screen.audioTimerLabel.text != config.sleepTimerLabel { screen.audioTimerLabel.text = config.sleepTimerLabel }
+		screen.publishList(config.list?.toList())
 		// Against what the view model holds: it empties them itself as the panel opens and closes.
 		let technical = (config.technicalLines ?? []).map { (label: $0.label, value: $0.value) }
 		if !technical.elementsEqual(viewModel.technicalLines, by: ==) { viewModel.technicalLines = technical }

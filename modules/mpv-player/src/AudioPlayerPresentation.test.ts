@@ -12,7 +12,10 @@ import {
   updateAudioPlayer,
   updateAudioPlayerPosition,
 } from "./AudioPlayerPresentation";
-import type { AudioPlayerPresentConfig } from "./AudioPlayerPresentation.types";
+import type {
+  AudioPlayerAction,
+  AudioPlayerPresentConfig,
+} from "./AudioPlayerPresentation.types";
 import { NativePlayerNativeModule } from "./NativePlayerModule";
 import { addNativePlayerListener } from "./NativePlayerPresentation";
 import { addRemotePlayerListener } from "./RemotePlayerPresentation";
@@ -188,18 +191,19 @@ describe("audio events", () => {
     expect(audio.mock.calls).toEqual([[{ ...closed, audio: true }]]);
   });
 
-  it("a press reaches the audio listener as it was sent", () => {
+  it.each<AudioPlayerAction>([
+    { type: "seek", positionSec: 90 },
+    { type: "listClose", list: "queue" },
+    { type: "listSubmit", list: "playlists", text: "Road trip" },
+  ])("a $type reaches the audio listener as it was sent", (action) => {
     const pressed = jest.fn();
     addAudioPlayerListener("onAudioPlayerAction", pressed);
 
     emitNativePlayerEvent(mockPlayer, "onAudioPlayerAction", {
-      type: "seek",
-      positionSec: 90,
+      ...action,
       audio: true,
     });
 
-    expect(pressed.mock.calls).toEqual([
-      [{ type: "seek", positionSec: 90, audio: true }],
-    ]);
+    expect(pressed.mock.calls).toEqual([[{ ...action, audio: true }]]);
   });
 });

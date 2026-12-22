@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -38,6 +39,9 @@ import expo.modules.mpvplayer.nativeplayer.RemotePlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerFailureRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
 import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenContent
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerList
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListAction
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPanelModel
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
 import java.util.concurrent.atomic.AtomicBoolean
@@ -336,6 +340,36 @@ class RemoteScreenState(
     /** The time left under the audio screen's moon, null when no timer runs: apart, it changes each second. */
     var audioTimerLabel by mutableStateOf<String?>(null)
         internal set
+
+    /** The audio screen's list panel; empty over a TV's video. */
+    var audioList by mutableStateOf(PlayerListPanelModel())
+        private set
+
+    /** The moves asked so far: the panel puts the row back when nobody answers the last one. */
+    var listMoves by mutableIntStateOf(0)
+        private set
+
+    /** What JS published of the list. The same one again, as each second of the timer sends it, is no answer to a drag. */
+    internal fun publishList(list: PlayerList?) {
+        if (audioList.list != list) audioList = audioList.apply(list)
+    }
+
+    /** A gesture in the list panel: shown and sent only when it asks something, as most rows coming on screen do not. */
+    internal fun askList(gesture: PlayerListPanelModel.() -> Pair<PlayerListPanelModel, PlayerListAction?>) {
+        val (next, action) = audioList.gesture()
+        if (action == null) return
+        audioList = next
+        sendAudio(action.body())
+    }
+
+    internal fun moveListRow(from: Int, to: Int) {
+        askList { move(from, to) }
+        listMoves++
+    }
+
+    internal fun dropDraggedOrder() {
+        audioList = audioList.dropDraggedOrder()
+    }
 
     /** A line chosen in one of the audio screen's menus. */
     fun pickMenuLine(id: String) = sendAudio(mapOf("type" to "menu", "id" to id))

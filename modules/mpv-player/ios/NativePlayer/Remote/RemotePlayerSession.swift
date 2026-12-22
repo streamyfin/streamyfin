@@ -25,6 +25,34 @@ final class RemoteScreenState: ObservableObject {
 	let audioTimerLabel = AudioTimerLabel()
 	/// A press on one of the audio screen's own buttons, as JS's AudioPlayerAction; the audio session sets it.
 	var sendAudio: ([String: Any]) -> Void = { _ in }
+	/// The audio screen's list panel; empty over a TV's video.
+	@Published private(set) var audioList = PlayerListPanelModel()
+	/// The moves asked so far: only the last one's row goes back when nobody answers.
+	private var listMoves = 0
+
+	/// What JS published of the list. The same one again, as each second of the timer sends it, is no answer to a drag.
+	func publishList(_ list: PlayerList?) {
+		if audioList.list != list { audioList.apply(list) }
+	}
+
+	/// A gesture in the list panel: shown and sent only when it asks something, as most rows coming on screen do not.
+	func askList(_ gesture: (inout PlayerListPanelModel) -> PlayerListAction?) {
+		var next = audioList
+		guard let action = gesture(&next) else { return }
+		audioList = next
+		sendAudio(action.body)
+	}
+
+	func moveListRow(from: Int, to: Int) {
+		listMoves += 1
+		let asked = listMoves
+		askList { $0.move(from: from, to: to) }
+		_ = mainQueueSchedule(PlayerConstants.listMoveResetMs) { [weak self] in
+			guard let self, asked == self.listMoves, self.audioList.rows != self.audioList.list?.rows else { return }
+			self.audioList.dropDraggedOrder()
+		}
+	}
+
 	/// A line chosen in one of the audio screen's menus.
 	func pickMenuLine(_ id: String) { sendAudio(["type": "menu", "id": id]) }
 	/// The screen's Play here button; the session sets it.

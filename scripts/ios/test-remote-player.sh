@@ -56,6 +56,13 @@ swiftc -module-cache-path "$test_dir/modules" \
 "$test_dir/audio-screen-content"
 
 swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/PlayerListPanelModel.swift \
+  tests/native/PlayerListPanelModelTests.swift \
+  -o "$test_dir/player-list-panel-model"
+"$test_dir/player-list-panel-model"
+
+swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/NativePlayer/NativeEngineKind.swift \
   modules/mpv-player/ios/NativePlayer/PresentRefusal.swift \
   modules/mpv-player/ios/NativePlayer/Remote/RemoteEvents.swift \

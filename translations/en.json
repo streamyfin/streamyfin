@@ -1352,6 +1352,11 @@
   "music": {
     "title": "Music",
     "no_track_playing": "No track playing",
+    "queue": "Queue",
+    "queue_track_count": "{{count}} tracks",
+    "queue_track_count_one": "{{count}} track",
+    "queue_track_count_other": "{{count}} tracks",
+    "queue_read_only_on_tv": "The order can't be changed while this TV is playing.",
     "queue_empty": "Queue is empty",
     "playing_from_queue": "Playing from queue",
     "up_next": "Up next",

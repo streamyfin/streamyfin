@@ -68,8 +68,67 @@ export type AudioPlayerMenuLine = {
   separatorBefore?: boolean;
 };
 
-/** The list the panel shows. No field yet: the panel gives it its own. */
-export type AudioPlayerList = Record<string, never>;
+/** A first row that acts, above the rows; pressed, it comes back as a `listPlay` of its id. */
+export type AudioPlayerListAction = { id: string; title: string };
+
+/** A name field in the rows' place. */
+export type AudioPlayerListPrompt = {
+  /** In the list's title's place. */
+  title: string;
+  /** The field's first text, all of it selected. */
+  value: string;
+  /** Also what a screen reader calls the field. */
+  placeholder: string;
+  confirm: string;
+  /** What the cross back to the rows says. */
+  cancel: string;
+  /** What went wrong, said under the field. */
+  error: string | null;
+  /** The request is on its way: the button waits. */
+  busy: boolean;
+};
+
+export type AudioPlayerListRow = {
+  /** Stable while the row moves. */
+  id: string;
+  title: string;
+  subtitle?: string;
+  imageUri?: string | null;
+  /** On the row's right. */
+  trailing?: string;
+  /** A check on the row's right; the sentence is what a screen reader says of it. */
+  check?: string;
+};
+
+/** The list the panel shows, open as long as there is one: a window of its rows. */
+export type AudioPlayerList = {
+  id: string;
+  title: string;
+  /** Under the title: how many rows. */
+  caption: string | null;
+  /** Why it cannot be edited; null when it can. */
+  note: string | null;
+  emptyText: string;
+  /** Handles and Remove. */
+  editable: boolean;
+  currentId: string | null;
+  /** Above the current row. */
+  currentLabel: string | null;
+  /** Above the row after it. */
+  nextLabel: string | null;
+  /** The first row's index in the whole list. */
+  offset: number;
+  /** The first index the panel may show; 0 when left out. */
+  first?: number;
+  /** The whole list's length. */
+  total: number;
+  rows: AudioPlayerListRow[];
+  action?: AudioPlayerListAction;
+  /** Drawn instead of the rows and the action when there is one. */
+  prompt?: AudioPlayerListPrompt | null;
+  /** What just failed, said under the caption; the rows stay and answer. */
+  error?: string | null;
+};
 
 /** What only a book shows. No field yet: the book's places give it its own. */
 export type AudioPlayerBook = Record<string, never>;
@@ -141,7 +200,13 @@ export type AudioPlayerAction =
   | { type: "rate"; rate: number }
   | { type: "shuffle" | "repeat" | "favorite" | "bookmark" }
   | { type: "menu"; id: string }
-  | { type: "listOpen"; list: string }
+  /** `around` is an index in the whole list, the rows wanted next to it. */
+  | { type: "listOpen"; list: string; around?: number }
+  /** The panel was closed by hand. */
+  | { type: "listClose"; list: string }
   | { type: "listPlay"; list: string; id: string }
+  /** Indexes in the whole list. */
   | { type: "listMove"; list: string; from: number; to: number }
-  | { type: "listRemove"; list: string; id: string };
+  | { type: "listRemove"; list: string; id: string }
+  /** The name typed in the list's field, trimmed. */
+  | { type: "listSubmit"; list: string; text: string };

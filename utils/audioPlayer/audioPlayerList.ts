@@ -1,0 +1,66 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import type { TFunction } from "i18next";
+import { AUDIO_PLAYER_LIST_WINDOW } from "@/constants/AudioPlayer";
+import type { AudioPlayerList } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
+import type { SessionEntry } from "@/services/audio/output";
+
+/** The rows to send of a list of `total`: `size` at most, with `around` in their middle where the ends allow it. */
+export const listWindow = (
+  total: number,
+  around: number,
+  size: number,
+): { offset: number; count: number } => {
+  const count = Math.min(size, total);
+  const start = around - Math.floor(size / 2);
+  return { offset: Math.max(0, Math.min(start, total - count)), count };
+};
+
+/**
+ * The queue as the audio screen lists it: the entry playing, then what comes after it. What played before is not
+ * listed, though every index stays one of the whole queue.
+ */
+export const queueList = ({
+  entries,
+  index,
+  editable,
+  around,
+  imageUri,
+  t,
+}: {
+  entries: SessionEntry[];
+  index: number;
+  editable: boolean;
+  /** An index in the whole queue; null for the entry playing. */
+  around: number | null;
+  imageUri: (item: BaseItemDto) => string | null;
+  t: TFunction;
+}): AudioPlayerList => {
+  const listed = entries.length - index;
+  const window = listWindow(
+    listed,
+    (around ?? index) - index,
+    AUDIO_PLAYER_LIST_WINDOW,
+  );
+  const offset = index + window.offset;
+  return {
+    id: "queue",
+    title: t("music.queue"),
+    caption:
+      listed > 0 ? t("music.queue_track_count", { count: listed }) : null,
+    note: editable ? null : t("music.queue_read_only_on_tv"),
+    emptyText: t("music.queue_empty"),
+    editable,
+    currentId: entries[index]?.key ?? null,
+    currentLabel: t("music.now_playing"),
+    nextLabel: t("music.up_next"),
+    offset,
+    first: index,
+    total: entries.length,
+    rows: entries.slice(offset, offset + window.count).map(({ key, item }) => ({
+      id: key,
+      title: item.Name ?? "",
+      subtitle: item.Artists?.join(", ") || item.AlbumArtist || undefined,
+      imageUri: imageUri(item),
+    })),
+  };
+};

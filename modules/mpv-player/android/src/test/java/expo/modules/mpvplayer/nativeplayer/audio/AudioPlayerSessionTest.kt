@@ -3,6 +3,8 @@ package expo.modules.mpvplayer.nativeplayer.audio
 import androidx.activity.ComponentActivity
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRowRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerMenuLineRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
@@ -112,6 +114,46 @@ class AudioPlayerSessionTest {
         assertEquals(listOf("Audio codec" to "AAC"), session.viewModel.technicalLines)
         session.update(config())
         assertTrue(session.viewModel.technicalLines.isEmpty())
+    }
+
+    private fun queue(vararg ids: String) = AudioPlayerListRecord().also { list ->
+        list.id = "queue"
+        list.total = ids.size
+        list.rows = ids.map { id -> AudioPlayerListRowRecord().also { it.id = id } }
+    }
+
+    @Test
+    fun theListReachesThePanelOnceUntilItChanges() {
+        session.update(config { list = queue("a", "b") })
+        val panel = session.screenState!!.audioList
+        assertEquals(listOf("a", "b"), panel.rows.map { it.id })
+        // Nothing JS left out is made up.
+        assertEquals(0, panel.list!!.first)
+        assertNull(panel.list!!.action)
+        assertNull(panel.prompt)
+
+        // A second of the timer: another record, the same list.
+        session.update(config { list = queue("a", "b") })
+        assertSame(panel, session.screenState!!.audioList)
+
+        session.update(config())
+        assertFalse(session.screenState!!.audioList.isShown)
+    }
+
+    @Test
+    fun aGestureInTheListAsksJsAndShowsAtOnce() {
+        session.update(config { list = queue("a", "b", "c").also { it.editable = true } })
+        val screen = session.screenState!!
+
+        screen.moveListRow(from = 2, to = 1)
+        assertEquals(listOf("a", "c", "b"), screen.audioList.rows.map { it.id })
+        // The same list again, as a second of the timer sends it, is not the answer.
+        session.update(config { list = queue("a", "b", "c").also { it.editable = true } })
+        assertEquals(listOf("a", "c", "b"), screen.audioList.rows.map { it.id })
+
+        screen.dropDraggedOrder()
+        assertEquals(listOf("a", "b", "c"), screen.audioList.rows.map { it.id })
+        assertEquals(listOf(mapOf("type" to "listMove", "list" to "queue", "from" to 2, "to" to 1, "audio" to true)), actions)
     }
 
     @Test

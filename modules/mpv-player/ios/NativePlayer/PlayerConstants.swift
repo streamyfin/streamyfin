@@ -158,4 +158,10 @@ enum PlayerConstants {
 	/// The sleep timer's time left, in the room of the dot under the moon: at any text size it stays in this height.
 	static let audioTimerLabelSize: Double = 11
 	static let audioTimerLabelHeight: Double = 13
+
+	/// The list panel: how close to an edge of the rows it was sent the ones past it are asked for (JS sends
+	/// AUDIO_PLAYER_LIST_WINDOW at once), and how long a dragged order stays on screen when nobody answers.
+	/// Android: LIST_EDGE_THRESHOLD, LIST_MOVE_RESET_MS.
+	static let listEdgeThreshold = 40
+	static let listMoveResetMs: Double = 2000
 }

@@ -189,6 +189,12 @@ object PlayerConstants {
     /** The sleep timer's time left, in the room of the dot under the moon: at any text size it stays in this height. */
     const val AUDIO_TIMER_LABEL_SP = 11
     const val AUDIO_TIMER_LABEL_HEIGHT_DP = 13
+
+    /** The list panel: how close to an edge of the rows it was sent the ones past it are asked for (JS sends
+     *  AUDIO_PLAYER_LIST_WINDOW at once), and how long a dragged order stays on screen when nobody answers.
+     *  iOS: PlayerConstants.listEdgeThreshold, listMoveResetMs. */
+    const val LIST_EDGE_THRESHOLD = 40
+    const val LIST_MOVE_RESET_MS = 2000L
     /** What removes something, in a menu, ARGB: iOS has the system's destructive red. */
     const val DESTRUCTIVE_COLOR = 0xFFFF453A
 }

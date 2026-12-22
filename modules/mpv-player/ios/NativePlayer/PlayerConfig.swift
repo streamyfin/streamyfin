@@ -352,6 +352,70 @@ struct AudioPlayerMenuLineRecord: Record {
 	}
 }
 
+struct AudioPlayerListRowRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+	@Field var subtitle: String?
+	@Field var imageUri: String?
+	@Field var trailing: String?
+	@Field var check: String?
+}
+
+struct AudioPlayerListActionRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+}
+
+struct AudioPlayerListPromptRecord: Record {
+	@Field var title: String = ""
+	@Field var value: String = ""
+	@Field var placeholder: String = ""
+	@Field var confirm: String = ""
+	@Field var cancel: String = ""
+	@Field var error: String?
+	@Field var busy: Bool = false
+}
+
+/// The list the audio screen's panel shows (JS: AudioPlayerList).
+struct AudioPlayerListRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+	@Field var caption: String?
+	@Field var note: String?
+	@Field var emptyText: String = ""
+	@Field var editable: Bool = false
+	@Field var currentId: String?
+	@Field var currentLabel: String?
+	@Field var nextLabel: String?
+	@Field var offset: Int = 0
+	@Field var first: Int = 0
+	@Field var total: Int = 0
+	@Field var rows: [AudioPlayerListRowRecord] = []
+	@Field var action: AudioPlayerListActionRecord?
+	@Field var prompt: AudioPlayerListPromptRecord?
+	@Field var error: String?
+
+	func toList() -> PlayerList {
+		PlayerList(
+			id: id, title: title, caption: caption, note: note, emptyText: emptyText, editable: editable,
+			currentId: currentId, currentLabel: currentLabel, nextLabel: nextLabel, offset: offset, total: total, first: first,
+			rows: rows.map {
+				PlayerListRow(
+					id: $0.id, title: $0.title, subtitle: $0.subtitle, imageUrl: $0.imageUri, trailing: $0.trailing, check: $0.check
+				)
+			},
+			action: action.map { PlayerListActionRow(id: $0.id, title: $0.title) },
+			prompt: prompt.map {
+				PlayerListPrompt(
+					title: $0.title, value: $0.value, placeholder: $0.placeholder, confirm: $0.confirm, cancel: $0.cancel,
+					error: $0.error, busy: $0.busy
+				)
+			},
+			error: error
+		)
+	}
+}
+
 /// What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
 /// session plays, on this device or on a TV.
 struct AudioPlayerConfigRecord: Record {
@@ -375,6 +439,8 @@ struct AudioPlayerConfigRecord: Record {
 	/// The TV's session is coming back.
 	@Field var reconnecting: Bool = false
 	@Field var menu: [AudioPlayerMenuLineRecord]?
+	/// The list panel is open as long as there is one.
+	@Field var list: AudioPlayerListRecord?
 	/// The technical info panel's lines, sent while it is open.
 	@Field var technicalLines: [RemoteTechnicalLineRecord]?
 	/// Nil until JS has the artwork's color: the screen starts on the neutral.
