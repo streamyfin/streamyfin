@@ -161,6 +161,29 @@ describe("checkJellyfinServer scheme handling", () => {
     ]);
   });
 
+  test("says when the answer came through a redirect", async () => {
+    const answeredAt = (url: string) => async () => ({ ...okResponse(), url });
+    // The last one is https, http and https again: only the path tells.
+    for (const url of [
+      "http://host/System/Info/Public",
+      "https://other/System/Info/Public",
+      "https://host/jellyfin/System/Info/Public",
+    ]) {
+      routes({ https: answeredAt(url) });
+      expect(await checkJellyfinServer("https://host")).toMatchObject({
+        url: "https://host",
+        redirected: true,
+      });
+    }
+
+    // The platform spells the same address its own way.
+    routes({ https: answeredAt("https://host/System/Info/Public") });
+    for (const typed of ["https://host", "https://HOST:443"]) {
+      const direct = await checkJellyfinServer(typed);
+      expect(direct?.redirected).toBeUndefined();
+    }
+  });
+
   test("the typed scheme survives casing and surrounding whitespace", async () => {
     routes({ http: async () => okResponse() });
 
@@ -192,6 +215,31 @@ describe("checkJellyfinServer scheme handling", () => {
     expect(fetchCalls.map((call) => call.url)).toEqual([
       "https://host.example/System/Info/Public",
     ]);
+  });
+
+  test("a caller can have the address as typed tried first", async () => {
+    routes({ https: async () => okResponse() });
+    const typedFirst = { typedFirst: true };
+    const input = "https://host.example/emby";
+
+    const typed = await checkJellyfinServer(
+      input,
+      undefined,
+      undefined,
+      typedFirst,
+    );
+    expect(typed?.url).toBe("https://host.example/emby");
+    expect(typed?.isRoot).toBeUndefined();
+
+    fetchImpl = async (url) =>
+      url.includes("/emby/") ? statusResponse(404) : okResponse();
+    const root = await checkJellyfinServer(
+      input,
+      undefined,
+      undefined,
+      typedFirst,
+    );
+    expect(root).toMatchObject({ url: "https://host.example", isRoot: true });
   });
 
   test("a too-old answer at the root still tries the address as typed", async () => {
@@ -358,6 +406,28 @@ describe("checkJellyfinServer custom headers", () => {
       header("CF-Access-Client-Id", "abc"),
     ]);
 
+    expect(persistedHeaders).toHaveLength(0);
+  });
+
+  // Left and started again with other headers, the check left behind can be
+  // the last to answer.
+  test("typed headers are not persisted by a check dropped meanwhile", async () => {
+    let dropped = false;
+    routes({
+      https: async () => {
+        dropped = true;
+        return okResponse();
+      },
+    });
+
+    const result = await checkJellyfinServer(
+      "jellyfin.example.com",
+      [header("CF-Access-Client-Id", "old")],
+      undefined,
+      { isWanted: () => !dropped },
+    );
+
+    expect(result).toBeUndefined();
     expect(persistedHeaders).toHaveLength(0);
   });
 });
