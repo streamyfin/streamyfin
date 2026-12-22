@@ -88,6 +88,16 @@ class CastEngine(
 
     private var subtitleOnceLoaded: SubtitleOnceLoaded? = null
 
+    // A subtitle asked for that the TV has not reported yet: a report naming another can be from before it took this one,
+    // so it waits in [latest], and counts once the wait ends (the user changed it on the TV, or the TV did not take it).
+    private class SubtitleAsked(val index: Int) {
+        var cancelTimer: () -> Unit = {}
+        var heardAnother = false
+        var latest: Int? = null
+    }
+
+    private var subtitleAsked: SubtitleAsked? = null
+
     // Whether the receiver has played or paused in this play session: until then its load has not completed, and
     // a buffering status is that load, not a stall.
     private var sessionPlayed = false
@@ -377,6 +387,7 @@ class CastEngine(
         endSkip()
         endStopHold()
         subtitleOnceLoaded = null
+        endSubtitleAsk()
         dropQueuedReload()
         cancelEndWait()
         enqueues.clear()
@@ -917,12 +928,47 @@ class CastEngine(
             playAgain(data, currentAudio.takeIf { it >= 0 }, index, undo = undo)
             return
         }
+        awaitSubtitleReport(index)
         notifyState()
         send("SetSubtitleStreamIndex", JSONObject().put("index", index)) { error ->
+            if (subtitleAsked?.index == index) endSubtitleAsk()
             undo()
             updateTracks()
             notifyState()
             delegate?.onError(error)
+        }
+    }
+
+    private fun awaitSubtitleReport(index: Int) {
+        endSubtitleAsk()
+        val asked = SubtitleAsked(index)
+        subtitleAsked = asked
+        asked.cancelTimer = schedule(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS) {
+            if (subtitleAsked !== asked) return@schedule
+            subtitleAsked = null
+            // A paused TV does not report again: the last one heard is what it plays.
+            if (asked.heardAnother) {
+                chosenSubtitle = asked.latest
+                updateTracks()
+                notifyState()
+            }
+        }
+    }
+
+    private fun endSubtitleAsk() {
+        subtitleAsked?.cancelTimer?.invoke()
+        subtitleAsked = null
+    }
+
+    private fun hearSubtitle(reported: Int?) {
+        val asked = subtitleAsked
+        when {
+            asked == null -> chosenSubtitle = reported
+            (reported ?: -1) == asked.index -> endSubtitleAsk()
+            else -> {
+                asked.heardAnother = true
+                asked.latest = reported
+            }
         }
     }
 
@@ -1246,6 +1292,7 @@ class CastEngine(
             chosenSubtitle = null
             // That session plays what its own load named.
             subtitleOnceLoaded = null
+            endSubtitleAsk()
             sessionPlayed = false
             reloadStarting = false
             // The next item: what ended was not the end.
@@ -1319,9 +1366,10 @@ class CastEngine(
     private fun onBusMessage(message: ReceiverMessage) {
         playStateOf(message)?.let { state ->
             if (state.has("AudioStreamIndex")) chosenAudio = intOrNull(state.opt("AudioStreamIndex"))
-            // While a pick waits, the receiver still reports the subtitle its load named.
-            if (state.has("SubtitleStreamIndex") && subtitleOnceLoaded == null) {
-                chosenSubtitle = intOrNull(state.opt("SubtitleStreamIndex"))
+            // While a pick waits, the receiver still reports the subtitle its load named, and during a reload the one of
+            // the stream it replaces.
+            if (state.has("SubtitleStreamIndex") && subtitleOnceLoaded == null && reload == null) {
+                hearSubtitle(intOrNull(state.opt("SubtitleStreamIndex")))
             }
             updateTracks()
             notifyState()
@@ -1353,6 +1401,7 @@ class CastEngine(
         chosenAudio = null
         chosenSubtitle = null
         subtitleOnceLoaded = null
+        endSubtitleAsk()
         sessionPlayed = false
         reloadStarting = false
         updateTracks()
@@ -1464,6 +1513,7 @@ class CastEngine(
         }
         reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult, releaseCap)
         failedLoadLeft = false
+        endSubtitleAsk()
         // The TV's item is the one shown again.
         itemDuration = tvDuration
         sentAwaitsStatus = false

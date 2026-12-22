@@ -1259,6 +1259,99 @@ class CastEngineTest {
         )
     }
 
+    // A report the TV sent before it took a subtitle asked for here still names the old one. Taken as the TV's answer,
+    // the off it named read as the user's, and the subtitles on mute stayed off (review of #2648).
+
+    private fun reportsSubtitle(index: Int) =
+        port.deliver("""{"type":"playbackprogress","data":{"PlayState":{"SubtitleStreamIndex":$index}}}""")
+
+    @Test
+    fun anOldReportOfTheTvDoesNotUndoTheSubtitleAskedFor() {
+        val engine = playing(42_500, "subtitleStreamIndex" to -1)
+        val heard = mutableListOf<Int>()
+        engine.onStateChanged = { heard += engine.getCurrentSubtitleTrack() }
+        engine.setSubtitleTrack(9)
+        reportsSubtitle(-1)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        reportsSubtitle(9)
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        assertEquals(listOf(9), heard.distinct())
+        assertEquals(0, scheduler.pending)
+    }
+
+    // Once the TV named it, what it reports next is a choice made on the TV.
+    @Test
+    fun aSubtitleTurnedOffOnTheTvAfterItsReportIsFollowedAtOnce() {
+        val engine = playing(42_500, "subtitleStreamIndex" to -1)
+        engine.setSubtitleTrack(9)
+        reportsSubtitle(9)
+        reportsSubtitle(-1)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+    }
+
+    // Turned off on the TV before it ever reported the one asked for: nothing tells that off from an old one, so the
+    // phone follows once the wait ends. A paused TV does not report again, so the last report heard counts then.
+    @Test
+    fun aSubtitleTurnedOffOnTheTvDuringTheWaitIsFollowedAtItsEnd() {
+        val engine = playing(42_500, "subtitleStreamIndex" to 3)
+        engine.setSubtitleTrack(9)
+        reportsSubtitle(3)
+        reportsSubtitle(-1)
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS - 1)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        val changes = engine.countStateChanges()
+        scheduler.advance(1)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+        assertEquals(1, changes())
+    }
+
+    @Test
+    fun aSubtitleAskedForStaysWhenThePausedTvReportsNothing() {
+        val engine = playing(42_500, "subtitleStreamIndex" to -1)
+        engine.setSubtitleTrack(9)
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+    }
+
+    // The second pick is the one waited for: a report of the first is old too.
+    @Test
+    fun aReportOfAnEarlierPickDoesNotUndoTheLastOne() {
+        val engine = playing(42_500, "subtitleStreamIndex" to -1)
+        engine.setSubtitleTrack(9)
+        engine.setSubtitleTrack(3)
+        reportsSubtitle(9)
+        assertEquals(3, engine.getCurrentSubtitleTrack())
+        engine.disableSubtitles()
+        reportsSubtitle(3)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+        reportsSubtitle(-1)
+        assertEquals(0, scheduler.pending)
+    }
+
+    // A subtitle the receiver has not loaded goes by a reload: the stream it replaces still reports the old one.
+    @Test
+    fun anOldReportDuringAReloadDoesNotUndoTheSubtitleAskedFor() {
+        val engine = playing(42_500, "subtitleStreamIndex" to -1, hasTextTracks = false)
+        engine.setSubtitleTrack(9)
+        reportsSubtitle(-1)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "subtitleStreamIndex" to 9)))
+        reportsSubtitle(-1)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+    }
+
+    // The wait belongs to the play session: the next item's reports are followed at once.
+    @Test
+    fun theWaitForAReportEndsWithItsPlaySession() {
+        val engine = playing(42_500, "subtitleStreamIndex" to -1)
+        engine.setSubtitleTrack(9)
+        media.report(snapshot(customData = ours("itemId" to "item-2", "playSessionId" to "ps-2", "subtitleStreamIndex" to 3)))
+        reportsSubtitle(-1)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+        assertEquals(0, scheduler.pending)
+    }
+
     @Test
     fun aNewLoadSupersedesTheReloadWithoutUndoingItsTrack() {
         val engine = playing()

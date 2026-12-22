@@ -720,6 +720,100 @@ enum CastEngineTests {
       )
     }
 
+    // A report the TV sent before it took a subtitle asked for here still names the old one. Taken as the TV's answer,
+    // the off it named read as the user's, and the subtitles on mute stayed off (review of #2648).
+    func reportsSubtitle(_ bench: Bench, _ index: Int) {
+      bench.port.deliver("{\"type\":\"playbackprogress\",\"data\":{\"PlayState\":{\"SubtitleStreamIndex\":\(index)}}}")
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
+      var heard: [Int] = []
+      engine.onStateChanged = { heard.append(subtitle(engine)) }
+      engine.setSubtitleTrack(9)
+      reportsSubtitle(bench, -1)
+      let kept = subtitle(engine) == 9
+      reportsSubtitle(bench, 9)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs)
+      check(
+        "anOldReportOfTheTvDoesNotUndoTheSubtitleAskedFor",
+        kept && subtitle(engine) == 9 && !heard.isEmpty && heard.allSatisfy { $0 == 9 }
+      )
+    }
+
+    // Once the TV named it, what it reports next is a choice made on the TV.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
+      engine.setSubtitleTrack(9)
+      reportsSubtitle(bench, 9)
+      reportsSubtitle(bench, -1)
+      check("aSubtitleTurnedOffOnTheTvAfterItsReportIsFollowedAtOnce", subtitle(engine) == -1)
+    }
+
+    // Turned off on the TV before it ever reported the one asked for: nothing tells that off from an old one, so the
+    // phone follows once the wait ends. A paused TV does not report again, so the last report heard counts then.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": 3])
+      engine.setSubtitleTrack(9)
+      reportsSubtitle(bench, 3)
+      reportsSubtitle(bench, -1)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs - 1)
+      let waited = subtitle(engine) == 9
+      var changes = 0
+      engine.onStateChanged = { changes += 1 }
+      bench.clock.advance(1)
+      check(
+        "aSubtitleTurnedOffOnTheTvDuringTheWaitIsFollowedAtItsEnd",
+        waited && subtitle(engine) == -1 && changes == 1
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
+      engine.setSubtitleTrack(9)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs)
+      check("aSubtitleAskedForStaysWhenThePausedTvReportsNothing", subtitle(engine) == 9)
+    }
+
+    // The second pick is the one waited for: a report of the first is old too.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
+      engine.setSubtitleTrack(9)
+      engine.setSubtitleTrack(3)
+      reportsSubtitle(bench, 9)
+      let second = subtitle(engine) == 3
+      engine.disableSubtitles()
+      reportsSubtitle(bench, 3)
+      check("aReportOfAnEarlierPickDoesNotUndoTheLastOne", second && subtitle(engine) == -1)
+    }
+
+    // A subtitle the receiver has not loaded goes by a reload: the stream it replaces still reports the old one.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1], hasTextTracks: false)
+      engine.setSubtitleTrack(9)
+      reportsSubtitle(bench, -1)
+      let kept = subtitle(engine) == 9
+      bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2", "subtitleStreamIndex": 9])))
+      reportsSubtitle(bench, -1)
+      check("anOldReportDuringAReloadDoesNotUndoTheSubtitleAskedFor", kept && subtitle(engine) == -1)
+    }
+
+    // The wait belongs to the play session: the next item's reports are followed at once.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
+      engine.setSubtitleTrack(9)
+      bench.media.report(snapshot(customData: ours(["itemId": "item-2", "playSessionId": "ps-2", "subtitleStreamIndex": 3])))
+      reportsSubtitle(bench, -1)
+      check("theWaitForAReportEndsWithItsPlaySession", subtitle(engine) == -1)
+    }
+
     // An audio change reloads under a new play session, which plays what its own load named: a subtitle picked while
     // the receiver started went with the old session. The item now plays again with both.
     do {

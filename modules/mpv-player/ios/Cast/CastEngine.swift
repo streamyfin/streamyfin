@@ -85,6 +85,19 @@ final class CastEngine: RemoteEngine {
 
   private var subtitleOnceLoaded: SubtitleOnceLoaded?
 
+  // A subtitle asked for that the TV has not reported yet: a report naming another can be from before it took this one,
+  // so it waits in `latest`, and counts once the wait ends (the user changed it on the TV, or the TV did not take it).
+  private final class SubtitleAsked {
+    let index: Int
+    var cancelTimer: () -> Void = {}
+    var heardAnother = false
+    var latest: Int?
+
+    init(index: Int) { self.index = index }
+  }
+
+  private var subtitleAsked: SubtitleAsked?
+
   // Whether the receiver has played or paused in this play session: until then its load has not completed, and a
   // buffering status is that load, not a stall.
   private var sessionPlayed = false
@@ -356,6 +369,7 @@ final class CastEngine: RemoteEngine {
     chosenAudio = nil
     chosenSubtitle = nil
     subtitleOnceLoaded = nil
+    endSubtitleAsk()
     position = 0
     itemDuration = 0
     readyToSeekFor = nil
@@ -422,6 +436,7 @@ final class CastEngine: RemoteEngine {
     endSkip()
     endStopHold()
     subtitleOnceLoaded = nil
+    endSubtitleAsk()
     dropQueuedReload()
     reclaimPending = false
     // What was reported was reported to this host: the next one starts from nothing.
@@ -1050,13 +1065,48 @@ final class CastEngine: RemoteEngine {
       playAgain(data, audio: audio >= 0 ? audio : nil, subtitle: index, undo: undo)
       return
     }
+    awaitSubtitleReport(index)
     notifyState()
     send("SetSubtitleStreamIndex", ["index": index]) { [weak self] error in
       guard let self else { return }
+      if self.subtitleAsked?.index == index { self.endSubtitleAsk() }
       undo()
       self.publishState()
       self.notifyState()
       self.delegate?.engine(self, didFailWithError: error)
+    }
+  }
+
+  private func awaitSubtitleReport(_ index: Int) {
+    endSubtitleAsk()
+    let asked = SubtitleAsked(index: index)
+    subtitleAsked = asked
+    asked.cancelTimer = deliver(CastEngineConstants.subtitleReportWaitMs) { [weak self] in
+      guard let self, self.subtitleAsked === asked else { return }
+      self.subtitleAsked = nil
+      // A paused TV does not report again: the last one heard is what it plays.
+      guard asked.heardAnother else { return }
+      self.chosenSubtitle = asked.latest
+      self.publishState()
+      self.notifyState()
+    }
+  }
+
+  private func endSubtitleAsk() {
+    subtitleAsked?.cancelTimer()
+    subtitleAsked = nil
+  }
+
+  private func hearSubtitle(_ reported: Int?) {
+    guard let asked = subtitleAsked else {
+      chosenSubtitle = reported
+      return
+    }
+    if (reported ?? -1) == asked.index {
+      endSubtitleAsk()
+    } else {
+      asked.heardAnother = true
+      asked.latest = reported
     }
   }
 
@@ -1407,6 +1457,7 @@ final class CastEngine: RemoteEngine {
       chosenSubtitle = nil
       // That session plays what its own load named.
       subtitleOnceLoaded = nil
+      endSubtitleAsk()
       sessionPlayed = false
       reloadStarting = false
       // The next item: what ended was not the end.
@@ -1502,9 +1553,10 @@ final class CastEngine: RemoteEngine {
   fileprivate func onBusMessage(_ message: ReceiverMessage) {
     if let state = Self.playState(of: message) {
       if let value = state["AudioStreamIndex"] { chosenAudio = (value as? NSNumber)?.intValue }
-      // While a pick waits, the receiver still reports the subtitle its load named.
-      if let value = state["SubtitleStreamIndex"], subtitleOnceLoaded == nil {
-        chosenSubtitle = (value as? NSNumber)?.intValue
+      // While a pick waits, the receiver still reports the subtitle its load named, and during a reload the one of the
+      // stream it replaces.
+      if let value = state["SubtitleStreamIndex"], subtitleOnceLoaded == nil, reload == nil {
+        hearSubtitle((value as? NSNumber)?.intValue)
       }
       publishState()
       notifyState()
@@ -1538,6 +1590,7 @@ final class CastEngine: RemoteEngine {
     chosenAudio = nil
     chosenSubtitle = nil
     subtitleOnceLoaded = nil
+    endSubtitleAsk()
     sessionPlayed = false
     reloadStarting = false
     stopTicking()
@@ -1687,6 +1740,7 @@ final class CastEngine: RemoteEngine {
       releaseCap: releaseCap
     )
     failedLoadLeft = false
+    endSubtitleAsk()
     // The TV's item is the one shown again.
     itemDuration = tvDuration
     sentAwaitsStatus = false
