@@ -785,7 +785,8 @@ export function TVLibraryContent({
     if (!shown) return;
     const previous = opened.current;
     opened.current = { listKey: shown.listKey, serial: shown.serial };
-    if (!previous) return;
+    // The first grid is at its top already. A letter can be picked before it.
+    if (!previous && shown.serial === 0) return;
     const row = Math.floor(shown.openAt / columns);
     const isPastTop = shown.serial > 0 && row > 0;
     isPastLetter.current = isPastTop;

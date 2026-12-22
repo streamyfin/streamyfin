@@ -318,9 +318,11 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
 const renderLibrary = async (
   libraryId: unknown,
   items: { Id: string; Name: string }[] = [],
+  prepare?: (api: ReturnType<typeof makeApi>) => void,
 ) => {
   mockParams.current = { libraryId };
   const api = libraryServer(items);
+  prepare?.(api);
   const errors: Error[] = [];
   // No retry, and nothing collected: either keeps Jest from exiting.
   const client = new QueryClient({
@@ -995,7 +997,8 @@ describe("the letters on TV", () => {
       .mocked(requestTVFocus)
       .mock.calls.filter(([card]) => (card as unknown) === title).length;
 
-  const renderLetters = async () => {
+  /** The movies come once `beforePage` lets them, when it is given. */
+  const renderLetters = async (beforePage?: () => Promise<void>) => {
     stubReactNative({ OS: "android", isTV: true });
     mockVersion = "10.11.3";
     const scrollToOffset = jest
@@ -1012,8 +1015,11 @@ describe("the letters on TV", () => {
           },
         };
       });
-    const { api } = await renderLibrary(LIBRARY_ID, lettered(9));
-    await screen.findByText("A1");
+    const movies = lettered(9);
+    const { api } = await renderLibrary(LIBRARY_ID, movies, (server) => {
+      if (beforePage) answerPages(server, movies, beforePage);
+    });
+    await screen.findByText(beforePage ? "library.letters" : "A1");
     await measureGrid();
     // The list reports what is on the screen a quarter of a second later.
     await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
@@ -1084,6 +1090,29 @@ describe("the letters on TV", () => {
     await pick("N");
     await waitFor(() => expect(scrollToOffset).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(timesFocused("N1")).toBe(2));
+  });
+
+  // The button is there with the library, before the first of its movies.
+  test("lead to their place when nothing of the list was there yet", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { pick, scrollToOffset } = await renderLetters(() => pending);
+    await pick("N");
+    expect(screen.queryByText("A1")).toBeNull();
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    await act(async () => release());
+    await waitFor(() =>
+      expect(scrollToOffset).toHaveBeenCalledWith({
+        offset: N_ROW,
+        animated: false,
+      }),
+    );
+    await scrollGrid(N_ROW);
+    await screen.findByText("N1");
+    await waitFor(() => expect(timesFocused("N1")).toBe(1));
   });
 
   test("keep the focus on the card when the sheet leaves after it", async () => {
