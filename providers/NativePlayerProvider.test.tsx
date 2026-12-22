@@ -213,8 +213,15 @@ const mockSeed = {
   burnedInSubtitleIndex: undefined as number | undefined,
   /** Other subtitle streams the mocked media source carries. */
   extraSubtitleIndices: [] as number[],
+  /** Subtitle streams flagged forced. */
+  forcedSubtitleIndices: [] as number[],
   /** `file://` DeliveryUrls the mocked streams carry (sidecars on disk). */
   subtitleDeliveryUrls: {} as Record<number, string>,
+  /**
+   * The stream is a transcoded download that burned its image subtitle,
+   * `subtitleIndex`, into the video.
+   */
+  burnedInDownload: false,
 };
 /** Undelivered sidecars the mocked config build reports. */
 const mockDeliveryPlan: { remoteUrls: Record<number, string> } = {
@@ -266,25 +273,58 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             ? { Type: "TvChannel" }
             : { Type: "Episode", SeriesId: "series-1" }),
         },
-        offline: req.offline,
-        downloadedItem: null,
+        offline: mockSeed.burnedInDownload || req.offline,
+        downloadedItem: mockSeed.burnedInDownload
+          ? {
+              mediaSource: {
+                MediaStreams: [
+                  {
+                    Type: "Subtitle",
+                    Index: mockSeed.subtitleIndex,
+                    IsTextSubtitleStream: false,
+                    DeliveryMethod: "Encode",
+                  },
+                ],
+              },
+              userData: {
+                isTranscoded: true,
+                subtitleStreamIndex: mockSeed.subtitleIndex,
+              },
+            }
+          : null,
         stream: {
           url,
           sessionId: playSessionId,
           mediaSource: {
             Id: mockNegotiation.tunerSourceId ?? `source-${req.itemId}`,
+            // A download keeps the transcode URL it was fetched from.
+            ...(mockSeed.burnedInDownload && {
+              TranscodingUrl: `/Videos/${req.itemId}/stream.mp4`,
+            }),
             ...(mockSeed.subtitleIndex !== -1 && {
               MediaStreams: [
                 mockSeed.subtitleIndex,
                 ...mockSeed.extraSubtitleIndices,
-              ].map((Index) => ({
-                Type: "Subtitle",
-                Index,
-                DeliveryMethod: "External",
-                ...(mockSeed.subtitleDeliveryUrls[Index]
-                  ? { DeliveryUrl: mockSeed.subtitleDeliveryUrls[Index] }
-                  : {}),
-              })),
+              ].map((Index) =>
+                mockSeed.burnedInDownload && Index === mockSeed.subtitleIndex
+                  ? {
+                      Type: "Subtitle",
+                      Index,
+                      IsTextSubtitleStream: false,
+                      DeliveryMethod: "Encode",
+                    }
+                  : {
+                      Type: "Subtitle",
+                      Index,
+                      DeliveryMethod: "External",
+                      ...(mockSeed.forcedSubtitleIndices.includes(Index) && {
+                        IsForced: true,
+                      }),
+                      ...(mockSeed.subtitleDeliveryUrls[Index]
+                        ? { DeliveryUrl: mockSeed.subtitleDeliveryUrls[Index] }
+                        : {}),
+                    },
+              ),
             }),
             ...(mockSeed.burnedInSubtitleIndex !== undefined && {
               TranscodingUrl: url,
@@ -520,8 +560,10 @@ jest.mock("@/utils/segments", () => {
     getSegmentsForItem: () => none,
   };
 });
+const mockRememberSeriesTrackFromRow = jest.fn();
 jest.mock("@/utils/seriesTrackMemory", () => ({
-  rememberSeriesTrack: () => undefined,
+  rememberSeriesTrackFromRow: (...args: unknown[]) =>
+    mockRememberSeriesTrackFromRow(...args),
 }));
 jest.mock("@/utils/stillWatching", () => ({
   decideStillWatchingOnce: () => false,
@@ -742,7 +784,9 @@ beforeEach(() => {
   mockSeed.subtitleIndex = -1;
   mockSeed.burnedInSubtitleIndex = undefined;
   mockSeed.extraSubtitleIndices = [];
+  mockSeed.forcedSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
+  mockSeed.burnedInDownload = false;
   mockDeliveryPlan.remoteUrls = {};
   fakeFiles.clear();
   nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
@@ -1195,6 +1239,113 @@ describe("an episode change under Auto", () => {
     await nextEpisode();
 
     expect(mockNegotiation.params[1].linkInUse).toBe(true);
+  });
+});
+
+describe("a subtitle pick in the player", () => {
+  // A forced and a full track often share a language: the series memory needs
+  // the flag to pick the same kind in the next episode.
+  test.each([
+    [3, { kind: "server", language: undefined, forced: true }],
+    [4, { kind: "server", language: undefined, forced: false }],
+    [-1, { kind: "off" }],
+  ])(
+    "remembers pick %s for the series with its forced flag",
+    async (jellyfinIndex, row) => {
+      mockSeed.subtitleIndex = 3;
+      mockSeed.extraSubtitleIndices = [4];
+      mockSeed.forcedSubtitleIndices = [3];
+      await mount();
+      await open("item-1");
+      mockRememberSeriesTrackFromRow.mockClear();
+
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "subtitle",
+          jellyfinIndex,
+          positionSec: 30,
+        }),
+      );
+
+      expect(mockRememberSeriesTrackFromRow).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "subtitle", row }),
+      );
+    },
+  );
+});
+
+// The pick changes nothing: remembered, its forced flag would steer the next episode.
+test("a pick of the subtitle a download burned in is not remembered for the series", async () => {
+  mockSeed.subtitleIndex = 3;
+  mockSeed.burnedInDownload = true;
+  await mount();
+  await open("item-1");
+
+  await act(async () =>
+    mockNative.emit("onTrackSelectionRequested", {
+      kind: "subtitle",
+      jellyfinIndex: 3,
+      positionSec: 30,
+    }),
+  );
+
+  expect(mockRememberSeriesTrackFromRow).not.toHaveBeenCalled();
+});
+
+// The next download plays its own file: another version than the server's first here, without its .sup.
+test("the next download's subtitle is chosen among those its menu lists", async () => {
+  const stream = (Index: number, extra: object) => ({
+    Type: "Subtitle",
+    Index,
+    ...extra,
+  });
+  const download = {
+    item: mockNextEpisode,
+    mediaSource: {
+      Id: "downloaded-version",
+      MediaStreams: [
+        { Type: "Audio", Index: 1 },
+        stream(2, { IsExternal: true, DeliveryMethod: "Encode" }),
+        stream(3, { IsForced: true, DeliveryMethod: "Embed" }),
+      ],
+    },
+    userData: {
+      audioStreamIndex: 1,
+      subtitleStreamIndex: 3,
+      isTranscoded: false,
+    },
+  };
+  mockDownloadUtils = {
+    ...mockDownloads,
+    getDownloadedItemById: (id: string) =>
+      id === "item-2" ? download : undefined,
+  } as unknown as typeof mockDownloads;
+  try {
+    await mount();
+    await act(async () => {
+      await player.presentFromRequest({ itemId: "item-1", offline: true });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+    );
+    await act(async () =>
+      mockNative.emit("onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 60,
+      }),
+    );
+    await settle();
+  } finally {
+    mockDownloadUtils = mockDownloads;
+  }
+
+  expect(mockDefaultPlaySettings).toHaveBeenCalledTimes(1);
+  expect(mockDefaultPlaySettings.mock.calls[0][0]).toMatchObject({
+    Id: "item-2",
+    MediaSources: [
+      { Id: "downloaded-version", MediaStreams: [{ Index: 1 }, { Index: 3 }] },
+    ],
   });
 });
 
@@ -3653,6 +3804,78 @@ describe("background sidecar delivery", () => {
     expect(
       nativePlayerMock.nativePlayerAddExternalSubtitle,
     ).toHaveBeenCalledTimes(1);
+  });
+
+  test("does nothing when the subtitle a transcoded download burned in is picked", async () => {
+    // The download reads as a transcode, so the pick asked for a new stream
+    // and reopened the same file at the current position.
+    mockSeed.subtitleIndex = 3;
+    mockSeed.burnedInDownload = true;
+
+    await mount();
+    await open("item-1");
+    expect(mockNegotiation.count).toBe(1);
+
+    await act(async () => {
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: 3,
+        positionSec: 42,
+      });
+    });
+    await settle();
+
+    expect(mockNegotiation.count).toBe(1);
+    expect(mockNative.presented).toHaveLength(1);
+  });
+
+  test("keeps a download playing when muting picks a subtitle it does not hold", async () => {
+    // Downloaded with no subtitle, the file left its image one on the server:
+    // the automatic pick asked for a new stream and reopened the same file.
+    mockSeed.burnedInSubtitleIndex = 3;
+    mockSettings.subtitlesOnMute = true;
+    mockSettings.subtitlesOnMuteAllowRestart = true;
+    try {
+      await mount();
+      await act(async () => {
+        await player.presentFromRequest({ itemId: "item-1", offline: true });
+      });
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+      );
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted: true, positionSec: 5 }),
+      );
+      await settle();
+
+      expect(mockNegotiation.count).toBe(1);
+      expect(mockNative.loaded).toEqual([]);
+      expect(nativePlayerMock.nativePlayerShowNotice).not.toHaveBeenCalled();
+    } finally {
+      delete mockSettings.subtitlesOnMute;
+      delete mockSettings.subtitlesOnMuteAllowRestart;
+    }
+  });
+
+  test("keeps a transcoded download playing when its only audio row is picked", async () => {
+    // Read as a transcode, the pick asked for a new stream and reopened the
+    // same file.
+    mockSeed.subtitleIndex = 3;
+    mockSeed.burnedInDownload = true;
+
+    await mount();
+    await open("item-1");
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: 1,
+        positionSec: 42,
+      }),
+    );
+    await settle();
+
+    expect(mockNegotiation.count).toBe(1);
   });
 
   test("does not attach a sidecar that landed early when the user switched subtitles off before onTracksReady", async () => {

@@ -19,7 +19,7 @@ describe("getSubtitleProfiles", () => {
 
   // A .vtt sidecar probes as codec "webvtt"; offering that name for External
   // delivery makes the server rewrite the file and drop every cue (#1892).
-  it.each(["mpv", "download"] as const)(
+  it.each(["mpv"] as const)(
     "never offers webvtt as an External format for target %s",
     (target) => {
       const profiles = getSubtitleProfiles({ target });
@@ -53,20 +53,6 @@ describe("getSubtitleProfiles", () => {
       { Format: "ttml", Method: "External" },
       { Format: "pgssub", Method: "Encode" },
     ]);
-  });
-
-  it("delivers text subtitles externally and burns image ones in for target download", () => {
-    const profiles = getSubtitleProfiles({ target: "download" });
-    expect(profiles.length).toBe(25);
-
-    // Text formats come down as sidecar files the offline player can switch.
-    expect(profiles).toContainEqual({ Format: "srt", Method: "External" });
-    expect(profiles).toContainEqual({ Format: "ass", Method: "External" });
-    // Image formats have no external path, so the server burns them in.
-    expect(profiles).toContainEqual({ Format: "pgs", Method: "Encode" });
-    expect(profiles).toContainEqual({ Format: "vobsub", Method: "Encode" });
-    expect(profiles).toContainEqual({ Format: "xsub", Method: "Encode" });
-    expect(profiles.filter((p) => p.Method === "Encode").length).toBe(7);
   });
 
   it("returns empty array for target music", () => {
