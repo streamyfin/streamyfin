@@ -157,6 +157,19 @@ describe("checkJellyfinServer scheme handling", () => {
     ]);
   });
 
+  test("says when an https address was answered over http, by a redirect", async () => {
+    const answeredAt = (url: string) => async () => ({ ...okResponse(), url });
+    routes({ https: answeredAt("http://host/System/Info/Public") });
+    expect(await checkJellyfinServer("https://host")).toMatchObject({
+      url: "https://host",
+      redirectedToHttp: true,
+    });
+
+    routes({ https: answeredAt("https://host/System/Info/Public") });
+    const direct = await checkJellyfinServer("https://host");
+    expect(direct?.redirectedToHttp).toBeUndefined();
+  });
+
   test("the typed scheme survives casing and surrounding whitespace", async () => {
     routes({ http: async () => okResponse() });
 
@@ -354,6 +367,28 @@ describe("checkJellyfinServer custom headers", () => {
       header("CF-Access-Client-Id", "abc"),
     ]);
 
+    expect(persistedHeaders).toHaveLength(0);
+  });
+
+  // Left and started again with other headers, the check left behind can be
+  // the last to answer.
+  test("typed headers are not persisted by a check dropped meanwhile", async () => {
+    let dropped = false;
+    routes({
+      https: async () => {
+        dropped = true;
+        return okResponse();
+      },
+    });
+
+    const result = await checkJellyfinServer(
+      "jellyfin.example.com",
+      [header("CF-Access-Client-Id", "old")],
+      undefined,
+      () => !dropped,
+    );
+
+    expect(result).toBeUndefined();
     expect(persistedHeaders).toHaveLength(0);
   });
 });

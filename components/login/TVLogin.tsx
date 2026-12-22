@@ -16,6 +16,7 @@ import { apiAtom, useJellyfin, userAtom } from "@/providers/JellyfinProvider";
 import { selectedTVServerAtom } from "@/utils/atoms/selectedTVServer";
 import type { CustomHeader } from "@/utils/customHeaders";
 import {
+  type CheckedServer,
   checkJellyfinServer,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
@@ -184,14 +185,14 @@ export const TVLogin: React.FC = () => {
     });
   }, [serverName, navigation]);
 
-  // Handle connecting to a new server. Resolves to the address it selected, or
+  // Handle connecting to a new server. Resolves to the server it selected, or
   // undefined when it did not answer or a later link took its place.
   const connectAttemptRef = useRef(0);
   const handleConnect = useCallback(
     async (
       url: string,
       headers?: CustomHeader[],
-    ): Promise<string | undefined> => {
+    ): Promise<CheckedServer | undefined> => {
       const attempt = ++connectAttemptRef.current;
       const isCurrent = () => attempt === connectAttemptRef.current;
       setLoadingServerCheck(true);
@@ -199,6 +200,8 @@ export const TVLogin: React.FC = () => {
         const result = await checkJellyfinServer(
           url.trim().replace(/\/$/, ""),
           headers,
+          undefined,
+          isCurrent,
         );
         if (!isCurrent()) return;
         if (!result) {
@@ -225,7 +228,7 @@ export const TVLogin: React.FC = () => {
           setSelectedTVServer({ address: result.url, name: result.name });
           setCurrentScreen("user-selection");
         }
-        return result.url;
+        return result;
       } catch (error) {
         if (!isCurrent()) return;
         if (error instanceof ServerTooOldError) {

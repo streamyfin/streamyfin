@@ -7,6 +7,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { normalizeHttpBaseUrl } from "@/utils/customHeaders";
+import type { CheckedServer } from "@/utils/jellyfin/checkServer";
 
 type LinkParam = string | string[] | undefined;
 
@@ -23,16 +24,17 @@ export type LoginLink = {
 type Options = {
   /**
    * Leaves the server selected so far and connects to the link's. Resolves to
-   * the address it selected, or undefined when it selected none.
+   * the server it selected, or undefined when it selected none.
    */
-  connect: (link: LoginLink) => Promise<string | undefined>;
+  connect: (link: LoginLink) => Promise<CheckedServer | undefined>;
   /** Signs in on the selected server, and says so when it is refused. */
   signIn: (username: string, password: string) => void;
 };
 
 /**
  * Follows a login link: streamyfin://login?server=…, or apiUrl, its older
- * name, with an optional username and password to sign in with.
+ * name, with an optional username and password to sign in with. They are sent
+ * over http only when the link says http:// itself.
  */
 export function useLoginLink({ connect, signIn }: Options) {
   const api = useAtomValue(apiAtom);
@@ -66,11 +68,16 @@ export function useLoginLink({ connect, signIn }: Options) {
     setPending(undefined);
     // Already signed in: on their way Home, with the server they have.
     if (user) return;
-    void connect({ server, username, password }).then((address) => {
-      if (!address || !username || !password) return;
+    void connect({ server, username, password }).then((selected) => {
+      if (!selected || !username || !password) return;
+      // https gave way to http, which someone on the network can bring about
+      // to read the password: signing in is left to the user.
+      const overHttp =
+        /^http:/i.test(selected.url) || selected.redirectedToHttp;
+      if (overHttp && !/^http:/i.test(server)) return;
       // Spelled as the provider selects it, to compare with api.basePath.
       setPending({
-        address: normalizeHttpBaseUrl(address),
+        address: normalizeHttpBaseUrl(selected.url),
         username,
         password,
       });

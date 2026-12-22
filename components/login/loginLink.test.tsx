@@ -249,6 +249,46 @@ describe.each([
     );
   });
 
+  // Whoever blocks https on the network could otherwise read the password.
+  test("sends no credentials by itself to a server that fell back to http", async () => {
+    checkServer.mockImplementation(async (address) => ({
+      url: `http://${address.replace("http://", "")}`,
+      name: address,
+    }));
+    await renderLogin(Screen);
+    await openLink({ server: "first.example.com", ...CREDENTIALS });
+    expect(selectedServer()).toBe("http://first.example.com");
+    expect(signIns()).toEqual([]);
+
+    // Asked for by the link itself, http is fine.
+    await openLink({ server: "http://lan.example.com", ...CREDENTIALS });
+    expect(signIns()).toEqual([
+      "http://lan.example.com/Users/AuthenticateByName",
+    ]);
+  });
+
+  test("sends no credentials by itself to a server that redirects to http", async () => {
+    checkServer.mockImplementation(async (address) => ({
+      url: address,
+      name: address,
+      redirectedToHttp: true,
+    }));
+    await renderLogin(Screen);
+    await openLink({ server: "https://first.example.com", ...CREDENTIALS });
+
+    expect(selectedServer()).toBe("https://first.example.com");
+    expect(signIns()).toEqual([]);
+
+    checkServer.mockImplementation(async (address) => ({
+      url: address,
+      name: address,
+    }));
+    await openLink({ server: "https://second.example.com", ...CREDENTIALS });
+    expect(signIns()).toEqual([
+      "https://second.example.com/Users/AuthenticateByName",
+    ]);
+  });
+
   test("never sends its credentials to the server selected before it", async () => {
     await renderLogin(Screen);
     await openLink({ server: "first.example.com" });
@@ -379,6 +419,8 @@ describe("a login link on the TV", () => {
     await renderLogin(TVLogin);
     await openLink({ server: "slow.example.com", ...CREDENTIALS });
     await fireEvent.press(screen.getByText("leave the form"));
+    // The check itself is told, and saves no proxy headers.
+    expect(checkServer.mock.lastCall?.[3]?.()).toBe(false);
     await act(async () => answer());
 
     expect(selectedServer()).toBeUndefined();

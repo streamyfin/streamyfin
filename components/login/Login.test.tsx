@@ -559,7 +559,12 @@ describe("Login link", () => {
       await render(<Login />);
     });
 
-    expect(checkServer).toHaveBeenCalledWith("jellyfin.example.com", undefined);
+    expect(checkServer).toHaveBeenCalledWith(
+      "jellyfin.example.com",
+      undefined,
+      undefined,
+      expect.any(Function),
+    );
     expect(mockJellyfin.setServer).toHaveBeenCalledWith({
       address: "https://jellyfin.example.com",
     });
@@ -576,7 +581,12 @@ describe("Login link", () => {
       await render(<Login />);
     });
 
-    expect(checkServer).toHaveBeenCalledWith("jellyfin.example.com", undefined);
+    expect(checkServer).toHaveBeenCalledWith(
+      "jellyfin.example.com",
+      undefined,
+      undefined,
+      expect.any(Function),
+    );
     expect(mockJellyfin.setServer).toHaveBeenCalledWith({
       address: "https://jellyfin.example.com",
     });
@@ -591,7 +601,12 @@ describe("Login link", () => {
     });
 
     expect(checkServer).toHaveBeenCalledTimes(1);
-    expect(checkServer).toHaveBeenCalledWith("new.example.com", undefined);
+    expect(checkServer).toHaveBeenCalledWith(
+      "new.example.com",
+      undefined,
+      undefined,
+      expect.any(Function),
+    );
   });
 
   test("says it could not connect, and keeps the server it had", async () => {

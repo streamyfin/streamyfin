@@ -39,6 +39,7 @@ import {
 } from "@/providers/JellyfinProvider";
 import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
 import {
+  type CheckedServer,
   checkJellyfinServer,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
@@ -293,7 +294,7 @@ export const Login: React.FC = () => {
   };
 
   /**
-   * Connects to the server at `url` once it answers. Resolves to the address
+   * Connects to the server at `url` once it answers. Resolves to the server
    * it selected, or undefined when it did not answer or a later choice took
    * its place.
    */
@@ -301,7 +302,7 @@ export const Login: React.FC = () => {
     async (
       url: string,
       headers?: CustomHeader[],
-    ): Promise<string | undefined> => {
+    ): Promise<CheckedServer | undefined> => {
       const attempt = ++connectAttemptRef.current;
       const isCurrent = () => attempt === connectAttemptRef.current;
       setLoadingServerCheck(true);
@@ -309,6 +310,8 @@ export const Login: React.FC = () => {
         const result = await checkJellyfinServer(
           url.trim().replace(/\/$/, ""),
           headers,
+          undefined,
+          isCurrent,
         );
         if (!isCurrent()) return;
         if (!result) {
@@ -321,7 +324,7 @@ export const Login: React.FC = () => {
         setServerName(result.name);
         await setServer({ address: result.url });
         // A later choice may have been made meanwhile.
-        return isCurrent() ? result.url : undefined;
+        return isCurrent() ? result : undefined;
       } catch (e) {
         if (!isCurrent()) return;
         if (e instanceof ServerTooOldError) {

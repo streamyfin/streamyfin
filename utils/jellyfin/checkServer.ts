@@ -28,6 +28,8 @@ export interface CheckedServer {
   name: string;
   /** The server's own id, which stays the same whatever address reaches it. */
   id?: string;
+  /** An https address whose answer came over http, by a redirect. */
+  redirectedToHttp?: boolean;
 }
 
 /** LAN probes either answer near-instantly or never; don't let one candidate
@@ -96,12 +98,16 @@ function describeProbeFailure(error: unknown, host: string): string {
  * replace whatever is saved and are persisted once the server answers. Omit it
  * to reuse the headers already stored for the server.
  *
+ * `isWanted` is asked before the headers are saved: a check its caller has
+ * dropped saves nothing and resolves to undefined.
+ *
  * @throws ServerTooOldError when the server is reachable but unsupported.
  */
 export async function checkJellyfinServer(
   input: string,
   customHeaders?: CustomHeader[],
   probeTimeoutMs: number = PROBE_TIMEOUT_MS,
+  isWanted: () => boolean = () => true,
 ): Promise<CheckedServer | undefined> {
   const trimmed = input.trim();
   const typedScheme = /^(https?):\/\//i.exec(trimmed)?.[1]?.toLowerCase();
@@ -177,6 +183,7 @@ export async function checkJellyfinServer(
         continue;
       }
       if (!supported) throw new ServerTooOldError();
+      if (!isWanted()) return undefined;
 
       // Only persist the headers once they are known to reach the server.
       if (customHeaders !== undefined) {
@@ -188,7 +195,14 @@ export async function checkJellyfinServer(
       writeInfoLog(`Server check: ${url} OK — v${data.Version}`, {
         name: data.ServerName,
       });
-      return { url, name: data.ServerName || "", id: data.Id ?? undefined };
+      return {
+        url,
+        name: data.ServerName || "",
+        id: data.Id ?? undefined,
+        redirectedToHttp:
+          (/^https:/i.test(url) && /^http:/i.test(response.url ?? "")) ||
+          undefined,
+      };
     } catch (e) {
       if (e instanceof ServerTooOldError) throw e;
       // The error as it came goes with the entry as data: the lines cut
