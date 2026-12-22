@@ -57,10 +57,16 @@ function withCurrentDocumentPaths(
  * the streams labelled Embed, so every subtitle in the file has to be one. A text file fetched
  * then stays on disk and is deleted with the download. A subtitle the server keeps next to the
  * source (IsExternal) is not in the file, and a record that never said whether it was transcoded
- * is left as it is. Mutates and returns the item.
+ * is left as it is. So is one fetched from a TranscodingUrl: isTranscoded only says the response
+ * had no Content-Length, which a proxy can add to a transcode. Mutates and returns the item.
  */
 function withSubtitlesOfTheOriginal(item: DownloadedItem): DownloadedItem {
-  if (item.userData?.isTranscoded !== false) return item;
+  if (
+    item.userData?.isTranscoded !== false ||
+    item.mediaSource?.TranscodingUrl
+  ) {
+    return item;
+  }
   const streams = item.mediaSource?.MediaStreams;
   for (const stream of Array.isArray(streams) ? streams : []) {
     if (

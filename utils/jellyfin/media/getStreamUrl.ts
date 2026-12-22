@@ -377,10 +377,9 @@ export const getDownloadStreamUrl = async ({
     return null;
   }
 
-  const deviceProfile = generateDownloadProfile(audioMode);
   const playbackInfoDto: PlaybackInfoRequest = {
     UserId: userId,
-    DeviceProfile: deviceProfile,
+    DeviceProfile: generateDownloadProfile(audioMode),
     SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: 0,
     isPlayback: true,
