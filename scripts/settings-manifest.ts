@@ -75,6 +75,7 @@ export interface ManifestSetting extends LegacyEntry {
   declared: boolean;
   notDeclaredReason: string | null;
   secret: boolean;
+  onlyLocked: string | null;
   // Presentation: the plugin takes a change here at its next regeneration.
   title: string | null;
   description: string | null;
@@ -429,6 +430,7 @@ const toSetting = (
     declared: wire?.notDeclared === undefined,
     notDeclaredReason: wire?.notDeclared ?? null,
     secret: shown?.secret === true,
+    onlyLocked: wire?.onlyLocked ?? null,
     title: shown ? english(shown.titleKey) : null,
     description: englishOrNull(shown?.descriptionKey),
     page: where?.page ?? null,
