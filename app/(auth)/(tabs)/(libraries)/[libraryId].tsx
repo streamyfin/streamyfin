@@ -3,7 +3,7 @@ import type {
   ItemFilter,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   keepPreviousData,
   useIsFetching,
@@ -19,6 +19,7 @@ import { useAtom, useSetAtom } from "jotai";
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -684,7 +685,8 @@ const LibraryPage = () => {
     enableActionSheet: true,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
-  const placedCards = usePlacedCards(grid, places);
+  const listKey = `${orientation}|${filterSignature}`;
+  const placedCards = usePlacedCards(grid, places, listKey);
 
   const generalFilters = useFilterOptions();
   // The two language filters, described once for the mobile chips and the TV
@@ -908,6 +910,27 @@ const LibraryPage = () => {
 
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
+  // Only iOS draws the header over the list.
+  const coveredByHeader = Platform.OS === "ios" ? headerHeight : 0;
+  const listRef = useRef<FlashListRef<(typeof placedCards.data)[number]>>(null);
+  // Goes to the letter once its place is known, and back to it when a rotation
+  // has started the list over.
+  useLayoutEffect(() => {
+    const { serial, openAt } = places;
+    if (!placedCards.isMeasured || (serial === 0 && openAt === 0)) return;
+    if (openAt < nrOfCols) {
+      listRef.current?.scrollToOffset({
+        offset: -coveredByHeader,
+        animated: false,
+      });
+    } else {
+      void listRef.current?.scrollToIndex({
+        index: openAt,
+        viewOffset: -coveredByHeader - grid.rowGap,
+        animated: false,
+      });
+    }
+  }, [listKey, placedCards.isMeasured, places.serial]);
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);
 
@@ -1002,17 +1025,12 @@ const LibraryPage = () => {
   return (
     <>
       <FlashList
-        // A letter starts the list over at its place, once that is known.
-        key={`${orientation}|${filterSignature}|${places.serial}`}
-        // The first row stays below the header, where the list opens by itself.
-        initialScrollIndex={
-          places.openAt >= nrOfCols ? places.openAt : undefined
-        }
-        // Only iOS draws the header over the list.
-        initialScrollIndexParams={{
-          viewOffset:
-            -grid.rowGap - (Platform.OS === "ios" ? headerHeight : 0),
-        }}
+        ref={listRef}
+        key={listKey}
+        onLoad={placedCards.onLoad}
+        // The top is above offset 0 where the header covers the list, and iOS
+        // refuses to be sent there otherwise.
+        scrollToOverflowEnabled
         style={{ opacity: posterOpacity }}
         ListEmptyComponent={
           <View className='flex flex-col items-center justify-center h-full'>
@@ -1053,11 +1071,10 @@ const LibraryPage = () => {
           </View>
         }
         contentContainerStyle={{
-          paddingBottom: 24,
+          paddingBottom: 24 - grid.rowGap,
           paddingLeft: insets.left,
           paddingRight: insets.right,
         }}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
       />
       {canJumpToLetter && listRequest && isCountable(listRequest) && (
         <AlphabetRail
@@ -1067,7 +1084,7 @@ const LibraryPage = () => {
           // a floating tab bar. On Android the screen ends where they begin,
           // and clearing them again there left the rail centred too high.
           style={{
-            top: Platform.OS === "ios" ? headerHeight : 0,
+            top: coveredByHeader,
             bottom: Platform.OS === "ios" ? TAB_HEIGHT + insets.bottom : 0,
             right: insets.right,
           }}

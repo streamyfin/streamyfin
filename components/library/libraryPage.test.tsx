@@ -16,7 +16,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { FlatList } from "react-native";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
@@ -120,22 +120,39 @@ jest.mock("@/components/filters/FilterSheetContent", () => ({
 // bottom sheet, which needs the native worklets.
 // The list renders its header, where the phone keeps the filter bar, and
 // what it shows when empty.
-jest.mock("@shopify/flash-list", () => ({
-  FlashList: jest.fn(
-    ({
-      ListHeaderComponent,
-      ListEmptyComponent,
-    }: {
-      ListHeaderComponent?: ReactNode;
-      ListEmptyComponent?: ReactNode;
-    }) => (
-      <>
-        {ListHeaderComponent}
-        {ListEmptyComponent}
-      </>
+const mockScrollToIndex = jest.fn();
+jest.mock("@shopify/flash-list", () => {
+  const { useEffect, useImperativeHandle } = jest.requireActual("react");
+  return {
+    FlashList: jest.fn(
+      ({
+        ref,
+        data,
+        onLoad,
+        ListHeaderComponent,
+        ListEmptyComponent,
+      }: {
+        ref?: Ref<unknown>;
+        data: unknown[];
+        onLoad?: () => void;
+        ListHeaderComponent?: ReactNode;
+        ListEmptyComponent?: ReactNode;
+      }) => {
+        useImperativeHandle(ref, () => ({ scrollToIndex: mockScrollToIndex }));
+        const isDrawn = data.length > 0;
+        useEffect(() => {
+          if (isDrawn) onLoad?.();
+        }, [isDrawn]);
+        return (
+          <>
+            {ListHeaderComponent}
+            {ListEmptyComponent}
+          </>
+        );
+      },
     ),
-  ),
-}));
+  };
+});
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => mockVersion,
 }));
@@ -486,10 +503,14 @@ test("opens the phone list at the place a letter has in it", async () => {
   await renderLibrary(LIBRARY_ID, movies);
   const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
   await waitFor(() => expect(list().data).toHaveLength(52));
-  expect(list().initialScrollIndex).toBeUndefined();
+  expect(mockScrollToIndex).not.toHaveBeenCalled();
 
   await fireEvent.press(screen.getByText("N"));
-  await waitFor(() => expect(list().initialScrollIndex).toBe(26));
+  await waitFor(() =>
+    expect(mockScrollToIndex).toHaveBeenCalledWith(
+      expect.objectContaining({ index: 26 }),
+    ),
+  );
 
   expect(list().data).toHaveLength(52);
   expect(list().data?.[26]).toMatchObject({ Name: "N1" });
