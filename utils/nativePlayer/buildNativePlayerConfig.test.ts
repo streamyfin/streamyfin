@@ -383,6 +383,10 @@ describe("the native player's quality", () => {
         jellyfinIndex: -1,
         selected: false,
       }),
+      expect.objectContaining({ label: "120 Mb/s", selected: false }),
+      expect.objectContaining({ label: "80 Mb/s", selected: false }),
+      expect.objectContaining({ label: "40 Mb/s", selected: false }),
+      expect.objectContaining({ label: "20 Mb/s", selected: false }),
       expect.objectContaining({
         label: "8 Mb/s",
         jellyfinIndex: 8_000_000,
@@ -478,7 +482,7 @@ describe("the native player's quality, when the request names none", () => {
 
     expect(mockDetectBitrate).not.toHaveBeenCalled();
     expect(askedBitrate()).toBe(8_000_000);
-    expect(built?.config.tracks?.quality?.[2]).toEqual(
+    expect(built?.config.tracks?.quality?.[6]).toEqual(
       expect.objectContaining({ label: "8 Mb/s", selected: true }),
     );
   });

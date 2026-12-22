@@ -21,6 +21,10 @@ const EIGHT_MBPS = { key: "8 Mb/s", value: 8_000_000 };
 
 const CAPS = [
   "Max",
+  "120 Mb/s",
+  "80 Mb/s",
+  "40 Mb/s",
+  "20 Mb/s",
   "8 Mb/s",
   "4 Mb/s",
   "2 Mb/s",
@@ -34,6 +38,15 @@ describe("the qualities", () => {
   // every reader, the remote quality of the Cast stack among them.
   test("list the caps from Max down, without Auto", () => {
     expect(BITRATES.map((bitrate) => bitrate.key)).toEqual(CAPS);
+  });
+
+  test("offer 120, 80, 40 and 20 Mb/s between Max and 8 Mb/s", () => {
+    expect(BITRATES.slice(1, 5)).toEqual([
+      { key: "120 Mb/s", value: 120_000_000 },
+      { key: "80 Mb/s", value: 80_000_000 },
+      { key: "40 Mb/s", value: 40_000_000 },
+      { key: "20 Mb/s", value: 20_000_000 },
+    ]);
   });
 
   test("offer Auto first on this device's pickers, then every cap", () => {

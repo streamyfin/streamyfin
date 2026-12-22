@@ -104,6 +104,17 @@ describe("stepping down", () => {
     expect(auto.check(9_100)).toEqual({ kind: "stepDown", cap: 4 * MB });
   });
 
+  test("go down to the cap just under, not straight to 8 Mb/s", () => {
+    const auto = started({
+      ...direct(0),
+      streamBitrate: undefined,
+      cap: 48 * MB,
+    });
+    auto.state(7_000, true, true);
+
+    expect(auto.check(9_100)).toEqual({ kind: "stepDown", cap: 20 * MB });
+  });
+
   test("follow the caps when the cache held, as the link is not what stalled", () => {
     const auto = started();
     // The cache held: whatever stalled, the link is not the reading to follow.

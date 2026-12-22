@@ -68,10 +68,17 @@ export type Bitrate = {
 /**
  * The streaming caps, highest first: what a download is made at, what the
  * pickers of this device offer after Auto (`PLAYBACK_BITRATES`), and the
- * remote playback quality a receiver plays at. Max caps nothing.
+ * remote playback quality a receiver plays at. Max caps nothing. Each step is
+ * about half the one above, so a stream Auto brings down loses one step. At
+ * 40 Mb/s Jellyfin still converts a 4K or 8K file to H.264 in 4K (measured on
+ * 10.11, 12.4 and 13); at 20 Mb/s it answers in 1440p.
  */
 export const BITRATES: Bitrate[] = [
   { key: MAX_BITRATE_KEY, value: undefined },
+  { key: "120 Mb/s", value: 120_000_000 },
+  { key: "80 Mb/s", value: 80_000_000 },
+  { key: "40 Mb/s", value: 40_000_000 },
+  { key: "20 Mb/s", value: 20_000_000 },
   { key: "8 Mb/s", value: 8_000_000 },
   { key: "4 Mb/s", value: 4_000_000 },
   { key: "2 Mb/s", value: 2_000_000 },

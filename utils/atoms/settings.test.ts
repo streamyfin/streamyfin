@@ -936,6 +936,18 @@ describe("the default quality", () => {
     );
   });
 
+  test.each([
+    ["40 Mb/s", 40_000_000],
+    // A value the list does not hold still caps the stream.
+    ["60000000", 60_000_000],
+  ])("is %s when the plugin locks %d", (key, value) => {
+    store.set(pluginSettingsAtom, {
+      defaultBitrate: { locked: true, value },
+    } as unknown as PluginLockableSettings);
+
+    expect(effectiveQuality()).toEqual({ key, value });
+  });
+
   test("is Max when the plugin locks Max over the user's Auto", () => {
     store.set(settingsAtom, {
       defaultBitrate: { key: "Auto", value: undefined },

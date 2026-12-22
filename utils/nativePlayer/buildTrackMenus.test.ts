@@ -79,6 +79,10 @@ describe("buildTrackMenus", () => {
     expect(quality.map((entry) => entry.label)).toEqual([
       "Auto",
       "Max",
+      "120 Mb/s",
+      "80 Mb/s",
+      "40 Mb/s",
+      "20 Mb/s",
       "8 Mb/s",
       "4 Mb/s",
       "2 Mb/s",
