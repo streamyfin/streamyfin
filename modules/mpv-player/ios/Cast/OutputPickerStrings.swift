@@ -57,6 +57,6 @@ struct OutputPickerStrings {
     "network": "The connection to this device was lost",
     "failed": "The connection failed",
     "airPlay": "AirPlay…",
-    "airPlayCaption": "System picker",
+    "airPlayCaption": "Sound only for videos. Use Screen Mirroring for the picture.",
   ]
 }

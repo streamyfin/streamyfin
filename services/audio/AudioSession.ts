@@ -81,6 +81,8 @@ type SleepMode = "off" | "duration" | "endOfTrack" | "stopAt";
 export interface AudioAccount {
   api: Api;
   userId: string;
+  /** The server's id: one server has several addresses, at home and away. */
+  serverId?: string | null;
 }
 
 export interface SessionMedia {
@@ -206,8 +208,12 @@ const messageOf = (error: unknown) =>
 
 const ignore = () => {};
 
+/** The server by its id, by its address only when it is not known. */
+const serverOf = (account: AudioAccount) =>
+  account.serverId || account.api.basePath;
+
 const sameAccount = (a: AudioAccount, b: AudioAccount) =>
-  a.userId === b.userId && a.api.basePath === b.api.basePath;
+  a.userId === b.userId && serverOf(a) === serverOf(b);
 
 export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const retain = deps.retainInBackground ?? (() => ignore);
@@ -324,7 +330,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const persistQueue = () => {
     // Before the sign-in, an edit keeps the owner of the restored session.
     const owner = account
-      ? { userId: account.userId, server: account.api.basePath }
+      ? { userId: account.userId, server: serverOf(account) }
       : restoredOwner;
     if (!owner || !kind || queue.entries.length === 0) {
       clearStored();
@@ -475,6 +481,18 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     if (first === armedNextKey) return;
     armedNextKey = first;
     output.setUpcoming(upcoming).catch(ignore);
+  };
+
+  /**
+   * The server answers at another address: the next entry was opened at the old
+   * one, so it is armed again, and what failed there gets another try.
+   */
+  const rearmAtNewAddress = () => {
+    failedKeys.clear();
+    stopAfterCurrent = false;
+    replayAtEnd = false;
+    armedNextKey = null;
+    rearm();
   };
 
   const startCurrent = async (startSeconds: number, play: boolean) => {
@@ -895,15 +913,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       // session restored for an account waits for its sign-in.
       if (!next && !account) return;
       if (next && account && sameAccount(account, next)) {
+        const moved = account.api.basePath !== next.api.basePath;
         account = next;
         if (reportBinding) reportBinding.api = next.api;
+        if (moved) rearmAtNewAddress();
         return;
       }
       const restoredForNext =
         !account &&
         next &&
         restoredOwner?.userId === next.userId &&
-        restoredOwner.server === next.api.basePath;
+        restoredOwner.server === serverOf(next);
       if (!restoredForNext && (account || restoredOwner)) {
         // Another account or server, or none: what plays ends with its own
         // account's report, and nothing of it is kept for the next one.
