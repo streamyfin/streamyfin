@@ -1,4 +1,9 @@
-import { router, useFocusEffect, usePreventRemove } from "expo-router";
+import {
+  router,
+  useFocusEffect,
+  unstable_useIsNavigating as useIsNavigating,
+  usePreventRemove,
+} from "expo-router";
 import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
 import {
   type PlayRequest,
@@ -11,6 +16,9 @@ type GiveWay = () => boolean;
 /** The player pages that are up, the newest last. */
 const playerPages = new Set<GiveWay>();
 
+/** The stopped page a new one is on its way over. */
+let pushedOver: GiveWay | undefined;
+
 /**
  * Opens the JS player page on a play another client asked for, whatever screen
  * is up. A film already playing gives way to it, as to the next episode:
@@ -20,7 +28,7 @@ export const openPlayerPage = (request: PlayRequest) => {
   const href =
     `/(auth)/player/direct-player?${toDirectPlayerQuery(request)}` as any;
   const giveWay = [...playerPages].at(-1);
-  if (!giveWay) {
+  if (!giveWay || giveWay === pushedOver) {
     // Not push: a second play can arrive before the page of the first is up,
     // and takes that page instead of opening one over it.
     router.navigate(href);
@@ -30,6 +38,7 @@ export const openPlayerPage = (request: PlayRequest) => {
   } else {
     // A stopped page plays nothing more, so it is not one to take. It may be on
     // its way out too, and a replace would then take the screen behind it.
+    pushedOver = giveWay;
     router.push(href);
   }
 };
@@ -65,6 +74,14 @@ export const useStopBeforeLeaving = (
       playerPages.delete(giveWay);
     };
   }, [allowRemoval, stopRef, isStoppedRef]);
+
+  // Once the router is done, the new page is up, or never will be: this one may
+  // be back on screen, and is still not one to take. A layout effect, so that no
+  // play comes in between.
+  const navigating = useIsNavigating();
+  useLayoutEffect(() => {
+    if (!navigating) pushedOver = undefined;
+  }, [navigating]);
 
   // Stopped under another screen (a TV sheet, Settings), which the next film
   // replaced: this page is still behind it, and nothing to come back to.

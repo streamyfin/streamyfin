@@ -167,6 +167,7 @@ jest.mock("expo-router", () => ({
     mockPreventRemove = { held, onRemove };
     return () => {};
   },
+  unstable_useIsNavigating: () => false,
   useFocusEffect: jest.requireActual("@/test-utils/expoRouter").expoRouterModule
     .useFocusEffect,
 }));

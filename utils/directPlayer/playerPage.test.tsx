@@ -126,17 +126,20 @@ test("opens nothing when the film on screen is left right after", async () => {
   expect(screen.getByText("Home")).toBeTruthy();
 });
 
-test("never takes the screen behind a film that is closing", async () => {
-  await start();
-  await act(async () => play("a"));
-  await act(async () => {
-    stopPage();
-    router.back();
-    play("b");
-  });
-  if (!screen.queryByText("Home")) await back();
-  expect(screen.getByText("Home")).toBeTruthy();
-});
+test.each([[["b"]], [["b", "c"]]])(
+  "never takes the screen behind a film that is closing, for %j",
+  async (films) => {
+    await start();
+    await act(async () => play("a"));
+    await act(async () => {
+      stopPage();
+      router.back();
+      for (const film of films) play(film);
+    });
+    if (!screen.queryByText("Home")) await back();
+    expect(screen.getByText("Home")).toBeTruthy();
+  },
+);
 
 // A remote Stop with no screen to go back to leaves the page up.
 test("opens over a stopped page that stayed up", async () => {
@@ -148,6 +151,40 @@ test("opens over a stopped page that stayed up", async () => {
 
   // Still not one to take once it is on screen again: it would never load.
   await back();
+  await act(async () => play("c"));
+  expect(log.at(-1)).toBe("open c@0");
+});
+
+test.each(["on screen", "under another screen"])(
+  "plays the last of two that arrive together over a stopped page %s",
+  async (where) => {
+    await start("/player/direct-player?itemId=a&playbackPosition=0");
+    if (where !== "on screen")
+      await act(async () => router.push("/(auth)/settings" as any));
+    await act(async () => stopPage());
+    log.length = 0;
+    await act(async () => {
+      play("b");
+      play("c");
+    });
+    expect(log).toEqual(["open c@0"]);
+    expect(screen.getByText("c@0")).toBeTruthy();
+
+    // The next one stops it: no other player is left under it.
+    await act(async () => play("d"));
+    expect(log).toEqual(["open c@0", "stop c@0", "close c@0", "open d@0"]);
+  },
+);
+
+test("opens over a stopped page after a play that never came up", async () => {
+  await start("/player/direct-player?itemId=a&playbackPosition=0");
+  await act(async () => stopPage());
+  await act(async () => {
+    play("b");
+    router.back();
+  });
+  expect(log).toEqual(["open a@0", "stop a@0"]);
+
   await act(async () => play("c"));
   expect(log.at(-1)).toBe("open c@0");
 });
