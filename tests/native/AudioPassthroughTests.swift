@@ -2,7 +2,7 @@ import Foundation
 
 /// What mpv hands the system's Dolby decoder undecoded on Apple TV. Only
 /// E-AC-3, and only while nothing needs mpv's own audio processing: a
-/// bitstream would play at 1x, unboosted and in surround whatever was set.
+/// bitstream would play at 1x, unboosted, unmuted and in surround whatever was set.
 @main
 enum AudioPassthroughTests {
     static func expect(_ condition: Bool, _ message: @autoclosure () -> String) {
@@ -18,11 +18,15 @@ enum AudioPassthroughTests {
         expect(AudioPassthrough(volumePercent: 150).spdifCodecs == "", "a volume boost is mpv's gain")
         expect(AudioPassthrough(volumePercent: 100).spdifCodecs == "eac3", "neutral volume keeps passthrough")
         expect(AudioPassthrough(compressedSinkAvailable: false).spdifCodecs == "", "an MPVKit without the sink decodes")
-        expect(AudioPassthrough(volumePercent: 60).spdifCodecs == "eac3", "a cut is applied by the output")
+        expect(AudioPassthrough(volumePercent: 60).spdifCodecs == "", "so is a volume cut")
+        expect(AudioPassthrough(muted: true).spdifCodecs == "", "a muted bitstream would still be heard")
 
         var state = AudioPassthrough(speed: 2)
         state.speed = 1
         expect(state.spdifCodecs == "eac3", "back at 1x passthrough returns")
+        state.muted = true
+        state.muted = false
+        expect(state.spdifCodecs == "eac3", "unmuted passthrough returns")
         print("AudioPassthrough tests passed")
     }
 }

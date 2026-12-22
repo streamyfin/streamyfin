@@ -586,7 +586,7 @@ final class MPVLayerRenderer {
         // channel layout") - so with audiounit pinned there was no audio output
         // at all. MPVKit 0.41.0-av4 falls back to stereo there instead, so every
         // 5.1 and 7.1 track plays in stereo on those routes (an Atmos soundbar
-        // with Dolby Atmos on). MPVKit patch 0007 keeps the stream's own layout
+        // with Dolby Atmos on). streamyfin/MPVKit#13 keeps the stream's own layout
         // when the session grants its channel count and declares it to the
         // audio unit, the way VLC's audiounit_ios does; it ships with the first
         // MPVKit release after av5, which app.json does not point at yet.
@@ -595,12 +595,14 @@ final class MPVLayerRenderer {
         // picks audiounit ahead of avfoundation.
         //
         // avfoundation comes second for the one thing audiounit refuses since
-        // MPVKit patch 0008: a bitstream. E-AC-3 named in audio-spdif goes to
+        // streamyfin/MPVKit#13: a bitstream. E-AC-3 named in audio-spdif goes to
         // its compressed sink, an AVPlayer on the system's Dolby decoder, which
-        // is how Dolby Atmos reaches the receiver. PCM never gets there.
+        // is how Dolby Atmos reaches the receiver. PCM only gets there when
+        // audiounit fails to open, where there would be no sound at all.
         #if os(tvOS)
-        // A new handle has none of the settings passthrough gives way to.
-        var freshPassthrough = AudioPassthrough()
+        // A new handle has none of the settings passthrough gives way to, except
+        // the mute re-applied below.
+        var freshPassthrough = AudioPassthrough(muted: isMuted)
         // Only an MPVKit with the compressed sink knows this option.
         freshPassthrough.compressedSinkAvailable =
             mpv_set_option_string(handle, "ao-avfoundation-accept-compressed", "yes") >= 0
@@ -1101,7 +1103,7 @@ final class MPVLayerRenderer {
             let before = self.audioPassthrough.spdifCodecs
             change(&self.audioPassthrough)
             guard self.audioPassthrough.spdifCodecs != before else { return }
-            // On tvOS avfoundation only ever opens for a bitstream.
+            // On tvOS avfoundation is there for the bitstream.
             let sinkWasPlaying = self.mpv.flatMap {
                 self.getStringProperty(handle: $0, name: "current-ao")
             } == "avfoundation"
@@ -1138,7 +1140,9 @@ final class MPVLayerRenderer {
     /// come back audible while JS still believes playback is muted.
     func setMute(_ muted: Bool) {
         isMuted = muted
+        // Before the codec list, so the decoded output that follows opens muted.
         setProperty(name: "mute", value: muted ? "yes" : "no")
+        updateAudioPassthrough { $0.muted = muted }
     }
 
     private func clearProperty(name: String) {
