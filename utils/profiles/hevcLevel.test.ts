@@ -80,3 +80,13 @@ test("downloads claim the device's level too", () => {
     },
   );
 });
+
+// Every codec probe is a native call on the JS thread: loading the profiles is
+// part of the app's launch and must not make one.
+test("loading the profiles does not ask the device", () => {
+  const native = jest.fn(() => ({ maxHevcLevel: () => 186 }));
+  withNative(native, () => {
+    require("./download");
+  });
+  expect(native).not.toHaveBeenCalled();
+});

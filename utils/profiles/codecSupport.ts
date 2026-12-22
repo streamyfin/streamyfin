@@ -20,8 +20,7 @@ type MpvPlayerCapabilities = {
 /**
  * Result of the native probe. Only set once the native module has actually
  * answered — a fallback answer is never cached, so an early call made before
- * the module is reachable (e.g. the import-time profile in `./download`) cannot
- * poison the value for the rest of the process.
+ * the module is reachable cannot poison the value for the rest of the process.
  */
 let cachedAv1Support: boolean | undefined;
 
