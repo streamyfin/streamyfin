@@ -70,10 +70,16 @@ export function useDownloadEventHandlers({
 }: UseDownloadEventHandlersProps) {
   const { t } = useTranslation();
 
+  // The cards as they are when a timer fires, not when it was set.
+  const cards = useRef(processes);
+  cards.current = processes;
+
   // Drops a download that failed, whether native said so or its finished file did.
   const failDownload = useCallback(
     async (record: PendingDownload, reason: DownloadFailureReason) => {
       const { itemId } = record;
+      const findCard = () => cards.current.find((card) => card.id === itemId);
+      const failedCard = findCard();
       removePendingDownload(itemId);
       deletePendingDownloadFiles(record);
       updateProcess(itemId, { status: "error" });
@@ -83,6 +89,11 @@ export function useDownloadEventHandlers({
 
       // Remove process after short delay
       setTimeout(() => {
+        // The item can have been started again since: that card is another download's.
+        const card = findCard();
+        if (failedCard && card && card.timestamp !== failedCard.timestamp) {
+          return;
+        }
         removeProcess(itemId);
       }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
     },

@@ -62,6 +62,7 @@ import {
   type PendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
+import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
 
@@ -282,6 +283,51 @@ describe("a download that fails", () => {
     expect(removeProcess).toHaveBeenCalledTimes(1);
     expect(removeProcess).toHaveBeenCalledWith("item-1");
   });
+
+  // Its card can be dismissed and the item started again before the delay is over. The timer
+  // then took down the card of the new download, which went on with nothing on screen.
+  it.each<[string, () => Promise<void>]>([
+    [
+      "native reported",
+      async () => mockListeners.error?.(failed("HTTP error: 404")),
+    ],
+    [
+      "found in the finished file",
+      async () => {
+        fakeFiles.add(VIDEO);
+        fakeFiles.setSize(VIDEO, 0);
+        await mockListeners.complete?.(completed);
+      },
+    ],
+  ])(
+    "leaves the card of a new start alone after a failure %s",
+    async (_, fail) => {
+      savePendingDownload(record);
+      const removeProcess = jest.fn();
+      const updateProcess = jest.fn();
+      const card = (status: JobStatus["status"]): JobStatus => ({
+        ...record,
+        id: record.itemId,
+        progress: 0,
+        status,
+        timestamp: new Date(),
+      });
+      const { rerender } = await renderHook(
+        ({ processes }: { processes: JobStatus[] }) =>
+          useDownloadEventHandlers({ processes, updateProcess, removeProcess }),
+        { initialProps: { processes: [card("downloading")] } },
+      );
+
+      await fail();
+      expect(updateProcess).toHaveBeenCalledWith("item-1", { status: "error" });
+      await rerender({ processes: [] });
+      // Failed again already, so that its status alone does not tell it from the first one.
+      await rerender({ processes: [card("error")] });
+      jest.advanceTimersByTime(FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+
+      expect(removeProcess).not.toHaveBeenCalled();
+    },
+  );
 
   it("tells the user the server could not convert it", async () => {
     savePendingDownload({
