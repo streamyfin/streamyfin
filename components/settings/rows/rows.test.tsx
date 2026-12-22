@@ -371,6 +371,62 @@ describe("a row's writes", () => {
   });
 });
 
+describe("a text field", () => {
+  const KEY = "seerrServerUrl";
+  const field = () => screen.getByTestId(`setting-${KEY}`);
+  const setElsewhere = (value: string) =>
+    act(async () =>
+      store.set(settingsAtom, { ...defaultValues, [KEY]: value }),
+    );
+
+  it("writes nothing when it is entered and left without typing", async () => {
+    await renderRow(KEY);
+    await fireEvent(field(), "focus");
+    await setElsewhere("https://newer.test");
+
+    expect(field().props.value).toBe("https://newer.test");
+    await fireEvent(field(), "endEditing");
+
+    expect(stored()[KEY]).toBeUndefined();
+    expect(field().props.value).toBe("https://newer.test");
+  });
+
+  it("keeps what is being typed when the value changes elsewhere", async () => {
+    await renderRow(KEY);
+    await fireEvent(field(), "focus");
+    await fireEvent.changeText(field(), "https://typed.test");
+    await setElsewhere("https://newer.test");
+
+    expect(field().props.value).toBe("https://typed.test");
+    await fireEvent(field(), "endEditing");
+
+    expect(stored()[KEY]).toBe("https://typed.test");
+  });
+
+  it("follows the value again once what was typed is written", async () => {
+    await renderRow(KEY);
+    await fireEvent(field(), "focus");
+    await fireEvent.changeText(field(), "https://typed.test");
+    await fireEvent(field(), "endEditing");
+    await setElsewhere("https://newer.test");
+
+    expect(field().props.value).toBe("https://newer.test");
+  });
+
+  it("forgets what was typed once a lock lands, even lifted since", async () => {
+    await renderRow(KEY);
+    await fireEvent(field(), "focus");
+    await fireEvent.changeText(field(), "https://typed.test");
+    await act(async () => lock(KEY, "https://admin.test"));
+    await act(async () => store.set(pluginSettingsAtom, undefined));
+
+    expect(field().props.value).toBe("https://seerr.test");
+    await fireEvent(field(), "endEditing");
+
+    expect(stored()[KEY]).toBeUndefined();
+  });
+});
+
 describe("a secret", () => {
   beforeEach(() =>
     store.set(settingsAtom, {
