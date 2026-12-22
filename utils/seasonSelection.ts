@@ -6,6 +6,13 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
  */
 export type RememberedSeason = number | string | null | undefined;
 
+/**
+ * An episode's season, as the pages remember it. Empty when the server gave
+ * the season neither a number nor a name, which is still a season to show.
+ */
+export const seasonOfEpisode = (episode: BaseItemDto): number | string =>
+  episode.ParentIndexNumber ?? episode.SeasonName ?? "";
+
 const isRemembered = (season: BaseItemDto, remembered: RememberedSeason) =>
   season.IndexNumber === remembered ||
   season.Name === remembered ||

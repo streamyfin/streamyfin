@@ -3,6 +3,7 @@ import type { DownloadedItem } from "@/providers/Downloads/types";
 import {
   buildOfflineSeasons,
   downloadsKeyPart,
+  getDownloadedEpisodesForSeason,
   keepThroughDownloadRefresh,
 } from "./offline-series";
 
@@ -18,7 +19,7 @@ beforeAll(() =>
 );
 
 const episode = (
-  season: number,
+  season: number | null,
   seasonName?: string,
   episodeNumber = 1,
 ): DownloadedItem =>
@@ -76,6 +77,40 @@ describe("buildOfflineSeasons", () => {
       "series-1",
     );
     expect(seasons.map((s) => s.IndexNumber)).toEqual([1, 2, 3]);
+  });
+});
+
+// #2704: these were skipped, and nothing offline led to their episodes.
+describe("seasons without a number", () => {
+  const downloads = [
+    episode(null, "Season Unknown", 4),
+    episode(null, "Extras", 5),
+    episode(0, "Specials"),
+    episode(2, "Season 2"),
+  ];
+
+  test("come after the numbered ones, one per name", () => {
+    expect(
+      buildOfflineSeasons(downloads, "series-1").map((s) => [
+        s.IndexNumber,
+        s.Name,
+      ]),
+    ).toEqual([
+      [0, "Specials"],
+      [2, "Season 2"],
+      [undefined, "Season Unknown"],
+      [undefined, "Extras"],
+    ]);
+  });
+
+  test("give their own episodes, and none to the specials", () => {
+    const idsOf = (season: number | string) =>
+      getDownloadedEpisodesForSeason(downloads, "series-1", season).map(
+        (e) => e.Id,
+      );
+    expect(idsOf("Season Unknown")).toEqual(["episode-null-4"]);
+    expect(idsOf("Extras")).toEqual(["episode-null-5"]);
+    expect(idsOf(0)).toEqual(["episode-0-1"]);
   });
 });
 
