@@ -5,6 +5,13 @@ enum PlayerConstants {
 	/// More than this far into a chapter, "previous chapter" restarts it; past it into an item, the
 	/// Cast engine's previous restarts the item.
 	static let chapterRestartThreshold: Double = 3
+	/// How many times, and how far apart, a player back from picture in picture asks for its screen while the page
+	/// refuses it. AVKit waits one second for it, then pauses the video and closes the window: the last try falls
+	/// before.
+	static let pipScreenReturnTries = 8
+	static let pipScreenReturnRetryDelay: TimeInterval = 0.1
+	/// How long to wait for AVKit to open the window before checking SyncPlay and restoring a hidden screen.
+	static let pipWindowOpenTimeout: TimeInterval = 3
 	/// The fake remote engine (tests, debug probe): how long its "TV" takes to load, how long each of its items
 	/// lasts, and the item id whose load it fails, as a receiver the account cannot play on. Android:
 	/// FAKE_REMOTE_LOAD_MS, FAKE_REMOTE_ITEM_SEC and FAKE_REMOTE_FAIL_ID.
