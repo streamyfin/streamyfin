@@ -209,3 +209,34 @@ describe("iOS return to the app", () => {
     );
   });
 });
+
+// The renderer turns the video track off while nothing can show the picture.
+// A window that never opened is one such case, but only with the app away: in
+// front, the native player's screen closed for the window comes back.
+describe("iOS video after a picture in picture start that failed", () => {
+  const expired = methodSection("func expirePictureInPictureStart()", "\n\t}");
+  const didStart = methodSection("didStartPictureInPicture: Bool) {", "\n\t}");
+  const failedStart = methodSection(
+    "private func hideVideoAfterFailedStart()",
+    "\n\t}",
+  );
+
+  // AVKit can stay silent: "did start" never comes, and a late failure is
+  // dropped, so giving up on the start is the only moment left to ask.
+  test("is looked at when the start is given up on", () => {
+    expect(expired).toMatch(
+      /pipStart\.expire\(\)[\s\S]*hideVideoAfterFailedStart\(\)/,
+    );
+  });
+
+  // Asked with the app in front, the screen still away has no window: the
+  // track went off, then on as the screen came back, frozen until the decoder
+  // was rebuilt.
+  test("stays on with the app in front, whose screen comes back", () => {
+    expect(didStart).toContain("hideVideoAfterFailedStart()");
+    expect(didStart).not.toContain("layerMayBeHidden()");
+    expect(failedStart).toMatch(
+      /guard UIApplication\.shared\.applicationState == \.background else \{ return \}\s*renderer\?\.layerMayBeHidden\(\)/,
+    );
+  });
+});

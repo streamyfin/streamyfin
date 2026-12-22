@@ -620,6 +620,15 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	#if os(iOS)
 	func expirePictureInPictureStart() {
 		pipStart.expire()
+		hideVideoAfterFailedStart()
+	}
+
+	/// A window that did not open leaves nothing showing the video, but only with the app away. In front, the host brings
+	/// back the screen it closed for the window: turned off meanwhile, the video would come back frozen until its decoder
+	/// is rebuilt.
+	private func hideVideoAfterFailedStart() {
+		guard UIApplication.shared.applicationState == .background else { return }
+		renderer?.layerMayBeHidden()
 	}
 
 	private func reconcilePictureInPictureState(
@@ -927,8 +936,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 			renderer?.layerMayBeVisible()
 		} else {
 			#if os(iOS)
-			// An automatic start that failed leaves nothing showing the video.
-			renderer?.layerMayBeHidden()
+			hideVideoAfterFailedStart()
 			#endif
 		}
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
