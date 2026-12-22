@@ -15,6 +15,13 @@ the library sheets; tvOS was only driven without a remote and is unverified.
 The page asks for the focus itself: the sheet's `onClose` sets a focus request
 and the toolbar calls `requestTVFocus()` on the opening button after 300 ms.
 
+The delay is not a safety margin. In `settings.tv.tsx` the request went out one frame
+after the page had navigation focus, and on an Android TV 16 emulator the focus was lost
+about one closing in seven (3 of 20, nothing focused). With the 300 ms wait,
+`TVSheetTiming.focusReturnDelayMs`, it was kept every time. react-native-screens blocks
+the focus of the page under a transparent route until the route leaves
+(`updateA11yForVisibleScreens`), which fits, but the order of the two was not traced.
+
 That recipe is not universal. On the Seerr page (`TVSeerrPage.tsx`), 30
 `requestTVFocus()` calls spread over ~500 ms after the modal unmounted were
 all refused — verified with a real D-pad on a Shield. What worked there:

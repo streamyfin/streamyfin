@@ -397,8 +397,8 @@ reaches JavaScript inside a modal route and pops it natively in one press; see
 `transparentModal` route, so the native stack already keeps the focus off Settings and
 `settings.tv.tsx` blocks nothing itself. Do not toggle `focusable` on a `TVFocusGuideView`
 for that: see `.claude/learned-facts/tvfocusguideview-focusable-false-sticks-on-tvos.md`.
-The atom clears before the route pops, so Settings waits for navigation focus before
-handing focus back to the Switch user row.
+The atom clears before the route pops, so Settings waits for navigation focus, then
+`TVSheetTiming.focusReturnDelayMs`, before handing focus back to the Switch user row.
 
 ---
 

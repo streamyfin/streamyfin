@@ -42,6 +42,7 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -140,13 +141,14 @@ export default function SettingsTV() {
       return;
     }
     // The atom clears before the route pops. Wait for Settings to be on top
-    // again before handing focus back to the row.
+    // again, then for the route to have left the screen, before handing focus
+    // back to the row.
     if (!switchWasOpen.current || !isFocused) return;
-    const frame = requestAnimationFrame(() => {
+    const timer = setTimeout(() => {
       switchWasOpen.current = false;
       requestTVFocus(switchUserRowRef.current);
-    });
-    return () => cancelAnimationFrame(frame);
+    }, TVSheetTiming.focusReturnDelayMs);
+    return () => clearTimeout(timer);
   }, [switchOpen, isFocused]);
 
   // Get current server and other accounts

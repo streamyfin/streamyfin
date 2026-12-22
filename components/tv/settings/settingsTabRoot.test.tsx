@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Provider } from "jotai";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
@@ -215,11 +216,35 @@ describe("TV settings tab", () => {
     expect(mockRequestTVFocus).not.toHaveBeenCalled();
     mockFocused = true;
     await rerender(page());
+    // Android TV still blocks the page for a moment after the pop, and drops a
+    // request made on the next frame: nothing kept the focus.
+    await act(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    );
+    expect(mockRequestTVFocus).not.toHaveBeenCalled();
     await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
     // The row that opened the picker, not just any view.
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
     ).toContain("home.settings.switch_user.switch_user");
+  });
+
+  test("asks for no focus once Settings is gone", async () => {
+    mockServers = [serverWithTwoAccounts()];
+    const { getByText, unmount } = await render(
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+    await act(async () => store.set(tvUserSwitchModalAtom, null));
+    await unmount();
+    await new Promise((resolve) =>
+      setTimeout(resolve, TVSheetTiming.focusReturnDelayMs + 50),
+    );
+    expect(mockRequestTVFocus).not.toHaveBeenCalled();
   });
 
   test("submits the password for the selected user on the current server", async () => {
