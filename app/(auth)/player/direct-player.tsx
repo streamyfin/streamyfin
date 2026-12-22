@@ -198,6 +198,9 @@ export default function DirectPlayerPage() {
     setIsPlaying(playing);
   }, []);
   const [isBuffering, setIsBuffering] = useState(true);
+  // What the player last said of its loading. A tick or a play event can come
+  // before the first image: neither ends the loader while this is true.
+  const nativeLoadingRef = useRef(false);
   const [isVideoLoaded, setIsVideoLoaded] = useState(false);
   const [tracksReady, setTracksReady] = useState(false);
   const [hasPlaybackStarted, setHasPlaybackStarted] = useState(false);
@@ -1138,7 +1141,7 @@ export default function DirectPlayerPage() {
       // MPV reports position in seconds, convert to ms
       const currentTime = position * 1000;
 
-      if (isBuffering) {
+      if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
       }
 
@@ -1377,10 +1380,11 @@ export default function DirectPlayerPage() {
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
+      if (isLoading !== undefined) nativeLoadingRef.current = isLoading;
 
       if (playing) {
         setPlaying(true);
-        setIsBuffering(false);
+        if (!nativeLoadingRef.current) setIsBuffering(false);
         setHasPlaybackStarted(true);
         // Pause inactivity timer during playback (TV only)
         pauseInactivityTimer();

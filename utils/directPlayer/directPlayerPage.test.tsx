@@ -100,6 +100,7 @@ let mockPlayerProps: MpvPlayerViewProps | null = null;
 let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
+  isBuffering: boolean;
   progress: { get: () => number; set: (ms: number) => void };
   seek: (ms: number) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
@@ -411,6 +412,17 @@ const announcePlaying = async () => {
   await act(async () => {
     await mockPlayerProps?.onPlaybackStateChange?.({
       nativeEvent: { isPaused: false, isPlaying: true },
+    } as Parameters<
+      NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+    >[0]);
+  });
+};
+
+/** What the native view sends when a load, a seek or a stall begins or ends. */
+const announceLoading = async (isLoading: boolean) => {
+  await act(async () => {
+    await mockPlayerProps?.onPlaybackStateChange?.({
+      nativeEvent: { isLoading },
     } as Parameters<
       NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
     >[0]);
@@ -933,6 +945,19 @@ describe("direct player stop report", () => {
       RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND,
     );
     expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
+  // mpv ticks at the start position once it knows the duration, and says it
+  // plays, while it still decodes to that position: seconds of black screen.
+  test("keeps the loader until the player is done loading", async () => {
+    await openPlayer();
+    await announceLoading(true);
+    await announcePlaying();
+    await tick(RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND);
+    expect(mockControlsProps?.isBuffering).toBe(true);
+
+    await announceLoading(false);
+    expect(mockControlsProps?.isBuffering).toBe(false);
   });
 
   test.each(["TvChannel", "Program"])(
