@@ -1,3 +1,4 @@
+import type { FlashListProps } from "@shopify/flash-list";
 import { act, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
@@ -17,6 +18,20 @@ import {
 // The page asks the server nothing for a library id that is not a Jellyfin
 // id, so the scenario's library has a real one.
 const mockLibraryId = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+
+// FlashList's Jest layout can trigger onEndReached before any scroll.
+// Keep the real list and let reachListEnd invoke the wrapper's handler.
+jest.mock("@shopify/flash-list", () => {
+  const actual = jest.requireActual<typeof import("@shopify/flash-list")>(
+    "@shopify/flash-list",
+  );
+  return {
+    ...actual,
+    FlashList: <T,>(props: FlashListProps<T>) => (
+      <actual.FlashList {...props} onEndReached={undefined} />
+    ),
+  };
+});
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
@@ -69,7 +84,7 @@ const stubServer = () => {
     Name: "Movies",
     CollectionType: "movies",
   });
-  api.mock.onGet(/\/Items\/Filters2/).reply(200, {
+  api.mock.onGet(/\/Items\/Filters(?:\?|$)/).reply(200, {
     Genres: ["Action", "Comedy", "Drama"],
     Years: [2024, 2023, 2022],
     Tags: [],
@@ -111,6 +126,7 @@ describe("LibraryPage Performance", () => {
         await screen.findByText("Movie 0");
 
         // 3. Append a page
+        expect(screen.queryByText("Movie 36")).toBeNull();
         await reachListEnd();
 
         // Wait for appended page item

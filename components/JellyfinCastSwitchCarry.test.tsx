@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Alert, AppState } from "react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   type CastDevice,
   type CastMediaStatus,
@@ -179,7 +180,7 @@ test("a film playing on the TV left goes on on the TV a Change connects", async 
     item: expect.objectContaining({ Id: "film-1" }),
     // Where the TV left was at its end: its last estimate, 100 s, and the 5 s it played on. The 3 s the next TV took
     // to connect are not played time.
-    positionTicks: 105 * 10_000_000,
+    positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
     mediaSourceId: "source-1",
     audioIndex: 2,
     subtitleIndex: 5,
@@ -226,7 +227,7 @@ test.each([
     const [, play, remote] = mockSend.mock.calls[0];
     expect(play).toMatchObject({
       item: expect.objectContaining({ Id: itemId }),
-      positionTicks: 105 * 10_000_000,
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
       mediaSourceId: "source-1",
       audioIndex: 2,
       subtitleIndex: 5,
@@ -352,7 +353,7 @@ test.each<[string, string, LossOrder]>([
     const [, play, remote] = mockSend.mock.calls[1];
     expect(play).toMatchObject({
       item: expect.objectContaining({ Id: itemId }),
-      positionTicks: 105 * 10_000_000,
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
       mediaSourceId: "source-1",
       audioIndex: 2,
       subtitleIndex: 5,
@@ -594,7 +595,7 @@ test.each<[string, LossOrder]>([
     const [, play, remote] = mockSend.mock.calls[0];
     expect(play).toMatchObject({
       item: expect.objectContaining({ Id: "film-1" }),
-      positionTicks: 105 * 10_000_000,
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
     });
     expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
   },
@@ -624,7 +625,9 @@ test("a way back over while a slow server reads the film still takes the film to
 
   expect(mockSend).toHaveBeenCalledTimes(1);
   const [, play, remote] = mockSend.mock.calls[0];
-  expect(play).toMatchObject({ positionTicks: 105 * 10_000_000 });
+  expect(play).toMatchObject({
+    positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
+  });
   expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
 });
 
