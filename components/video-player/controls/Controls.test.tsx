@@ -404,6 +404,44 @@ describe("Controls, moving to the next episode", () => {
     }
   });
 
+  // The English file picked for the download never arrived, but the video holds
+  // a French track: the record sent the player to a subtitle it does not have.
+  test("leaves the recorded subtitle when its file never reached the device", async () => {
+    mockDownloads = {
+      ep2: {
+        mediaSource: {
+          ...release("ep2-source"),
+          DefaultSubtitleStreamIndex: 3,
+          MediaStreams: [
+            video,
+            audio,
+            {
+              ...subtitle(2, "eng"),
+              DeliveryMethod: "External",
+              DeliveryUrl: "/Videos/ep2/subtitles/2/stream.srt",
+            },
+            { ...subtitle(3, "fre"), DeliveryMethod: "Embed" },
+          ],
+        },
+        userData: {
+          audioStreamIndex: 1,
+          subtitleStreamIndex: 2,
+          isTranscoded: false,
+        },
+      },
+    };
+
+    const next = await advanceFrom({
+      offline: "true",
+      audioIndex: "",
+      subtitleIndex: "",
+    });
+
+    expect(next).toEqual(
+      expect.objectContaining({ itemId: "ep2", subtitleIndex: "3" }),
+    );
+  });
+
   // The next episode was downloaded as the second server version, a remux
   // with an extra audio track: its subtitles are numbered one higher than on
   // the first version, which the carry-over used to be resolved against.

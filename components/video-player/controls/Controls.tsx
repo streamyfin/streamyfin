@@ -57,6 +57,7 @@ import {
   releaseStillWatchingDecision,
   resetStillWatchingSession,
 } from "@/utils/stillWatching";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { ticksToMs } from "@/utils/time";
 import { BottomControls } from "./BottomControls";
@@ -660,11 +661,19 @@ export const Controls: FC<Props> = ({
         recorded && !carried?.audio
           ? recorded.audioStreamIndex
           : defaultAudioIndex;
+      // The one it recorded can be missing: its file never reached the device.
+      const recordedSubtitleMissing =
+        recorded?.subtitleStreamIndex !== undefined &&
+        recorded.subtitleStreamIndex !== SUBTITLES_OFF &&
+        !newMediaSource?.MediaStreams?.some(
+          ({ Type, Index }) =>
+            Type === "Subtitle" && Index === recorded.subtitleStreamIndex,
+        );
       // A subtitle burned into the next file shows whatever carries over:
       // another one would draw over it, with no row in the menu to turn it off.
       const nextSubtitleIndex =
         burnedInDownloadSubtitle(nextDownload)?.Index ??
-        (recorded && !carried?.subtitle
+        (recorded && !carried?.subtitle && !recordedSubtitleMissing
           ? recorded.subtitleStreamIndex
           : defaultSubtitleIndex);
 

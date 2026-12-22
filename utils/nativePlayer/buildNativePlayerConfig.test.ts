@@ -731,7 +731,10 @@ describe("the native player's Cast button", () => {
 
 describe("a download with a subtitle burned into its video", () => {
   /** The next episode of an offline binge: its tracks come from the language preferences. */
-  const openDownload = (userData: { isTranscoded: boolean }) =>
+  const openDownload = (
+    userData: { isTranscoded: boolean },
+    subtitleIndex = 4,
+  ) =>
     buildNativePlayerConfig({
       api,
       userId: "user-1",
@@ -739,7 +742,7 @@ describe("a download with a subtitle burned into its video", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
       } as Settings,
-      req: { itemId: "item-1", offline: true, audioIndex: 1, subtitleIndex: 4 },
+      req: { itemId: "item-1", offline: true, audioIndex: 1, subtitleIndex },
       getDownloadedItemById: () =>
         ({
           item,
@@ -778,10 +781,14 @@ describe("a download with a subtitle burned into its video", () => {
       item,
     });
 
-  test("plays that subtitle alone, whatever track was asked for", async () => {
-    // The text file drew over the burned-in one, and the menu, which holds the
-    // burned-in row alone, had no way to turn it off.
-    const built = await openDownload({ isTranscoded: true });
+  // The text file drew over the burned-in one, and the menu, which holds the
+  // burned-in row alone, had no way to turn it off. Asked for none, the
+  // session reported subtitles off with one on the picture.
+  test.each([
+    ["the text file", 4],
+    ["none", -1],
+  ])("plays that subtitle alone when asked for %s", async (_, asked) => {
+    const built = await openDownload({ isTranscoded: true }, asked);
 
     expect(built?.seed.subtitleIndex).toBe(3);
   });
