@@ -35,8 +35,9 @@ the platforms.
    lowers the volume over its last `fadeMs`; a stop gives that volume back before the
    player stops. A tick charges its whole interval when the track plays at the tick, so a
    timer set, or playback back from buffering, between two ticks counts up to one second
-   early. A timer below zero is already over: the next tick pauses. The stop at a position
-   pauses when playback crosses it, never when a seek jumps past it, and ends with its
+   early. A timer below zero is already over: the next tick pauses. The wait for the next
+   track's file is not played time. The stop at a position pauses when playback crosses it,
+   from the place a seek arrived at too, never when a seek jumps past it, and ends with its
    track: a load or an advance clears it.
 6. Opening the track again (play after an end, an error or a stop) replaces the player's
    list, so the next track armed by then is sent to the player again.
@@ -72,7 +73,8 @@ or a signal from the player, `{ "signal": ... }`:
 | `signal: fileLoaded` | `track`, `duration` |
 | `signal: position` | `seconds` |
 | `signal: buffering` | `on` |
-| `signal: seekDone`, `signal: idle` | none |
+| `signal: seekDone` | `arrived` (true), false when the engine stopped waiting for it |
+| `signal: idle` | none |
 | `signal: endFile` | `eof`, `message` (an error when `eof` is false) |
 | `signal: tick` | `ms` |
 

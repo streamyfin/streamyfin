@@ -114,7 +114,7 @@ class AudioCoreVectorsTest {
                 "fileLoaded" -> core.onFileLoaded(step.getString("track"), step.getDouble("duration"))
                 "position" -> core.onPosition(step.getDouble("seconds"))
                 "buffering" -> core.onBuffering(step.getBoolean("on"))
-                "seekDone" -> core.onSeekDone()
+                "seekDone" -> core.onSeekDone(step.optBoolean("arrived", true))
                 "endFile" -> core.onEndFile(step.getBoolean("eof"), step.optStringOrNull("message"))
                 "idle" -> core.onIdle()
                 "tick" -> core.onTick(step.getLong("ms"))

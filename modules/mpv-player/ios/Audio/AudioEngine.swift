@@ -224,7 +224,7 @@ final class AudioEngine: AudioPlayerPort {
 			guard let self, self.seekTarget != nil else { return }
 			Logger.shared.log("Audio: no restart near the seek target, taking the seek as done", type: "Info")
 			self.seekTarget = nil
-			self.core.onSeekDone()
+			self.core.onSeekDone(arrived: false)
 		}
 		seekTimeout = timeout
 		queue.asyncAfter(deadline: .now() + Self.seekDoneTimeout, execute: timeout)

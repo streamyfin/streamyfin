@@ -124,7 +124,7 @@ class AudioEngine internal constructor(
         if (seekTarget == null) return@Runnable
         Log.i(TAG, "No restart near the seek target in ${SEEK_DONE_TIMEOUT_MS / 1000} s, taking the seek as done")
         seekTarget = null
-        core.onSeekDone()
+        core.onSeekDone(arrived = false)
     }
 
     private var clockRunning = false

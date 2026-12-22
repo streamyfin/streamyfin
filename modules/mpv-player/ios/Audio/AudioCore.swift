@@ -337,10 +337,13 @@ final class AudioCore {
 		publishState(.app)
 	}
 
-	func onSeekDone() {
+	/// `arrived` is false when the engine stopped waiting: the player can be anywhere.
+	func onSeekDone(arrived: Bool = true) {
 		// The player also says so when a file starts playing: only a seek in flight is done here.
 		guard seeking else { return }
 		seeking = false
+		// Playback goes on from there: a stop between here and the next position is crossed.
+		if arrived { crossedFrom = positionSeconds }
 		guard let current = track else { return }
 		emit(.seeked(trackId: current.id, positionSeconds: positionSeconds, cause: seekCause))
 	}

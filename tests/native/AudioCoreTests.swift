@@ -85,7 +85,7 @@ enum AudioCoreTests {
 		case "fileLoaded": core.onFileLoaded(trackId: step["track"] as! String, durationSeconds: double(step, "duration")!)
 		case "position": core.onPosition(double(step, "seconds")!)
 		case "buffering": core.onBuffering(bool(step, "on")!)
-		case "seekDone": core.onSeekDone()
+		case "seekDone": core.onSeekDone(arrived: bool(step, "arrived") ?? true)
 		case "endFile": core.onEndFile(eof: bool(step, "eof")!, message: step["message"] as? String)
 		case "idle": core.onIdle()
 		case "tick": core.onTick(elapsedMs: int64(step, "ms")!)

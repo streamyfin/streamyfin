@@ -379,6 +379,115 @@
       }
     },
     {
+      "name": "a stop just after a seek still trips",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 30
+          },
+          {
+            "signal": "position",
+            "seconds": 10
+          },
+          {
+            "call": "seekTo",
+            "seconds": 29.9
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "signal": "position",
+            "seconds": 30.2
+          },
+          {
+            "signal": "position",
+            "seconds": 31
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [
+          {
+            "type": "sleepTimer",
+            "reason": "stopAt",
+            "position": 30.2
+          }
+        ],
+        "port": ["load a 0 playing", "seek 29.9", "paused true"],
+        "final": {
+          "state": "paused"
+        }
+      }
+    },
+    {
+      "name": "a seek that never arrived leaves the stop alone",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 50
+          },
+          {
+            "call": "setStopAt",
+            "seconds": 30
+          },
+          {
+            "call": "seekTo",
+            "seconds": 10
+          },
+          {
+            "signal": "seekDone",
+            "arrived": false
+          },
+          {
+            "signal": "position",
+            "seconds": 50.5
+          },
+          {
+            "signal": "position",
+            "seconds": 51
+          }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing", "seek 10"],
+        "final": {
+          "state": "playing"
+        }
+      }
+    },
+    {
       "name": "the timer survives an advance, and the next track's load is not played time",
       "input": {
         "steps": [
