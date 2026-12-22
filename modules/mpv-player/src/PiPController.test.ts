@@ -254,4 +254,15 @@ describe("iOS picture in picture clock", () => {
       );
     },
   );
+
+  // mpv's duration for a live stream is how far it has read: it grows with every
+  // tick, and the range sent has none.
+  test("does not send the range again as a live stream is read", () => {
+    const tick = withoutComments(
+      methodSection("didUpdatePosition position: Double", "\n\t}"),
+    );
+    expect(tick).toMatch(
+      /let durationChanged = !currentIsLive && abs\(duration - cachedDuration\)/,
+    );
+  });
 });

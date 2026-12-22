@@ -806,7 +806,8 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 			)
 			droppedReplacedFileUpdates = 0
 		}
-		let durationChanged = abs(duration - cachedDuration) > 0.001
+		// A live stream's duration grows with every read, and picture in picture gets none for it.
+		let durationChanged = !currentIsLive && abs(duration - cachedDuration) > 0.001
 		cachedPosition = position
 		cachedDuration = duration
 
