@@ -389,17 +389,19 @@ export const PlayButton: React.FC<Props> = ({
       ) {
         if (!api || !user?.Id || openingRemote.current) return;
         openingRemote.current = true;
-        openRemotePlayer(
-          {
-            api,
-            userId: user.Id,
-            store,
-            t,
-            // The route the music mini player opens.
-            openMusicPlayer: () => router.push("/(auth)/now-playing"),
-          },
-          target.target,
-        )
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          // The route the music mini player opens.
+          openMusicPlayer: () => router.push("/(auth)/now-playing"),
+        };
+        const remote = target.target;
+        // Another film in its picture in picture window is still the player native presents: the remote would be
+        // refused over it.
+        closePictureInPicture()
+          .then(() => openRemotePlayer(deps, remote))
           .catch((error) => {
             logAndCaptureError("The remote player failed to open", error);
           })
@@ -458,6 +460,7 @@ export const PlayButton: React.FC<Props> = ({
       target,
       isOffline,
       returnToPlayer,
+      closePictureInPicture,
       dropReceiverPress,
       startPlayback,
       t,
