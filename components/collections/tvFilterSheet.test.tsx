@@ -1,8 +1,9 @@
+import type { FlashListProps } from "@shopify/flash-list";
 import { fireEvent, waitFor } from "@testing-library/react-native";
 import { Stack } from "expo-router";
 import { act, renderRouter, screen } from "expo-router/testing-library";
 import { useSetAtom } from "jotai";
-import { type ReactNode, useEffect } from "react";
+import { Fragment, type ReactNode, useEffect } from "react";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -35,10 +36,34 @@ jest.mock("@/components/common/ItemActionSheetHost", () => ({
 jest.mock("@/components/common/TouchableItemRouter", () => ({
   getItemNavigation: () => ({}),
 }));
-jest.mock(
-  "@/providers/GlobalModalProvider",
-  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
-);
+// On a phone the sheet is no route: it is handed to the modal, and draws
+// nothing here.
+const mockShowModal = jest.fn();
+jest.mock("@/providers/GlobalModalProvider", () => ({
+  useGlobalModal: () => ({ showModal: mockShowModal, hideModal: () => {} }),
+}));
+jest.mock("@/components/filters/FilterSheetContent", () => ({
+  FilterSheetContent: () => null,
+}));
+jest.mock("@shopify/flash-list", () => ({
+  FlashList: ({
+    data,
+    renderItem,
+    ListHeaderComponent: Header,
+  }: FlashListProps<unknown>) => (
+    <>
+      {typeof Header === "function" ? <Header /> : Header}
+      {data?.map((item, index) => (
+        <Fragment key={index}>
+          {renderItem?.({ item, index, target: "Cell" })}
+        </Fragment>
+      ))}
+    </>
+  ),
+}));
+jest.mock("@/components/cards/CardArtwork", () => ({
+  CardArtwork: () => null,
+}));
 jest.mock("@/components/tv", () =>
   jest.requireActual("@/components/tv/TVFilterButton"),
 );
@@ -77,8 +102,8 @@ const Library = () => {
   return null;
 };
 
-const renderCollection = async () => {
-  stubReactNative({ OS: "android", isTV: true });
+const renderCollection = async ({ isTV }: { isTV: boolean }) => {
+  stubReactNative({ OS: "android", isTV });
   const api = makeApi();
   api.mock.onGet(/\/Items\/collection-1/).reply(200, {
     Id: "collection-1",
@@ -105,6 +130,7 @@ const renderCollection = async () => {
       "(auth)/(tabs)/_layout": () => <Stack />,
       "(auth)/(tabs)/collections/[collectionId]": CollectionsPage,
       "(auth)/(tabs)/library": Library,
+      "(auth)/(tabs)/film": () => null,
       // The sheet is a route. What it draws is of no matter here.
       "(auth)/tv-option-modal": () => null,
     },
@@ -138,7 +164,7 @@ test.each([
 ] as const)(
   "keeps the %s picked for a TV collection once the sheet has closed",
   async (filter, filterAtom, value) => {
-    const filters = await renderCollection();
+    const filters = await renderCollection({ isTV: true });
 
     await pick(filter, value);
 
@@ -147,7 +173,7 @@ test.each([
 );
 
 test("starts clean again after a library was opened on top", async () => {
-  const filters = await renderCollection();
+  const filters = await renderCollection({ isTV: true });
   await pick("genres", "Drama");
   await pick("sort_order", SortOrderOption.Descending);
 
@@ -161,7 +187,7 @@ test("starts clean again after a library was opened on top", async () => {
 });
 
 test("starts clean when the collection is opened again", async () => {
-  const filters = await renderCollection();
+  const filters = await renderCollection({ isTV: true });
   await pick("genres", "Drama");
 
   await act(async () => mockRouter.replace("/library"));
@@ -170,4 +196,20 @@ test("starts clean when the collection is opened again", async () => {
   await act(async () => mockRouter.replace("/collections/collection-1"));
 
   await waitFor(() => expect(filters.get(genreFilterAtom)).toEqual([]));
+});
+
+// The page of a film is a screen on top of the collection, as the sheet is on
+// a TV.
+test("keeps the genre picked on a phone when a film was looked at", async () => {
+  const filters = await renderCollection({ isTV: false });
+  await fireEvent.press(await screen.findByText("library.filters.genres"));
+  await waitFor(() => expect(mockShowModal).toHaveBeenCalled());
+  const sheet = mockShowModal.mock.lastCall?.[0].props;
+  await act(async () => sheet.set(["Drama"]));
+  expect(filters.get(genreFilterAtom)).toEqual(["Drama"]);
+
+  await act(async () => mockRouter.push("/film"));
+  await act(async () => mockRouter.back());
+
+  expect(filters.get(genreFilterAtom)).toEqual(["Drama"]);
 });
