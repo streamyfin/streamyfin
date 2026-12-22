@@ -397,7 +397,7 @@ const genreShows = () =>
 
 test("asks once for a phone list's picks and how they combine", async () => {
   stubReactNative({ OS: "ios", isTV: false });
-  const { api, store } = await renderLibrary(LIBRARY_ID, genreShows());
+  const { api, client, store } = await renderLibrary(LIBRARY_ID, genreShows());
   await fireEvent.press(await screen.findByText("library.filters.genres"));
   const list = mockShowModal.mock.lastCall?.[0].props;
   expect(list.matchAll).toBe(false);
@@ -414,7 +414,9 @@ test("asks once for a phone list's picks and how they combine", async () => {
   api.mock.resetHistory();
   await act(async () => list.set(["Drama", "Comedy"], true));
   await waitFor(() => expect(itemRequests(api)).toHaveLength(1));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
 
+  expect(itemRequests(api)).toHaveLength(1);
   const [request] = itemRequests(api);
   expect(request.getAll("genres")).toHaveLength(1);
   expect(request.getAll("fields")).toContain("Genres");

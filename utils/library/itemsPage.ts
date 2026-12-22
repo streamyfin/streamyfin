@@ -36,7 +36,11 @@ interface PageAhead {
   cancel: () => void;
 }
 
-/** Where the next page of a list starts. */
+/**
+ * Where the next page of a list starts. The page read ahead is a promise, so a
+ * cursor lives in memory only: the query families of the grids are not
+ * persisted.
+ */
 export interface ItemsCursor {
   /** The request being paged. Kept, since an offset only means something in it. */
   request: LibraryApiGetItemsRequest & { limit: number };

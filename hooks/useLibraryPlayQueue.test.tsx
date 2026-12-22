@@ -302,7 +302,7 @@ describe("library Play All and Shuffle", () => {
       await view.rerender(horrorMovies);
 
       await expectDropped(server);
-      expect(view.result.current.isStarting).toBe(false);
+      await waitFor(() => expect(view.result.current.isStarting).toBe(false));
     });
 
     test("stops once the page is left", async () => {

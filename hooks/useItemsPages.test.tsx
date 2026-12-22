@@ -102,6 +102,10 @@ const renderPage = async (
 const at = (startIndex: number) => (params: URLSearchParams) =>
   params.get("limit") !== "0" && params.get("startIndex") === `${startIndex}`;
 
+/** What the grid does near its end. The page lands later: wait for it. */
+const askForMore = (page: Pick<ReturnType<typeof usePage>, "fetchNextPage">) =>
+  act(async () => void page.fetchNextPage());
+
 const bothGenres: Selection = { genres: ["Drama", "Crime"], mode: ["genres"] };
 
 test("loads the rest of a list when the grid asks for more", async () => {
@@ -111,19 +115,18 @@ test("loads the rest of a list when the grid asks for more", async () => {
     })).concat(movies(2000, () => ({ Genres: ["Crime"] })).slice(900)),
   );
   const { result, shown } = await renderPage(server, bothGenres);
-  await waitFor(() => expect(shown()).toEqual(["movie-0"]));
-  expect(result.current.isLoading).toBe(false);
+  const found = ["movie-0", "movie-250", "movie-500", "movie-750"];
 
   // Every page but the last adds an item, which is what makes a list whose
   // screen is not full yet ask again.
-  const counts = [shown().length];
-  while (result.current.hasNextPage) {
-    await act(() => result.current.fetchNextPage());
-    counts.push(shown().length);
+  for (let count = 1; count <= found.length; count++) {
+    await waitFor(() => expect(shown()).toEqual(found.slice(0, count)));
+    expect(result.current.hasNextPage).toBe(true);
+    await askForMore(result.current);
   }
 
-  expect(shown()).toEqual(["movie-0", "movie-250", "movie-500", "movie-750"]);
-  expect(counts).toEqual([1, 2, 3, 4, 4]);
+  await waitFor(() => expect(result.current.hasNextPage).toBe(false));
+  expect(shown()).toEqual(found);
 });
 
 test("fetches nothing when the mode changes with a single pick", async () => {
@@ -132,7 +135,7 @@ test("fetches nothing when the mode changes with a single pick", async () => {
   await waitFor(() => expect(shown()).toHaveLength(3));
 
   await rerender({ genres: ["Drama"], mode: ["genres"] });
-  await act(async () => {});
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 
   expect(server.seen).toHaveLength(1);
   expect(shown()).toHaveLength(3);
@@ -146,32 +149,34 @@ test("cancels the page it is waiting for when a filter changes", async () => {
 
   await rerender({ genres: ["Drama"] });
 
-  expect(server.lists()[0].aborted).toBe(true);
+  await waitFor(() => expect(server.lists()[0].aborted).toBe(true));
 });
 
 test("cancels the page read ahead when a filter changes", async () => {
   const server = makeItemsServer(movies(900));
   server.hold(at(200));
   const { rerender, shown } = await renderPage(server, bothGenres);
+  await waitFor(() => expect(shown()).toHaveLength(200));
   await waitFor(() => expect(server.lists()).toHaveLength(2));
-  expect(shown()).toHaveLength(200);
 
   await rerender({ genres: ["Drama"] });
 
-  expect(server.lists()[1].aborted).toBe(true);
+  await waitFor(() => expect(server.lists()[1].aborted).toBe(true));
+  await waitFor(() => expect(shown()).toHaveLength(36));
 });
 
 test("cancels every request when the page is left", async () => {
   const server = makeItemsServer(movies(900));
   server.hold(at(200));
-  const { result, unmount } = await renderPage(server, bothGenres);
+  const { result, shown, unmount } = await renderPage(server, bothGenres);
+  await waitFor(() => expect(shown()).toHaveLength(200));
   await waitFor(() => expect(server.lists()).toHaveLength(2));
   // The grid asked for more and waits for the page read ahead.
-  await act(async () => void result.current.fetchNextPage());
+  await askForMore(result.current);
 
   await unmount();
 
-  expect(server.lists()[1].aborted).toBe(true);
+  await waitFor(() => expect(server.lists()[1].aborted).toBe(true));
   await new Promise((resolve) => setTimeout(resolve, 5));
   expect(server.lists()).toHaveLength(2);
 });
@@ -181,13 +186,14 @@ test("cancels the page read ahead when jumping to a letter", async () => {
   const server = makeItemsServer(movies(900));
   server.hold(at(200));
   const { rerender, shown } = await renderPage(server, bothGenres);
+  await waitFor(() => expect(shown()).toHaveLength(200));
   await waitFor(() => expect(server.lists()).toHaveLength(2));
   const release = server.hold();
 
   await rerender({ ...bothGenres, letter: "N" });
 
+  await waitFor(() => expect(server.lists()[1].aborted).toBe(true));
   expect(shown()).toHaveLength(200);
-  expect(server.lists()[1].aborted).toBe(true);
   await act(async () => release());
   await waitFor(() => expect(shown()).toEqual([]));
 });
@@ -234,6 +240,7 @@ test("has the counts ready when the picks made in the list are applied", async (
 
   await rerender(bothGenres);
   await waitFor(() => expect(server.lists()).toHaveLength(lists + 1));
+  await waitFor(() => expect(shown()).toHaveLength(30));
 
   expect(server.counts()).toHaveLength(2);
 });
@@ -243,16 +250,70 @@ test("reads a list again from its start when the library changed", async () => {
   const server = makeItemsServer(library);
   const { result, client, shown } = await renderPage(server, bothGenres);
   await waitFor(() => expect(shown()).toHaveLength(200));
-  await act(() => result.current.fetchNextPage());
-  expect(shown()).toHaveLength(400);
+  await askForMore(result.current);
+  await waitFor(() => expect(shown()).toHaveLength(400));
 
   library.unshift({ Id: "new", Name: "Movie", Genres: ["Crime", "Drama"] });
   const counted = server.counts().length;
   await act(() => client.invalidateQueries({ queryKey: ["library-items"] }));
 
+  await waitFor(() => expect(shown()[0]).toBe("new"));
   expect(shown()).toHaveLength(400);
-  expect(shown()[0]).toBe("new");
   expect(new Set(shown()).size).toBe(400);
   // A pick can have gained its first item, or lost its last one.
   expect(server.counts()).toHaveLength(counted + 2);
+});
+
+// The cursor of a page holds a promise and a function. React Query compares
+// new data with the old one deeply, to keep what is equal: these two have to
+// come through as the new page has them.
+test("goes on from the page it read ahead after a refresh", async () => {
+  const server = makeItemsServer(movies(450));
+  const release = server.hold(at(200));
+  const { result, client, shown } = await renderPage(server, bothGenres);
+  await waitFor(() => expect(shown()).toHaveLength(200));
+  await waitFor(() => expect(server.lists()).toHaveLength(2));
+  const [firstItem] = result.current.data?.pages[0]?.Items ?? [];
+
+  await act(() => client.invalidateQueries({ queryKey: ["library-items"] }));
+  await waitFor(() => expect(server.lists()).toHaveLength(4));
+
+  // The page read ahead for the old list is of no use to the new one.
+  await waitFor(() =>
+    expect(server.lists().map(({ aborted }) => aborted)).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]),
+  );
+  expect(result.current.data?.pages[0]?.Items[0]).toBe(firstItem);
+
+  await act(async () => release());
+  await askForMore(result.current);
+  await waitFor(() => expect(shown()).toHaveLength(400));
+  expect(new Set(shown()).size).toBe(400);
+  expect(server.lists().map(({ params }) => params.get("startIndex"))).toEqual([
+    "0",
+    "200",
+    "0",
+    "200",
+    "400",
+  ]);
+});
+
+// A new object would render the whole grid again after every refresh.
+test("keeps the same data when a refresh finds nothing new", async () => {
+  const server = makeItemsServer(movies(80));
+  const { result, client, shown } = await renderPage(server, {
+    genres: ["Drama"],
+  });
+  await waitFor(() => expect(shown()).toHaveLength(36));
+  const before = result.current.data;
+
+  await act(() => client.invalidateQueries({ queryKey: ["library-items"] }));
+  await waitFor(() => expect(result.current.isFetching).toBe(false));
+
+  expect(server.lists()).toHaveLength(2);
+  expect(result.current.data).toBe(before);
 });
