@@ -8,6 +8,8 @@ jest.mock(
 
 import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { isExpectedError } from "@/utils/errors";
+import type { PlayerType } from "../../profiles/native";
+import { getSubtitleProfiles } from "../../profiles/subtitles";
 import { getDownloadStreamUrl, getStreamUrl } from "./getStreamUrl";
 
 describe("getStreamUrl", () => {
@@ -26,6 +28,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const url = new URL(result!.url!);
@@ -51,6 +54,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const logged = log.mock.calls.flat().join(" ");
@@ -81,6 +85,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const logged = log.mock.calls.flat().join(" ");
@@ -106,6 +111,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const url = new URL(result!.url!);
@@ -132,6 +138,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
     });
 
     const url = new URL(result!.url!);
@@ -171,6 +178,7 @@ describe("getStreamUrl", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},
+      player: "mpv",
       mediaSourceId,
     });
 
@@ -198,6 +206,7 @@ describe("getStreamUrl", () => {
         userId: "user-1",
         startTimeTicks: 0,
         deviceProfile: {},
+        player: "mpv",
       }).catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(Error);
@@ -205,6 +214,111 @@ describe("getStreamUrl", () => {
       expect(api.mock.history.post).toHaveLength(0);
     },
   );
+
+  // An account that may not transcode: the server planned a transcode it cannot offer, so the
+  // answer has neither direct play nor a TranscodingUrl and the app plays the original file,
+  // while every subtitle is still labelled for that planned transcode.
+  describe("plays the original file of a transcode the server cannot offer", () => {
+    const answerFor = (supportsDirectPlay: boolean) => ({
+      PlaySessionId: "session-1",
+      MediaSources: [
+        {
+          Id: "media-1",
+          Container: "mkv",
+          SupportsDirectPlay: supportsDirectPlay,
+          MediaStreams: [
+            { Type: "Video", Index: 0 },
+            {
+              Type: "Subtitle",
+              Index: 2,
+              Codec: "subrip",
+              IsExternal: false,
+              DeliveryMethod: "External",
+              DeliveryUrl: "/Videos/item-1/media-1/Subtitles/2/0/Stream.subrip",
+            },
+            {
+              Type: "Subtitle",
+              Index: 3,
+              Codec: "PGSSUB",
+              IsExternal: false,
+              DeliveryMethod: "Encode",
+            },
+            {
+              Type: "Subtitle",
+              Index: 4,
+              Codec: "subrip",
+              IsExternal: true,
+              DeliveryMethod: "External",
+              DeliveryUrl: "/Videos/item-1/media-1/Subtitles/4/0/Stream.subrip",
+            },
+            {
+              Type: "Subtitle",
+              Index: 5,
+              Codec: "PGSSUB",
+              IsExternal: true,
+              DeliveryMethod: "Encode",
+            },
+          ],
+        },
+      ],
+    });
+
+    const subtitlesPlayed = async (
+      supportsDirectPlay: boolean,
+      player: PlayerType,
+      subtitleProfiles = getSubtitleProfiles({ target: player }),
+    ) => {
+      const api = makeApi();
+      api.mock
+        .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+        .reply(200, answerFor(supportsDirectPlay));
+      const result = await getStreamUrl({
+        api,
+        item: { Id: "item-1", Type: "Movie" },
+        userId: "user-1",
+        startTimeTicks: 0,
+        mediaSourceId: "media-1",
+        subtitleStreamIndex: 3,
+        deviceProfile: { SubtitleProfiles: subtitleProfiles },
+        player,
+      });
+      return result!.mediaSource?.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      ).map((s) => [s.Index, s.DeliveryMethod, s.DeliveryUrl ?? null]);
+    };
+
+    const asLabelled = [
+      [2, "External", "/Videos/item-1/media-1/Subtitles/2/0/Stream.subrip"],
+      [3, "Encode", null],
+      [4, "External", "/Videos/item-1/media-1/Subtitles/4/0/Stream.subrip"],
+      [5, "Encode", null],
+    ];
+
+    test("reads every subtitle inside the file from it, as direct play does", async () => {
+      expect(await subtitlesPlayed(false, "mpv")).toEqual([
+        [2, "Embed", null],
+        [3, "Embed", null],
+        [4, "External", "/Videos/item-1/media-1/Subtitles/4/0/Stream.subrip"],
+        [5, "Encode", null],
+      ]);
+    });
+
+    test("keeps the server's labels for ExoPlayer, whatever its profile reads from the container", async () => {
+      expect(await subtitlesPlayed(false, "exoplayer")).toEqual(asLabelled);
+      // A profile that reads text subtitles from Matroska still leaves its
+      // labels to the server.
+      expect(
+        await subtitlesPlayed(false, "exoplayer", [
+          { Format: "subrip", Method: "Embed", Container: "mkv" },
+          ...getSubtitleProfiles({ target: "exoplayer" }),
+        ]),
+      ).toEqual(asLabelled);
+    });
+
+    test("keeps the server's labels of a direct play answer", async () => {
+      expect(await subtitlesPlayed(true, "mpv")).toEqual(asLabelled);
+    });
+  });
 });
 
 describe("getStreamUrl forcing the original file", () => {
@@ -391,6 +505,137 @@ describe("getDownloadStreamUrl", () => {
 
       expect(url.searchParams.get("ApiKey")).toBe("SECRET_TOKEN");
     });
+  });
+
+  // A direct play answer already labels the subtitles of the file it plays; only the labels of a
+  // planned transcode are rewritten.
+  test("keeps the server's labels of an original file it may direct play", async () => {
+    const api = makeApi();
+    api.mock
+      .onPost(
+        "https://jellyfin.example.com/Items/item-1/PlaybackInfo",
+        bodyContaining({ DeviceProfile: { Name: "1. MPV Download" } }),
+      )
+      .reply(200, {
+        PlaySessionId: "session-1",
+        MediaSources: [
+          {
+            Id: "media-1",
+            SupportsDirectPlay: true,
+            MediaStreams: [
+              { Type: "Video", Index: 0 },
+              {
+                Type: "Subtitle",
+                Index: 3,
+                Codec: "dvbsub",
+                IsExternal: false,
+                DeliveryMethod: "Encode",
+              },
+            ],
+          },
+        ],
+      });
+
+    const result = await getDownloadStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+      mediaSourceId: "media-1",
+      audioStreamIndex: 0,
+      subtitleStreamIndex: -1,
+    });
+
+    expect(
+      result!.mediaSource?.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      ).map((s) => [s.Index, s.DeliveryMethod]),
+    ).toEqual([[3, "Encode"]]);
+  });
+
+  // With no transcode on offer (an account that may not transcode, a quality below the source),
+  // the server labels the subtitles for the transcode it planned, and the app downloads the
+  // original file instead: every embedded subtitle is in that file, and only files kept next to
+  // the source are fetched as files.
+  test("describes the subtitles of the original file it downloads", async () => {
+    const api = makeApi();
+    api.mock
+      .onPost(
+        "https://jellyfin.example.com/Items/item-1/PlaybackInfo",
+        bodyContaining({ DeviceProfile: { Name: "1. MPV Download" } }),
+      )
+      .reply(200, {
+        PlaySessionId: "session-1",
+        MediaSources: [
+          {
+            Id: "media-1",
+            SupportsDirectPlay: false,
+            MediaStreams: [
+              { Type: "Video", Index: 0 },
+              {
+                Type: "Subtitle",
+                Index: 2,
+                Codec: "subrip",
+                IsExternal: false,
+                DeliveryMethod: "External",
+                DeliveryUrl:
+                  "/Videos/item-1/media-1/Subtitles/2/0/Stream.subrip",
+              },
+              {
+                Type: "Subtitle",
+                Index: 3,
+                Codec: "PGSSUB",
+                IsExternal: false,
+                DeliveryMethod: "Encode",
+              },
+              {
+                Type: "Subtitle",
+                Index: 4,
+                Codec: "dvdsub",
+                IsExternal: false,
+                DeliveryMethod: "Encode",
+              },
+              {
+                Type: "Subtitle",
+                Index: 5,
+                Codec: "subrip",
+                IsExternal: true,
+                DeliveryMethod: "External",
+                DeliveryUrl:
+                  "/Videos/item-1/media-1/Subtitles/5/0/Stream.subrip",
+              },
+              {
+                Type: "Subtitle",
+                Index: 6,
+                Codec: "PGSSUB",
+                IsExternal: true,
+                DeliveryMethod: "Encode",
+              },
+            ],
+          },
+        ],
+      });
+
+    const result = await getDownloadStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+      mediaSourceId: "media-1",
+      audioStreamIndex: 0,
+      subtitleStreamIndex: 3,
+    });
+
+    expect(new URL(result!.url!).pathname).toBe("/Items/media-1/Download");
+    expect(
+      result!.mediaSource?.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      ).map((s) => [s.Index, s.DeliveryMethod, s.DeliveryUrl ?? null]),
+    ).toEqual([
+      [2, "Embed", null],
+      [3, "Embed", null],
+      [4, "Embed", null],
+      [5, "External", "/Videos/item-1/media-1/Subtitles/5/0/Stream.subrip"],
+      [6, "Encode", null],
+    ]);
   });
 
   describe("the server says the original needs transcoding (TranscodingUrl present)", () => {
