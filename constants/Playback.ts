@@ -180,6 +180,13 @@ export const CONVERTED_8K_SIZE = 3840;
 export const MAX_AV1_LEVEL = 31;
 
 /**
+ * How an Android phone hands decoded frames to the screen until the user picks:
+ * by copying them, as it always did. Direct decoding has not been measured on a
+ * real phone yet, and it brings HDR down to 8 bits.
+ */
+export const DEFAULT_MPV_HWDEC_MODE = "copy";
+
+/**
  * The PCM sound mpv plays as it is in a video, by the names Jellyfin gives it.
  * It names PCM by its sample format: a bare "pcm" matches no file. The first
  * seven are what cameras, recorders and Blu-ray rips write, the last one is the

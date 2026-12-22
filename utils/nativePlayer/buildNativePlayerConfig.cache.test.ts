@@ -147,7 +147,11 @@ describe("the video output driver", () => {
     const result = await buildNativePlayerConfig({
       api: makeConfiguredApi(),
       userId: "user-1",
-      settings: { ...defaultValues, mpvVoDriver: "gpu" },
+      settings: {
+        ...defaultValues,
+        mpvVoDriver: "gpu",
+        mpvHwdecMode: "direct",
+      },
       req: { itemId: "item-1", offline: false },
       getDownloadedItemById: () => undefined,
       strings,
@@ -158,6 +162,8 @@ describe("the video output driver", () => {
 
     expect(result?.config.engine).toBe("mpv");
     expect(result?.config.voDriver).toBe("gpu");
+    // A TV decodes its own way: the phones' choice does not reach it.
+    expect(result?.config.stream.hwdec).toBeUndefined();
   });
 
   // Like cacheConfig: the settings UI hides the section for ExoPlayer, and a

@@ -58,6 +58,7 @@ import {
 } from "@/utils/jellyfin/subtitleUtils";
 import { type TrackTags, trackMenuText } from "@/utils/jellyfin/trackLabel";
 import { logAndCaptureError } from "@/utils/log";
+import { mpvHwdecFor } from "@/utils/mpvHwdec";
 import { COMMON_SUBTITLE_LANGUAGES } from "@/utils/opensubtitles/api";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import { SEGMENT_SKIP_KEY, SEGMENT_SKIPPED_KEY } from "@/utils/segments";
@@ -723,6 +724,17 @@ export async function buildNativePlayerConfig(params: {
       // The native chrome never sees the item: this is all it knows of a
       // channel, which it would otherwise open as a film.
       isLive: isLiveTvItem(item),
+      // MPV-only and phone-only, like the setting. A converted download still
+      // says the size its file had on the server.
+      hwdec:
+        Platform.OS === "android" && !Platform.isTV && engine === "mpv"
+          ? mpvHwdecFor(
+              settings.mpvHwdecMode,
+              mediaSource,
+              isTranscoding ||
+                (offline && downloadedItem?.userData?.isTranscoded === true),
+            )
+          : undefined,
     },
     // Same source of truth as the device profile above: the engine the
     // chrome must decode with. Ignored by iOS's mpv-only chrome.

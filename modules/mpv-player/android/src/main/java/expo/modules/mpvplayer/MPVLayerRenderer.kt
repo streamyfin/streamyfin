@@ -15,6 +15,7 @@ import expo.modules.mpvplayer.nativeplayer.MpvOwnership
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.TransportEngine
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
+import expo.modules.mpvplayer.nativeplayer.resolveMpvHwdec
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -215,6 +216,7 @@ class MPVLayerRenderer(
     private var currentLoop: Boolean = false
     // The reloads below rebuild the config: a channel stays one (start=none).
     private var currentIsLive: Boolean = false
+    private var currentHwdec: String? = null
     
     override val isPausedState: Boolean
         get() = _isPaused
@@ -329,20 +331,14 @@ class MPVLayerRenderer(
             // Hardware decode path + TV-only memory options. Demuxer cache
             // sizes and cache-secs are NOT set here — they come from user
             // preferences via load().
-            //  - Emulator: software decode. Its MediaCodec can't bind an
-            //    output surface (surface 0x0); HEVC then fails cleanly and
-            //    mpv auto-falls-back to software, but H.264 "opens"
-            //    deceptively and wedges the core with no fallback (black
-            //    video, then any command — seek/pause — deadlocks the UI
-            //    thread → ANR). hwdec=no makes every codec render via the
-            //    gpu-next VO. Real devices unaffected.
-            //  - Real TV hardware: zero-copy `mediacodec` (fastest on
-            //    low-power devices) + fast profile.
-            //  - Real phone: `mediacodec-copy` (broadest compatibility).
+            // resolveMpvHwdec says which decode path each device takes, and
+            // load() asks it again for each file. Real TV hardware also gets
+            // the fast profile.
+            val isEmulator = isEmulator()
+            mpv?.setOptionString("hwdec", resolveMpvHwdec(null, isTv, isEmulator))
             when {
-                isEmulator() -> mpv?.setOptionString("hwdec", "no")
+                isEmulator -> Unit
                 isTv -> {
-                    mpv?.setOptionString("hwdec", "mediacodec")
                     mpv?.setOptionString("profile", "fast")
                     // Don't retain already-played content for backward
                     // seeking over a network source — Jellyfin can re-fetch
@@ -354,7 +350,6 @@ class MPVLayerRenderer(
                     // underruns that happen when the kernel is swap-thrashing.
                     mpv?.setOptionString("audio-buffer", "0.5")
                 }
-                else -> mpv?.setOptionString("hwdec", "mediacodec-copy")
             }
             
             // Seeking optimization - faster seeking at the cost of less precision
@@ -663,6 +658,7 @@ class MPVLayerRenderer(
                 loop = currentLoop,
                 externalSubtitles = activeExternalSubtitles,
                 isLive = currentIsLive,
+                hwdec = currentHwdec,
             ),
         )
 
@@ -720,6 +716,7 @@ class MPVLayerRenderer(
         this.initialAudioId = config.initialAudioId
         this.currentLoop = config.loop
         this.currentIsLive = config.isLive
+        this.currentHwdec = config.hwdec
         _videoWidth = 0
         _videoHeight = 0
         _videoRotation = 0
@@ -744,6 +741,9 @@ class MPVLayerRenderer(
         config.cacheSeconds?.let { mpv?.setOptionString("cache-secs", it.toString()) }
         config.demuxerMaxBytes?.let { mpv?.setOptionString("demuxer-max-bytes", "${it}MiB") }
         config.demuxerMaxBackBytes?.let { mpv?.setOptionString("demuxer-max-back-bytes", "${it}MiB") }
+
+        // Read when the file opens its decoder, so it is set again for each one.
+        mpv?.setPropertyString("hwdec", resolveMpvHwdec(config.hwdec, isTv, isEmulator()))
 
         val startPosition = config.startPosition
         mpv?.setPropertyString("start", mpvStartOption(startPosition, config.isLive))
@@ -821,6 +821,7 @@ class MPVLayerRenderer(
                     headers = currentHeaders,
                     loop = currentLoop,
                     isLive = currentIsLive,
+                    hwdec = currentHwdec,
                 ),
             )
         }

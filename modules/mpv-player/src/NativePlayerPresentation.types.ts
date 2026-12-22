@@ -48,6 +48,11 @@ export type NativePlayerStreamConfig = {
    * shows LIVE where a film shows its bar and times.
    */
   isLive?: boolean;
+  /**
+   * How decoded frames reach the screen: sent to an Android phone playing with
+   * mpv, and absent elsewhere.
+   */
+  hwdec?: "copy" | "direct";
 };
 
 export type NativePlayerMetadata = {

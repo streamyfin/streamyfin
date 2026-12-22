@@ -1173,6 +1173,44 @@ describe("direct player stop report", () => {
     }
   });
 
+  describe("on an Android phone, with an 8K file", () => {
+    const settings = mockSettings as { mpvHwdecMode?: string };
+    beforeEach(() => {
+      stubReactNative({ OS: "android" });
+      settings.mpvHwdecMode = "auto";
+      mockMediaStreams = [
+        { Type: "Video", Index: 0, Width: 7680, Height: 4320 },
+        { Type: "Audio", Index: 1 },
+      ];
+    });
+    afterEach(() => {
+      stubReactNative();
+      delete settings.mpvHwdecMode;
+      mockMediaStreams = [];
+      mockTranscodingUrl = undefined;
+    });
+
+    test("asks mpv not to copy its frames, under Automatic", async () => {
+      await openPlayer();
+
+      expect(mockPlayerProps?.source?.hwdec).toBe("direct");
+    });
+
+    test("leaves them copied once the server converts it to 4K", async () => {
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      await openPlayer();
+
+      expect(mockPlayerProps?.source?.hwdec).toBe("copy");
+    });
+  });
+
+  test("says nothing of the phones' decoding setting on iOS", async () => {
+    await openPlayer();
+
+    expect(mockPlayerProps?.source).toBeDefined();
+    expect(mockPlayerProps?.source?.hwdec).toBeUndefined();
+  });
+
   describe("on an Android phone, in picture in picture", () => {
     beforeEach(() => stubReactNative({ OS: "android" }));
     afterEach(() => stubReactNative());

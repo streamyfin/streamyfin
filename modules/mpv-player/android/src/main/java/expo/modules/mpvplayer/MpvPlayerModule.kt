@@ -62,6 +62,7 @@ class MpvPlayerModule : Module() {
                     initialAudioId = (source["initialAudioId"] as? Number)?.toInt(),
                     loop = (source["loop"] as? Boolean) ?: false,
                     voDriver = source["voDriver"] as? String,
+                    hwdec = source["hwdec"] as? String,
                     cacheEnabled = cacheConfig?.get("enabled") as? String,
                     cacheSeconds = (cacheConfig?.get("cacheSeconds") as? Number)?.toInt(),
                     demuxerMaxBytes = (cacheConfig?.get("maxBytes") as? Number)?.toInt(),

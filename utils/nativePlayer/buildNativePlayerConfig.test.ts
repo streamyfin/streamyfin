@@ -209,6 +209,7 @@ describe("the native player's video output driver", () => {
 
     expect(built?.config.engine).toBe("mpv");
     expect(built?.config.voDriver).toBeUndefined();
+    expect(built?.config.stream.hwdec).toBeUndefined();
   });
 });
 
