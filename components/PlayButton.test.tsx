@@ -131,12 +131,9 @@ jest.mock("@/providers/Downloads/database", () => ({
 jest.mock("@/providers/GlobalModalProvider", () => ({
   useGlobalModal: () => ({ showModal: mockShowModal, hideModal: jest.fn() }),
 }));
-jest.mock("@/providers/JellyfinProvider", () => ({
-  apiAtom: jest
-    .requireActual("jotai")
-    .atom({ basePath: "https://jellyfin.example.com" }),
-  userAtom: jest.requireActual("jotai").atom({ Id: "user-1" }),
-}));
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/utils/atoms/api"),
+);
 jest.mock("@/providers/OfflineModeProvider", () => ({
   useOfflineMode: () => mockOffline,
 }));
@@ -371,6 +368,22 @@ test("Play from the start on the item the receiver plays loads nothing either", 
   );
   expect(loadOnReceiver).not.toHaveBeenCalled();
   expect(mockPlayer.remotePresented).toHaveLength(1);
+});
+
+// Another film left in the window holds the one player native presents: the remote was refused over it, silently.
+test("Play on the item the receiver plays closes the picture in picture window first", async () => {
+  tvPlaysItem();
+  mockFilmInWindow = "item-2";
+  mockPlayer.remoteRefusal = new Error("A player is already presented");
+  mockClosePictureInPicture.mockImplementationOnce(async () => {
+    mockPlayer.remoteRefusal = null;
+  });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
 // The title is not the item: another one of the same name loads, and its remote opens.
