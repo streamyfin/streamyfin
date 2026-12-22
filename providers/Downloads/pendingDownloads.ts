@@ -131,12 +131,15 @@ export function pendingDownloadFileUri(record: PendingDownload): string {
  *
  * `isTranscoded` can be passed when the live progress events already told us (no Content-Length);
  * after a relaunch that signal is gone and the presence of a TranscodingUrl is the fallback.
+ *
+ * Returns the download it took the place of in the database, if any. Its files are still on disk:
+ * `finishDownload` removes them.
  */
 export function finalizePendingDownload(
   record: PendingDownload,
   videoFileSize: number,
   isTranscoded?: boolean,
-): DownloadedItem {
+): DownloadedItem | undefined {
   const downloadedItem: DownloadedItem = {
     item: record.item,
     mediaSource: record.mediaSource,
@@ -156,8 +159,8 @@ export function finalizePendingDownload(
     },
   };
 
-  addDownloadedItem(downloadedItem);
+  const replaced = addDownloadedItem(downloadedItem);
   removePendingDownload(record.itemId);
 
-  return downloadedItem;
+  return replaced;
 }

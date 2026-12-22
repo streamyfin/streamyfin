@@ -6,8 +6,8 @@ import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { logAndCaptureError } from "@/utils/log";
 import { deletePendingDownloadFiles } from "../fileOperations";
+import { finishDownload } from "../finishDownload";
 import {
-  finalizePendingDownload,
   getPendingDownload,
   getPendingDownloads,
   type PendingDownload,
@@ -175,7 +175,7 @@ export function useDownloadReconciliation({
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );
-          finalizePendingDownload(record, file.size ?? 0);
+          finishDownload(record, file.size ?? 0);
           onDataChange?.();
           continue;
         }

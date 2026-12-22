@@ -29,12 +29,13 @@ import {
 import { buildDownloadActivityMetadata } from "../liveActivity";
 import {
   getPendingDownload,
+  pendingDownloadFileUri,
   removePendingDownload,
   savePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
-import { generateFilename, getDownloadToastId, uriToFilePath } from "../utils";
+import { getDownloadToastId, mediaFileName, uriToFilePath } from "../utils";
 import { clearSpeedData } from "./useDownloadSpeedCalculator";
 
 /**
@@ -51,8 +52,8 @@ import { clearSpeedData } from "./useDownloadSpeedCalculator";
  */
 type StartInFlight = {
   cancelled: boolean;
-  item: BaseItemDto;
   mediaSource: MediaSourceInfo;
+  videoFileName: string;
 };
 const startsInFlight = new Map<string, StartInFlight>();
 
@@ -95,7 +96,16 @@ export function useDownloadOperations({
       }
 
       const processId = item.Id;
-      const start: StartInFlight = { cancelled: false, item, mediaSource };
+      const videoFileName = mediaFileName(
+        item.Id,
+        mediaSource.Id ?? item.Id,
+        "mp4",
+      );
+      const start: StartInFlight = {
+        cancelled: false,
+        mediaSource,
+        videoFileName,
+      };
 
       try {
         const deviceId = getOrSetDeviceId();
@@ -121,6 +131,7 @@ export function useDownloadOperations({
         const additionalAssets = await downloadAdditionalAssets({
           item,
           mediaSource,
+          videoFileName,
           api,
           saveImageFn: saveImage,
           saveSeriesImageFn: saveSeriesPrimaryImage,
@@ -160,16 +171,16 @@ export function useDownloadOperations({
         };
 
         // Cancelled before its card was up, so the cancel ran before the assets above were all
-        // written. They go now, unless the item has been started again since and owns them.
+        // written. They go now, unless the same version has been started again since and owns
+        // them.
         if (start.cancelled) {
-          if (
-            !startsInFlight.has(processId) &&
-            !getPendingDownload(processId)
-          ) {
+          const newer =
+            startsInFlight.get(processId) ?? getPendingDownload(processId);
+          if (newer?.videoFileName !== videoFileName) {
             deletePendingDownloadFiles({
               itemId: processId,
-              item,
               mediaSource,
+              videoFileName,
             });
           }
           return;
@@ -179,8 +190,6 @@ export function useDownloadOperations({
         setProcesses((prev) => [...prev, jobStatus]);
 
         // Generate destination path
-        const filename = generateFilename(item);
-        const videoFileName = `${filename}.mp4`;
         const videoFile = new File(Paths.document, videoFileName);
         const destinationPath = uriToFilePath(videoFile.uri);
 
@@ -311,7 +320,7 @@ export function useDownloadOperations({
           // A start that fails before the record is saved has still written its subtitles
           // and trickplay sheets.
           deletePendingDownloadFiles(
-            record ?? { itemId: item.Id, item, mediaSource },
+            record ?? { itemId: item.Id, mediaSource, videoFileName },
           );
         }
         toast.error(t("home.downloads.toasts.failed_to_start_download"), {
@@ -359,8 +368,8 @@ export function useDownloadOperations({
       } else if (start) {
         deletePendingDownloadFiles({
           itemId: id,
-          item: start.item,
           mediaSource: start.mediaSource,
+          videoFileName: start.videoFileName,
         });
       }
       toast.info(t("home.downloads.toasts.download_cancelled"));
@@ -473,10 +482,9 @@ export function useDownloadOperations({
     // into the generic device share until completion.
     for (const process of processes) {
       try {
-        const file = new File(
-          Paths.document,
-          `${generateFilename(process.item)}.mp4`,
-        );
+        const record = getPendingDownload(process.id);
+        if (!record) continue;
+        const file = new File(pendingDownloadFileUri(record));
         if (file.exists) {
           totalSize += file.size ?? 0;
         }

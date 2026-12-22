@@ -22,12 +22,12 @@ import {
   deletePendingDownloadFiles,
   deleteUnclaimedVideo,
 } from "../fileOperations";
+import { finishDownload } from "../finishDownload";
 import {
   getNotificationContent,
   sendDownloadNotification,
 } from "../notifications";
 import {
-  finalizePendingDownload,
   getPendingDownload,
   removePendingDownload,
   updatePendingDownload,
@@ -229,13 +229,9 @@ export function useDownloadEventHandlers({
           );
 
           // In-memory process may carry a live isTranscoding signal derived from progress events;
-          // finalize falls back to the media source when it is gone (e.g. after a relaunch).
+          // finishDownload falls back to the media source when it is gone (e.g. after a relaunch).
           const process = processes.find((p) => p.id === itemId);
-          finalizePendingDownload(
-            record,
-            videoFileSize,
-            process?.isTranscoding,
-          );
+          finishDownload(record, videoFileSize, process?.isTranscoding);
 
           updateProcess(itemId, {
             status: "completed",
@@ -262,7 +258,7 @@ export function useDownloadEventHandlers({
           // A download that finished on disk gets discarded here — one of
           // the worst silent failures the app has, so always report it.
           // (`record` from the top of the handler — the pending store may
-          // already have been cleared by finalizePendingDownload.)
+          // already have been cleared by finishDownload.)
           logAndCaptureError("Handling download completion failed", error, {
             itemType: record.item?.Type,
           });
