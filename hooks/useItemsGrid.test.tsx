@@ -203,7 +203,8 @@ test("stays as it is when the place of a letter cannot be told", async () => {
   await waitFor(() => expect(grid.places()).toHaveLength(260));
   // The list itself arrives. Only the films of either genre are not counted.
   const recover = server.fail(
-    (params) => params.has("nameLessThan") && params.getAll("genres").length > 1,
+    (params) =>
+      params.has("nameLessThan") && params.getAll("genres").length > 1,
   );
 
   await grid.rerender({ ...both, jump: { letter: "N", serial: 1 } });
