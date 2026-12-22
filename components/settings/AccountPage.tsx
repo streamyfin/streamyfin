@@ -30,8 +30,11 @@ const AccountInfo = () => {
     // Read at the press and handed to the clipboard only: never drawn, kept or logged.
     const token = api?.accessToken;
     if (!token) return;
-    // Builds without the expo-clipboard native module; same guard as Quick Connect.
-    if (!requireOptionalNativeModule("ExpoClipboard")) return;
+    // Builds without the expo-clipboard native module: nothing was copied, say so.
+    if (!requireOptionalNativeModule("ExpoClipboard")) {
+      toast.error(t("home.settings.user_info.token_copy_failed"));
+      return;
+    }
     try {
       const Clipboard: typeof import("expo-clipboard") = require("expo-clipboard");
       await Clipboard.setStringAsync(token, {

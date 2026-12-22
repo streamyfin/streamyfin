@@ -130,7 +130,7 @@ const leakedPieces = () => {
 const nativeModules = (
   globalThis as unknown as { expo: { modules: Record<string, unknown> } }
 ).expo.modules;
-beforeAll(() => {
+beforeEach(() => {
   nativeModules.ExpoClipboard = {};
 });
 afterAll(() => {
@@ -278,6 +278,19 @@ describe("the account", () => {
     await fireEvent.press(screen.getByTestId("setting-copy-token"));
     await act(async () => {});
 
+    expect(toast.error).toHaveBeenCalledWith(
+      "home.settings.user_info.token_copy_failed",
+    );
+    expect(leakedPieces()).toEqual([]);
+  });
+
+  it("says so when the build has no clipboard module", async () => {
+    delete nativeModules.ExpoClipboard;
+    await render(<AccountSettingsPage />);
+
+    await fireEvent.press(screen.getByTestId("setting-copy-token"));
+
+    expect(setStringAsync).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(
       "home.settings.user_info.token_copy_failed",
     );
