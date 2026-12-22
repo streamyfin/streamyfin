@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type {
   NativePlayerSyncPlayAction,
   NativePlayerSyncPlayState,
@@ -95,7 +96,9 @@ export async function dispatchNativeSyncPlayAction(
       return sync.requestPause();
     case "seek":
       if (Number.isFinite(request.positionSec) && request.positionSec! >= 0)
-        return sync.requestSeek(Math.round(request.positionSec! * 10_000_000));
+        return sync.requestSeek(
+          Math.round(request.positionSec! * JELLYFIN_TICKS_PER_SECOND),
+        );
       break;
     case "next":
       return sync.requestNext();

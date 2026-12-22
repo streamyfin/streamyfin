@@ -43,6 +43,7 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
+import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -80,7 +81,6 @@ const TVLaunchCover = isAndroidTV
   : null;
 
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
-import { getLocales } from "expo-localization";
 import { DarkTheme, Stack, ThemeProvider, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as TaskManager from "expo-task-manager";
@@ -332,8 +332,7 @@ function Layout() {
 
   // What the app is shown in, and what the plugin writes this device's
   // notifications in.
-  const language =
-    settings?.preferedLanguage ?? getLocales()[0].languageCode ?? "en";
+  const language = settings?.preferedLanguage ?? deviceAppLanguage();
 
   useAppLanguage(language, settingsLoaded, queryClient, Notifications);
 
