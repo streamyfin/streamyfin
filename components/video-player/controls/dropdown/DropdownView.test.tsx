@@ -7,7 +7,9 @@ let mockParams: Record<string, string> = {};
 let mockOffline = false;
 let mockGroups: OptionGroup[] = [];
 let mockSubtitleDelay = 0;
-let mockStreams: { Type: string; Index: number }[] | undefined;
+let mockStreams:
+  | { Type: string; Index: number; DeliveryMethod?: string }[]
+  | undefined;
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
@@ -47,6 +49,7 @@ jest.mock("../contexts/PlayerContext", () => ({
     item: { Id: "item-1" },
     mediaSource: { Id: "source-1", MediaStreams: mockStreams },
     downloadedItem: {
+      mediaSource: mockStreams && { MediaStreams: mockStreams },
       userData: {
         audioStreamIndex: 1,
         subtitleStreamIndex: 2,
@@ -108,6 +111,20 @@ test.each([
   await render(<DropdownView />);
 
   expect(checked("player.menu.subtitles")).toEqual([label]);
+});
+
+// The download keeps a pick whose file never reached the device, while the menu
+// lists the others: nothing shows, so "Disable" is checked.
+test("checks Disable for a subtitle the download never got", async () => {
+  mockOffline = true;
+  mockStreams = [
+    { Type: "Subtitle", Index: 2 },
+    { Type: "Subtitle", Index: 3, DeliveryMethod: "Encode" },
+  ];
+  mockParams = { itemId: "item-1", audioIndex: "1", subtitleIndex: "3" };
+  await render(<DropdownView />);
+
+  expect(checked("player.menu.subtitles")).toEqual(["Disable"]);
 });
 
 // A quality change reloads the same item, which keeps its subtitle delay as in
