@@ -14,6 +14,9 @@ export interface SeriesTrackMemory {
   audioLang?: string;
   /** ISO 639-2 code of the last subtitle picked, or "off" for subtitles off. */
   subtitleLang?: string;
+  /** Whether that subtitle was a forced track: a forced and a full track often
+   * share a language. */
+  subtitleForced?: boolean;
   updatedAt: number;
 }
 
@@ -63,7 +66,7 @@ export interface RememberTrackSettings {
 export function rememberSeriesTrackFromRow(options: {
   item: BaseItemDto | null | undefined;
   kind: "audio" | "subtitle";
-  row: Pick<TrackMenuRow, "kind" | "language">;
+  row: Pick<TrackMenuRow, "kind" | "language" | "forced">;
   settings: RememberTrackSettings | null | undefined;
 }): void {
   const { item, kind, row, settings } = options;
@@ -100,13 +103,13 @@ export function rememberSeriesTrackFromRow(options: {
     item.SeriesId,
     kind === "audio"
       ? { audioLang: row.language }
-      : { subtitleLang: row.language },
+      : { subtitleLang: row.language, subtitleForced: row.forced === true },
   );
 }
 
 export function rememberSeriesTrack(
   seriesId: string,
-  patch: { audioLang?: string; subtitleLang?: string },
+  patch: Partial<Omit<SeriesTrackMemory, "updatedAt">>,
 ): void {
   const all = readAll();
   all[seriesId] = { ...all[seriesId], ...patch, updatedAt: Date.now() };
