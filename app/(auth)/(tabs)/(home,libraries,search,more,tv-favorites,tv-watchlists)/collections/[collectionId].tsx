@@ -11,9 +11,9 @@ import {
   useLocalSearchParams,
   useNavigation,
 } from "expo-router";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom, useSetAtom, useStore } from "jotai";
 import type React from "react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, Platform, useWindowDimensions, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
@@ -100,26 +100,40 @@ const page: React.FC = () => {
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
 
+  // What this visit has set. The sort has to wait for the collection.
+  const opened = useRef({ filters: false, sort: false });
+  const store = useStore();
+
   // On focus rather than on mount: the filter atoms are global, so a library
   // opened on top of this screen overwrites them while it stays mounted.
+  // Covered by components/collections/tvFilterSheet.test.tsx.
   useFocusEffect(
     useCallback(() => {
       navigation.setOptions({ title: collection?.Name || "" });
-      setSortOrder([SortOrderOption.Ascending]);
-      // A collection opens on a clean slate: without this the last library's
-      // selection bleeds in (libraries keep their own per-library memory).
-      setSelectedGenres([]);
-      setSelectedYears([]);
-      setSelectedTags([]);
-      // Not offered here, but the shared reset button counts them as active.
-      setSelectedOfficialRatings([]);
-      setSelectedAudioLanguages([]);
-      setSelectedSubtitleLanguages([]);
-      // The atoms are this collection's now: a library mounted underneath
-      // keeps its own selection instead of following this one.
-      setFilterOwner(collectionId);
+      // The sheet a TV picks a filter in is a screen too. Back from it, the
+      // atoms are still this collection's, with that pick in them.
+      if (
+        !opened.current.filters ||
+        store.get(filterOwnerAtom) !== collectionId
+      ) {
+        opened.current = { filters: true, sort: false };
+        setSortOrder([SortOrderOption.Ascending]);
+        // A collection opens on a clean slate: without this the last library's
+        // selection bleeds in (libraries keep their own per-library memory).
+        setSelectedGenres([]);
+        setSelectedYears([]);
+        setSelectedTags([]);
+        // Not offered here, but the shared reset button counts them as active.
+        setSelectedOfficialRatings([]);
+        setSelectedAudioLanguages([]);
+        setSelectedSubtitleLanguages([]);
+        // The atoms are this collection's now: a library mounted underneath
+        // keeps its own selection instead of following this one.
+        setFilterOwner(collectionId);
+      }
 
-      if (!collection) return;
+      if (!collection || opened.current.sort) return;
+      opened.current.sort = true;
 
       // Convert the DisplayOrder to SortByOption
       const displayOrder = collection.DisplayOrder as ItemSortBy;
@@ -142,6 +156,7 @@ const page: React.FC = () => {
       setSelectedSubtitleLanguages,
       setFilterOwner,
       collectionId,
+      store,
     ]),
   );
 
