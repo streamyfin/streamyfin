@@ -16,7 +16,6 @@ import * as BackgroundTask from "expo-background-task";
 import { Image } from "expo-image";
 import { Platform } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
-import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
@@ -414,7 +413,6 @@ function Layout() {
                                             name='(auth)/player'
                                             options={playerRouteOptions()}
                                           />
-                                          <Stack.Screen {...nowPlayingScreen} />
                                           <Stack.Screen
                                             name='(auth)/audiobook-player'
                                             options={{

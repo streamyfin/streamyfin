@@ -27,8 +27,8 @@ import { HEADER_ICON_SIZE } from "./HeaderButton";
 const HEADER_ICONS = {
   // No `ios` entry on purpose: Cast is a Google mark, so SF Symbols has no
   // equivalent, and every near-miss reads as something else — `airplayvideo` is
-  // AirPlay, which the app offers separately in now-playing. iOS falls back to
-  // the Feather glyph below; Android has the real mark in Material Symbols.
+  // AirPlay, which the output sheet offers separately. iOS falls back to the
+  // Feather glyph below; Android has the real mark in Material Symbols.
   cast: { android: "cast" },
   castConnected: { android: "cast_connected" },
   sessions: { ios: "play.circle", android: "play_circle" },

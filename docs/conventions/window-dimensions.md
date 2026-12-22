@@ -24,7 +24,7 @@ A square sized on the window, artwork for one, goes through `squareArtworkSide`
 (`utils/artworkSize.ts`). It takes the window's short side: sized on the width, a
 phone turned to landscape got a square far taller than the window. The square fits
 the window now, but what a page puts under it can still be a scroll away in
-landscape: on the now playing screen the title and controls start just below it.
+landscape.
 
 ## What not to do
 
