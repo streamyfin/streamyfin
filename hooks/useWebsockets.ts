@@ -1,10 +1,15 @@
-import { useEffect } from "react";
-import { Platform } from "react-native";
+import { useEffect, useRef } from "react";
+import { AppState, Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
+import {
+  blockRemotePlayForDownload,
+  canHandleRemoteCommand,
+} from "@/utils/directPlayer/remoteCommands";
 
 interface UseWebSocketProps {
   isPlaying: boolean;
+  isPlaybackStopped: boolean;
   togglePlay: () => void;
   stopPlayback: () => void;
   offline: boolean;
@@ -44,6 +49,7 @@ interface UseWebSocketProps {
 
 export const useWebSocket = ({
   isPlaying,
+  isPlaybackStopped,
   togglePlay,
   stopPlayback,
   offline,
@@ -79,12 +85,28 @@ export const useWebSocket = ({
   playTrailers,
 }: UseWebSocketProps) => {
   const router = useRouter();
-  const { lastMessage } = useWebSocketContext();
-  const { clearLastMessage } = useWebSocketContext();
+  const { lastMessage, clearLastMessage, retainInBackground } =
+    useWebSocketContext();
+
+  // Picture in picture is the background, where the socket closes unless
+  // something holds it: a remote Stop, Pause or Play would never arrive.
+  useEffect(() => {
+    if (!isPlaybackStopped)
+      return offline ? blockRemotePlayForDownload() : retainInBackground();
+  }, [offline, isPlaybackStopped, retainInBackground]);
+
+  const dismissOnReturn = useRef(false);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active" || !dismissOnReturn.current) return;
+      dismissOnReturn.current = false;
+      if (router.canGoBack()) router.back();
+    });
+    return () => subscription.remove();
+  }, [router]);
 
   useEffect(() => {
     if (!lastMessage) return;
-    if (offline) return;
 
     // SyncPlay commands are scheduled by its coordinator. Handling them as
     // ordinary remote commands would echo pause/seek back into the group.
@@ -94,8 +116,15 @@ export const useWebSocket = ({
     ) {
       return;
     }
+    clearLastMessage();
+    if (offline || isPlaybackStopped) return;
     const command: string | undefined =
-      lastMessage?.Data?.Command || lastMessage?.Data?.Name;
+      lastMessage.Data?.Command || lastMessage.Data?.Name;
+    if (
+      !command ||
+      !canHandleRemoteCommand(command, lastMessage.receivedInBackground)
+    )
+      return;
 
     const args = lastMessage?.Data?.Arguments as
       | Record<string, string>
@@ -107,7 +136,8 @@ export const useWebSocket = ({
     } else if (command === "Stop") {
       console.log("Command ~ Stop");
       stopPlayback();
-      router.canGoBack() && router.back();
+      if (AppState.currentState !== "active") dismissOnReturn.current = true;
+      else if (router.canGoBack()) router.back();
     } else if (command === "Pause") {
       console.log("Command ~ Pause");
       if (isPlaying) {
@@ -134,7 +164,7 @@ export const useWebSocket = ({
       const positionStr =
         args?.SeekPositionTicks ?? lastMessage.Data?.SeekPositionTicks;
       console.log("Command ~ Seek", { positionStr });
-      if (positionStr) {
+      if (positionStr != null) {
         const position = Number.parseInt(positionStr, 10);
         if (!Number.isNaN(position)) {
           seekPlayback?.(position);
@@ -278,10 +308,10 @@ export const useWebSocket = ({
         playTrailers?.(itemId);
       }
     }
-    clearLastMessage();
   }, [
     lastMessage,
     offline,
+    isPlaybackStopped,
     isPlaying,
     togglePlay,
     stopPlayback,

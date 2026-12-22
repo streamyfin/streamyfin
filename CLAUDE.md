@@ -31,7 +31,7 @@ Read the relevant one before writing code in that area.
 
 | Document | Read it when |
 | --- | --- |
-| [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice |
+| [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice, or converting Jellyfin ticks |
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
 | [docs/conventions/performance.md](docs/conventions/performance.md) | Claiming a change is faster, or writing a Reassure scenario |
@@ -65,8 +65,9 @@ UI and headers:
 - `bottom-sheet-dismiss-before-present` | dismiss() on a BottomSheetModal that is not on screen leaves it unable to present, silently; follow `open` with useSheetOpenState
 - `sheets-draw-under-the-android-nav-bar` | use `@/hooks/useActionSheet`, which also supplies the dark palette; `showModal` content goes in `SheetView` / `SheetScrollView`, a sheet's FlatList takes `useSheetContentPadding()`
 - `swiftui-host-dead-while-keyboard-is-up` | an @expo/ui Host honors the keyboard safe area, so a small one draws but takes no taps while a keyboard is up; set ignoreSafeArea='keyboard'
+- `accessibility-state-disabled-disables-the-view-on-android` | accessibilityState.disabled is not metadata on Android, it calls View.setEnabled(false) and removes the element from TV navigation for real; gate it to iOS when the element must stay focusable
 - `accessibility-value-undefined-clears-label` | on Android an accessibilityValue that turns undefined wipes the whole content description, label included; keep it an object with a text
-- `android-alert-lost-while-paused` | an Alert asked for while MainActivity is paused (the Cast expanded controls, the background) is dropped on Android with no error; wait for AppState "active"
+- `android-alert-lost-while-paused` | an Alert asked for while MainActivity is paused (another activity over it, the background) is dropped on Android with no error; wait for AppState "active"
 
 State and data:
 - `use-network-aware-query-client-limitations` | Object.create breaks private fields; only for invalidateQueries
@@ -75,6 +76,8 @@ State and data:
 - `jellyfin-unknown-parent-answers-400` | GET /Items with a parentId the server no longer has is a 400 "Error processing request.", not a 404; a renamed library has a new id, and the cache restores the old one for a day. Not reported nor retried, one WARN line in the local log
 - `unobserved-query-reports-its-first-failure` | a query whose key changed under it has no observer left, so React Query cancels its retries and its first failure goes to Sentry; one failing request and an instant event in the breadcrumbs is that
 - `polling-query-rewrites-persisted-cache` | a persisted query with `refetchInterval` re-serializes the whole persisted cache every tick, even when its data never changes (`withoutRedundantSaves` only skips the ticks of queries that are not persisted); enable it only while a consumer is focused, with `gcTime: 0`
+- `animated-reaction-previous-survives-restart` | `previous` keeps its old value across a reaction restart, so a gate that only reports changes emits nothing when its other inputs change; resync JS state in an effect
+- `worklet-throttle-signals-transitions` | hidden controls signal boundary crossings and send continuous ticks only inside windows that need live time
 
 Playback and native player:
 - `exoplayer-loadcontrol-time-not-bytes` | prioritize=true is the stuck-buffer fix; the 256MB heap needs a 96MiB byte target (min 5s/max 30s) + 3s back buffer: the forward buffer holds min(bitrate × 30s, 96MiB) but never less than bitrate × 5s, plus bitrate × 3s behind (75MB forward at 20Mbps, ~150MB in all at 150Mbps), where the old setup filled bitrate × 20s and OOM'd a ~100Mbps DV remux (loader → error_code_io_unspecified, or an unrelated thread kills the process); constants duplicated in ExoPlayerView.kt AND ExoPlayerEngine.kt, keep in lockstep
@@ -82,17 +85,18 @@ Playback and native player:
 - `mpv-tvos-player-exit-freeze` | mpv_terminate_destroy deadlocks main thread; use DispatchQueue.global()
 - `mpv-avfoundation-composite-osd-ordering` | MUST follow vo=avfoundation, before hwdec options
 - `thread-safe-state-for-stop-flags` | Stop flags need synchronous setter (stateQueue.sync not async)
-- `engine-agnostic-native-chrome` | The native chrome holds a ChromeEngine (transport and queue faces, both platforms) and reaches rendering through a cast; the engine rides config.engine, an unknown one is refused at presentPlayer; resolvers split engine vs renderer; the phone chrome's controls follow ChromeCapabilities
+- `engine-agnostic-native-chrome` | The native chrome holds a ChromeEngine (transport and queue faces, both platforms) and reaches rendering through a cast; the engine rides config.engine, an unknown one is refused at presentPlayer; resolvers split engine vs renderer; the phone chrome's controls follow ChromeCapabilities; a remote engine is driven by the remote player (presentRemotePlayer), which every Cast entry opens since the SDK's expanded controls went
 - `amlogic-dts-decoder-silent` | Amlogic's platform DTS decoder emits silence on DTS-HD without erroring; on bitstream-capable output DTS decode is steered to FFmpeg via dtsExcludingMediaCodecSelector (twin files)
 - `native-player-ignores-js-controls` | the iPhone/iPad default player is a presented native view controller; Controls.tsx and its hooks never mount there, so input (keyboard) needs a native counterpart
 - `mpv-view-first-progress-tick-is-zero` | the MPV renderer emits its position cache once the duration is known; load() seeds it from startPosition, and JS player reports read resolveSessionPositionTicks, never progress.get()
 - `native-player-presented-after-dismiss` | iOS keeps the player session until the cross-dissolve ends, so present() right after onDismiss is refused; a new player waits for the closing one, and a swap whose player closed is dropped unless its stream ended and another item was asked for
 - `mpv-surface-loss-drops-video-track-and-seeks` | a detached surface fails mpv's VO, the video track is dropped and the refresh seek can restart at byte 0 of an unindexed MKV (20 s+ stall at 2h in); detachSurface attaches an offscreen ImageReader sink instead, on Android 10 and later only
+- `external-display-needs-scene-accessory` | iOS 27 SDK builds get the external display's scene only for a scene accessory the player registers, else iOS mirrors; iOS 26 and earlier use the Info.plist role, and Expo's SceneGeometry, asked without a view, can land on that scene (precompiled, a patch never reaches the app): ask ApplicationScene. On iOS 27 leaving the app disconnects the scene too, locking does not; as in the Apple TV app, no picture in picture while the display shows the video, and a display lost while the app is not in front pauses
+- `display-layer-interrupted-needs-flush` | iOS fails the player's AVSampleBufferDisplayLayer in the background, picture in picture included (Operation Interrupted, requiresFlushToResumeDecoding); it shows no frame until flushed. Resetting mpv's decoder cleared it only when the frame format changed, so the picture froze, sound on, until a seek
 - `track-player-queue-is-not-the-app-queue` | the native music queue only holds the tracks loaded so far, so a state queue index does not address it; on iOS `add` past the end rejects with the same message as `skip`
 
 Cast:
 - `cast-discovery-needs-no-mounted-button` | Android Cast discovery is a MediaRouter callback in the target port with CALLBACK_FLAG_REQUEST_DISCOVERY and CALLBACK_FLAG_PERFORM_ACTIVE_SCAN, run while a hub owner asks (app, sheet, probe); no hidden MediaRouteButton, which the library needed
-- `sdk-expanded-controller-cast-button-is-ours` | the SDK's ExpandedControllerActivity has an empty toolbar; the Cast button (the only "Stop casting" there) is a menu the subclass inflates and wires with CastButtonFactory
 - `cast-resume-rebuilds-the-client` | a Cast resume hands a new media client and drops channel callbacks; register again on resume, never keep either across one. On iOS the resumed session object keeps its old channel and refuses a second, so the hub takes a port's channels off before it drops the port
 - `cast-session-id-goes-null-when-ended` | an ended Android CastSession answers null for its id, so an end matched against the live id matches nothing; keep the id the binding was made with
 - `cast-stop-from-tv-leaves-an-idle-status` | stopped from the TV, the session stays connected and the SDK keeps an idle status with its media, at position 0; play() does nothing there, send the item or queue again from your own position
@@ -106,7 +110,7 @@ Cast:
 Background and lifecycle:
 - `avaudiosession-calls-block-on-the-audio-server` | every AVAudioSession setter AND getter is a synchronous XPC call that can take seconds; never on main, session changes go through PlayerAudioSession
 - `foreground-service-start-must-be-answered` | every startForegroundService() needs startForeground() first in onStartCommand, unconditionally; a refused call still answers it, a skipped one kills the process
-- `android-js-timers-pause-in-background` | Delayed timers don't fire while the Android app is paused (incl. under the Cast expanded controls); zero-delay ones and fetch still do
+- `android-js-timers-pause-in-background` | Delayed timers don't fire while the Android app is paused (in the background, or under another activity); zero-delay ones and fetch still do
 - `android17-background-audio-needs-media-fgs` | Android 17 mutes an app with no visible activity and no foreground service (`AudioHardening ... level: partial` in logcat); mpv stalls on the muted sink. The player screen holds the mediaPlayback service from MediaPlaybackController while it is open, paused included; a start refused in the background leaves it without one until the next play in front
 - `native-view-dies-with-a-recreated-activity` | a view added with addContentView stays on the old activity when the system recreates it (font size, display size, a background kill: not in configChanges); watch ON_DESTROY and close it
 
@@ -114,6 +118,7 @@ Native iOS and Android:
 - `expo-view-props-fail-silently` | `try? prop.set()` drops failed prop conversions with NO error; use a JSON string prop
 - `native-swiftui-view-sizing` | Need explicit frame + intrinsicContentSize override in ExpoView
 - `sentry-native-options-fail-silently` | sentry-cocoa ignores an option key it does not know, with no error; check the spelling in Options+Dictionary.swift
+- `avkit-pip-close-never-asks-for-the-screen` | a picture in picture stop without a restore is the viewer closing the window; AVKit waits 1 s for the screen, then closes; the player's button closes its screen and keeps the session
 - `keychain-accessibility-set-at-creation` | before SDK 58 a SecureStore item kept the accessibility it was created with, `setItem` over it changed only the data; a default item throws on read when iOS launches the app on a locked phone
 - `drax-drop-needs-patch-in-release` | drax 1.1.0 on Gesture Handler 3 springs a dropped row back in release builds only; `patches/react-native-drax@1.1.0.patch` fixes it, keep it until a release passes its spec
 
@@ -127,7 +132,9 @@ TV platform:
 - `tv-nav-tab-catches-short-grid-edge-press` | from the end of a grid narrower than the TV tab bar, a left or right press goes to the outermost tab; trap left/right on the grid (a full-width guide row is never the target)
 - `android-tv-modal-close-loses-focus` | a dismissed TV modal route leaves Android TV with nothing focused; the page must hand the focus back with requestTVFocus(). BlurView only tints there
 - `amlogic-fra-fires-before-real-framerate` | the vendor HDMI frame-rate adaptation switches on the codec's 30fps default, before MKV's real rate is known, and never corrects; app-side preferredDisplayModeId matching (matchRefreshRate setting) is the fix
+- `tv-disabled-flip-swallows-the-focus-request` | a focus request whose target leaves `disabled` in the same commit is dropped on both TV platforms; keep completion-gated actions focusable, dimmed with a press guard
 - `tv-preferred-focus-grabs-on-mount` | hasTVPreferredFocus takes the focus as the view enters the window, out of the tab bar too (tvOS when the bar lands on a tab, Android TV on every press that opens one); tab roots must not set it on mount, Home only once per session
+- `tvos-menu-never-reaches-js-in-modal-routes` | a Menu press in a tvOS modal route pops it natively before JavaScript sees it; useTVBackPress there is inert, so no multi-level modal back stepping on tvOS
 - `android-tv-splash-predraw-freezes-launcher` | Android 14+ TV creates no OS starting window, so expo-splash-screen's pre-draw gate freezes the launcher for 4s+ while Hermes boots; TV builds strip it in `plugins/withAndroidTVLaunchBackground.ts` and hand off from `windowBackground` to `TVLaunchCover`
 
 Build and tooling:
@@ -139,6 +146,7 @@ Build and tooling:
 - `expo-prebuilt-modules-need-matching-rn` | the prebuilt ExpoModulesCore uses React core classes of the RN patch the SDK targets; expo-modules-core 58.0.30 on react-native-tvos 0.88.0-0 dies in dyld at every iOS launch while the build stays green
 - `new-swift-file-needs-pod-install` | a Swift file added to a local module joins its Pods target only after `pod install`; until then xcodebuild fails on the types it declares
 - `robolectric-idle-hangs-on-a-playing-player` | a PlayerViewModel told it plays reposts a Choreographer frame callback every frame, so `shadowOf(getMainLooper()).idle()` never returns and the Gradle test task hangs with no error; a spec over a playing engine pauses it first or does not idle
+- `fake-cast-receivers-have-no-sdk-media` | a tier 1 build's fake receivers drive a fake TV that only the RemotePlayback holder hears; the Cast SDK has no session nor media, so Play fails (it waits for the TV's Cast session), the sheet has no Remote nor Stop playback, no notification; the remote player on the fake TV is proven by unit tests only
 
 ## Project overview
 
@@ -212,7 +220,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 | `patches/` | Patch package overrides |
 | `augmentations/` | Type augmentations |
 | `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, the Cast module, the native player module |
-| `tests/native/` | Standalone native checks (subtitle geometry, app container paths, the hero's Dynamic Type cap, the Cast mapping, the engine protocols, the receiver protocol, the receiver channel hub, the Cast engine, the native engine kind, the chrome capabilities, the remote target, the output sheet, the audio session's queues, the remote player's fake engine, its layout, its arrangement, its gestures, its navigation, its screen model and its volume indicator, the remote playback holder, the track rows' second line), each run by its script in `scripts/ios/`, and subtitle playback fixtures |
+| `tests/native/` | Standalone native checks (subtitle geometry, app container paths, the hero's Dynamic Type cap, the Cast mapping, the engine protocols, the receiver protocol, the receiver channel hub, the Cast engine, the native engine kind, the chrome capabilities, the remote target, the output sheet, the audio session's queues, the remote player's fake engine, its layout, its arrangement, its gestures, its navigation, its screen model and its volume indicator, the remote playback holder, the remote player's requests, the external display policy, the picture in picture availability, the track rows' second line, the display layer recovery), each run by its script in `scripts/ios/`, and subtitle playback fixtures |
 | `translations/` | i18n catalogues, `en.json` is the only source |
 | `scripts/` | Repo tooling run through bun |
 | `biome-plugins/` | Custom Biome (Grit) lint rules, wired up in `biome.json` |

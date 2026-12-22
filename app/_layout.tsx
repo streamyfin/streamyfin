@@ -16,6 +16,7 @@ import * as BackgroundTask from "expo-background-task";
 import { Image } from "expo-image";
 import { Platform } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
+import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { ServerMessageNotice } from "@/components/ServerMessageNotice";
@@ -44,6 +45,7 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
+import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -60,6 +62,9 @@ const Notifications = !Platform.isTV ? require("expo-notifications") : null;
 const JellyfinCastStopReporter = Platform.isTV
   ? null
   : require("@/components/JellyfinCastStopReporter").JellyfinCastStopReporter;
+const CastReceiverChannelSync = Platform.isTV
+  ? null
+  : require("@/components/CastReceiverChannelSync").CastReceiverChannelSync;
 const JellyfinCastSwitchCarry = Platform.isTV
   ? null
   : require("@/components/JellyfinCastSwitchCarry").JellyfinCastSwitchCarry;
@@ -72,16 +77,12 @@ const RemotePlayerController = Platform.isTV
 const OutputPickerActions = Platform.isTV
   ? null
   : require("@/components/cast/OutputPickerActions").OutputPickerActions;
-const CastFailureNotice = Platform.isTV
-  ? null
-  : require("@/components/cast/CastFailureNotice").CastFailureNotice;
 const isAndroidTV = Platform.isTV && Platform.OS === "android";
 const TVLaunchCover = isAndroidTV
   ? require("@/components/tv/TVLaunchCover").TVLaunchCover
   : null;
 
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
-import { getLocales } from "expo-localization";
 import { DarkTheme, Stack, ThemeProvider, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as TaskManager from "expo-task-manager";
@@ -333,8 +334,7 @@ function Layout() {
 
   // What the app is shown in, and what the plugin writes this device's
   // notifications in.
-  const language =
-    settings?.preferedLanguage ?? getLocales()[0].languageCode ?? "en";
+  const language = settings?.preferedLanguage ?? deviceAppLanguage();
 
   useAppLanguage(language, settingsLoaded, queryClient, Notifications);
 
@@ -381,6 +381,9 @@ function Layout() {
                                         {JellyfinCastStopReporter && (
                                           <JellyfinCastStopReporter />
                                         )}
+                                        {CastReceiverChannelSync && (
+                                          <CastReceiverChannelSync />
+                                        )}
                                         {JellyfinCastSwitchCarry && (
                                           <JellyfinCastSwitchCarry />
                                         )}
@@ -392,9 +395,6 @@ function Layout() {
                                         )}
                                         {OutputPickerActions && (
                                           <OutputPickerActions />
-                                        )}
-                                        {CastFailureNotice && (
-                                          <CastFailureNotice />
                                         )}
                                         <ServerMessageNotice />
                                         <Stack>
@@ -410,14 +410,7 @@ function Layout() {
                                             name='(auth)/player'
                                             options={playerRouteOptions()}
                                           />
-                                          <Stack.Screen
-                                            name='(auth)/now-playing'
-                                            options={{
-                                              headerShown: false,
-                                              presentation: "modal",
-                                              gestureEnabled: true,
-                                            }}
-                                          />
+                                          <Stack.Screen {...nowPlayingScreen} />
                                           <Stack.Screen
                                             name='(auth)/audiobook-player'
                                             options={{

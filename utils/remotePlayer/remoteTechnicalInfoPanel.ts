@@ -30,8 +30,12 @@ const receiverSession = async (deps: PanelDeps, itemId: string | null) => {
   const userId = deps.store.get(userAtom)?.Id;
   const remote = deps.target();
   if (!api || !userId || !remote || !itemId) return null;
-  // The name the senders gave the receiver, which names no id: the session is listed under it.
-  const receiverName = receiverNameFor({ friendlyName: remote.name });
+  // The name the senders gave the receiver, with the end of its id when its name cleans to nothing: the session is
+  // listed under it.
+  const receiverName = receiverNameFor({
+    friendlyName: remote.name,
+    deviceId: remote.id,
+  });
   try {
     const session = await findPlayingReceiverSession({
       api,

@@ -27,7 +27,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 
 | File | Holds |
 | --- | --- |
-| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio) |
+| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height) |
 | `constants/Keyboard.ts` | What the app passes to the keyboard: the start of the id that keeps the toolbar away from an iOS number pad |
 | `constants/Colors.ts` | Colour tokens |
 | `constants/MediaTypes.ts` | Media type unions |
@@ -51,7 +51,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/StillWatching.ts` | The "Still watching?" presets, jellyfin-web 12's episode counts and session minutes |
 | `constants/Sentry.ts` | Error reporting policy: which builds report, the per session dedupe cap, the failure storm window |
 | `constants/Query.ts` | The app's query client: how many times a failed query is tried again |
-| `constants/Jellyfin.ts` | The Jellyfin server itself: the product name that identifies one in its public system info, how long that info is trusted, the two ways it writes an item id, the bracketed forms it also reads one in, and how long a sign-out lets it take to end the session |
+| `constants/Jellyfin.ts` | The Jellyfin server itself: the tick rate for positions and durations, the product name that identifies one in its public system info, how long that info is trusted, the two ways it writes an item id, the bracketed forms it also reads one in, and how long a sign-out lets it take to end the session |
 | `constants/Upcoming.ts` | Upcoming episodes: how many are asked per request, on the screen and in the home row |
 | `constants/Hero.ts` | The home hero cards: the largest font scale they follow on a phone, and the window width from which they follow the system's |
 | `constants/TVDiscovery.ts` | TV home screen tiles: Top Shelf and Android TV recommendations (play link lookup timeout) |
@@ -59,7 +59,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/Notifications.ts` | Push notifications: the plugin route a device registers at and is deleted from on sign out |
 | `constants/QuickConnect.ts` | Quick Connect: how long a code stays valid, the wait between two polls of it, how long one request may take, and how long the login waits before opening the browser again |
 | `constants/QueryPersistence.ts` | The query cache written to disk: which query key families are kept, and how many pages of an infinite query |
-| `constants/Cast.ts` | Official Jellyfin Cast receiver: its session client name, the name it gets for a TV whose own name it cannot take, the bitrate cap it is sent when the user picked none and the Auto ceiling of the Chromecast stick, how many receivers the remote quality settings remember, how many items one message hands it, how long a cast waits for the TV to start, how long it may stay idle between two items, how long Continue here waits for its status and for the item lookup, how long a Play waits for a connection, how long a send to a TV that just connected waits for its session, how long a Change waits for the next TV and keeps the TV left as the way back, how many times its channel is tried, the window and waits used to tell a stopped receiver from a live one, the music queue's progress tick, end margin and start failure window, and the marker the output sheet puts a receiver's name at. The load wait, the next item wait, the queue page and the cap have native mirrors (`CastEngineConstants`, `ReceiverProtocol`) that `constants/Cast.test.ts` pins |
+| `constants/Cast.ts` | Official Jellyfin Cast receiver: its session client name, the name it gets for a TV whose own name it cannot take, the bitrate cap it is sent when the user picked none and the Auto ceiling of the Chromecast stick, how many receivers the remote quality settings remember, how many items one message hands it, how long a cast waits for the TV to start, how long it may stay idle between two items, how long Continue here waits for its status and for the item lookup, how long a Play waits for a connection, how long a send to a TV that just connected waits for its session, how long a Change waits for the next TV and keeps the TV left as the way back, how many times its channel is tried, the window and waits used to tell a stopped receiver from a live one, the music queue's progress tick, end margin and start failure window, the marker the output sheet puts a receiver's name at, and the error the native engines report when the receiver stops on a playback error. The load wait, the next item wait, the queue page, the cap and that error have native mirrors (`CastEngineConstants`, `ReceiverProtocol`) that `constants/Cast.test.ts` pins |
 | `constants/RemotePlayer.ts` | The remote player's colors: the active color, the CIELAB tones of the background's tint at the top and below, the chroma under which an artwork's color gives the neutral, the neutral itself, how long a new tint fades in, and the shapes its image is sized to before it loads, with the widest an episode's wide image is drawn on a phone and the native layout's largest artwork box, upright a share of the width, that the image is asked at. The accent, the neutral, the fade and the artwork box have native mirrors (`PlayerConstants`, Kotlin and Swift) that `constants/RemotePlayer.test.ts` pins |
 | `constants/CastCrew.ts` | Cast and crew on item detail pages: how many actors the TV text line and the TV cast cards show, and how many get a "more movies with" row. |
 | `constants/Downloads.ts` | Downloads: sizing units and overhead, sidecar and `.part` naming suffixes, failure toast and card removal timings, offline progress sync storage key and timeout, speed averaging/stall thresholds and sanity cap, and ETA smoothing |
@@ -78,6 +78,20 @@ networking). Do not let `Values.ts` become the place where everything lands.
   part of the change you are already making.
 - Platform branches are fine inside a constant (`TAB_HEIGHT` does it) as long as callers
   stay unaware.
+
+## Jellyfin ticks
+
+Express Jellyfin positions, durations, and tolerances in seconds or milliseconds at the
+call site. Use the conversion helpers in `utils/time.ts` when their rounding matches
+the caller. Use `JELLYFIN_TICKS_PER_SECOND` or `JELLYFIN_TICKS_PER_MS` from
+`@/constants/Jellyfin` when the caller needs different rounding or fractional precision.
+Preserve the existing rounding when replacing a conversion.
+
+Name policy durations in their original unit. For example, write
+`msToTicks(SEEK_TOLERANCE_MS)` with `SEEK_TOLERANCE_MS = 100`. The name and unit explain
+the tolerance that `JELLYFIN_TICKS_PER_SECOND / 10` encodes. Apply the same convention
+to synthetic test durations. Keep raw wire values in protocol fixtures and use literal
+expected values when a test independently verifies a conversion.
 
 ## When you touch a file that still has magic literals
 
