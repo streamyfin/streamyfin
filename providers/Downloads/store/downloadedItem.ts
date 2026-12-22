@@ -175,6 +175,42 @@ function withCurrentDocumentPaths(media: DownloadMedia): DownloadMedia {
   return moved;
 }
 
+/**
+ * Labels the subtitles inside an original-file download as embedded, as `asOriginalFile` labels
+ * a new one. A download stored before the app described the original file it chose kept the
+ * labels of the stream the server planned: image subtitles burned in ("Encode"), never selected
+ * offline, and text ones as files ("External"). The player finds a container track by counting
+ * the streams labelled Embed, so every subtitle in the file has to be one. A text file fetched
+ * then stays on disk, listed in the record, and is deleted with the download: that is why this
+ * is done on reading a record and not on making one. A subtitle the server keeps next to the
+ * source (IsExternal) is not in the file, and a record that never said whether it was transcoded
+ * is left as it is. So is one fetched from a TranscodingUrl: isTranscoded only says the response
+ * had no Content-Length, which a proxy can add to a transcode.
+ */
+function withSubtitlesOfTheOriginal(media: DownloadMedia): DownloadMedia {
+  const streams = media.mediaSource?.MediaStreams;
+  if (
+    media.userData?.isTranscoded !== false ||
+    media.mediaSource?.TranscodingUrl ||
+    !Array.isArray(streams)
+  ) {
+    return media;
+  }
+  return {
+    ...media,
+    mediaSource: {
+      ...media.mediaSource,
+      MediaStreams: streams.map((stream) =>
+        stream?.Type === "Subtitle" &&
+        stream.IsExternal !== true &&
+        stream.DeliveryMethod !== "Embed"
+          ? { ...stream, DeliveryMethod: "Embed", DeliveryUrl: undefined }
+          : stream,
+      ),
+    },
+  };
+}
+
 /** The download a record holds, as the screens and the players read it. */
 export function toDownloadedItem({
   media,
@@ -183,7 +219,7 @@ export function toDownloadedItem({
   if (!media) return undefined;
   const video = files.find(({ role }) => role === "media");
   return {
-    ...withCurrentDocumentPaths(media),
+    ...withSubtitlesOfTheOriginal(withCurrentDocumentPaths(media)),
     videoFilePath: video ? resolveFileUri(video) : "",
     videoFileSize: video?.sizeBytes ?? 0,
     videoFileName: video?.relativePath.split("/").pop(),

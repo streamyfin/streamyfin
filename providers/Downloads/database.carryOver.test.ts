@@ -68,6 +68,8 @@ const movie = download({ Id: "movie", Type: "Movie" }, "movie_1999.mp4", {
       {
         Type: "Subtitle",
         Index: 2,
+        IsExternal: true,
+        DeliveryMethod: "External",
         DeliveryUrl: `${DOCUMENTS}/movie_1999_subtitle_2.srt`,
       },
     ],
@@ -148,6 +150,44 @@ describe("downloads made before the store", () => {
     expect(getAllDownloadedItems()).toEqual(before);
     relaunch();
     expect(getAllDownloadedItems()).toEqual(before);
+  });
+
+  // The player finds the text inside an original by counting the streams labelled Embed (#2677).
+  // The file fetched beside the video is no longer played, but it is still the download's.
+  it("keeps the file of a subtitle that is read as embedded", () => {
+    const stored = download({ Id: "text", Type: "Movie" }, "text_2000.mp4", {
+      mediaSource: {
+        Id: "text-source",
+        Path: "/media/text.mkv",
+        MediaStreams: [
+          {
+            Type: "Subtitle",
+            Index: 2,
+            Codec: "subrip",
+            IsExternal: false,
+            DeliveryMethod: "External",
+            DeliveryUrl: `${DOCUMENTS}/text_2000_subtitle_2.subrip`,
+          },
+        ],
+      },
+    });
+    seed({ text: stored });
+    const subtitle = () => {
+      const [stream] =
+        getDownloadedItemById("text")?.mediaSource.MediaStreams ?? [];
+      return [stream.DeliveryMethod, stream.DeliveryUrl];
+    };
+    const files = () =>
+      listRecords()
+        .find(({ itemId }) => itemId === "text")
+        ?.files.map(({ relativePath }) => relativePath);
+
+    expect(subtitle()).toEqual(["Embed", undefined]);
+    updateDownloadedItem("text", watched(stored));
+    relaunch();
+    expect(subtitle()).toEqual(["Embed", undefined]);
+    expect(files()).toEqual(["text_2000.mp4", "text_2000_subtitle_2.subrip"]);
+    expect(readLegacyDownloads()).toContainEqual(stored);
   });
 
   it("still shows one whose file is gone", () => {
