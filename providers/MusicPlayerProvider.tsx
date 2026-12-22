@@ -18,6 +18,7 @@ import {
   RECEIVER_MAX_QUEUE_ITEMS,
   SWITCH_LOAD_WINDOW_MS,
 } from "@/constants/Cast";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   DEFAULT_MUSIC_NORMALIZATION_MODE,
   MUSIC_RESUME_END_MARGIN_SECONDS,
@@ -443,7 +444,9 @@ const itemToTrack = (
       artwork && artworkHeaders
         ? { uri: artwork, headers: artworkHeaders }
         : artwork,
-    duration: item.RunTimeTicks ? item.RunTimeTicks / 10000000 : undefined,
+    duration: item.RunTimeTicks
+      ? item.RunTimeTicks / JELLYFIN_TICKS_PER_SECOND
+      : undefined,
     // The gains ride on the track itself: the playback service sets the volume
     // from them when the track becomes active, with no queue to look it up in.
     ...toTrackNormalizationGains(item),
@@ -521,7 +524,7 @@ const withRestoredTrack = (
     currentTrack: track,
     progress: 0,
     duration: track.RunTimeTicks
-      ? Math.floor(track.RunTimeTicks / 10000000)
+      ? Math.floor(track.RunTimeTicks / JELLYFIN_TICKS_PER_SECOND)
       : 0,
     mediaSource: null,
     isTranscoding: false,
@@ -727,7 +730,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         currentTrack,
         progress: savedProgress,
         duration: currentTrack?.RunTimeTicks
-          ? Math.floor(currentTrack.RunTimeTicks / 10000000)
+          ? Math.floor(currentTrack.RunTimeTicks / JELLYFIN_TICKS_PER_SECOND)
           : 0,
         isPlaying: false, // Don't auto-play on restore
       }));
@@ -845,7 +848,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
             ItemId: track.Id,
             PlaySessionId: sessionId || undefined,
             ...(positionSeconds
-              ? { PositionTicks: Math.floor(positionSeconds * 10_000_000) }
+              ? {
+                  PositionTicks: Math.floor(
+                    positionSeconds * JELLYFIN_TICKS_PER_SECOND,
+                  ),
+                }
               : {}),
             CanSeek: true,
             IsPaused: false,
@@ -870,7 +877,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         playbackProgressInfo: {
           ItemId: state.currentTrack.Id,
           PlaySessionId: state.playSessionId || undefined,
-          PositionTicks: Math.floor(state.progress * 10000000),
+          PositionTicks: Math.floor(state.progress * JELLYFIN_TICKS_PER_SECOND),
           CanSeek: true,
           IsPaused: !state.isPlaying,
           IsMuted: false,
@@ -1073,7 +1080,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     if (!state.currentTrack || (!sessionId && !open)) return;
     reportPlaybackStopped(
       state.currentTrack,
-      state.progress * 10000000,
+      state.progress * JELLYFIN_TICKS_PER_SECOND,
       sessionId,
     );
     if (!sessionId) return;
@@ -1424,7 +1431,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           streamUrl: targetTrackResult.track.url || null,
           playSessionId: targetTrackResult.sessionId,
           duration: targetItem?.RunTimeTicks
-            ? Math.floor(targetItem.RunTimeTicks / 10000000)
+            ? Math.floor(targetItem.RunTimeTicks / JELLYFIN_TICKS_PER_SECOND)
             : 0,
           mediaSource: targetTrackResult.mediaSource,
           isTranscoding: targetTrackResult.isTranscoding,
@@ -1627,7 +1634,9 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       const started = await castQueue({
         queue: part.items,
         startIndex: part.startIndex,
-        startPositionTicks: Math.round(startSeconds * 10000000),
+        startPositionTicks: Math.round(
+          startSeconds * JELLYFIN_TICKS_PER_SECOND,
+        ),
         isStale,
         openExpandedControls,
       });
@@ -2162,7 +2171,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       ) {
         skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
-          state.progress * 10000000,
+          state.progress * JELLYFIN_TICKS_PER_SECOND,
           state.playSessionId,
         );
       }
@@ -2179,7 +2188,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       ) {
         skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
-          state.progress * 10000000,
+          state.progress * JELLYFIN_TICKS_PER_SECOND,
           state.playSessionId,
         );
       }
@@ -2226,7 +2235,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       ) {
         skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
-          state.progress * 10000000,
+          state.progress * JELLYFIN_TICKS_PER_SECOND,
           state.playSessionId,
         );
       }
@@ -2246,7 +2255,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       ) {
         skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
-          state.progress * 10000000,
+          state.progress * JELLYFIN_TICKS_PER_SECOND,
           state.playSessionId,
         );
       }
@@ -2304,7 +2313,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       phoneSessionOpenRef.current = false;
       reportPlaybackStopped(
         state.currentTrack,
-        state.progress * 10000000,
+        state.progress * JELLYFIN_TICKS_PER_SECOND,
         state.playSessionId,
       );
     }
@@ -2765,7 +2774,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       ) {
         skipStopRef.current = reportPlaybackStopped(
           state.currentTrack,
-          state.progress * 10000000,
+          state.progress * JELLYFIN_TICKS_PER_SECOND,
           state.playSessionId,
         );
       }
@@ -2920,7 +2929,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     );
     const stopped = reportPlaybackStopped(
       track,
-      positionSeconds * 10000000,
+      positionSeconds * JELLYFIN_TICKS_PER_SECOND,
       sessionId,
     );
     // Closing the player afterwards finds no session to report again.

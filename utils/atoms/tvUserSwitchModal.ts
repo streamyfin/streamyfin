@@ -7,6 +7,7 @@ export type TVUserSwitchModalState = {
   accounts: SavedServerAccount[];
   currentUserId: string;
   onAccountSelect: (account: SavedServerAccount) => void;
+  onPasswordSubmit: (username: string, password: string) => Promise<void>;
 } | null;
 
 export const tvUserSwitchModalAtom = atom<TVUserSwitchModalState>(null);
