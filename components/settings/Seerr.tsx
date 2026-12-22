@@ -332,7 +332,6 @@ export const SeerrSettings = () => {
                       </Text>
                       <Input
                         className='border border-neutral-800'
-                        autoFocus={true}
                         focusable={true}
                         placeholder={t(
                           "home.settings.plugins.seerr.password_placeholder",
