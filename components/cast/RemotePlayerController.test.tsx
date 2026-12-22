@@ -37,6 +37,7 @@ import {
 } from "@/test-utils/nativePlayer";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay } from "@/utils/cast/playTarget";
@@ -2197,5 +2198,18 @@ describe("the remote player asked from outside the app's screens", () => {
     expect(jest.mocked(logAndCaptureError)).not.toHaveBeenCalled();
     expect(mockPlayer.dismissals).toBe(0);
     expect(mockCast.pendingRemotePlayerRequest).toBe(false);
+  });
+
+  // Music paused on the phone, its screen up, and the notification of what the TV plays tapped.
+  test("a request over the audio screen closes it and opens the remote player", async () => {
+    mockPlayer.presentedAnswer = true;
+    store.set(audioPlayerOpenAtom, true);
+    await render(<RemotePlayerController />);
+
+    await act(async () => requestRemotePlayer(mockCast));
+
+    await shownOnce();
+    expect(mockPlayer.audioDismissals).toBe(1);
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
   });
 });

@@ -45,7 +45,7 @@ import {
 } from "@/utils/cast/playTarget";
 import { logAndCaptureError } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
-import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -394,14 +394,13 @@ export const PlayButton: React.FC<Props> = ({
           userId: user.Id,
           store,
           t,
-          // The route the music mini player opens.
-          openMusicPlayer: () => router.push("/(auth)/now-playing"),
+          router,
         };
         const remote = target.target;
         // Another film in its picture in picture window is still the player native presents: the remote would be
         // refused over it.
         closePictureInPicture()
-          .then(() => openRemotePlayer(deps, remote))
+          .then(() => openPlayerScreen(deps, { tv: remote }))
           .catch((error) => {
             logAndCaptureError("The remote player failed to open", error);
           })

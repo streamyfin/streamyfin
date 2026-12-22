@@ -11,7 +11,6 @@ import {
   MINI_PLAYER_SWIPE_DISTANCE,
   MINI_PLAYER_TINT_TONES,
 } from "@/constants/MiniPlayer";
-import { router } from "@/test-utils/expoRouter";
 import { endPan } from "@/test-utils/gestureHandler";
 import {
   bookControls,
@@ -29,7 +28,7 @@ import {
 } from "@/test-utils/miniPlayer";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { extractImageColor } from "@/utils/imageColors";
-import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { remoteTint } from "@/utils/remotePlayer/remoteTint";
 import { MiniPlayerBar } from "./MiniPlayerBar";
 
@@ -57,8 +56,8 @@ jest.mock(
   "@/modules/mpv-player/src/cast/CastModule",
   () => jest.requireActual("@/test-utils/miniPlayer").castNativeModule,
 );
-jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
-  openRemotePlayer: jest.fn(async () => "known"),
+jest.mock("@/utils/player/openPlayerScreen", () => ({
+  openPlayerScreen: jest.fn(async () => "audio"),
 }));
 jest.mock("@/utils/imageColors", () => ({
   extractImageColor: jest.fn(async () => "#3366CC"),
@@ -160,13 +159,30 @@ test("while it loads, a ring stands for both buttons", async () => {
 });
 
 describe("presses", () => {
-  test("the row opens the player, once", async () => {
-    loadTrack({ Name: "Faking it", Artists: ["Ann"] });
-    await bar();
-    await fireEvent.press(button("Faking it, Ann"));
+  // Two native screens at once are refused: the second press waits for the first.
+  test.each<[string, () => void, string]>([
+    [
+      "music",
+      () => loadTrack({ Name: "Faking it", Artists: ["Ann"] }),
+      "Faking it, Ann",
+    ],
+    ["book", () => loadBook({ Album: "Dune" }), "Dune"],
+    ["remoteVideo", loadFilm, "The film, Living Room TV"],
+  ])(
+    "two quick presses on the row open the screen of its %s once",
+    async (shown, load, name) => {
+      jest.mocked(openPlayerScreen).mockReturnValueOnce(new Promise(() => {}));
+      load();
+      await bar();
+      await fireEvent.press(button(name));
+      await fireEvent.press(button(name));
 
-    expect(router.push.mock.calls).toEqual([["/(auth)/now-playing"]]);
-  });
+      expect(openPlayerScreen).toHaveBeenCalledTimes(1);
+      expect(openPlayerScreen).toHaveBeenCalledWith(expect.anything(), {
+        shown,
+      });
+    },
+  );
 
   test("the buttons do their work and leave the player closed", async () => {
     loadTrack();
@@ -176,7 +192,7 @@ describe("presses", () => {
 
     expect(musicControls.togglePlayPause).toHaveBeenCalledTimes(1);
     expect(musicControls.next).toHaveBeenCalledTimes(1);
-    expect(router.push).not.toHaveBeenCalled();
+    expect(openPlayerScreen).not.toHaveBeenCalled();
   });
 });
 
@@ -195,7 +211,7 @@ describe("the cross", () => {
 
     expect(own).toHaveBeenCalledTimes(1);
     expect(other).not.toHaveBeenCalled();
-    expect(router.push).not.toHaveBeenCalled();
+    expect(openPlayerScreen).not.toHaveBeenCalled();
   });
 
   test("is not there while a TV plays", async () => {
@@ -228,7 +244,7 @@ describe("swipes", () => {
       await bar();
       await act(async () => endPan(distance, velocity));
 
-      expect(router.push).toHaveBeenCalledTimes(opens);
+      expect(openPlayerScreen).toHaveBeenCalledTimes(opens);
       expect(bookControls.stop).toHaveBeenCalledTimes(stops);
     },
   );
@@ -334,17 +350,6 @@ describe("a film on the TV", () => {
     await fireEvent.press(button("audiobooks.skip_back_seconds"));
 
     expect(seek).toHaveBeenCalledWith(to, "session-1");
-  });
-
-  test("two quick presses open the remote player once", async () => {
-    jest.mocked(openRemotePlayer).mockReturnValueOnce(new Promise(() => {}));
-    loadFilm();
-    await bar();
-    await fireEvent.press(button("The film, Living Room TV"));
-    await fireEvent.press(button("The film, Living Room TV"));
-
-    expect(openRemotePlayer).toHaveBeenCalledTimes(1);
-    expect(router.push).not.toHaveBeenCalled();
   });
 
   test("a swipe down leaves the TV alone", async () => {

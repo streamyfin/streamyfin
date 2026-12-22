@@ -1,9 +1,8 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import useRouter from "@/hooks/useAppRouter";
 import { useSleepCountdown } from "@/hooks/useSleepCountdown";
 import { dismissOutputPicker } from "@/modules/mpv-player/src/cast";
 import { getLocalPath } from "@/providers/AudioStorage";
@@ -23,6 +22,7 @@ import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { logAndCaptureError } from "@/utils/log";
 
 /**
@@ -96,17 +96,17 @@ export const SessionMusicPlayerProvider: React.FC<{
 
   useEffect(() => watchAudioOutput(audioSession), []);
 
-  const router = useRouter();
-  // The SDK's controls are gone (#2531): the queue a press sent to the TV shows in the app's music player. A queue
-  // moved from the output sheet: the sheet goes first, or the player opens under it.
+  const setAudioPlayerOpen = useSetAtom(audioPlayerOpenAtom);
+  // The SDK's controls are gone (#2531): the queue a press sent to the TV shows on the audio screen. A queue
+  // moved from the output sheet: the sheet goes first, or the screen opens under it.
   useEffect(
     () =>
       onCastRevealed(() => {
         dismissOutputPicker()
           .catch(() => {})
-          .then(() => router.push("/(auth)/now-playing"));
+          .then(() => setAudioPlayerOpen(true));
       }),
-    [router],
+    [setAudioPlayerOpen],
   );
 
   useEffect(() => {

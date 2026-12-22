@@ -27,7 +27,7 @@ import {
   type MiniPlayerSource,
   miniPlayerSource,
 } from "@/utils/miniPlayer/miniPlayerSource";
-import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 
 export interface MiniPlayerView extends MiniPlayerSource {
   title: string;
@@ -86,8 +86,8 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
   // press, they leave the view alone.
   const controls = useRef({ router, music, audiobook });
   controls.current = { router, music, audiobook };
-  // One remote player at a time: a second press while the first opens would be
-  // refused natively and reported.
+  // One screen at a time: a second press while the first opens would be refused
+  // natively and reported.
   const opening = useRef(false);
 
   return useMemo(() => {
@@ -98,6 +98,21 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
       remote: { connected: remote.connected, phase: remote.phase },
     });
     if (!source) return null;
+
+    const open = () => {
+      if (!api || !userId || opening.current) return;
+      opening.current = true;
+      openPlayerScreen(
+        { api, userId, store, t, router: controls.current.router },
+        { shown: source.kind },
+      )
+        .catch((error) =>
+          logAndCaptureError("The player's screen failed to open", error),
+        )
+        .finally(() => {
+          opening.current = false;
+        });
+    };
 
     if (source.kind === "remoteVideo") {
       const ask = (command: Promise<void> | undefined) =>
@@ -124,28 +139,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
             ),
           ),
         stop: () => {},
-        open: () => {
-          if (target?.kind !== "cast" || !api || !userId || opening.current)
-            return;
-          opening.current = true;
-          openRemotePlayer(
-            {
-              api,
-              userId,
-              store,
-              t,
-              openMusicPlayer: () =>
-                controls.current.router.push("/(auth)/now-playing"),
-            },
-            target,
-          )
-            .catch((error) =>
-              logAndCaptureError("The remote player failed to open", error),
-            )
-            .finally(() => {
-              opening.current = false;
-            });
-        },
+        open,
       };
     }
 
@@ -181,7 +175,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
           void controls.current.audiobook.togglePlayPause(),
         pressSecond: () => void controls.current.audiobook.skipBackward(),
         stop: () => void controls.current.audiobook.stop(),
-        open: () => controls.current.router.push("/(auth)/audiobook-player"),
+        open,
       };
     }
     return {
@@ -191,7 +185,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
       togglePlayPause: () => controls.current.music.togglePlayPause(),
       pressSecond: () => controls.current.music.next(),
       stop: () => controls.current.music.stop(),
-      open: () => controls.current.router.push("/(auth)/now-playing"),
+      open,
     };
   }, [
     api,

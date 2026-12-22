@@ -29,6 +29,7 @@ import {
 } from "@/modules/mpv-player/src/RemotePlayerPresentation";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
 import { receiverNameFor } from "@/utils/cast/jellyfinReceiver";
@@ -41,14 +42,12 @@ import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
 import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import {
   followForeignMedia,
   followRemoteItem,
 } from "@/utils/remotePlayer/followRemoteItem";
-import {
-  openRemotePlayer,
-  showWhatTheTvPlays,
-} from "@/utils/remotePlayer/openRemotePlayer";
+import { showWhatTheTvPlays } from "@/utils/remotePlayer/openRemotePlayer";
 import {
   followOnRemote,
   playOnRemote,
@@ -230,21 +229,20 @@ export function RemotePlayerController() {
         return;
       wantedSince = undefined;
       // A player is up: native refuses another over it. The local one stays (the notification tapped over it, its
-      // own Remote closes it first), the remote one shows the TV already; the request is dropped.
-      if (isNativePlayerPresented()) return;
+      // own Remote closes it first), the remote one shows the TV already; the request is dropped. The audio one may
+      // show the phone's music: it gives way.
+      if (isNativePlayerPresented() && !store.get(audioPlayerOpenAtom)) return;
       if (!remote || !api || !user) return;
       openingRequested.current = true;
-      openRemotePlayer(
+      openPlayerScreen(
         {
           api,
           userId: user,
           store,
           t: latest.current.t,
-          // The route the music mini player opens.
-          openMusicPlayer: () =>
-            latest.current.router.push("/(auth)/now-playing"),
+          router: latest.current.router,
         },
-        remote,
+        { tv: remote },
       )
         .catch((error) => {
           logAndCaptureError("The remote player failed to open", error);

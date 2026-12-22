@@ -21,6 +21,7 @@ import {
 } from "@/test-utils/nativePlayer";
 import { appRouter } from "@/test-utils/stubModules";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
@@ -155,9 +156,10 @@ describe("Remote on a connected TV", () => {
   });
   afterEach(() => {
     getDefaultStore().set(apiAtom, { basePath: "http://server" } as never);
+    getDefaultStore().set(audioPlayerOpenAtom, false);
   });
 
-  test("Remote on music opens the app's music player", async () => {
+  test("Remote on music opens the audio screen", async () => {
     const api = makeApi();
     api.mock
       .onGet(/\/Items\/track-1/)
@@ -173,7 +175,8 @@ describe("Remote on a connected TV", () => {
 
     await sheetAnswers("remote");
 
-    expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
+    expect(getDefaultStore().get(audioPlayerOpenAtom)).toBe(true);
+    expect(appRouter.push).not.toHaveBeenCalled();
     expect(mockPlayer.remotePresented).toEqual([]);
     expect(mockCast.dialogs).toEqual([]);
   });

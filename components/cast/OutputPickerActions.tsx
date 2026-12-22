@@ -24,8 +24,8 @@ import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { isNotFound } from "@/utils/pluginReads";
-import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 
 type Store = ReturnType<typeof useStore>;
 type PlayMedia = ReturnType<typeof usePlayMedia>;
@@ -209,17 +209,15 @@ export function OutputPickerActions() {
         if (target?.kind !== "cast" || !api || !userId || opening.current)
           return;
         opening.current = true;
-        openRemotePlayer(
+        openPlayerScreen(
           {
             api,
             userId,
             store,
             t: latest.current.t,
-            // The route the music mini player opens.
-            openMusicPlayer: () =>
-              latest.current.router.push("/(auth)/now-playing"),
+            router: latest.current.router,
           },
-          target,
+          { tv: target },
         )
           .catch((error) => {
             logAndCaptureError("The remote player failed to open", error);
