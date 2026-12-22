@@ -108,6 +108,7 @@ jest.mock("expo-router", () => {
       getState: () => ({ routes: [] }),
       reset: () => {},
     }),
+    useIsFocused: () => mockFocused,
     // Focused on mount, and until a test puts another screen in front.
     useFocusEffect: (effect: () => undefined | (() => void)) =>
       useEffect(() => (mockFocused ? effect() : undefined), [effect]),
@@ -687,11 +688,45 @@ test("offers to try again when the phone list cannot read on", async () => {
     action: { label: string; onClick: () => void };
   };
   expect(action.label).toBe("home.retry");
+  expect(toast.dismiss).not.toHaveBeenCalled();
   await act(async () => action.onClick());
   await waitFor(() =>
     expect(mockScrollToIndex.mock.lastCall?.[0].index).toBe(117),
   );
   expect(toast.error).toHaveBeenCalledTimes(1);
+  expect(toast.dismiss).toHaveBeenCalledWith("library-grid");
+});
+
+test("tells of a phone list that cannot read on only while it is seen", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  const { api } = await renderLibrary(LIBRARY_ID, lettered(9));
+  const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
+  await waitFor(() => expect(list().data).toHaveLength(234));
+  const setFocused = (isFocused: boolean) => {
+    mockFocused = isFocused;
+    // Any render will do, and a window of the same size changes nothing else.
+    return turnTo({ ...mockWindow });
+  };
+  let fail!: () => void;
+  const pending = new Promise<void>((_, reject) => {
+    fail = () => reject(new Error("unavailable"));
+  });
+  const starts = answerPages(api, lettered(9), () => pending);
+  await fireEvent.press(screen.getByText("N"));
+  await waitFor(() => expect(starts.length).toBeGreaterThan(0));
+
+  await setFocused(false);
+  await act(async () => fail());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(toast.error).not.toHaveBeenCalled();
+
+  await setFocused(true);
+  expect(toast.error).toHaveBeenCalledTimes(1);
+  expect(toast.dismiss).not.toHaveBeenCalled();
+
+  await setFocused(false);
+  expect(toast.dismiss).toHaveBeenCalledWith("library-grid");
 });
 
 test("matches all the genres of a TV library from the card after all", async () => {
@@ -1073,18 +1108,21 @@ describe("the letters on TV", () => {
     expect(focusRequest()).toEqual({ key: "letters" });
   });
 
-  test("are not gone back to with Back once the list is at its top", async () => {
+  // Above a letter in the second row the end of the first one still shows.
+  test("are gone back to with Back from the second row too", async () => {
     const { pick, scrollToOffset, pressBack } = await renderLetters();
-    await pick("N");
-    await waitFor(() => expect(scrollToOffset).toHaveBeenCalledTimes(1));
-    await scrollGrid(N_ROW);
-    await screen.findByText("N1");
+    await pick("B");
+    await waitFor(() =>
+      expect(scrollToOffset).toHaveBeenCalledWith({
+        offset: ROW,
+        animated: false,
+      }),
+    );
+    await scrollGrid(ROW);
     await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    await fireEvent(await screen.findByText("B1"), "focus");
 
-    await scrollGrid(0);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
-    await fireEvent(await screen.findByText("A1"), "focus");
-    expect(await pressBack()).toBe(false);
+    expect(await pressBack()).toBe(true);
   });
 
   test("are gone back to with Back from the posters, once", async () => {

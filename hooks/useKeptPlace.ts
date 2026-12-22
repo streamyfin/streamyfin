@@ -13,6 +13,10 @@ type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
  * A rotation starts it over more than once, since the insets and the header
  * come some 200 ms after the window. So a list is sent to the place that is
  * remembered, not to where the one before it had got.
+ *
+ * The first row is worked out from the height of row 0. In a library that mixes
+ * square covers and posters, and has the posters on later pages only, the rows
+ * can differ in height, and the place is then a few rows off.
  */
 export const useKeptPlace = <T>({
   listRef,

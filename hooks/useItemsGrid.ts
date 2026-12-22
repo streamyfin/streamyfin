@@ -33,7 +33,8 @@ const useItemCount = ({ request, options }: GridSource) => {
       enabled: !!api,
     })),
     combine: (counts) => {
-      const failed = counts.filter(({ isError }) => isError);
+      // One that is known and could not be refreshed is still known.
+      const failed = counts.filter(({ isLoadingError }) => isLoadingError);
       return {
         count:
           counts.length > 0 && counts.every(({ data }) => data !== undefined)

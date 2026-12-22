@@ -180,7 +180,7 @@ export function TVLibraryContent({
   const listRef = useRef<FlatList<number>>(null);
   // The place of the card that has the focus, while one does.
   const focusedPlace = useRef<number>(undefined);
-  // Since a letter was gone to, and until the list is back at its top.
+  // Since a letter was gone to, and until Back has led to the top again.
   const isPastLetter = useRef(false);
 
   // After a letter the toolbar can be hundreds of rows up. Back goes there
@@ -905,7 +905,6 @@ export function TVLibraryContent({
           const to = viewableItems.at(-1)?.index;
           if (from == null || to == null) return;
           visibleRows.current = { from, to };
-          if (from === 0) isPastLetter.current = false;
           showRows({ from, to });
         }}
         ItemSeparatorComponent={RowSeparator}

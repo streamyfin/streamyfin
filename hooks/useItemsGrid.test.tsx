@@ -86,6 +86,7 @@ const renderGrid = async (
   });
   return {
     ...grid,
+    client,
     /** What every place shows, null when it is empty. */
     places: () => {
       const {
@@ -218,6 +219,24 @@ test("stays as it is when the place of a letter cannot be told", async () => {
   await waitFor(() => expect(grid.places()[130]).toBe("N00"));
   expect(grid.result.current.failedAt).toBe(0);
   expectInPlace(grid, crimes);
+});
+
+test("misses nothing when only a refresh of the counts failed", async () => {
+  const server = makeItemsServer(movies);
+  const grid = await renderGrid(server, { jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.places()[259]).toBe(all[259]));
+  server.fail((params) => params.get("limit") === "0");
+
+  await act(() =>
+    grid.client.invalidateQueries({ queryKey: ["library-items"] }),
+  );
+  await waitFor(() => expect(grid.client.isFetching()).toBe(0));
+  const counted = server.counts().length;
+  expect(counted).toBeGreaterThan(1);
+
+  expect(grid.result.current.failedAt).toBe(0);
+  await grid.scrollTo(260, 271);
+  expect(server.counts()).toHaveLength(counted);
 });
 
 test("asks again when a letter that failed is tapped again", async () => {

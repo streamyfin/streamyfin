@@ -7,6 +7,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import {
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
   useNavigation,
 } from "expo-router";
@@ -611,14 +612,19 @@ const LibraryPage = () => {
         : null,
   });
   const places = itemsGrid.shown ?? NO_PLACES;
-  // On TV the grid has a button for it.
+  // On TV the grid has a button for it. A phone tells for as long as something
+  // is missing and the grid is there to be seen.
+  const isFocused = useIsFocused();
   useEffect(() => {
-    if (Platform.isTV || !itemsGrid.failedAt) return;
+    if (Platform.isTV || !itemsGrid.failedAt || !isFocused) return;
     toast.error(t("common.something_went_wrong"), {
       id: "library-grid",
       action: { label: t("home.retry"), onClick: itemsGrid.retry },
     });
-  }, [itemsGrid.failedAt]);
+    return () => {
+      toast.dismiss("library-grid");
+    };
+  }, [itemsGrid.failedAt, isFocused]);
 
   // A playlist normally opens the music playlist screen, which plays its
   // entries through the music player. The ones listed under a library hold that
