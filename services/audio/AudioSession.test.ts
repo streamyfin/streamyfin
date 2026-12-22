@@ -13,6 +13,7 @@ import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import { storage } from "@/utils/mmkv";
 import { enterVideoSession } from "@/utils/videoSession";
 import {
+  type AudioAccount,
   type AudioSessionSnapshot,
   createAudioSession,
   isPlayingOf,
@@ -21,7 +22,10 @@ import type { OutputEvent, OutputStart, SessionEntry } from "./output";
 
 const apiA = { basePath: "https://a.example" } as Api;
 const apiB = { basePath: "https://b.example" } as Api;
-const accountA = { api: apiA, userId: "user-a" };
+const accountA: AudioAccount = { api: apiA, userId: "user-a" };
+// One server at two addresses, as when the phone leaves the home Wi-Fi.
+const atHome: AudioAccount = { ...accountA, serverId: "server-1" };
+const away: AudioAccount = { ...atHome, api: apiB };
 
 const item = (id: string): BaseItemDto => ({
   Id: id,
@@ -44,7 +48,7 @@ const flush = async () => {
 
 const setup = (
   outputOptions: Parameters<typeof fakeAudioOutput>[0] = {},
-  account: typeof accountA | null = accountA,
+  account: AudioAccount | null = accountA,
 ) => {
   const output = fakeAudioOutput(outputOptions);
   const sent: { api: Api; report: PlaybackReport }[] = [];
@@ -514,6 +518,82 @@ describe("the audio session", () => {
     expect(output.callNames()).toEqual(["stop"]);
     expect(session.getSnapshot().entries).toEqual([]);
     expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeUndefined();
+  });
+
+  // Bench, 22/12: leaving the home Wi-Fi stopped the music and emptied the queue.
+  it("the same server at another address plays on, and reports there", async () => {
+    const { session, output, sent, reset } = setup({}, atHome);
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "playing", 12));
+    await flush();
+    reset();
+
+    session.configure(away);
+    output.emit(state("k0", "paused", 13));
+    await flush();
+
+    expect(output.callNames()).not.toContain("stop");
+    expect(keysOf(session.getSnapshot().entries)).toEqual(["k0", "k1"]);
+    expect(sent.map(({ api, report }) => [api, report.kind])).toEqual([
+      [apiB, "progress"],
+    ]);
+  });
+
+  it("the next track, armed at the old address, is armed again at the new one", async () => {
+    const { session, output, reset } = setup({}, atHome);
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    reset();
+
+    session.configure(away);
+    expect(output.argsOf("setUpcoming").map(keysOf)).toEqual([["k1", "k2"]]);
+    // The same address again, a refreshed token say, leaves it alone.
+    session.configure({ ...away, api: { ...apiB } as Api });
+    expect(output.argsOf("setUpcoming")).toHaveLength(1);
+  });
+
+  it.each(["music", "book"] as const)(
+    "what failed to open at the old address is tried again at the new one (%s)",
+    async (kind) => {
+      const { session, output, reset } = setup({}, atHome);
+      await session.playEntries(kind, items("a", "b", "c"), { index: 0 });
+      for (const key of ["k1", "k2"]) {
+        output.emit({ type: "error", key, slot: "next", message: "offline" });
+      }
+      await flush();
+      reset();
+
+      session.configure(away);
+      expect(output.argsOf("setUpcoming").map(keysOf)).toEqual([["k1", "k2"]]);
+    },
+  );
+
+  it.each([
+    ["another user", { ...atHome, userId: "user-b" }],
+    ["another server", { ...atHome, serverId: "server-2" }],
+  ])("%s stops what plays and empties the queue", async (_, next) => {
+    const { session, output, reset } = setup({}, atHome);
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    reset();
+
+    session.configure(next);
+    expect(output.callNames()).toEqual(["stop"]);
+    expect(session.getSnapshot().entries).toEqual([]);
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeUndefined();
+  });
+
+  it.each([
+    ["the same server at another address", away, ["k0", "k1"]],
+    ["another server", { ...atHome, serverId: "server-2" }, []],
+    ["another user", { ...atHome, userId: "user-b" }, []],
+  ])("a restored queue, signed in to %s", async (_, account, kept) => {
+    const first = setup({}, atHome);
+    await first.session.playEntries("music", items("a", "b"), { index: 1 });
+    await flush();
+
+    const second = setup({}, account);
+    expect(keysOf(second.session.getSnapshot().entries)).toEqual(kept);
   });
 
   it("sleep at the end of the track clears the next slot and stops at the end instead of advancing", async () => {
