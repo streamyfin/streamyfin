@@ -254,6 +254,7 @@ export type NativePlayerStrings = Partial<
     | "live"
     | "zoomToFill"
     | "pictureInPicture"
+    | "playingOnExternalDisplay"
     | "stop"
     | "stopPlayback"
     | "stopPlayingTitle"

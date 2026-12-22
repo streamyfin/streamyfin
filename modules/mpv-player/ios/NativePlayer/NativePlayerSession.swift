@@ -432,6 +432,11 @@ final class NativePlayerSession: PresentedPlayer {
 			completion?()
 		}
 
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// Not left to the view's disappearance: a sheet over the player is
+		// dismissed with it, and the last frame fades out on the device.
+		viewController?.releaseExternalDisplay()
+		#endif
 		#if os(iOS)
 		// The screen is closing for picture in picture already, and UIKit drops a dismissal asked for meanwhile.
 		if let vc = viewController, vc.isBeingDismissed, let transition = vc.transitionCoordinator {
@@ -466,6 +471,7 @@ final class NativePlayerSession: PresentedPlayer {
 		viewModel.willTeardown()
 		#if os(iOS) && !targetEnvironment(macCatalyst)
 		OutputPickerPresenter.shared.releasePlayerSheet()
+		viewController?.releaseExternalDisplay()
 		#endif
 		let presenter = viewController?.presentingViewController
 		presenter?.dismiss(animated: false)

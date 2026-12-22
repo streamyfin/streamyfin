@@ -16,11 +16,17 @@ class MPVNowPlayingManager {
     private var duration: TimeInterval = 0
     private var position: TimeInterval = 0
     private var isPlaying: Bool = false
+    private var rate: Double = 1
     private var isCommandsSetup = false
     private var skipForwardSeconds: Double = 15
     private var skipBackwardSeconds: Double = 15
     /// A Live TV channel: no duration, no position to move to, no skip.
     private var isLive = false
+    /// The lock screen shows skips in place of previous and next: music turns them off.
+    private var showsSkips = true
+    /// The next and previous targets added here. Only those are taken off and turned off at cleanup:
+    /// the command center is shared, and the music player keeps its own across a video.
+    private var trackCommandTargets: [(command: MPRemoteCommand, target: Any)] = []
     
     private var artworkTask: URLSessionDataTask?
     
@@ -48,8 +54,8 @@ class MPVNowPlayingManager {
 
     private func applySeekCommandsEnabled() {
         let cc = MPRemoteCommandCenter.shared()
-        cc.skipForwardCommand.isEnabled = !isLive
-        cc.skipBackwardCommand.isEnabled = !isLive
+        cc.skipForwardCommand.isEnabled = showsSkips && !isLive
+        cc.skipBackwardCommand.isEnabled = showsSkips && !isLive
         cc.changePlaybackPositionCommand.isEnabled = !isLive
     }
 
@@ -61,10 +67,14 @@ class MPVNowPlayingManager {
         toggleHandler: @escaping () -> Void,
         seekHandler: @escaping (TimeInterval) -> Void,
         skipForward: @escaping (TimeInterval) -> Void,
-        skipBackward: @escaping (TimeInterval) -> Void
+        skipBackward: @escaping (TimeInterval) -> Void,
+        nextTrack: (() -> Void)? = nil,
+        previousTrack: (() -> Void)? = nil,
+        skips: Bool = true
     ) {
         guard !isCommandsSetup else { return }
         isCommandsSetup = true
+        showsSkips = skips
         
         DispatchQueue.main.async {
             UIApplication.shared.beginReceivingRemoteControlEvents()
@@ -97,6 +107,15 @@ class MPVNowPlayingManager {
             if let ev = e as? MPChangePlaybackPositionCommandEvent { seekHandler(ev.positionTime) }
             return .success
         }
+
+        if let nextTrack {
+            cc.nextTrackCommand.isEnabled = true
+            trackCommandTargets.append((cc.nextTrackCommand, cc.nextTrackCommand.addTarget { _ in nextTrack(); return .success }))
+        }
+        if let previousTrack {
+            cc.previousTrackCommand.isEnabled = true
+            trackCommandTargets.append((cc.previousTrackCommand, cc.previousTrackCommand.addTarget { _ in previousTrack(); return .success }))
+        }
         applySeekCommandsEnabled()
         
         print("[NowPlaying] Remote commands ready")
@@ -112,6 +131,11 @@ class MPVNowPlayingManager {
         cc.skipForwardCommand.removeTarget(nil)
         cc.skipBackwardCommand.removeTarget(nil)
         cc.changePlaybackPositionCommand.removeTarget(nil)
+        for (command, target) in trackCommandTargets {
+            command.removeTarget(target)
+            command.isEnabled = false
+        }
+        trackCommandTargets = []
         
         DispatchQueue.main.async {
             UIApplication.shared.endReceivingRemoteControlEvents()
@@ -152,10 +176,11 @@ class MPVNowPlayingManager {
     }
     
     /// Update playback state (position, duration, playing)
-    func updatePlayback(position: TimeInterval, duration: TimeInterval, isPlaying: Bool) {
+    func updatePlayback(position: TimeInterval, duration: TimeInterval, isPlaying: Bool, rate: Double = 1) {
         self.position = position
         self.duration = duration
         self.isPlaying = isPlaying
+        self.rate = rate
         refresh()
     }
     
@@ -172,6 +197,7 @@ class MPVNowPlayingManager {
         // The command center is shared with the music player: leave its
         // seek commands as a film leaves them.
         isLive = false
+        showsSkips = true
         applySeekCommandsEnabled()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         print("[NowPlaying] Cleared")
@@ -197,7 +223,8 @@ class MPVNowPlayingManager {
             info = [
                 MPMediaItemPropertyPlaybackDuration: duration,
                 MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-                MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+                MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? rate : 0.0,
+                MPNowPlayingInfoPropertyDefaultPlaybackRate: rate
             ]
         }
         
@@ -207,6 +234,6 @@ class MPVNowPlayingManager {
         if let cachedArtwork { info[MPMediaItemPropertyArtwork] = cachedArtwork }
         
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        print("[NowPlaying] ✅ Set info: title=\(title ?? "nil"), live=\(isLive), dur=\(Int(duration))s, pos=\(Int(position))s, rate=\(isPlaying ? 1.0 : 0.0)")
+        print("[NowPlaying] ✅ Set info: title=\(title ?? "nil"), live=\(isLive), dur=\(Int(duration))s, pos=\(Int(position))s, rate=\(isPlaying ? rate : 0.0)")
     }
 }
