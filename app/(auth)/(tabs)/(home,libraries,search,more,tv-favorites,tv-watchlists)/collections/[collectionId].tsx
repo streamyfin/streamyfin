@@ -41,11 +41,8 @@ import {
   yearFilterAtom,
 } from "@/utils/atoms/filters";
 import { nextStartIndex } from "@/utils/jellyfin/search";
-import {
-  collectionSortOptionsFor,
-  libraryKindFor,
-} from "@/utils/library/libraryFilterSets";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
 const CollectionLoader = () => (
@@ -99,8 +96,7 @@ const page: React.FC = () => {
   // from this list; it then shows and sorts as Name, not as an empty label.
   // Covered by utils/library/sortOption.test.ts; the server key the request
   // sends (serverSortBy) by utils/library/libraryItemsQuery.test.ts.
-  const kind = libraryKindFor(collection);
-  const sortOptions = collectionSortOptionsFor(kind);
+  const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
 
@@ -256,7 +252,6 @@ const page: React.FC = () => {
             component: (
               <ResetFiltersButton
                 libraryId={collectionId}
-                kind={kind}
                 sortOptions={sortOptions}
               />
             ),
@@ -309,7 +304,7 @@ const page: React.FC = () => {
               <FilterButton
                 className='mr-1'
                 id={collectionId}
-                queryKey={`sortBy:${kind}`}
+                queryKey={`sortBy:${collection?.CollectionType ?? ""}`}
                 queryFn={async () => sortOptions.map((s) => s.key)}
                 set={setSortBy}
                 values={activeSortByValues}

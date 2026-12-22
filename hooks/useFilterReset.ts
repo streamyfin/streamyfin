@@ -23,10 +23,7 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
-import {
-  effectiveSelection,
-  type LibraryKind,
-} from "@/utils/library/libraryFilterSets";
+import { resolveSort } from "@/utils/library/sortOption";
 
 /**
  * Single source of truth for the library filter bar's reset action and its
@@ -41,9 +38,7 @@ import {
  */
 export const useFilterReset = (
   libraryId: string,
-  kind: LibraryKind,
-  // A collection offers its own sort list, wider than its kind's library one.
-  sortOptions?: readonly SortOption[],
+  sortOptions: readonly SortOption[],
 ) => {
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedOfficialRatings, setSelectedOfficialRatings] = useAtom(
@@ -73,33 +68,19 @@ export const useFilterReset = (
   );
 
   // SortName / Ascending is the baseline a library opens with (the mount-effect
-  // fallback), so any other value counts as an active, resettable sort. What
-  // this kind hides, or a sort it does not offer, is not on screen and cannot
-  // light the button; the reset still forgets it.
-  const shown = effectiveSelection(
-    kind,
-    {
-      genres: selectedGenres,
-      officialRatings: selectedOfficialRatings,
-      years: selectedYears,
-      tags: selectedTags,
-      audioLanguages: selectedAudioLanguages,
-      subtitleLanguages: selectedSubtitleLanguages,
-      filterBy,
-      sortBy,
-    },
-    sortOptions,
-  );
+  // fallback), so any other value counts as an active, resettable sort. One
+  // the screen does not offer is drawn as Name, so it does not count.
+  const shownSort = resolveSort({ sortBy, sortOrder }, sortOptions);
   const hasActiveFilters =
-    shown.genres.length > 0 ||
-    shown.officialRatings.length > 0 ||
-    shown.years.length > 0 ||
-    shown.tags.length > 0 ||
-    shown.audioLanguages.length > 0 ||
-    shown.subtitleLanguages.length > 0 ||
-    shown.filterBy.length > 0 ||
-    shown.sortBy[0] !== SortByOption.SortName ||
-    sortOrder[0] !== SortOrderOption.Ascending;
+    selectedGenres.length > 0 ||
+    selectedOfficialRatings.length > 0 ||
+    selectedYears.length > 0 ||
+    selectedTags.length > 0 ||
+    selectedAudioLanguages.length > 0 ||
+    selectedSubtitleLanguages.length > 0 ||
+    filterBy.length > 0 ||
+    shownSort.sortBy[0] !== SortByOption.SortName ||
+    shownSort.sortOrder[0] !== SortOrderOption.Ascending;
 
   const resetAllFilters = useCallback(() => {
     setSelectedGenres([]);

@@ -93,26 +93,19 @@ import {
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
-  effectiveSelection,
-  filterByOptionsFor,
-  filterGroupsFor,
-  isFilterShown,
-  libraryKindFor,
-  sortOptionsFor,
-} from "@/utils/library/libraryFilterSets";
-import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
   type LibraryItemsFilter,
   libraryLanguageOptions,
 } from "@/utils/library/libraryItemsQuery";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import {
   getLibraryTabFilters,
   getLibraryTabQuery,
   isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
-import { resolveSortKey } from "@/utils/library/sortOption";
+import { resolveSort } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
 
 /** Items per request of the grid; more load as the list is scrolled. */
@@ -299,20 +292,6 @@ const LibraryPage = () => {
     [libraryId, sortByPreference, setSortByPreference, _setSortBy],
   );
 
-  const setSortOrder = useCallback(
-    (sortOrder: SortOrderOption[]) => {
-      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
-      if (sortOrder[0] !== sop) {
-        setOrderByPreference({
-          ...sortOrderPreference,
-          [libraryId]: sortOrder[0],
-        });
-      }
-      _setSortOrder(sortOrder);
-    },
-    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
-  );
-
   const setFilter = useCallback(
     (filterBy: FilterByOption[]) => {
       const fp = getFilterByPreference(libraryId, filterByPreference);
@@ -435,16 +414,40 @@ const LibraryPage = () => {
     } as any);
   }, [router, libraryId]);
 
-  // What the page offers and acts on follows the kind of library. A sort or
-  // filter saved in another kind falls back here without touching the saved
-  // preference, so it is back in a library that offers it.
-  const kind = libraryKindFor(library);
-  const groups = filterGroupsFor(kind);
-  const sortOptions = sortOptionsFor(kind);
-  const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
+  // A saved sort this type of library does not offer acts as Name, A to Z. The
+  // saved preference is left alone.
+  const sortOptions = sortOptionsFor(library?.CollectionType);
+  const activeSort = useMemo(
+    () => resolveSort({ sortBy, sortOrder }, sortOptions),
+    [sortBy, sortOrder, sortOptions],
+  );
   const ownFilters = useMemo(
-    () => heldFilters && effectiveSelection(kind, heldFilters),
-    [kind, heldFilters],
+    () => heldFilters && resolveSort(heldFilters, sortOptions),
+    [heldFilters, sortOptions],
+  );
+
+  const setSortOrder = useCallback(
+    (sortOrder: SortOrderOption[]) => {
+      // Picked for the sort on screen, so that sort is saved with it.
+      if (activeSort.sortBy !== sortBy) setSortBy(activeSort.sortBy);
+      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
+      if (sortOrder[0] !== sop) {
+        setOrderByPreference({
+          ...sortOrderPreference,
+          [libraryId]: sortOrder[0],
+        });
+      }
+      _setSortOrder(sortOrder);
+    },
+    [
+      libraryId,
+      sortOrderPreference,
+      setOrderByPreference,
+      _setSortOrder,
+      activeSort,
+      sortBy,
+      setSortBy,
+    ],
   );
 
   const navigation = useNavigation();
@@ -494,7 +497,7 @@ const LibraryPage = () => {
   // depends on. The logic is covered by utils/jellyfin/alphabetJump.test.ts.
   const canJumpToLetter =
     hasFilterBar &&
-    activeSortBy === SortByOption.SortName &&
+    activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
   // `serial` tells one jump from the next, the same letter again included:
   // that is the way back to the first of its titles, so every jump starts the
@@ -645,7 +648,7 @@ const LibraryPage = () => {
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
 
-  const generalFilters = useFilterOptions(filterByOptionsFor(kind));
+  const generalFilters = useFilterOptions();
   // The two language filters, described once for the mobile chips and the TV
   // buttons. Empty when the filters are not offered.
   const languageFilterEntries = useMemo(
@@ -699,7 +702,12 @@ const LibraryPage = () => {
         data={[
           {
             key: "reset",
-            component: <ResetFiltersButton libraryId={libraryId} kind={kind} />,
+            component: (
+              <ResetFiltersButton
+                libraryId={libraryId}
+                sortOptions={sortOptions}
+              />
+            ),
           },
           {
             key: "genre",
@@ -781,10 +789,10 @@ const LibraryPage = () => {
                 id={libraryId}
                 // The options depend on the library's type, which can arrive
                 // after the button has cached the list for this id.
-                queryKey={`sortBy:${kind}`}
+                queryKey={`sortBy:${library?.CollectionType ?? ""}`}
                 queryFn={async () => sortOptions.map((s) => s.key)}
                 set={setSortBy}
-                values={[activeSortBy]}
+                values={activeSort.sortBy}
                 title={t("library.filters.sort_by")}
                 renderItemLabel={(item) =>
                   sortOptions.find((i) => i.key === item)?.value || ""
@@ -801,7 +809,7 @@ const LibraryPage = () => {
                 queryKey='sortOrder'
                 queryFn={async () => sortOrderOptions.map((s) => s.key)}
                 set={setSortOrder}
-                values={sortOrder}
+                values={activeSort.sortOrder}
                 title={t("library.filters.sort_order")}
                 renderItemLabel={(item) =>
                   sortOrderOptions.find((i) => i.key === item)?.value || ""
@@ -815,7 +823,7 @@ const LibraryPage = () => {
               <FilterButton
                 className='mr-1'
                 id={libraryId}
-                queryKey={`filters:${kind}`}
+                queryKey='filters'
                 queryFn={async () => generalFilters.map((s) => s.key)}
                 set={setFilter}
                 values={filterBy}
@@ -826,7 +834,7 @@ const LibraryPage = () => {
               />
             ),
           },
-        ].filter((item) => isFilterShown(groups, item.key))}
+        ]}
         renderItem={({ item }) => item.component}
         keyExtractor={(item) => item.key}
       />
@@ -844,17 +852,14 @@ const LibraryPage = () => {
       selectedOfficialRatings,
       setOfficialRatings,
       languageFilterEntries,
-      activeSortBy,
+      activeSort,
       setSortBy,
-      sortOrder,
       setSortOrder,
       filterBy,
       setFilter,
       generalFilters,
       sortOptions,
       library?.CollectionType,
-      groups,
-      kind,
     ],
   );
 
@@ -923,8 +928,8 @@ const LibraryPage = () => {
           tags: [selectedTags, setTags],
           officialRatings: [selectedOfficialRatings, setOfficialRatings],
           languages: languageFilterEntries,
-          sortBy: [sortBy, setSortBy],
-          sortOrder: [sortOrder, setSortOrder],
+          sortBy: [activeSort.sortBy, setSortBy],
+          sortOrder: [activeSort.sortOrder, setSortOrder],
           filterBy: [filterBy, setFilter],
           options: generalFilters,
         }}

@@ -72,28 +72,38 @@ export const sortOptions: SortOption[] = [
   { key: SortByOption.Random, value: "Random" },
 ];
 
-/**
- * The filter by choices. `allowed` is the kind's own list (filterByOptionsFor,
- * kept out of this file so the table can import the atoms without a cycle).
- */
-export const useFilterOptions = (allowed?: readonly FilterByOption[]) => {
+export const useFilterOptions = () => {
   const { settings } = useSettings();
   // Memoized so the array identity stays stable across renders: a fresh array
   // every render invalidates the library screen's ListHeaderComponent callback,
   // which rebuilds the whole filter bar on any unrelated re-render.
   // We only show the watchlist option if someone has ticked that setting.
-  return useMemo((): { key: FilterByOption; value: string }[] => {
-    const base = [
-      { key: FilterByOption.IsFavoriteOrLikes, value: "Is Favorite Or Liked" },
-      { key: FilterByOption.IsUnplayed, value: "Is Unplayed" },
-      { key: FilterByOption.IsPlayed, value: "Is Played" },
-      { key: FilterByOption.IsFavorite, value: "Is Favorite" },
-      { key: FilterByOption.IsResumable, value: "Is Resumable" },
-    ].filter((option) => !allowed || allowed.includes(option.key));
-    return settings?.useKefinTweaks
-      ? [...base, { key: FilterByOption.Likes, value: "Watchlist" }]
-      : base;
-  }, [settings?.useKefinTweaks, allowed]);
+  return useMemo(
+    (): { key: FilterByOption; value: string }[] =>
+      settings?.useKefinTweaks
+        ? [
+            {
+              key: FilterByOption.IsFavoriteOrLikes,
+              value: "Is Favorite Or Liked",
+            },
+            { key: FilterByOption.IsUnplayed, value: "Is Unplayed" },
+            { key: FilterByOption.IsPlayed, value: "Is Played" },
+            { key: FilterByOption.IsFavorite, value: "Is Favorite" },
+            { key: FilterByOption.IsResumable, value: "Is Resumable" },
+            { key: FilterByOption.Likes, value: "Watchlist" },
+          ]
+        : [
+            {
+              key: FilterByOption.IsFavoriteOrLikes,
+              value: "Is Favorite Or Liked",
+            },
+            { key: FilterByOption.IsUnplayed, value: "Is Unplayed" },
+            { key: FilterByOption.IsPlayed, value: "Is Played" },
+            { key: FilterByOption.IsFavorite, value: "Is Favorite" },
+            { key: FilterByOption.IsResumable, value: "Is Resumable" },
+          ],
+    [settings?.useKefinTweaks],
+  );
 };
 
 export const sortOrderOptions: {

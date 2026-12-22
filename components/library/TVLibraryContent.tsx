@@ -65,16 +65,10 @@ import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
-import {
-  filterGroupsFor,
-  isFilterShown,
-  libraryKindFor,
-  sortOptionsFor,
-} from "@/utils/library/libraryFilterSets";
 import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
 import { withSelectedRatings } from "@/utils/library/officialRatings";
-import { resolveSortKey } from "@/utils/library/sortOption";
 import { store } from "@/utils/store";
 
 const TV_ITEM_GAP = 20;
@@ -168,12 +162,7 @@ export function TVLibraryContent({
     filterBy: [filterBy, setFilter],
     options: generalFilters,
   } = filters;
-  // What the sheets offer follows the kind of library, and a sort saved in
-  // another kind falls back here without touching the saved preference.
-  const kind = libraryKindFor(library);
-  const groups = filterGroupsFor(kind);
-  const sortOptions = sortOptionsFor(kind);
-  const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
+  const sortOptions = sortOptionsFor(library?.CollectionType);
   const api = useAtomValue(apiAtom);
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -319,7 +308,10 @@ export function TVLibraryContent({
   // Filter bar reset and its visibility, shared with the mobile
   // ResetFiltersButton so sort and order can't be forgotten on one path (they
   // used to be reset on neither).
-  const { hasActiveFilters, resetAllFilters } = useFilterReset(libraryId, kind);
+  const { hasActiveFilters, resetAllFilters } = useFilterReset(
+    libraryId,
+    sortOptions,
+  );
 
   // TV Filter options - with "All" option for clearable filters
   const tvGenreFilterOptions = useMemo(
@@ -391,9 +383,9 @@ export function TVLibraryContent({
       sortOptions.map((option) => ({
         label: option.value,
         value: option.key,
-        selected: activeSortBy === option.key,
+        selected: sortBy[0] === option.key,
       })),
-    [activeSortBy, sortOptions],
+    [sortBy, sortOptions],
   );
 
   const tvSortOrderOptions = useMemo(
@@ -495,9 +487,8 @@ export function TVLibraryContent({
         (v) => setFilter(v === ALL_OPTION ? [] : [v as FilterByOption]),
         false,
       ),
-    ].filter((entry) => isFilterShown(groups, entry.key));
+    ];
   }, [
-    groups,
     t,
     tvGenreFilterOptions,
     tvYearFilterOptions,

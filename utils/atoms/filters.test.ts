@@ -7,7 +7,6 @@ import { createStore } from "jotai";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { storage } from "@/utils/mmkv";
 import {
-  FilterByOption,
   FilterByPreferenceAtom,
   getFilterByPreference,
   officialRatingPreferenceAtom,
@@ -63,16 +62,6 @@ describe("the filter by options", () => {
       }
     },
   );
-
-  test("limits the choices to the kind's own list", async () => {
-    mockSettings.useKefinTweaks = true;
-    const { result } = await renderHook(() =>
-      useFilterOptions([FilterByOption.IsUnplayed]),
-    );
-
-    // The Watchlist is the app's own, gated by the setting and not by the kind.
-    expect(result.current.map((o) => o.key)).toEqual(["IsUnplayed", "Likes"]);
-  });
 
   test("sends the favourite-or-liked filter under the server's spelling", async () => {
     const filters = await offeredFilters(false);
