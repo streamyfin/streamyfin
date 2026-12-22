@@ -87,11 +87,13 @@ export const SeerrIssueColors = {
   focused: "rgba(234, 179, 8, 0.8)",
 } as const;
 
-/** The surfaces of a sheet: its background, a group of rows, their lines. */
+/** A sheet: its background, a group of rows, their lines, a field, its text. */
 export const SheetColors = {
   background: "#171717",
   group: "#212121",
   separator: "#303030",
+  field: "#262626",
+  text: "#dcdde0",
   secondaryText: "#9ba1a6",
   idle: "#5a5a5a",
 } as const;

@@ -3,8 +3,7 @@ import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { Input } from "@/components/common/Input";
+import { TextInput, TouchableOpacity, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { Colors, SheetColors } from "@/constants/Colors";
@@ -22,45 +21,100 @@ interface Props<T> {
 }
 
 const SEARCH_THRESHOLD = 15;
-const ROW_RADIUS = 20;
-const CHECKBOX_ICONS = { on: "checkbox", off: "square-outline" } as const;
-const RADIO_ICONS = {
-  on: "radio-button-on",
-  off: "radio-button-off",
-} as const;
-
-// Module level so the list does not see a new separator component each render.
-const RowSeparator = () => (
-  <View
-    style={{ height: StyleSheet.hairlineWidth }}
-    className='bg-neutral-700'
-  />
-);
+const GROUP_RADIUS = 16;
+const GROUP_GAP = 14;
+const ROW_INSET = 16;
 
 const HeaderAction = ({
   label,
+  filled = false,
   disabled = false,
   onPress,
 }: {
   label: string;
+  filled?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) => (
-  <TouchableOpacity
-    accessibilityRole='button'
-    disabled={disabled}
-    hitSlop={8}
-    onPress={onPress}
-    className='pl-4 py-1'
+  // Never narrower than a quarter of the row, and equal, so the title between
+  // the two actions stays centred and gives way first.
+  <View
+    style={{
+      flexGrow: 1,
+      flexShrink: 0,
+      flexBasis: "25%",
+      alignItems: filled ? "flex-end" : "flex-start",
+    }}
   >
-    <Text
-      className='font-semibold'
-      style={{ color: disabled ? SheetColors.idle : Colors.primary }}
+    <TouchableOpacity
+      accessibilityRole='button'
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      style={
+        filled && {
+          backgroundColor: Colors.primary,
+          borderRadius: 18,
+          paddingHorizontal: 16,
+          paddingVertical: 7,
+        }
+      }
     >
-      {label}
-    </Text>
-  </TouchableOpacity>
+      <Text
+        // Some translations are several long words.
+        numberOfLines={filled ? 1 : 2}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+        style={
+          filled
+            ? { fontSize: 15, fontWeight: "600" }
+            : {
+                fontSize: 16,
+                color: disabled ? SheetColors.idle : SheetColors.text,
+              }
+        }
+      >
+        {label}
+      </Text>
+    </TouchableOpacity>
+  </View>
 );
+
+const SearchField = ({
+  value,
+  onChangeText,
+}: {
+  value: string;
+  onChangeText: (value: string) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <View style={{ justifyContent: "center", marginBottom: GROUP_GAP }}>
+      <TextInput
+        placeholder={t("search.search")}
+        placeholderTextColor={SheetColors.secondaryText}
+        value={value}
+        onChangeText={onChangeText}
+        allowFontScaling={false}
+        clearButtonMode='while-editing'
+        returnKeyType='done'
+        style={{
+          height: 44,
+          borderRadius: 12,
+          paddingVertical: 0,
+          paddingLeft: 38,
+          paddingRight: 12,
+          backgroundColor: SheetColors.field,
+          color: "white",
+          fontSize: 16,
+        }}
+      />
+      <View pointerEvents='none' style={{ position: "absolute", left: 12 }}>
+        <Ionicons name='search' size={18} color={SheetColors.secondaryText} />
+      </View>
+    </View>
+  );
+};
 
 /**
  * Same selection semantics as a deep `isEqual` scan, cheap first: a same-value
@@ -122,8 +176,10 @@ export const FilterSheetContent = <T,>({
   const [values, setValues] = useState<T[]>(initialValues);
   const [search, setSearch] = useState("");
   const isSelected = useMemo(() => entryIn(values), [values]);
-  // The first render's order, kept while the list is open.
+  // The first render's order and groups, kept while the list is open: what was
+  // selected then is a group of its own on top.
   const [entries] = useState(() => selectedFirst(data, isSelected));
+  const [selectedAtOpening] = useState(() => data.filter(isSelected).length);
 
   // Every way out (Done, a swipe, the backdrop, Android's back) ends with the
   // modal dropping its content, so the unmount is the one place that applies.
@@ -142,7 +198,6 @@ export const FilterSheetContent = <T,>({
     [],
   );
 
-  const icons = multiple ? CHECKBOX_ICONS : RADIO_ICONS;
   const showSearch = data.length > SEARCH_THRESHOLD;
 
   const filteredData = useMemo(() => {
@@ -152,6 +207,8 @@ export const FilterSheetContent = <T,>({
       renderItemLabel(item).toLowerCase().includes(query),
     );
   }, [entries, search, showSearch, renderItemLabel]);
+  // What a search finds is one group.
+  const topGroupSize = search ? 0 : selectedAtOpening;
 
   const change = (next: T[]) => {
     pending.current = next;
@@ -179,38 +236,55 @@ export const FilterSheetContent = <T,>({
     () => (
       // Opaque: a multiple choice's rows scroll under it.
       <View style={{ backgroundColor: SheetColors.background }}>
-        <View className='flex flex-row items-center justify-between'>
-          <Text className='flex shrink font-bold text-2xl'>{title}</Text>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            marginBottom: 16,
+          }}
+        >
           {multiple && (
-            <HeaderAction label={t("custom_headers.done")} onPress={onClose} />
+            <HeaderAction
+              label={t("seerr.clear_selection")}
+              disabled={values.length === 0}
+              onPress={() => change([])}
+            />
           )}
-        </View>
-        <View className='mb-2 flex flex-row items-center'>
-          <Text className='text-neutral-500'>
-            {t("search.x_items", { count: data.length })}
-          </Text>
-          {multiple && (
-            <>
-              <Text className='ml-3 grow text-neutral-500'>
+          <View
+            style={{ flexShrink: 1, alignItems: "center", marginHorizontal: 8 }}
+          >
+            <Text
+              numberOfLines={2}
+              style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}
+            >
+              {title}
+            </Text>
+            {multiple && values.length > 0 ? (
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "500",
+                  color: Colors.primaryLightRGB,
+                }}
+              >
                 {t("library.filters.selected_count", { count: values.length })}
               </Text>
-              <HeaderAction
-                label={t("seerr.clear_selection")}
-                disabled={values.length === 0}
-                onPress={() => change([])}
-              />
-            </>
+            ) : (
+              <Text style={{ fontSize: 13, color: SheetColors.secondaryText }}>
+                {t("search.x_items", { count: data.length })}
+              </Text>
+            )}
+          </View>
+          {multiple && (
+            <HeaderAction
+              label={t("custom_headers.done")}
+              filled
+              onPress={onClose}
+            />
           )}
         </View>
-        {showSearch && (
-          <Input
-            placeholder={t("search.search")}
-            className='my-2 border-neutral-800 border'
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType='done'
-          />
-        )}
+        {showSearch && <SearchField value={search} onChangeText={setSearch} />}
       </View>
     ),
     [title, data.length, showSearch, search, multiple, values.length, t],
@@ -225,32 +299,57 @@ export const FilterSheetContent = <T,>({
       contentContainerStyle={padding}
       ListHeaderComponent={header}
       stickyHeaderIndices={multiple ? [0] : undefined}
-      ItemSeparatorComponent={RowSeparator}
       renderItem={({ item, index }) => {
         const selected = isSelected(item);
-        // The rounded block used to come from a wrapper around the list; the
-        // list now carries its own header, so the ends round themselves.
-        const isFirst = index === 0;
-        const isLast = index === filteredData.length - 1;
+        const startsGroup = index === 0 || index === topGroupSize;
+        const endsGroup =
+          index === topGroupSize - 1 || index === filteredData.length - 1;
         return (
           <TouchableOpacity
             accessibilityRole={multiple ? "checkbox" : "radio"}
             accessibilityState={{ checked: selected }}
             onPress={() => select(item)}
+            // The list is one flat run of rows, so the ends of a group round
+            // themselves, and the second group keeps the distance.
             style={{
-              borderTopLeftRadius: isFirst ? ROW_RADIUS : 0,
-              borderTopRightRadius: isFirst ? ROW_RADIUS : 0,
-              borderBottomLeftRadius: isLast ? ROW_RADIUS : 0,
-              borderBottomRightRadius: isLast ? ROW_RADIUS : 0,
+              backgroundColor: SheetColors.group,
+              paddingLeft: ROW_INSET,
+              marginTop: startsGroup && index > 0 ? GROUP_GAP : 0,
+              borderTopLeftRadius: startsGroup ? GROUP_RADIUS : 0,
+              borderTopRightRadius: startsGroup ? GROUP_RADIUS : 0,
+              borderBottomLeftRadius: endsGroup ? GROUP_RADIUS : 0,
+              borderBottomRightRadius: endsGroup ? GROUP_RADIUS : 0,
             }}
-            className='bg-neutral-800 px-4 py-3 flex flex-row items-center justify-between'
           >
-            <Text className='flex shrink'>{renderItemLabel(item)}</Text>
-            <Ionicons
-              name={selected ? icons.on : icons.off}
-              size={24}
-              color='white'
-            />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                minHeight: 48,
+                paddingVertical: 10,
+                paddingRight: ROW_INSET,
+                borderBottomWidth: endsGroup ? 0 : 1,
+                borderBottomColor: SheetColors.separator,
+              }}
+            >
+              <Text
+                style={{
+                  flexShrink: 1,
+                  fontSize: 16,
+                  fontWeight: selected ? "600" : "400",
+                  color: selected ? "white" : SheetColors.text,
+                }}
+              >
+                {renderItemLabel(item)}
+              </Text>
+              <Ionicons
+                name={selected ? "checkmark-circle" : "ellipse-outline"}
+                size={26}
+                color={selected ? Colors.primary : SheetColors.idle}
+              />
+            </View>
           </TouchableOpacity>
         );
       }}
