@@ -102,7 +102,10 @@ export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
             textContentType='URL'
             returnKeyType='done'
             hasTVPreferredFocus
-            disabled={isDisabled}
+            // Not while loading: a link opens the form with its check already
+            // running, and a field enabled only as the check fails never gets
+            // the focus it asks for.
+            disabled={disabled}
           />
         </View>
 

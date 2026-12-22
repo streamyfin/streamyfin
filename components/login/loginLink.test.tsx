@@ -1,10 +1,15 @@
 // Login links on the phone's and the TV's login screens, with the real
 // provider: a double of it cannot show which server a sign-in is sent to.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import axios from "axios";
 import MockAdapter from "axios-mock-adapter";
 import { atom, Provider as JotaiProvider, useAtomValue } from "jotai";
+import { useState } from "react";
 import { Alert, Text } from "react-native";
 import { JellyfinProvider, useJellyfin } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -96,9 +101,15 @@ jest.mock("@/utils/jellyfin/checkServer", () => ({
   ServerTooOldError: class extends Error {},
 }));
 
-const MockAddServerForm = (props: { initialServerURL?: string }) => (
-  <Text>{`address: ${props.initialServerURL}`}</Text>
-);
+// Reads its address once, as the real form does; a press edits it.
+const MockAddServerForm = (props: { initialServerURL?: string }) => {
+  const [address, setAddress] = useState(props.initialServerURL);
+  return (
+    <Text onPress={() => setAddress("edited.example.com")}>
+      {`address: ${address}`}
+    </Text>
+  );
+};
 type AddUserFormProps = {
   onLogin: (username: string, password: string, save: boolean) => void;
 };
@@ -150,7 +161,11 @@ const setLink = (params: Record<string, string>) =>
 const openLink = (params: Record<string, string>) =>
   act(async () => setLink(params));
 
-const renderLogin = async (Screen: React.FC) => {
+const renderLogin = async (
+  Screen: React.FC,
+  /** Awaited before the provider's setServer resolves. */
+  onServerSet?: () => Promise<void> | undefined,
+) => {
   let provider: ReturnType<typeof useJellyfin> | undefined;
   const Probe = () => {
     provider = useJellyfin();
@@ -158,6 +173,10 @@ const renderLogin = async (Screen: React.FC) => {
   };
   const client = new QueryClient({
     defaultOptions: { mutations: { gcTime: Number.POSITIVE_INFINITY } },
+    mutationCache: new MutationCache({
+      // Leaving a server is a mutation too, with nothing passed to it.
+      onSuccess: (_data, server) => (server ? onServerSet?.() : undefined),
+    }),
   });
   await render(
     <JotaiProvider store={store}>
@@ -169,7 +188,11 @@ const renderLogin = async (Screen: React.FC) => {
       </QueryClientProvider>
     </JotaiProvider>,
   );
-  return { changeServer: () => act(async () => provider?.removeServer()) };
+  return {
+    changeServer: () => act(async () => provider?.removeServer()),
+    selectServer: (address: string) =>
+      act(async () => provider?.setServer({ address })),
+  };
 };
 
 beforeEach(() => {
@@ -280,6 +303,29 @@ describe.each([
     expect(selectedServer()).toBe("https://second.example.com");
   });
 
+  // Its credentials would wait for that server, and go out by themselves the
+  // day the user picks it.
+  test("drops the credentials of an earlier link still selecting its server", async () => {
+    let finish: () => void = () => {};
+    const setServer = jest.fn<Promise<void> | undefined, []>();
+    setServer.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { selectServer } = await renderLogin(Screen, setServer);
+    await openLink({ server: "first.example.com", ...CREDENTIALS });
+    expect(selectedServer()).toBe("https://first.example.com");
+    expect(signIns()).toEqual([]);
+    await openLink({ server: "second.example.com" });
+    await act(async () => finish());
+    expect(selectedServer()).toBe("https://second.example.com");
+
+    await selectServer("https://first.example.com");
+    expect(signIns()).toEqual([]);
+  });
+
   test("does not leave its password in the navigation state", async () => {
     await renderLogin(Screen);
     await openLink({ server: "first.example.com", ...CREDENTIALS });
@@ -305,6 +351,17 @@ describe("a login link on the TV", () => {
     await renderLogin(TVLogin);
     await openLink({ server: "typo.example.com" });
 
+    expect(screen.getByText("address: typo.example.com")).toBeTruthy();
+  });
+
+  test("puts its address back in a form edited since, when opened again", async () => {
+    checkServer.mockResolvedValue(undefined);
+    await renderLogin(TVLogin);
+    await openLink({ server: "typo.example.com" });
+    await fireEvent.press(screen.getByText("address: typo.example.com"));
+    expect(screen.getByText("address: edited.example.com")).toBeTruthy();
+
+    await openLink({ server: "typo.example.com" });
     expect(screen.getByText("address: typo.example.com")).toBeTruthy();
   });
 

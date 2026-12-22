@@ -86,8 +86,10 @@ export const TVLogin: React.FC = () => {
   const [currentServer, setCurrentServer] = useState<SavedServer | null>(null);
   const [serverName, setServerName] = useState<string>("");
 
-  // The address a login link asked for, in the server form to correct.
-  const [linkedServer, setLinkedServer] = useState("");
+  // The address a login link asked for, in the server form to correct. Each
+  // link gets a form of its own: the same one opened again puts its address
+  // back over what was typed since.
+  const [linkForm, setLinkForm] = useState({ server: "", key: 0 });
 
   // Loading states
   const [loadingServerCheck, setLoadingServerCheck] = useState<boolean>(false);
@@ -208,6 +210,8 @@ export const TVLogin: React.FC = () => {
         }
         setServerName(result.name);
         await setServer({ address: result.url });
+        // A later link may have come in meanwhile.
+        if (!isCurrent()) return;
 
         // Update server list and get the new server data
         refreshServers();
@@ -447,7 +451,7 @@ export const TVLogin: React.FC = () => {
       setSelectedAccount(null);
       setCurrentServer(null);
       removeServer();
-      setLinkedServer(server);
+      setLinkForm(({ key }) => ({ server, key: key + 1 }));
       setCurrentScreen("add-server");
       return handleConnect(server);
     },
@@ -591,7 +595,7 @@ export const TVLogin: React.FC = () => {
           <TVServerSelectionScreen
             onServerSelect={handleServerSelect}
             onAddServer={() => {
-              setLinkedServer("");
+              setLinkForm(({ key }) => ({ server: "", key }));
               setCurrentScreen("add-server");
             }}
             onDeleteServer={handleDeleteServer}
@@ -621,8 +625,8 @@ export const TVLogin: React.FC = () => {
       case "add-server":
         return (
           <TVAddServerForm
-            key={linkedServer}
-            initialServerURL={linkedServer}
+            key={linkForm.key}
+            initialServerURL={linkForm.server}
             onConnect={handleConnect}
             onBack={() => setCurrentScreen("server-selection")}
             loading={loadingServerCheck}

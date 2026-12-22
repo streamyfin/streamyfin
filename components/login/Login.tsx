@@ -320,7 +320,8 @@ export const Login: React.FC = () => {
         }
         setServerName(result.name);
         await setServer({ address: result.url });
-        return result.url;
+        // A later choice may have been made meanwhile.
+        return isCurrent() ? result.url : undefined;
       } catch (e) {
         if (!isCurrent()) return;
         if (e instanceof ServerTooOldError) {
