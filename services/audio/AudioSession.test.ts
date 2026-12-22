@@ -515,6 +515,51 @@ describe("the audio session", () => {
   });
 
   // #1727: the music went on under a video.
+  // The engine plays the track before until the new one loads: when that never
+  // happens, it went on with nothing left to pause or stop it.
+  it("a track that never opens takes the one still playing off the engine", async () => {
+    const { session, output, reset } = setup({ autoResolve: false });
+    await session.playEntries("book", items("a", "b"), { index: 0 });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    reset();
+
+    await session.jumpToIndex(1);
+    output.emit({
+      type: "error",
+      key: "k1",
+      slot: "current",
+      message: "offline",
+    });
+    await flush();
+    expect(output.callNames()).toEqual(["start", "setSleepTimer", "stop"]);
+    const snapshot = session.getSnapshot();
+    expect(snapshot.state).toBe("error");
+    expect(isPlayingOf(snapshot)).toBe(false);
+    // The stop took the engine's timer.
+    expect(snapshot.sleepTimer.mode).toBe("off");
+
+    reset();
+    await session.play();
+    expect(startsOf(output)[0].current.key).toBe("k1");
+  });
+
+  it("a track that opened, then failed, needs no stop, and neither does a TV", async () => {
+    const opened = setup();
+    await opened.session.playEntries("book", items("a"), { index: 0 });
+    const tv = setup({ id: "cast", reportsItself: true, autoResolve: false });
+    await tv.session.playEntries("book", items("a"), { index: 0 });
+    for (const { session, output } of [opened, tv]) {
+      output.emit({
+        type: "error",
+        key: "k0",
+        slot: "current",
+        message: "offline",
+      });
+      expect(session.getSnapshot().state).toBe("error");
+      expect(output.callNames()).toEqual(["start"]);
+    }
+  });
+
   it("a video opening stops the audio with its stop report", async () => {
     const { session, output, reports, reset } = setup();
     await session.playEntries("music", items("a", "b"), { index: 0 });

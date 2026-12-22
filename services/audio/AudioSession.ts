@@ -671,6 +671,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       updateLease();
       playbackState = "error";
       loadingKey = null;
+      if (awaitingCurrentKey !== null && !output.reportsItself) {
+        // It never opened: the engine still plays the entry before it, which
+        // no pause or stop of the session would reach any more.
+        awaitingCurrentKey = null;
+        dropEngineSleep();
+        output.stop().catch(ignore);
+      }
       notify();
       return;
     }
