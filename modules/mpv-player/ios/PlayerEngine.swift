@@ -866,9 +866,9 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 
 	func renderer(_: MPVLayerRenderer, didSelectAudioOutput audioOutput: String) {
 		print("[MPV] Audio output ready (\(audioOutput)), syncing Now Playing")
-		// mpv reconfigures the shared AVAudioSession when its audio unit spins up,
-		// overriding what play() set. Until ours is re-applied the system doesn't
-		// treat us as the Now Playing app and drops every info update.
+		// mpv sets up the shared AVAudioSession itself when its audio unit spins up
+		// and does not find the one play() set. Until ours is re-applied the system
+		// doesn't treat us as the Now Playing app and drops every info update.
 		activateAudioSession { [weak self] in
 			// A shutdown in between has cleared Now Playing; leave it cleared.
 			guard let self, !self.isShutDown else { return }

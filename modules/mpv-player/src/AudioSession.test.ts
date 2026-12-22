@@ -116,17 +116,17 @@ describe("iOS audio session", () => {
     );
   });
 
-  // Each time mpv opens its audiounit output, it sets the session up itself:
-  // playback with MixWithOthers, in moviePlayback mode (ao_audiounit.m, mpv
-  // 0.41, as the MPVKit 0.41.0-av5 build ships it). A mixable session never
-  // makes the app the Now Playing app. At the first start after a launch, a
-  // headset press then went to the app that played before, and both played
-  // at once (#442). A book started after a stop and paused in the app left no
-  // player on the lock screen. The engine applied its session before the load
-  // only, and the output undid it. Taken back only while play is asked, so a
-  // load that stays paused does not stop other apps. Not waited on: the
-  // output is already open, and the engine queue carries the lock screen's
-  // commands.
+  // When mpv opens its audiounit output and does not find a session the app
+  // configured, it sets up its own: playback with MixWithOthers, in
+  // moviePlayback mode (MPVKit's 0102-ao-keep-the-host-audio-session patch;
+  // before 1.1.1-av1 it did so every time). A mixable session never makes the
+  // app the Now Playing app. At the first start after a launch, a headset
+  // press then went to the app that played before, and both played at once
+  // (#442). A book started after a stop and paused in the app left no player
+  // on the lock screen. The engine applied its session before the load only,
+  // and the output undid it. Taken back only while play is asked, so a load
+  // that stays paused does not stop other apps. Not waited on: the output is
+  // already open, and the engine queue carries the lock screen's commands.
   test("the audio engine takes the session back when mpv reconfigures its audio while playing", () => {
     const reconfig = section(
       audioEngineSource,
