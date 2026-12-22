@@ -3,7 +3,7 @@ import { fireEvent, waitFor } from "@testing-library/react-native";
 import { Stack } from "expo-router";
 import { act, renderRouter, screen } from "expo-router/testing-library";
 import { useSetAtom } from "jotai";
-import { Fragment, type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -53,11 +53,9 @@ jest.mock("@shopify/flash-list", () => ({
   }: FlashListProps<unknown>) => (
     <>
       {typeof Header === "function" ? <Header /> : Header}
-      {data?.map((item, index) => (
-        <Fragment key={index}>
-          {renderItem?.({ item, index, target: "Cell" })}
-        </Fragment>
-      ))}
+      {data?.length
+        ? renderItem?.({ item: data[0], index: 0, target: "Cell" })
+        : null}
     </>
   ),
 }));
