@@ -104,6 +104,18 @@ describe("stepping down", () => {
     expect(auto.check(9_100)).toEqual({ kind: "stepDown", cap: 4 * MB });
   });
 
+  test("start at 8 Mb/s when nothing says what the stream carries", () => {
+    const auto = started({
+      ...direct(0),
+      streamBitrate: undefined,
+      mediaBitrate: undefined,
+      cap: undefined,
+    });
+    auto.state(7_000, true, true);
+
+    expect(auto.check(9_100)).toEqual({ kind: "stepDown", cap: 8 * MB });
+  });
+
   test("go down to the cap just under, not straight to 8 Mb/s", () => {
     const auto = started({
       ...direct(0),

@@ -17,6 +17,7 @@ import {
   ADAPTIVE_STEP_UP_MARGIN,
   ADAPTIVE_THROUGHPUT_MIN_SPAN_MS,
   ADAPTIVE_THROUGHPUT_WINDOW_MS,
+  ADAPTIVE_UNKNOWN_STEP_BITRATE,
 } from "@/constants/Bitrate";
 import { BITRATES } from "@/constants/Playback";
 import type { PlayMethod } from "@/utils/jellyfin/playMethod";
@@ -300,9 +301,9 @@ export class AdaptiveAuto {
     let cap =
       reading !== undefined
         ? reading * this.ratio
-        : capUnder(
-            (effective ?? Number.POSITIVE_INFINITY) * ADAPTIVE_STEP_DOWN_FACTOR,
-          );
+        : effective !== undefined
+          ? capUnder(effective * ADAPTIVE_STEP_DOWN_FACTOR)
+          : ADAPTIVE_UNKNOWN_STEP_BITRATE;
     if (effective !== undefined)
       cap = Math.min(cap, effective * ADAPTIVE_MIN_STEP);
     cap = Math.round(Math.max(cap, ADAPTIVE_MIN_BITRATE));

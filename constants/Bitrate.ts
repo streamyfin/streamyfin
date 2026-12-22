@@ -131,11 +131,13 @@ export const ADAPTIVE_CACHE_TARGET_SECONDS = 10;
 
 /**
  * A step down lowers the bitrate by a tenth at least. Without a reading of the
- * link it takes the cap under three quarters of the bitrate; it never goes
- * under the lowest cap.
+ * link it takes the cap under three quarters of the bitrate, or the unknown
+ * step when the bitrate is not known either: the highest caps could each stall
+ * in turn. It never goes under the lowest cap.
  */
 export const ADAPTIVE_MIN_STEP = 0.9;
 export const ADAPTIVE_STEP_DOWN_FACTOR = 0.75;
+export const ADAPTIVE_UNKNOWN_STEP_BITRATE = 8_000_000;
 export const ADAPTIVE_MIN_BITRATE = 250_000;
 
 /**
