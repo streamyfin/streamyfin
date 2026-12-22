@@ -318,6 +318,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		currentURL = config.url
 		currentLoop = config.loop
 		currentIsLive = config.isLive
+		// The next item can load on this engine without a destroy(): its place is not the old frame's.
+		endPictureInPictureHandoff()
 		if backgroundPlayback {
 			nowPlayingManager.setLive(config.isLive)
 		}
@@ -416,10 +418,11 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Release the system's single inline auto-PiP slot now; deinit is deferred
 		// and would otherwise keep it claimed, blocking PiP for the next video.
 		setPictureInPictureAutoStartEnabled(false)
-		// No "did stop" reaches a dropped controller's engine: the snapshot would stay over the next item.
-		endPictureInPictureHandoff()
 		pipController?.stopPictureInPicture()
 		pipController = nil
+		// No "did stop" reaches a dropped controller's engine: the snapshot would stay over the next item. After
+		// the stop, which AVKit announces inside the call: that can start a handoff.
+		endPictureInPictureHandoff()
 		renderer?.stop()
 
 		// Reset state and re-create the mpv handle so a subsequent
@@ -463,10 +466,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	func shutdown() {
 		guard !isShutDown else { return }
 		isShutDown = true
-		endPictureInPictureHandoff()
 		setPictureInPictureAutoStartEnabled(false)
 		pipController?.stopPictureInPicture()
 		pipController = nil
+		endPictureInPictureHandoff()
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
 		if tookMediaSession {
@@ -961,7 +964,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, willStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: will stop", type: "Info")
 		#if os(iOS)
-		if pictureInPictureStopIsRestore {
+		if pictureInPictureStopIsRestore, controller === pipController {
 			startPictureInPictureHandoff()
 		}
 		#endif
@@ -1063,6 +1066,8 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		container.contentsGravity = _isZoomedToFill ? .resizeAspectFill : .resizeAspect
 		if pictureInPictureHandoffPhase == .waiting {
 			displayLayer.backgroundColor = nil
+			// Or Core Animation shows an HDR frame in SDR.
+			container.wantsExtendedDynamicRangeContent = displayLayer.wantsExtendedDynamicRangeContent
 		}
 		// The host's layout reads `displayLayerOpacity`, so it cannot show the layer meanwhile.
 		displayLayer.opacity = phase.keepsLayerAside ? 0 : 1
@@ -1083,6 +1088,9 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		displayLayer.opacity = 1
 		displayLayer.backgroundColor = UIColor.black.cgColor
 		displayLayer.superlayer?.contents = nil
+		if #available(iOS 17.0, *) {
+			displayLayer.superlayer?.wantsExtendedDynamicRangeContent = false
+		}
 		CATransaction.commit()
 	}
 
