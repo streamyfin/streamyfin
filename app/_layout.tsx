@@ -341,6 +341,10 @@ const preferredLanguageAtom = selectAtom(
   (s) => s.preferedLanguage,
 );
 
+// Any settings change would re-render the root through a bare settingsAtom
+// subscription, but it only needs to know the settings have loaded.
+const settingsLoadedAtom = selectAtom(settingsAtom, (s) => s !== null);
+
 // Notification hooks are mobile-only. Hooks cannot be called conditionally,
 // so they live in a component that TV never mounts.
 function MobileNotificationEffects({ language }: { language: string }) {
@@ -354,7 +358,7 @@ function MobileNotificationEffects({ language }: { language: string }) {
 
 function Layout() {
   const preferredLanguage = useAtomValue(preferredLanguageAtom);
-  const settingsLoaded = useAtomValue(settingsAtom) !== null;
+  const settingsLoaded = useAtomValue(settingsLoadedAtom);
 
   // Enable TV menu key interception so React Native handles it instead of tvOS
   useEffect(() => {
