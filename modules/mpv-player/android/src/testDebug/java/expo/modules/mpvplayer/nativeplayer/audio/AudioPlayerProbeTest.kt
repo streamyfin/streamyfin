@@ -367,4 +367,99 @@ class AudioPlayerProbeTest {
             scheduler.advance(1_000)
         }
     }
+
+    private val book = AudioPlayerProbe.Look(book = true)
+
+    private val AudioPlayerSession.content get() = screenState!!.audio!!
+
+    @Test
+    fun aBookOpensInItsSixthChapter() {
+        val session = open(book)
+
+        assertEquals(AudioChapterLine("Pig and Pepper", "6 of 12"), session.content.chapterLine)
+        assertEquals(447.0, session.viewModel.displayPosition, 0.0)
+        assertEquals(600.0, session.viewModel.duration, 0.0)
+        assertEquals("50 min left · 48%", session.content.barNote)
+        assertEquals(AudioBottomItem.Speed("1.25×", on = true), session.content.bottom.first())
+    }
+
+    @Test
+    fun aSkipGoesFromOneChapterToTheOther() {
+        val session = open(book)
+
+        session.viewModel.seekTo(5.0)
+        scheduler.advance(0)
+        session.press("type" to "skip", "direction" to "back")
+
+        assertTrue("action skip back" in logs)
+        assertEquals("5 of 12", session.content.chapterLine!!.count)
+        assertEquals(590.0, session.viewModel.engine!!.currentPosition, 0.0)
+
+        session.press("type" to "skip", "direction" to "forward")
+        assertEquals("6 of 12", session.content.chapterLine!!.count)
+        assertEquals(20.0, session.viewModel.engine!!.currentPosition, 0.0)
+    }
+
+    @Test
+    fun theBookStopsAtItsLastChapter() {
+        val session = open(book)
+        repeat(6) {
+            session.viewModel.engine!!.skipToNext()
+            scheduler.advance(0)
+        }
+        assertEquals("12 of 12", session.content.chapterLine!!.count)
+        assertTrue(AudioTransportSlot.Next(enabled = false) in session.content.transport)
+
+        session.viewModel.engine!!.skipToNext()
+        scheduler.advance(0)
+        assertEquals("12 of 12", session.content.chapterLine!!.count)
+
+        session.viewModel.engine!!.skipToPrevious()
+        scheduler.advance(0)
+        assertEquals("11 of 12", session.content.chapterLine!!.count)
+    }
+
+    @Test
+    fun aBookmarkStaysFilledForAMoment() {
+        val session = open(book)
+
+        session.press("type" to "bookmark")
+        assertEquals(AudioTrailing.Bookmark(on = true), session.content.trailing)
+
+        scheduler.advance(3_000)
+        assertEquals(AudioTrailing.Bookmark(on = false), session.content.trailing)
+    }
+
+    @Test
+    fun aSpeedChosenIsTheOnePlayed() {
+        val session = open(book)
+
+        session.press("type" to "menu", "id" to "speed.1.5")
+
+        assertEquals(AudioBottomItem.Speed("1.5×", on = true), session.content.bottom.first())
+        assertEquals(listOf("speed.1.5"), session.content.speed.lines.filter { it.checked }.map { it.id })
+        assertEquals(1.5, session.viewModel.speed, 0.0)
+
+        session.press("type" to "menu", "id" to "speed.1")
+        assertEquals(AudioBottomItem.Speed("1.0×", on = false), session.content.bottom.first())
+    }
+
+    @Test
+    fun aBookOfOneChapterHasNoLineAndNoNeighbour() {
+        val content = open(book.copy(chapters = 1)).content
+
+        assertNull(content.chapterLine)
+        assertEquals(listOf(AudioTransportSlot.SeekBack, AudioTransportSlot.Play, AudioTransportSlot.SeekForward), content.transport)
+        assertFalse(content.screenModel.showsPreviousNext)
+    }
+
+    @Test
+    fun aFinishedBookStandsAtItsEnd() {
+        val session = open(book.copy(finished = true))
+
+        assertEquals("Finished", session.content.barNote)
+        assertEquals(AudioChapterLine("Alice's Evidence", "12 of 12"), session.content.chapterLine)
+        assertEquals(600.0, session.viewModel.engine!!.currentPosition, 0.0)
+        assertTrue(AudioTransportSlot.Next(enabled = false) in session.content.transport)
+    }
 }

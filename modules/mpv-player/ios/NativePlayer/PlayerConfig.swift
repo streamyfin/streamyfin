@@ -416,6 +416,23 @@ struct AudioPlayerListRecord: Record {
 	}
 }
 
+/// What only a book shows (JS: AudioPlayerBook).
+struct AudioPlayerBookRecord: Record {
+	@Field var chapterTitle: String?
+	@Field var chapterCount: String?
+	@Field var note: String?
+	@Field var speedLabel: String = ""
+	@Field var speedOn: Bool = false
+	@Field var bookmarked: Bool = false
+
+	func toBookInput() -> AudioBookInput {
+		AudioBookInput(
+			chapterTitle: chapterTitle, chapterCount: chapterCount, note: note, speedLabel: speedLabel, speedOn: speedOn,
+			bookmarked: bookmarked
+		)
+	}
+}
+
 /// What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
 /// session plays, on this device or on a TV.
 struct AudioPlayerConfigRecord: Record {
@@ -443,6 +460,8 @@ struct AudioPlayerConfigRecord: Record {
 	@Field var menu: [AudioPlayerMenuLineRecord]?
 	/// The list panel is open as long as there is one.
 	@Field var list: AudioPlayerListRecord?
+	/// Nil for music.
+	@Field var book: AudioPlayerBookRecord?
 	/// The technical info panel's lines, sent while it is open.
 	@Field var technicalLines: [RemoteTechnicalLineRecord]?
 	/// Nil until JS has the artwork's color: the screen starts on the neutral.
@@ -485,7 +504,8 @@ struct AudioPlayerConfigRecord: Record {
 			sleepTimerLabel: sleepTimerLabel,
 			outputName: outputName,
 			reconnecting: reconnecting,
-			menu: (menu ?? []).compactMap { $0.toLine() }
+			menu: (menu ?? []).compactMap { $0.toLine() },
+			book: book?.toBookInput()
 		)
 	}
 }

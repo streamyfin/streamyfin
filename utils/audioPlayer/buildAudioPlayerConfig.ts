@@ -102,7 +102,21 @@ export const audioPlayerArtwork = (api: Api, item: BaseItemDto) => {
   };
 };
 
-const audioPlayerStrings = (t: TFunction): Required<AudioPlayerStrings> => ({
+/** The names of a book's own buttons, which music does not have. */
+type BookString =
+  | "previousChapter"
+  | "nextChapter"
+  | "skipBack"
+  | "skipForward"
+  | "bookmark"
+  | "bookmarkAdded"
+  | "speed"
+  | "bookPanel"
+  | "openChapters";
+
+const audioPlayerStrings = (
+  t: TFunction,
+): Required<Omit<AudioPlayerStrings, BookString>> => ({
   shuffle: t("music.shuffle"),
   repeatOff: t("home.sessions.repeat_off"),
   repeatAll: t("home.sessions.repeat_all"),

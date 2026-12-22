@@ -12,7 +12,9 @@ enum AudioScreenContentTests {
 	}
 
 	/// Music on the phone, everything offered and nothing lit.
-	static func content(_ change: (inout AudioScreenInput) -> Void = { _ in }) -> AudioScreenContent {
+	static func content(
+		showsLoading: Bool = false, _ change: (inout AudioScreenInput) -> Void = { _ in }
+	) -> AudioScreenContent {
 		var input = AudioScreenInput(
 			kind: "music", loading: false, durationSec: 240,
 			capabilities: AudioCapabilities(
@@ -22,7 +24,7 @@ enum AudioScreenContentTests {
 			shuffled: false, repeatMode: .off, favorite: false, sleepTimerLabel: nil, outputName: nil
 		)
 		change(&input)
-		return AudioScreenContent.of(input)
+		return AudioScreenContent.of(input, showsLoading: showsLoading)
 	}
 
 	static func musicOnThePhone() {
@@ -97,19 +99,20 @@ enum AudioScreenContentTests {
 	}
 
 	static func theScreenModel() {
-		let loading = content {
+		let loading = content(showsLoading: true) {
 			$0.loading = true
 			$0.durationSec = 0
 			$0.outputName = "Salon"
 		}.screenModel
 		var expected = RemoteScreenModel(
-			targetLabel: .name("Salon"), controlsDimmed: false, transportEnabled: true, seekEnabled: false,
+			targetLabel: .name("Salon"), controlsDimmed: false, transportEnabled: true, seekEnabled: false, barDimmed: true,
 			trackMenusEnabled: false, showsEpisodes: false, showsTrackMenus: false, showsMoreMenu: true,
 			showsPreviousNext: true, playShowsSpinner: true, nextUpVisible: false, failure: nil, canPlayHere: false,
 			showsSkip: false, closes: nil
 		)
 		check(loading, expected, "theScreenModel: loading")
 		expected.seekEnabled = true
+		expected.barDimmed = false
 		expected.playShowsSpinner = false
 		check(content { $0.outputName = "Salon" }.screenModel, expected, "theScreenModel: with a duration")
 	}
@@ -152,7 +155,7 @@ enum AudioScreenContentTests {
 
 	static func aReconnectingTvDimsTheControls() {
 		for reconnecting in [true, false] {
-			let model = content {
+			let model = content(showsLoading: reconnecting) {
 				$0.outputName = "Salon"
 				$0.loading = reconnecting
 				$0.reconnecting = reconnecting
@@ -162,6 +165,7 @@ enum AudioScreenContentTests {
 			check(model.controlsDimmed, reconnecting, "\(name) dimmed")
 			check(model.transportEnabled, !reconnecting, "\(name) transport")
 			check(model.seekEnabled, !reconnecting, "\(name) seek")
+			check(model.barDimmed, reconnecting, "\(name) bar")
 			check(model.playShowsSpinner, false, "\(name) spinner")
 		}
 	}
@@ -177,6 +181,171 @@ enum AudioScreenContentTests {
 		check(shown.bottom, steady.bottom, "reconnectingChangesNothingElse: bottom")
 	}
 
+	/// The book of the mockups on the phone, everything offered: its sixth chapter, at 1.25.
+	static func book(
+		showsLoading: Bool = false, _ change: (inout AudioScreenInput) -> Void = { _ in }
+	) -> AudioScreenContent {
+		var input = AudioScreenInput(
+			kind: "book", loading: false, durationSec: 600,
+			capabilities: AudioCapabilities(
+				shuffle: false, shuffleEnabled: false, repeatMode: false, favorite: false, queue: false, queueEdit: false,
+				sleepTimer: true, speed: AudioRateRange(min: 0.5, max: 3), bookmark: true, bookPanel: true,
+				showsPreviousNext: true, canGoNext: true
+			),
+			shuffled: false, repeatMode: .off, favorite: false, sleepTimerLabel: nil, outputName: nil,
+			book: AudioBookInput(
+				chapterTitle: "Pig and Pepper", chapterCount: "6 of 12", note: "1 h 15 min left · 44%", speedLabel: "1.25×",
+				speedOn: true, bookmarked: false
+			)
+		)
+		change(&input)
+		return AudioScreenContent.of(input, showsLoading: showsLoading)
+	}
+
+	static func aBookOnThePhone() {
+		let shown = book()
+		check(
+			shown.transport, [.previous(enabled: true), .seekBack, .play, .seekForward, .next(enabled: true)],
+			"aBookOnThePhone: transport"
+		)
+		check(shown.trailing, .bookmark(on: false), "aBookOnThePhone: trailing")
+		check(shown.bottom, [.speed(label: "1.25×", on: true), .sleepTimer(on: false), .bookPanel], "aBookOnThePhone: bottom")
+		check(shown.chapterLine, AudioChapterLine(title: "Pig and Pepper", count: "6 of 12"), "aBookOnThePhone: chapter")
+		check(shown.barNote, "1 h 15 min left · 44%", "aBookOnThePhone: note")
+		check(shown.barAtSpeed, true, "aBookOnThePhone: speed of the bar")
+		check(shown.skipsByAction, true, "aBookOnThePhone: skips")
+	}
+
+	static func aBookOfOneChapter() {
+		let shown = book {
+			$0.capabilities.showsPreviousNext = false
+			$0.book?.chapterTitle = nil
+			$0.book?.chapterCount = nil
+		}
+		check(shown.transport, [.seekBack, .play, .seekForward], "aBookOfOneChapter: transport")
+		check(shown.chapterLine, nil, "aBookOfOneChapter: chapter")
+	}
+
+	static func aFinishedBook() {
+		let shown = book {
+			$0.capabilities.canGoNext = false
+			$0.book?.note = "Finished"
+		}
+		check(shown.transport.last, .next(enabled: false), "aFinishedBook: next")
+		check(shown.transport.first, .previous(enabled: true), "aFinishedBook: previous")
+		check(shown.barNote, "Finished", "aFinishedBook: note")
+	}
+
+	static func aBookmarkJustAdded() {
+		let shown = book {
+			$0.sleepTimerLabel = "29 min"
+			$0.book?.bookmarked = true
+		}
+		check(shown.trailing, .bookmark(on: true), "aBookmarkJustAdded: bookmark")
+		check(shown.bottom[1], .sleepTimer(on: true), "aBookmarkJustAdded: timer")
+	}
+
+	static func theBookmarkSaysWhetherItIsSet() {
+		for (on, name) in [(false, "Add a bookmark here"), (true, "Bookmark added")] {
+			check(
+				AudioScreenContent.bookmarkName(on: on, add: "Add a bookmark here", added: "Bookmark added"), name,
+				"theBookmarkSaysWhetherItIsSet: \(on)"
+			)
+		}
+	}
+
+	static func aSpeedOfOne() {
+		let shown = book {
+			$0.book?.speedLabel = "1.0×"
+			$0.book?.speedOn = false
+		}
+		check(shown.bottom.first, .speed(label: "1.0×", on: false), "aSpeedOfOne")
+	}
+
+	static func aBookOnATvWithoutSpeedOrTimer() {
+		let shown = book {
+			$0.capabilities.speed = nil
+			$0.capabilities.sleepTimer = false
+			$0.outputName = "Salon"
+		}
+		check(shown.bottom, [.bookPanel], "aBookOnATvWithoutSpeedOrTimer: bottom")
+		check(shown.outputName, "Salon", "aBookOnATvWithoutSpeedOrTimer: output")
+	}
+
+	static func aBookOnAReconnectingTv() {
+		let steady = book { $0.outputName = "Salon" }
+		let shown = book {
+			$0.outputName = "Salon"
+			$0.reconnecting = true
+		}
+		check(shown.screenModel.targetLabel, .reconnecting, "aBookOnAReconnectingTv: target")
+		check(shown.screenModel.controlsDimmed, true, "aBookOnAReconnectingTv: dimmed")
+		check(shown.screenModel.transportEnabled, false, "aBookOnAReconnectingTv: transport answers")
+		check(shown.screenModel.seekEnabled, false, "aBookOnAReconnectingTv: bar answers")
+		check(shown.transport, steady.transport, "aBookOnAReconnectingTv: transport")
+		check(shown.trailing, steady.trailing, "aBookOnAReconnectingTv: trailing")
+		check(shown.bottom, steady.bottom, "aBookOnAReconnectingTv: bottom")
+		check(shown.chapterLine, steady.chapterLine, "aBookOnAReconnectingTv: chapter")
+	}
+
+	// A seek is refused from the start of a load; the grey bar and the ring wait until it has lasted.
+	static func whatLoadsHoldsItsBar() {
+		for (name, of) in [("book", book), ("music", content)] {
+			for (loading, shows) in [(false, false), (true, false), (true, true)] {
+				let model = of(shows) { $0.loading = loading }.screenModel
+				let what = "whatLoadsHoldsItsBar: \(name) \(loading) \(shows)"
+				check(model.seekEnabled, !loading, "\(what) answers")
+				check(model.barDimmed, shows, "\(what) bar")
+				check(model.playShowsSpinner, shows, "\(what) spinner")
+				check(model.transportEnabled, true, "\(what) transport")
+			}
+		}
+	}
+
+	// Nothing to seek in, whatever loads.
+	static func aTrackWithNoLengthDimsItsBar() {
+		check(content { $0.durationSec = 0 }.screenModel.barDimmed, true, "aTrackWithNoLengthDimsItsBar")
+	}
+
+	static func whatStandsForAMissingArtwork() {
+		check(content().emptyArtwork, .music, "whatStandsForAMissingArtwork: music")
+		check(book().emptyArtwork, .book, "whatStandsForAMissingArtwork: book")
+	}
+
+	static func aBookWithoutItsFields() {
+		let shown = book { $0.book = nil }
+		check(
+			shown.transport, [.previous(enabled: true), .seekBack, .play, .seekForward, .next(enabled: true)],
+			"aBookWithoutItsFields: transport"
+		)
+		check(shown.trailing, .bookmark(on: false), "aBookWithoutItsFields: trailing")
+		check(shown.bottom, [.sleepTimer(on: false), .bookPanel], "aBookWithoutItsFields: bottom")
+		check(shown.chapterLine, nil, "aBookWithoutItsFields: chapter")
+		check(shown.barNote, nil, "aBookWithoutItsFields: note")
+	}
+
+	static func musicHasNoneOfIt() {
+		let shown = content()
+		check(shown.chapterLine, nil, "musicHasNoneOfIt: chapter")
+		check(shown.barAtSpeed, false, "musicHasNoneOfIt: speed of the bar")
+		check(shown.skipsByAction, false, "musicHasNoneOfIt: skips")
+	}
+
+	static func theTimeLeftCountsAtTheSpeed() {
+		let book = AudioBarTimes(note: nil, atSpeed: true)
+		check(book.remaining(positionSec: 300, durationSec: 600, speed: 1.5), 200, "theTimeLeftCountsAtTheSpeed: at 1.5")
+		for speed in [0, -1, Double.nan, .infinity] {
+			check(
+				book.remaining(positionSec: 300, durationSec: 600, speed: speed), 300, "theTimeLeftCountsAtTheSpeed: at \(speed)"
+			)
+		}
+		check(book.remaining(positionSec: 700, durationSec: 600, speed: 1.5), 0, "theTimeLeftCountsAtTheSpeed: past the end")
+		check(
+			AudioBarTimes(note: nil, atSpeed: false).remaining(positionSec: 300, durationSec: 600, speed: 1.5), 300,
+			"theTimeLeftCountsAtTheSpeed: music"
+		)
+	}
+
 	static func main() {
 		musicOnThePhone()
 		musicOnATvThatCannotEdit()
@@ -190,6 +359,20 @@ enum AudioScreenContentTests {
 		aMenuWithoutLinesIsEmpty()
 		aReconnectingTvDimsTheControls()
 		reconnectingChangesNothingElse()
+		aBookOnThePhone()
+		aBookOfOneChapter()
+		aFinishedBook()
+		aBookmarkJustAdded()
+		theBookmarkSaysWhetherItIsSet()
+		aSpeedOfOne()
+		aBookOnATvWithoutSpeedOrTimer()
+		aBookOnAReconnectingTv()
+		whatLoadsHoldsItsBar()
+		aTrackWithNoLengthDimsItsBar()
+		whatStandsForAMissingArtwork()
+		aBookWithoutItsFields()
+		musicHasNoneOfIt()
+		theTimeLeftCountsAtTheSpeed()
 		print("PASS: audio screen content (\(cases) cases)")
 	}
 }

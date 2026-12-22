@@ -51,6 +51,8 @@ struct RemoteArtwork: View {
 	let size: CGSize
 	let image: CGSize
 	let blurred: Bool
+	/// What the audio screen draws when there is no artwork; nil over a TV's video, which leaves the place empty.
+	let empty: AudioEmptyArtwork?
 
 	var body: some View {
 		ZStack {
@@ -66,12 +68,25 @@ struct RemoteArtwork: View {
 				// Opaque: the blur would fade the image's edges otherwise.
 				.blur(radius: blurred ? PlayerConstants.remoteFailureBlurRadius : 0, opaque: blurred)
 				.clipShape(RoundedRectangle(cornerRadius: 8))
+			} else if let empty {
+				Color.white.opacity(0.08)
+					.overlay {
+						Image(systemName: empty == .book ? "book.closed.fill" : "music.note")
+							.resizable()
+							.scaledToFit()
+							.foregroundStyle(.white.opacity(PlayerConstants.audioEmptyArtworkOpacity))
+							.frame(width: emptySide, height: emptySide)
+					}
+					.frame(width: image.width, height: image.height)
+					.clipShape(RoundedRectangle(cornerRadius: 8))
 			}
 		}
 		.frame(width: size.width, height: size.height)
 		.clipShape(RoundedRectangle(cornerRadius: 8))
 		.accessibilityHidden(true)
 	}
+
+	private var emptySide: CGFloat { min(image.width, image.height) * PlayerConstants.audioEmptyArtworkShare }
 }
 
 /// Skip the segment the TV is in, as a band across the bottom of the artwork: the artwork's whole width, so a long
@@ -268,15 +283,14 @@ extension View {
 	}
 }
 
-/// Title and subtitle, left-aligned, two lines each at most; capsAtTop lifts them by the air above the title's
-/// capitals, so the capitals start where the slot does.
+/// Title and subtitle, left-aligned, two lines each at most.
 struct RemoteTitles: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var screen: RemoteScreenState
-	let capsAtTop: Bool
 	// Dynamic Type: each size grows with the text style it stands for, as Android's sp do.
-	@ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 22
+	@ScaledMetric(relativeTo: .title2) private var titleSize = Self.titleBaseSize
 	@ScaledMetric(relativeTo: .subheadline) private var subtitleSize: CGFloat = 15
+	fileprivate static let titleBaseSize: CGFloat = 22
 	private static let gap: CGFloat = 4
 
 	var body: some View {
@@ -295,7 +309,6 @@ struct RemoteTitles: View {
 				Color.clear.preference(key: RemoteTitlesExtraKey.self, value: extra >= 1 ? extra : 0)
 			}
 		}
-		.padding(.top, capsAtTop ? -capsLift : 0)
 	}
 
 	private var texts: some View {
@@ -313,12 +326,6 @@ struct RemoteTitles: View {
 		}
 	}
 
-	/// The first line's box starts the font's ascender above its baseline, its capitals capHeight above it.
-	private var capsLift: CGFloat {
-		let font = UIFont.systemFont(ofSize: titleSize, weight: .bold)
-		return max(font.ascender - font.capHeight, 0)
-	}
-
 	/// The titles on one line each: the title, and the subtitle under it when there is one.
 	private var firstLines: CGFloat {
 		let title = UIFont.systemFont(ofSize: titleSize, weight: .bold).lineHeight
@@ -327,7 +334,27 @@ struct RemoteTitles: View {
 	}
 }
 
-/// The heart on the right of the audio screen's titles: full and in the active color on a favorite.
+/// Lifts the titles by the air above the title's capitals, so the capitals start where the slot does, and no further than
+/// `room` (RemoteMetrics.titlesLiftRoom); nil lifts nothing. Around the slot's measure, not under it: the room is
+/// reckoned from that measure, and the two would answer each other without end.
+struct RemoteCapsLift: ViewModifier {
+	let room: CGFloat?
+	@ScaledMetric(relativeTo: .title2) private var titleSize = RemoteTitles.titleBaseSize
+
+	init(room: CGFloat?) { self.room = room }
+
+	func body(content: Content) -> some View {
+		content.padding(.top, room.map { -min(air, $0) } ?? 0)
+	}
+
+	/// The first line's box starts the font's ascender above its baseline, its capitals capHeight above it.
+	private var air: CGFloat {
+		let font = UIFont.systemFont(ofSize: titleSize, weight: .bold)
+		return max(font.ascender - font.capHeight, 0)
+	}
+}
+
+/// The heart, or a book's bookmark, on the right of the audio screen's titles: full and in the active color while on.
 private struct RemoteTrailingButton: View {
 	let viewModel: PlayerViewModel
 	let trailing: AudioTrailing
@@ -337,18 +364,26 @@ private struct RemoteTrailingButton: View {
 	var body: some View {
 		switch trailing {
 		case .favorite(let on):
-			Button {
-				send(["type": "favorite"])
-			} label: {
-				Image(systemName: on ? "heart.fill" : "heart")
-					.font(.system(size: 22, weight: .semibold))
-					.foregroundStyle(on ? accent : .white)
-					.frame(width: remoteButton, height: remoteButton)
-					.contentShape(Rectangle())
-			}
-			.accessibilityLabel(
-				on ? viewModel.str("unfavorite", "Remove from favorites") : viewModel.str("favorite", "Add to favorites")
-			)
+			button("heart", on: on) { send(["type": "favorite"]) }
+				.accessibilityLabel(
+					on ? viewModel.str("unfavorite", "Remove from favorites") : viewModel.str("favorite", "Add to favorites")
+				)
+		case .bookmark(let on):
+			button("bookmark", on: on) { send(["type": "bookmark"]) }
+				.accessibilityLabel(AudioScreenContent.bookmarkName(
+					on: on, add: viewModel.str("bookmark", "Add a bookmark here"),
+					added: viewModel.str("bookmarkAdded", "Bookmark added")
+				))
+		}
+	}
+
+	private func button(_ symbol: String, on: Bool, action: @escaping () -> Void) -> some View {
+		Button(action: action) {
+			Image(systemName: on ? "\(symbol).fill" : symbol)
+				.font(.system(size: 22, weight: .semibold))
+				.foregroundStyle(on ? accent : .white)
+				.frame(width: remoteButton, height: remoteButton)
+				.contentShape(Rectangle())
 		}
 	}
 }
@@ -363,21 +398,63 @@ struct RemoteTitlesExtraKey: PreferenceKey {
 }
 
 /// The bar, the local chrome's: chapter name, the bar with its marks and thumbnail bubble, elapsed on the left,
-/// "Ends at" and the duration on the right, or the audio screen's times. The segment skip is a band on the artwork,
-/// RemoteSkipBanner.
+/// "Ends at" and the duration on the right, or the audio screen's times. A book's chapter is JS's, never the view
+/// model's: the bar is one chapter long. The segment skip is a band on the artwork, RemoteSkipBanner.
 struct RemoteBar: View {
 	@ObservedObject var viewModel: PlayerViewModel
-	/// The audio screen's right side; nil over a TV's video.
-	let audioTimes: AudioBarTimes?
+	@ObservedObject var screen: RemoteScreenState
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			CurrentChapterLabel(viewModel: viewModel, time: viewModel.time)
+			if let chapter = screen.audio?.chapterLine {
+				RemoteChapterLine(viewModel: viewModel, chapter: chapter) {
+					screen.sendAudio(["type": "listOpen", "list": "chapters"])
+				}
+			} else {
+				CurrentChapterLabel(viewModel: viewModel, time: viewModel.time)
+			}
 			PlayerBottomBar(
 				viewModel: viewModel, time: viewModel.time, showsDuration: true,
-				bubbleHeight: CGFloat(PlayerConstants.remoteTrickplayBubbleHeight), audioTimes: audioTimes
+				bubbleHeight: CGFloat(PlayerConstants.remoteTrickplayBubbleHeight),
+				audioTimes: screen.audio.map { AudioBarTimes(note: $0.barNote, atSpeed: $0.barAtSpeed) }
 			)
 		}
+	}
+}
+
+/// A book's chapter on the left, as CurrentChapterLabel draws a video's, and which one it is on the right, never cut.
+/// The whole line opens the chapters. Twin: ChapterLine in RemoteSlots.kt.
+private struct RemoteChapterLine: View {
+	let viewModel: PlayerViewModel
+	let chapter: AudioChapterLine
+	let open: () -> Void
+
+	var body: some View {
+		Button(action: open) {
+			HStack(spacing: PlayerConstants.audioChapterGap) {
+				Text(chapter.title)
+					.foregroundStyle(.white.opacity(0.7))
+					.lineLimit(1)
+				Spacer(minLength: 0)
+				if let count = chapter.count {
+					Text(count)
+						.foregroundStyle(.white.opacity(0.6))
+						.fixedSize()
+				}
+			}
+			.font(.caption)
+			.contentShape(Rectangle().inset(by: -PlayerConstants.audioChapterTouchOutset))
+		}
+		.buttonStyle(RemoteLineButtonStyle())
+		.accessibilityLabel(viewModel.str("openChapters", "Chapters"))
+		.accessibilityValue([chapter.title, chapter.count].compactMap { $0 }.joined(separator: ", "))
+	}
+}
+
+/// The plain style, but for a disabled button: that one it greys by itself, and the bar's load does not show at once.
+private struct RemoteLineButtonStyle: ButtonStyle {
+	func makeBody(configuration: Configuration) -> some View {
+		configuration.label.opacity(configuration.isPressed ? PlayerConstants.remoteInertOpacity : 1)
 	}
 }
 
@@ -399,9 +476,10 @@ struct RemoteTransportRow: View {
 }
 
 extension View {
-	/// A control the TV's state leaves inactive: dimmed, deaf to touches, and dimmed to VoiceOver too.
-	func remoteInert(_ inert: Bool) -> some View {
-		opacity(inert ? PlayerConstants.remoteInertOpacity : 1)
+	/// A control the TV's state leaves inactive: dimmed, deaf to touches, and dimmed to VoiceOver too. `dimmed`: drawn so;
+	/// the audio screen's bar is deaf from the start of a load, greyed only once it has lasted.
+	func remoteInert(_ inert: Bool, dimmed: Bool? = nil) -> some View {
+		opacity(dimmed ?? inert ? PlayerConstants.remoteInertOpacity : 1)
 			.disabled(inert)
 	}
 }
@@ -554,6 +632,9 @@ private struct RemoteEndButtons: View {
 	@ViewBuilder
 	private func audioButton(_ item: AudioBottomItem, _ audio: AudioScreenContent) -> some View {
 		switch item {
+		case .speed(let label, let on):
+			AudioLinesMenu(menu: audio.speed, onPick: screen.pickMenuLine) { RemoteSpeedLabel(label: label, on: on) }
+				.accessibilityLabel("\(viewModel.str("speed", "Speed")), \(label)")
 		case .sleepTimer(let on):
 			AudioLinesMenu(menu: audio.sleepTimer, onPick: screen.pickMenuLine) {
 				ActiveIcon(systemName: "moon.fill", active: on, showsDot: false)
@@ -569,7 +650,37 @@ private struct RemoteEndButtons: View {
 				ActiveIcon(systemName: "music.note.list", active: false)
 			}
 			.accessibilityLabel(viewModel.str("queue", "Queue"))
+		case .bookPanel:
+			Button {
+				screen.sendAudio(["type": "listOpen", "list": "chapters"])
+			} label: {
+				ActiveIcon(systemName: "list.bullet", active: false)
+			}
+			.accessibilityLabel(viewModel.str("bookPanel", "Chapters, bookmarks and up next"))
 		}
+	}
+}
+
+/// The speed a book plays at, on one line in an icon's place, with an icon's dot: it grows with the text size, and the
+/// TV's name gives way.
+private struct RemoteSpeedLabel: View {
+	let label: String
+	let on: Bool
+	@ScaledMetric(relativeTo: .subheadline) private var size = CGFloat(PlayerConstants.audioSpeedLabelSize)
+	@Environment(\.remoteAccent) private var accent
+
+	var body: some View {
+		VStack(spacing: 3) {
+			Text(label)
+				.font(.system(size: size, weight: .semibold))
+				.foregroundStyle(on ? accent : .white)
+				.fixedSize()
+				.frame(minHeight: 22)
+			ActiveDot(active: on)
+		}
+		.padding(.top, 7)
+		.frame(minWidth: remoteButton, minHeight: remoteButton)
+		.contentShape(Rectangle())
 	}
 }
 
@@ -582,13 +693,17 @@ private struct RemoteTimerLabel: View {
 	var body: some View {
 		if let text = timer.text {
 			Text(text)
-				.font(.system(size: size, weight: .semibold).monospacedDigit())
+				.font(.system(size: fittedSize, weight: .semibold).monospacedDigit())
 				.foregroundStyle(accent)
 				.lineLimit(1)
 				.minimumScaleFactor(0.5)
 				.frame(width: remoteButton, height: PlayerConstants.audioTimerLabelHeight)
 				.accessibilityLabel(timer.spoken ?? text)
 		}
+	}
+
+	private var fittedSize: CGFloat {
+		RemoteMetrics.timerLabelSize(scaled: size, lineHeight: UIFont.systemFont(ofSize: size, weight: .semibold).lineHeight)
 	}
 }
 

@@ -1,0 +1,179 @@
+package expo.modules.mpvplayer.nativeplayer.audio
+
+import android.graphics.Rect
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
+import expo.modules.mpvplayer.cast.target.RemoteTargetHub
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
+import expo.modules.mpvplayer.nativeplayer.MetadataRecord
+import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+// The audio screen as it is drawn, read as TalkBack reads it. Native graphics, for real text heights, and for a sandbox
+// apart: Compose has one dispatcher per sandbox, and a test that ends with a frame pending there leaves it stuck, so
+// nothing recomposes in the tests after it.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AudioPlayerScreenTest {
+    private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    private val session = AudioPlayerSession(emit = { _, _ -> }, onTornDown = {}, hub = RemoteTargetHub())
+
+    private fun config(change: AudioPlayerConfigRecord.() -> Unit = {}) = AudioPlayerConfigRecord().apply {
+        metadata = MetadataRecord().also {
+            it.itemId = "a"
+            it.title = "Blue in Green"
+        }
+        positionSec = 10.0
+        durationSec = 240.0
+        capabilities.sleepTimer = true
+        change()
+    }
+
+    @Before
+    fun present() {
+        PlayerTestLooper.holdFrames()
+        session.present(activity, config())
+        PlayerTestLooper.run()
+    }
+
+    @After
+    fun close() {
+        session.teardownImmediately()
+        OutputPickerPresenter.dismiss()
+        OutputPickerPresenter.openRemote = {}
+        PlayerTestLooper.run()
+        PlayerTestLooper.releaseFrames()
+    }
+
+    private fun everyView(root: View): List<View> =
+        if (root is ViewGroup) listOf(root) + (0 until root.childCount).flatMap { everyView(root.getChildAt(it)) } else listOf(root)
+
+    private fun root(): RootForTest =
+        everyView(activity.findViewById(android.R.id.content)).filterIsInstance<ViewRootForTest>().first()
+
+    private fun nodes(): List<SemanticsNode> {
+        val root = root()
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return walk(root.semanticsOwner.rootSemanticsNode)
+    }
+
+    private fun node(description: String) =
+        nodes().first { description in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+
+    private fun moonSays() = node("Sleep timer").config.getOrNull(SemanticsProperties.StateDescription)
+
+    @Test
+    fun theMoonSaysTheMinutesLeftNotTheSeconds() {
+        val said = (0..11).map { second ->
+            session.update(config {
+                sleepTimerLabel = "29:%02d".format(11 - second)
+                sleepTimerSpoken = "30 minutes"
+            })
+            PlayerTestLooper.run()
+            moonSays()
+        }
+        assertEquals(setOf<String?>("30 minutes"), said.toSet())
+        // The label under it still counts each second.
+        assertEquals("29:00", session.screenState?.audioTimerLabel)
+
+        session.update(config())
+        PlayerTestLooper.run()
+        assertEquals(null, moonSays())
+    }
+
+    /** Lets [ms] pass, drawing the frames of it. */
+    private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    private fun spins() = nodes().any {
+        it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) == androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate
+    }
+
+    private fun barAnswers() = SemanticsProperties.Disabled !in node(session.viewModel.playbackPositionLabel).config
+
+    @Test
+    fun aShortLoadShowsNothingButStillRefusesASeek() {
+        session.update(config { loading = true })
+        pass(370)
+        assertFalse(spins())
+        assertFalse(barAnswers())
+
+        session.update(config())
+        pass(50)
+        assertFalse(spins())
+        assertTrue(barAnswers())
+        // Nothing of it is left to show later.
+        pass(1_000)
+        assertFalse(spins())
+    }
+
+    @Test
+    fun aLongLoadShowsUntilItEnds() {
+        session.update(config { loading = true })
+        pass(550)
+        assertTrue(spins())
+
+        session.update(config())
+        pass(50)
+        assertFalse(spins())
+        assertTrue(barAnswers())
+    }
+
+    private fun textNode(text: String) =
+        nodes().first { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } }
+
+    // Couched at the largest text size, the column fills the view it scrolls in: the title lifted past its top was cut.
+    @Test
+    @Config(sdk = [34], qualifiers = "w640dp-h320dp-land", fontScale = 2f)
+    fun aLongTitleIsNotCutAtTheLargestTextSize() {
+        val title = "Blue in Green, the long title of a track that takes two lines"
+        session.update(config {
+            metadata!!.title = title
+            metadata!!.subtitle = "Miles Davis, John Coltrane, Cannonball Adderley, Bill Evans, Paul Chambers and Jimmy Cobb"
+        })
+        // The gaps give way to the slots once those are measured, and Robolectric draws no frame to place them in.
+        repeat(3) {
+            PlayerTestLooper.run()
+            root().measureAndLayoutForTest()
+        }
+
+        val texts = textNode(title)
+        val scroll = generateSequence(texts) { it.parent }.first { SemanticsProperties.VerticalScrollAxisRange in it.config }
+        // The slots do not fit, or there is nothing to see here.
+        assertTrue("scrolls", scroll.config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 0f)
+        assertEquals(scroll.positionInRoot.y, texts.positionInRoot.y, 0.5f)
+    }
+
+    // The sheet's Remote over a TV that plays something else: a film, while the music waits here.
+    @Test
+    fun theSheetsRemoteAsksForWhatTheTvPlays() {
+        var asked = 0
+        OutputPickerPresenter.openRemote = { asked++ }
+        session.viewModel.onOutputSheetRequested!!(Rect())
+
+        OutputPickerPresenter.presentedController!!.remote()
+
+        assertEquals(1, asked)
+        assertFalse(OutputPickerPresenter.isPresented)
+    }
+}

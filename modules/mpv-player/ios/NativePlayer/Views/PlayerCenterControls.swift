@@ -224,14 +224,17 @@ struct PlayerCenterControls: View {
 	// MARK: - Audio row
 
 	/// Shuffle, previous, play, next, repeat, those the output has: previous and next at the size a video's seeks have.
+	/// A book has the seeks themselves, and its previous and next, from chapter to chapter, at a video's size.
 	private func audioRow(_ s: TransportStyle, _ slots: [AudioTransportSlot]) -> some View {
-		FittingGapStack(gap: s.gap) {
-			ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in audioButton(slot, s) }
+		let byChapter = slots.contains(.seekBack)
+		return FittingGapStack(gap: s.gap) {
+			ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in audioButton(slot, s, byChapter: byChapter) }
 		}
 	}
 
 	@ViewBuilder
-	private func audioButton(_ slot: AudioTransportSlot, _ s: TransportStyle) -> some View {
+	private func audioButton(_ slot: AudioTransportSlot, _ s: TransportStyle, byChapter: Bool) -> some View {
+		let neighbour = byChapter ? (icon: CGFloat(22), frame: s.side) : (icon: CGFloat(28), frame: s.seek)
 		switch slot {
 		case .shuffle(let on, let enabled):
 			Button { sendAudio(["type": "shuffle"]) } label: { ActiveIcon(systemName: "shuffle", active: on) }
@@ -239,20 +242,38 @@ struct PlayerCenterControls: View {
 				.accessibilityAddTraits(on ? .isSelected : [])
 				.remoteInert(!enabled)
 		case .previous(let enabled):
-			controlButton(systemName: "backward.end.fill", iconSize: 28, frame: s.seek) {
+			controlButton(systemName: "backward.end.fill", iconSize: neighbour.icon, frame: neighbour.frame) {
 				viewModel.haptic()
 				viewModel.engine?.skipToPrevious()
 			}
-			.accessibilityLabel(viewModel.str("previousTrack", "Previous track"))
+			.accessibilityLabel(
+				byChapter ? viewModel.str("previousChapter", "Previous chapter") : viewModel.str("previousTrack", "Previous track")
+			)
 			.remoteInert(!enabled)
+		// JS moves in the book: the view model's own seek would stop at the chapter's edges.
+		case .seekBack:
+			seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: 28, frame: s.seek) {
+				sendAudio(["type": "skip", "direction": "back"])
+			}
+			.accessibilityLabel(viewModel.str("skipBack", "Skip back"))
+			// The name has the seconds in it: the glyph's own number would say them twice.
+			.accessibilityValue("")
 		case .play:
 			playDisc(s)
+		case .seekForward:
+			seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: 28, frame: s.seek) {
+				sendAudio(["type": "skip", "direction": "forward"])
+			}
+			.accessibilityLabel(viewModel.str("skipForward", "Skip forward"))
+			.accessibilityValue("")
 		case .next(let enabled):
-			controlButton(systemName: "forward.end.fill", iconSize: 28, frame: s.seek) {
+			controlButton(systemName: "forward.end.fill", iconSize: neighbour.icon, frame: neighbour.frame) {
 				viewModel.haptic()
 				viewModel.engine?.skipToNext()
 			}
-			.accessibilityLabel(viewModel.str("nextTrack", "Next track"))
+			.accessibilityLabel(
+				byChapter ? viewModel.str("nextChapter", "Next chapter") : viewModel.str("nextTrack", "Next track")
+			)
 			.remoteInert(!enabled)
 		case .repeatMode(let mode):
 			Button { sendAudio(["type": "repeat"]) } label: {

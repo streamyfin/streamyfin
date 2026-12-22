@@ -57,6 +57,13 @@ swiftc -module-cache-path "$test_dir/modules" \
 
 swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/LoadingDelay.swift \
+  tests/native/LoadingDelayTests.swift \
+  -o "$test_dir/loading-delay"
+"$test_dir/loading-delay"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
   modules/mpv-player/ios/NativePlayer/Audio/PlayerListPanelModel.swift \
   tests/native/PlayerListPanelModelTests.swift \
   -o "$test_dir/player-list-panel-model"

@@ -9,7 +9,9 @@ enum AudioRepeat: String {
 enum AudioTransportSlot: Equatable {
 	case shuffle(on: Bool, enabled: Bool)
 	case previous(enabled: Bool)
+	case seekBack
 	case play
+	case seekForward
 	case next(enabled: Bool)
 	case repeatMode(AudioRepeat)
 }
@@ -17,18 +19,40 @@ enum AudioTransportSlot: Equatable {
 /// What stands on the right of the titles.
 enum AudioTrailing: Equatable {
 	case favorite(on: Bool)
+	/// On for a moment, once a bookmark was added.
+	case bookmark(on: Bool)
 }
 
 /// One button on the right of the bottom row, or of the top bar where that row goes there.
 enum AudioBottomItem: Equatable {
+	case speed(label: String, on: Bool)
 	/// Lit while a timer runs. Its time left is apart, in RemoteScreenState.audioTimerLabel: it changes each second.
 	case sleepTimer(on: Bool)
 	case queue
+	case bookPanel
+}
+
+/// What stands for the artwork when there is none.
+enum AudioEmptyArtwork: Equatable {
+	case music, book
+}
+
+/// The line above a book's bar: the chapter playing, and which one it is.
+struct AudioChapterLine: Equatable {
+	let title: String
+	let count: String?
 }
 
 /// The bar's right side on the audio screen: the time left, and `note` before it.
 struct AudioBarTimes: Equatable {
 	let note: String?
+	/// The time left counts at the speed played.
+	let atSpeed: Bool
+
+	func remaining(positionSec: Double, durationSec: Double, speed: Double) -> Double {
+		let left = max(durationSec - positionSec, 0)
+		return atSpeed && speed.isFinite && speed > 0 ? left / speed : left
+	}
 }
 
 /// The speeds an output plays at.
@@ -79,6 +103,16 @@ struct AudioButtonMenu: Equatable {
 	let lines: [AudioMenuLine]
 }
 
+/// What only a book shows, as JS wrote it (AudioPlayerBook).
+struct AudioBookInput: Equatable {
+	var chapterTitle: String?
+	var chapterCount: String?
+	var note: String?
+	var speedLabel: String
+	var speedOn: Bool
+	var bookmarked: Bool
+}
+
 /// What JS sent of the audio session, in plain values (AudioPlayerConfigRecord.toScreenInput).
 struct AudioScreenInput: Equatable {
 	/// "music" | "book".
@@ -96,6 +130,8 @@ struct AudioScreenInput: Equatable {
 	var reconnecting = false
 	/// Every button's lines, mixed.
 	var menu: [AudioMenuLine] = []
+	/// Nil for music.
+	var book: AudioBookInput?
 }
 
 /// What each place of the remote screen holds when it shows the audio session instead of a video on the TV. A button
@@ -105,30 +141,46 @@ struct AudioScreenContent: Equatable {
 	let trailing: AudioTrailing?
 	let bottom: [AudioBottomItem]
 	let outputName: String?
+	let emptyArtwork: AudioEmptyArtwork
 	let barNote: String?
+	let barAtSpeed: Bool
+	/// Above the bar; nil for music and for a book of one chapter.
+	let chapterLine: AudioChapterLine?
+	/// Back and forward go to JS as `skip`: the view model's own seek stops at the edges of the bar, the chapter's.
+	let skipsByAction: Bool
 	let more: AudioButtonMenu
 	let sleepTimer: AudioButtonMenu
 	let speed: AudioButtonMenu
 	let screenModel: RemoteScreenModel
 
-	static func of(_ input: AudioScreenInput) -> AudioScreenContent {
+	/// `showsLoading`: a load has lasted long enough to be drawn (LoadingDelay). A seek is refused from its start.
+	static func of(_ input: AudioScreenInput, showsLoading: Bool = false) -> AudioScreenContent {
 		let offers = input.capabilities
+		let isBook = input.kind == "book"
 		var transport: [AudioTransportSlot] = []
 		if offers.shuffle { transport.append(.shuffle(on: input.shuffled, enabled: offers.shuffleEnabled)) }
 		// Previous always answers: on the first track the session starts it again.
 		if offers.showsPreviousNext { transport.append(.previous(enabled: true)) }
+		if isBook { transport.append(.seekBack) }
 		transport.append(.play)
+		if isBook { transport.append(.seekForward) }
 		if offers.showsPreviousNext { transport.append(.next(enabled: offers.canGoNext)) }
 		if offers.repeatMode { transport.append(.repeatMode(input.repeatMode)) }
 		var bottom: [AudioBottomItem] = []
+		if offers.speed != nil, let book = input.book { bottom.append(.speed(label: book.speedLabel, on: book.speedOn)) }
 		if offers.sleepTimer { bottom.append(.sleepTimer(on: input.sleepTimerLabel != nil)) }
 		if offers.queue { bottom.append(.queue) }
+		if offers.bookPanel { bottom.append(.bookPanel) }
 		return AudioScreenContent(
 			transport: transport,
-			trailing: offers.favorite ? .favorite(on: input.favorite) : nil,
+			trailing: trailing(input),
 			bottom: bottom,
 			outputName: input.outputName,
-			barNote: nil,
+			emptyArtwork: isBook ? .book : .music,
+			barNote: input.book?.note,
+			barAtSpeed: isBook,
+			chapterLine: input.book?.chapterTitle.map { AudioChapterLine(title: $0, count: input.book?.chapterCount) },
+			skipsByAction: isBook,
 			more: menu(.more, in: input.menu),
 			sleepTimer: menu(.sleepTimer, in: input.menu),
 			speed: menu(.speed, in: input.menu),
@@ -138,13 +190,15 @@ struct AudioScreenContent: Equatable {
 				targetLabel: input.reconnecting ? .reconnecting : .name(input.outputName),
 				controlsDimmed: input.reconnecting,
 				transportEnabled: !input.reconnecting,
-				seekEnabled: !input.reconnecting && input.durationSec > 0,
+				// What loads has nowhere to seek to yet, even with its length known.
+				seekEnabled: !input.reconnecting && !input.loading && input.durationSec > 0,
+				barDimmed: input.reconnecting || showsLoading || input.durationSec <= 0,
 				trackMenusEnabled: false,
 				showsEpisodes: false,
 				showsTrackMenus: false,
 				showsMoreMenu: true,
 				showsPreviousNext: offers.showsPreviousNext,
-				playShowsSpinner: !input.reconnecting && input.loading,
+				playShowsSpinner: !input.reconnecting && showsLoading,
 				nextUpVisible: false,
 				failure: nil,
 				canPlayHere: false,
@@ -152,6 +206,14 @@ struct AudioScreenContent: Equatable {
 				closes: nil
 			)
 		)
+	}
+
+	/// What the bookmark's button is called: `added` while it is filled, `add` otherwise.
+	static func bookmarkName(on: Bool, add: String, added: String) -> String { on ? added : add }
+
+	private static func trailing(_ input: AudioScreenInput) -> AudioTrailing? {
+		if input.capabilities.favorite { return .favorite(on: input.favorite) }
+		return input.capabilities.bookmark ? .bookmark(on: input.book?.bookmarked == true) : nil
 	}
 
 	private static func menu(_ group: AudioMenuGroup, in lines: [AudioMenuLine]) -> AudioButtonMenu {

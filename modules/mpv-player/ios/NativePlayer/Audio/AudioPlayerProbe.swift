@@ -14,13 +14,15 @@ import Foundation
 /// `-AudioPlayerProbeQueue <tracks>`, `-AudioPlayerProbeTrack <index>`, the one it starts on,
 /// `-AudioPlayerProbeReadOnly YES`, `-AudioPlayerProbeRefuseMoves YES`, no answer to a move,
 /// `-AudioPlayerProbeList playlists`, what the queue button opens, `-AudioPlayerProbeRefuseCreate YES` and
-/// `-AudioPlayerProbeRefuseAdd YES`, what that list fails at. Android: AudioPlayerProbe.kt.
+/// `-AudioPlayerProbeRefuseAdd YES`, what that list fails at. `-AudioPlayerProbeBook YES` plays a book instead, which a
+/// TV plays with its speed and its timer: `-AudioPlayerProbeChapters <n>`, 12 by default, and
+/// `-AudioPlayerProbeFinished YES`, at its end. Android: AudioPlayerProbe.kt.
 enum AudioPlayerProbe {
 	static let launchArgument = "AudioPlayerProbe"
 	static let notification = "expo.modules.mpvplayer.AUDIO_PLAYER_PROBE"
 	private static let clockMs: Double = 1_000
 	/// What the log says of an action, in this order.
-	private static let logged = ["type", "positionSec", "rate", "list", "id", "from", "to", "around", "text"]
+	private static let logged = ["type", "positionSec", "direction", "rate", "list", "id", "from", "to", "around", "text"]
 	private static var current: AudioPlayerSession?
 	private static var cancelClock: (() -> Void)?
 	private static let log: (String) -> Void = { Logger.shared.log($0, type: "AudioPlayerProbe") }
@@ -92,13 +94,13 @@ enum AudioPlayerProbe {
 
 	private static func tick(_ session: AudioPlayerSession, _ music: ProbeMusic) {
 		cancelClock = mainQueueSchedule(clockMs) {
-			let track = music.track
+			let place = music.place
 			let timed = music.tickTimer()
 			let moved = music.tick()
-			if timed || music.track != track {
+			if timed || music.place != place {
 				_ = session.update(config: music.config())
 			} else if moved {
-				session.updatePosition(positionSec: music.position, durationSec: ProbeMusic.durationSec)
+				session.updatePosition(positionSec: music.position, durationSec: music.durationSec)
 			}
 			tick(session, music)
 		}
@@ -120,6 +122,9 @@ private struct ProbeLook {
 	let list: String?
 	let refuseCreate: Bool
 	let refuseAdd: Bool
+	let book: Bool
+	let chapters: Int
+	let finished: Bool
 
 	init(_ defaults: UserDefaults) {
 		func key(_ name: String) -> String { "\(AudioPlayerProbe.launchArgument)\(name)" }
@@ -136,6 +141,9 @@ private struct ProbeLook {
 		list = defaults.string(forKey: key("List"))
 		refuseCreate = defaults.bool(forKey: key("RefuseCreate"))
 		refuseAdd = defaults.bool(forKey: key("RefuseAdd"))
+		book = defaults.bool(forKey: key("Book"))
+		chapters = defaults.object(forKey: key("Chapters")) == nil ? 12 : defaults.integer(forKey: key("Chapters"))
+		finished = defaults.bool(forKey: key("Finished"))
 	}
 }
 
@@ -145,9 +153,9 @@ private struct ProbeSequel {
 	let change: () -> Void
 }
 
-/// The app's audio session, made up: a queue on a clock of one second.
+/// The app's audio session, made up: a queue on a clock of one second, or a book.
 private final class ProbeMusic {
-	static let durationSec: Double = 240
+	private static let trackSec: Double = 240
 	private static let artist = "Bench artist"
 	private static let queueList = "queue"
 	private static let playlists = "playlists"
@@ -165,8 +173,10 @@ private final class ProbeMusic {
 	/// The tracks by their number, in the order they play.
 	private var queue: [Int]
 	/// The place in `queue` of the track playing.
-	private(set) var track: Int
-	private(set) var position: Double = 0
+	private var track: Int
+	private var inTrack: Double = 0
+	/// What plays instead of the queue; nil for music.
+	private let book: ProbeBook?
 	private(set) var playing = false
 	private var shuffled = false
 	private var repeatMode = AudioRepeat.off
@@ -186,13 +196,24 @@ private final class ProbeMusic {
 		self.look = look
 		queue = Array(1..<look.queue + 1)
 		track = min(max(look.track, 0), max(look.queue - 1, 0))
+		book = look.book ? ProbeBook(chapters: look.chapters, finished: look.finished) : nil
 	}
+
+	/// What the bar is of: the track's place in the queue, or the chapter's in the book.
+	var place: Int { book?.chapter ?? track }
+	/// In the bar.
+	var position: Double { book?.inChapter ?? inTrack }
+	var durationSec: Double { book == nil ? Self.trackSec : ProbeBook.chapterSec }
 
 	/// One second later; false when nothing moved.
 	func tick() -> Bool {
 		guard playing else { return false }
-		position += 1
-		if position >= Self.durationSec { go(to: track + 1) }
+		if let book {
+			playing = book.tick()
+			return true
+		}
+		inTrack += 1
+		if inTrack >= Self.trackSec { go(to: track + 1) }
 		return true
 	}
 
@@ -204,10 +225,11 @@ private final class ProbeMusic {
 	}
 
 	func apply(_ action: [String: Any]) -> ProbeSequel? {
+		if book?.apply(action) == true { return nil }
 		switch action["type"] as? String {
 		case "play": playing = true
 		case "pause": playing = false
-		case "seek": position = action["positionSec"] as? Double ?? position
+		case "seek": inTrack = action["positionSec"] as? Double ?? inTrack
 		case "next": go(to: track + 1)
 		case "previous": go(to: track - 1)
 		case "shuffle": shuffled.toggle()
@@ -218,6 +240,9 @@ private final class ProbeMusic {
 			case .one: repeatMode = .off
 			}
 		case "favorite": favorite.toggle()
+		case "bookmark":
+			book?.bookmarked = true
+			return ProbeSequel(delayMs: ProbeBook.bookmarkMs) { self.book?.bookmarked = false }
 		case "menu":
 			switch action["id"] as? String {
 			case "sleep.\(Self.runningMinutes)": timer = Self.runningMinutes * 60
@@ -244,7 +269,7 @@ private final class ProbeMusic {
 
 	private func go(to index: Int) {
 		track = min(max(index, 0), max(queue.count - 1, 0))
-		position = 0
+		inTrack = 0
 	}
 
 	private func show(_ list: String?) {
@@ -405,8 +430,8 @@ private final class ProbeMusic {
 		let config = AudioPlayerConfigRecord()
 		config.metadata = metadata
 		config.playing = playing
-		config.positionSec = position
-		config.durationSec = Self.durationSec
+		config.positionSec = inTrack
+		config.durationSec = Self.trackSec
 		config.capabilities = offers
 		config.shuffled = shuffled
 		config.repeatMode = repeatMode.rawValue
@@ -415,7 +440,7 @@ private final class ProbeMusic {
 		config.sleepTimerSpoken = timer.map { "\(($0 + 59) / 60) minutes" }
 		config.outputName = look.output
 		config.reconnecting = look.reconnecting
-		config.menu = menu()
+		config.menu = menu() + (book?.speedLines() ?? [])
 		config.list = openList.map { $0 == Self.playlists ? playlistRows() : queueRows() }
 		config.technicalLines = technicalInfo ? technicalLines() : nil
 		if let parts = look.tint?.split(separator: ","), parts.count == 3 {
@@ -425,6 +450,7 @@ private final class ProbeMusic {
 			colors.accent = String(parts[2])
 			config.tint = colors
 		}
+		book?.fill(config, title: look.title)
 		return config
 	}
 }

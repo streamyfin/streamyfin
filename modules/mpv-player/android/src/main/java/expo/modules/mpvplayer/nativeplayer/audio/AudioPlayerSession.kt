@@ -18,6 +18,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.output.OutputPickerStrings
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
@@ -66,6 +67,9 @@ class AudioPlayerSession(
 
     /** The track this device plays now, as the output sheet's row for it says; null when it plays nothing here. */
     private var playingHere: String? = null
+
+    private var input: AudioScreenInput? = null
+    private val loading = LoadingDelay(mainLooperSchedule()) { screenState?.let(::showContent) }
 
     /** What the screen draws besides the view model; null until presented. */
     var screenState: RemoteScreenState? = null
@@ -157,7 +161,9 @@ class AudioPlayerSession(
         viewModel.speed = config.rate
         // Compose publishes again only what differs from what it holds.
         state.replace(config.outputName, config.imageHeaders, config.tint, reduced = false)
-        state.audio = AudioScreenContent.of(config.toScreenInput())
+        input = config.toScreenInput()
+        loading.update(config.loading)
+        showContent(state)
         state.audioTimerLabel = config.sleepTimerLabel
         state.audioTimerSpoken = config.sleepTimerSpoken
         state.publishList(config.list?.toList())
@@ -165,6 +171,11 @@ class AudioPlayerSession(
         viewModel.technicalLines = config.technicalLines.orEmpty().map { it.label to it.value }
         playingHere = config.metadata?.title?.takeIf { config.playing && config.outputName == null }
         engine.publish(config.playing, config.loading, config.positionSec, config.durationSec, config.rate, itemId)
+    }
+
+    /** Again when a load has lasted, with nothing new from JS. */
+    private fun showContent(state: RemoteScreenState) {
+        input?.let { state.audio = AudioScreenContent.of(it, showsLoading = loading.shows) }
     }
 
     override fun dismiss(reason: String, completion: (() -> Unit)?) {
@@ -194,6 +205,7 @@ class AudioPlayerSession(
     }
 
     private fun detach() {
+        loading.close()
         backCallback?.remove()
         backCallback = null
         lifecycleObserver?.let { observer -> (host as? LifecycleOwner)?.lifecycle?.removeObserver(observer) }

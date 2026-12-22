@@ -130,8 +130,21 @@ export type AudioPlayerList = {
   error?: string | null;
 };
 
-/** What only a book shows. No field yet: the book's places give it its own. */
-export type AudioPlayerBook = Record<string, never>;
+/** What only a book shows. Its bar is the chapter's: `positionSec` and `durationSec` are the chapter's too. */
+export type AudioPlayerBook = {
+  /** The line above the bar; null for a book of one chapter. */
+  chapterTitle: string | null;
+  /** On that line's right: "6 of 12". */
+  chapterCount: string | null;
+  /** On the bar's right, before the time left: "1 h 15 min left · 44%", "Finished". */
+  note: string | null;
+  /** The speed's button: "1.25×". */
+  speedLabel: string;
+  /** Not 1×: in the active color. */
+  speedOn: boolean;
+  /** A bookmark was just added: the button is filled, and its name says so. */
+  bookmarked: boolean;
+};
 
 /** What a screen reader says of the audio screen's own buttons, English fallbacks as for `NativePlayerStrings`. */
 export type AudioPlayerStrings = Partial<
@@ -146,6 +159,17 @@ export type AudioPlayerStrings = Partial<
     | "more"
     | "previousTrack"
     | "nextTrack"
+    | "previousChapter"
+    | "nextChapter"
+    /** Whole sentences, the seconds in them. */
+    | "skipBack"
+    | "skipForward"
+    | "bookmark"
+    /** The bookmark's name while `book.bookmarked` is true. */
+    | "bookmarkAdded"
+    | "speed"
+    | "bookPanel"
+    | "openChapters"
     | "listRemove"
     | "listMove"
     | "listPlaying",
@@ -202,6 +226,8 @@ export type AudioPlayerPresentConfig = {
 export type AudioPlayerAction =
   | { type: "play" | "pause" | "next" | "previous" }
   | { type: "seek"; positionSec: number }
+  /** In a book, past the chapter's edge too: the bar's seek stops there. */
+  | { type: "skip"; direction: "back" | "forward" }
   | { type: "rate"; rate: number }
   | { type: "shuffle" | "repeat" | "favorite" | "bookmark" }
   | { type: "menu"; id: string }

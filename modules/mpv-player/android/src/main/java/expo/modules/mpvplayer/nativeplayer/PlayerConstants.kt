@@ -183,12 +183,24 @@ object PlayerConstants {
     const val RELAY_SEEK_SETTLE_SEC = 0.5
     const val RELAY_SEEK_HOLD_MS = 2000L
 
+    /** How long a load lasts before the audio screen shows it, the bar greyed and the ring in play (LoadingDelay): the
+     *  next track of a queue takes up to 370 ms on a TV, measured, and is no load to show.
+     *  iOS: PlayerConstants.audioLoadingDelayMs. */
+    const val AUDIO_LOADING_DELAY_MS = 500L
+
     // The audio screen's own places. Twins: audio* in PlayerConstants.swift.
     /** Between the titles and the heart on their right. */
     const val AUDIO_TRAILING_GAP_DP = 8
     /** The sleep timer's time left, in the room of the dot under the moon: at any text size it stays in this height. */
     const val AUDIO_TIMER_LABEL_SP = 11
     const val AUDIO_TIMER_LABEL_HEIGHT_DP = 13
+    /** The drawing that stands for the artwork of an album or a book without one, in shares of the box's shorter side. */
+    const val AUDIO_EMPTY_ARTWORK_SHARE = 0.25f
+    const val AUDIO_EMPTY_ARTWORK_ALPHA = 0.4f
+    /** A book's speed, written on its button; it grows with the text size. */
+    const val AUDIO_SPEED_LABEL_SP = 15
+    /** Between the chapter above the bar and which one it is. */
+    const val AUDIO_CHAPTER_GAP_DP = 12
 
     /** The list panel: how close to an edge of the rows it was sent the ones past it are asked for (JS sends
      *  AUDIO_PLAYER_LIST_WINDOW at once), and how long a dragged order stays on screen when nobody answers.

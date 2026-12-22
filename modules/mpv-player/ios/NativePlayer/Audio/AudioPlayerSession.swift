@@ -23,6 +23,8 @@ final class AudioPlayerSession: PresentedPlayer {
 	/// what changed is published again.
 	private var chrome: AudioChrome?
 	private var colors: AudioTint?
+	private var input: AudioScreenInput?
+	private lazy var loading = LoadingDelay(schedule: mainQueueSchedule) { [weak self] in self?.showContent() }
 	/// The track this device plays now, as the output sheet's row for it says; nil when it plays nothing here.
 	private var playingHere: String?
 
@@ -108,8 +110,9 @@ final class AudioPlayerSession: PresentedPlayer {
 		}
 		// The bar moves on by itself between two positions, at this speed.
 		if viewModel.speed != config.rate { viewModel.speed = config.rate }
-		let content = AudioScreenContent.of(config.toScreenInput())
-		if screen.audio != content { screen.audio = content }
+		input = config.toScreenInput()
+		loading.update(loading: config.loading)
+		showContent()
 		if screen.audioTimerLabel.text != config.sleepTimerLabel { screen.audioTimerLabel.text = config.sleepTimerLabel }
 		if screen.audioTimerLabel.spoken != config.sleepTimerSpoken { screen.audioTimerLabel.spoken = config.sleepTimerSpoken }
 		screen.publishList(config.list?.toList())
@@ -126,6 +129,13 @@ final class AudioPlayerSession: PresentedPlayer {
 			playing: config.playing, loading: config.loading, positionSec: config.positionSec,
 			durationSec: config.durationSec, rate: config.rate, itemId: itemId
 		)
+	}
+
+	/// Again when a load has lasted, with nothing new from JS.
+	private func showContent() {
+		guard let input else { return }
+		let content = AudioScreenContent.of(input, showsLoading: loading.shows)
+		if screen.audio != content { screen.audio = content }
 	}
 
 	/// Emits onDismiss and slides the screen away; the audio plays on. The module forgets the session only once the
@@ -162,6 +172,7 @@ final class AudioPlayerSession: PresentedPlayer {
 	}
 
 	private func detach() {
+		loading.close()
 		engine.shutdown()
 		viewModel.engine = nil
 		viewController = nil

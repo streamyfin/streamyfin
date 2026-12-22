@@ -152,12 +152,25 @@ enum PlayerConstants {
 	static let relaySeekSettleSec: Double = 0.5
 	static let relaySeekHoldMs: Double = 2000
 
+	/// How long a load lasts before the audio screen shows it, the bar greyed and the ring in play (LoadingDelay): the
+	/// next track of a queue takes up to 370 ms on a TV, measured, and is no load to show. Android: AUDIO_LOADING_DELAY_MS.
+	static let audioLoadingDelayMs: Double = 500
+
 	// The audio screen's own places. Twins: AUDIO_* in PlayerConstants.kt.
 	/// Between the titles and the heart on their right.
 	static let audioTrailingGap: Double = 8
 	/// The sleep timer's time left, in the room of the dot under the moon: at any text size it stays in this height.
 	static let audioTimerLabelSize: Double = 11
 	static let audioTimerLabelHeight: Double = 13
+	/// The drawing that stands for the artwork of an album or a book without one, in shares of the box's shorter side.
+	static let audioEmptyArtworkShare: Double = 0.25
+	static let audioEmptyArtworkOpacity: Double = 0.4
+	/// A book's speed, written on its button; it grows with the text size.
+	static let audioSpeedLabelSize: Double = 15
+	/// Between the chapter above the bar and which one it is; and how far around that line, a caption's height, a touch
+	/// still opens the chapters (iOS only: Compose widens a small button's touch area itself).
+	static let audioChapterGap: Double = 12
+	static let audioChapterTouchOutset: Double = 15
 
 	/// The list panel: how close to an edge of the rows it was sent the ones past it are asked for (JS sends
 	/// AUDIO_PLAYER_LIST_WINDOW at once), and how long a dragged order stays on screen when nobody answers.

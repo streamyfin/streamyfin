@@ -194,6 +194,7 @@ describe("audio events", () => {
 
   it.each<AudioPlayerAction>([
     { type: "seek", positionSec: 90 },
+    { type: "skip", direction: "back" },
     { type: "listClose", list: "queue" },
     { type: "listSubmit", list: "playlists", text: "Road trip" },
   ])("a $type reaches the audio listener as it was sent", (action) => {

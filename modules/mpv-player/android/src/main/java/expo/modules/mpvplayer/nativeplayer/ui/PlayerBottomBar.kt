@@ -67,7 +67,6 @@ import expo.modules.mpvplayer.nativeplayer.audio.AudioBarTimes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** The timeline runs left to right in every language: the bar's touch reads its x from the left edge, and a
@@ -83,10 +82,12 @@ fun PlayerBottomBar(
     // The trickplay bubble's height; the remote screen's is a little larger.
     bubbleHeight: Dp = PlayerConstants.TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
     // The audio screen's right side, in place of "Ends at" and the duration: its note, then the time left.
-    audioTimes: AudioBarTimes? = null
+    audioTimes: AudioBarTimes? = null,
+    // A book's chapter, in place of the view model's own: a book gives it no chapters.
+    chapterLine: (@Composable () -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight, audioTimes)
+        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight, audioTimes, chapterLine)
     }
 }
 
@@ -95,7 +96,7 @@ val PlayerBottomBarHorizontalPadding = 16.dp
 
 @Composable
 private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp, bubbleHeight: Dp,
-    audioTimes: AudioBarTimes?,
+    audioTimes: AudioBarTimes?, chapterLine: (@Composable () -> Unit)?,
 ) {
     // A live stream has no timeline: the badge stands where a film has its
     // bar and its times.
@@ -128,7 +129,9 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
             .padding(horizontal = horizontalPadding, vertical = 12.dp)
     ) {
         // Chapter name on the left above the scrubber
-        currentChapter?.name?.let { chName ->
+        if (chapterLine != null) {
+            Box(Modifier.padding(bottom = 6.dp)) { chapterLine() }
+        } else currentChapter?.name?.let { chName ->
             Text(
                 text = chName,
                 color = Color.White.copy(alpha = 0.75f),
@@ -194,7 +197,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                 }
 
                 Text(
-                    text = if (audioTimes != null) "-" + formatTimeSec(max(0.0, duration - position)) else formatTimeSec(duration),
+                    text = if (audioTimes != null) "-" + formatTimeSec(audioTimes.remaining(position, duration, viewModel.speed)) else formatTimeSec(duration),
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium

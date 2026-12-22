@@ -108,6 +108,7 @@ const runOnSession = (action: AudioPlayerAction): void | Promise<void> => {
     case "listSubmit":
       return;
     // A book's.
+    case "skip":
     case "rate":
     case "bookmark":
       return;

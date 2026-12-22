@@ -19,13 +19,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
@@ -34,11 +38,13 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +67,9 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -71,7 +79,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -79,6 +86,9 @@ import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.audio.AudioBarTimes
 import expo.modules.mpvplayer.nativeplayer.audio.AudioBottomItem
+import expo.modules.mpvplayer.nativeplayer.audio.AudioChapterLine
+import expo.modules.mpvplayer.nativeplayer.audio.AudioEmptyArtwork
+import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenContent
 import expo.modules.mpvplayer.nativeplayer.audio.AudioTrailing
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteActive
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteFailureLayout
@@ -128,33 +138,42 @@ internal fun RemoteHeader(viewModel: PlayerViewModel, screen: RemoteScreenState,
 /**
  * The artwork, whole, in the box RemoteMetrics gives (a square, or couched the image's own shape), asked for with the
  * user's proxy headers; the image at [image], its own size in the box, with its own corners. [blurred] under the veil
- * of a failure; before Android 12, which has no blur, the image stays sharp under it.
+ * of a failure; before Android 12, which has no blur, the image stays sharp under it. [empty]: what the audio screen
+ * draws when there is no artwork; null over a TV's video, which leaves the place empty.
  */
 @Composable
-internal fun RemoteArtwork(viewModel: PlayerViewModel, size: DpSize, image: DpSize, blurred: Boolean, imageHeaders: Map<String, String>?, modifier: Modifier = Modifier) {
+internal fun RemoteArtwork(viewModel: PlayerViewModel, size: DpSize, image: DpSize, blurred: Boolean, empty: AudioEmptyArtwork?, imageHeaders: Map<String, String>?, modifier: Modifier = Modifier) {
+    val url = viewModel.metadata?.artworkUri
     val blur = if (blurred) Modifier.blur(PlayerConstants.REMOTE_FAILURE_BLUR_RADIUS_DP.dp) else Modifier
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         RemoteImage(
-            url = viewModel.metadata?.artworkUri,
+            url = url,
             headers = remoteImageHeaders(viewModel.metadata?.artworkHeaders, imageHeaders),
             contentScale = ContentScale.Fit,
             modifier = Modifier.size(image).clip(RoundedCornerShape(8.dp)).then(blur),
         )
+        // On the image's own faint fill.
+        if (empty != null && url.isNullOrBlank()) {
+            Icon(
+                if (empty == AudioEmptyArtwork.BOOK) Icons.AutoMirrored.Filled.MenuBook else Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = PlayerConstants.AUDIO_EMPTY_ARTWORK_ALPHA),
+                modifier = Modifier.size(minOf(image.width, image.height) * PlayerConstants.AUDIO_EMPTY_ARTWORK_SHARE),
+            )
+        }
     }
 }
 
 private val TitleSize = 22.sp
 
 /**
- * Title and subtitle, left-aligned, two lines each at most; [capsAtTop] lifts them by the air above the title's
- * capitals, so the capitals start where the slot does. [onExtraHeight] hears what they take past their first lines,
- * in dp: the upright poster gives it up (RemoteMetrics.artworkBox).
+ * Title and subtitle, left-aligned, two lines each at most. [onExtraHeight] hears what they take past their first
+ * lines, in dp: the upright poster gives it up (RemoteMetrics.artworkBox).
  */
 @Composable
 internal fun RemoteTitles(
     viewModel: PlayerViewModel,
     screen: RemoteScreenState,
-    capsAtTop: Boolean,
     modifier: Modifier = Modifier,
     onExtraHeight: (Double) -> Unit = {},
 ) {
@@ -166,7 +185,7 @@ internal fun RemoteTitles(
     val extraDp = with(density) { (titleExtra + subtitleExtra).toDp().value.toDouble() }
     SideEffect { onExtraHeight(extraDp) }
     Row(
-        if (capsAtTop) modifier.capsAtTop(TitleSize) else modifier,
+        modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PlayerConstants.AUDIO_TRAILING_GAP_DP.dp),
     ) {
@@ -193,22 +212,35 @@ internal fun RemoteTitles(
         }
         when (val trailing = screen.audio?.trailing) {
             null -> Unit
-            is AudioTrailing.Favorite -> FavoriteButton(viewModel, trailing.on) { screen.sendAudio(mapOf("type" to "favorite")) }
+            is AudioTrailing.Favorite -> TrailingButton(
+                if (trailing.on) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                if (trailing.on) {
+                    viewModel.strings.get("unfavorite", "Remove from favorites")
+                } else {
+                    viewModel.strings.get("favorite", "Add to favorites")
+                },
+                trailing.on,
+            ) { screen.sendAudio(mapOf("type" to "favorite")) }
+            is AudioTrailing.Bookmark -> TrailingButton(
+                if (trailing.on) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                AudioScreenContent.bookmarkName(
+                    trailing.on,
+                    add = viewModel.strings.get("bookmark", "Add a bookmark here"),
+                    added = viewModel.strings.get("bookmarkAdded", "Bookmark added"),
+                ),
+                trailing.on,
+            ) { screen.sendAudio(mapOf("type" to "bookmark")) }
         }
     }
 }
 
-/** The heart on the right of the audio screen's titles: full and in the active color on a favorite. */
+/** The heart, or a book's bookmark, on the right of the audio screen's titles: in the active color while [on]. */
 @Composable
-private fun FavoriteButton(viewModel: PlayerViewModel, on: Boolean, onClick: () -> Unit) {
+private fun TrailingButton(icon: ImageVector, description: String, on: Boolean, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(RemoteButton)) {
         Icon(
-            if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            contentDescription = if (on) {
-                viewModel.strings.get("unfavorite", "Remove from favorites")
-            } else {
-                viewModel.strings.get("favorite", "Add to favorites")
-            },
+            icon,
+            contentDescription = description,
             tint = if (on) activeColor() else Color.White,
             modifier = Modifier.size(24.dp),
         )
@@ -218,39 +250,82 @@ private fun FavoriteButton(viewModel: PlayerViewModel, on: Boolean, onClick: () 
 /** The height a text takes past its first line, in px. */
 private fun TextLayoutResult.pastFirstLine(): Float = if (lineCount > 1) size.height - getLineBottom(0) else 0f
 
-/** Places the content higher by what its first line has above its capitals: the first baseline less the cap height. */
-private fun Modifier.capsAtTop(fontSize: TextUnit): Modifier = layout { measurable, constraints ->
+/**
+ * Places the titles higher by what their first line has above its capitals (the first baseline less the cap height), so
+ * the capitals start where the slot does, and no further than [room] (RemoteMetrics.titlesLiftRoom). Around the slot's
+ * measure, not under it: the room is reckoned from that measure, and the two would answer each other without end.
+ */
+internal fun Modifier.capsAtTop(room: Dp): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     val baseline = placeable[FirstBaseline]
     val lift = if (baseline == AlignmentLine.Unspecified) {
         0
     } else {
-        (baseline - fontSize.toPx() * PlayerConstants.REMOTE_TITLE_CAP_HEIGHT_EM).toInt().coerceAtLeast(0)
+        (baseline - TitleSize.toPx() * PlayerConstants.REMOTE_TITLE_CAP_HEIGHT_EM).toInt().coerceIn(0, room.roundToPx())
     }
     layout(placeable.width, placeable.height - lift) { placeable.place(0, -lift) }
 }
 
 /**
  * The bar, the local chrome's: chapter name, the bar with its marks, elapsed on the left, "Ends at" and the duration
- * on the right (or the audio screen's [audioTimes]), the thumbnail bubble while dragging. The segment skip is a band on
- * the artwork, [RemoteSkipBanner].
+ * on the right (or the audio screen's times), the thumbnail bubble while dragging. A book's chapter is JS's, never the
+ * view model's: the bar is one chapter long. The segment skip is a band on the artwork, [RemoteSkipBanner].
  */
 @Composable
 internal fun RemoteBar(
     viewModel: PlayerViewModel,
+    screen: RemoteScreenState,
     enabled: Boolean,
     inkToEdges: Boolean,
     modifier: Modifier = Modifier,
-    audioTimes: AudioBarTimes? = null,
 ) {
+    val audio = screen.audio
+    val reading = LocalLayoutDirection.current
     Column(modifier.fillMaxWidth()) {
         PlayerBottomBar(
             viewModel = viewModel,
             enabled = enabled,
             horizontalPadding = if (inkToEdges) 0.dp else PlayerBottomBarHorizontalPadding,
             bubbleHeight = PlayerConstants.REMOTE_TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
-            audioTimes = audioTimes,
+            audioTimes = audio?.let { AudioBarTimes(it.barNote, it.barAtSpeed) },
+            chapterLine = audio?.chapterLine?.let { chapter ->
+                {
+                    // The bar runs left to right in every language, its title does not.
+                    CompositionLocalProvider(LocalLayoutDirection provides reading) {
+                        ChapterLine(viewModel, chapter, enabled) {
+                            screen.sendAudio(mapOf("type" to "listOpen", "list" to "chapters"))
+                        }
+                    }
+                }
+            },
         )
+    }
+}
+
+/**
+ * A book's chapter on the left, as the bar draws a video's, and which one it is on the right, never cut. The whole line
+ * opens the chapters. Twin: RemoteChapterLine in RemoteSlots.swift.
+ */
+@Composable
+private fun ChapterLine(viewModel: PlayerViewModel, chapter: AudioChapterLine, enabled: Boolean, onClick: () -> Unit) {
+    val name = listOfNotNull(viewModel.strings.get("openChapters", "Chapters"), chapter.title, chapter.count).joinToString()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = name },
+        horizontalArrangement = Arrangement.spacedBy(PlayerConstants.AUDIO_CHAPTER_GAP_DP.dp),
+    ) {
+        Text(
+            text = chapter.title,
+            color = Color.White.copy(alpha = 0.75f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        chapter.count?.let { Text(text = it, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1) }
     }
 }
 
@@ -444,15 +519,17 @@ private val RemoteSkipBannerBackground = Color.Black.copy(alpha = 0.62f)
  * A control the TV's state leaves inactive: dimmed, and deaf to taps and drags (taken in the Initial pass, before
  * the control sees them). The screen's drag down still sees them: it does not consume. TalkBack reads each button
  * and the bar as its own node, so each says it disabled itself (`enabled`): a disabled wrapper does not reach them.
+ * [dimmed]: drawn so; the audio screen's bar is deaf from the start of a load, greyed only once it has lasted.
  */
-internal fun Modifier.inert(inert: Boolean): Modifier =
-    if (!inert) this else this
-        .alpha(PlayerConstants.REMOTE_INERT_ALPHA)
-        .pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-            }
+internal fun Modifier.inert(inert: Boolean, dimmed: Boolean = inert): Modifier {
+    val drawn = if (dimmed) alpha(PlayerConstants.REMOTE_INERT_ALPHA) else this
+    if (!inert) return drawn
+    return drawn.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
+    }
+}
 
 /**
  * Previous, back, play, forward, next, or the audio screen's own buttons: the chrome's transport at the remote sizes,
@@ -660,6 +737,9 @@ private fun RemoteEndButtons(viewModel: PlayerViewModel, screen: RemoteScreenSta
     val audio = screen.audio ?: return RemoteTrackButtons(viewModel, model)
     audio.bottom.forEach { item ->
         when (item) {
+            is AudioBottomItem.Speed -> AudioLinesMenu(audio.speed, onPick = screen::pickMenuLine) { open ->
+                SpeedButton(item.label, "${viewModel.strings.get("speed", "Speed")}, ${item.label}", item.on, open)
+            }
             is AudioBottomItem.SleepTimer -> Box(contentAlignment = Alignment.BottomCenter) {
                 AudioLinesMenu(audio.sleepTimer, onPick = screen::pickMenuLine) { open ->
                     ActiveIconButton(
@@ -679,6 +759,41 @@ private fun RemoteEndButtons(viewModel: PlayerViewModel, screen: RemoteScreenSta
                 ActiveIconButton(Icons.AutoMirrored.Filled.QueueMusic, viewModel.strings.get("queue", "Queue"), active = false) {
                     screen.sendAudio(mapOf("type" to "listOpen", "list" to "queue"))
                 }
+            AudioBottomItem.BookPanel -> ActiveIconButton(
+                Icons.AutoMirrored.Filled.FormatListBulleted,
+                viewModel.strings.get("bookPanel", "Chapters, bookmarks and up next"),
+                active = false,
+            ) { screen.sendAudio(mapOf("type" to "listOpen", "list" to "chapters")) }
+        }
+    }
+}
+
+/**
+ * The speed a book plays at, on one line in an icon's place, with an icon's dot: it grows with the text size, and the
+ * TV's name gives way.
+ */
+@Composable
+private fun SpeedButton(label: String, description: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = RemoteButton)
+            .widthIn(min = RemoteButton)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        ActiveColumn(on) {
+            Text(
+                text = label,
+                color = if (on) activeColor() else Color.White,
+                fontSize = PlayerConstants.AUDIO_SPEED_LABEL_SP.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 1.em,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.heightIn(min = 22.dp).wrapContentHeight().clearAndSetSemantics {},
+            )
         }
     }
 }
@@ -721,16 +836,23 @@ internal fun ActiveIconButton(
 /** An icon in the active color with a dot under it while [active], white otherwise; the dot keeps its room. */
 @Composable
 private fun ActiveIcon(icon: ImageVector, description: String?, active: Boolean, showsDot: Boolean = true) {
+    ActiveColumn(active && showsDot) {
+        Icon(icon, contentDescription = description, tint = if (active) activeColor() else Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** [content] over the active color's dot, whose room is kept while [dot] is false. */
+@Composable
+private fun ActiveColumn(dot: Boolean, content: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Spacer(Modifier.size(7.dp))
-        val accent = activeColor()
-        Icon(icon, contentDescription = description, tint = if (active) accent else Color.White, modifier = Modifier.size(22.dp))
+        content()
         Box(
             Modifier
                 .padding(top = 3.dp)
                 .size(4.dp)
                 .clip(CircleShape)
-                .background(if (active && showsDot) accent else Color.Transparent),
+                .background(if (dot) activeColor() else Color.Transparent),
         )
     }
 }

@@ -19,7 +19,9 @@ enum class AudioRepeat(val js: String) {
 sealed interface AudioTransportSlot {
     data class Shuffle(val on: Boolean, val enabled: Boolean) : AudioTransportSlot
     data class Previous(val enabled: Boolean) : AudioTransportSlot
+    data object SeekBack : AudioTransportSlot
     data object Play : AudioTransportSlot
+    data object SeekForward : AudioTransportSlot
     data class Next(val enabled: Boolean) : AudioTransportSlot
     data class Repeat(val mode: AudioRepeat) : AudioTransportSlot
 }
@@ -27,17 +29,34 @@ sealed interface AudioTransportSlot {
 /** What stands on the right of the titles. */
 sealed interface AudioTrailing {
     data class Favorite(val on: Boolean) : AudioTrailing
+
+    /** On for a moment, once a bookmark was added. */
+    data class Bookmark(val on: Boolean) : AudioTrailing
 }
 
 /** One button on the right of the bottom row, or of the top bar where that row goes there. */
 sealed interface AudioBottomItem {
+    data class Speed(val label: String, val on: Boolean) : AudioBottomItem
+
     /** Lit while a timer runs. Its time left is apart, in RemoteScreenState.audioTimerLabel: it changes each second. */
     data class SleepTimer(val on: Boolean) : AudioBottomItem
     data object Queue : AudioBottomItem
+    data object BookPanel : AudioBottomItem
 }
 
-/** The bar's right side on the audio screen: the time left, and [note] before it. */
-data class AudioBarTimes(val note: String?)
+/** What stands for the artwork when there is none. */
+enum class AudioEmptyArtwork { MUSIC, BOOK }
+
+/** The line above a book's bar: the chapter playing, and which one it is. */
+data class AudioChapterLine(val title: String, val count: String?)
+
+/** The bar's right side on the audio screen: the time left, counted at the speed played if [atSpeed], and [note] before it. */
+data class AudioBarTimes(val note: String?, val atSpeed: Boolean) {
+    fun remaining(positionSec: Double, durationSec: Double, speed: Double): Double {
+        val left = (durationSec - positionSec).coerceAtLeast(0.0)
+        return if (atSpeed && speed.isFinite() && speed > 0) left / speed else left
+    }
+}
 
 /** The speeds an output plays at. */
 data class AudioRateRange(val min: Double, val max: Double)
@@ -88,6 +107,16 @@ data class AudioMenuLine(
 /** One button's menu: its heading and its choices, in JS's order. */
 data class AudioButtonMenu(val title: String?, val lines: List<AudioMenuLine>)
 
+/** What only a book shows, as JS wrote it (AudioPlayerBook). */
+data class AudioBookInput(
+    val chapterTitle: String?,
+    val chapterCount: String?,
+    val note: String?,
+    val speedLabel: String,
+    val speedOn: Boolean,
+    val bookmarked: Boolean,
+)
+
 /** What JS sent of the audio session, in plain values (AudioPlayerConfigRecord.toScreenInput). */
 data class AudioScreenInput(
     /** "music" | "book". */
@@ -105,6 +134,8 @@ data class AudioScreenInput(
     val reconnecting: Boolean = false,
     /** Every button's lines, mixed. */
     val menu: List<AudioMenuLine> = emptyList(),
+    /** Null for music. */
+    val book: AudioBookInput? = null,
 )
 
 /**
@@ -116,31 +147,52 @@ data class AudioScreenContent(
     val trailing: AudioTrailing?,
     val bottom: List<AudioBottomItem>,
     val outputName: String?,
+    val emptyArtwork: AudioEmptyArtwork,
     val barNote: String?,
+    val barAtSpeed: Boolean,
+    /** Above the bar; null for music and for a book of one chapter. */
+    val chapterLine: AudioChapterLine?,
+    /** Back and forward go to JS as `skip`: the view model's own seek stops at the edges of the bar, the chapter's. */
+    val skipsByAction: Boolean,
     val more: AudioButtonMenu,
     val sleepTimer: AudioButtonMenu,
     val speed: AudioButtonMenu,
     val screenModel: RemoteScreenModel,
 ) {
     companion object {
-        fun of(input: AudioScreenInput): AudioScreenContent {
+        /** [showsLoading]: a load has lasted long enough to be drawn (LoadingDelay). A seek is refused from its start. */
+        fun of(input: AudioScreenInput, showsLoading: Boolean = false): AudioScreenContent {
             val offers = input.capabilities
+            val book = input.book
+            val isBook = input.kind == "book"
             return AudioScreenContent(
                 transport = buildList {
                     if (offers.shuffle) add(AudioTransportSlot.Shuffle(input.shuffled, offers.shuffleEnabled))
                     // Previous always answers: on the first track the session starts it again.
                     if (offers.showsPreviousNext) add(AudioTransportSlot.Previous(enabled = true))
+                    if (isBook) add(AudioTransportSlot.SeekBack)
                     add(AudioTransportSlot.Play)
+                    if (isBook) add(AudioTransportSlot.SeekForward)
                     if (offers.showsPreviousNext) add(AudioTransportSlot.Next(offers.canGoNext))
                     if (offers.repeatMode) add(AudioTransportSlot.Repeat(input.repeatMode))
                 },
-                trailing = if (offers.favorite) AudioTrailing.Favorite(input.favorite) else null,
+                trailing = when {
+                    offers.favorite -> AudioTrailing.Favorite(input.favorite)
+                    offers.bookmark -> AudioTrailing.Bookmark(on = book?.bookmarked == true)
+                    else -> null
+                },
                 bottom = buildList {
+                    if (offers.speed != null && book != null) add(AudioBottomItem.Speed(book.speedLabel, book.speedOn))
                     if (offers.sleepTimer) add(AudioBottomItem.SleepTimer(on = input.sleepTimerLabel != null))
                     if (offers.queue) add(AudioBottomItem.Queue)
+                    if (offers.bookPanel) add(AudioBottomItem.BookPanel)
                 },
                 outputName = input.outputName,
-                barNote = null,
+                emptyArtwork = if (isBook) AudioEmptyArtwork.BOOK else AudioEmptyArtwork.MUSIC,
+                barNote = book?.note,
+                barAtSpeed = isBook,
+                chapterLine = book?.chapterTitle?.let { AudioChapterLine(it, book.chapterCount) },
+                skipsByAction = isBook,
                 more = menu(AudioMenuGroup.MORE, input.menu),
                 sleepTimer = menu(AudioMenuGroup.SLEEP_TIMER, input.menu),
                 speed = menu(AudioMenuGroup.SPEED, input.menu),
@@ -150,13 +202,15 @@ data class AudioScreenContent(
                     targetLabel = if (input.reconnecting) TargetLabel.Reconnecting else TargetLabel.Name(input.outputName),
                     controlsDimmed = input.reconnecting,
                     transportEnabled = !input.reconnecting,
-                    seekEnabled = !input.reconnecting && input.durationSec > 0,
+                    // What loads has nowhere to seek to yet, even with its length known.
+                    seekEnabled = !input.reconnecting && !input.loading && input.durationSec > 0,
+                    barDimmed = input.reconnecting || showsLoading || input.durationSec <= 0,
                     trackMenusEnabled = false,
                     showsEpisodes = false,
                     showsTrackMenus = false,
                     showsMoreMenu = true,
                     showsPreviousNext = offers.showsPreviousNext,
-                    playShowsSpinner = !input.reconnecting && input.loading,
+                    playShowsSpinner = !input.reconnecting && showsLoading,
                     nextUpVisible = false,
                     failure = null,
                     canPlayHere = false,
@@ -165,6 +219,9 @@ data class AudioScreenContent(
                 ),
             )
         }
+
+        /** What the bookmark's button is called: [added] while it is filled, [add] otherwise. */
+        fun bookmarkName(on: Boolean, add: String, added: String): String = if (on) added else add
 
         private fun menu(group: AudioMenuGroup, lines: List<AudioMenuLine>): AudioButtonMenu {
             val (titles, choices) = lines.filter { it.group == group }.partition { it.isTitle }

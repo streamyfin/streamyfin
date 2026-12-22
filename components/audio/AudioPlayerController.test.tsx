@@ -510,6 +510,7 @@ describe("each press is one command", () => {
 
   test.each<[string, AudioPlayerAction, object]>([
     ["a bookmark", { type: "bookmark" }, playing],
+    ["a book's jump", { type: "skip", direction: "back" }, playing],
     ["a speed", { type: "rate", rate: 1.25 }, playing],
     ["a line of the speed menu", { type: "menu", id: "speed.1.25" }, playing],
     ["a line of no menu", { type: "menu", id: "sleep.title" }, playing],

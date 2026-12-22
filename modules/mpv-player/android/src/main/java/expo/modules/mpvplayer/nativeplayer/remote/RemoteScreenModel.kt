@@ -32,6 +32,8 @@ data class RemoteScreenModel(
     val controlsDimmed: Boolean,
     val transportEnabled: Boolean,
     val seekEnabled: Boolean,
+    /** The bar and its times are drawn greyed: whenever they do not answer, but for an audio load too short to show. */
+    val barDimmed: Boolean,
     val trackMenusEnabled: Boolean,
     /** What the reduced player leaves out: it plays media our server does not know, so nothing comes from it. */
     val showsEpisodes: Boolean,
@@ -98,6 +100,7 @@ data class RemoteScreenModel(
             val reconnecting = snapshot.reconnecting
             // Something is loaded on the TV, so a seek or a track change has something to act on.
             val itemLoaded = snapshot.phase in setOf(RemotePhase.LOADING, RemotePhase.PLAYING, RemotePhase.PAUSED)
+            val seekEnabled = !reconnecting && itemLoaded
             // What a load of ours that failed left on the TV ends or stops nothing of it: the failure JS says stays.
             val ended = snapshot.phase == RemotePhase.ENDED && sawPlayback && !snapshot.afterFailedLoad
             // The reduced player knows nothing after what plays, nor how to play it on the phone.
@@ -107,7 +110,8 @@ data class RemoteScreenModel(
                 targetLabel = if (reconnecting) TargetLabel.Reconnecting else TargetLabel.Name(targetName),
                 controlsDimmed = reconnecting,
                 transportEnabled = !reconnecting,
-                seekEnabled = !reconnecting && itemLoaded,
+                seekEnabled = seekEnabled,
+                barDimmed = !seekEnabled,
                 trackMenusEnabled = !reconnecting && itemLoaded && !reduced,
                 showsEpisodes = !reduced,
                 showsTrackMenus = !reduced,

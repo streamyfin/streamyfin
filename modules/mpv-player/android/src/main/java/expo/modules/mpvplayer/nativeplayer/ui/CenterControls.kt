@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -272,7 +271,10 @@ private fun PlayButton(viewModel: PlayerViewModel, style: TransportStyle, showsS
     }
 }
 
-/** Shuffle, previous, play, next, repeat, those the output has: previous and next at the size a video's seeks have. */
+/**
+ * Shuffle, previous, play, next, repeat, those the output has: previous and next at the size a video's seeks have. A book
+ * has the seeks themselves, and its previous and next, from chapter to chapter, at a video's size.
+ */
 @Composable
 private fun AudioControls(
     viewModel: PlayerViewModel,
@@ -283,6 +285,9 @@ private fun AudioControls(
     send: (Map<String, Any?>) -> Unit,
 ) {
     val strings = viewModel.strings
+    val byChapter = AudioTransportSlot.SeekBack in slots
+    val neighbour = if (byChapter) style.side else style.seek
+    val neighbourIcon = if (byChapter) 24.dp else 32.dp
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = FittingGapArrangement(style.gap)) {
         slots.forEach { slot ->
             when (slot) {
@@ -293,15 +298,28 @@ private fun AudioControls(
                     modifier = Modifier.inert(!slot.enabled).semantics { selected = slot.on },
                     enabled = slot.enabled,
                 ) { send(mapOf("type" to "shuffle")) }
-                is AudioTransportSlot.Previous ->
-                    TrackButton(Icons.Default.SkipPrevious, strings.get("previousTrack", "Previous track"), style.seek, slot.enabled) {
-                        viewModel.engine?.skipToPrevious()
+                is AudioTransportSlot.Previous -> {
+                    val name = if (byChapter) strings.get("previousChapter", "Previous chapter") else strings.get("previousTrack", "Previous track")
+                    TrackButton(neighbour, slot.enabled, onClick = { viewModel.engine?.skipToPrevious() }) {
+                        Icon(Icons.Default.SkipPrevious, name, Modifier.size(neighbourIcon), Color.White)
+                    }
+                }
+                // JS moves in the book: the view model's own seek would stop at the chapter's edges.
+                AudioTransportSlot.SeekBack ->
+                    TrackButton(style.seek, onClick = { send(mapOf("type" to "skip", "direction" to "back")) }) {
+                        SeekIcon(false, viewModel.uiOptions.seekBackwardSec, Color.White, strings.get("skipBack", "Skip back"), Modifier.size(30.dp))
                     }
                 AudioTransportSlot.Play -> PlayButton(viewModel, style, showsSpinner, enabled = true)
-                is AudioTransportSlot.Next ->
-                    TrackButton(Icons.Default.SkipNext, strings.get("nextTrack", "Next track"), style.seek, slot.enabled) {
-                        viewModel.engine?.skipToNext()
+                AudioTransportSlot.SeekForward ->
+                    TrackButton(style.seek, onClick = { send(mapOf("type" to "skip", "direction" to "forward")) }) {
+                        SeekIcon(true, viewModel.uiOptions.seekForwardSec, Color.White, strings.get("skipForward", "Skip forward"), Modifier.size(30.dp))
                     }
+                is AudioTransportSlot.Next -> {
+                    val name = if (byChapter) strings.get("nextChapter", "Next chapter") else strings.get("nextTrack", "Next track")
+                    TrackButton(neighbour, slot.enabled, onClick = { viewModel.engine?.skipToNext() }) {
+                        Icon(Icons.Default.SkipNext, name, Modifier.size(neighbourIcon), Color.White)
+                    }
+                }
                 is AudioTransportSlot.Repeat -> ActiveIconButton(
                     if (slot.mode == AudioRepeat.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                     when (slot.mode) {
@@ -317,7 +335,7 @@ private fun AudioControls(
 }
 
 @Composable
-private fun TrackButton(icon: ImageVector, description: String, size: Dp, enabled: Boolean, onClick: () -> Unit) {
+private fun TrackButton(size: Dp, enabled: Boolean = true, onClick: () -> Unit, icon: @Composable () -> Unit) {
     Box(
         Modifier
             .size(size)
@@ -325,7 +343,5 @@ private fun TrackButton(icon: ImageVector, description: String, size: Dp, enable
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(32.dp))
-    }
+    ) { icon() }
 }

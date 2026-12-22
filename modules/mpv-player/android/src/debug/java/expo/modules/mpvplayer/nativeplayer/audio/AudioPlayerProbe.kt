@@ -32,7 +32,7 @@ object AudioPlayerProbe {
     private const val CLOCK_MS = 1_000L
 
     /** What the log says of an action, in this order. */
-    private val LOGGED = listOf("type", "positionSec", "rate", "list", "id", "from", "to", "around", "text")
+    private val LOGGED = listOf("type", "positionSec", "direction", "rate", "list", "id", "from", "to", "around", "text")
     private var current: AudioPlayerSession? = null
 
     /**
@@ -40,7 +40,8 @@ object AudioPlayerProbe {
      * (`#top,#bottom,#accent`), a TV's name, which plays the queue and can neither shuffle nor sleep, that TV's session
      * coming back, the title, how late the answers come, the queue's length and the track it starts on, a queue that
      * cannot be edited, or answers no move, what the queue button opens (`playlists`, a list to choose from), and what
-     * that list fails at, making a playlist or adding to one.
+     * that list fails at, making a playlist or adding to one. Or a book instead of the queue, which a TV plays with its
+     * speed and its timer: how many chapters it has, and at its end.
      */
     data class Look(
         val artwork: String? = null,
@@ -56,6 +57,9 @@ object AudioPlayerProbe {
         val list: String? = null,
         val refuseCreate: Boolean = false,
         val refuseAdd: Boolean = false,
+        val book: Boolean = false,
+        val chapters: Int = 12,
+        val finished: Boolean = false,
     )
 
     /** One screen at a time: a broadcast while one is up does nothing. */
@@ -92,13 +96,13 @@ object AudioPlayerProbe {
 
         fun tick() {
             cancelClock = schedule(CLOCK_MS) {
-                val track = music.track
+                val place = music.place
                 val timed = music.tickTimer()
                 val moved = music.tick()
-                if (timed || music.track != track) {
+                if (timed || music.place != place) {
                     session.update(music.config())
                 } else if (moved) {
-                    session.updatePosition(music.position, ProbeMusic.DURATION_SEC)
+                    session.updatePosition(music.position, music.durationSec)
                 }
                 tick()
             }
@@ -136,16 +140,24 @@ object AudioPlayerProbe {
 /** What an answer becomes [delayMs] after it. */
 private class ProbeSequel(val delayMs: Long, val change: () -> Unit)
 
-/** The app's audio session, made up: a queue on a clock of one second. */
+/** The app's audio session, made up: a queue on a clock of one second, or a book. */
 private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     /** The tracks by their number, in the order they play. */
     private val queue = (1..look.queue).toMutableList()
 
     /** The place in [queue] of the track playing. */
-    var track = look.track.coerceIn(0, maxOf(queue.lastIndex, 0))
-        private set
-    var position = 0.0
-        private set
+    private var track = look.track.coerceIn(0, maxOf(queue.lastIndex, 0))
+    private var inTrack = 0.0
+
+    /** What plays instead of the queue; null for music. */
+    private val book = if (look.book) ProbeBook(look.chapters, look.finished) else null
+
+    /** What the bar is of: the track's place in the queue, or the chapter's in the book. */
+    val place get() = book?.chapter ?: track
+
+    /** In the bar. */
+    val position get() = book?.inChapter ?: inTrack
+    val durationSec get() = if (book == null) TRACK_SEC else ProbeBook.CHAPTER_SEC
     var playing = false
         private set
     private var shuffled = false
@@ -168,8 +180,12 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     /** One second later; false when nothing moved. */
     fun tick(): Boolean {
         if (!playing) return false
-        position += 1
-        if (position >= DURATION_SEC) go(track + 1)
+        if (book != null) {
+            playing = book.tick()
+            return true
+        }
+        inTrack += 1
+        if (inTrack >= TRACK_SEC) go(track + 1)
         return true
     }
 
@@ -181,15 +197,20 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     }
 
     fun apply(action: Map<String, Any?>): ProbeSequel? {
+        if (book?.apply(action) == true) return null
         when (action["type"]) {
             "play" -> playing = true
             "pause" -> playing = false
-            "seek" -> position = action["positionSec"] as Double
+            "seek" -> inTrack = action["positionSec"] as Double
             "next" -> go(track + 1)
             "previous" -> go(track - 1)
             "shuffle" -> shuffled = !shuffled
             "repeat" -> repeat = AudioRepeat.entries[(repeat.ordinal + 1) % AudioRepeat.entries.size]
             "favorite" -> favorite = !favorite
+            "bookmark" -> {
+                book?.bookmarked = true
+                return ProbeSequel(ProbeBook.BOOKMARK_MS) { book?.bookmarked = false }
+            }
             "menu" -> when (action["id"]) {
                 "sleep.$RUNNING_MINUTES" -> timer = RUNNING_MINUTES * 60
                 "sleep.off" -> timer = null
@@ -213,7 +234,7 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
 
     private fun go(to: Int) {
         track = to.coerceIn(0, maxOf(queue.lastIndex, 0))
-        position = 0.0
+        inTrack = 0.0
     }
 
     private fun show(list: String?) {
@@ -343,8 +364,8 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
             metadata.artworkAspectRatio = 1.0
         }
         it.playing = playing
-        it.positionSec = position
-        it.durationSec = DURATION_SEC
+        it.positionSec = inTrack
+        it.durationSec = TRACK_SEC
         it.shuffled = shuffled
         it.repeat = repeat.js
         it.favorite = favorite
@@ -352,7 +373,7 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
         it.sleepTimerSpoken = timer?.let { left -> "${(left + 59) / 60} minutes" }
         it.outputName = look.output
         it.reconnecting = look.reconnecting
-        it.menu = menu()
+        it.menu = menu() + book?.speedLines().orEmpty()
         it.list = when (openList) {
             null -> null
             PLAYLISTS -> playlists()
@@ -373,10 +394,11 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
             showsPreviousNext = true
             canGoNext = track < this@ProbeMusic.queue.lastIndex
         }
+        book?.fill(it, look.title)
     }
 
     companion object {
-        const val DURATION_SEC = 240.0
+        private const val TRACK_SEC = 240.0
         private const val ARTIST = "Bench artist"
         private const val QUEUE = "queue"
         private const val PLAYLISTS = "playlists"
@@ -399,7 +421,8 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
  * `adb shell am broadcast -n <package>/expo.modules.mpvplayer.nativeplayer.audio.AudioPlayerProbeReceiver -a expo.modules.mpvplayer.AUDIO_PLAYER_PROBE`,
  * with `--es artwork <url>`, `--es tint '#top,#bottom,#accent'`, `--es output <TV name>`, `--ez reconnecting true`,
  * `--es title <title>`, `--ei delay <ms>`, `--ei queue <tracks>`, `--ei track <index>`, `--ez readOnly true`,
- * `--ez refuseMoves true`, `--es list playlists`, `--ez refuseCreate true` and `--ez refuseAdd true` if wanted.
+ * `--ez refuseMoves true`, `--es list playlists`, `--ez refuseCreate true` and `--ez refuseAdd true` if wanted; or a
+ * book with `--ez book true`, `--ei chapters <n>` and `--ez finished true`.
  */
 class AudioPlayerProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -418,6 +441,9 @@ class AudioPlayerProbeReceiver : BroadcastReceiver() {
             list = intent.getStringExtra("list"),
             refuseCreate = intent.getBooleanExtra("refuseCreate", false),
             refuseAdd = intent.getBooleanExtra("refuseAdd", false),
+            book = intent.getBooleanExtra("book", false),
+            chapters = intent.getIntExtra("chapters", 12),
+            finished = intent.getBooleanExtra("finished", false),
         )
         AudioPlayerProbe.run(OutputPickerPresenter.currentActivity(), look = look)
     }

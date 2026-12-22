@@ -158,6 +158,14 @@ object RemoteMetrics {
     }
 
     /**
+     * How far the couched titles may rise above their slot (capsAtTop): the height the column, at least [columnDp] tall
+     * and centered in [viewportDp], leaves above itself with [slotsDp] and [gapsDp] in it. Past it, the scrolling view
+     * cuts them.
+     */
+    fun titlesLiftRoom(viewportDp: Double, columnDp: Double, slotsDp: Double, gapsDp: Double): Double =
+        ((viewportDp - maxOf(columnDp, slotsDp + gapsDp)) / 2).coerceAtLeast(0.0)
+
+    /**
      * How far the top bar reaches past the side margins, start and end, so the ink of its first and last
      * buttons meets them rather than their boxes' air.
      */

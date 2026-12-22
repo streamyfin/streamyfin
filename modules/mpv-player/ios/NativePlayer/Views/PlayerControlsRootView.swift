@@ -779,7 +779,9 @@ struct PlayerBottomBar: View {
 				if let audioTimes {
 					HStack(spacing: 8) {
 						if let note = audioTimes.note { barNote(note) }
-						Text("-" + formatTime(remaining))
+						Text("-" + formatTime(audioTimes.remaining(
+							positionSec: position, durationSec: viewModel.duration, speed: viewModel.speed
+						)))
 					}
 				} else if showsDuration {
 					HStack(spacing: 8) {

@@ -147,6 +147,19 @@ enum RemoteMetrics {
 		return min(max(min(byWidth, byHeight), PlayerConstants.remoteArtworkMin), largest)
 	}
 
+	/// How far the couched titles may rise above their slot (RemoteCapsLift): the height the column, at least `column` tall
+	/// and centered in `viewport`, leaves above itself with `slots` and `gaps` in it. Past it, the scrolling view cuts them.
+	static func titlesLiftRoom(viewport: Double, column: Double, slots: Double, gaps: Double) -> Double {
+		max((viewport - max(column, slots + gaps)) / 2, 0)
+	}
+
+	/// The timer's text size under the moon: `scaled`, the size at the phone's text size, or less so that its line,
+	/// `lineHeight` tall at that size, stays in audioTimerLabelHeight. Android's text sizes itself to its box.
+	static func timerLabelSize(scaled: Double, lineHeight: Double) -> Double {
+		guard lineHeight > 0 else { return scaled }
+		return min(scaled, scaled * PlayerConstants.audioTimerLabelHeight / lineHeight)
+	}
+
 	/// How far the top bar reaches past the side margins, start and end, so the ink of its first and last
 	/// buttons meets them rather than their boxes' air.
 	static func topBarInkInsets(end: RemoteTopBarEnd) -> (start: Double, end: Double) {

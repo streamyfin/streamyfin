@@ -75,6 +75,10 @@ struct RemotePlayerRootView: View {
 					GeometryReader { viewport in
 						let slotsHeight = layout == .landscape ? min(artwork.height, viewport.size.height) : viewport.size.height
 						let gaps = arrangement.fittingGaps(viewport: Double(viewport.size.height), slots: columnSlotsHeight)
+						// Couched, the title's capitals start level with the image's top, where there is room above them.
+						let liftRoom = layout == .landscape ? CGFloat(RemoteMetrics.titlesLiftRoom(
+							viewport: Double(viewport.size.height), column: Double(slotsHeight), slots: columnSlotsHeight, gaps: gaps.reduce(0, +)
+						)) : nil
 						ScrollView {
 							VStack(alignment: .leading, spacing: 0) {
 								// The two ends' shares stand beside the slots, not in them: a stack shares its height between
@@ -87,6 +91,7 @@ struct RemotePlayerRootView: View {
 												Color.clear.preference(key: RemoteColumnSlotsHeightKey.self, value: box.size.height)
 											}
 										}
+										.modifier(RemoteCapsLift(room: item == .titles ? liftRoom : nil))
 									}
 								}
 								if arrangement.spaces.contains(arrangement.column.count) { Spacer(minLength: 0) }
@@ -186,9 +191,12 @@ struct RemotePlayerRootView: View {
 			// A panel taller than the artwork's box grows the slot upwards while the skip band shows: around its middle, the
 			// image and its band would come under the panel.
 			ZStack(alignment: skipRoom > 0 && !couched ? .bottom : .center) {
-				// The artwork's double tap seeks like the bar, so it rests when the bar does.
-				RemoteArtwork(viewModel: viewModel, size: artwork, image: slots.image, blurred: veiled)
-					.overlay { if model.seekEnabled { artworkTaps } }
+				// The artwork's double tap seeks like the bar, so it rests when the bar does. A book has none: it would stop
+				// at the chapter's edge, where the buttons go past it.
+				RemoteArtwork(
+					viewModel: viewModel, size: artwork, image: slots.image, blurred: veiled, empty: screen.audio?.emptyArtwork
+				)
+					.overlay { if model.seekEnabled && screen.audio?.skipsByAction != true { artworkTaps } }
 				// Over the image and never over the titles or the controls; the skip band and the seek pill are drawn
 				// over it. It waits under a failure's veil.
 				if RemoteFailureLayout.showsTechnicalInfo(asked: technicalInfoVisible, failure: failureLayout) {
@@ -225,8 +233,7 @@ struct RemotePlayerRootView: View {
 			// Couched, the whole half: the panel centers on the image within it, wider than a poster.
 			.frame(maxWidth: .infinity, maxHeight: couched ? .infinity : nil)
 		case .titles:
-			// Couched, the title's capitals start level with the image's top.
-			RemoteTitles(viewModel: viewModel, screen: screen, capsAtTop: couched)
+			RemoteTitles(viewModel: viewModel, screen: screen)
 				.frame(maxWidth: .infinity, alignment: .leading)
 		case .bar:
 			VStack(alignment: .leading, spacing: 8) {
@@ -234,8 +241,8 @@ struct RemotePlayerRootView: View {
 				if model.nextUpVisible, let next = viewModel.nextEpisode {
 					RemoteNextUpCard(viewModel: viewModel, next: next, onContinue: screen.continueNextUp)
 				}
-				RemoteBar(viewModel: viewModel, audioTimes: screen.audio.map { AudioBarTimes(note: $0.barNote) })
-					.remoteInert(!model.seekEnabled)
+				RemoteBar(viewModel: viewModel, screen: screen)
+					.remoteInert(!model.seekEnabled, dimmed: model.barDimmed)
 			}
 		case .transport:
 			RemoteTransportRow(

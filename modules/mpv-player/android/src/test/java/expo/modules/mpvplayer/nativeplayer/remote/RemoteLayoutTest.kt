@@ -411,4 +411,19 @@ class RemoteLayoutTest {
         assertEquals(RemoteTopBarEnd.TRACK_BUTTON, RemoteTopBarEnd.of(showsMore = false, trackButtons = 1))
         assertEquals(RemoteTopBarEnd.TARGET, RemoteTopBarEnd.of(showsMore = false, trackButtons = 0))
     }
+
+    // Couched, the titles go up by the air above their capitals, into what the column leaves above itself and no
+    // further: past the scrolling view's edge, they are cut.
+    @Test
+    fun couchedTheTitlesRiseOnlyIntoFreeRoom() {
+        fun room(slots: Double, gaps: Double) = RemoteMetrics.titlesLiftRoom(viewportDp = 300.0, columnDp = 268.0, slotsDp = slots, gapsDp = gaps)
+        // The column as tall as an image inset by 16: 16 above it, whatever its slots leave free inside.
+        assertEquals(16.0, room(slots = 0.0, gaps = 40.0), 0.0)
+        assertEquals(16.0, room(slots = 200.0, gaps = 40.0), 0.0)
+        // Slots taller than the image take it, half above and half below.
+        assertEquals(5.0, room(slots = 250.0, gaps = 40.0), 0.0)
+        // The column fills the view, or scrolls: none.
+        assertEquals(0.0, room(slots = 300.0, gaps = 0.0), 0.0)
+        assertEquals(0.0, room(slots = 380.0, gaps = 0.0), 0.0)
+    }
 }

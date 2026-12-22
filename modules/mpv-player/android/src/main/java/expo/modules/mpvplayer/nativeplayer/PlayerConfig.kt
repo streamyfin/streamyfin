@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import expo.modules.mpvplayer.nativeplayer.audio.AudioBookInput
 import expo.modules.mpvplayer.nativeplayer.audio.AudioCapabilities
 import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuGroup
 import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuLine
@@ -366,6 +367,18 @@ class AudioPlayerListRecord : Record {
     )
 }
 
+/** What only a book shows (JS: AudioPlayerBook). */
+class AudioPlayerBookRecord : Record {
+    @Field var chapterTitle: String? = null
+    @Field var chapterCount: String? = null
+    @Field var note: String? = null
+    @Field var speedLabel: String = ""
+    @Field var speedOn: Boolean = false
+    @Field var bookmarked: Boolean = false
+
+    internal fun toBookInput() = AudioBookInput(chapterTitle, chapterCount, note, speedLabel, speedOn, bookmarked)
+}
+
 /**
  * What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
  * session plays, on this device or on a TV.
@@ -395,6 +408,8 @@ class AudioPlayerConfigRecord : Record {
     @Field var menu: List<AudioPlayerMenuLineRecord>? = null
     /** The list panel is open as long as there is one. */
     @Field var list: AudioPlayerListRecord? = null
+    /** Null for music. */
+    @Field var book: AudioPlayerBookRecord? = null
     /** The technical info panel's lines, sent while it is open. */
     @Field var technicalLines: List<RemoteTechnicalLineRecord>? = null
     /** Null until JS knows the artwork's color: the screen starts on the neutral. */
@@ -437,5 +452,6 @@ class AudioPlayerConfigRecord : Record {
         outputName = outputName,
         reconnecting = reconnecting,
         menu = menu.orEmpty().mapNotNull { it.toLine() },
+        book = book?.toBookInput(),
     )
 }

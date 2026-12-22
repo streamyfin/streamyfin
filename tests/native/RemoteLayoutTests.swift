@@ -188,6 +188,26 @@ enum RemoteLayoutTests {
 		check(upright.fittingGap(width: 10, buttons: upright.play, count: 1) == upright.gap, "theTransportGapGivesWayOnANarrowColumn: one")
 	}
 
+	// Couched, the titles go up by the air above their capitals, into what the column leaves above itself and no further:
+	// past the scrolling view's edge, they are cut.
+	static func couchedTheTitlesRiseOnlyIntoFreeRoom() {
+		// The column as tall as an image inset by 16: 16 above it, whatever its slots leave free inside.
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 0, gaps: 40) == 16, "couchedTheTitlesRiseOnlyIntoFreeRoom: unmeasured")
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 200, gaps: 40) == 16, "couchedTheTitlesRiseOnlyIntoFreeRoom: roomy")
+		// Slots taller than the image take it, half above and half below.
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 250, gaps: 40) == 5, "couchedTheTitlesRiseOnlyIntoFreeRoom: tight")
+		// The column fills the view, or scrolls: none.
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 300, gaps: 0) == 0, "couchedTheTitlesRiseOnlyIntoFreeRoom: full")
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 380, gaps: 0) == 0, "couchedTheTitlesRiseOnlyIntoFreeRoom: scrolling")
+	}
+
+	// The timer's time left has one height at every text size: it keeps its size there, and shrinks to it past it.
+	static func theTimerStaysInItsHeight() {
+		check(RemoteMetrics.timerLabelSize(scaled: 10, lineHeight: 12) == 10, "theTimerStaysInItsHeight: small")
+		check(RemoteMetrics.timerLabelSize(scaled: 40, lineHeight: 52) == 10, "theTimerStaysInItsHeight: largest")
+		check(RemoteMetrics.timerLabelSize(scaled: 40, lineHeight: 0) == 40, "theTimerStaysInItsHeight: no line")
+	}
+
 	static func aTintFromJsGivesTheScreenItsColors() {
 		let colors = RemoteColors.of(top: "#1F3340", bottom: "#0e1a21", accent: "#C9A7FB")
 		check(colors == RemoteColors(top: 0x1F3340, bottom: 0x0E1A21, accent: 0xC9A7FB), "aTintFromJsGivesTheScreenItsColors: \(colors)")
@@ -469,6 +489,8 @@ enum RemoteLayoutTests {
 		theTechnicalInfoWaitsUnderTheVeilAndComesBack()
 		theVeilKeepsWhiteTextReadableOnAWhiteImage()
 		couchedTheTopBarsInkMeetsTheMargins()
+		couchedTheTitlesRiseOnlyIntoFreeRoom()
+		theTimerStaysInItsHeight()
 		aTintFromJsGivesTheScreenItsColors()
 		aMissingOrUnreadableTintFallsBackToTheNeutral()
 		print("PASS: remote layout (\(cases) cases)")
