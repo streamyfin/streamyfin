@@ -16,13 +16,30 @@ const section = (source: string, start: string, end: string) =>
   source.split(start, 2)[1]?.split(end, 1)[0] ?? "";
 
 // Comments quote the code they explain, so the specs that look for a word
-// (guard, return, var) read the source without them.
-const withoutComments = (source: string) => source.replace(/\/\/.*$/gm, "");
+// (guard, return, var) read the source without them. Strings are matched first
+// and kept: an address holds a "//". Swift block comments nest, once here.
+const withoutComments = (source: string) =>
+  source.replace(
+    /("(?:\\.|[^"\\\n])*")|\/\/.*$|\/\*(?:\/\*[\s\S]*?\*\/|[\s\S])*?\*\//gm,
+    (_, string?: string) => string ?? "",
+  );
 
-const rendererSource = sourceOf("MPVLayerRenderer.swift");
+const rendererSource = withoutComments(sourceOf("MPVLayerRenderer.swift"));
 const engineSource = withoutComments(sourceOf("PlayerEngine.swift"));
 const sessionSource = withoutComments(sourceOf("PlayerAudioSession.swift"));
 const audioEngineSource = withoutComments(sourceOf("Audio/AudioEngine.swift"));
+
+describe("withoutComments", () => {
+  test.each([
+    ["a(); // b()\nc()", "a(); \nc()"],
+    ["a() /* b()\n c() */ d()", "a()  d()"],
+    ["a() /* b() /* c() */ d() */ e()", "a()  e()"],
+    ['open("https://x/*y") // z', 'open("https://x/*y") '],
+    ['log("\\"// kept") /* z */', 'log("\\"// kept") '],
+  ])("%j", (source, code) => {
+    expect(withoutComments(source)).toBe(code);
+  });
+});
 
 describe("iOS audio session", () => {
   test("only PlayerAudioSession changes the session", () => {
@@ -119,24 +136,24 @@ describe("iOS audio session", () => {
   // output. A file that swaps in at another sample rate reopens it without
   // "current-ao" changing, so only the event mpv sends for it will do.
   test("the session is applied again whenever mpv reopens its audio output", () => {
-    const source = withoutComments(rendererSource);
     const reconfig = section(
-      source,
+      rendererSource,
       "case MPV_EVENT_AUDIO_RECONFIG:",
       "case MPV_EVENT_",
     );
     const notify = section(
-      source,
+      rendererSource,
       "    private func notifyAudioOutputOpened() {",
       "\n    }\n",
     );
 
-    expect(reconfig).toContain("notifyAudioOutputOpened()");
+    // Both whole: an output with a name always reaches the delegate.
+    expect(reconfig).toMatch(/^\s*notifyAudioOutputOpened\(\)\s*$/);
     expect(notify).toMatch(
-      /getStringProperty\(handle: handle, name: "current-ao"\)[\s\S]*self\.delegate\?\.renderer\(self, didSelectAudioOutput: aoName\)/,
+      /^\s*guard let handle = mpv,\s*let aoName = getStringProperty\(handle: handle, name: "current-ao"\) else \{ return \}\s*print\("[^"\n]*"\)\s*DispatchQueue\.main\.async \{ \[weak self\] in\s*guard let self else \{ return \}\s*self\.delegate\?\.renderer\(self, didSelectAudioOutput: aoName\)\s*\}\s*$/,
     );
     // An observed property is followed by its format, a read one is not.
-    expect(source).not.toMatch(/"current-ao"\s*,/);
+    expect(rendererSource).not.toMatch(/"current-ao"\s*,/);
   });
 
   test("the session is settled before mpv is told to load", () => {
