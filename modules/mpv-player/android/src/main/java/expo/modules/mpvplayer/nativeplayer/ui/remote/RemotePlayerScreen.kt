@@ -199,6 +199,9 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
             if (viewModel.showSubtitleSearch) {
                 SubtitleSearchSheet(viewModel = viewModel, onDismiss = { viewModel.showSubtitleSearch = false })
             }
+
+            // The audio screen's list, up as long as JS publishes one.
+            if (screen.audioList.isShown) PlayerListPanel(viewModel, screen)
         }
     }
 }

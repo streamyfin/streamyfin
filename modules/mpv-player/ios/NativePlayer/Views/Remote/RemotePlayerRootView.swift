@@ -143,6 +143,13 @@ struct RemotePlayerRootView: View {
 		.sheet(isPresented: $viewModel.showSubtitleSearch) {
 			SubtitleSearchView(viewModel: viewModel)
 		}
+		// The audio screen's list, up as long as JS publishes one. Swiped away, it says so; taken away, it has nothing to.
+		.sheet(isPresented: Binding(
+			get: { screen.audioList.isShown },
+			set: { shown in if !shown { screen.askList { $0.close() } } }
+		)) {
+			PlayerListPanel(viewModel: viewModel, screen: screen)
+		}
 	}
 
 	private var technicalInfoVisible: Bool { viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo }

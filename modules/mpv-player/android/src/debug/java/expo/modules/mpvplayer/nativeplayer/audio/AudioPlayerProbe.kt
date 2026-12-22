@@ -10,6 +10,10 @@ import androidx.compose.runtime.Composable
 import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListActionRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListPromptRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRowRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerMenuLineRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
@@ -19,19 +23,24 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
 import java.util.Locale
 
-// The device proof of the audio screen, in debug builds only: a broadcast opens it on three made up tracks, with no
-// audio session and no TV. The probe stands for the session: it logs each action, then answers it. It goes around the
+// The device proof of the audio screen, in debug builds only: a broadcast opens it on a made up queue, with no audio
+// session and no TV. The probe stands for the session: it logs each action, then answers it. It goes around the
 // module, so a presentPlayer from JS while it is up is not refused. iOS: AudioPlayerProbe.swift.
 object AudioPlayerProbe {
     const val ACTION = "expo.modules.mpvplayer.AUDIO_PLAYER_PROBE"
     private const val TAG = "AudioPlayerProbe"
     private const val CLOCK_MS = 1_000L
+
+    /** What the log says of an action, in this order. */
+    private val LOGGED = listOf("type", "positionSec", "rate", "list", "id", "from", "to", "around", "text")
     private var current: AudioPlayerSession? = null
 
     /**
      * What the broadcast may change: the artwork's URL (a `file://` one too), the tint JS would send for it
      * (`#top,#bottom,#accent`), a TV's name, which plays the queue and can neither shuffle nor sleep, that TV's session
-     * coming back, the title, and how late the answers come.
+     * coming back, the title, how late the answers come, the queue's length and the track it starts on, a queue that
+     * cannot be edited, or answers no move, what the queue button opens (`playlists`, a list to choose from), and what
+     * that list fails at, making a playlist or adding to one.
      */
     data class Look(
         val artwork: String? = null,
@@ -40,6 +49,13 @@ object AudioPlayerProbe {
         val reconnecting: Boolean = false,
         val title: String? = null,
         val delayMs: Long = 0,
+        val queue: Int = 11,
+        val track: Int = 0,
+        val readOnly: Boolean = false,
+        val refuseMoves: Boolean = false,
+        val list: String? = null,
+        val refuseCreate: Boolean = false,
+        val refuseAdd: Boolean = false,
     )
 
     /** One screen at a time: a broadcast while one is up does nothing. */
@@ -63,13 +79,14 @@ object AudioPlayerProbe {
         var cancelClock: (() -> Unit)? = null
         lateinit var session: AudioPlayerSession
 
-        // Later, even with no delay, as JS answers.
-        fun answer(change: () -> Unit) {
-            schedule(look.delayMs) {
+        // Later, even with no delay, as JS answers; some answers come in two times.
+        fun answer(delayMs: Long, change: () -> ProbeSequel?) {
+            schedule(delayMs) {
                 if (current !== session) return@schedule
-                change()
+                val sequel = change()
                 session.update(music.config())
                 log("published ${music.position}, ${if (music.playing) "playing" else "paused"}")
+                sequel?.let { answer(it.delayMs) { it.change(); null } }
             }
         }
 
@@ -92,11 +109,14 @@ object AudioPlayerProbe {
                 if (name == "onDismiss") log("dismissed: ${body["reason"]}")
                 if (name == "onTechnicalInfoRequested" || name == "onTechnicalInfoClosed") {
                     log(name)
-                    answer { music.technicalInfo = name == "onTechnicalInfoRequested" }
+                    answer(look.delayMs) { music.technicalInfo = name == "onTechnicalInfoRequested"; null }
                 }
                 if (name == "onAudioPlayerAction") {
-                    log("action ${listOfNotNull(body["type"], body["positionSec"], body["rate"], body["id"], body["list"]).joinToString(" ")}")
-                    answer { music.apply(body) }
+                    log("action ${LOGGED.mapNotNull { body[it] }.joinToString(" ")}")
+                    val type = body["type"]
+                    if (type == "listMove" && look.refuseMoves) return@AudioPlayerSession
+                    // The wait shows at once: it is what comes after it that is late.
+                    answer(if (type == "listSubmit") 0 else look.delayMs) { music.apply(body) }
                 }
             },
             onTornDown = {
@@ -113,9 +133,16 @@ object AudioPlayerProbe {
     }
 }
 
-/** The app's audio session, made up: three tracks on a clock of one second. */
+/** What an answer becomes [delayMs] after it. */
+private class ProbeSequel(val delayMs: Long, val change: () -> Unit)
+
+/** The app's audio session, made up: a queue on a clock of one second. */
 private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
-    var track = 0
+    /** The tracks by their number, in the order they play. */
+    private val queue = (1..look.queue).toMutableList()
+
+    /** The place in [queue] of the track playing. */
+    var track = look.track.coerceIn(0, maxOf(queue.lastIndex, 0))
         private set
     var position = 0.0
         private set
@@ -130,6 +157,13 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
 
     /** The panel is open: its lines go out with the config. */
     var technicalInfo = false
+
+    /** The list the panel shows, null while it is closed, with what is only its own. */
+    private var openList: String? = null
+    private var around: Int? = null
+    private var prompt: AudioPlayerListPromptRecord? = null
+    private var checkedRow: String? = null
+    private var listError: String? = null
 
     /** One second later; false when nothing moved. */
     fun tick(): Boolean {
@@ -146,7 +180,7 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
         return true
     }
 
-    fun apply(action: Map<String, Any?>) {
+    fun apply(action: Map<String, Any?>): ProbeSequel? {
         when (action["type"]) {
             "play" -> playing = true
             "pause" -> playing = false
@@ -160,12 +194,114 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
                 "sleep.$RUNNING_MINUTES" -> timer = RUNNING_MINUTES * 60
                 "sleep.off" -> timer = null
             }
+            "listOpen" -> {
+                show(if (action["list"] == PLAYLISTS) PLAYLISTS else look.list ?: QUEUE)
+                around = action["around"] as Int?
+            }
+            "listClose" -> show(null)
+            "listPlay" -> {
+                val id = action["id"] as String
+                if (openList == PLAYLISTS) return choosePlaylist(id)
+                go(queue.indexOfFirst { rowId(it) == id })
+            }
+            "listMove" -> reorder { add(action["to"] as Int, removeAt(action["from"] as Int)) }
+            "listRemove" -> reorder { removeAll { rowId(it) == action["id"] } }
+            "listSubmit" -> return createPlaylist()
         }
+        return null
     }
 
     private fun go(to: Int) {
-        track = to.coerceIn(0, TRACKS - 1)
+        track = to.coerceIn(0, maxOf(queue.lastIndex, 0))
         position = 0.0
+    }
+
+    private fun show(list: String?) {
+        openList = list
+        around = null
+        prompt = null
+        checkedRow = null
+        listError = null
+    }
+
+    /** The queue changes around the track playing, which plays on. */
+    private fun reorder(change: MutableList<Int>.() -> Unit) {
+        val playing = queue[track]
+        queue.change()
+        track = queue.indexOf(playing)
+    }
+
+    private fun choosePlaylist(id: String): ProbeSequel? {
+        if (id == NEW_PLAYLIST) {
+            prompt = AudioPlayerListPromptRecord().also {
+                it.title = "Create playlist"
+                it.value = title(number())
+                it.placeholder = "Playlist name"
+                it.confirm = "Create"
+                it.cancel = "Back"
+            }
+            return null
+        }
+        if (look.refuseAdd) {
+            listError = "Failed to add to playlist"
+            return null
+        }
+        checkedRow = id
+        return ProbeSequel(CHECK_MS) { show(null) }
+    }
+
+    private fun createPlaylist(): ProbeSequel {
+        prompt?.apply { busy = true; error = null }
+        return ProbeSequel(look.delayMs) {
+            if (look.refuseCreate) prompt?.apply { busy = false; error = "Failed to create playlist" } else show(null)
+        }
+    }
+
+    /** The number of the track playing. */
+    private fun number() = queue.getOrElse(track) { 1 }
+
+    private fun title(number: Int) = look.title ?: "Bench track $number"
+
+    private fun rowId(number: Int) = "probe-$number"
+
+    private fun row(id: String, title: String, subtitle: String) = AudioPlayerListRowRecord().also {
+        it.id = id
+        it.title = title
+        it.subtitle = subtitle
+        it.imageUri = look.artwork
+        it.check = if (id == checkedRow) "Added to $title" else null
+    }
+
+    /** The queue from the track playing on, a window of it: the app's own is queueList (utils/audioPlayer). */
+    private fun queueList() = AudioPlayerListRecord().also {
+        val listed = queue.size - track
+        it.id = QUEUE
+        it.title = "Queue"
+        it.caption = if (listed > 0) "$listed tracks" else null
+        it.note = if (look.readOnly) "The order can't be changed while this TV is playing." else null
+        it.emptyText = "The queue is empty"
+        it.editable = !look.readOnly
+        it.currentId = queue.getOrNull(track)?.let(::rowId)
+        it.currentLabel = "Now playing"
+        it.nextLabel = "Up next"
+        it.first = track
+        it.total = queue.size
+        it.offset = minOf((around ?: track) - LIST_WINDOW / 2, queue.size - LIST_WINDOW).coerceAtLeast(track)
+        it.rows = queue.drop(it.offset).take(LIST_WINDOW).map { number -> row(rowId(number), title(number), ARTIST) }
+    }
+
+    private fun playlists() = AudioPlayerListRecord().also {
+        it.id = PLAYLISTS
+        it.title = "Add to playlist"
+        it.emptyText = "No playlists"
+        it.rows = PLAYLIST_NAMES.mapIndexed { index, name -> row("playlist-${index + 1}", name, "12 tracks") }
+        it.total = it.rows.size
+        it.action = AudioPlayerListActionRecord().also { action ->
+            action.id = NEW_PLAYLIST
+            action.title = "Create new playlist"
+        }
+        it.prompt = prompt
+        it.error = listError
     }
 
     private fun line(group: AudioMenuGroup, id: String, label: String, icon: String? = null, checked: Boolean = false) =
@@ -200,9 +336,9 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     fun config() = AudioPlayerConfigRecord().also {
         val onTv = look.output != null
         it.metadata = MetadataRecord().also { metadata ->
-            metadata.itemId = "probe-${track + 1}"
-            metadata.title = look.title ?: "Bench track ${track + 1}"
-            metadata.subtitle = "Bench artist"
+            metadata.itemId = rowId(number())
+            metadata.title = title(number())
+            metadata.subtitle = ARTIST
             metadata.artworkUri = look.artwork
             metadata.artworkAspectRatio = 1.0
         }
@@ -216,6 +352,11 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
         it.outputName = look.output
         it.reconnecting = look.reconnecting
         it.menu = menu()
+        it.list = when (openList) {
+            null -> null
+            PLAYLISTS -> playlists()
+            else -> queueList()
+        }
         it.technicalLines = if (technicalInfo) technicalLines() else null
         it.tint = look.tint?.split(",")?.takeIf { parts -> parts.size == 3 }?.let { (top, bottom, accent) ->
             RemoteTintRecord().also { tint -> tint.top = top; tint.bottom = bottom; tint.accent = accent }
@@ -229,13 +370,23 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
             queueEdit = !onTv
             sleepTimer = !onTv
             showsPreviousNext = true
-            canGoNext = track < TRACKS - 1
+            canGoNext = track < this@ProbeMusic.queue.lastIndex
         }
     }
 
     companion object {
         const val DURATION_SEC = 240.0
-        private const val TRACKS = 3
+        private const val ARTIST = "Bench artist"
+        private const val QUEUE = "queue"
+        private const val PLAYLISTS = "playlists"
+        private const val NEW_PLAYLIST = "playlist.new"
+        private val PLAYLIST_NAMES = listOf("Road songs", "Quiet evenings", "Sunday morning")
+
+        /** AUDIO_PLAYER_LIST_WINDOW (constants/AudioPlayer.ts). */
+        private const val LIST_WINDOW = 400
+
+        /** How long the check of an add stays before the list closes. */
+        private const val CHECK_MS = 1_000L
         private val SLEEP_MINUTES = listOf(5, 10, 15, 30, 45, 60, 90)
 
         /** The one length it runs; the others only write their line in the log. */
@@ -246,7 +397,8 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
 /**
  * `adb shell am broadcast -n <package>/expo.modules.mpvplayer.nativeplayer.audio.AudioPlayerProbeReceiver -a expo.modules.mpvplayer.AUDIO_PLAYER_PROBE`,
  * with `--es artwork <url>`, `--es tint '#top,#bottom,#accent'`, `--es output <TV name>`, `--ez reconnecting true`,
- * `--es title <title>` and `--ei delay <ms>` if wanted.
+ * `--es title <title>`, `--ei delay <ms>`, `--ei queue <tracks>`, `--ei track <index>`, `--ez readOnly true`,
+ * `--ez refuseMoves true`, `--es list playlists`, `--ez refuseCreate true` and `--ez refuseAdd true` if wanted.
  */
 class AudioPlayerProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -258,6 +410,13 @@ class AudioPlayerProbeReceiver : BroadcastReceiver() {
             reconnecting = intent.getBooleanExtra("reconnecting", false),
             title = intent.getStringExtra("title"),
             delayMs = intent.getIntExtra("delay", 0).toLong(),
+            queue = intent.getIntExtra("queue", 11),
+            track = intent.getIntExtra("track", 0),
+            readOnly = intent.getBooleanExtra("readOnly", false),
+            refuseMoves = intent.getBooleanExtra("refuseMoves", false),
+            list = intent.getStringExtra("list"),
+            refuseCreate = intent.getBooleanExtra("refuseCreate", false),
+            refuseAdd = intent.getBooleanExtra("refuseAdd", false),
         )
         AudioPlayerProbe.run(OutputPickerPresenter.currentActivity(), look = look)
     }

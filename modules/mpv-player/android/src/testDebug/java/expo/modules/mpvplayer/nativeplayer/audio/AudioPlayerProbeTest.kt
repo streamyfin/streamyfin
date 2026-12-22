@@ -17,7 +17,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The debug probe of the audio screen: it opens the screen on three made up tracks, answers each press as the app's
+// The debug probe of the audio screen: it opens the screen on made up tracks, answers each press as the app's
 // session would, and logs what the device proof reads.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -91,8 +91,8 @@ class AudioPlayerProbeTest {
     }
 
     @Test
-    fun nextAndPreviousMoveInTheThreeTracks() {
-        val session = open()
+    fun nextAndPreviousMoveInTheQueue() {
+        val session = open(AudioPlayerProbe.Look(queue = 3))
         val first = session.titles()
 
         repeat(2) {
@@ -201,5 +201,170 @@ class AudioPlayerProbeTest {
         assertTrue(AudioTransportSlot.Shuffle(on = false, enabled = false) in content.transport)
         assertEquals(listOf(AudioBottomItem.Queue), content.bottom)
         assertEquals("A title of its own", session.titles())
+    }
+
+    private fun AudioPlayerSession.list() = screenState!!.audioList.list
+
+    private fun AudioPlayerSession.openList(vararg more: Pair<String, Any?>) =
+        press("type" to "listOpen", "list" to "queue", *more)
+
+    private fun PlayerList.ids(count: Int) = rows.take(count).map { it.id }
+
+    @Test
+    fun aGestureInTheQueueIsPublishedBack() {
+        val session = open()
+        assertNull(session.list())
+
+        session.openList()
+        assertEquals(11, session.list()!!.rows.size)
+        session.press("type" to "listMove", "list" to "queue", "from" to 1, "to" to 3)
+        assertTrue(logs.containsAll(listOf("action listOpen queue", "action listMove queue 1 3")))
+        assertEquals(listOf("probe-1", "probe-3", "probe-4", "probe-2"), session.list()!!.ids(4))
+
+        session.press("type" to "listRemove", "list" to "queue", "id" to "probe-3")
+        assertEquals(listOf("probe-1", "probe-4", "probe-2"), session.list()!!.ids(3))
+        assertEquals("10 tracks", session.list()!!.caption)
+
+        session.press("type" to "listClose", "list" to "queue")
+        assertNull(session.list())
+    }
+
+    @Test
+    fun aMoveItRefusesPublishesNothing() {
+        val session = open(AudioPlayerProbe.Look(refuseMoves = true))
+        session.openList()
+        val before = session.list()!!
+
+        session.press("type" to "listMove", "list" to "queue", "from" to 1, "to" to 3)
+        assertEquals(before, session.list())
+        assertEquals("action listMove queue 1 3", logs.last())
+    }
+
+    @Test
+    fun aLongQueuePublishesAWindowOfIt() {
+        val session = open(AudioPlayerProbe.Look(queue = 5_000))
+        fun window() = session.list()!!.let { listOf(it.offset, it.rows.size, it.total) }
+
+        session.openList()
+        assertEquals(listOf(0, 400, 5_000), window())
+        session.openList("around" to 2_665)
+        assertEquals(listOf(2_465, 400, 5_000), window())
+        session.openList("around" to 4_990)
+        assertEquals(listOf(4_600, 400, 5_000), window())
+    }
+
+    @Test
+    fun theQueueStartsOnTheTrackPlaying() {
+        val session = open(AudioPlayerProbe.Look(track = 3))
+
+        session.openList()
+        val list = session.list()!!
+        assertEquals(listOf(3, 3, 11, 8), listOf(list.offset, list.first, list.total, list.rows.size))
+        assertEquals("probe-4", list.currentId)
+        assertEquals("probe-4", list.rows.first().id)
+
+        session.openList("around" to 4)
+        assertEquals(3, session.list()!!.offset)
+
+        session.press("type" to "listPlay", "list" to "queue", "id" to "probe-6")
+        assertEquals("Bench track 6", session.titles())
+        assertEquals("probe-6", session.list()!!.rows.first().id)
+
+        session.press("type" to "previous")
+        assertEquals("probe-5", session.list()!!.rows.first().id)
+    }
+
+    @Test
+    fun aReadOnlyQueueSaysWhy() {
+        val session = open(AudioPlayerProbe.Look(readOnly = true))
+
+        session.openList()
+        assertFalse(session.list()!!.editable)
+        assertNotNull(session.list()!!.note)
+    }
+
+    @Test
+    fun anEmptyQueuePublishesAListWithoutARow() {
+        val session = open(AudioPlayerProbe.Look(queue = 0))
+
+        session.openList()
+        assertTrue(session.list()!!.rows.isEmpty())
+        assertNull(session.list()!!.caption)
+    }
+
+    private fun openPlaylists(look: AudioPlayerProbe.Look = AudioPlayerProbe.Look()): AudioPlayerSession {
+        val session = open(look.copy(list = "playlists"))
+        session.openList()
+        scheduler.advance(look.delayMs)
+        val list = session.list()!!
+        assertEquals("playlists", list.id)
+        assertFalse(list.editable)
+        assertEquals(3, list.rows.size)
+        assertEquals("playlist.new", list.action?.id)
+        assertNull(list.prompt)
+        return session
+    }
+
+    private fun namingAPlaylist(look: AudioPlayerProbe.Look = AudioPlayerProbe.Look()) = openPlaylists(look).also {
+        it.press("type" to "listPlay", "list" to "playlists", "id" to "playlist.new")
+        scheduler.advance(look.delayMs)
+        assertEquals("Bench track 1", it.list()!!.prompt?.value)
+    }
+
+    private fun AudioPlayerSession.submit(name: String) =
+        press("type" to "listSubmit", "list" to "playlists", "text" to name)
+
+    @Test
+    fun aNamedPlaylistWaitsThenClosesTheList() {
+        val session = namingAPlaylist(AudioPlayerProbe.Look(delayMs = 1_500))
+
+        session.submit("Road trip")
+        assertTrue("action listSubmit playlists Road trip" in logs)
+        assertTrue(session.list()!!.prompt!!.busy)
+
+        scheduler.advance(1_500)
+        assertNull(session.list())
+    }
+
+    @Test
+    fun aRefusedPlaylistKeepsItsNameField() {
+        val session = namingAPlaylist(AudioPlayerProbe.Look(refuseCreate = true))
+
+        session.submit("Road trip")
+        scheduler.advance(0)
+        val prompt = session.list()!!.prompt!!
+        assertNotNull(prompt.error)
+        assertFalse(prompt.busy)
+
+        session.press("type" to "listOpen", "list" to "playlists")
+        assertEquals(3, session.list()!!.rows.size)
+        assertNull(session.list()!!.prompt)
+    }
+
+    private fun AudioPlayerSession.addToTheSecondPlaylist() = list()!!.rows[1].also {
+        press("type" to "listPlay", "list" to "playlists", "id" to it.id)
+    }
+
+    @Test
+    fun anAddIsCheckedThenClosesTheList() {
+        val session = openPlaylists()
+
+        val chosen = session.addToTheSecondPlaylist()
+        assertEquals(listOf(null, "Added to ${chosen.title}", null), session.list()!!.rows.map { it.check })
+
+        scheduler.advance(1_000)
+        assertNull(session.list())
+    }
+
+    @Test
+    fun aRefusedAddIsSaidAndTheListStays() {
+        val session = openPlaylists(AudioPlayerProbe.Look(refuseAdd = true))
+
+        session.addToTheSecondPlaylist()
+        repeat(2) {
+            assertNotNull(session.list()!!.error)
+            assertEquals(listOf(null, null, null), session.list()!!.rows.map { it.check })
+            scheduler.advance(1_000)
+        }
     }
 }

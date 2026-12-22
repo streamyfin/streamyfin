@@ -195,6 +195,46 @@ object PlayerConstants {
      *  iOS: PlayerConstants.listEdgeThreshold, listMoveResetMs. */
     const val LIST_EDGE_THRESHOLD = 40
     const val LIST_MOVE_RESET_MS = 2000L
+
+    /** The list panel scrolls while a held row's middle is this close to its top or bottom, in shares of its height,
+     *  by up to this many of its heights a second at the very edge (ListRowDrag): where and how fast the JS queue
+     *  (react-native-drax) does. iOS: the system's own. */
+    const val LIST_DRAG_SCROLL_ZONE = 0.1f
+    const val LIST_DRAG_SCROLL_SPEED = 0.8f
+
+    /** The list panel's drawing, one family with the output sheet: the colors, ARGB, then the texts, the rows and the
+     *  name field. iOS: PlayerConstants.list*; the row a finger holds is the system's there. */
+    const val LIST_SHEET_COLOR = 0xFF1C1C1E
+    const val LIST_HELD_ROW_COLOR = 0xFF3A3A3C
+    const val LIST_SECONDARY_ALPHA = 0.6f
+    const val LIST_FILL_ALPHA = 0.07f
+    const val LIST_DISABLED_ALPHA = 0.4f
+    const val LIST_HEADING_SP = 20
+    const val LIST_TITLE_SP = 16
+    const val LIST_TEXT_SP = 13
+    const val LIST_SIDE_MARGIN_DP = 20
+    const val LIST_HEADER_BOTTOM_DP = 10
+    const val LIST_HEADER_GAP_DP = 3
+    const val LIST_CAST_GAP_DP = 6
+    const val LIST_CAST_DP = 14
+    const val LIST_LABEL_TOP_DP = 12
+    const val LIST_LABEL_BOTTOM_DP = 4
+    const val LIST_ROW_HEIGHT_DP = 56
+    const val LIST_ROW_GAP_DP = 12
+    const val LIST_IMAGE_DP = 40
+    const val LIST_IMAGE_RADIUS_DP = 4
+    /** What stands on a row's right (over iOS's 18: a Material icon has a blank of its own around it), and its margin
+     *  when it is a touch target, whose own blank does the rest. */
+    const val LIST_GLYPH_DP = 20
+    const val LIST_TARGET_MARGIN_DP = 8
+    const val LIST_EMPTY_PADDING_DP = 44
+    const val LIST_FIELD_COLOR = 0xFF262626
+    const val LIST_PLACEHOLDER_COLOR = 0xFF737373
+    const val LIST_FIELD_RADIUS_DP = 12
+    const val LIST_FIELD_PADDING_X_DP = 16
+    const val LIST_FIELD_PADDING_Y_DP = 14
+    const val LIST_BUTTON_HEIGHT_DP = 48
+
     /** What removes something, in a menu, ARGB: iOS has the system's destructive red. */
     const val DESTRUCTIVE_COLOR = 0xFFFF453A
 }

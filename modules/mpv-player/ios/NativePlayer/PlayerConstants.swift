@@ -164,4 +164,35 @@ enum PlayerConstants {
 	/// Android: LIST_EDGE_THRESHOLD, LIST_MOVE_RESET_MS.
 	static let listEdgeThreshold = 40
 	static let listMoveResetMs: Double = 2000
+	/// The list panel's drawing, one family with the output sheet: the colors, 0xRRGGBB, then the texts, the rows and
+	/// the name field. Android: LIST_*, its touch targets at 48.
+	static let listSheetColor: UInt32 = 0x1C1C1E
+	static let listSecondaryOpacity: Double = 0.6
+	static let listFillOpacity: Double = 0.07
+	static let listDisabledOpacity: Double = 0.4
+	static let listHeadingSize: Double = 20
+	static let listTitleSize: Double = 16
+	static let listTextSize: Double = 13
+	static let listSideMargin: Double = 20
+	static let listHeaderTop: Double = 28
+	static let listHeaderBottom: Double = 10
+	static let listHeaderGap: Double = 3
+	static let listCastGap: Double = 6
+	static let listCastSize: Double = 14
+	static let listLabelTop: Double = 12
+	static let listLabelBottom: Double = 4
+	static let listRowHeight: Double = 56
+	static let listRowGap: Double = 12
+	static let listImageSize: Double = 40
+	static let listImageRadius: Double = 4
+	/// What stands on a row's right, and its margin when it is a touch target, whose own blank does the rest.
+	static let listGlyphSize: Double = 18
+	static let listTargetMargin: Double = 8
+	static let listEmptyPadding: Double = 44
+	static let listFieldColor: UInt32 = 0x262626
+	static let listPlaceholderColor: UInt32 = 0x737373
+	static let listFieldRadius: Double = 12
+	static let listFieldPaddingX: Double = 16
+	static let listFieldPaddingY: Double = 14
+	static let listButtonHeight: Double = 48
 }

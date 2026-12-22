@@ -145,7 +145,10 @@ export type AudioPlayerStrings = Partial<
     | "queue"
     | "more"
     | "previousTrack"
-    | "nextTrack",
+    | "nextTrack"
+    | "listRemove"
+    | "listMove"
+    | "listPlaying",
     string
   >
 >;
