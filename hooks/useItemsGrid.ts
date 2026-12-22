@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { type QueryKey, useQueries } from "@tanstack/react-query";
+import { hashKey, type QueryKey, useQueries } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MATCH_ALL_MAX_COUNTS } from "@/constants/Library";
@@ -27,7 +27,7 @@ export const isCountable = ({ matchAll = [], ...request }: ItemsRequest) =>
 const useItemCount = ({ request, options }: GridSource) => {
   const api = useAtomValue(apiAtom);
   const terms = request && isCountable(request) ? itemCountTerms(request) : [];
-  return useQueries({
+  const { isSettled, ...counted } = useQueries({
     queries: terms.map((term) => ({
       ...countQuery({ api: api!, request: term.request, options }),
       enabled: !!api,
@@ -43,6 +43,9 @@ const useItemCount = ({ request, options }: GridSource) => {
                 0,
               )
             : undefined,
+        isSettled: counts.every(
+          ({ isSuccess, isFetching }) => isSuccess && !isFetching,
+        ),
         failedAt: Math.max(
           0,
           ...failed.map(({ errorUpdatedAt }) => errorUpdatedAt),
@@ -51,6 +54,15 @@ const useItemCount = ({ request, options }: GridSource) => {
       };
     },
   });
+  // Each count is refreshed by itself, and new ones do not add up with old
+  // ones: the grid would move and come back. So the last sum of counts that
+  // belong together stays until all of them are new.
+  const asked = hashKey([request, options?.params]);
+  const settled = useRef({ asked: "", count: counted.count });
+  if (isSettled) settled.current = { asked, count: counted.count };
+  return settled.current.asked === asked
+    ? { ...counted, count: settled.current.count }
+    : counted;
 };
 
 /** A tap on a letter. */

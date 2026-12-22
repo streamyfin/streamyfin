@@ -17,19 +17,22 @@ jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
 
-/** Twenty movies for each letter; every other one is a crime film as well. */
-const movies: BaseItemDto[] = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap(
-  (letter) =>
-    Array.from({ length: 20 }, (_, index) => {
+/** Movies for each letter; every other one is a crime film as well. */
+const makeMovies = (each: number): BaseItemDto[] =>
+  [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap((letter) =>
+    Array.from({ length: each }, (_, index) => {
       const name = `${letter}${String(index).padStart(2, "0")}`;
       const Genres = index % 2 === 0 ? ["Drama", "Crime"] : ["Drama"];
       return { Id: name, Name: name, Genres };
     }),
-);
+  );
+const crimesOf = (library: BaseItemDto[]) =>
+  library
+    .filter(({ Genres }) => Genres?.includes("Crime"))
+    .map(({ Id }) => Id);
+const movies = makeMovies(20);
 const all = movies.map(({ Id }) => Id);
-const crimes = movies
-  .filter(({ Genres }) => Genres?.includes("Crime"))
-  .map(({ Id }) => Id);
+const crimes = crimesOf(movies);
 
 interface Selection {
   genres?: string[];
@@ -237,6 +240,38 @@ test("misses nothing when only a refresh of the counts failed", async () => {
   expect(grid.result.current.failedAt).toBe(0);
   await grid.scrollTo(260, 271);
   expect(server.counts()).toHaveLength(counted);
+});
+
+test("stays in its place while the counts are refreshed one by one", async () => {
+  // Too many to be read up to an end, which would tell their places anyway.
+  const library = makeMovies(60);
+  const server = makeItemsServer(library);
+  const grid = await renderGrid(server, {
+    ...both,
+    jump: { letter: "N", serial: 1 },
+  });
+  await waitFor(() => expect(grid.places()[390]).toBe("N00"));
+  await waitFor(() => expect(grid.places()).toHaveLength(780));
+  await waitFor(() => expect(grid.client.isFetching()).toBe(0));
+
+  // Not in the list, but in the counts of Drama and of either genre.
+  library.unshift({ Id: "A", Name: "A", Genres: ["Drama"] });
+  const release = server.hold(
+    (params) =>
+      params.get("limit") === "0" && params.getAll("genres").length > 1,
+  );
+  await act(async () => {
+    void grid.client.invalidateQueries({ queryKey: ["library-items"] });
+  });
+  // Only those of either genre are left, in the list and before the letter.
+  await waitFor(() => expect(grid.client.isFetching()).toBe(2));
+  expect(grid.places()).toHaveLength(780);
+  expectInPlace(grid, crimesOf(library));
+
+  await act(async () => release());
+  await waitFor(() => expect(grid.client.isFetching()).toBe(0));
+  expect(grid.places()).toHaveLength(780);
+  expectInPlace(grid, crimesOf(library));
 });
 
 test("asks again when a letter that failed is tapped again", async () => {
