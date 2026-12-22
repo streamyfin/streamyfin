@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name           = 'SystemVolume'
   s.version        = '1.0.0'
   s.summary        = 'Read and observe the system output volume'
-  s.description    = 'Read-only KVO observation of AVAudioSession.outputVolume, iOS and tvOS, and the system AirPlay route picker.'
+  s.description    = 'Read-only KVO observation of AVAudioSession.outputVolume, iOS and tvOS, the system AirPlay route picker, and the bottom safe area of a tab under the mini player.'
   s.author         = ''
   s.homepage       = 'https://github.com/streamyfin/streamyfin'
   s.platforms      = { :ios => '15.1', :tvos => '15.1' }

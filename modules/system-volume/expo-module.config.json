@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "platforms": ["ios", "android"],
   "ios": {
-    "modules": ["SystemVolumeModule"]
+    "modules": ["SystemVolumeModule", "TabBottomInsetModule"]
   },
   "android": {
     "modules": ["expo.modules.systemvolume.SystemVolumeModule"]
