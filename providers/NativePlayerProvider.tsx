@@ -359,6 +359,11 @@ interface NativeSession extends NativePlayerSessionSeed {
    * would not tell the language of the one selected.
    */
   audioTracksSettled: boolean;
+  /**
+   * The selected audio track was carried over a swap whose request did not
+   * name it: mpv starts on another one until it is put on this one.
+   */
+  carriesAudio: boolean;
 }
 
 interface NativePlayerContextValue {
@@ -1561,6 +1566,7 @@ const NativePlayerProviderInner: React.FC<{
         subtitleDeliveryTail: Promise.resolve(),
         subtitleTracksReady: false,
         audioTracksSettled: false,
+        carriesAudio: false,
       };
 
       if (token !== playRequestTokenRef.current || !isCurrent()) {
@@ -1630,7 +1636,6 @@ const NativePlayerProviderInner: React.FC<{
       // falls back to.
       // Once it has carried one, a later pick of a listed track replaces it:
       // mpv is put on that one instead.
-      let carriedPlayerAudio = false;
       const carryPlayerAudio = () => {
         if (!options.replace || !previous) return;
         // Offline plays the download record's track (syncPlayerAudioTracks
@@ -1645,9 +1650,9 @@ const NativePlayerProviderInner: React.FC<{
         if (options.audioOverride) return;
         const latest = previous.currentAudioIndex;
         if (latest === undefined) return;
-        carriedPlayerAudio ||=
+        session.carriesAudio ||=
           serverAudioIndex(previous.stream.mediaSource, latest) === undefined;
-        if (carriedPlayerAudio) session.currentAudioIndex = latest;
+        if (session.carriesAudio) session.currentAudioIndex = latest;
       };
       carryPlayerAudio();
 
@@ -2162,6 +2167,12 @@ const NativePlayerProviderInner: React.FC<{
           ? undefined
           : playerAudioRowIndex(mediaSource, selected, tracks.length);
       if (mediaSource === session.stream.mediaSource && index === selected) {
+        // Nothing to merge, but the stream was asked for before a listed
+        // track was picked: neither mpv nor the menu is on it.
+        if (session.carriesAudio) {
+          void putMpvOnAudio(mediaSource, selected);
+          pushTrackMenus(session);
+        }
         return;
       }
       session.playerAudioTracks = tracks;
