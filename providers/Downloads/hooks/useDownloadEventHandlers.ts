@@ -1,11 +1,7 @@
 import { File } from "expo-file-system";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner-native";
-import {
-  DOWNLOAD_FAILURE_TOAST_DURATION_MS,
-  FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS,
-} from "@/constants/Downloads";
+import { FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS } from "@/constants/Downloads";
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
@@ -17,8 +13,11 @@ import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import {
   classifyDownloadError,
+  cutShortReason,
+  type DownloadFailureReason,
   downloadFailureReason,
 } from "../downloadErrors";
+import { notifyDownloadFailure } from "../failureNotice";
 import {
   deletePendingDownloadFiles,
   deleteUnclaimedVideo,
@@ -30,12 +29,12 @@ import {
 import {
   finalizePendingDownload,
   getPendingDownload,
-  isPendingDownloadCurrent,
+  type PendingDownload,
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
-import { filePathToUri, getDownloadToastId } from "../utils";
+import { filePathToUri } from "../utils";
 import {
   addSpeedDataPoint,
   calculateSpeed,
@@ -70,6 +69,25 @@ export function useDownloadEventHandlers({
   onDataChange,
 }: UseDownloadEventHandlersProps) {
   const { t } = useTranslation();
+
+  // Drops a download that failed, whether native said so or its finished file did.
+  const failDownload = useCallback(
+    async (record: PendingDownload, reason: DownloadFailureReason) => {
+      const { itemId } = record;
+      removePendingDownload(itemId);
+      deletePendingDownloadFiles(record);
+      updateProcess(itemId, { status: "error" });
+      clearSpeedData(itemId);
+
+      await notifyDownloadFailure(itemId, record.item, reason, t);
+
+      // Remove process after short delay
+      setTimeout(() => {
+        removeProcess(itemId);
+      }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+    },
+    [updateProcess, removeProcess, t],
+  );
 
   // Handle download started events
   useEffect(() => {
@@ -224,70 +242,26 @@ export function useDownloadEventHandlers({
 
         try {
           const videoFile = new File(filePathToUri(event.filePath));
-          // Undefined, not zero: a stat that failed says nothing about the
-          // file, and a zero would have it deleted as empty.
-          const videoFileSize = videoFile.info().size ?? undefined;
+          const videoFileSize = videoFile.info().size || 0;
 
           console.log(
             `[COMPLETE] Video download complete (${videoFileSize} bytes) for ${record.item.Name}`,
           );
 
-          // A length-less stream that ends early (the server stalls, the
-          // stream is cut after its header) is indistinguishable from a
-          // complete one to the native layer, which reports completion with
-          // only part of the media on disk. The file itself is asked: an
-          // exact size when one is known, else its container's timeline.
-          // Provably incomplete media fails the download and is deleted
-          // instead of being finalized as an unplayable one; anything that
-          // cannot be established is kept.
-          const incomplete = await isDownloadIncomplete(
-            videoFile,
-            videoFileSize,
-            record.mediaSource,
-            record.item.RunTimeTicks,
-          );
-          // Reading the file awaited: another settlement (a second completion
-          // event, the relaunch reconciliation) may have taken the record, or
-          // a new download may have replaced it, meanwhile.
-          if (!isPendingDownloadCurrent(record, event.taskId)) {
-            deleteUnclaimedVideo(event.filePath);
-            return;
-          }
-          if (incomplete) {
-            logAndCaptureError(
-              "Downloaded file is incomplete",
-              new Error(`Incomplete download: ${videoFileSize} bytes`),
-              { itemType: record.item?.Type },
+          if (
+            isDownloadIncomplete(
+              videoFile,
+              record.mediaSource,
+              record.item.RunTimeTicks,
+            )
+          ) {
+            writeToLog("WARN", "Downloaded file is cut short", {
+              bytes: videoFileSize,
+            });
+            await failDownload(
+              record,
+              cutShortReason(!!record.mediaSource.TranscodingUrl),
             );
-            removePendingDownload(itemId);
-            deletePendingDownloadFiles(record);
-            updateProcess(itemId, { status: "error" });
-            clearSpeedData(itemId);
-            const notificationContent = getNotificationContent(
-              record.item,
-              t,
-              downloadFailureReason(
-                "unexpected end of stream",
-                !!record.mediaSource.TranscodingUrl,
-              ),
-            );
-            const notified = await sendDownloadNotification(
-              notificationContent.title,
-              notificationContent.body,
-            );
-            const toastId = getDownloadToastId(itemId);
-            if (notified) {
-              toast.dismiss(toastId);
-            } else {
-              toast.error(notificationContent.title, {
-                id: toastId,
-                description: notificationContent.body,
-                duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
-              });
-            }
-            setTimeout(() => {
-              removeProcess(itemId);
-            }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
             return;
           }
 
@@ -296,7 +270,7 @@ export function useDownloadEventHandlers({
           const process = processes.find((p) => p.id === itemId);
           finalizePendingDownload(
             record,
-            videoFileSize ?? 0,
+            videoFileSize,
             process?.isTranscoding,
           );
 
@@ -338,7 +312,15 @@ export function useDownloadEventHandlers({
     );
 
     return () => completeSub.remove();
-  }, [processes, updateProcess, removeProcess, onSuccess, onDataChange, t]);
+  }, [
+    processes,
+    updateProcess,
+    removeProcess,
+    failDownload,
+    onSuccess,
+    onDataChange,
+    t,
+  ]);
 
   // Handle download error events
   useEffect(() => {
@@ -363,45 +345,16 @@ export function useDownloadEventHandlers({
           });
         }
 
-        removePendingDownload(itemId);
-        deletePendingDownloadFiles(record);
-        updateProcess(itemId, { status: "error" });
-
-        // Clean up speed data
-        clearSpeedData(itemId);
-
-        const notificationContent = getNotificationContent(
-          record.item,
-          t,
+        await failDownload(
+          record,
           downloadFailureReason(
             String(event.error),
             !!record.mediaSource.TranscodingUrl,
           ),
         );
-        const notified = await sendDownloadNotification(
-          notificationContent.title,
-          notificationContent.body,
-        );
-        // The toast that said the download started is no longer true: the notification takes
-        // over, or, without notification permission, the reason shows in its place.
-        const toastId = getDownloadToastId(itemId);
-        if (notified) {
-          toast.dismiss(toastId);
-        } else {
-          toast.error(notificationContent.title, {
-            id: toastId,
-            description: notificationContent.body,
-            duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
-          });
-        }
-
-        // Remove process after short delay
-        setTimeout(() => {
-          removeProcess(itemId);
-        }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
       },
     );
 
     return () => errorSub.remove();
-  }, [updateProcess, removeProcess, t]);
+  }, [failDownload]);
 }

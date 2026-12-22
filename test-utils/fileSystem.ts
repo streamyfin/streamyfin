@@ -64,7 +64,7 @@ class FakeFileHandle {
     return sizeOf(this.location);
   }
 
-  async readBytes(length: number): Promise<Uint8Array> {
+  readBytesSync(length: number): Uint8Array {
     if (this.closed || this.offset === null) {
       throw new Error("The file handle is closed");
     }
@@ -178,7 +178,7 @@ export const DISK_AVAILABLE = 10_000_000_000;
  * Only what the app's delete, download and completeness-probe paths call is implemented: the
  * `File` and `Directory` constructors, `uri`, `exists`, `size`, `delete()`,
  * `File.downloadFileAsync()`, `File.move()`, `File.info()`, `File.open()` with its handle's
- * `offset`, `size`, `readBytes()` and `close()`, and `create()` and `list()` on a directory.
+ * `offset`, `size`, `readBytesSync()` and `close()`, and `create()` and `list()` on a directory.
  */
 export const fileSystemModule = {
   File: FakeFile,

@@ -397,7 +397,7 @@ describe("a completed download that is not all there", () => {
     expect(mockGetNotificationContent).toHaveBeenCalledWith(
       expect.objectContaining({ Id: "item-1" }),
       expect.any(Function),
-      { kind: "connection" },
+      { kind: "conversion" },
     );
   });
 
@@ -420,9 +420,7 @@ describe("a completed download that is not all there", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  // Reading the file's media awaits, so two settlements of the same record
-  // (a duplicate event, or the relaunch reconciliation) can overlap. The
-  // second must find the record gone instead of reporting the download again.
+  // The second event has to find the record gone, not report the download again.
   it("settles a download once when two completion events overlap", async () => {
     savePendingDownload(transcoded());
     fakeFiles.add(VIDEO);
