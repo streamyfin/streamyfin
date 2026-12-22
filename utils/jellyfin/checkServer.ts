@@ -25,7 +25,8 @@ export class ServerTooOldError extends Error {
 
 /**
  * Thrown when https answered, but not as a usable Jellyfin server, and http was
- * left out because the custom headers would have crossed it in clear text.
+ * left out because the custom headers would have crossed it in clear text. An
+ * https server that is failing does not count: that one is out of reach.
  */
 export class HttpNotTriedError extends Error {
   constructor() {
@@ -146,6 +147,9 @@ export async function checkJellyfinServer(
   );
 
   let httpsAnswered = false;
+  // Answered with something other than a failure of its own (a 5xx, or a body
+  // that never ends).
+  let httpsRefused = false;
   let withHeaders = false;
   for (const { url, typedUrl } of candidates) {
     const isRoot = url !== typedUrl;
@@ -153,6 +157,8 @@ export async function checkJellyfinServer(
     // of refusing it, which would block the http fallback forever.
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), probeTimeoutMs);
+    let answered = false;
+    let failing = false;
     try {
       // The root has no saved headers of its own yet: it borrows those of
       // the address as typed, and keeps them once they get through.
@@ -170,7 +176,8 @@ export async function checkJellyfinServer(
           "Server check: https answered, http not tried with custom headers",
           typed,
         );
-        throw new HttpNotTriedError();
+        if (httpsRefused) throw new HttpNotTriedError();
+        break;
       }
       const response = await fetch(
         `${url}/System/Info/Public`,
@@ -181,9 +188,11 @@ export async function checkJellyfinServer(
       );
       // Given an address it cannot parse, iOS looks for a local file instead
       // and answers 404 itself: no server said that.
-      if (url.startsWith("https://") && !response.url?.startsWith("file:"))
-        httpsAnswered = true;
+      answered =
+        url.startsWith("https://") && !response.url?.startsWith("file:");
+      httpsAnswered ||= answered;
       if (!response.ok) {
+        failing = response.status >= 500;
         // WARN, not ERROR: probe failures are routine (http probe against an
         // https-only server, typos, offline) and must not become Sentry
         // events — they stay in the local log and breadcrumb trail.
@@ -225,6 +234,7 @@ export async function checkJellyfinServer(
     } catch (e) {
       if (e instanceof ServerTooOldError || e instanceof HttpNotTriedError)
         throw e;
+      failing = abort.signal.aborted;
       // The error as it came goes with the entry as data: the lines cut
       // from the message are what a user fixing their certificate reads.
       writeToLog(
@@ -238,6 +248,7 @@ export async function checkJellyfinServer(
       );
     } finally {
       clearTimeout(timeout);
+      httpsRefused ||= answered && !failing;
     }
   }
 

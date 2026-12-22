@@ -385,8 +385,9 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
     checkJellyfinServer(input, headers, timeout).catch((e: unknown) => e);
 
   test.each([
+    ["refuses with a 401", async () => statusResponse(401)],
     ["refuses with a 403", async () => statusResponse(403)],
-    ["fails with a 502", async () => statusResponse(502)],
+    ["has nothing there (404)", async () => statusResponse(404)],
     ["shows a login page", loginPage],
   ])("http gets nothing when https %s", async (_, https) => {
     routes({ https, http: async () => okResponse() });
@@ -398,22 +399,36 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
     expect(persistedHeaders).toHaveLength(0);
   });
 
-  test("http gets nothing when https answers but never ends its answer", async () => {
-    routes({
-      https: async (init) =>
-        ({
-          ok: true,
-          status: 200,
-          json: () => hangUntilAborted(init),
-        }) as unknown as Response,
-      http: async () => okResponse(),
-    });
+  const stalled =
+    (json: (init?: RequestInit) => Promise<unknown>) =>
+    async (init?: RequestInit) =>
+      ({ ok: true, status: 200, json: () => json(init) }) as Response;
 
-    const result = await check(HOST, secret, 20);
+  // Down rather than refusing: the headers are not what needs checking.
+  test.each([
+    ["fails with a 502", async () => statusResponse(502)],
+    ["fails with a 503", async () => statusResponse(503)],
+    ["never ends its answer, on iOS", stalled(hangUntilAborted)],
+    [
+      // The aborted body ends with what had arrived, and does not parse.
+      "never ends its answer, on Android",
+      stalled(async (init) => {
+        await hangUntilAborted(init).catch(() => undefined);
+        return JSON.parse('{"Vers');
+      }),
+    ],
+  ])(
+    "http gets nothing, and the server is out of reach, when https %s",
+    async (_, https) => {
+      routes({ https, http: async () => okResponse() });
 
-    expect(probed()).toEqual([`https://${HOST}`]);
-    expect(result).toBeInstanceOf(HttpNotTriedError);
-  });
+      expect(await check(HOST, secret, 20)).toBeUndefined();
+      expect(probed()).toEqual([`https://${HOST}`]);
+      expect(loggedMessages.map(({ message }) => message)).toContain(
+        "Server check: https answered, http not tried with custom headers",
+      );
+    },
+  );
 
   test.each([
     ["is out of reach", networkError],
@@ -506,6 +521,15 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
 
       expect(probed()).toEqual([`https://${HOST}`, `https://${HOST}/emby`]);
       expect(result).toBeInstanceOf(HttpNotTriedError);
+    });
+
+    test("a refusal at one https address outweighs a failure at the other", async () => {
+      fetchImpl = async (url) =>
+        statusResponse(url.includes("/emby/") ? 502 : 403);
+
+      expect(await check(`${HOST}/emby`, secret)).toBeInstanceOf(
+        HttpNotTriedError,
+      );
     });
 
     // The root borrows the headers saved for the address as typed.
