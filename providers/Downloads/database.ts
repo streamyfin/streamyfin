@@ -47,8 +47,9 @@ function settledBeforeCarryOver(): Set<string> {
   return settled;
 }
 
-function settleBeforeCarryOver(itemId: string): void {
-  const ids = settledBeforeCarryOver().add(itemId);
+function settleBeforeCarryOver(...itemIds: (string | undefined)[]): void {
+  const ids = settledBeforeCarryOver();
+  for (const id of itemIds) if (id) ids.add(id);
   listed = null;
   try {
     storage.set(DOWNLOAD_VIDEO_SETTLED_KEY, JSON.stringify([...ids]));
@@ -264,11 +265,34 @@ export function updateDownloadedItem(
   });
 }
 
-export function clearAllDownloadedItems(): void {
+/**
+ * Forgets every download and returns those that left the list, whose files are for the caller to
+ * delete. A title the storage refuses to remove stays listed, and another call finishes it.
+ */
+export function clearAllDownloadedItems(): DownloadedItem[] {
+  const titles = getAllDownloadedItems();
   // Whatever is still in the previous database is to go too, so there is nothing to carry over.
-  markCarriedOver();
-  listed = null;
-  for (const record of listRecords()) {
-    if (record.media) forget(record);
+  let isMarked = true;
+  try {
+    markCarriedOver();
+  } catch (error) {
+    isMarked = false;
+    writeErrorLog("Could not mark the downloads as carried over", error);
   }
+
+  const kept = new Set<string>();
+  for (const record of listRecords()) {
+    if (!record.media) continue;
+    try {
+      forget(record);
+    } catch (error) {
+      kept.add(record.itemId);
+      writeErrorLog("Could not remove a download", error);
+    }
+  }
+
+  const removed = titles.filter(({ item }) => item.Id && !kept.has(item.Id));
+  if (!isMarked) settleBeforeCarryOver(...removed.map(({ item }) => item.Id));
+  listed = null;
+  return removed;
 }

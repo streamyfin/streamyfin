@@ -399,13 +399,11 @@ export function useDownloadOperations({
   );
 
   const deleteAllFiles = useCallback(async () => {
-    const allItems = getAllDownloadedItems();
-
     // Out of the database first: downloads that share a file name would otherwise keep each
     // other's files alive.
-    clearAllDownloadedItems();
+    const removed = clearAllDownloadedItems();
 
-    for (const item of allItems) {
+    for (const item of removed) {
       try {
         deleteAllAssociatedFiles(item);
       } catch (error) {
@@ -413,8 +411,11 @@ export function useDownloadOperations({
       }
     }
 
-    toast.success(t("home.downloads.toasts.all_files_deleted"));
     onDataChange?.();
+    // A title the storage refused to remove is still in the list. The screen reports the error.
+    const left = getAllDownloadedItems().length;
+    if (left > 0) throw new Error(`${left} downloads could not be deleted`);
+    toast.success(t("home.downloads.toasts.all_files_deleted"));
   }, [t, onDataChange]);
 
   const deleteFileByType = useCallback(

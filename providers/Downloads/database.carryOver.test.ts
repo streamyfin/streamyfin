@@ -362,6 +362,20 @@ describe("a carry-over the storage refuses", () => {
     expect(getAllDownloadedItems()).toEqual([]);
   });
 
+  it("does not bring them back after the app is closed when all are deleted", () => {
+    const write = storage.set;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key !== DOWNLOAD_VIDEO_SETTLED_KEY) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    expect(clearAllDownloadedItems()).toEqual(ALL);
+    expect(idsIn(restart())).toEqual([]);
+    set.mockRestore();
+
+    expect(idsIn(restart())).toEqual([]);
+    expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+  });
+
   it("saves the progress of a title it has not reached", () => {
     const write = storage.set;
     const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
