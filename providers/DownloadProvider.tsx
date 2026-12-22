@@ -58,9 +58,13 @@ function useDownloadProvider() {
   }, [api]);
 
   // Lazy: expo-application does not exist on TV and this hook never runs there.
-  const APP_CACHE_DOWNLOAD_DIRECTORY = new Directory(
-    Paths.cache,
-    `${require("expo-application").applicationId}/Downloads/`,
+  const APP_CACHE_DOWNLOAD_DIRECTORY = useMemo(
+    () =>
+      new Directory(
+        Paths.cache,
+        `${require("expo-application").applicationId}/Downloads/`,
+      ),
+    [],
   );
 
   const updateProcess = useCallback(
