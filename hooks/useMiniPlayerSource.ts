@@ -1,5 +1,5 @@
 import { useAtomValue } from "jotai";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS } from "@/constants/Audiobooks";
 import { MINI_PLAYER_ARTWORK_SIZE } from "@/constants/MiniPlayer";
@@ -15,6 +15,7 @@ import { audioSession } from "@/services/audio/AudioSession";
 import { useSettings } from "@/utils/atoms/settings";
 import { authorLine, chapterDisplayTitle } from "@/utils/audiobooks/books";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
+import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import {
   type MiniPlayerSource,
@@ -27,6 +28,8 @@ export interface MiniPlayerView extends MiniPlayerSource {
   line: string | null;
   tvName: string | null;
   imageUrl: string | null;
+  /** What the server's access gateway asks for, for a request made outside `ServerImage`. */
+  imageHeaders?: Record<string, string>;
   isPlaying: boolean;
   isLoading: boolean;
   skipBackSeconds: number;
@@ -36,6 +39,9 @@ export interface MiniPlayerView extends MiniPlayerSource {
   open: () => void;
 }
 
+/** A book's cover, in physical pixels. */
+const BOOK_COVER_PIXELS = MINI_PLAYER_ARTWORK_SIZE * 3;
+
 const subscribeSession = (listener: () => void) =>
   audioSession.subscribe(listener);
 const getSession = () => audioSession.getSnapshot();
@@ -43,6 +49,7 @@ const getSession = () => audioSession.getSnapshot();
 /**
  * What the mini player shows and does, null when nothing is loaded. Each tab
  * mounts a bar of its own, so what they share lives here, not in one of them.
+ * The view stays the same object while the position alone moves.
  */
 export const useMiniPlayerSource = (): MiniPlayerView | null => {
   const api = useAtomValue(apiAtom);
@@ -57,65 +64,79 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
 
   const { book, chapters } = audiobook;
   const track = book ? null : music.currentTrack;
-  const source = miniPlayerSource({
-    hasBook: book !== null,
-    hasTrack: track !== null,
-    audio: { output, live },
-  });
+  const { isPlaying, isLoading } = book ? audiobook : music;
+  const skipBackSeconds =
+    settings?.audiobookSkipBackSeconds ?? DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS;
 
-  const imageUrl = useMemo(
-    () =>
-      book
-        ? audiobookCoverUrl(api, book, 120)
+  // The players' functions change with the position, each second: read at the
+  // press, they leave the view alone.
+  const controls = useRef({ router, music, audiobook });
+  controls.current = { router, music, audiobook };
+
+  return useMemo(() => {
+    const source = miniPlayerSource({
+      hasBook: book !== null,
+      hasTrack: track !== null,
+      audio: { output, live },
+    });
+    if (!source) return null;
+
+    const imageUrl =
+      (book
+        ? audiobookCoverUrl(api, book, BOOK_COVER_PIXELS)
         : getItemImageUrl(api, track, "album", {
             width: MINI_PLAYER_ARTWORK_SIZE,
             height: MINI_PLAYER_ARTWORK_SIZE,
-          }),
-    [api, book, track],
-  );
+          })) ?? null;
+    const shared = {
+      ...source,
+      tvName: source.onTv ? tvName : null,
+      imageUrl,
+      imageHeaders: getJellyfinHeadersForUrl(imageUrl, api?.basePath),
+      isPlaying,
+      isLoading,
+      skipBackSeconds,
+    };
 
-  const isBook = book !== null;
-  const open = useCallback(() => {
-    router.push(isBook ? "/(auth)/audiobook-player" : "/(auth)/now-playing");
-  }, [router, isBook]);
-
-  if (!source) return null;
-
-  const shared = {
-    ...source,
-    tvName: source.onTv ? tvName : null,
-    imageUrl: imageUrl ?? null,
-    skipBackSeconds:
-      settings?.audiobookSkipBackSeconds ?? DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
-    open,
-  };
-
-  if (book) {
-    const chapter = chapters[chapterIndex];
+    if (book) {
+      const chapter = chapters[chapterIndex];
+      return {
+        ...shared,
+        title: book.title,
+        line:
+          (chapter && chapters.length > 1
+            ? chapterDisplayTitle(chapter, chapterIndex, (number) =>
+                t("chapters.chapter_number", { number }),
+              )
+            : authorLine(book)) || null,
+        togglePlayPause: () =>
+          void controls.current.audiobook.togglePlayPause(),
+        pressSecond: () => void controls.current.audiobook.skipBackward(),
+        stop: () => void controls.current.audiobook.stop(),
+        open: () => controls.current.router.push("/(auth)/audiobook-player"),
+      };
+    }
     return {
       ...shared,
-      title: book.title,
-      line:
-        chapter && chapters.length > 1
-          ? chapterDisplayTitle(chapter, chapterIndex, (number) =>
-              t("chapters.chapter_number", { number }),
-            )
-          : authorLine(book),
-      isPlaying: audiobook.isPlaying,
-      isLoading: audiobook.isLoading,
-      togglePlayPause: audiobook.togglePlayPause,
-      pressSecond: audiobook.skipBackward,
-      stop: audiobook.stop,
+      title: track?.Name ?? "",
+      line: track?.Artists?.join(", ") || track?.AlbumArtist || null,
+      togglePlayPause: () => controls.current.music.togglePlayPause(),
+      pressSecond: () => controls.current.music.next(),
+      stop: () => controls.current.music.stop(),
+      open: () => controls.current.router.push("/(auth)/now-playing"),
     };
-  }
-  return {
-    ...shared,
-    title: track?.Name ?? "",
-    line: track?.Artists?.join(", ") || track?.AlbumArtist || null,
-    isPlaying: music.isPlaying,
-    isLoading: music.isLoading,
-    togglePlayPause: music.togglePlayPause,
-    pressSecond: music.next,
-    stop: music.stop,
-  };
+  }, [
+    api,
+    book,
+    chapters,
+    chapterIndex,
+    track,
+    output,
+    live,
+    tvName,
+    isPlaying,
+    isLoading,
+    skipBackSeconds,
+    t,
+  ]);
 };

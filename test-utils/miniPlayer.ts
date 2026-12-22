@@ -1,4 +1,4 @@
-import { bookFromParts } from "@/utils/audiobooks/books";
+import { type AudiobookChapter, bookFromParts } from "@/utils/audiobooks/books";
 import { makeApi } from "./jellyfinApi";
 import { makeJellyfinAtomsModule } from "./jellyfinProvider";
 
@@ -11,13 +11,15 @@ import { makeJellyfinAtomsModule } from "./jellyfinProvider";
 const nothingPlaying = () => ({
   track: null as unknown,
   book: null as unknown,
-  chapters: [] as unknown[],
+  chapters: [] as Pick<AudiobookChapter, "title" | "start">[],
   chapterIndex: -1,
   isPlaying: false,
   isLoading: false,
   output: "phone" as "phone" | "cast",
   live: true,
   tvName: "Living room",
+  position: 0,
+  duration: 0,
 });
 
 export const players = nothingPlaying();
@@ -43,10 +45,17 @@ export const loadTrack = (track: object = {}) => {
   players.track = { Id: "t1", Name: "Song", ...track };
 };
 
-export const loadBook = () => {
+export const loadBook = (part: object = {}) => {
   resetPlayers();
   players.book = bookFromParts([
-    { Id: "p1", Name: "p1", Type: "AudioBook", ServerId: "s", ParentId: "f" },
+    {
+      Id: "p1",
+      Name: "p1",
+      Type: "AudioBook",
+      ServerId: "s",
+      ParentId: "f",
+      ...part,
+    },
   ]);
 };
 
@@ -73,12 +82,24 @@ export const audiobookPlayerModule = {
   }),
   useAudiobookProgress: () => ({
     chapterIndex: players.chapterIndex,
-    position: 0,
-    duration: 0,
+    position: players.position,
+    duration: players.duration,
   }),
 };
 
-let snapshot = { output: players.output, live: players.live };
+const readSnapshot = () => ({
+  output: players.output,
+  live: players.live,
+  durationSeconds: players.duration,
+});
+let snapshot = readSnapshot();
+const positionListeners = new Set<(seconds: number) => void>();
+
+/** The session's position moves, as it does each second. */
+export const movePosition = (seconds: number) => {
+  players.position = seconds;
+  for (const listener of positionListeners) listener(seconds);
+};
 
 /** `@/services/audio/AudioSession`, with the part of the snapshot the bar reads. */
 export const audioSessionModule = {
@@ -86,13 +107,14 @@ export const audioSessionModule = {
     subscribe: () => () => {},
     // One object until something changes, as useSyncExternalStore requires.
     getSnapshot: () => {
-      if (
-        snapshot.output !== players.output ||
-        snapshot.live !== players.live
-      ) {
-        snapshot = { output: players.output, live: players.live };
-      }
+      const next = readSnapshot();
+      if (JSON.stringify(next) !== JSON.stringify(snapshot)) snapshot = next;
       return snapshot;
+    },
+    getPosition: () => players.position,
+    subscribePosition: (listener: (seconds: number) => void) => {
+      positionListeners.add(listener);
+      return () => positionListeners.delete(listener);
     },
   },
 };

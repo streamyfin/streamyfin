@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 /** The mini player: the bar docked at the bottom of each tab. Layout points. */
 
 /** The progress line along the bar's top edge. */
@@ -18,4 +20,28 @@ export const MINI_PLAYER_PAD_RADIUS = 16;
 export const MINI_PLAYER_PAD_SIDE_MARGIN = 16;
 
 /** The artwork's side, which the image request is sized from too. */
-export const MINI_PLAYER_ARTWORK_SIZE = 32;
+export const MINI_PLAYER_ARTWORK_SIZE = 44;
+export const MINI_PLAYER_ARTWORK_RADIUS = 6;
+
+/** A button's box: the smallest target each platform asks for. */
+export const MINI_PLAYER_BUTTON_SIZE = Platform.OS === "android" ? 48 : 44;
+/** The buttons' own padding makes up the difference on their side. */
+export const MINI_PLAYER_PADDING_LEFT = 16;
+export const MINI_PLAYER_PADDING_RIGHT = 8;
+export const MINI_PLAYER_GAP = 12;
+
+/**
+ * The row keeps its height, so its text follows the system's size up to here:
+ * the title and the line take 54 of its 64.
+ */
+export const MINI_PLAYER_MAX_FONT_SCALE = 1.5;
+
+/**
+ * CIELAB lightness (L*) of the surface, from the artwork's color: lighter than
+ * the full screen player's, since it lies against a black page.
+ */
+export const MINI_PLAYER_TINT_TONES = { top: 25, bottom: 15 } as const;
+
+/** How far a finger goes, or how fast in points a second, for a swipe to count. */
+export const MINI_PLAYER_SWIPE_DISTANCE = 80;
+export const MINI_PLAYER_SWIPE_VELOCITY = 1000;

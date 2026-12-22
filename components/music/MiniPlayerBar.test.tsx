@@ -1,16 +1,34 @@
-import { render, screen } from "@testing-library/react-native";
-import { loadBook, loadTrack, resetPlayers } from "@/test-utils/miniPlayer";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+import {
+  MINI_PLAYER_SWIPE_DISTANCE,
+  MINI_PLAYER_TINT_TONES,
+} from "@/constants/MiniPlayer";
+import { router } from "@/test-utils/expoRouter";
+import { endPan } from "@/test-utils/gestureHandler";
+import {
+  bookControls,
+  loadBook,
+  loadTrack,
+  movePosition,
+  musicControls,
+  players,
+  resetPlayers,
+} from "@/test-utils/miniPlayer";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { extractImageColor } from "@/utils/imageColors";
+import { remoteTint } from "@/utils/remotePlayer/remoteTint";
 import { MiniPlayerBar } from "./MiniPlayerBar";
 
-jest.mock(
-  "react-native-reanimated",
-  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
-);
 jest.mock(
   "react-native-gesture-handler",
   () => jest.requireActual("@/test-utils/gestureHandler").gestureHandlerModule,
 );
-
 jest.mock(
   "@/providers/JellyfinProvider",
   () => jest.requireActual("@/test-utils/miniPlayer").jellyfinModule,
@@ -31,39 +49,183 @@ jest.mock(
   "@/modules/mpv-player/src/cast",
   () => jest.requireActual("@/test-utils/miniPlayer").castModule,
 );
+jest.mock("@/utils/imageColors", () => ({
+  extractImageColor: jest.fn(async () => "#3366CC"),
+}));
+let mockArtworkDraws = 0;
+jest.mock("@/components/music/ArtworkImage", () => ({
+  ArtworkImage: () => {
+    mockArtworkDraws += 1;
+    return null;
+  },
+}));
 
-beforeEach(resetPlayers);
+const bar = async () => {
+  await render(<MiniPlayerBar />, { wrapper: QueryWrapper });
+};
+const button = (name: string) => screen.getByRole("button", { name });
+const chapters = (...names: string[]) =>
+  names.map((title, index) => ({ title, start: index * 60 }));
 
-// Reported on #2532 by CodeRabbit: the bar's second button had no name, so a
-// screen reader could not tell it rewinds a book or skips a song.
-describe("the mini player's second button", () => {
-  test("rewinds a book, and says so", async () => {
-    loadBook();
-    await render(<MiniPlayerBar />);
+beforeEach(() => {
+  resetPlayers();
+  mockArtworkDraws = 0;
+});
 
-    expect(
-      screen.getByRole("button", { name: "audiobooks.skip_back_seconds" }),
-    ).toBeTruthy();
+// The second button of a book was reported on #2532 by CodeRabbit, the play
+// button by its Android bench (A2): without a name, a screen reader reads out
+// the glyph of the icon.
+test.each<[string, () => void, string, string]>([
+  ["a book", loadBook, "audiobooks.play", "audiobooks.skip_back_seconds"],
+  ["a song", loadTrack, "music.play", "music.next_track"],
+])("the buttons of %s say what they do", async (_label, load, play, second) => {
+  load();
+  await bar();
+
+  expect(button(play)).toBeTruthy();
+  expect(button(second)).toBeTruthy();
+});
+
+describe("what the bar says", () => {
+  test("a track gives its title and its artists", async () => {
+    loadTrack({ Name: "Faking it", Artists: ["Ann", "Bob"] });
+    await bar();
+
+    expect(screen.getByText("Faking it")).toBeTruthy();
+    expect(screen.getByText("Ann, Bob")).toBeTruthy();
   });
 
-  test("skips a song, and says so", async () => {
-    loadTrack();
-    await render(<MiniPlayerBar />);
+  test("a book of several chapters gives the one playing", async () => {
+    loadBook();
+    players.chapters = chapters("Down the hole", "Pig and Pepper");
+    players.chapterIndex = 1;
+    await bar();
 
-    expect(
-      screen.getByRole("button", { name: "music.next_track" }),
-    ).toBeTruthy();
+    expect(screen.getByText("Pig and Pepper")).toBeTruthy();
+  });
+
+  test("a book of one chapter gives its author", async () => {
+    loadBook({ AlbumArtist: "Lewis Carroll" });
+    players.chapters = chapters("Alice");
+    players.chapterIndex = 0;
+    await bar();
+
+    expect(screen.getByText("Lewis Carroll")).toBeTruthy();
+  });
+
+  test("on a TV, the TV's name takes the line", async () => {
+    loadTrack({ Artists: ["Ann"] });
+    players.output = "cast";
+    await bar();
+
+    expect(screen.getByText("Living room")).toBeTruthy();
+    expect(screen.queryByText("Ann")).toBeNull();
+  });
+
+  // The app's Text does not follow the system's size unless told to, and the
+  // row keeps its height, so it follows up to what the row holds.
+  test("both lines follow the system's text size, up to the row", async () => {
+    loadTrack({ Name: "Faking it", Artists: ["Ann"] });
+    await bar();
+
+    for (const text of ["Faking it", "Ann"]) {
+      expect(screen.getByText(text).props).toMatchObject({
+        allowFontScaling: true,
+        maxFontSizeMultiplier: 1.5,
+        numberOfLines: 1,
+      });
+    }
   });
 });
 
-// Reported by the Android bench of #2532 (A2): the bar's play button had no
-// name, so a screen reader read out the glyph of its icon.
-test.each([
-  ["a book", loadBook, "audiobooks.play"],
-  ["a song", loadTrack, "music.play"],
-])("the play button of %s says so", async (_label, load, name) => {
-  load();
-  await render(<MiniPlayerBar />);
+test("while it loads, a ring stands for both buttons", async () => {
+  loadTrack();
+  players.isLoading = true;
+  await bar();
 
-  expect(screen.getByRole("button", { name })).toBeTruthy();
+  expect(screen.getByTestId("mini-player-loading")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "music.play" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "music.next_track" })).toBeNull();
+});
+
+describe("presses", () => {
+  test("the row opens the player, once", async () => {
+    loadTrack({ Name: "Faking it", Artists: ["Ann"] });
+    await bar();
+    await fireEvent.press(button("Faking it, Ann"));
+
+    expect(router.push.mock.calls).toEqual([["/(auth)/now-playing"]]);
+  });
+
+  test("the buttons do their work and leave the player closed", async () => {
+    loadTrack();
+    await bar();
+    await fireEvent.press(button("music.play"));
+    await fireEvent.press(button("music.next_track"));
+
+    expect(musicControls.togglePlayPause).toHaveBeenCalledTimes(1);
+    expect(musicControls.next).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("swipes", () => {
+  const far = MINI_PLAYER_SWIPE_DISTANCE + 1;
+  test.each([
+    ["far up", -far, 0, 1, 0],
+    ["a flick up", -20, -1001, 1, 0],
+    ["far down", far, 0, 0, 1],
+    ["a flick down", 20, 1001, 0, 1],
+    ["short, either way", far - 2, 0, 0, 0],
+  ])("%s", async (_label, distance, velocity, opens, stops) => {
+    loadBook();
+    await bar();
+    await act(async () => endPan(distance, velocity));
+
+    expect(router.push).toHaveBeenCalledTimes(opens);
+    expect(bookControls.stop).toHaveBeenCalledTimes(stops);
+  });
+});
+
+test("a second of playback draws the line again, not the row", async () => {
+  loadTrack({ AlbumId: "a1", AlbumPrimaryImageTag: "tag" });
+  players.duration = 200;
+  const { rerender } = await render(<MiniPlayerBar />, {
+    wrapper: QueryWrapper,
+  });
+  // The artwork's color lands first: that one does draw the row again.
+  const surface = () => screen.getByTestId("mini-player-surface").props.colors;
+  const neutral = surface();
+  await waitFor(() => expect(surface()).not.toEqual(neutral));
+  const draws = mockArtworkDraws;
+  expect(draws).toBeGreaterThan(0);
+  // The position is in the music player's context too, which redraws its readers.
+  await act(async () => movePosition(100));
+  await rerender(<MiniPlayerBar />);
+
+  expect(mockArtworkDraws).toBe(draws);
+});
+
+test("bars of several tabs read the artwork's color once", async () => {
+  loadTrack({ AlbumId: "a1", AlbumPrimaryImageTag: "tag" });
+  await render(
+    <>
+      <MiniPlayerBar />
+      <MiniPlayerBar />
+    </>,
+    { wrapper: QueryWrapper },
+  );
+
+  const { top, bottom } = remoteTint("#3366CC", MINI_PLAYER_TINT_TONES);
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByTestId("mini-player-surface")
+        .map((surface) => surface.props.colors),
+    ).toEqual([
+      [top, bottom],
+      [top, bottom],
+    ]),
+  );
+  expect(extractImageColor).toHaveBeenCalledTimes(1);
 });

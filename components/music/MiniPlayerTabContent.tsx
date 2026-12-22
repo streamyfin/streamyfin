@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
@@ -69,6 +69,19 @@ export const MiniPlayerTabContent = phone
               }}
             >
               <MiniPlayerBar />
+              {placement.kind === "centered" ? (
+                <View
+                  pointerEvents='none'
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      borderRadius: placement.radius,
+                      borderWidth: 1,
+                      borderColor: "rgba(255, 255, 255, 0.1)",
+                    },
+                  ]}
+                />
+              ) : null}
             </View>
           ) : null}
         </View>
