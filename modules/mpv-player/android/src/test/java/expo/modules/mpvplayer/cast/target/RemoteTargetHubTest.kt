@@ -455,6 +455,31 @@ class RemoteTargetHubTest {
         assertFalse(port.discovering)
     }
 
+    // A scan keeps the route selector it started with: after a receiver change it starts again under the new one.
+    @Test
+    fun aReceiverChangeRestartsTheDiscoveryInProgress() {
+        val hub = RemoteTargetHub()
+        val port = FakeTargetPort()
+        hub.install(port)
+
+        hub.startDiscovery(RemoteTargetHub.APP_DISCOVERY)
+        hub.restartDiscovery()
+        assertTrue(port.discovering)
+        // The SDK port ignores a start while it discovers: a restart without the stop keeps the old selector.
+        assertEquals(listOf("start", "stop", "start"), port.discoveryCalls)
+    }
+
+    @Test
+    fun aReceiverChangeStartsNoDiscoveryNobodyAsked() {
+        val hub = RemoteTargetHub()
+        val port = FakeTargetPort()
+        hub.install(port)
+
+        hub.restartDiscovery()
+        assertFalse(port.discovering)
+        assertEquals(0, port.discoveryStarts)
+    }
+
     @Test
     fun anOwnerAskingTwiceStopsOnce() {
         val hub = RemoteTargetHub()

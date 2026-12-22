@@ -9,6 +9,8 @@ struct ScrubberView: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	/// The fast clock — the progress fill only moves when this fires.
 	@ObservedObject var time: PlaybackTimeModel
+	/// The trickplay bubble's height (TrickplayBubbleView).
+	var bubbleHeight = CGFloat(PlayerConstants.trickplayBubbleHeight)
 
 	private var trackHeight: CGFloat { viewModel.isScrubbing ? 11 : 7 }
 
@@ -68,11 +70,12 @@ struct ScrubberView: View {
 					TrickplayBubbleView(
 						provider: trickplay,
 						positionSec: viewModel.scrubPosition,
-						chapterName: chapterName
+						chapterName: chapterName,
+						height: bubbleHeight
 					)
 					.offset(
 						x: bubbleOffsetX(trackWidth: width, provider: trickplay),
-						y: -TrickplayBubbleView.height - 12 - (chapterName != nil ? 18 : 0)
+						y: -bubbleHeight - 12 - (chapterName != nil ? 18 : 0)
 					)
 				}
 			}
@@ -99,7 +102,7 @@ struct ScrubberView: View {
 
 	/// Center the bubble over the thumb, clamped to the track bounds.
 	private func bubbleOffsetX(trackWidth: CGFloat, provider: TrickplayProvider) -> CGFloat {
-		let bubbleWidth = TrickplayBubbleView.height * provider.aspectRatio
+		let bubbleWidth = bubbleHeight * provider.aspectRatio
 		let thumbX = trackWidth * fraction(of: viewModel.scrubPosition)
 		return min(max(thumbX - bubbleWidth / 2, 0), max(trackWidth - bubbleWidth, 0))
 	}

@@ -8,11 +8,13 @@ import {
   NO_REMOTE_PLAYBACK,
   type ReceiverPlayRequest,
   type ReceiverServerRecord,
+  type RemotePlaybackFailure,
   type RemotePlaybackState,
 } from "./Cast.types";
 import {
   loadOnReceiver,
   onRemotePlaybackChanged,
+  onRemotePlaybackFailed,
   reloadOnReceiver,
   remotePlayback,
   setRemoteAudioTrack,
@@ -96,6 +98,17 @@ test("onRemotePlaybackChanged hears each new state until removed", () => {
   subscription.remove();
   emitCastEvent(mockCast, "onRemotePlaybackChanged", NO_REMOTE_PLAYBACK);
   expect(heard).toEqual([playing]);
+});
+
+test("onRemotePlaybackFailed hears each failure until removed", () => {
+  const heard: RemotePlaybackFailure[] = [];
+  const failure = { error: "playback_failed", state: playing };
+  const subscription = onRemotePlaybackFailed((payload) => heard.push(payload));
+  emitCastEvent(mockCast, "onRemotePlaybackFailed", failure);
+  subscription.remove();
+  emitCastEvent(mockCast, "onRemotePlaybackFailed", failure);
+  expect(heard).toEqual([failure]);
+  expect(mockCast.listeners.onRemotePlaybackFailed).toHaveLength(0);
 });
 
 test("setRemoteServer sends the envelope to native", async () => {
