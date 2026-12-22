@@ -128,7 +128,7 @@ const renderCollection = async ({ isTV }: { isTV: boolean }) => {
     {
       _layout: RootLayout,
       "(auth)/(tabs)/_layout": () => <Stack />,
-      "(auth)/(tabs)/collections/[collectionId]": CollectionsPage,
+      "(auth)/(tabs)/collections/[collectionId]": () => <CollectionsPage />,
       "(auth)/(tabs)/library": Library,
       "(auth)/(tabs)/film": () => null,
       // The sheet is a route. What it draws is of no matter here.
