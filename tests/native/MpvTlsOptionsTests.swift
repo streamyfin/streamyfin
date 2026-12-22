@@ -340,8 +340,10 @@ enum MpvTlsOptionsTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let videoURL = URL(string: "https://media.example/stream")!
         let queue = DispatchQueue(label: "player")
-        let answer = DispatchSemaphore(value: 0), ran = DispatchSemaphore(value: 0), done = DispatchSemaphore(value: 0)
+        let asked = DispatchSemaphore(value: 0), answer = DispatchSemaphore(value: 0)
+        let ran = DispatchSemaphore(value: 0), done = DispatchSemaphore(value: 0)
         let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { _ in
+            asked.signal()
             answer.wait()
             return [Data([1]), Data([2])]
         }, log: { _, _ in })
@@ -354,9 +356,14 @@ enum MpvTlsOptionsTests {
                 done.signal()
             }
         }
+        // Only once the server is being asked: sooner, the queue would run ahead of a check made on it.
+        let started = asked.wait(timeout: .now() + 5)
         queue.async { ran.signal() }
-        expect(ran.wait(timeout: .now() + 1), .success, "the player's queue runs while the server is asked")
+        let free = ran.wait(timeout: .now() + 1)
+        // Before any expectation, so that a failure leaves nothing waiting.
         answer.signal()
+        expect(started, .success, "the server is asked")
+        expect(free, .success, "the player's queue runs while the server is asked")
         expect(done.wait(timeout: .now() + 5), .success, "the answer comes back on the player's queue")
         expect(refreshed != nil, true, "the new CA file comes with it")
     }
